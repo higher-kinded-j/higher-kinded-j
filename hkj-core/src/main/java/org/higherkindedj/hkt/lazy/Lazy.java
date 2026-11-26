@@ -7,9 +7,11 @@ import static org.higherkindedj.hkt.util.validation.Operation.*;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.Objects;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
+import org.higherkindedj.hkt.trymonad.Try;
 import org.higherkindedj.hkt.util.validation.Validation;
-import org.jspecify.annotations.Nullable;
 
 /**
  * Represents a lazy computation that evaluates a {@code ThrowableSupplier<A>} only once and caches
@@ -21,8 +23,10 @@ import org.jspecify.annotations.Nullable;
  *   <li><b>Lazy Evaluation:</b> The computation is not executed until {@link #force()} is called.
  *   <li><b>Memoisation:</b> Once evaluated, the result (or exception) is cached for subsequent
  *       calls.
- *   <li><b>Thread-Safe:</b> Evaluation is synchronised to ensure only one execution occurs even in
- *       concurrent scenarios.
+ *   <li><b>Thread-Safe:</b> The computation, and the function of each flatMap step, runs only once,
+ *       even when several threads force it at once. A thread forcing a Lazy that another thread is
+ *       working out waits for that thread's value, and this holds for a flatMap step that a chain
+ *       reaches as well.
  *   <li><b>Exception Handling:</b> If the computation throws an exception, it is cached and
  *       re-thrown on each {@code force()} call.
  *   <li><b>Always a Value:</b> A Lazy never holds {@code null}. A computation or function that
@@ -36,13 +40,25 @@ public final class Lazy<A> {
 
   private static final Class<Lazy> LAZY_CLASS = Lazy.class;
 
-  private transient volatile boolean evaluated = false;
-  private volatile @Nullable A value;
-  private volatile @Nullable Throwable exception;
+  private final AtomicReference<Evaluation<A>> state;
   private final ThrowableSupplier<? extends A> computation;
 
-  private Lazy(ThrowableSupplier<? extends A> computation) {
+  private Lazy(ThrowableSupplier<? extends A> computation, Evaluation<A> initial) {
     this.computation = Validation.coreType().requireValue(computation, LAZY_CLASS, CONSTRUCTION);
+    this.state = new AtomicReference<>(initial);
+  }
+
+  /** Where a Lazy is in working out its value. */
+  private sealed interface Evaluation<A> {
+
+    /** Not yet started. */
+    record Unevaluated<A>() implements Evaluation<A> {}
+
+    /** Being worked out by {@code runner}; {@code outcome} completes when it is done. */
+    record Running<A>(Thread runner, CompletableFuture<Try<A>> outcome) implements Evaluation<A> {}
+
+    /** Worked out, as a value or a failure. */
+    record Done<A>(Try<A> outcome) implements Evaluation<A> {}
   }
 
   /**
@@ -56,15 +72,15 @@ public final class Lazy<A> {
    */
   public static <A> Lazy<A> defer(ThrowableSupplier<? extends A> computation) {
     Validation.function().require(computation, "computation", DEFER);
-    return new Lazy<>(computation);
+    return new Lazy<>(computation, new Evaluation.Unevaluated<>());
   }
 
   /**
    * Creates a Lazy instance already holding a computed value (strict evaluation).
    *
-   * <p>Coverage note: The lambda {@code () -> value} is intentionally never invoked. We immediately
-   * set {@code evaluated = true} and assign the value directly, bypassing lazy evaluation. The
-   * lambda exists only to satisfy the constructor's requirement for a ThrowableSupplier.
+   * <p>Coverage note: The lambda {@code () -> value} is intentionally never invoked. The Lazy is
+   * built already {@code Done} with the value, bypassing lazy evaluation. The lambda exists only to
+   * satisfy the constructor's requirement for a ThrowableSupplier.
    *
    * @param value The already computed value. Must not be null.
    * @param <A> The value type.
@@ -73,12 +89,8 @@ public final class Lazy<A> {
    */
   public static <A> Lazy<A> now(A value) {
     Validation.coreType().requireValue(value, LAZY_CLASS, NOW);
-    // The lambda is never invoked - we set evaluated=true immediately below
-    Lazy<A> lazy = new Lazy<>(() -> value);
-    lazy.value = value;
-    lazy.exception = null;
-    lazy.evaluated = true;
-    return lazy;
+    // The lambda is never invoked - the Lazy starts out Done
+    return new Lazy<>(() -> value, new Evaluation.Done<>(Try.success(value)));
   }
 
   /**
@@ -91,113 +103,142 @@ public final class Lazy<A> {
    *     it returns null.
    */
   public A force() throws Throwable {
-    if (!evaluated) {
-      synchronized (this) {
-        if (!evaluated) {
-          try {
-            if (computation instanceof FlatMapComputation<?, ?>) {
-              this.value = evaluateFlatMapChain();
-            } else {
-              this.value =
-                  Objects.requireNonNull(computation.get(), "computation must not return null");
-            }
-            this.exception = null;
-          } catch (Throwable t) {
-            this.exception = t;
-            this.value = null;
-          } finally {
-            this.evaluated = true;
-          }
-        }
-      }
-    }
-    Throwable failure = this.exception;
-    if (failure != null) {
-      throw failure;
-    }
-    // Evaluated without a failure, so the value is set
-    return Objects.requireNonNull(this.value);
+    return outcome().get();
   }
 
-  /**
-   * Iteratively evaluates a chain of flatMap operations to avoid stack overflow.
-   *
-   * <p>Each Lazy in the chain caches its own value, or the failure that stops the chain, as the
-   * chain reaches it, just as forcing it on its own would. A Lazy in the chain that is already
-   * evaluated gives its cached value and is not run again.
-   */
-  @SuppressWarnings("unchecked") // each step's function takes the value of the Lazy before it
-  private A evaluateFlatMapChain() throws Throwable {
-    // The steps still to run, the next one on top
-    Deque<ChainStep> steps = new ArrayDeque<>();
+  /** The outcome of this Lazy, working it out, or waiting for the thread working it out. */
+  private Try<A> outcome() {
+    Evaluation<A> current = state.get();
+    return switch (current) {
+      case Evaluation.Done<A>(Try<A> outcome) -> outcome;
+      case Evaluation.Running<A>(Thread runner, CompletableFuture<Try<A>> outcome) ->
+          runner == Thread.currentThread()
+              ? Try.failure(new IllegalStateException("A Lazy needs its own value to work it out"))
+              : outcome.join();
+      case Evaluation.Unevaluated<A> unevaluated -> {
+        Evaluation.Running<A> running =
+            new Evaluation.Running<>(Thread.currentThread(), new CompletableFuture<>());
+        yield state.compareAndSet(unevaluated, running) ? workOut(running) : outcome();
+      }
+    };
+  }
+
+  /** Works out the value of this Lazy, which the calling thread has claimed. */
+  @SuppressWarnings("unchecked") // a chain gives this Lazy the value of its own last step
+  private Try<A> workOut(Evaluation.Running<A> running) {
+    Try<?> outcome =
+        computation instanceof FlatMapComputation<?, ?> chain
+            ? settleChain(chain)
+            : attempt(
+                () ->
+                    Objects.requireNonNull(computation.get(), "computation must not return null"));
+    return complete(running, (Try<A>) outcome);
+  }
+
+  /** Stores the outcome the claiming thread worked out, and hands it to any thread waiting. */
+  private Try<A> complete(Evaluation.Running<A> running, Try<A> outcome) {
+    state.set(new Evaluation.Done<>(outcome));
+    running.outcome().complete(outcome);
+    return outcome;
+  }
+
+  @SuppressWarnings("unchecked") // the chain gives each Lazy the value of its own last step
+  private static void settle(Lazy<?> owner, Evaluation.Running<?> running, Try<?> outcome) {
+    ((Lazy<Object>) owner).complete((Evaluation.Running<Object>) running, (Try<Object>) outcome);
+  }
+
+  /** Runs {@code work}, turning anything it throws into a failure. */
+  private static <T> Try<T> attempt(ThrowableSupplier<T> work) {
     try {
-      Object result = unwind(this, steps).force();
-      while (!steps.isEmpty()) {
-        switch (steps.pop()) {
-          case ChainStep.Apply(Lazy<?> owner, Function<Object, Lazy<?>> function) -> {
-            // The Lazy the function returns gives the owner's value, to cache once it is known
-            steps.push(new ChainStep.Cache(owner));
-            Lazy<?> next = function.apply(result);
-            Validation.function().requireNonNullResult(next, "f", FLAT_MAP);
-            result = unwind(next, steps).force();
-          }
-          case ChainStep.Cache(Lazy<?> owner) -> {
-            owner.cache(result, null);
-            // Carry on with what the owner holds, which another thread may have cached first
-            result = owner.force();
-          }
-        }
-      }
-      return (A) result;
+      return Try.success(work.get());
     } catch (Throwable t) {
-      // Every Lazy still waiting for its value depends on the step that failed
-      for (ChainStep step : steps) {
-        step.owner().cache(null, t);
-      }
-      throw t;
+      return Try.failure(t);
     }
   }
 
   /**
-   * Pushes a step for each unevaluated flatMap Lazy from {@code lazy} down to the first that is
-   * evaluated or is not a flatMap, and returns that one.
+   * Works out a chain of flatMap steps iteratively, to avoid stack overflow. Each step the chain
+   * claims is settled with the outcome that reaches it, a value or a failure alike.
    */
+  private Try<?> settleChain(FlatMapComputation<?, ?> chain) {
+    Deque<ChainStep> steps = new ArrayDeque<>();
+    steps.push(new ChainStep.Apply(function(chain)));
+    Try<?> outcome = unwind(chain.source(), steps).outcome();
+    while (!steps.isEmpty()) {
+      ChainStep step = steps.pop();
+      try {
+        outcome =
+            switch (step) {
+              case ChainStep.Apply(Function<Object, Lazy<?>> function) ->
+                  switch (outcome.flatMap(value -> next(function, value))) {
+                    case Try.Success<Lazy<?>>(Lazy<?> next) -> unwind(next, steps).outcome();
+                    case Try.Failure<Lazy<?>>(Throwable cause) -> Try.failure(cause);
+                  };
+              case ChainStep.Settle(Lazy<?> owner, Evaluation.Running<?> running) -> {
+                settle(owner, running, outcome);
+                yield outcome;
+              }
+            };
+      } catch (Throwable t) { // the chain's own work failing, such as running out of memory
+        outcome = Try.failure(t);
+      }
+    }
+    return outcome;
+  }
+
+  /**
+   * Applies a step's function, turning anything it throws, or a null it returns, into a failure.
+   */
+  private static Try<Lazy<?>> next(Function<Object, Lazy<?>> function, Object value) {
+    return attempt(
+        () -> {
+          Lazy<?> next = function.apply(value);
+          Validation.function().requireNonNullResult(next, "f", FLAT_MAP);
+          return next;
+        });
+  }
+
   @SuppressWarnings("unchecked") // a flatMap's function takes the value of its source
+  private static Function<Object, Lazy<?>> function(FlatMapComputation<?, ?> chain) {
+    return (Function<Object, Lazy<?>>) (Function<?, ?>) chain.function();
+  }
+
+  /**
+   * Claims each unevaluated flatMap Lazy from {@code lazy} down, pushing a step to settle it and
+   * one to apply its function, and returns the first Lazy it cannot claim.
+   */
   private static Lazy<?> unwind(Lazy<?> lazy, Deque<ChainStep> steps) {
     Lazy<?> current = lazy;
-    while (!current.evaluated && current.computation instanceof FlatMapComputation<?, ?> chain) {
-      steps.push(
-          new ChainStep.Apply(
-              current, (Function<Object, Lazy<?>>) (Function<?, ?>) chain.function()));
+    while (current.computation instanceof FlatMapComputation<?, ?> chain && claim(current, steps)) {
+      steps.push(new ChainStep.Apply(function(chain)));
       current = chain.source();
     }
     return current;
   }
 
   /**
-   * Caches what the flatMap chain worked out for this Lazy, a value or a failure, unless another
-   * thread has evaluated it meanwhile.
+   * Claims {@code lazy} for the calling thread if it is unevaluated, pushing the step to settle it.
    */
-  @SuppressWarnings("unchecked") // the chain gives this Lazy the value of its own last step
-  private synchronized void cache(@Nullable Object result, @Nullable Throwable failure) {
-    if (!evaluated) {
-      this.value = (A) result;
-      this.exception = failure;
-      this.evaluated = true;
+  private static <T> boolean claim(Lazy<T> lazy, Deque<ChainStep> steps) {
+    if (lazy.state.get() instanceof Evaluation.Unevaluated<T> unevaluated) {
+      Evaluation.Running<T> running =
+          new Evaluation.Running<>(Thread.currentThread(), new CompletableFuture<>());
+      if (lazy.state.compareAndSet(unevaluated, running)) {
+        steps.push(new ChainStep.Settle(lazy, running));
+        return true;
+      }
     }
+    return false;
   }
 
-  /** A step of a flatMap chain that {@link #evaluateFlatMapChain} has still to run. */
+  /** A step of a flatMap chain that {@link #settleChain} has still to run. */
   private sealed interface ChainStep {
 
-    /** The Lazy this step works out the value of. */
-    Lazy<?> owner();
+    /** Applies a flatMap function to the value of the Lazy before it. */
+    record Apply(Function<Object, Lazy<?>> function) implements ChainStep {}
 
-    /** Applies the owner's flatMap function to the value of the Lazy before it. */
-    record Apply(Lazy<?> owner, Function<Object, Lazy<?>> function) implements ChainStep {}
-
-    /** Caches the value just worked out in the owner. */
-    record Cache(Lazy<?> owner) implements ChainStep {}
+    /** Stores the outcome just worked out in a Lazy the chain claimed. */
+    record Settle(Lazy<?> owner, Evaluation.Running<?> running) implements ChainStep {}
   }
 
   /**
@@ -230,7 +271,7 @@ public final class Lazy<A> {
    */
   public <B> Lazy<B> flatMap(Function<? super A, ? extends Lazy<? extends B>> f) {
     Validation.function().require(f, "f", FLAT_MAP);
-    return new Lazy<>(new FlatMapComputation<>(this, f));
+    return new Lazy<>(new FlatMapComputation<>(this, f), new Evaluation.Unevaluated<>());
   }
 
   /** Internal marker computation for flatMap chains, enabling iterative evaluation in force(). */
@@ -255,7 +296,7 @@ public final class Lazy<A> {
    * @return {@code true} if the computation has been evaluated, {@code false} otherwise.
    */
   public boolean isEvaluated() {
-    return evaluated;
+    return state.get() instanceof Evaluation.Done<A>;
   }
 
   /**
@@ -268,19 +309,20 @@ public final class Lazy<A> {
    *     false} otherwise (unevaluated, or evaluated successfully).
    */
   public boolean hasFailed() {
-    return evaluated && exception != null;
+    return state.get() instanceof Evaluation.Done<A>(Try.Failure<A> _);
   }
 
   @Override
   public String toString() {
-    if (evaluated) {
-      if (exception != null) {
-        return "Lazy[failed: " + exception.getClass().getSimpleName() + "]";
-      } else {
-        return "Lazy[" + value + "]";
-      }
-    } else {
-      return "Lazy[unevaluated...]";
-    }
+    return switch (state.get()) {
+      case Evaluation.Done<A>(Try<A> outcome) ->
+          switch (outcome) {
+            case Try.Success<A>(A value) -> "Lazy[" + value + "]";
+            case Try.Failure<A>(Throwable cause) ->
+                "Lazy[failed: " + cause.getClass().getSimpleName() + "]";
+          };
+      case Evaluation.Unevaluated<A> _ -> "Lazy[unevaluated...]";
+      case Evaluation.Running<A> _ -> "Lazy[unevaluated...]";
+    };
   }
 }
