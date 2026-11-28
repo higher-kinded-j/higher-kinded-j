@@ -189,7 +189,7 @@ Where a class file Gradle reads names a type another processor writes, javac sho
 | `@EffectAlgebra`, naming it in an operation's component | generates the classes a clean build does |
 | `@EffectAlgebra`, naming it in the `permits` clause | refuses the algebra, `the support classes of '…' cannot be generated in this compilation`, as the operation's type parameter cannot be read |
 | `@ComposeEffects`, naming it as an algebra | refuses the component, `which @EffectAlgebra rejects because javac shows annotation processors none of its type parameters or methods` |
-| `@ComposeEffects`, naming an algebra that permits it | refuses the component, `which @EffectAlgebra rejects because javac shows annotation processors none of the type parameters of one of its operations` |
+| `@ComposeEffects`, naming an algebra that permits it | refuses the component, `which @EffectAlgebra rejects because javac shows annotation processors none of the type parameters of its operation '…'` |
 | `@GeneratePathBridge`, naming it in a bridged signature or a bound | generates the bridge a clean build does |
 | `@GeneratePathBridge`, on an interface extending it | refuses the interface, `the bridge for '…' cannot be generated in this compilation`, whatever that type declares, as the methods it inherits cannot be read |
 | `@GeneratePathBridge` or `@EffectAlgebra`, naming it as a type-use annotation in what it copies | generates what a clean build does, without that annotation, as an optic leaves one off |
