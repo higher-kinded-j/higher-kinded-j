@@ -18,6 +18,7 @@ import javax.annotation.processing.SupportedAnnotationTypes;
 import javax.lang.model.SourceVersion;
 import javax.lang.model.element.*;
 import javax.lang.model.type.DeclaredType;
+import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.type.TypeVariable;
 import javax.lang.model.util.ElementFilter;
@@ -130,12 +131,13 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
       // Validate all permits are records with no extra type params
       List<TypeElement> permits = getPermittedRecords(typeElement);
       if (permits == null) continue; // errors already reported
-      // Every refusal above reads no value and no component, so an algebra waits only once none
-      // of them refuses it.
+      // Every refusal above reads no value and no component, and passes over a permit a later
+      // round may bring, so an algebra waits only once none of them refuses it.
       if (!waiting.ready(
           elements,
           typeElement,
           WaitingEffects.unresolved(typeElement, EffectAlgebra.class)
+              || permitsWait(waiting, typeElement)
               || componentsWait(elements, waiting, permits))) {
         continue;
       }
@@ -214,6 +216,16 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
   }
 
   /**
+   * Whether an algebra permits a type {@code waiting} waits for (see {@link
+   * WaitingEffects#waitsFor}), such as an operation record another processor writes. Shared with
+   * {@code ComposeEffectsProcessor}, whose support class names what this processor generates for
+   * the algebra.
+   */
+  static boolean permitsWait(WaitingEffects waiting, TypeElement algebra) {
+    return algebra.getPermittedSubclasses().stream().anyMatch(waiting::waitsFor);
+  }
+
+  /**
    * The algebra a witness belongs to, where this processor generated it. It writes {@code
    * XKind.Witness} beside an {@code XKindHelper} whose {@code narrow} returns the algebra {@code
    * X}, so the helper names it wherever targetPackage put them; the witness's Kind must then be the
@@ -281,6 +293,13 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
 
     List<TypeElement> permits = new ArrayList<>();
     for (TypeMirror mirror : permitted) {
+      if (waiting.stale(mirror)) {
+        refuseHiddenPermit(sealedInterface, mirror);
+        return null;
+      }
+      if (mirror.getKind() == TypeKind.ERROR) {
+        continue; // a later round may bring it, and the algebra waits for it (see process)
+      }
       Element permitElement = processingEnv.getTypeUtils().asElement(mirror);
       if (permitElement.getKind() != ElementKind.RECORD) {
         error(
@@ -747,7 +766,7 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
       constructorArgs.append(components.get(i).getSimpleName());
     }
 
-    ClassName permitClass = sourceClass.nestedClass(permit.getSimpleName().toString());
+    ClassName permitClass = ClassName.get(permit);
 
     builder.addStatement(
         "$T<A> op = new $T<>($L)", sourceClass, permitClass, constructorArgs.toString());
@@ -977,7 +996,7 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
     // Abstract handle method per permit
     for (TypeElement permit : permits) {
       String handleName = "handle" + permit.getSimpleName();
-      ClassName permitClass = sourceClass.nestedClass(permit.getSimpleName().toString());
+      ClassName permitClass = ClassName.get(permit);
 
       interpreterBuilder.addMethod(
           MethodSpec.methodBuilder(handleName)
@@ -1009,7 +1028,7 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
     applyBuilder.addCode("return switch (op) {\n");
     for (TypeElement permit : permits) {
       String handleName = "handle" + permit.getSimpleName();
-      ClassName permitClass = sourceClass.nestedClass(permit.getSimpleName().toString());
+      ClassName permitClass = ClassName.get(permit);
       applyBuilder.addCode("  case $T<A> p -> $L(p);\n", permitClass, handleName);
     }
     applyBuilder.addCode("};\n");
@@ -1103,6 +1122,28 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
         "javac shows annotation processors none of its type parameters or methods. "
             + WaitingEffects.HIDDEN_BECAUSE,
         WaitingEffects.hiddenFix("it", algebra));
+  }
+
+  /**
+   * Refuses an algebra permitting an operation javac hides from the processors though a round
+   * brought it (see {@link WaitingEffects#stale}): with no type parameter of the operation to read,
+   * neither its factory in the Ops nor its case in the interpreter can be written. javac gives the
+   * hidden operation no position, so it is named in full.
+   */
+  private void refuseHiddenPermit(TypeElement algebra, TypeMirror permit) {
+    TypeElement operation = (TypeElement) processingEnv.getTypeUtils().asElement(permit);
+    Diagnostics.error(
+        processingEnv.getMessager(),
+        algebra,
+        "@EffectAlgebra",
+        "the support classes of '"
+            + algebra.getQualifiedName()
+            + "' cannot be generated in this compilation",
+        "javac shows annotation processors none of the type parameters of its operation '"
+            + operation.getQualifiedName()
+            + "'. "
+            + WaitingEffects.HIDDEN_BECAUSE,
+        WaitingEffects.hiddenFix("it", operation));
   }
 
   private void error(String msg, Element element) {

@@ -1381,8 +1381,10 @@ class ClassFileReprocessingTest {
           import java.util.function.Function;
           import org.higherkindedj.hkt.Kind;
           import org.higherkindedj.hkt.Unit;
+          import org.higherkindedj.hkt.effect.annotation.ComposeEffects;
           import org.higherkindedj.hkt.effect.annotation.EffectAlgebra;
           import org.higherkindedj.hkt.effect.annotation.GeneratePathBridge;
+          import org.higherkindedj.hkt.effect.annotation.Handles;
           import org.higherkindedj.hkt.effect.annotation.PathSource;
           import org.higherkindedj.hkt.effect.annotation.PathVia;
 
@@ -1482,6 +1484,88 @@ class ClassFileReprocessingTest {
                   + " annotated @EffectAlgebra. Composition derives the witness and Ops from that"
                   + " annotation.");
       assertThat(fromClassFiles).isEqualTo(fromSource);
+    }
+
+    @Test
+    @DisplayName(
+        "an algebra permitting an operation another processor writes, which a class file names, is"
+            + " refused with why, as is a composition naming it, where the clean build generates both")
+    void aWrittenPermitAClassFileNamesIsRefused() throws IOException {
+      // PrintHandler's class file names Print, so javac hides it from the recompiled PrintOp.
+      JavaFileObject printOp =
+          example(
+              "PrintOp",
+              """
+              @EffectAlgebra
+              public sealed interface PrintOp<A> permits Print {
+                <B> PrintOp<B> mapK(Function<? super A, ? extends B> f);
+              }
+              """);
+      List<JavaFileObject> sources =
+          List.of(
+              printOp,
+              consoleOp(""),
+              example(
+                  "AppEffects",
+                  """
+                  @ComposeEffects
+                  public record AppEffects(Class<PrintOp<?>> print, Class<ConsoleOp<?>> console) {}
+                  """),
+              example(
+                  "PrintHandler",
+                  """
+                  @Handles(PrintOp.class)
+                  public final class PrintHandler {
+                    public void handlePrint(Print<?> op) {}
+                  }
+                  """));
+      String print =
+          """
+          package com.example;
+
+          import java.util.function.Function;
+          import org.higherkindedj.hkt.Unit;
+
+          public record Print<A>(String text, Function<Unit, A> k) implements PrintOp<A> {
+            @Override
+            public <B> PrintOp<B> mapK(Function<? super A, ? extends B> f) {
+              return new Print<>(text, k.andThen(f));
+            }
+          }
+          """;
+      Run fromSource =
+          Reprocessing.fromSource(
+              tmp.resolve("source"), sources, List.of(), writing("com.example.Print", print));
+      Run fromClassFiles =
+          Reprocessing.fromClassNames(
+              tmp.resolve("class-files"),
+              sources,
+              List.of(printOp),
+              List.of(),
+              writing("com.example.Print", print, print));
+
+      assertThat(fromSource.diagnostics()).isEmpty();
+      assertThat(fromSource.generated())
+          .containsKeys("com/example/PrintOpOps.java", "com/example/AppEffectsSupport.java");
+      // Hidden, the operation shows no type parameter, so neither its factory nor its case could be
+      // written.
+      assertThat(fromClassFiles.diagnostics())
+          .containsExactlyInAnyOrder(
+              "ERROR: @ComposeEffects field 'print' names com.example.PrintOp, which @EffectAlgebra"
+                  + " rejects because javac shows annotation processors none of the type"
+                  + " parameters of one of its operations in this compilation, so its Kind and Ops"
+                  + " are not generated.",
+              "ERROR: @EffectAlgebra: the support classes of 'com.example.PrintOp' cannot be"
+                  + " generated in this compilation. javac shows annotation processors none of the"
+                  + " type parameters of its operation 'com.example.Print'. A class file this"
+                  + " compilation read, such as one Gradle did not recompile, names it, and another"
+                  + " processor writes it. javac looked the name up as the file was written, found"
+                  + " nothing, and keeps that answer for every processor until the compilation"
+                  + " ends. Build from clean, which compiles every type from source; each"
+                  + " incremental build after a change refuses it again. To build incrementally,"
+                  + " declare 'Print' in source rather than have a processor write it.");
+      assertThat(fromClassFiles.generated())
+          .doesNotContainKeys("com/example/PrintOpOps.java", "com/example/AppEffectsSupport.java");
     }
 
     @Test
