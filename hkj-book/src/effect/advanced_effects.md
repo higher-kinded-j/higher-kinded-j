@@ -459,10 +459,10 @@ List<String> log = computation.written();
 - Accumulating metrics or statistics
 - Collecting warnings or diagnostics alongside computation
 - Any scenario where output should aggregate, not replace
+- A later step needs the log so far: `listen()` pairs it with the value, and the next `via` reads the pair
 
 `WriterPath` is wrong when:
 - Output should replace previous output: use `WithStatePath`
-- You need to read accumulated output mid-computation: use `WithStatePath`
 - Output goes to external systems: use `IOPath`
 - The computation can also fail and the warnings share that failure channel: use [`EitherOrBothPath`](path_either_or_both.md) (a `WriterPath` always succeeds; an `EitherOrBoth` can be `Left`, `Right`, or `Both`)
 
