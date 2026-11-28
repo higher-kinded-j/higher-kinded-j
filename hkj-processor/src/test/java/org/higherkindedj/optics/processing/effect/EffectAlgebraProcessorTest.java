@@ -407,6 +407,39 @@ class EffectAlgebraProcessorTest {
     }
 
     @Test
+    @DisplayName("Should name an operation declared beside the algebra by its own name")
+    void namesATopLevelPermitByItsOwnName() throws IOException {
+      Compilation compilation =
+          javac()
+              .withProcessors(new EffectAlgebraProcessor())
+              .compile(
+                  JavaFileObjects.forSourceString(
+                      "test.pkg.LogOp",
+                      """
+                      package test.pkg;
+
+                      import org.higherkindedj.hkt.effect.annotation.EffectAlgebra;
+
+                      @EffectAlgebra
+                      public sealed interface LogOp<A> permits Log {}
+                      """),
+                  JavaFileObjects.forSourceString(
+                      "test.pkg.Log",
+                      """
+                      package test.pkg;
+
+                      public record Log<A>(String message) implements LogOp<A> {}
+                      """));
+
+      CompilationSubject.assertThat(compilation).succeededWithoutWarnings();
+      assertThat(getGeneratedSource(compilation, "test.pkg.LogOpInterpreter"))
+          .contains("handleLog(Log<A> op)")
+          .contains("case Log<A> p -> handleLog(p);");
+      assertThat(getGeneratedSource(compilation, "test.pkg.LogOpOps"))
+          .contains("new Log<>(message)");
+    }
+
+    @Test
     @DisplayName("Should generate apply() with switch dispatch")
     void generatesApplyWithSwitch() throws IOException {
       Compilation compilation = compile(simpleEffectAlgebra());

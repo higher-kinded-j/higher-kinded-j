@@ -310,6 +310,26 @@ class EffectRoundsTest {
       public @interface Tag {}
       """;
 
+  /** An algebra whose one operation, {@code Print}, is declared beside it. */
+  private static final String PERMITTING_PRINT =
+      """
+      @EffectAlgebra
+      public sealed interface ConsoleOp<A> permits Print {
+        <B> ConsoleOp<B> mapK(Function<? super A, ? extends B> f);
+      }
+      """;
+
+  /** The operation {@link #PERMITTING_PRINT} permits, for another processor to write. */
+  private static final String PRINT =
+      """
+      public record Print<A>(String text, Function<Unit, A> k) implements ConsoleOp<A> {
+        @Override
+        public <B> ConsoleOp<B> mapK(Function<? super A, ? extends B> f) {
+          return new Print<>(text, k.andThen(f));
+        }
+      }
+      """;
+
   /**
    * One place an effect processor reads a type, naming one another processor writes in its first
    * round, with a type it generates and the types written.
@@ -533,6 +553,18 @@ class EffectRoundsTest {
               }
             }
             """),
+        algebra("DbOp", ""),
+        composition("")),
+    ALGEBRA_PERMIT(
+        "an operation the algebra permits",
+        "ConsoleOpOps",
+        Map.of("Print", PRINT),
+        source("ConsoleOp", PERMITTING_PRINT)),
+    ALGEBRA_PERMIT_COMPOSED(
+        "an operation an algebra a composition names permits",
+        "AppEffectsSupport",
+        Map.of("Print", PRINT),
+        source("ConsoleOp", PERMITTING_PRINT),
         algebra("DbOp", ""),
         composition("")),
     PATH_SOURCE_WITNESS_SUPERTYPE(
@@ -850,29 +882,36 @@ class EffectRoundsTest {
 
   @Test
   @DisplayName(
-      "a composition over an algebra permitting an operation another processor writes reads it"
-          + " without asking where it was declared")
-  void aCompositionOverAWrittenPermit() {
-    // Waiting for an operation another processor writes is not supported yet, so the algebra
-    // refuses it; the composition must not stop javac asking for the file of a type it has not
-    // resolved.
+      "an algebra refuses each permit that resolves while another waits, as it would were both"
+          + " written by hand")
+  void anAlgebraRefusesAPermitThatResolvesWhileAnotherWaits() {
+    // Refused only once Print arrived, Shout would go unreported where it never does: nothing is
+    // generated or reported in the last round.
     Compilation compilation =
         compile(
-            new TypeWriter(
-                Map.of("Print", "public record Print<A>(String text) implements ConsoleOp<A> {}")),
+            new TypeWriter(Map.of()),
             List.of(
                 source(
                     "ConsoleOp",
                     """
                     @EffectAlgebra
-                    public sealed interface ConsoleOp<A> permits Print {}
+                    public sealed interface ConsoleOp<A> permits Print, Shout {
+                      <B> ConsoleOp<B> mapK(Function<? super A, ? extends B> f);
+                    }
                     """),
-                algebra("DbOp", ""),
-                composition("")));
+                source(
+                    "Shout",
+                    """
+                    public final class Shout<A> implements ConsoleOp<A> {
+                      @Override
+                      public <B> ConsoleOp<B> mapK(Function<? super A, ? extends B> f) {
+                        return new Shout<>();
+                      }
+                    }
+                    """)));
 
-    assertThat(compilation).hadErrorContaining("Permit must be a record type: Print");
-    Assertions.assertThat(diagnostics(compilation))
-        .noneMatch(diagnostic -> diagnostic.contains("uncaught exception"));
+    assertThat(compilation).hadErrorContaining("Permit must be a record type: " + PKG + ".Shout");
+    assertThat(compilation).hadErrorContaining("cannot find symbol");
   }
 
   @ParameterizedTest(name = "{0}")

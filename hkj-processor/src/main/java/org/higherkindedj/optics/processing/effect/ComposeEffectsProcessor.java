@@ -248,6 +248,18 @@ public class ComposeEffectsProcessor extends AbstractProcessor {
           component);
       return false;
     }
+    if (algebra.getPermittedSubclasses().stream().anyMatch(compositions::stale)) {
+      error(
+          "@ComposeEffects field '"
+              + component.getSimpleName()
+              + "' names "
+              + algebra.getQualifiedName()
+              + ", which @EffectAlgebra rejects because javac shows annotation processors none of"
+              + " the type parameters of one of its operations in this compilation, so its Kind and"
+              + " Ops are not generated.",
+          component);
+      return false;
+    }
     if (algebra.getTypeParameters().size() != 1) {
       error(
           "@ComposeEffects field '"
@@ -325,10 +337,11 @@ public class ComposeEffectsProcessor extends AbstractProcessor {
   /**
    * Whether a component names something javac could not resolve: its type, the algebra it names as
    * {@code Class<XOp<?>>}, a value that algebra's {@code EffectAlgebra} sets, whose targetPackage
-   * names the types the support class composes, or a type one of that algebra's operations holds,
-   * for which the algebra's own support classes wait. Another processor may write any of them. A
-   * type javac hides though a round has brought it (see {@link WaitingEffects#stale}) is not waited
-   * for: the component is checked as naming it, and a hidden algebra is refused.
+   * names the types the support class composes, or an operation that algebra permits or a type one
+   * of its operations holds, for which the algebra's own support classes wait. Another processor
+   * may write any of them. A type javac hides though a round has brought it (see {@link
+   * WaitingEffects#stale}) is not waited for: the component is checked as naming it, and a hidden
+   * algebra, or one permitting a hidden operation, is refused.
    */
   private boolean unresolved(RecordComponentElement component) {
     TypeMirror type = component.asType();
@@ -347,17 +360,19 @@ public class ComposeEffectsProcessor extends AbstractProcessor {
 
   /**
    * Whether an algebra a component names waits for a later round: for a value its {@code
-   * EffectAlgebra} sets, or a type one of its operations holds. The support class names the Kind
-   * and Ops its processor generates once neither does. An algebra without the annotation has none
-   * generated, so it waits for nothing, and {@link #isComposableAlgebra} refuses it in this round.
+   * EffectAlgebra} sets, an operation it permits, or a type one of its operations holds. The
+   * support class names the Kind and Ops its processor generates once none does. An algebra without
+   * the annotation has none generated, so it waits for nothing, and {@link #isComposableAlgebra}
+   * refuses it in this round.
    */
   private boolean algebraWaits(TypeElement algebra) {
     return WaitingEffects.unresolved(algebra, EffectAlgebra.class)
         || (algebra.getAnnotation(EffectAlgebra.class) != null
-            && EffectAlgebraProcessor.componentsWait(
-                processingEnv.getElementUtils(),
-                compositions,
-                EffectAlgebraProcessor.operationsOf(processingEnv.getTypeUtils(), algebra)));
+            && (EffectAlgebraProcessor.componentsWait(
+                    processingEnv.getElementUtils(),
+                    compositions,
+                    EffectAlgebraProcessor.operationsOf(processingEnv.getTypeUtils(), algebra))
+                || EffectAlgebraProcessor.permitsWait(compositions, algebra)));
   }
 
   private void processComposeEffects(RoundEnvironment roundEnv) {
