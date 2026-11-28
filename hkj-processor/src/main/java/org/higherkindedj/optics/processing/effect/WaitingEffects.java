@@ -47,8 +47,10 @@ import org.higherkindedj.optics.processing.util.TypeKey;
  * each type there through {@link #partsOf} and each declaration's supertypes through {@link
  * #supertypesOf}; a value read through a proxy is read only once its type is ready, which is what
  * keeps that read safe. Only a type a declaration in source writes makes a type wait (see {@link
- * #inSource}), as a class file names each of its own types in full; the one exception is an
- * unresolved supertype, which hides the members a bridge reads wherever it is named.
+ * #inSource}), as a class file names each of its own types in full. There are two exceptions: an
+ * unresolved supertype, which hides the members a bridge reads wherever it is named, and an
+ * unresolved permitted subtype of an algebra a round brings (see {@link #broughtByARound}), which
+ * hides one of the operations its classes are generated for.
  *
  * <p>A class file holds a constant as its value, so a type read from one sets no mark. A class
  * literal it names that the classpath lacks reads as an error type, which no later round resolves,
@@ -162,6 +164,18 @@ final class WaitingEffects {
     return outermost.getEnclosingElement() instanceof PackageElement
         && outermost.asType().getKind() == TypeKind.ERROR
         && brought.contains(((TypeElement) outermost).getQualifiedName().toString());
+  }
+
+  /**
+   * Whether a round this processor has seen brought a type, or the type enclosing it, as a root: a
+   * type this compilation compiles from source, or hands the processors by name, as an incremental
+   * build hands over an unchanged one. A type read only from the classpath is never brought.
+   *
+   * @param type a type the processor reads
+   * @return true where a round brought the outermost type enclosing it, or itself where none does
+   */
+  boolean broughtByARound(TypeElement type) {
+    return brought.contains(((TypeElement) outermost(type)).getQualifiedName().toString());
   }
 
   /**

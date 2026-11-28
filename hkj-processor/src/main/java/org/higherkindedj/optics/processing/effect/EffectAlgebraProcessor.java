@@ -18,7 +18,6 @@ import javax.annotation.processing.SupportedAnnotationTypes;
 import javax.lang.model.SourceVersion;
 import javax.lang.model.element.*;
 import javax.lang.model.type.DeclaredType;
-import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.type.TypeVariable;
 import javax.lang.model.util.ElementFilter;
@@ -217,9 +216,10 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
 
   /**
    * Whether an algebra permits a type {@code waiting} waits for (see {@link
-   * WaitingEffects#waitsFor}), such as an operation record another processor writes. Shared with
-   * {@code ComposeEffectsProcessor}, whose support class names what this processor generates for
-   * the algebra.
+   * WaitingEffects#waitsFor}), such as an operation record another processor writes. Every algebra
+   * this processor reads is one a round brings, so it waits for such a permit wherever the algebra
+   * was read from. Shared with {@code ComposeEffectsProcessor}, whose support class names what this
+   * processor generates for the algebra.
    */
   static boolean permitsWait(WaitingEffects waiting, TypeElement algebra) {
     return algebra.getPermittedSubclasses().stream().anyMatch(waiting::waitsFor);
@@ -297,7 +297,7 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
         refuseHiddenPermit(sealedInterface, mirror);
         return null;
       }
-      if (mirror.getKind() == TypeKind.ERROR) {
+      if (waiting.waitsFor(mirror)) {
         continue; // a later round may bring it, and the algebra waits for it (see process)
       }
       Element permitElement = processingEnv.getTypeUtils().asElement(mirror);
@@ -371,7 +371,7 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
    * the failure would land in generated source rather than on the declaration that caused it.
    *
    * <p>Any type variable found here is necessarily the permit's own: it declares exactly one, and a
-   * record nested in an interface is implicitly static, so no enclosing parameter is in scope. That
+   * record is implicitly static wherever it is nested, so no enclosing parameter is in scope. That
    * is the same fact {@link #substituted} relies on.
    */
   private boolean carriesResultType(TypeElement permitType, TypeElement sealedInterface) {
@@ -868,8 +868,8 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
    * Rewrites every type variable in {@code type} to {@code resultType}.
    *
    * <p>A permitted record declares the algebra's result type parameter and may declare no other,
-   * and a sealed interface is implicitly static so no enclosing class's parameter is in scope
-   * either. Every type variable a component can mention is therefore that one.
+   * and a record is implicitly static wherever it is nested, so no enclosing class's parameter is
+   * in scope either. Every type variable a component can mention is therefore that one.
    *
    * <p>Each rebuilt layer is re-annotated. The smart constructors this feeds are emitted into a
    * {@code @NullMarked} class, where dropping a component's {@code @Nullable} would not merely lose
@@ -1126,9 +1126,10 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
 
   /**
    * Refuses an algebra permitting an operation javac hides from the processors though a round
-   * brought it (see {@link WaitingEffects#stale}): with no type parameter of the operation to read,
-   * neither its factory in the Ops nor its case in the interpreter can be written. javac gives the
-   * hidden operation no position, so it is named in full.
+   * brought it (see {@link WaitingEffects#stale}): with neither the operation's type parameter nor
+   * its supertypes to read, this processor cannot check that it carries the algebra's result type,
+   * as its factory in the Ops and its case in the interpreter assume. javac gives the hidden
+   * operation no position, so it is named in full.
    */
   private void refuseHiddenPermit(TypeElement algebra, TypeMirror permit) {
     TypeElement operation = (TypeElement) processingEnv.getTypeUtils().asElement(permit);
@@ -1143,7 +1144,7 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
             + operation.getQualifiedName()
             + "'. "
             + WaitingEffects.HIDDEN_BECAUSE,
-        WaitingEffects.hiddenFix("it", operation));
+        WaitingEffects.hiddenFix("the algebra", operation));
   }
 
   private void error(String msg, Element element) {
