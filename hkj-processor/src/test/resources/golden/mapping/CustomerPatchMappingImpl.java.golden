@@ -134,7 +134,7 @@ public final class CustomerPatchMappingImpl implements CustomerPatchMapping {
       }
       i++;
     }
-    return failures.isEmpty() ? Validated.valid(values) : Validated.invalid(NonEmptyList.of(failures.getFirst(), failures.subList(1, failures.size())));
+    return failures.isEmpty() ? Validated.valid(values) : Validated.invalid(NonEmptyList.of(failures.get(0), failures.subList(1, failures.size())));
   }
 
   /**
@@ -154,7 +154,7 @@ public final class CustomerPatchMappingImpl implements CustomerPatchMapping {
         failures.addAll(located.toJavaList());
       }
     }
-    return failures.isEmpty() ? Validated.valid(values) : Validated.invalid(NonEmptyList.of(failures.getFirst(), failures.subList(1, failures.size())));
+    return failures.isEmpty() ? Validated.valid(values) : Validated.invalid(NonEmptyList.of(failures.get(0), failures.subList(1, failures.size())));
   }
 
   /**
@@ -197,7 +197,7 @@ public final class CustomerPatchMappingImpl implements CustomerPatchMapping {
       Map<@Nullable K, @Nullable V> clone = (Map<@Nullable K, @Nullable V>) identity.clone();
       return clone;
     }
-    Map<@Nullable K, @Nullable V> copy = LinkedHashMap.newLinkedHashMap(values.size());
+    Map<@Nullable K, @Nullable V> copy = new LinkedHashMap<>((int) Math.ceil(values.size() / 0.75));
     for (Map.Entry<? extends K, ? extends V> entry : values.entrySet()) {
       int before = copy.size();
       copy.put(entry.getKey(), entry.getValue());

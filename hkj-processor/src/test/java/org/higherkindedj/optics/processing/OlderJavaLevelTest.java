@@ -45,6 +45,21 @@ class OlderJavaLevelTest {
           source("com.external.Customer", "public record Customer(String name) {}"),
           source("com.external.CustomerDto", "public record CustomerDto(String name) {}"),
           source("com.external.Account", "public record Account(String id) {}"),
+          source("com.external.Basket", "public record Basket(java.util.List<String> items) {}"),
+          source(
+              "com.external.BasketDto", "public record BasketDto(java.util.List<String> items) {}"),
+          source(
+              "com.external.Tags",
+              "public record Tags(java.util.Set<java.util.List<String>> names) {}"),
+          source(
+              "com.external.TagsDto",
+              "public record TagsDto(java.util.Set<java.util.List<String>> names) {}"),
+          source(
+              "com.external.Ledger",
+              "public record Ledger(java.util.Map<String, String> entries) {}"),
+          source(
+              "com.external.LedgerDto",
+              "public record LedgerDto(java.util.Map<String, String> entries) {}"),
           source("com.external.Shape", "public sealed interface Shape permits Circle, Square {}"),
           source("com.external.Circle", "public record Circle(double r) implements Shape {}"),
           source("com.external.Square", "public record Square(double side) implements Shape {}"),
@@ -128,6 +143,19 @@ class OlderJavaLevelTest {
             .formatted(type));
   }
 
+  /**
+   * {@code sources} at {@code --release}, which also hides the JDK API newer than {@code release},
+   * as Maven's {@code maven.compiler.release} does. {@code -source} alone keeps the JDK 25 API.
+   */
+  private static Compilation compiledAtRelease(
+      int release, Processor processor, JavaFileObject... sources) {
+    return javac()
+        .withProcessors(processor)
+        .withClasspath(classpath)
+        .withOptions("--release", Integer.toString(release), "-Xlint:-options")
+        .compile(sources);
+  }
+
   /** {@code sources} at {@code release}, reading the upstream types from their class files. */
   private static Compilation compiledAt(
       int release, Processor processor, JavaFileObject... sources) {
@@ -202,6 +230,78 @@ class OlderJavaLevelTest {
           .hadErrorContaining("@GenerateMerge: this compilation is at Java 11")
           .inFile(DASHBOARD_ASSEMBLY)
           .onLine(9);
+    }
+
+    @Test
+    @DisplayName("@GenerateMapping maps a record holding a list at --release 17")
+    void generateMappingMapsAListAtRelease17() {
+      JavaFileObject spec =
+          JavaFileObjects.forSourceString(
+              "com.example.BasketMapping",
+              """
+              package com.example;
+
+              import com.external.Basket;
+              import com.external.BasketDto;
+              import org.higherkindedj.optics.annotations.GenerateMapping;
+              import org.higherkindedj.optics.annotations.MappingSpec;
+
+              @GenerateMapping
+              public interface BasketMapping extends MappingSpec<Basket, BasketDto> {}
+              """);
+
+      Compilation compilation = compiledAtRelease(17, new MappingProcessor(), spec);
+
+      assertThat(compilation).succeeded();
+      assertThat(compilation).generatedSourceFile("com.example.BasketMappingImpl");
+    }
+
+    @Test
+    @DisplayName("@GenerateMapping maps a record holding a map at --release 17")
+    void generateMappingMapsAMapAtRelease17() {
+      JavaFileObject spec =
+          JavaFileObjects.forSourceString(
+              "com.example.LedgerMapping",
+              """
+              package com.example;
+
+              import com.external.Ledger;
+              import com.external.LedgerDto;
+              import org.higherkindedj.optics.annotations.GenerateMapping;
+              import org.higherkindedj.optics.annotations.MappingSpec;
+
+              @GenerateMapping
+              public interface LedgerMapping extends MappingSpec<Ledger, LedgerDto> {}
+              """);
+
+      Compilation compilation = compiledAtRelease(17, new MappingProcessor(), spec);
+
+      assertThat(compilation).succeeded();
+      assertThat(compilation).generatedSourceFile("com.example.LedgerMappingImpl");
+    }
+
+    @Test
+    @DisplayName("@GenerateMapping maps a record holding a set of lists at --release 17")
+    void generateMappingMapsASetAtRelease17() {
+      JavaFileObject spec =
+          JavaFileObjects.forSourceString(
+              "com.example.TagsMapping",
+              """
+              package com.example;
+
+              import com.external.Tags;
+              import com.external.TagsDto;
+              import org.higherkindedj.optics.annotations.GenerateMapping;
+              import org.higherkindedj.optics.annotations.MappingSpec;
+
+              @GenerateMapping
+              public interface TagsMapping extends MappingSpec<Tags, TagsDto> {}
+              """);
+
+      Compilation compilation = compiledAtRelease(17, new MappingProcessor(), spec);
+
+      assertThat(compilation).succeeded();
+      assertThat(compilation).generatedSourceFile("com.example.TagsMappingImpl");
     }
 
     @Test

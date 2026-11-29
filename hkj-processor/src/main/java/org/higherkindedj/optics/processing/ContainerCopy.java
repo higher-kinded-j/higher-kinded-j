@@ -108,6 +108,14 @@ record ContainerCopy(ContainerCopy.Shape shape, ContainerCopy inner, TypeMirror 
   private static final ClassName ARRAY_LIST = ClassName.get("java.util", "ArrayList");
   private static final ClassName LINKED_HASH_SET = ClassName.get("java.util", "LinkedHashSet");
   private static final ClassName LINKED_HASH_MAP = ClassName.get("java.util", "LinkedHashMap");
+
+  /**
+   * A hash set or map sized to hold every value without a rehash, at the default load factor, as
+   * {@code LinkedHashMap.newLinkedHashMap} sizes one. That factory is from Java 19, and the
+   * generated code compiles from Java 16.
+   */
+  private static final String SIZED_FOR_VALUES = "new $T<>((int) Math.ceil(values.size() / 0.75))";
+
   private static final ClassName IDENTITY_HASH_MAP = ClassName.get("java.util", "IdentityHashMap");
   private static final ClassName SET = ClassName.get("java.util", "Set");
   private static final TypeName ANY = WildcardTypeName.subtypeOf(Object.class);
@@ -744,8 +752,7 @@ record ContainerCopy(ContainerCopy.Shape shape, ContainerCopy inner, TypeMirror 
   }
 
   private static CodeBlock setCopy(NullnessMarks marks) {
-    return copiedInto(
-        Shape.SET, marks, CodeBlock.of("$T.newLinkedHashSet(values.size())", LINKED_HASH_SET));
+    return copiedInto(Shape.SET, marks, CodeBlock.of(SIZED_FOR_VALUES, LINKED_HASH_SET));
   }
 
   private static MethodSpec listHelper(NullnessMarks marks) {
@@ -946,7 +953,7 @@ record ContainerCopy(ContainerCopy.Shape shape, ContainerCopy inner, TypeMirror 
         .addStatement("$T clone = ($T) identity.clone()", map, map)
         .addStatement("return clone")
         .endControlFlow()
-        .addStatement("$T copy = $T.newLinkedHashMap(values.size())", map, LINKED_HASH_MAP)
+        .addStatement("$T copy = " + SIZED_FOR_VALUES, map, LINKED_HASH_MAP)
         .beginControlFlow(
             "for ($T entry : values.entrySet())",
             ParameterizedTypeName.get(

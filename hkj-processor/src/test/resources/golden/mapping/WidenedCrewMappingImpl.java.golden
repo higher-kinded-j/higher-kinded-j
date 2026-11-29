@@ -175,7 +175,7 @@ public final class CrewMappingImpl implements CrewMapping {
       }
       i++;
     }
-    return failures.isEmpty() ? Validated.valid(values) : Validated.invalid(NonEmptyList.of(failures.getFirst(), failures.subList(1, failures.size())));
+    return failures.isEmpty() ? Validated.valid(values) : Validated.invalid(NonEmptyList.of(failures.get(0), failures.subList(1, failures.size())));
   }
 
   /**
@@ -193,7 +193,7 @@ public final class CrewMappingImpl implements CrewMapping {
         failures.addAll(located.toJavaList());
       }
     }
-    return failures.isEmpty() ? Validated.valid(values) : Validated.invalid(NonEmptyList.of(failures.getFirst(), failures.subList(1, failures.size())));
+    return failures.isEmpty() ? Validated.valid(values) : Validated.invalid(NonEmptyList.of(failures.get(0), failures.subList(1, failures.size())));
   }
 
   /**
