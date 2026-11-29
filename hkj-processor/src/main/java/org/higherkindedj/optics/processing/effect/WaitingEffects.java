@@ -54,7 +54,8 @@ import org.higherkindedj.optics.processing.util.TypeKey;
  *
  * <p>A class file holds a constant as its value, so a type read from one sets no mark. A class
  * literal it names that the classpath lacks reads as an error type, which no later round resolves,
- * so a processor that waits on that error type waits for good there.
+ * so a processor that waits on that error type waits for good there. So does an algebra handed over
+ * by name that permits a type the classpath lacks and no round brings.
  *
  * <p>javac can also hide a type a round has brought. Where a class file names a type that is
  * missing until a processor writes it, as in the build after a change in Gradle's incremental
@@ -163,16 +164,19 @@ final class WaitingEffects {
     Element outermost = outermost(((DeclaredType) type).asElement());
     return outermost.getEnclosingElement() instanceof PackageElement
         && outermost.asType().getKind() == TypeKind.ERROR
-        && brought.contains(((TypeElement) outermost).getQualifiedName().toString());
+        && broughtByARound((TypeElement) outermost);
   }
 
   /**
    * Whether a round this processor has seen brought a type, or the type enclosing it, as a root: a
    * type this compilation compiles from source, or hands the processors by name, as an incremental
-   * build hands over an unchanged one. A type read only from the classpath is never brought.
+   * build hands over an unchanged one. A type read only from the classpath is never brought. A
+   * processor first called in a later round has seen none of the rounds before it, so it takes a
+   * type one of them brought for one read from the classpath.
    *
    * @param type a type the processor reads
-   * @return true where a round brought the outermost type enclosing it, or itself where none does
+   * @return true where a round this processor has seen brought the outermost type enclosing it, or
+   *     itself where none encloses it
    */
   boolean broughtByARound(TypeElement type) {
     return brought.contains(((TypeElement) outermost(type)).getQualifiedName().toString());

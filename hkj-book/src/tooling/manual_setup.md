@@ -187,14 +187,14 @@ Where a class file Gradle reads names a type another processor writes, javac sho
 | `@Handles`, naming it as the algebra | checks the interpreter as a clean build does |
 | `@EffectAlgebra`, on it | refuses it, `the support classes of '…' cannot be generated in this compilation`, as its type parameter and `mapK` cannot be read |
 | `@EffectAlgebra`, naming it in an operation's component | generates the classes a clean build does |
-| `@EffectAlgebra`, naming it in the `permits` clause | refuses the algebra, `the support classes of '…' cannot be generated in this compilation`, as the operation's type parameter cannot be read |
+| `@EffectAlgebra`, naming it in the `permits` clause | refuses the algebra, `the support classes of '…' cannot be generated in this compilation`, as the operation's type parameter and supertypes cannot be read |
 | `@ComposeEffects`, naming it as an algebra | refuses the component, `which @EffectAlgebra rejects because javac shows annotation processors none of its type parameters or methods` |
-| `@ComposeEffects`, naming an algebra that permits it | refuses the component, `which @EffectAlgebra rejects because javac shows annotation processors none of the type parameters of its operation '…'` |
+| `@ComposeEffects`, naming an algebra that permits it | refuses the component, `which @EffectAlgebra rejects because javac shows annotation processors none of the type parameters or supertypes of its operation '…'` |
 | `@GeneratePathBridge`, naming it in a bridged signature or a bound | generates the bridge a clean build does |
 | `@GeneratePathBridge`, on an interface extending it | refuses the interface, `the bridge for '…' cannot be generated in this compilation`, whatever that type declares, as the methods it inherits cannot be read |
 | `@GeneratePathBridge` or `@EffectAlgebra`, naming it as a type-use annotation in what it copies | generates what a clean build does, without that annotation, as an optic leaves one off |
 
-An algebra carrying `@EffectAlgebra`, or one permitting such a type, is refused whichever annotation names it. So is a `@GeneratePathBridge` interface with a type another processor writes, which a class file names, anywhere among its supertypes, even a supertype declaring no `@PathVia` method. A clean build generates both, and each incremental build after a change refuses them again, so declare such an algebra, operation or supertype in source to build incrementally.
+An algebra carrying `@EffectAlgebra` that is such a type, or that permits one, is refused whichever annotation names it. So is a `@GeneratePathBridge` interface with a type another processor writes, which a class file names, anywhere among its supertypes, even a supertype declaring no `@PathVia` method. A clean build generates both, and each incremental build after a change refuses them again, so declare such an algebra, operation or supertype in source to build incrementally.
 
 Unregistered third-party processors on the same processor path disable incrementality for the whole source set, so if compile times regress, audit the other entries on the path first. Gradle's `--info` output names the cause of a full recompilation, as in `Full recompilation is required because ...`.
 

@@ -219,7 +219,8 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
    * WaitingEffects#waitsFor}), such as an operation record another processor writes. Every algebra
    * this processor reads is one a round brings, so it waits for such a permit wherever the algebra
    * was read from. Shared with {@code ComposeEffectsProcessor}, whose support class names what this
-   * processor generates for the algebra.
+   * processor generates for the algebra, and which asks it only of an algebra in source or one a
+   * round brings.
    */
   static boolean permitsWait(WaitingEffects waiting, TypeElement algebra) {
     return algebra.getPermittedSubclasses().stream().anyMatch(waiting::waitsFor);
@@ -1140,7 +1141,8 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
         "the support classes of '"
             + algebra.getQualifiedName()
             + "' cannot be generated in this compilation",
-        "javac shows annotation processors none of the type parameters of its operation '"
+        "javac shows annotation processors none of the type parameters or supertypes of its"
+            + " operation '"
             + operation.getQualifiedName()
             + "'. "
             + WaitingEffects.HIDDEN_BECAUSE,
