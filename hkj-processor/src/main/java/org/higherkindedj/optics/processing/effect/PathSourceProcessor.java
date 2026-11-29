@@ -677,7 +677,8 @@ public class PathSourceProcessor extends AbstractProcessor {
    * Notes an errorType and a capability that do not generate recovery methods together: an
    * errorType with a capability below RECOVERABLE is not used, and RECOVERABLE without one has no
    * error type to recover from. A note rather than a warning, since the Path generated either way
-   * is sound, and a processor's warning cannot be suppressed under {@code -Werror}.
+   * is sound, and javac's {@code @SuppressWarnings} does not reach a processor's warning, so a
+   * warning would fail a {@code -Werror} build.
    */
   private void noteRecoveryMismatch(
       TypeElement source,
