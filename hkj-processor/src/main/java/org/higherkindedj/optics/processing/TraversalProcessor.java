@@ -53,10 +53,10 @@ import org.higherkindedj.optics.processing.util.Reachability;
  * sorted one ordered by a wildcard, which it cannot rebuild — is reported as a note where it is
  * declared, because the generated class compiles perfectly well without it and the missing method
  * would otherwise be found at the call site. A note rather than a warning: the annotation has no
- * per-component opt-out and a processor warning cannot be suppressed, so a warning would fail a
- * {@code -Werror} build with no remedy short of changing the record. A component that is not a
- * container at all, a {@code String} or an {@code int}, is passed over silently: not generating for
- * it is the expected outcome, not a gap.
+ * per-component opt-out and javac's {@code @SuppressWarnings} does not reach a processor's warning,
+ * so a warning would fail a {@code -Werror} build with no remedy short of changing the record. A
+ * component that is not a container at all, a {@code String} or an {@code int}, is passed over
+ * silently: not generating for it is the expected outcome, not a gap.
  */
 @AutoService(Processor.class)
 @SupportedAnnotationTypes("org.higherkindedj.optics.annotations.GenerateTraversals")

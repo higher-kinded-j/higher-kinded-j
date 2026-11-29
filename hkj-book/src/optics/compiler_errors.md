@@ -6,7 +6,7 @@ This page is for the moment a build fails and you want to know what the message 
 
 ~~~admonish info title="Error, warning, or note?"
 - An **error** stops the build. Almost everything here is an error.
-- A **warning** stops the build only under `-Werror`. A processor warning cannot be suppressed, so the remedy is the fix rather than an annotation.
+- A **warning** stops the build only under `-Werror`. javac's `@SuppressWarnings` does not reach a processor's warning, so the remedy is the fix rather than an annotation. The exceptions are [`dropped-result`](#viacopyandset-dropped-result) and [`shorter-constructor`](#viaconstructor-shorter-constructor), which the processor checks for itself; their entries say where the annotation goes.
 - A **note** stops nothing. It shows in the compiler output as `Note: ...`, and tells you that something you asked for was quietly not applied.
 
 Rows below and headings on the page say which, wherever it is not an error.
@@ -868,7 +868,7 @@ The component unmistakably holds elements, being a `java.util.Collection` or a `
 
 A component that is not a container at all is passed over without comment: a `String`, an `int`, or a `java.nio.file.Path`, which implements `Iterable` and is why a bare `Iterable` is not the bar.
 
-It is a note rather than a warning on purpose. `@GenerateTraversals` has no per-component opt-out, and a processor warning cannot be suppressed, so a warning would have failed every `-Werror` build with no remedy short of changing the record. A note shows in the compiler output as `Note: ...` and fails nothing.
+It is a note rather than a warning on purpose. `@GenerateTraversals` has no per-component opt-out, and javac's `@SuppressWarnings` does not reach a processor's warning, so a warning would have failed every `-Werror` build with no remedy short of changing the record. A note shows in the compiler output as `Note: ...` and fails nothing.
 ~~~
 
 ~~~admonish example title="A declaration that draws it" collapsible=true
@@ -922,7 +922,7 @@ The plugins are loaded once per compilation, so each failure is reported once, h
 ~~~admonish note title="Why" collapsible=true
 The second sentence says which way: the component is not declared as a `Kind` at all (`List<String> is not declared as a Kind<F, A> component`), the `Kind` is written raw and so names neither a witness nor an element, its witness is a bare or `? super` wildcard (`Kind<?, String>`) that stands for no type and so names no `Traverse` instance, or its witness is one of the record's own type variables (`Kind<F, String>` in a `Holder<F>`, or `Kind<? extends F, String>`, whose wildcard resolves to `F`), which stands for any witness, while a `Traverse` is written for one. The component keeps the path it would have had without the annotation, a plain `FocusPath`, or `.each(EachInstances.listEach())` for a `List`, which compiles and is correct as far as it goes; what is missing is the traversal the annotation asked for.
 
-It is a note rather than an error because nothing is broken: the generated class is sound, and the same declaration without the annotation passes without comment. A warning cannot be suppressed and would fail a `-Werror` build with no remedy short of editing the record.
+It is a note rather than an error because nothing is broken: the generated class is sound, and the same declaration without the annotation passes without comment. javac's `@SuppressWarnings` does not reach a processor's warning, so a warning would fail a `-Werror` build with no remedy short of editing the record.
 ~~~
 
 ~~~admonish example title="A declaration that draws it" collapsible=true
@@ -964,7 +964,7 @@ An `@ImportOptics` on a `package-info.java`, or on a class or interface that doe
 **Fix.** List the classes to import, as `@ImportOptics({Order.class})`, or remove the annotation. On an interface you meant as a spec, extend `OpticsSpec<S>` for the type its optics are for.
 
 ~~~admonish note title="Why" collapsible=true
-A warning, because a build that compiles can still be missing the classes it expected, and the first sign would otherwise be a `cannot find symbol` somewhere else. A processor warning cannot be suppressed, so under `-Werror` the remedy is the fix. A class or interface whose supertype another processor writes is read once the supertype exists, so the warning is not given before then.
+A warning, because a build that compiles can still be missing the classes it expected, and the first sign would otherwise be a `cannot find symbol` somewhere else. `@SuppressWarnings` does not quiet this warning, so under `-Werror` the remedy is the fix. A class or interface whose supertype another processor writes is read once the supertype exists, so the warning is not given before then.
 ~~~
 
 ~~~admonish example title="A declaration that produces it" collapsible=true
@@ -2689,7 +2689,7 @@ Usually that means none was ever written; it can also mean one was hidden, which
 
 Inherited methods do count: a bridge for `StringStore extends Store<String>` picks up `Store`'s, read under `String`. But `@PathVia` is *not* inherited by an override, so a method that overrides an annotated one hides it unless it is annotated too, and that is the usual cause of this message on an interface whose parent is annotated.
 
-A processor warning cannot be suppressed, so a build running `-Werror` treats this as an error.
+`@SuppressWarnings` does not quiet this warning, so a build running `-Werror` treats it as an error.
 ~~~
 
 ~~~admonish example title="A declaration that draws it" collapsible=true
