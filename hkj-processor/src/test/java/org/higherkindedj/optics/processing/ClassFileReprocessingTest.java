@@ -15,7 +15,6 @@ import java.io.Writer;
 import java.nio.file.Path;
 import java.util.Iterator;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
@@ -1533,36 +1532,61 @@ class ClassFileReprocessingTest {
       assertThat(fromClassFiles).isEqualTo(fromSource);
     }
 
+    /** An algebra whose one operation, {@code Print}, another processor writes. */
+    private static final JavaFileObject PRINT_OP =
+        example(
+            "PrintOp",
+            """
+            @EffectAlgebra
+            public sealed interface PrintOp<A> permits Print {
+              <B> PrintOp<B> mapK(Function<? super A, ? extends B> f);
+            }
+            """);
+
+    /** Composes {@link #PRINT_OP} with ConsoleOp. */
+    private static final JavaFileObject PRINT_EFFECTS =
+        example(
+            "AppEffects",
+            """
+            @ComposeEffects
+            public record AppEffects(Class<PrintOp<?>> print, Class<ConsoleOp<?>> console) {}
+            """);
+
+    /** The operation {@link #PRINT_OP} permits, for another processor to write. */
+    private static final String PRINT =
+        """
+        package com.example;
+
+        import java.util.function.Function;
+        import org.higherkindedj.hkt.Unit;
+
+        public record Print<A>(String text, Function<Unit, A> k) implements PrintOp<A> {
+          @Override
+          public <B> PrintOp<B> mapK(Function<? super A, ? extends B> f) {
+            return new Print<>(text, k.andThen(f));
+          }
+        }
+        """;
+
+    static Stream<Arguments> recompiledBesideAHiddenPermit() {
+      return Stream.of(
+          arguments("the algebra", PRINT_OP), arguments("the composition", PRINT_EFFECTS));
+    }
+
     @ParameterizedTest(name = "recompiling {0}")
-    @ValueSource(strings = {"the algebra", "the composition"})
+    @MethodSource("recompiledBesideAHiddenPermit")
     @DisplayName(
         "an algebra permitting an operation another processor writes, which a class file names, is"
             + " refused with why, as is a composition naming it, where the clean build generates both")
-    void aWrittenPermitAClassFileNamesIsRefused(String recompiled) throws IOException {
+    void aWrittenPermitAClassFileNamesIsRefused(String shape, JavaFileObject recompiled)
+        throws IOException {
       // PrintHandler's class file names Print, as PrintOp's does where it is handed over by name,
-      // so
-      // javac hides Print from the processors.
-      JavaFileObject printOp =
-          example(
-              "PrintOp",
-              """
-              @EffectAlgebra
-              public sealed interface PrintOp<A> permits Print {
-                <B> PrintOp<B> mapK(Function<? super A, ? extends B> f);
-              }
-              """);
-      JavaFileObject appEffects =
-          example(
-              "AppEffects",
-              """
-              @ComposeEffects
-              public record AppEffects(Class<PrintOp<?>> print, Class<ConsoleOp<?>> console) {}
-              """);
+      // so javac hides Print from the processors.
       List<JavaFileObject> sources =
           List.of(
-              printOp,
+              PRINT_OP,
               consoleOp(""),
-              appEffects,
+              PRINT_EFFECTS,
               example(
                   "PrintHandler",
                   """
@@ -1571,55 +1595,75 @@ class ClassFileReprocessingTest {
                     public void handlePrint(Print<?> op) {}
                   }
                   """));
-      String print =
-          """
-          package com.example;
-
-          import java.util.function.Function;
-          import org.higherkindedj.hkt.Unit;
-
-          public record Print<A>(String text, Function<Unit, A> k) implements PrintOp<A> {
-            @Override
-            public <B> PrintOp<B> mapK(Function<? super A, ? extends B> f) {
-              return new Print<>(text, k.andThen(f));
-            }
-          }
-          """;
       Run fromSource =
           Reprocessing.fromSource(
-              tmp.resolve("source"), sources, List.of(), writing("com.example.Print", print));
+              tmp.resolve("source"), sources, List.of(), writing("com.example.Print", PRINT));
       Run fromClassFiles =
           Reprocessing.fromClassNames(
               tmp.resolve("class-files"),
               sources,
-              List.of(
-                  Map.of("the algebra", printOp, "the composition", appEffects).get(recompiled)),
+              List.of(recompiled),
               List.of(),
-              writing("com.example.Print", print, print));
+              writing("com.example.Print", PRINT, PRINT));
 
       assertThat(fromSource.diagnostics()).isEmpty();
       assertThat(fromSource.generated())
           .containsKeys("com/example/PrintOpOps.java", "com/example/AppEffectsSupport.java");
-      // Hidden, the operation shows no type parameter, so whether it carries the algebra's result
-      // type, as its factory and its case assume, cannot be checked.
+      // Hidden, the operation shows neither its type parameter nor its supertypes, so whether it
+      // carries the algebra's result type, as its factory and its case assume, cannot be checked.
       assertThat(fromClassFiles.diagnostics())
           .containsExactlyInAnyOrder(
               "ERROR: @ComposeEffects field 'print' names com.example.PrintOp, which @EffectAlgebra"
                   + " rejects because javac shows annotation processors none of the type"
-                  + " parameters of its operation 'com.example.Print' in this compilation, so its"
-                  + " Kind and Ops are not generated.",
+                  + " parameters or supertypes of its operation 'com.example.Print' in this"
+                  + " compilation, so its Kind and Ops are not generated.",
               "ERROR: @EffectAlgebra: the support classes of 'com.example.PrintOp' cannot be"
                   + " generated in this compilation. javac shows annotation processors none of the"
-                  + " type parameters of its operation 'com.example.Print'. A class file this"
-                  + " compilation read, such as one Gradle did not recompile, names it, and another"
-                  + " processor writes it. javac looked the name up as the file was written, found"
-                  + " nothing, and keeps that answer for every processor until the compilation"
-                  + " ends. Build from clean, which compiles every type from source; each"
-                  + " incremental build after a change refuses the algebra again. To build"
+                  + " type parameters or supertypes of its operation 'com.example.Print'. A class"
+                  + " file this compilation read, such as one Gradle did not recompile, names it,"
+                  + " and another processor writes it. javac looked the name up as the file was"
+                  + " written, found nothing, and keeps that answer for every processor until the"
+                  + " compilation ends. Build from clean, which compiles every type from source;"
+                  + " each incremental build after a change refuses the algebra again. To build"
                   + " incrementally, declare 'Print' in source rather than have a processor write"
                   + " it.");
       assertThat(fromClassFiles.generated())
           .doesNotContainKeys("com/example/PrintOpOps.java", "com/example/AppEffectsSupport.java");
+    }
+
+    @Test
+    @DisplayName(
+        "an algebra handed over by name that permits an operation the classpath lacks, which no"
+            + " round brings, generates and reports nothing, as a class literal a class file names")
+    void aPermitNoRoundBringsIsWaitedForSilently() throws IOException {
+      // The algebra waits for it, as for one another processor writes, and no source names it for
+      // javac to report.
+      Compilation clean =
+          javac()
+              .compile(
+                  example(
+                      "PartOp",
+                      """
+                      @EffectAlgebra
+                      public sealed interface PartOp<A> permits PartOp.Only, Gone {
+                        record Only<A>(String text) implements PartOp<A> {}
+                      }
+                      """),
+                  example("Gone", "public record Gone<A>(String text) implements PartOp<A> {}\n"));
+      CompilationSubject.assertThat(clean).succeededWithoutWarnings();
+      Path classes =
+          GeneratorTestHelper.classDirectoryWithout(
+              clean, tmp.resolve("classes"), "com.example.Gone");
+      Run byName =
+          Reprocessing.byName(
+              tmp.resolve("by-name"),
+              classes,
+              List.of("com.example.PartOp"),
+              GeneratorTestHelper.registeredProcessors().toList());
+
+      assertThat(byName.succeeded()).isTrue();
+      assertThat(byName.generated()).isEmpty();
+      assertThat(byName.diagnostics()).isEmpty();
     }
 
     @Test

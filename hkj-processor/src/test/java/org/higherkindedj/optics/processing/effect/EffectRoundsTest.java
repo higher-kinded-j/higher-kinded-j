@@ -882,6 +882,37 @@ class EffectRoundsTest {
 
   @Test
   @DisplayName(
+      "a composition another processor writes, over an algebra in source waiting for an operation"
+          + " no round brings, waits with it and leaves the report to javac")
+  void aWrittenCompositionWaitsWithASourceAlgebra() {
+    // The composition's processor is first called in the round that brings the composition, after
+    // the one that brought the algebra.
+    TypeWriter writer =
+        new TypeWriter(
+            Map.of(
+                "AppEffects",
+                """
+                @ComposeEffects
+                public record AppEffects(Class<ConsoleOp<?>> console, Class<DbOp<?>> db) {}
+                """));
+    Compilation compilation =
+        compile(writer, List.of(source("ConsoleOp", PERMITTING_PRINT), algebra("DbOp", "")));
+
+    assertThat(compilation).failed();
+    Assertions.assertThat(compilation.errors())
+        .isNotEmpty()
+        .allSatisfy(
+            error -> {
+              Assertions.assertThat(error.getMessage(null)).contains("cannot find symbol");
+              Assertions.assertThat(error.getSource().getName()).doesNotStartWith("/SOURCE_OUTPUT");
+            });
+    Assertions.assertThat(writer.roots())
+        .contains(PKG + ".AppEffects")
+        .doesNotContain(PKG + ".AppEffectsSupport");
+  }
+
+  @Test
+  @DisplayName(
       "an algebra refuses each permit that resolves while another waits, as it would were both"
           + " written by hand")
   void anAlgebraRefusesAPermitThatResolvesWhileAnotherWaits() {

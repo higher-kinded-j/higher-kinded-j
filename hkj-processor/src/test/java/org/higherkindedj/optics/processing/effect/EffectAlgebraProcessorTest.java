@@ -412,6 +412,7 @@ class EffectAlgebraProcessorTest {
       Compilation compilation =
           javac()
               .withProcessors(new EffectAlgebraProcessor())
+              .withOptions("-Xlint:unchecked,rawtypes", "-Werror")
               .compile(
                   JavaFileObjects.forSourceString(
                       "test.pkg.LogOp",
