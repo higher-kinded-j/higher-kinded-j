@@ -665,7 +665,7 @@ record NullScan(
 
   private static CodeBlock returnScanned(String argument) {
     return CodeBlock.of(
-        "return failures.isEmpty() ? $T.valid($L) : $T.invalid($T.of(failures.getFirst(),"
+        "return failures.isEmpty() ? $T.valid($L) : $T.invalid($T.of(failures.get(0),"
             + " failures.subList(1, failures.size())))",
         VALIDATED,
         argument,
@@ -1025,7 +1025,7 @@ record NullScan(
         .addStatement("failures.addAll(parsed.getError().toJavaList())")
         .endControlFlow()
         .addStatement(
-            "return $T.invalid($T.of(failures.getFirst(), failures.subList(1, failures.size())))",
+            "return $T.invalid($T.of(failures.get(0), failures.subList(1, failures.size())))",
             VALIDATED,
             NEL)
         .build();
