@@ -63,8 +63,14 @@ public final class SharedStateBook {
     return VTask.delay(() -> "TRK-4471");
   }
 
+  // Lists an order's lines for the packing slip
+  static VTask<List<String>> packingList(Order order) {
+    return VTask.delay(
+        () -> order.lines().stream().map(l -> l.quantity() + " x " + l.sku()).toList());
+  }
+
   // The packing slip, which needs the tracking number the booking gives
-  record Slip(String customer, String tracking) {}
+  record Slip(String customer, List<String> lines, String tracking) {}
 
   // The courier's token service, which issues a new token each time it is asked
   static final class TokenService {
@@ -80,6 +86,23 @@ public final class SharedStateBook {
     return VTask.delay(() -> courier + " with " + token);
   }
 
+  // The courier's depot directory, which counts its lookups
+  static final class DepotDirectory {
+    private final AtomicInteger lookups = new AtomicInteger();
+
+    VTask<String> nearestDepot() {
+      return VTask.delay(
+          () -> {
+            lookups.incrementAndGet();
+            return "Leeds";
+          });
+    }
+
+    int lookups() {
+      return lookups.get();
+    }
+  }
+
   // ANCHOR_END: services
 
   // ANCHOR: desk
@@ -87,11 +110,11 @@ public final class SharedStateBook {
   static final class DispatchDesk {
     private final Promise<Unit> opened = Promise.unsafeCreate();
     private final Ref<Integer> dispatched = Ref.unsafeCreate(0);
-    private final VTask<String> token;
+    private final VTask<String> depot;
 
-    DispatchDesk(TokenService tokens) {
-      // One token for the life of the desk, fetched by the first dispatch
-      this.token = tokens.fetch().memoize().run();
+    DispatchDesk(DepotDirectory directory) {
+      // Makes the cache, not the lookup: the first dispatch looks the depot up
+      this.depot = directory.nearestDepot().memoize().run();
     }
 
     // Opens the desk, which lets every waiting dispatch through
@@ -104,7 +127,7 @@ public final class SharedStateBook {
       return opened
           .get()
           .then(() -> dispatched.updateAndGet(n -> n + 1))
-          .flatMap(n -> token.map(t -> "dispatch " + n + " with " + t));
+          .flatMap(n -> depot.map(d -> "dispatch " + n + " from " + d));
     }
   }
 
@@ -171,11 +194,19 @@ public final class SharedStateBook {
                 label ->
                     Par.map2(
                         bookCourier(ORDER).flatMap(label::complete),
-                        label.get().map(tracking -> new Slip(ORDER.customer().name(), tracking)),
+                        packingList(ORDER)
+                            .flatMap(
+                                lines ->
+                                    label
+                                        .get()
+                                        .map(
+                                            tracking ->
+                                                new Slip(
+                                                    ORDER.customer().name(), lines, tracking))),
                         (_, printed) -> printed));
 
     Slip printed = slip.run();
-    // Slip[customer=Ada, tracking=TRK-4471]
+    // Slip[customer=Ada, lines=[2 x LAMP, 1 x SHADE], tracking=TRK-4471]
     // ANCHOR_END: handover
     System.out.println(printed);
 
@@ -235,8 +266,37 @@ public final class SharedStateBook {
     System.out.println(secondTry);
     System.out.println(thirdTry);
 
+    // ANCHOR: keep_failure
+    AtomicInteger asked = new AtomicInteger();
+    VTask<String> down =
+        VTask.of(
+            () -> {
+              asked.incrementAndGet();
+              throw new IOException("the token service is down");
+            });
+    // Hold a failure as a value, and let an interrupt through
+    VTask<Try<String>> held =
+        down.map(Try::success)
+            .recoverWith(
+                e ->
+                    e instanceof InterruptedException
+                        ? VTask.fail(e)
+                        : VTask.succeed(Try.failure(e)));
+    VTask<Try<String>> remembered = held.memoize().run();
+
+    Try<String> once = remembered.run();
+    // Failure(java.io.IOException: the token service is down)
+    Try<String> twice = remembered.run();
+    // Failure(java.io.IOException: the token service is down)
+    int timesAsked = asked.get();
+    // 1
+    // ANCHOR_END: keep_failure
+    System.out.println(once);
+    System.out.println(twice);
+    System.out.println(timesAsked);
+
     // ANCHOR: path
-    Ref<Integer> served = Ref.of(0).run();
+    Ref<Integer> served = Ref.unsafeCreate(0);
     VTaskPath<Integer> serve = Path.vtaskPath(served.updateAndGet(n -> n + 1));
 
     serve.unsafeRun();
@@ -255,13 +315,17 @@ public final class SharedStateBook {
     System.out.println(bothBranches);
 
     // ANCHOR: desk_use
-    DispatchDesk desk = new DispatchDesk(new TokenService());
+    DepotDirectory directory = new DepotDirectory();
+    DispatchDesk desk = new DispatchDesk(directory);
     VTask<List<String>> day =
         Par.all(List.of(desk.dispatch(), desk.dispatch(), desk.open().map(_ -> "opened")));
 
     List<String> log = day.run().stream().sorted().toList();
-    // [dispatch 1 with token-1, dispatch 2 with token-1, opened]
+    // [dispatch 1 from Leeds, dispatch 2 from Leeds, opened]
+    int lookups = directory.lookups();
+    // 1
     // ANCHOR_END: desk_use
     System.out.println(log);
+    System.out.println(lookups);
   }
 }

@@ -326,10 +326,10 @@ VTask<List<User>> users = conn.use(c ->
 ```
 
 ~~~admonish tip title="See Also"
-For comprehensive documentation on Scope, ScopeJoiner, and Resource, see:
+For Scope, ScopeJoiner, Resource, and the shared state that `Ref`, `Promise` and `memoize()` give, see:
 - [Structured Concurrency](../monads/vtask_scope.md) - Scope and ScopeJoiner
 - [Resource Management](../monads/vtask_resource.md) - Bracket pattern
-- [Shared State](../monads/vtask_shared_state.md) - `Ref`, `Promise` and `memoize()`, which a `VTaskPath` has too
+- [Shared State](../monads/vtask_shared_state.md) - `Ref` and `Promise`, and `memoize()`, which a `VTaskPath` has too
 ~~~
 
 ---
@@ -437,6 +437,7 @@ See [Benchmarks & Performance](../benchmarks.md) for full details, comparison be
 - [VResultPath](path_vresult.md) - The composition of this path with the typed-error half: `VTask<Either<E, A>>` as one railway
 - [Structured Concurrency](../monads/vtask_scope.md) - Scope and ScopeJoiner for task coordination
 - [Resource Management](../monads/vtask_resource.md) - Bracket pattern for safe resource handling
+- [Shared State](../monads/vtask_shared_state.md) - `Ref`, `Promise` and `memoize()` for state that tasks share
 - [IOPath](path_io.md) - Platform thread-based effect path for single-threaded scenarios
 - [Composition Patterns](composition.md) - More composition techniques applicable to all Path types
 - [Patterns and Recipes](patterns.md) - Resilience and resource patterns

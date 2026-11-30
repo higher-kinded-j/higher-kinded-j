@@ -78,7 +78,7 @@ Long `Free`, `State`, `Coyoneda` and `FreeAp` programs run without overflowing t
 - **`@ImportOptics` pairs a JavaBeans-spelt wither with its getter**: a `witheMail` beside `geteMail()` gives an `eMail()` lens.
 - **A `@GenerateFocus` message that offers a navigator asks first for the renames it needs.** Following its fix line no longer leads into another note or error.
 - **A `@GenerateMapping` bean refusal's fix line compiles once followed**, and names the near miss it passed over, such as `setx(int)` beside `Integer getX()`.
-- **`Ref` and `Promise` let `VTask`s share state**, and `memoize()` runs a task once for every branch that needs it.
+- **`Ref` and `Promise` let `VTask`s share state**, and `memoize()` runs a task once and shares its result with every branch that needs it.
 - **A timeout cancels the task it timed out, as a `Scope`'s timeout does**, so a retried timeout leaves no attempt running.
 - **An error type states its own HTTP status**: `@ErrorStatus(409)` on the variant, where the status used to hide in a class-name table or a naming rule.
 ~~~

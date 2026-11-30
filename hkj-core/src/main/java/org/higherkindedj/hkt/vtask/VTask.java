@@ -554,10 +554,10 @@ public interface VTask<A> extends VTaskKind<A> {
    * Returns a task that gives a memoised form of this task: one whose runs share a single result,
    * so this task runs once, and every run after that gives the value it gave.
    *
-   * <p>Making the cache is itself an effect, as creating a {@link Ref} is. Each run of the task
-   * this method returns makes a new memoised task, with an empty cache of its own. So a program
-   * built once and run many times, such as once for each request, computes the value afresh on each
-   * run, and never gives one run a value that another computed.
+   * <p>Making the cache is itself an effect, as creating a {@link Ref} is. The outer task makes the
+   * cache, and the inner one, the memoised task, reads it. Each run of the outer task makes a new
+   * cache, so a program built once and run many times, such as once for each request, computes the
+   * value afresh on each run, and never gives one run a value that another computed.
    *
    * <pre>{@code
    * VTask<Report> report =
@@ -568,25 +568,44 @@ public interface VTask<A> extends VTaskKind<A> {
    *             Report::new));
    * }</pre>
    *
-   * <p>The token is fetched once, however many branches read it. For a value that lasts as long as
-   * a service does, make the cache at the boundary, in a {@code final} field: {@code
-   * fetchToken.memoize().run()}.
+   * <p>The token is fetched once, however many branches read it. Share the memoised task, {@code
+   * token} here, between the branches: flattening it at once, as {@code memoize().flatMap(t -> t)},
+   * makes a new cache on every run and caches nothing.
+   *
+   * <p>For a value that lasts as long as a service does, make the cache at the boundary, in a
+   * {@code final} field: {@code final VTask<Config> config = loadConfig.memoize().run();}. That
+   * {@code run()} makes the cache, not the value: the first run of {@code config} loads it. A
+   * memoised value never expires, so keep one that does, such as a token, in a {@link Ref} beside
+   * its expiry instead.
    *
    * <p>The first run of the memoised task runs this task. Runs that start while it is running wait
-   * for it, parking their virtual threads, and each run after it gives the cached value.
+   * for it, parking their threads, and each run after it gives the cached value. Every run gives
+   * the same object, so make it an immutable one. A task that runs its own memoised form, on its
+   * own thread or another, waits for itself, and waits until it is interrupted.
    *
    * <p><b>A failure is not cached.</b> If the run fails, the runs waiting on it fail with the same
    * exception, and the next run tries again. An effect may fail only for a moment, as on a network
    * error, and a cached failure would outlast it, so a retry around a memoised task would never
-   * succeed. To keep a failure as well, memoise a task that gives it as a value: {@code
-   * task.map(Try::success).recover(Try::failure).memoize()}. A {@link
-   * org.higherkindedj.hkt.lazy.Lazy} does cache a failure, as its computation is pure, so running
-   * it again would fail again.
+   * succeed. To keep a failure as well, memoise a task that gives it as a value, and let an
+   * interrupt through, so that a cancelled run is still handed over:
+   *
+   * <pre>{@code
+   * VTask<Try<Rates>> rates =
+   *     fetchRates
+   *         .map(Try::success)
+   *         .recoverWith(e -> e instanceof InterruptedException
+   *             ? VTask.fail(e)
+   *             : VTask.succeed(Try.failure(e)));
+   * }</pre>
+   *
+   * <p>A {@link org.higherkindedj.hkt.lazy.Lazy} does cache a failure, as its computation is pure,
+   * so running it again would fail again.
    *
    * <p><b>Cancellation.</b> A run that is waiting and is interrupted stops waiting and fails with
    * an {@link InterruptedException}, and the run it waited on carries on. If the run computing the
-   * value is interrupted, it fails, and a run waiting on it takes the work over, so no run fails
-   * with an interrupt that was not its own.
+   * value is cancelled, a run waiting on it takes the work over, so no run fails with an interrupt
+   * that was not its own. A run counts as cancelled when its thread is interrupted, or when it
+   * fails with an {@code InterruptedException}, or with an exception caused by one.
    *
    * @return a task that gives a memoised form of this task. Never null.
    * @see Ref

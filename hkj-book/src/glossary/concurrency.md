@@ -88,7 +88,7 @@ VTask<Result> result = connResource.use(conn ->
 
 ## Promise (VTask)
 
-**Definition:** A cell that is completed once and read many times, for handing a value from one task to others running at the same time. `complete(value)` gives `true` when it set the value and `false` when another completion got there first. `get()` waits until a value arrives, parking its virtual thread, and stops when the thread is interrupted.
+**Definition:** A cell that is completed once and read many times, for handing a value from one task to others running at the same time. `complete(value)` gives `true` when it set the value and `false` when another completion got there first. `get()` waits until a value arrives, parking a virtual thread, and stops when the thread is interrupted.
 
 **Methods:**
 | Method | Use Case |
@@ -103,7 +103,7 @@ VTask<Result> result = connResource.use(conn ->
 
 ## Ref (VTask)
 
-**Definition:** A mutable cell shared by tasks running at the same time, whose reads and writes are themselves `VTask`s, so nothing happens until the program runs. Each update is atomic, and no update is lost under contention. An update's function may run more than once when another task writes first, so it must be pure. `Ref.of` makes the cell as an effect, and `Ref.unsafeCreate` makes it at once, for a `final` field.
+**Definition:** A mutable cell shared by tasks running at the same time, whose reads and writes are themselves `VTask`s, so nothing happens until the program runs. Each update is atomic, and no update is lost under contention. An update's function may run more than once when another task writes first, so it must be pure, and the value should be immutable. `Ref.of` makes the cell as an effect, and `Ref.unsafeCreate` makes it at once, for a `final` field.
 
 **Methods:**
 | Method | Use Case |

@@ -140,7 +140,8 @@ class PromiseTest {
     }
 
     @Test
-    @DisplayName("the issue example hands a value from a producer to a reader running beside it")
+    @DisplayName(
+        "the class javadoc example hands a value from a producer to a reader running beside it")
     void handsOverBetweenParallelTasks() {
       VTask<String> producer = VTask.delay(() -> "produced");
 

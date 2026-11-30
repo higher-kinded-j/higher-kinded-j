@@ -190,12 +190,39 @@ class VTaskMemoizeTest {
             runs.incrementAndGet();
             throw new IOException("unavailable");
           };
-      VTask<Try<String>> memoised = failing.map(Try::success).recover(Try::failure).memoize().run();
+      VTask<Try<String>> memoised = keepingFailure(failing).memoize().run();
 
       assertThatTry(memoised.run()).isFailure().hasExceptionOfType(IOException.class);
       assertThatTry(memoised.run()).isFailure().hasExceptionOfType(IOException.class);
       assertThat(runs).hasValue(1);
     }
+
+    @Test
+    @DisplayName("a failure whose causes loop back on themselves is shared, not taken for a cancel")
+    void cyclicCausesAreAFailure() throws InterruptedException {
+      IllegalStateException outer = new IllegalStateException("outer");
+      IllegalArgumentException inner = new IllegalArgumentException("inner", outer);
+      outer.initCause(inner);
+      Gated gated = new Gated();
+      VTask<String> memoised = gated.task(VTask.fail(outer)).memoize().run();
+      Run<String> first = Run.start(memoised);
+      assertThat(gated.started.await(5, TimeUnit.SECONDS)).isTrue();
+      Run<String> waiting = Run.start(memoised);
+      awaitParked(waiting.thread());
+
+      gated.released.countDown();
+
+      assertThatTry(first.await()).hasExceptionSatisfying(e -> assertThat(e).isSameAs(outer));
+      assertThatTry(waiting.await()).hasExceptionSatisfying(e -> assertThat(e).isSameAs(outer));
+      assertThat(gated.runs).hasValue(1);
+    }
+  }
+
+  /** The javadoc's way to keep a failure: hold it as a value, and let an interrupt through. */
+  static <A> VTask<Try<A>> keepingFailure(VTask<A> task) {
+    return task.map(Try::success)
+        .recoverWith(
+            e -> e instanceof InterruptedException ? VTask.fail(e) : VTask.succeed(Try.failure(e)));
   }
 
   @Nested
@@ -275,6 +302,80 @@ class VTaskMemoizeTest {
       assertThatTry(first.await()).isFailure().hasExceptionOfType(IOException.class);
       assertThatTry(waiting.await()).hasValue("value");
       assertThat(runs).hasValue(2);
+    }
+
+    @Test
+    @DisplayName(
+        "a computing run whose interrupt the task wrapped in its own exception is handed over")
+    void wrappedInterruptHandsOver() throws InterruptedException {
+      AtomicInteger runs = new AtomicInteger();
+      CountDownLatch firstStarted = new CountDownLatch(1);
+      VTask<String> sleepy =
+          () -> {
+            if (runs.incrementAndGet() == 1) {
+              firstStarted.countDown();
+              Thread.sleep(10_000); // interrupted by the test
+            }
+            return "value";
+          };
+      VTask<String> memoised =
+          sleepy
+              .mapError(e -> new IllegalStateException("the token service failed", e))
+              .memoize()
+              .run();
+      Run<String> first = Run.start(memoised);
+      assertThat(firstStarted.await(5, TimeUnit.SECONDS)).isTrue();
+      Run<String> waiting = Run.start(memoised);
+      awaitParked(waiting.thread());
+
+      first.thread().interrupt();
+
+      assertThatTry(first.await()).isFailure().hasExceptionOfType(IllegalStateException.class);
+      assertThatTry(waiting.await()).hasValue("value");
+      assertThat(runs).hasValue(2);
+    }
+
+    @Test
+    @DisplayName(
+        "a cancelled computing run is still handed over when the task keeps failures as Try")
+    void keepingFailureStillHandsOver() throws InterruptedException {
+      AtomicInteger runs = new AtomicInteger();
+      CountDownLatch firstStarted = new CountDownLatch(1);
+      VTask<String> sleepy =
+          () -> {
+            if (runs.incrementAndGet() == 1) {
+              firstStarted.countDown();
+              Thread.sleep(10_000); // interrupted by the test
+            }
+            return "value";
+          };
+      VTask<Try<String>> memoised = keepingFailure(sleepy).memoize().run();
+      Run<Try<String>> first = Run.start(memoised);
+      assertThat(firstStarted.await(5, TimeUnit.SECONDS)).isTrue();
+      Run<Try<String>> waiting = Run.start(memoised);
+      awaitParked(waiting.thread());
+
+      first.thread().interrupt();
+
+      assertThatTry(first.await()).isFailure().hasExceptionOfType(InterruptedException.class);
+      assertThatTry(waiting.await()).hasValue(Try.success("value"));
+      assertThatTry(memoised.runSafe()).hasValue(Try.success("value"));
+      assertThat(runs).hasValue(2);
+    }
+
+    @Test
+    @DisplayName("a task that runs its own memoised form waits for itself until interrupted")
+    void runningItselfWaitsUntilInterrupted() throws InterruptedException {
+      AtomicReference<VTask<String>> self = new AtomicReference<>();
+      VTask<String> recursive = () -> self.get().execute();
+      VTask<String> memoised = recursive.memoize().run();
+      self.set(memoised);
+      Run<String> run = Run.start(memoised);
+
+      awaitParked(run.thread());
+      run.thread().interrupt();
+
+      assertThatTry(run.await()).isFailure().hasExceptionOfType(InterruptedException.class);
     }
   }
 }

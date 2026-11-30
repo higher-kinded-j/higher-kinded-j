@@ -18,6 +18,7 @@ import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import org.higherkindedj.example.book.foundations.sharedstate.SharedStateBook.DepotDirectory;
 import org.higherkindedj.example.book.foundations.sharedstate.SharedStateBook.DispatchDesk;
 import org.higherkindedj.example.book.foundations.sharedstate.SharedStateBook.TokenService;
 import org.higherkindedj.hkt.Pair;
@@ -137,10 +138,19 @@ class SharedStateBookTest {
                   label ->
                       Par.map2(
                           bookCourier(ORDER).flatMap(label::complete),
-                          label.get().map(tracking -> new SharedStateBook.Slip("Ada", tracking)),
+                          SharedStateBook.packingList(ORDER)
+                              .flatMap(
+                                  lines ->
+                                      label
+                                          .get()
+                                          .map(
+                                              tracking ->
+                                                  new SharedStateBook.Slip(
+                                                      "Ada", lines, tracking))),
                           (_, printed) -> printed));
 
-      assertThat(slip.run()).isEqualTo(new SharedStateBook.Slip("Ada", "TRK-4471"));
+      assertThat(slip.run())
+          .isEqualTo(new SharedStateBook.Slip("Ada", List.of("2 x LAMP", "1 x SHADE"), "TRK-4471"));
     }
 
     @Test
@@ -245,7 +255,15 @@ class SharedStateBookTest {
                 attempts.incrementAndGet();
                 throw new IOException("the token service is busy");
               });
-      VTask<Try<String>> token = busy.map(Try::success).recover(Try::failure).memoize().run();
+      VTask<Try<String>> token =
+          busy.map(Try::success)
+              .recoverWith(
+                  e ->
+                      e instanceof InterruptedException
+                          ? VTask.fail(e)
+                          : VTask.succeed(Try.failure(e)))
+              .memoize()
+              .run();
 
       assertThatTry(token.run()).isFailure();
       assertThatTry(token.run()).isFailure();
@@ -258,9 +276,11 @@ class SharedStateBookTest {
   class DeskClaims {
 
     @Test
-    @DisplayName("a dispatch waits until the desk opens, and every dispatch shares the token")
+    @DisplayName("a dispatch waits until the desk opens, and the depot is looked up once")
     void dispatchWaitsForTheDesk() throws InterruptedException {
-      DispatchDesk desk = new DispatchDesk(new TokenService());
+      DepotDirectory directory = new DepotDirectory();
+      DispatchDesk desk = new DispatchDesk(directory);
+      assertThat(directory.lookups()).isZero();
       AtomicReference<Try<String>> dispatched = new AtomicReference<>();
       Thread dispatcher = Thread.ofVirtual().start(() -> dispatched.set(desk.dispatch().runSafe()));
 
@@ -269,8 +289,9 @@ class SharedStateBookTest {
       assertThat(desk.open().run()).isTrue();
 
       assertThat(dispatcher.join(Duration.ofSeconds(5))).isTrue();
-      assertThatTry(dispatched.get()).hasValue("dispatch 1 with token-1");
-      assertThat(desk.dispatch().run()).isEqualTo("dispatch 2 with token-1");
+      assertThatTry(dispatched.get()).hasValue("dispatch 1 from Leeds");
+      assertThat(desk.dispatch().run()).isEqualTo("dispatch 2 from Leeds");
+      assertThat(directory.lookups()).isEqualTo(1);
       assertThat(desk.open().run()).isFalse();
     }
   }

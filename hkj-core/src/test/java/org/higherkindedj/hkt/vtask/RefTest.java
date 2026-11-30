@@ -157,7 +157,7 @@ class RefTest {
     }
 
     @Test
-    @DisplayName("the issue example counts each item once, from tasks run at the same time")
+    @DisplayName("the class javadoc example counts each item once, from tasks run at the same time")
     void countsItemsInParallel() {
       List<String> items = List.of("a", "b", "c", "d", "e");
 

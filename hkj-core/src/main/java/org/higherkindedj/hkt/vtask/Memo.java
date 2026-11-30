@@ -4,11 +4,13 @@ package org.higherkindedj.hkt.vtask;
 
 import java.util.Objects;
 import org.higherkindedj.hkt.Pair;
+import org.higherkindedj.hkt.Unit;
 
 /**
  * The cache behind {@link VTask#memoize()}, built from the two primitives: a {@link Ref} that says
  * where the cache stands, and a {@link Promise} for each run that computes the value, which the
- * runs that start meanwhile wait on.
+ * runs that start meanwhile wait on. A run that finds the value cached, or being computed, writes
+ * nothing and makes no {@code Promise}.
  *
  * @param <A> the type of the value
  */
@@ -16,6 +18,9 @@ final class Memo<A> {
 
   private static final String NULL_RESULT =
       "the task returned null, and a VTask always gives a value";
+
+  /** How far {@link #cancelled} follows a chain of causes, which may loop back on itself. */
+  private static final int MAX_CAUSES = 32;
 
   /** Where the cache stands: empty, being computed, or holding the value. */
   private sealed interface Phase<A> permits Empty, Computing, Cached {}
@@ -59,40 +64,42 @@ final class Memo<A> {
    * is neither, a run that computes it.
    */
   private VTask<A> run() {
-    return Promise.<Outcome<A>>create()
-        .flatMap(
-            mine ->
-                state.<VTask<A>>modify(
-                    current ->
-                        switch (current) {
-                          case Empty<A> _ -> Pair.of(new Computing<>(mine), compute(mine));
-                          case Computing<A>(Promise<Outcome<A>> theirs) ->
-                              Pair.of(current, await(theirs));
-                          case Cached<A>(A value) -> Pair.of(current, VTask.succeed(value));
-                        }))
+    return state
+        .<VTask<A>>modify(
+            current ->
+                switch (current) {
+                  case Empty<A> _ -> {
+                    // Only the run that claims the work needs a Promise, and an unshared one is
+                    // pure
+                    Promise<Outcome<A>> mine = Promise.unsafeCreate();
+                    yield Pair.of(new Computing<>(mine), compute(mine));
+                  }
+                  case Computing<A>(Promise<Outcome<A>> theirs) -> Pair.of(current, await(theirs));
+                  case Cached<A>(A value) -> Pair.of(current, VTask.succeed(value));
+                })
         .flatMap(next -> next);
   }
 
   /** Runs the task, caches a value, and settles {@code mine} for the runs waiting on it. */
   private VTask<A> compute(Promise<Outcome<A>> mine) {
     return () -> {
+      // Built before the task runs, so that a failure near the stack's limit can still empty the
+      // cache; emptied first, so that later runs never wait on a Promise nothing will complete
+      VTask<Unit> empty = state.set(new Empty<>());
       A value;
       try {
         value = Objects.requireNonNull(task.execute(), NULL_RESULT);
       } catch (Throwable failure) {
         // A failure is not cached, so the next run computes the value again
-        Outcome<A> outcome = cancelled(failure) ? new Abandoned<>() : new Failed<>(failure);
-        settle(new Empty<>(), mine, outcome).execute();
+        empty.execute();
+        mine.complete(cancelled(failure) ? new Abandoned<>() : new Failed<>(failure)).execute();
         throw failure;
       }
-      settle(new Cached<>(value), mine, new Computed<>(value)).execute();
+      // Cached first, so a run woken by the Promise and every later run see the same value
+      state.set(new Cached<>(value)).execute();
+      mine.complete(new Computed<>(value)).execute();
       return value;
     };
-  }
-
-  /** Records where the cache now stands, then wakes the runs waiting on {@code mine}. */
-  private VTask<Boolean> settle(Phase<A> next, Promise<Outcome<A>> mine, Outcome<A> outcome) {
-    return state.set(next).then(() -> mine.complete(outcome));
   }
 
   /** Waits for the run computing the value, and gives what it gave, or computes the value. */
@@ -109,10 +116,19 @@ final class Memo<A> {
   }
 
   /**
-   * Whether a run failed because it was cancelled: an interrupt that is not the waiting runs' own,
-   * so one of them computes the value instead of failing with it.
+   * Whether a run failed because it was cancelled: its thread is interrupted, or an {@link
+   * InterruptedException} is the failure or one of its causes, as when the task wraps it in an
+   * exception of its own. That interrupt is not the waiting runs' own, so one of them computes the
+   * value instead of failing with it.
    */
   private static boolean cancelled(Throwable failure) {
-    return failure instanceof InterruptedException || Thread.currentThread().isInterrupted();
+    Throwable cause = failure;
+    for (int depth = 0; cause != null && depth < MAX_CAUSES; depth++) {
+      if (cause instanceof InterruptedException) {
+        return true;
+      }
+      cause = cause.getCause();
+    }
+    return Thread.currentThread().isInterrupted();
   }
 }

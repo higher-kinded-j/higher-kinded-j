@@ -295,8 +295,14 @@ public sealed interface VTaskPath<A> extends VTaskKind<A>, Effectful<VTaskPath<?
    *         token.via(orders::recent).zipWith(token.via(orders::pending), Report::new));
    * }</pre>
    *
+   * <p>Share the memoised path, {@code token} here, between the branches: flattening it at once
+   * makes a new cache on every run and caches nothing. For a cache that lasts as long as a service,
+   * keep {@code loadConfig.memoize().unsafeRun()} in a {@code final} field, which makes the cache,
+   * not the value.
+   *
    * <p>A failure is not cached: the runs waiting on a failed run fail with the same exception, and
-   * the next run tries again, so {@code withRetry} around a memoised path retries as expected.
+   * the next run tries again, so {@code withRetry} around a memoised path runs it again on each
+   * attempt.
    *
    * @return a VTaskPath that gives a memoised form of this one
    */

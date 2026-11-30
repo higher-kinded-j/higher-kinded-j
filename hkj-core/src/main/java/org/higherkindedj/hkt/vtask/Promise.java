@@ -27,12 +27,15 @@ import org.higherkindedj.hkt.util.validation.Validation;
  * gives {@code false}. So several tasks may race to complete one {@code Promise}, as the tasks in a
  * {@link Par#race} do, and the losers need no error handling. A {@code Promise} holds a value,
  * never {@code null}, and never a failure: to hand a failure over, complete it with a value that
- * says what went wrong, such as an {@code Either} or a {@code Try}.
+ * says what went wrong, such as an {@code Either} or a {@code Try}. Every reader gets the same
+ * object, so complete it with an immutable one.
  *
- * <p>{@link #get()} waits by parking its virtual thread, which frees the carrier thread for other
- * work: it never spins, and never pins the carrier. A wait that is interrupted, such as that of the
- * loser in a {@link Par#race} or of a task in a {@link Scope} that shuts down, stops, and the
- * {@code Promise} keeps nothing of it.
+ * <p>{@link #get()} never spins. On a virtual thread, as {@link Par}, {@link Scope} and {@link
+ * VTask#runAsync()} run a task, it waits by parking the thread, which frees the carrier thread for
+ * other work and never pins it. Run with {@link VTask#run()} on a platform thread, it blocks that
+ * thread until the value arrives. A wait that is interrupted, such as that of the loser in a {@link
+ * Par#race} or of a task in a {@link Scope} that shuts down, stops, and the {@code Promise} keeps
+ * nothing of it.
  *
  * <p>Create a {@code Promise} with {@link #create}, which makes the cell when its task runs, so
  * each run of a program has a cell of its own. For a cell that must exist before any program runs,
@@ -61,10 +64,10 @@ public final class Promise<A> {
   }
 
   /**
-   * Creates a {@code Promise} that is not yet completed at once, outside any task. Use it where the
-   * cell must exist before any program runs, such as a {@code final} field of a service; inside a
-   * program, use {@link #create}, so that each run has a cell of its own. Like {@link VTask#run()},
-   * it crosses the boundary between describing work and doing it.
+   * Creates, at once and outside any task, a {@code Promise} that is not yet completed. Use it
+   * where the cell must exist before any program runs, such as a {@code final} field of a service;
+   * inside a program, use {@link #create}, so that each run has a cell of its own. Like {@link
+   * VTask#run()}, it crosses the boundary between describing work and doing it.
    *
    * @param <A> the type of the value the cell will hold
    * @return a new {@code Promise}. Never null.
@@ -94,10 +97,10 @@ public final class Promise<A> {
    * Returns a task that gives the value, waiting until one arrives if this {@code Promise} is not
    * yet completed.
    *
-   * <p>The wait parks the virtual thread. If the thread is interrupted, the wait stops and the task
-   * fails with an {@link InterruptedException}, as {@code Thread.sleep} does, so a cancelled
-   * reader, such as the loser in a {@link Par#race}, is never left waiting. The {@code Promise}
-   * keeps nothing of a reader that stopped.
+   * <p>The wait parks a virtual thread, and blocks a platform thread. If the thread is interrupted,
+   * the wait stops and the task fails with an {@link InterruptedException}, as {@code Thread.sleep}
+   * does, so a cancelled reader, such as the loser in a {@link Par#race}, is never left waiting.
+   * The {@code Promise} keeps nothing of a reader that stopped.
    *
    * @return a task that gives the value. Never null.
    */

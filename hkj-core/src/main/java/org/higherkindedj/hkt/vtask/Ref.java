@@ -28,7 +28,10 @@ import org.higherkindedj.hkt.util.validation.Validation;
  * }</pre>
  *
  * <p>A {@code Ref} always holds a value, never {@code null}. Each write is atomic, and no update is
- * lost when many tasks update the cell at once.
+ * lost when many tasks update the cell at once. The cell guards which object it holds, not what is
+ * inside that object, and {@link #get()} gives every task the same one. So hold an immutable value,
+ * such as a record or a {@code List.copyOf}, and give each update a new one: a list changed in
+ * place loses elements, however the cell is updated.
  *
  * <p><b>Functions run again under contention.</b> {@link #update}, {@link #updateAndGet}, {@link
  * #getAndUpdate} and {@link #modify} apply their function to the current value, then store the

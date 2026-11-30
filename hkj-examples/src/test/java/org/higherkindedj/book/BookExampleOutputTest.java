@@ -190,7 +190,7 @@ class BookExampleOutputTest {
           Map.entry("SafeGetters", 1),
           Map.entry("ScopeBook", 10),
           Map.entry("SelectiveBook", 4),
-          Map.entry("SharedStateBook", 17),
+          Map.entry("SharedStateBook", 21),
           Map.entry("SparsePatchBook", 5),
           Map.entry("StandardCodecsBook", 2),
           Map.entry("StateBook", 5),
