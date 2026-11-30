@@ -166,9 +166,17 @@ Where a name was lost that way, what each processor does depends on whether the 
 |---|---|
 | A `@GenerateMerge` spec, whose Impl names each source in its null check | Refuses it: `merge method '…' was read from a class file that records no parameter names` |
 | A client binding written without its name, as a bare `@PathVariable`, on a method inherited from a base that Gradle did not recompile, or from a jar | Refuses the binding, `cannot name the binding of`, as [Declarative HTTP Clients](../spring/declarative_http_clients.md#generic-clients) says |
-| Any other method a generator writes again from a class file | Names its parameters `arg0`, `arg1`, which changes nothing a program does |
+| A `@GeneratePathBridge` method, or any other a generator writes again from a class file | Names its parameters `arg0`, `arg1`, which changes nothing a program does |
 
-`@GenerateMapping`, `@GenerateMerge`, `@GenerateErrorEnvelope`, `@GenerateIsos`, `@PathSource` and `@HkjHttpClient` refuse a class name that a hand-written class already has, as a clean build does. Where Gradle reads that class from its class file, the message is `the generated class '…' has the name of a class on the classpath`, or for a Path `A type of that name is already on the classpath`. Only a class file carrying HKJ's `@Generated`, which every generator writes, is a generator's to replace. A hand-written class added after its client is the exception: Gradle reruns `@HkjHttpClient` only on a client it recompiles, so the clash is reported when the client next compiles, or by a clean build. The other generators do not refuse a class file's name yet.
+Before it writes a class, every generator checks the class, if any, that already has its name:
+
+| A class of the generated name | What the generator does |
+|---|---|
+| Without HKJ's `@Generated`, as a hand-written class or another processor's is | Refuses the name: `has the name of a class no HKJ generator wrote` |
+| Carrying `@Generated`, read from a class file: this build's earlier output, or another build's, as a dependency's is | Writes over it, as javac does, which `-Xlint:processing` reports |
+| Carrying `@Generated`, declared in a source, as an earlier build's generated sources compiled again are | Cannot write it, as javac's Filer refuses: `a generated class of that name already exists` |
+
+A clean build and an incremental one refuse alike. A generator takes a class carrying `@Generated` for HKJ's own output, so a class of your own must not carry it. A build compiling a type a second time, as a multi-release overlay does, reads its first build's classes as a dependency's, so a generator writes over another build's output rather than refuse it. The `@HkjHttpClient` processor refuses a hand-written class added after the client whose name it takes only when that client next compiles, or in a clean build.
 
 A class file keeps no annotation retained in source alone, so what such an annotation decides happens only where Gradle compiles its type from source:
 

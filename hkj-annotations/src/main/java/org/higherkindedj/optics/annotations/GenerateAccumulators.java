@@ -48,8 +48,8 @@ import java.lang.annotation.Target;
 public @interface GenerateAccumulators {
 
   /**
-   * Maximum arity for the generated stage families. The ceiling is 12, matching the shipped {@code
-   * FunctionN} and {@code TupleN} arities.
+   * Maximum arity for the generated stage families, at most {@link ArityCeilings#ASSEMBLY}, where
+   * the shipped {@code FunctionN} and {@code TupleN} arities end.
    *
    * @return the maximum arity (default 12)
    */

@@ -5947,8 +5947,11 @@ class MappingProcessorTest {
               """);
       Compilation compilation = compile(nested, topLevel);
       assertThat(compilation).failed();
-      assertThat(compilation).hadErrorContaining("the class already exists");
-      assertThat(compilation).hadErrorContaining("Rename one of the colliding specs");
+      assertThat(compilation)
+          .hadErrorContaining(
+              "a generated class of that name already exists. Nested specs join their enclosing"
+                  + " simple names");
+      assertThat(compilation).hadErrorContaining("whose Impl takes its name.");
     }
 
     @Test
@@ -6950,7 +6953,7 @@ class MappingProcessorTest {
       Assertions.assertThat(messages)
           .singleElement()
           .asString()
-          .contains("could not write the generated mapping for 'BrokenMapping'")
+          .contains("could not write the generated class 'com.example.Broken'")
           .contains("disk full")
           .contains("Check build-output permissions and free disk space");
     }

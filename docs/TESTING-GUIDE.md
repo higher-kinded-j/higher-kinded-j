@@ -1583,13 +1583,19 @@ writes something else from a class file. Three nets catch one:
 
 - **`ClassFileReprocessingTest` compiles a generator's sources twice.** Its `Reprocessing`
   harness runs a clean build, then the build Gradle runs after one unrelated change: generated
-  output deleted, every annotated type handed to javac by name. The two must generate and report
-  the same. It covers `@GenerateMapping`, `@GenerateMerge`, `@GenerateIsos`,
-  `@GenerateErrorEnvelope` and `@PathSource`, and `OpticsRoundsTest` covers more, as below; the
-  other generators are not covered yet. A new
-  generator, or a new shape of an existing one, adds its sources to `generators()`, and its
-  generated class to `generatedNames()`, which holds it to refusing a name a hand-written class
-  file already has.
+  output deleted, every annotated type handed to javac by name, an annotated package's
+  `package-info.java` compiled again, and the output written into the directory the first build
+  wrote. The two must generate and report the same. Every generator has its sources in
+  `generators()`, and its generated class in `generatedNames()`, which holds it to refusing a name
+  a hand-written class already has, in source or in a class file, with one message.
+  `everyGeneratorHasACase` fails for a generator Gradle registers as aggregating that lacks a row in
+  either, so a new generator adds both; a new shape of an existing one adds its sources too.
+  `ProcessorArchitectureRules` holds every generated file to `GeneratedNames`, the one writer.
+  `againstClassFiles` compiles against an earlier build in the class output, as Gradle's
+  incremental build does, and `againstDependency` against one beside it, as a dependency's.
+  compile-testing keeps its class output in memory, so classes laid out with `classDirectory` and
+  `classpathWith` always read as a dependency's, never as the source set's own earlier output: test
+  an incremental build through the harness.
 - **`OpticsRoundsTest` runs the harness with another processor beside the generators.** A
   `Supplier` of processors passed to `fromSource` or `fromClassNames` runs them ahead of the
   registered ones in each build, as another library's processor writing a type the sources name.
@@ -1605,8 +1611,8 @@ writes something else from a class file. Three nets catch one:
 The client processor is registered as isolating, so Gradle never hands it a client by name.
 `HkjHttpClientProcessorIsolationTest` holds each generated file to naming the client, and only the
 client, as its originating element, and the processor to the lookups by name it makes. It also
-checks that a hand-written class file of each generated name is refused, and that a previous
-build's output is written again.
+checks that a hand-written class of each generated name, in source or as a class file, is refused,
+and that a previous build's output is written again.
 
 ### Running Processor Tests
 

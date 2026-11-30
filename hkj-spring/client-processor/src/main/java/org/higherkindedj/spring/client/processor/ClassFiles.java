@@ -25,12 +25,13 @@ import javax.tools.JavaFileObject;
 /**
  * Reads what javax.lang.model leaves out about a class file: how it retains an annotation type
  * javac could not resolve, and whether it records a method's parameter names. It also says whether
- * an element was read from one, and whether a generated name would replace a class read from one.
+ * an element was read from one, and whether a class no HKJ generator wrote already has a generated
+ * name.
  *
- * <p>hkj-processor's {@code ProcessorUtils} answers the parameter-name, class-file and
- * generated-name questions the same way. They are copied rather than shared because depending on
- * hkj-processor would join it to this processor on the consumer's processor path, as {@link
- * TypeNames} says; if one copy changes, the other should.
+ * <p>hkj-processor's {@code ProcessorUtils} answers the parameter-name and class-file questions the
+ * same way, and its {@code GeneratedNames} the generated-name one. They are copied rather than
+ * shared because depending on hkj-processor would join it to this processor on the consumer's
+ * processor path, as {@link TypeNames} says; if one copy changes, the other should.
  */
 final class ClassFiles {
 
@@ -151,17 +152,17 @@ final class ClassFiles {
   }
 
   /**
-   * Whether writing a source named {@code qualifiedName} would replace a class no HKJ generator
-   * wrote: one read from a class file that carries no HKJ {@code
+   * Whether a class named {@code qualifiedName} is one no HKJ generator wrote: declared in a source
+   * of this compilation, or read from a class file, without HKJ's {@code
    * org.higherkindedj.optics.annotations.Generated}, such as a dependency's, or a hand-written
    * class Gradle's incremental build did not recompile. javac's Filer refuses a name a source of
-   * this compilation declares, but writes over a class file with no more than a warning.
-   * hkj-processor's {@code ProcessorUtils.replacesUngeneratedClass} answers the same way.
+   * this compilation declares, in words that name no generator, and writes over a class file with
+   * no more than a warning. hkj-processor's {@code GeneratedNames.refusalOf} answers the same way.
    */
-  boolean replacesUngeneratedClass(String qualifiedName) {
+  boolean takenByUngeneratedClass(String qualifiedName) {
     TypeElement taken = elements.getTypeElement(qualifiedName);
     return taken != null
-        && classFileOf(taken).isPresent()
+        && fileOf(taken).isPresent()
         && taken.getAnnotationMirrors().stream()
             .noneMatch(
                 mirror ->
@@ -171,9 +172,21 @@ final class ClassFiles {
   }
 
   private Optional<JavaFileObject> classFileOf(Element element) {
+    return fileOf(element).filter(file -> file.getKind() == JavaFileObject.Kind.CLASS);
+  }
+
+  /**
+   * The source or class file the compiler read an element from. Only the compiler can say, through
+   * {@code Elements.getFileObjectOf}, a default method that throws unless the compiler overrides
+   * it, as javac does; there the file is unknown.
+   */
+  private Optional<JavaFileObject> fileOf(Element element) {
     try {
       return Optional.ofNullable(elements.getFileObjectOf(element))
-          .filter(file -> file.getKind() == JavaFileObject.Kind.CLASS);
+          .filter(
+              file ->
+                  file.getKind() == JavaFileObject.Kind.CLASS
+                      || file.getKind() == JavaFileObject.Kind.SOURCE);
     } catch (UnsupportedOperationException e) {
       return Optional.empty();
     }

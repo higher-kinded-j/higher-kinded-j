@@ -13,6 +13,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -111,6 +112,10 @@ import org.higherkindedj.optics.processing.util.TypeKey;
  * file holds the name, so the report names the element left without a companion, in full where it
  * was read from a class file, which gives it no position, and each name read in another declaration
  * is reported as in it.
+ *
+ * <p>Elements a processor generates together, as {@code @GenerateIsos} writes every method of a
+ * class into one class, wait together: where one waits, the rest are held with it, and only the one
+ * that waits is reported in the last round.
  */
 final class WaitingOptics {
 
@@ -150,6 +155,13 @@ final class WaitingOptics {
 
   /** The elements waiting for a later round, in the order met. */
   private final Set<Key> waiting = new LinkedHashSet<>();
+
+  /**
+   * The elements held for a later round though they name nothing unresolved, as one they are
+   * generated together with waits. Each is looked at again with it, and is not reported in the last
+   * round, where the one it waits with is.
+   */
+  private final Set<Key> held = new LinkedHashSet<>();
 
   /**
    * The companions of every element carrying an optics annotation this processor has met, and the
@@ -262,6 +274,27 @@ final class WaitingOptics {
       waiting.add(keyOf(processingEnv.getElementUtils(), element));
       return false;
     }
+
+    /**
+     * Whether every element of a group generated together can be generated now, as {@link #ready}
+     * says of each. Each one is asked, and where any waits, those that do not are held for the next
+     * round with it, so the group is looked at again whole. A held element is not reported in the
+     * last round, where the one it waits with is.
+     *
+     * @param group elements of {@link #elements} generated together
+     * @return true where the whole group is generated in this round
+     */
+    boolean readyTogether(List<? extends Element> group) {
+      Map<Boolean, List<Element>> byWaiting =
+          group.stream().collect(Collectors.partitioningBy(reader::waits));
+      if (byWaiting.get(true).isEmpty()) {
+        return true;
+      }
+      Elements elements = processingEnv.getElementUtils();
+      byWaiting.get(true).forEach(element -> waiting.add(keyOf(elements, element)));
+      byWaiting.get(false).forEach(element -> held.add(keyOf(elements, element)));
+      return false;
+    }
   }
 
   /**
@@ -276,6 +309,8 @@ final class WaitingOptics {
     Elements elements = processingEnv.getElementUtils();
     List<Element> waited = waiting.stream().flatMap(key -> key.in(elements)).toList();
     waiting.clear();
+    List<Element> heldBack = held.stream().flatMap(key -> key.in(elements)).toList();
+    held.clear();
     // What another optics annotation or an importer asks for counts too, and so does what an
     // element met in an earlier round asks for, so two elements naming each other's companions
     // across two processors are each generated, however long either waits. A waiting element is
@@ -294,7 +329,11 @@ final class WaitingOptics {
       return new Round(processingEnv, List.of(), reader);
     }
     List<Element> met =
-        Stream.concat(waited.stream(), roundEnv.getElementsAnnotatedWith(annotation).stream())
+        Stream.<Stream<? extends Element>>of(
+                waited.stream(),
+                heldBack.stream(),
+                roundEnv.getElementsAnnotatedWith(annotation).stream())
+            .<Element>flatMap(Function.identity())
             .distinct()
             .toList();
     return new Round(processingEnv, met, reader);

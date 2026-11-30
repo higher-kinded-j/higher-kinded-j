@@ -4,7 +4,9 @@ package org.higherkindedj.optics.processing;
 
 import com.google.auto.service.AutoService;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
+import java.util.stream.Stream;
 import javax.annotation.processing.AbstractProcessor;
 import javax.annotation.processing.Processor;
 import javax.annotation.processing.RoundEnvironment;
@@ -14,8 +16,9 @@ import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.TypeElement;
 import javax.tools.Diagnostic;
+import org.higherkindedj.optics.annotations.ArityCeilings;
 import org.higherkindedj.optics.annotations.GenerateForComprehensions;
-import org.higherkindedj.optics.processing.util.ExcludeFromJacocoGeneratedReport;
+import org.higherkindedj.optics.processing.util.GeneratedNames;
 
 /**
  * Annotation processor that generates extended-arity for-comprehension support classes.
@@ -43,6 +46,16 @@ public class ForComprehensionProcessor extends AbstractProcessor {
 
   /** Creates a new ForComprehensionProcessor. */
   public ForComprehensionProcessor() {}
+
+  /**
+   * The highest arity this processor generates: the ceiling hkj-core's build asks for, held to
+   * where the step generators' type-parameter tables end, so raising the ceiling past them is
+   * refused here rather than failing inside a generator.
+   */
+  static final int MAX_ARITY =
+      Math.min(
+          ArityCeilings.FOR_COMPREHENSION,
+          Math.min(ForStepGenerator.MAX_ARITY, ForPathStepGenerator.MAX_ARITY));
 
   private final Set<String> processedPackages = new HashSet<>();
 
@@ -82,54 +95,32 @@ public class ForComprehensionProcessor extends AbstractProcessor {
           error("maxArity (" + maxArity + ") must be >= minArity (" + minArity + ")", element);
           continue;
         }
-        if (maxArity > 26) {
-          error("maxArity must be <= 26, but was " + maxArity, element);
+        if (maxArity > MAX_ARITY) {
+          error(
+              "maxArity must be <= "
+                  + MAX_ARITY
+                  + ", the arity the For-comprehension steps reach, but was "
+                  + maxArity,
+              element);
           continue;
         }
 
-        runTupleGenerator(minArity, maxArity, element);
-        runForStepGenerator(minArity, maxArity, element);
-        runForPathStepGenerator(minArity, maxArity, element);
-        runCoupledLensGenerator(minArity, maxArity, element);
+        GeneratedNames.writeSources(
+            processingEnv,
+            element,
+            "@GenerateForComprehensions",
+            Stream.of(
+                    TupleGenerator.generate(minArity, maxArity),
+                    ForStepGenerator.generate(minArity, maxArity),
+                    ForPathStepGenerator.generate(minArity, maxArity),
+                    CoupledLensGenerator.generate(minArity, maxArity))
+                .flatMap(List::stream)
+                .toList(),
+            "leave @GenerateForComprehensions to higher-kinded-j's own build, whose classes have"
+                + " fixed names");
       }
     }
     return true;
-  }
-
-  @ExcludeFromJacocoGeneratedReport
-  private void runTupleGenerator(int minArity, int maxArity, Element element) {
-    try {
-      TupleGenerator.generate(minArity, maxArity, processingEnv, element);
-    } catch (Exception e) {
-      error("Could not generate Tuple classes: " + e.getMessage(), element);
-    }
-  }
-
-  @ExcludeFromJacocoGeneratedReport
-  private void runForStepGenerator(int minArity, int maxArity, Element element) {
-    try {
-      ForStepGenerator.generate(minArity, maxArity, processingEnv, element);
-    } catch (Exception e) {
-      error("Could not generate For step classes: " + e.getMessage(), element);
-    }
-  }
-
-  @ExcludeFromJacocoGeneratedReport
-  private void runForPathStepGenerator(int minArity, int maxArity, Element element) {
-    try {
-      ForPathStepGenerator.generate(minArity, maxArity, processingEnv, element);
-    } catch (Exception e) {
-      error("Could not generate ForPath step classes: " + e.getMessage(), element);
-    }
-  }
-
-  @ExcludeFromJacocoGeneratedReport
-  private void runCoupledLensGenerator(int minArity, int maxArity, Element element) {
-    try {
-      CoupledLensGenerator.generate(minArity, maxArity, processingEnv, element);
-    } catch (Exception e) {
-      error("Could not generate CoupledLenses class: " + e.getMessage(), element);
-    }
   }
 
   private void error(String msg, Element e) {

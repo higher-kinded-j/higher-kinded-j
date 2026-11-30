@@ -11,7 +11,10 @@ import java.lang.annotation.Target;
  * An annotation to trigger the generation of Isomorphism (Iso) optics.
  *
  * <p>This should be placed on a method that returns an Iso. The annotation processor will then
- * generate a static field containing the Iso instance.
+ * generate a static field containing the Iso instance, named after the method, in a class named
+ * after the class declaring it with {@code Isos} added. Every annotated method of a class becomes a
+ * field of that one class, and one naming another {@link #targetPackage()} a field of a class of
+ * that name in that package.
  *
  * <p>The method has to be {@code static}, take no arguments, be reachable from the package the
  * companion is written into, and return an {@code Iso} whose two type arguments name no type

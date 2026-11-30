@@ -30,7 +30,8 @@ Rows below and headings on the page say which, wherever it is not an error.
 | [`'x' takes parameters`](#generateisos-x-takes-parameters) | The `@GenerateIsos` method takes arguments |
 | [`does not return an Iso with both type arguments`](#generateisos-x-does-not-return-an-iso-with-both-type-arguments) | The `@GenerateIsos` method returns something else |
 | [`cannot be reached from 'p'`](#generateisos-x-cannot-be-reached-from-p) | The `@GenerateIsos` method is not visible from the generated package |
-| [`has the name of a class on the classpath`](#generateisos-name-on-the-classpath) | `@GenerateIsos`: a class no HKJ generator wrote already has the iso class's name |
+| [`has the name of a class no HKJ generator wrote`](#generateisos-name-on-the-classpath) | A class HKJ did not write already has the generated class's name |
+| [`a generated class of that name already exists`](#generated-class-name-generated-twice) | Two declarations' generated classes take one name |
 | [`The generated companion is a top-level class`](#companion-cannot-be-reached) | A type the generated companion names is `private`, or hidden in another package |
 | [`has a wildcard type argument`, `has a raw Either`](#generatefocus-record-component-xy-has-a-wildcard-type-argument-in-set-extends-t) | A widened SPI container, such as `Either`, is raw or has a wildcard |
 | [`cannot navigate to`](#generatefocus-navigator-cannot-navigate) | A record that writes `generateNavigators = true` reaches a record with a field named like a no-argument path method |
@@ -405,11 +406,42 @@ final class LengthIsos {
 ```
 ~~~
 
-### "@GenerateIsos: the generated class '...' has the name of a class on the classpath" {#generateisos-name-on-the-classpath}
+### "the generated class '...' has the name of a class no HKJ generator wrote" {#generateisos-name-on-the-classpath}
 
-The class the iso fields are written into, `XIsos`, is already on the classpath as a class file without HKJ's `@Generated`. It is a dependency's, another processor's, or a hand-written class that Gradle's incremental build read from its class file rather than recompile. javac would write the generated class over it.
+A class a generator writes, such as `XLenses`, `XFocus` or `XIsos`, would take the name of a class HKJ did not write. That class is compiled beside it, or is a dependency's, or is a hand-written class that Gradle's incremental build read from its class file. Every generator refuses the name before it writes that class, so a clean build and an incremental one report it the same way.
 
-**Fix.** Set `targetPackage` to write the iso class into another package, rename the class on the classpath where it is yours, or rename the class declaring the method, whose name the iso class takes. Where the class is an earlier build's output, rebuild from clean. [Incremental compilation](../tooling/manual_setup.md#incremental-compilation) says which generators refuse such a name.
+**Fix.** Rename that class where it is yours, or rebuild from clean where it is an earlier build's output. Otherwise rename the type whose name the generated class takes, where that type is yours, or set the annotation's `targetPackage`, where it has one. The message's own fix lists the options your annotation has. [Incremental compilation](../tooling/manual_setup.md#incremental-compilation) says how each build meets such a class.
+
+~~~admonish example title="A declaration that produces it" collapsible=true
+<!-- verify:rejects "has the name of a class no HKJ generator wrote" -->
+```java
+@GenerateLenses
+record Point(int x, int y) {}
+
+final class PointLenses {}
+```
+~~~
+
+### "could not write the generated class '...': a generated class of that name already exists" {#generated-class-name-generated-twice}
+
+Two declarations would write classes of one name. A Lenses, Prisms, Focus or other companion takes its type's simple name, so two records named `Point`, nested in two classes of one package, both write `PointLenses`. Two types of one simple name that `targetPackage` sends to one package do the same.
+
+**Fix.** Rename one of the two types, or set `targetPackage` on one of them to write its class into another package. Where no second declaration writes the name, an earlier build's generated sources are being compiled as sources: take that directory off the source roots and rebuild from clean.
+
+~~~admonish example title="A declaration that produces it" collapsible=true
+<!-- verify:rejects "a generated class of that name already exists" -->
+```java
+final class Shapes {
+    @GenerateLenses
+    record Point(int x, int y) {}
+}
+
+final class Maps {
+    @GenerateLenses
+    record Point(double lat, double lon) {}
+}
+```
+~~~
 
 ### "@GenerateLenses: record component 'x' of 'X' names 'Y', which cannot be reached from 'p'" {#companion-cannot-be-reached}
 

@@ -55,7 +55,7 @@ Each question links to its rule. *By design* means the behaviour or the refusal 
 | [Does a spec compiled in another module nest?](structure.md#across-modules) | Yes, when that module ran `hkj-processor`. | by design |
 | [What if two dependencies map the same pair?](#how-a-dependencys-specs-are-found) | The more specific is used, with a note. Where neither is, your own spec or a leaf picks one. | by design |
 | [Can a spec-carrying module sit on the module path?](#how-a-dependencys-specs-are-found) | Not with the index: keep those jars on the classpath, or delegate with a leaf. | not supported yet |
-| [Can a generated `Impl` or envelope reuse a class name from the classpath?](../tooling/manual_setup.md#incremental-compilation) | No, unless HKJ wrote that class: the processor refuses it, `has the name of a class on the classpath`. | by design |
+| [Can a generated `Impl` or envelope take the name of a class HKJ did not write?](../tooling/manual_setup.md#incremental-compilation) | No: the processor refuses it in a clean build and an incremental one alike, `has the name of a class no HKJ generator wrote`. | by design |
 | [Can a sealed pair compile at Java 17 to 20?](#java-level) | No: its `Impl` dispatches with a pattern `switch`, which javac accepts from Java 21, so the processor refuses the spec. | by design |
 | [Can a spec compile at Java 15 or earlier?](#java-level) | No: javac reads a jar's records as plain classes there, so the processor refuses every spec, `where javac reads a record as a plain class`. | by design |
 | **Emission tiers** | | |

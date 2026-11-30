@@ -7,6 +7,7 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.google.auto.service.AutoService;
+import com.palantir.javapoet.JavaFile;
 import com.tngtech.archunit.core.domain.JavaAccess;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
@@ -48,6 +49,7 @@ import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import java.util.stream.StreamSupport;
 import javax.annotation.processing.AbstractProcessor;
+import javax.annotation.processing.Filer;
 import javax.lang.model.element.Element;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeMirror;
@@ -509,9 +511,9 @@ class ProcessorArchitectureRules {
    * overrides it, as javac does, so a processor calling it directly aborts the compilation wherever
    * it is left unsupported. {@code ProcessorUtils.fileOf} is the one caller, answering with no file
    * where the compiler cannot place one, and every question about an element's file goes through
-   * the guarded questions built on it: {@code compiledFromSource}, {@code readFromClassFile} and
-   * {@code keepsParameterNames}. Collecting the callers rather than forbidding the rest also fails
-   * the rule if it stops seeing the one caller it allows.
+   * the guarded questions built on it: {@code compiledFromSource}, {@code readFromClassFile},
+   * {@code ofThisSourceSet} and {@code keepsParameterNames}. Collecting the callers rather than
+   * forbidding the rest also fails the rule if it stops seeing the one caller it allows.
    */
   @Test
   @DisplayName("Only the guarded lookup should ask which file an element was read from")
@@ -528,9 +530,45 @@ class ProcessorArchitectureRules {
 
     assertThat(askers)
         .as(
-            "call ProcessorUtils.compiledFromSource, readFromClassFile or keepsParameterNames"
-                + " instead, which answer for an element the compiler cannot place")
+            "call ProcessorUtils.compiledFromSource, readFromClassFile, ofThisSourceSet or"
+                + " keepsParameterNames instead, which answer for an element the compiler cannot"
+                + " place")
         .isEqualTo(Set.of("ProcessorUtils.fileOf"));
+  }
+
+  /**
+   * Only the shared writer writes a generated file.
+   *
+   * <p>javac's Filer refuses a name a source of the compilation declares, in words that name no
+   * generator, and writes over a class it reads from a class file, as Gradle's incremental build
+   * reads a hand-written class it did not recompile. {@code GeneratedNames} refuses both before
+   * writing, with one message in both builds, and words a failed write as what it is; a processor
+   * writing through the Filer itself would skip both. Collecting the callers rather than forbidding
+   * the rest also fails the rule if it stops seeing the one caller it allows.
+   */
+  @Test
+  @DisplayName("Only GeneratedNames should write a generated file")
+  void only_generated_names_should_write_a_generated_file() {
+    Set<String> filerMethods = Set.of("createSourceFile", "createClassFile", "createResource");
+    Set<String> writers =
+        StreamSupport.stream(classes.spliterator(), false)
+            .flatMap(ProcessorArchitectureRules::callsAndReferencesFrom)
+            .filter(
+                access ->
+                    (access.getTarget().getOwner().isAssignableTo(Filer.class)
+                            && filerMethods.contains(access.getTarget().getName()))
+                        || (access.getTarget().getOwner().isAssignableTo(JavaFile.class)
+                            && access.getTarget().getName().startsWith("writeTo")
+                            // writeTo(Appendable) renders the source into a string.
+                            && !access.getTarget().getFullName().contains("Appendable")))
+            .map(access -> access.getOriginOwner().getSimpleName())
+            .collect(Collectors.toSet());
+
+    assertThat(writers)
+        .as(
+            "write through GeneratedNames.write, writeAll or writeSources, which refuse a name a"
+                + " class no HKJ generator wrote already has")
+        .isEqualTo(Set.of("GeneratedNames"));
   }
 
   /**

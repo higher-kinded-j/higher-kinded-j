@@ -213,7 +213,8 @@ public final class Diagnostics {
    * @param messager the processing-round messager; must not be null
    * @param element the element the file is generated for; must not be null
    * @param annotation the annotation tag; must not be null
-   * @param file what could not be written, for example {@code "the generated mapping for 'M'"}
+   * @param file what could not be written, for example {@code "the generated class
+   *     'com.example.MImpl'"}
    * @param packageName the file's package; must not be null
    * @param modules the modules declaring the package; must not be null
    * @param reason what the filer reported; must not be null

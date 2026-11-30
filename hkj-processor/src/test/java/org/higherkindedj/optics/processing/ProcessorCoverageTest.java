@@ -513,13 +513,13 @@ class ProcessorCoverageTest {
     }
 
     @Test
-    @DisplayName("should reject @GenerateForComprehensions with maxArity > 26")
+    @DisplayName("should reject @GenerateForComprehensions with maxArity > 12")
     void shouldRejectInvalidMaxArity() {
       final var sourceFile =
           JavaFileObjects.forSourceString(
               "com.example.package-info",
               """
-              @org.higherkindedj.optics.annotations.GenerateForComprehensions(minArity = 2, maxArity = 27)
+              @org.higherkindedj.optics.annotations.GenerateForComprehensions(minArity = 2, maxArity = 13)
               package com.example;
               """);
 
@@ -527,7 +527,7 @@ class ProcessorCoverageTest {
           javac().withProcessors(new ForComprehensionProcessor()).compile(sourceFile);
 
       assertThat(compilation).failed();
-      assertThat(compilation).hadErrorContaining("maxArity must be <= 26");
+      assertThat(compilation).hadErrorContaining("maxArity must be <= 12");
     }
 
     @Test

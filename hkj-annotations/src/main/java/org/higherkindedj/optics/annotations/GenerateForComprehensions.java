@@ -41,7 +41,7 @@ public @interface GenerateForComprehensions {
    * Maximum arity for generated comprehension support. The processor generates Tuple, step, and
    * path step classes up to this arity.
    *
-   * @return the maximum arity (default 8)
+   * @return the maximum arity (default 8), at most {@link ArityCeilings#FOR_COMPREHENSION}
    */
   int maxArity() default 8;
 

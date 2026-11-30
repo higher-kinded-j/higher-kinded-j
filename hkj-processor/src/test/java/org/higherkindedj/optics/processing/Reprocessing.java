@@ -15,6 +15,7 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.function.Supplier;
+import java.util.jar.JarFile;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -38,8 +39,11 @@ import javax.tools.ToolProvider;
  * them. A clean build compiles them from source. The build after one unrelated change compiles only
  * the changed file, having deleted everything an aggregating processor generated, and hands javac
  * each unchanged type carrying an annotation such a processor claims by name, so the processor
- * reads it from the class file the earlier build wrote. Both builds run every processor this module
- * registers, each a fresh instance, with {@code -g} as Gradle passes by default.
+ * reads it from the class file the earlier build wrote. An annotated package's {@code
+ * package-info.java} it compiles again instead, as javac takes no class name for one. It compiles
+ * into the directory the earlier build wrote, with that directory first on the classpath. Both
+ * builds run every processor this module registers, each a fresh instance, with {@code -g} as
+ * Gradle passes by default.
  */
 final class Reprocessing {
 
@@ -125,27 +129,46 @@ final class Reprocessing {
     if (!clean.run().succeeded()) {
       throw new AssertionError("the clean build failed: " + clean.run().diagnostics());
     }
+    // An annotated package's package-info is compiled again, as Gradle compiles it in place of
+    // handing it over by name.
+    List<JavaFileObject> packageInfos =
+        sources.stream()
+            .filter(source -> !recompiled.contains(source))
+            .filter(
+                source ->
+                    clean
+                        .aggregated()
+                        .contains(
+                            typeOf(source.getName().replaceFirst("^/", "")).replace('/', '.')))
+            .filter(source -> source.getName().endsWith("/package-info.java"))
+            .toList();
     // A recompiled type's class files go as its generated ones do, and it is not handed over.
     // Each source is named with '/', as each generated one is.
     Set<String> recompiledSources =
-        recompiled.stream()
+        Stream.concat(recompiled.stream(), packageInfos.stream())
             .map(source -> source.getName().replaceFirst("^/", ""))
             .collect(Collectors.toSet());
     Set<String> removed = new TreeSet<>(clean.run().generated().keySet());
     removed.addAll(recompiledSources);
     Path classes = withoutGenerated(first, removed, dir.resolve("classes"));
     Path second = dir.resolve("second");
-    List<Path> files =
-        recompiled.isEmpty()
-            ? List.of(placeholder(second.resolve("src")))
-            : writeSources(second.resolve("src"), recompiled);
+    List<Path> files = new ArrayList<>();
+    if (recompiled.isEmpty()) {
+      files.add(placeholder(second.resolve("src")));
+    }
+    files.addAll(
+        writeSources(
+            second.resolve("src"),
+            Stream.concat(recompiled.stream(), packageInfos.stream()).toList()));
     Set<String> recompiledTypes =
         recompiledSources.stream()
             .map(source -> source.substring(0, source.length() - ".java".length()))
             .map(source -> source.replace('/', '.'))
             .collect(Collectors.toSet());
+    // Gradle compiles into the directory its last build wrote, first on the classpath.
     return compile(
             second,
+            classes,
             files,
             clean.aggregated().stream().filter(type -> !recompiledTypes.contains(type)).toList(),
             List.of(classes),
@@ -163,6 +186,7 @@ final class Reprocessing {
       throws IOException {
     return compile(
             dir,
+            dir.resolve("out"),
             List.of(placeholder(dir.resolve("src"))),
             classNames,
             List.of(classes),
@@ -180,10 +204,10 @@ final class Reprocessing {
 
   /**
    * Compiles {@code sources} under {@code dir} against the class files {@code earlier} compiles to,
-   * as Gradle's incremental build compiles a changed source against an unchanged type's class file.
-   * {@code earlier} is compiled with the processors where {@code processed}, so its class files
-   * hold what they generate, as a previous build's output does, and without them otherwise, as a
-   * hand-written class is.
+   * as Gradle's incremental build compiles a changed source against an unchanged type's class file:
+   * into the directory holding them, first on the classpath. {@code earlier} is compiled with the
+   * processors where {@code processed}, so its class files hold what they generate, as a previous
+   * build's output does, and without them otherwise, as a hand-written class is.
    */
   static Run againstClassFiles(
       Path dir,
@@ -192,19 +216,74 @@ final class Reprocessing {
       List<JavaFileObject> sources,
       List<String> options)
       throws IOException {
+    Path output = earlierBuild(dir, earlier, processed, options);
+    return compile(
+            dir.resolve("later"),
+            output,
+            writeSources(dir.resolve("later").resolve("src"), sources),
+            List.of(),
+            List.of(output),
+            options,
+            registeredProcessors())
+        .run();
+  }
+
+  /**
+   * Compiles {@code sources} under {@code dir} against what another build compiled {@code
+   * dependency} to with the processors, as a dependency's classes are on the classpath, outside the
+   * class output.
+   */
+  static Run againstDependency(
+      Path dir, List<JavaFileObject> dependency, List<JavaFileObject> sources, List<String> options)
+      throws IOException {
+    Path output = earlierBuild(dir, dependency, true, options);
+    return build(dir.resolve("later"), sources, List.of(output), options, registeredProcessors())
+        .run();
+  }
+
+  /**
+   * Compiles {@code sources} under {@code dir} as a clean build of hkj-core itself does: no
+   * hkj-core class is on the classpath, as that build is writing them.
+   */
+  static Run withoutCore(Path dir, List<JavaFileObject> sources, List<String> options)
+      throws IOException {
+    List<File> classpath =
+        GeneratorTestHelper.classpathWith().stream().filter(entry -> !holdsCore(entry)).toList();
+    return compileOn(
+            dir,
+            dir.resolve("out"),
+            writeSources(dir.resolve("src"), sources),
+            List.of(),
+            classpath,
+            options,
+            registeredProcessors())
+        .run();
+  }
+
+  /** Whether a classpath entry, a directory or a jar, holds hkj-core's classes. */
+  private static boolean holdsCore(File entry) {
+    String core = "org/higherkindedj/hkt/tuple/Tuple.class";
+    if (entry.isDirectory()) {
+      return new File(entry, core).isFile();
+    }
+    try (JarFile jar = new JarFile(entry)) {
+      return jar.getEntry(core) != null;
+    } catch (IOException notAJar) {
+      return false;
+    }
+  }
+
+  /** Compiles {@code earlier} under {@code dir}, with the processors where {@code processed}. */
+  private static Path earlierBuild(
+      Path dir, List<JavaFileObject> earlier, boolean processed, List<String> options)
+      throws IOException {
     Path first = dir.resolve("earlier");
     Build compiled =
         build(first, earlier, List.of(), options, processed ? registeredProcessors() : List.of());
     if (!compiled.run().succeeded()) {
       throw new AssertionError("the earlier build failed: " + compiled.run().diagnostics());
     }
-    return build(
-            dir.resolve("later"),
-            sources,
-            List.of(first.resolve("out")),
-            options,
-            registeredProcessors())
-        .run();
+    return first.resolve("out");
   }
 
   private static Build clean(
@@ -226,7 +305,13 @@ final class Reprocessing {
       List<Processor> processors)
       throws IOException {
     return compile(
-        dir, writeSources(dir.resolve("src"), sources), List.of(), classDirs, options, processors);
+        dir,
+        dir.resolve("out"),
+        writeSources(dir.resolve("src"), sources),
+        List.of(),
+        classDirs,
+        options,
+        processors);
   }
 
   /** Writes each source under {@code src}, at the path its name gives it. */
@@ -276,6 +361,11 @@ final class Reprocessing {
         .anyMatch(generatedTypes::contains);
   }
 
+  /** The type a Java source declares, with '/' between packages. */
+  private static String typeOf(String file) {
+    return file.substring(0, file.length() - ".java".length());
+  }
+
   /** The types the Java sources among {@code files} declare, with '/' between packages. */
   private static Stream<String> typesOf(Collection<String> files) {
     return files.stream()
@@ -294,17 +384,31 @@ final class Reprocessing {
 
   private static Build compile(
       Path dir,
+      Path classOutput,
       List<Path> files,
       List<String> classNames,
       List<Path> classDirs,
       List<String> options,
       List<Processor> processors)
       throws IOException {
-    Path out = Files.createDirectories(dir.resolve("out"));
-    Path gen = Files.createDirectories(dir.resolve("gen"));
     List<File> classpath = new ArrayList<>();
     classDirs.forEach(classDir -> classpath.add(classDir.toFile()));
     classpath.addAll(GeneratorTestHelper.classpathWith());
+    return compileOn(dir, classOutput, files, classNames, classpath, options, processors);
+  }
+
+  /** Compiles {@code files} against {@code classpath} alone, the test classpath not added. */
+  private static Build compileOn(
+      Path dir,
+      Path classOutput,
+      List<Path> files,
+      List<String> classNames,
+      List<File> classpath,
+      List<String> options,
+      List<Processor> processors)
+      throws IOException {
+    Path out = Files.createDirectories(classOutput);
+    Path gen = Files.createDirectories(dir.resolve("gen"));
     List<String> javacOptions =
         new ArrayList<>(
             List.of(

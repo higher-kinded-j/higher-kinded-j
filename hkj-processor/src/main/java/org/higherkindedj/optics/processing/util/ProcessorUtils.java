@@ -15,6 +15,8 @@ import java.io.InputStream;
 import java.lang.classfile.Attributes;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.MethodModel;
+import java.net.URI;
+import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -34,6 +36,7 @@ import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
+import javax.annotation.processing.ProcessingEnvironment;
 import javax.lang.model.SourceVersion;
 import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.AnnotationValue;
@@ -60,6 +63,7 @@ import javax.lang.model.util.Elements;
 import javax.lang.model.util.SimpleAnnotationValueVisitor14;
 import javax.lang.model.util.Types;
 import javax.tools.JavaFileObject;
+import javax.tools.StandardLocation;
 
 /**
  * Shared utility methods for annotation processors in the optics module.
@@ -3167,26 +3171,58 @@ public final class ProcessorUtils {
   }
 
   /**
-   * Whether writing a source named {@code qualifiedName} would replace a class no HKJ generator
-   * wrote: one the compiler read from a class file that carries no HKJ {@code
-   * org.higherkindedj.optics.annotations.Generated}, such as a dependency's, or a hand-written
-   * class Gradle's incremental build did not recompile. javac's Filer refuses a name a source of
-   * this compilation declares, but writes over a class file with no more than a warning. A class
-   * file carrying {@code @Generated}, such as one a previous build wrote, is a generator's to
-   * replace.
+   * Whether a type belongs to the source set being compiled: compiled from one of its sources, or
+   * read from the class file in the class output, which an earlier build of the same sources wrote.
+   * Gradle's incremental build compiles into the directory its last build wrote, and puts that
+   * directory first on the classpath, so it reads a type of the source set it did not recompile
+   * from there, where it reads a dependency's from elsewhere. The class file is the one in the
+   * class output however the path javac read it through is spelled, a symbolic link included. Where
+   * the Filer cannot name that file in the class output, only a type compiled from source is taken
+   * for the source set's, and where the compiler cannot say which file it read the type from, none
+   * is.
    *
-   * @param elements the compilation's element utilities; must not be null
-   * @param qualifiedName the canonical name of the class a generator is about to write, a simple
-   *     name in the unnamed package; must not be null
-   * @return {@code true} only when a class of that name is read from a class file without the mark
+   * @param env the processing environment, whose Filer names the class output; must not be null
+   * @param type the type; must not be null
+   * @return {@code true} when the type is compiled from source, or read from the class output
    * @since 0.6.0
    */
-  public static boolean replacesUngeneratedClass(Elements elements, String qualifiedName) {
-    // ClassFiles.replacesUngeneratedClass in hkj-spring's client processor answers the same way.
-    TypeElement taken = elements.getTypeElement(qualifiedName);
-    return taken != null
-        && readFromClassFile(elements, taken)
-        && findAnnotation(taken, "org.higherkindedj.optics.annotations.Generated") == null;
+  public static boolean ofThisSourceSet(ProcessingEnvironment env, TypeElement type) {
+    Elements elements = env.getElementUtils();
+    return compiledFromSource(elements, type)
+        || fileOf(elements, type).filter(file -> inClassOutput(env, type, file)).isPresent();
+  }
+
+  /** Whether {@code file}, which javac read {@code type} from, is its class file in the output. */
+  private static boolean inClassOutput(
+      ProcessingEnvironment env, TypeElement type, JavaFileObject file) {
+    Elements elements = env.getElementUtils();
+    String packageName = elements.getPackageOf(type).getQualifiedName().toString();
+    String binaryName = elements.getBinaryName(type).toString();
+    String relativeName =
+        (packageName.isEmpty() ? binaryName : binaryName.substring(packageName.length() + 1))
+            + ".class";
+    try {
+      URI output =
+          env.getFiler()
+              .getResource(StandardLocation.CLASS_OUTPUT, packageName, relativeName)
+              .toUri();
+      return output.equals(file.toUri()) || sameFile(output, file.toUri());
+    } catch (IOException | IllegalArgumentException unplaced) {
+      // The Filer names no such file, so the type is not taken for the source set's.
+      return false;
+    }
+  }
+
+  /** Whether two file URIs name one existing file, through whatever links. */
+  private static boolean sameFile(URI first, URI second) {
+    if (!"file".equals(first.getScheme()) || !"file".equals(second.getScheme())) {
+      return false;
+    }
+    try {
+      return Path.of(first).toRealPath().equals(Path.of(second).toRealPath());
+    } catch (IOException missing) {
+      return false;
+    }
   }
 
   /**
