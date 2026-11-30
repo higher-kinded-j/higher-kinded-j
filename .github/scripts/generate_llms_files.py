@@ -15,7 +15,9 @@ first. This script writes what that index points to, all into the built book:
 
 Pages follow ``SUMMARY.md`` reading order. mdBook ``{{#include}}`` directives
 are resolved, since the book embeds its code examples that way and the
-literal directive would drop the most useful part of many pages. Pages that
+literal directive would drop the most useful part of many pages. The home
+page's ``<!-- hkj-spotlight -->`` marker becomes the band it shows, as the
+``hkj-spotlight`` preprocessor makes it in the HTML. Pages that
 ``SUMMARY.md`` links but that do not exist in ``src`` at generation time (root
 files that CI copies in later) are skipped with a warning.
 
@@ -31,6 +33,7 @@ Run from the repository root. Configured via environment variables:
 import os
 
 import book_sources
+import hkj_spotlight_preprocessor as spotlight
 
 # Chapters that get no file of their own: licence and contributor pages, of
 # no use to a reader of the library.
@@ -109,6 +112,7 @@ def main() -> None:
             continue
         with open(path, encoding="utf-8") as fh:
             text, _ = book_sources.resolve_includes(fh.read(), path, counters)
+        text = spotlight.expand_markers(text, page.path, src_dir)
         texts[page.path] = text.strip()
 
     # Per-page Markdown, beside the HTML mdBook wrote.

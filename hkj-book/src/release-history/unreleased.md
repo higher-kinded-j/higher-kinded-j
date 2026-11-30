@@ -4,7 +4,7 @@ _Not released yet: these changes are on `main`, and the `latest` book describes 
 
 To try them, depend on `0.6.0-SNAPSHOT` from the snapshots repository, as [Gradle SNAPSHOT Configuration](../tooling/manual_setup.md#gradle-snapshot-configuration) shows.
 
-<!-- The same cards as the home page's "Coming in 0.6.0" band: see "The Home Page Band" in docs/STYLE-GUIDE.md. -->
+<!-- The home page echoes this band: see "The Home Page Band" in docs/STYLE-GUIDE.md. -->
 <section class="hkj-spotlight hkj-spotlight-snapshot" aria-labelledby="hkj-spotlight-title">
 <div class="hkj-spotlight-head">
 <p class="hkj-spotlight-eyebrow" id="hkj-spotlight-title">Coming in 0.6.0</p>
@@ -23,6 +23,22 @@ A `MaybePath` step in an `EitherPath` chain: javac says `MaybePath<A> conforms t
 
 </div>
 <div class="hkj-spotlight-card">
+<span class="hkj-spotlight-chip">Type safety</span>
+
+**[`Instances` lookups are checked by javac](../functional/instances_facade.md#what-the-compiler-checks)**
+
+`Instances.monadZero(either())` threw `ClassCastException` when it ran. Now it does not compile.
+
+</div>
+<div class="hkj-spotlight-card">
+<span class="hkj-spotlight-chip">Build speed</span>
+
+**[Builds with mappings stay incremental](../tooling/manual_setup.md#incremental-compilation)**
+
+A change beside `@GenerateMapping`, `@GenerateMerge` or `@HkjHttpClient` no longer recompiles the whole source set.
+
+</div>
+<div class="hkj-spotlight-card">
 <span class="hkj-spotlight-chip">Stack safety</span>
 
 **[Deep programs run flat](../monads/free_monad.md#what-foldmap-keeps)**
@@ -36,6 +52,22 @@ Long `Free`, `State`, `Coyoneda` and `FreeAp` programs run without overflowing t
 **[Generated mappings pass NullAway](../mapping/rules.md#same-typed-containers-cross-as-copies)**
 
 Copies, guards and `JsonNullable` reads keep what a `@Nullable` component declares.
+
+</div>
+<div class="hkj-spotlight-card">
+<span class="hkj-spotlight-chip">New API</span>
+
+**[`ensure` replaces the guard clause](../effect/path_either.md#error-handling)**
+
+`ensure(test, onFail)` turns a success that fails the test into an error, with no `if` returning a `Left`.
+
+</div>
+<div class="hkj-spotlight-card">
+<span class="hkj-spotlight-chip">Migration</span>
+
+**[A recipe adds the Path family for you](../tooling/openrewrite.md#060-path-family)**
+
+`AddPathFamily` rewrites `Chainable<A>` to `Chainable<?, A>`, and the other capability types with it.
 
 </div>
 </section>

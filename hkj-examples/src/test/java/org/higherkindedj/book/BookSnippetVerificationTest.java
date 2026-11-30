@@ -56,12 +56,14 @@ class BookSnippetVerificationTest {
    * as pages are brought under the gate; a drop means a marker was removed, which is exactly the
    * move this gate exists to catch.
    *
-   * <p>Two moves may lower it: a snippet replaced by {@code {{#include}}}, which renders the
-   * compiled source directly and is a stronger guarantee than compiling a copy of it, and a snippet
-   * deleted together with the prose it illustrated, when a page is cut down. Lower the floor
-   * deliberately then, and say so in the commit message.
+   * <p>Three moves may lower it: a snippet replaced by {@code {{#include}}}, which renders the
+   * compiled source directly and is a stronger guarantee than compiling a copy of it, a snippet
+   * deleted together with the prose it illustrated, when a page is cut down, and a second copy of a
+   * snippet deleted when its page comes to echo the first, as the home page echoes the band on its
+   * release page, since the copy that stays is still compiled. Lower the floor deliberately then,
+   * and say so in the commit message.
    */
-  private static final int MINIMUM_VERIFIED_SNIPPETS = 2146;
+  private static final int MINIMUM_VERIFIED_SNIPPETS = 2145;
 
   /**
    * How many of those snippets must quote a diagnostic, under {@code verify:rejects} or {@code
@@ -69,7 +71,7 @@ class BookSnippetVerificationTest {
    * check for an easy positive snippet elsewhere leaves the total untouched, and those checks are
    * the only thing holding the pages that document refusals to what the processor actually says.
    */
-  private static final int MINIMUM_DIAGNOSTIC_SNIPPETS = 269;
+  private static final int MINIMUM_DIAGNOSTIC_SNIPPETS = 268;
 
   /**
    * How many of those snippets must come from the skills root, for the same reason the diagnostic

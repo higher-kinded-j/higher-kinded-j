@@ -16,44 +16,7 @@
   <a href="https://techhub.social/@ultramagnetic"><img src="https://img.shields.io/mastodon/follow/109367467120571209?domain=techhub.social&style=plastic&logoSize=auto" alt="Mastodon Follow"></a>
 </div>
 
-<!-- This band shows the newest release, or what main adds for the next one: see "The Home Page Band" in docs/STYLE-GUIDE.md. -->
-<section class="hkj-spotlight hkj-spotlight-snapshot" aria-labelledby="hkj-spotlight-title">
-<div class="hkj-spotlight-head">
-<p class="hkj-spotlight-eyebrow" id="hkj-spotlight-title">Coming in 0.6.0</p>
-
-[All changes so far](release-history/unreleased.md)
-
-</div>
-<div class="hkj-spotlight-card hkj-spotlight-lead">
-<span class="hkj-spotlight-chip">Compile-time</span>
-
-**[A step of the wrong kind of Path no longer compiles](effect/capabilities.md#the-family-parameter)**
-
-<!-- verify:rejects "MaybePath<A> conforms to" -->
-```java
-Path.<AppError, String>right(userId).via(id -> Path.maybe(findUser(id)));
-```
-
-A `MaybePath` step in an `EitherPath` chain: javac says `MaybePath<A> conforms to` a `Chainable` of the chain's own Path, and the checker names the fix.
-
-</div>
-<div class="hkj-spotlight-card">
-<span class="hkj-spotlight-chip">Stack safety</span>
-
-**[Deep programs run flat](monads/free_monad.md#what-foldmap-keeps)**
-
-Long `Free`, `State`, `Coyoneda` and `FreeAp` programs run without overflowing the stack, into the targets the chapter lists.
-
-</div>
-<div class="hkj-spotlight-card">
-<span class="hkj-spotlight-chip">Nullness</span>
-
-**[Generated mappings pass NullAway](mapping/rules.md#same-typed-containers-cross-as-copies)**
-
-Copies, guards and `JsonNullable` reads keep what a `@Nullable` component declares.
-
-</div>
-</section>
+<!-- hkj-spotlight: the band on the newest release page, echoed here. See "The Home Page Band" in docs/STYLE-GUIDE.md. -->
 
 ---
 

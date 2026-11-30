@@ -610,6 +610,83 @@ html.mocha .hkj-spotlight {
 
 .content .hkj-spotlight-snapshot .hkj-spotlight-head a::after { color: var(--hkj-sp-teal-ink); }
 
+/* A band may hold more cards than it shows. spotlight.js shows two of the
+   others beside the lead, adds the "Show two more" row and marks the band
+   hkj-spotlight-pooled. Without the script the band shows its first two. */
+.hkj-spotlight:not(.hkj-spotlight-pooled) > .hkj-spotlight-card:not(.hkj-spotlight-lead)
+    ~ .hkj-spotlight-card:not(.hkj-spotlight-lead)
+    ~ .hkj-spotlight-card:not(.hkj-spotlight-lead) {
+    display: none;
+}
+
+.hkj-spotlight > .hkj-spotlight-card[hidden] { display: none; }
+
+.hkj-spotlight-foot {
+    grid-column: 1 / -1;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 12px;
+}
+
+.hkj-spotlight-count {
+    color: var(--hkj-sp-dim);
+    font-size: 13px;
+    font-variant-numeric: tabular-nums;
+}
+
+.hkj-spotlight-more {
+    padding: 5px 12px;
+    border: 1px solid var(--hkj-sp-border);
+    border-radius: 8px;
+    background: var(--hkj-sp-panel);
+    color: var(--hkj-sp-text);
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.hkj-spotlight-more::after {
+    content: " \2192";
+    content: " \2192" / "";
+    color: var(--hkj-sp-green-ink);
+}
+
+.hkj-spotlight-snapshot .hkj-spotlight-more::after { color: var(--hkj-sp-teal-ink); }
+
+.hkj-spotlight-more:hover {
+    border-color: color-mix(in srgb, var(--hkj-sp-green) 55%, var(--hkj-sp-border));
+    color: var(--hkj-sp-link-hover);
+}
+
+.hkj-spotlight-snapshot .hkj-spotlight-more:hover {
+    border-color: color-mix(in srgb, var(--hkj-sp-teal) 60%, var(--hkj-sp-border));
+}
+
+.hkj-spotlight-more:focus-visible {
+    outline: 2px solid var(--links);
+    outline-offset: 2px;
+}
+
+.hkj-spotlight-live {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .hkj-spotlight-enter { animation: hkj-spotlight-enter 0.28s ease-out; }
+}
+
+@keyframes hkj-spotlight-enter {
+    from { opacity: 0; transform: translateY(4px); }
+    to { opacity: 1; transform: none; }
+}
+
 @media screen and (max-width: 480px) {
     .hkj-spotlight { padding: 14px; }
     .hkj-spotlight-card { padding: 12px 14px 14px; }
