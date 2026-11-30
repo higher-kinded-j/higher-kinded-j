@@ -1007,7 +1007,7 @@ Compile at release 25, the release the library is built on today. Below Java 16 
 record from a jar as a plain class, so `@GenerateMapping` and `@GenerateMerge` refuse every spec
 there (`this compilation is at Java 8, where javac reads a record as a plain class`). A Maven
 build that sets neither `maven.compiler.release` nor `maven.compiler.source` compiles at Java 8.
-A sealed pair needs Java 21 at least, since its `Impl` dispatches with a pattern `switch`.
+A sealed pair's spec is refused below Java 21, since its `Impl` dispatches with a pattern `switch`.
 
 Processor diagnostics name the offending element, the reason, and the fix, so read the compile error
 before rearranging the spec.

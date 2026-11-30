@@ -313,6 +313,48 @@ public final class Diagnostics {
         + AT_RELEASE_25;
   }
 
+  /**
+   * Reports {@code element} where the compilation is below {@code needed}, the Java level of the
+   * code the processor would write for it, and says whether it is. javac refuses that code inside
+   * the generated file below that level, so the processor reports this on the declaration in place
+   * of writing it.
+   *
+   * @param messager the processing-round messager; must not be null
+   * @param source the compilation's source version, from {@code getSourceVersion()}; must not be
+   *     null
+   * @param needed the Java level the generated code needs; must not be null
+   * @param element the declaration the code would be written for; must not be null
+   * @param annotation the annotation tag, for example {@code "@GenerateMapping"}; must not be null
+   * @param writes what the generated code does that needs {@code needed}, as a clause; must not be
+   *     null
+   * @return whether the compilation is below {@code needed}, where the caller writes nothing
+   */
+  public static boolean refusesBelow(
+      Messager messager,
+      SourceVersion source,
+      SourceVersion needed,
+      Element element,
+      String annotation,
+      String writes) {
+    Objects.requireNonNull(messager, "messager must not be null");
+    Objects.requireNonNull(source, "source must not be null");
+    Objects.requireNonNull(needed, "needed must not be null");
+    Objects.requireNonNull(element, "element must not be null");
+    Objects.requireNonNull(annotation, "annotation must not be null");
+    Objects.requireNonNull(writes, "writes must not be null");
+    if (source.compareTo(needed) >= 0) {
+      return false;
+    }
+    error(
+        messager,
+        element,
+        annotation,
+        "this compilation is at Java " + javaLevel(source) + ", and " + writes + ".",
+        "javac accepts that code from Java " + javaLevel(needed) + ".",
+        "Compile " + AT_RELEASE_25);
+    return true;
+  }
+
   /** The Java level a source version names: {@code "8"} for {@code RELEASE_8}. */
   private static String javaLevel(SourceVersion source) {
     return source.name().substring("RELEASE_".length());

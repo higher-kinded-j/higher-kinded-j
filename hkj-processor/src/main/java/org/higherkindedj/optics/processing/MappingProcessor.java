@@ -16253,6 +16253,15 @@ public class MappingProcessor extends AbstractProcessor {
 
   private Optional<List<Nest>> processSealedSpec(
       TypeElement spec, List<RegisteredSpec> registry, TypeElement domain, TypeElement wire) {
+    if (Diagnostics.refusesBelow(
+        processingEnv.getMessager(),
+        processingEnv.getSourceVersion(),
+        SourceVersion.RELEASE_21,
+        spec,
+        TAG,
+        "the Impl of a sealed pair dispatches over its subtypes with a pattern switch")) {
+      return Optional.empty();
+    }
     List<? extends TypeMirror> wirePermitted = wire.getPermittedSubclasses();
     if (!checkDispatchable(spec, domain, wire)
         || !Reachability.check(

@@ -71,6 +71,10 @@ class OlderJavaLevelTest {
           source(
               "com.external.SquareDto",
               "public record SquareDto(double side) implements ShapeDto {}"),
+          source("com.external.Drawing", "public record Drawing(Shape shape, String title) {}"),
+          source(
+              "com.external.DrawingDto",
+              "public record DrawingDto(ShapeDto shape, String title) {}"),
           // A sealed type for protobuf's Value oneof 'kind', with a record named after each member.
           source(
               "com.external.Kind",
@@ -113,6 +117,26 @@ class OlderJavaLevelTest {
           public interface DashboardAssembly {
             CustomerDto assemble(Customer customer, Account account);
           }
+          """);
+
+  private static final JavaFileObject SHAPE_MAPPINGS =
+      JavaFileObjects.forSourceString(
+          "com.example.ShapeMappings",
+          """
+          package com.example;
+
+          import com.external.*;
+          import org.higherkindedj.optics.annotations.GenerateMapping;
+          import org.higherkindedj.optics.annotations.MappingSpec;
+
+          @GenerateMapping
+          interface ShapeMapping extends MappingSpec<Shape, ShapeDto> {}
+
+          @GenerateMapping
+          interface CircleMapping extends MappingSpec<Circle, CircleDto> {}
+
+          @GenerateMapping
+          interface SquareMapping extends MappingSpec<Square, SquareDto> {}
           """);
 
   @TempDir static Path classes;
@@ -422,6 +446,79 @@ class OlderJavaLevelTest {
               "domain field 'Doc.kind' is Kind, and names the oneof 'kind' of the protobuf-java"
                   + " message 'Value', which maps to a sealed interface or an Optional of one.");
       assertThat(compilation).hadErrorContaining(SEALED_AT_JAVA_16);
+    }
+  }
+
+  @Nested
+  @DisplayName("A sealed pair's Impl, which dispatches with a pattern switch, needs Java 21")
+  class SealedDispatch {
+
+    @Test
+    @DisplayName(
+        "@GenerateMapping refuses a sealed pair at Java 17, saying which release to compile at")
+    void generateMappingRefusesASealedPairAtJava17() {
+      Compilation compilation = compiledAt(17, new MappingProcessor(), SHAPE_MAPPINGS);
+
+      assertThat(compilation).failed();
+      assertThat(compilation).hadErrorCount(1);
+      assertThat(compilation)
+          .hadErrorContaining(
+              "@GenerateMapping: this compilation is at Java 17, and the Impl of a sealed pair"
+                  + " dispatches over its subtypes with a pattern switch. javac accepts that code"
+                  + " from Java 21. Compile "
+                  + AT_RELEASE_25)
+          .inFile(SHAPE_MAPPINGS)
+          .onLine(8);
+    }
+
+    @Test
+    @DisplayName("@GenerateMapping refuses a sealed pair at Java 20")
+    void generateMappingRefusesASealedPairAtJava20() {
+      Compilation compilation = compiledAt(20, new MappingProcessor(), SHAPE_MAPPINGS);
+
+      assertThat(compilation).failed();
+      assertThat(compilation).hadErrorCount(1);
+      assertThat(compilation)
+          .hadErrorContaining("@GenerateMapping: this compilation is at Java 20")
+          .inFile(SHAPE_MAPPINGS)
+          .onLine(8);
+    }
+
+    @Test
+    @DisplayName("a record nesting the refused pair adds no error of its own")
+    void aRecordNestingTheRefusedPairAddsNoError() {
+      JavaFileObject drawing =
+          JavaFileObjects.forSourceString(
+              "com.example.DrawingMapping",
+              """
+              package com.example;
+
+              import com.external.Drawing;
+              import com.external.DrawingDto;
+              import org.higherkindedj.optics.annotations.GenerateMapping;
+              import org.higherkindedj.optics.annotations.MappingSpec;
+
+              @GenerateMapping
+              interface DrawingMapping extends MappingSpec<Drawing, DrawingDto> {}
+              """);
+
+      Compilation compilation = compiledAt(17, new MappingProcessor(), SHAPE_MAPPINGS, drawing);
+
+      assertThat(compilation).failed();
+      assertThat(compilation).hadErrorCount(1);
+      assertThat(compilation)
+          .hadErrorContaining("@GenerateMapping: this compilation is at Java 17")
+          .inFile(SHAPE_MAPPINGS)
+          .onLine(8);
+    }
+
+    @Test
+    @DisplayName("@GenerateMapping maps a sealed pair at Java 21")
+    void generateMappingMapsASealedPairAtJava21() {
+      Compilation compilation = compiledAt(21, new MappingProcessor(), SHAPE_MAPPINGS);
+
+      assertThat(compilation).succeeded();
+      assertThat(compilation).generatedSourceFile("com.example.ShapeMappingImpl");
     }
   }
 }
