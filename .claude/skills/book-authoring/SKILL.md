@@ -66,8 +66,9 @@ guide's "Chapter Guides" section says.
 9. **Add the release-notes entry** to `hkj-book/src/release-history/unreleased.md` when users can
    see the change, as the style guide's Release Notes section says. Never edit a released
    version's page, apart from the band that opens it at release, as the style guide's At release
-   steps say. A headline for the next release may also earn a card in the home page's band,
-   as the style guide's Home Page Band section says. News that no release brings, such as an
+   steps say. A headline for the next release may also earn a card in the band at the top of
+   `unreleased.md`, which the home page echoes, as the style guide's Home Page Band section
+   says. News that no release brings, such as an
    event, a survey or a release candidate, goes in a site announcement instead, as its Site
    Announcements section says.
 10. **In the pull request**, fill in the template's "Book changes" section.

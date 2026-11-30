@@ -40,6 +40,7 @@ on:
       - '.github/scripts/book-readability-baseline.json'
       - '.github/scripts/chapter_footers.py'
       - '.github/scripts/book_sources.py'
+      - '.github/scripts/hkj_spotlight_preprocessor.py'
       - '.github/workflows/book-mermaid-check.yml'
   push:
     branches: [ "main" ]
@@ -57,6 +58,7 @@ on:
       - '.github/scripts/book-readability-baseline.json'
       - '.github/scripts/chapter_footers.py'
       - '.github/scripts/book_sources.py'
+      - '.github/scripts/hkj_spotlight_preprocessor.py'
       - '.github/workflows/book-mermaid-check.yml'
 
 permissions:
@@ -85,6 +87,9 @@ jobs:
 
       - name: Check the site announcement
         run: node .github/scripts/announcement-check.cjs
+
+      - name: Check the release bands and the home page's echo
+        run: python3 .github/scripts/hkj_spotlight_preprocessor.py --check
 
       - name: Check diagrams against the diagram law
         run: node .github/scripts/book-diagram-check.cjs
