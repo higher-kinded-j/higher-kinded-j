@@ -7,10 +7,15 @@ import static com.google.testing.compile.Compiler.javac;
 
 import com.google.testing.compile.Compilation;
 import com.google.testing.compile.JavaFileObjects;
+import java.util.List;
+import java.util.Locale;
 import javax.tools.JavaFileObject;
+import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 @DisplayName("PathTypeMismatchChecker")
 class PathTypeMismatchCheckerTest {
@@ -372,6 +377,88 @@ class PathTypeMismatchCheckerTest {
       assertThat(compilation)
           .hadErrorContaining(
               "Path type mismatch in via(): expected VResultPath but received EitherPath");
+    }
+  }
+
+  @Nested
+  @DisplayName("the conversion the note names")
+  class ConversionNote {
+
+    private static final String GENERAL_HINT =
+        "Use conversion methods (toEitherPath, toMaybePath, etc.) or a Path factory to change"
+            + " types.";
+
+    private Compilation compileStep(String chain, String step) {
+      return compileWithChecker(
+          JavaFileObjects.forSourceString(
+              "test.Step",
+              """
+              package test;
+
+              import java.util.List;
+              import org.higherkindedj.hkt.effect.Path;
+
+              public class Step {
+                  public Object run() {
+                      return %s.via(n -> %s);
+                  }
+              }
+              """
+                  .formatted(chain, step)));
+    }
+
+    private List<String> mismatchNotes(Compilation compilation) {
+      return compilation.errors().stream()
+          .map(error -> error.getMessage(Locale.ROOT))
+          .filter(message -> message.startsWith("Path type mismatch"))
+          .toList();
+    }
+
+    @Test
+    @DisplayName("names the conversion when the step's Path has it")
+    void stepHasTheConversion() {
+      Compilation compilation = compileStep("Path.<String, Integer>right(1)", "Path.just(n)");
+
+      assertThat(compilation).failed();
+      assertThat(compilation)
+          .hadErrorContaining(
+              "Path type mismatch in via(): expected EitherPath but received MaybePath. Each Path"
+                  + " type can only chain with the same type. Use conversion methods like"
+                  + " toEitherPath() to convert.");
+    }
+
+    @ParameterizedTest(name = "{3} step in {2} chain")
+    @CsvSource(
+        delimiter = '|',
+        value = {
+          "Path.<String, Integer>right(1) | Path.listPath(List.of(n)) | EitherPath | ListPath",
+          "Path.just(1)                   | Path.vtaskPure(n)         | MaybePath  | VTaskPath"
+        })
+    @DisplayName("names no conversion the step's Path lacks, though another Path has it")
+    void stepLacksTheConversion(String chain, String step, String expected, String received) {
+      Compilation compilation = compileStep(chain, step);
+
+      assertThat(compilation).failed();
+      assertThat(compilation)
+          .hadErrorContaining(
+              "expected %s but received %s. Each Path type can only chain with the same type. %s"
+                  .formatted(expected, received, GENERAL_HINT));
+      Assertions.assertThat(mismatchNotes(compilation))
+          .isNotEmpty()
+          .noneMatch(note -> note.contains("to" + expected + "()"));
+    }
+
+    @Test
+    @DisplayName("points to the conversions and factories in general for a target none leads into")
+    void noConversionLeadsIntoTheTarget() {
+      Compilation compilation = compileStep("Path.<String, Integer>readerPure(1)", "Path.just(n)");
+
+      assertThat(compilation).failed();
+      assertThat(compilation)
+          .hadErrorContaining(
+              "expected ReaderPath but received MaybePath. Each Path type can only chain with the"
+                  + " same type. "
+                  + GENERAL_HINT);
     }
   }
 

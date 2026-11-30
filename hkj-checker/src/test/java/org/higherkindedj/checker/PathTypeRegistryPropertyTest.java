@@ -59,8 +59,9 @@ class PathTypeRegistryPropertyTest {
   void pathTypeMismatch_alwaysProducesNonEmptyMessage(
       @ForAll("methodNames") String method,
       @ForAll("pathSimpleNames") String expected,
-      @ForAll("pathSimpleNames") String actual) {
-    String message = DiagnosticMessages.pathTypeMismatch(method, expected, actual);
+      @ForAll("pathSimpleNames") String actual,
+      @ForAll boolean actualConverts) {
+    String message = DiagnosticMessages.pathTypeMismatch(method, expected, actual, actualConverts);
     assertThat(message).as("Message should never be empty").isNotEmpty();
   }
 
@@ -68,8 +69,9 @@ class PathTypeRegistryPropertyTest {
   void pathTypeMismatch_alwaysContainsMethodName(
       @ForAll("methodNames") String method,
       @ForAll("pathSimpleNames") String expected,
-      @ForAll("pathSimpleNames") String actual) {
-    String message = DiagnosticMessages.pathTypeMismatch(method, expected, actual);
+      @ForAll("pathSimpleNames") String actual,
+      @ForAll boolean actualConverts) {
+    String message = DiagnosticMessages.pathTypeMismatch(method, expected, actual, actualConverts);
     assertThat(message).contains(method + "()");
   }
 
@@ -77,8 +79,9 @@ class PathTypeRegistryPropertyTest {
   void pathTypeMismatch_alwaysContainsExpectedAndActualTypes(
       @ForAll("methodNames") String method,
       @ForAll("pathSimpleNames") String expected,
-      @ForAll("pathSimpleNames") String actual) {
-    String message = DiagnosticMessages.pathTypeMismatch(method, expected, actual);
+      @ForAll("pathSimpleNames") String actual,
+      @ForAll boolean actualConverts) {
+    String message = DiagnosticMessages.pathTypeMismatch(method, expected, actual, actualConverts);
     assertThat(message).contains(expected).contains(actual);
   }
 

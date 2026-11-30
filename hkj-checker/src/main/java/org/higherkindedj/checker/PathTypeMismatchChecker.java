@@ -17,6 +17,9 @@ import com.sun.tools.javac.tree.TreeInfo;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import javax.lang.model.element.TypeElement;
+import javax.lang.model.util.ElementFilter;
+import javax.lang.model.util.Elements;
 import javax.tools.Diagnostic;
 
 /**
@@ -38,7 +41,8 @@ import javax.tools.Diagnostic;
  * </ul>
  *
  * <p>This checker follows a <b>no false positives</b> policy: if a type cannot be resolved, the
- * check is silently skipped.
+ * check is silently skipped. Its note names the conversion into the expected type only when the
+ * received Path has it, read from that Path's own members.
  */
 public class PathTypeMismatchChecker implements CheckVisitor {
 
@@ -53,26 +57,33 @@ public class PathTypeMismatchChecker implements CheckVisitor {
   private static final Set<String> LAMBDA_RETURN_METHODS =
       Set.of("via", "flatMap", "then", "recoverWith", "orElse");
 
+  /** A resolved Path type: its registry category and the class or interface that declares it. */
+  private record PathType(String category, TypeElement element) {}
+
   private final Trees trees;
+  private final Elements elements;
   private final Diagnostic.Kind severity;
 
   /**
    * Creates a new checker that reports at {@link Diagnostic.Kind#ERROR}.
    *
    * @param trees the Trees utility from the javac task; must not be null
+   * @param elements the {@link Elements} utility for element operations
    */
-  public PathTypeMismatchChecker(Trees trees) {
-    this(trees, Diagnostic.Kind.ERROR);
+  public PathTypeMismatchChecker(Trees trees, Elements elements) {
+    this(trees, elements, Diagnostic.Kind.ERROR);
   }
 
   /**
    * Creates a new checker reporting at the given severity.
    *
    * @param trees the Trees utility from the javac task; must not be null
+   * @param elements the model Elements utility from the javac task
    * @param severity the severity at which mismatches are reported
    */
-  public PathTypeMismatchChecker(Trees trees, Diagnostic.Kind severity) {
+  public PathTypeMismatchChecker(Trees trees, Elements elements, Diagnostic.Kind severity) {
     this.trees = trees;
+    this.elements = elements;
     this.severity = severity;
   }
 
@@ -89,15 +100,16 @@ public class PathTypeMismatchChecker implements CheckVisitor {
   private void checkPathTypeMismatch(
       MethodInvocationTree node, String methodName, CompilationUnitTree unit) {
     // Resolve the receiver type
-    Optional<String> receiverType = resolveReceiverPathType(node);
+    Optional<PathType> receiverType = resolveReceiverPathType(node);
     if (receiverType.isEmpty()) {
       return; // Cannot resolve receiver; skip silently (no false positives)
     }
 
+    String receiverCategory = receiverType.get().category();
     if (ARGUMENT_TYPE_METHODS.contains(methodName)) {
-      checkArgumentTypes(node, methodName, receiverType.get(), unit);
+      checkArgumentTypes(node, methodName, receiverCategory, unit);
     } else if (LAMBDA_RETURN_METHODS.contains(methodName)) {
-      checkLambdaReturnType(node, methodName, receiverType.get(), unit);
+      checkLambdaReturnType(node, methodName, receiverCategory, unit);
     }
   }
 
@@ -129,12 +141,12 @@ public class PathTypeMismatchChecker implements CheckVisitor {
       String methodName,
       String receiverCategory,
       CompilationUnitTree unit) {
-    Optional<String> argType = resolveExpressionPathType(arg);
+    Optional<PathType> argType = resolveExpressionPathType(arg);
     if (argType.isEmpty()) {
       return;
     }
 
-    if (!argType.get().equals(receiverCategory)) {
+    if (!argType.get().category().equals(receiverCategory)) {
       reportMismatch(node, methodName, receiverCategory, argType.get(), unit);
     }
   }
@@ -153,12 +165,12 @@ public class PathTypeMismatchChecker implements CheckVisitor {
     ExpressionTree lambdaArg = args.getFirst();
 
     // Try to resolve the lambda's return type from its body
-    Optional<String> returnType = resolveLambdaReturnPathType(lambdaArg, unit);
+    Optional<PathType> returnType = resolveLambdaReturnPathType(lambdaArg, unit);
     if (returnType.isEmpty()) {
       return; // Cannot resolve; skip silently
     }
 
-    if (!returnType.get().equals(receiverCategory)) {
+    if (!returnType.get().category().equals(receiverCategory)) {
       reportMismatch(node, methodName, receiverCategory, returnType.get(), unit);
     }
   }
@@ -166,9 +178,9 @@ public class PathTypeMismatchChecker implements CheckVisitor {
   /**
    * Resolves the concrete Path type of the receiver expression.
    *
-   * @return the Path category simple name, or empty if not a known Path type
+   * @return the Path type, or empty if not a known Path type
    */
-  private Optional<String> resolveReceiverPathType(MethodInvocationTree node) {
+  private Optional<PathType> resolveReceiverPathType(MethodInvocationTree node) {
     ExpressionTree methodSelect = node.getMethodSelect();
     ExpressionTree receiver = null;
 
@@ -190,10 +202,11 @@ public class PathTypeMismatchChecker implements CheckVisitor {
    * for a method call the declared return type of the method is the fallback: {@code
    * Path.valid(...)} returns a {@code ValidationPath} whatever javac inferred for its arguments.
    */
-  private Optional<String> resolveExpressionPathType(ExpressionTree expr) {
+  private Optional<PathType> resolveExpressionPathType(ExpressionTree expr) {
     try {
       Type type = getAttributedType(expr);
-      Optional<String> attributed = type == null ? Optional.empty() : resolvePathTypeFromType(type);
+      Optional<PathType> attributed =
+          type == null ? Optional.empty() : resolvePathTypeFromType(type);
       return attributed.isPresent() ? attributed : resolveDeclaredReturnPathType(expr);
     } catch (Exception e) {
       // If type resolution fails for any reason, skip silently (no false positives)
@@ -202,7 +215,7 @@ public class PathTypeMismatchChecker implements CheckVisitor {
   }
 
   /** The Path type a method call is declared to return, whatever javac inferred for the call. */
-  private Optional<String> resolveDeclaredReturnPathType(ExpressionTree expr) {
+  private Optional<PathType> resolveDeclaredReturnPathType(ExpressionTree expr) {
     if (expr instanceof JCTree.JCMethodInvocation invocation
         && TreeInfo.symbol(invocation.meth) instanceof Symbol.MethodSymbol method) {
       return resolvePathTypeFromType(method.getReturnType());
@@ -211,7 +224,7 @@ public class PathTypeMismatchChecker implements CheckVisitor {
   }
 
   /** Attempts to resolve the return type of a lambda expression or supplier. */
-  private Optional<String> resolveLambdaReturnPathType(
+  private Optional<PathType> resolveLambdaReturnPathType(
       ExpressionTree lambdaArg, CompilationUnitTree unit) {
     if (lambdaArg instanceof LambdaExpressionTree lambda) {
       return resolveLambdaBodyReturnType(lambda, unit);
@@ -229,7 +242,7 @@ public class PathTypeMismatchChecker implements CheckVisitor {
    * Resolves the return type from a lambda body: the first resolvable return in the lambda's own
    * scope, so a {@code return} inside a nested lambda or anonymous class is not read as its own.
    */
-  private Optional<String> resolveLambdaBodyReturnType(
+  private Optional<PathType> resolveLambdaBodyReturnType(
       LambdaExpressionTree lambda, CompilationUnitTree unit) {
     return LambdaReturns.lambdaReturnPaths(new TreePath(unit), lambda).stream()
         .map(returned -> resolveExpressionPathType((ExpressionTree) returned.getLeaf()))
@@ -251,27 +264,13 @@ public class PathTypeMismatchChecker implements CheckVisitor {
     return null;
   }
 
-  /** Resolves a javac Type to a Path type category if it is a known Path type. */
-  private Optional<String> resolvePathTypeFromType(Type type) {
-    String qualifiedName = extractQualifiedName(type);
-    if (qualifiedName == null) {
+  /** Resolves a javac Type to a Path type if its class or interface is a known Path type. */
+  private Optional<PathType> resolvePathTypeFromType(Type type) {
+    if (!(type.tsym instanceof TypeElement element)) {
       return Optional.empty();
     }
-    return PathTypeRegistry.getPathCategory(qualifiedName);
-  }
-
-  /** Extracts the fully qualified name from a javac Type, stripping generic type parameters. */
-  private String extractQualifiedName(Type type) {
-    if (type.tsym != null) {
-      return type.tsym.getQualifiedName().toString();
-    }
-    // Fallback: parse from toString, stripping generics
-    String str = type.toString();
-    int angleBracket = str.indexOf('<');
-    if (angleBracket >= 0) {
-      str = str.substring(0, angleBracket);
-    }
-    return str;
+    return PathTypeRegistry.getPathCategory(element.getQualifiedName().toString())
+        .map(category -> new PathType(category, element));
   }
 
   /** Extracts the method name from a method invocation. */
@@ -292,9 +291,30 @@ public class PathTypeMismatchChecker implements CheckVisitor {
       MethodInvocationTree node,
       String methodName,
       String expectedType,
-      String actualType,
+      PathType actualType,
       CompilationUnitTree unit) {
-    String message = DiagnosticMessages.pathTypeMismatch(methodName, expectedType, actualType);
+    String message =
+        DiagnosticMessages.pathTypeMismatch(
+            methodName,
+            expectedType,
+            actualType.category(),
+            hasConversion(actualType.element(), expectedType));
     trees.printMessage(severity, message, node, unit);
+  }
+
+  /**
+   * Whether the received Path has the conversion into the expected type, declared or inherited, so
+   * the note never names a method the step cannot call: {@code ListPath} has no {@code
+   * toEitherPath}. A member javac cannot read leaves the note general rather than losing the
+   * report.
+   */
+  private boolean hasConversion(TypeElement actualType, String expectedType) {
+    String conversion = PathTypeRegistry.conversionMethodName(expectedType);
+    try {
+      return ElementFilter.methodsIn(elements.getAllMembers(actualType)).stream()
+          .anyMatch(method -> method.getSimpleName().contentEquals(conversion));
+    } catch (RuntimeException e) {
+      return false;
+    }
   }
 }

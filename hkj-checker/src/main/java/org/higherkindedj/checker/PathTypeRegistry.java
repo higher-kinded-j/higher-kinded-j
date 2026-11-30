@@ -95,16 +95,6 @@ public final class PathTypeRegistry {
           Map.entry("org.higherkindedj.optics.focus.AffinePath", "AffinePath"),
           Map.entry("org.higherkindedj.optics.focus.TraversalPath", "TraversalPath"));
 
-  /** Suggested conversion methods between Path types. */
-  private static final Map<String, String> CONVERSION_METHODS =
-      Map.ofEntries(
-          Map.entry("toEitherPath", "EitherPath"),
-          Map.entry("toMaybePath", "MaybePath"),
-          Map.entry("toTryPath", "TryPath"),
-          Map.entry("toOptionalPath", "OptionalPath"),
-          Map.entry("toValidationPath", "ValidationPath"),
-          Map.entry("toIdPath", "IdPath"));
-
   /**
    * Returns the total number of registered Path types.
    *
@@ -173,18 +163,14 @@ public final class PathTypeRegistry {
   }
 
   /**
-   * Suggests a conversion method to convert from one Path type to another.
+   * Returns the name a Path gives its conversion into the given Path type: {@code toEitherPath} for
+   * {@code EitherPath}. The name says nothing about whether a given Path has the method: each Path
+   * declares only the conversions it supports, so a caller reads that from the Path's own members.
    *
-   * @param fromType the simple name of the source Path type
-   * @param toType the simple name of the target Path type
-   * @return the conversion method name if one exists, or empty
+   * @param targetType the simple name of the target Path type
+   * @return the conversion method's name
    */
-  public static Optional<String> suggestedConversion(String fromType, String toType) {
-    for (Map.Entry<String, String> entry : CONVERSION_METHODS.entrySet()) {
-      if (entry.getValue().equals(toType)) {
-        return Optional.of(entry.getKey() + "()");
-      }
-    }
-    return Optional.empty();
+  public static String conversionMethodName(String targetType) {
+    return "to" + targetType;
   }
 }

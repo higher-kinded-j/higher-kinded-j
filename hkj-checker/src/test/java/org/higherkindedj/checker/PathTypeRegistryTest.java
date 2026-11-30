@@ -4,7 +4,7 @@ package org.higherkindedj.checker;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.util.Optional;
+import java.lang.reflect.Method;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -180,27 +180,29 @@ class PathTypeRegistryTest {
   }
 
   @Nested
-  @DisplayName("suggestedConversion")
-  class SuggestedConversion {
+  @DisplayName("conversionMethodName")
+  class ConversionMethodName {
 
     @Test
-    @DisplayName("suggests toEitherPath() when target is EitherPath")
-    void suggestedConversion_toEitherPath_returnsSuggestion() {
-      Optional<String> conversion = PathTypeRegistry.suggestedConversion("MaybePath", "EitherPath");
-      assertThat(conversion).isPresent().hasValue("toEitherPath()");
+    @DisplayName("names the conversion into a Path type after that type")
+    void conversionMethodName_prefixesTo() {
+      assertThat(PathTypeRegistry.conversionMethodName("EitherPath")).isEqualTo("toEitherPath");
     }
 
-    @Test
-    @DisplayName("suggests toMaybePath() when target is MaybePath")
-    void suggestedConversion_toMaybePath_returnsSuggestion() {
-      Optional<String> conversion = PathTypeRegistry.suggestedConversion("EitherPath", "MaybePath");
-      assertThat(conversion).isPresent().hasValue("toMaybePath()");
-    }
-
-    @Test
-    @DisplayName("returns empty when no conversion exists")
-    void suggestedConversion_noConversion_returnsEmpty() {
-      assertThat(PathTypeRegistry.suggestedConversion("MaybePath", "IOPath")).isEmpty();
+    @ParameterizedTest(name = "conversions on {1} return the Path type they name")
+    @MethodSource("org.higherkindedj.checker.PathTypeRegistryTest#allPathTypes")
+    @DisplayName("a Path's conversion named for a Path type returns that type")
+    void conversionMethodName_matchesTheReturnedType(String qualifiedName, String simpleName)
+        throws ClassNotFoundException {
+      for (Method method : Class.forName(qualifiedName).getMethods()) {
+        String target = method.getName().replaceFirst("^to", "");
+        if (method.getName().equals(PathTypeRegistry.conversionMethodName(target))
+            && PathTypeRegistry.isPathTypeBySimpleName(target)) {
+          assertThat(method.getReturnType().getSimpleName())
+              .as("%s.%s", simpleName, method.getName())
+              .isEqualTo(target);
+        }
+      }
     }
   }
 
