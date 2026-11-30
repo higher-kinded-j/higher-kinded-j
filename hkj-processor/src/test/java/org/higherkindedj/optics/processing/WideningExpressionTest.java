@@ -5,6 +5,7 @@ package org.higherkindedj.optics.processing;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import com.palantir.javapoet.ClassName;
+import com.palantir.javapoet.CodeBlock;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
@@ -83,8 +84,7 @@ class WideningExpressionTest {
             kindStep(StepKind.KIND_ZERO_OR_ONE, KindSemantics.ZERO_OR_ONE));
 
     assertThat(expression)
-        .isEqualTo(
-            ".some($T.optionalSome()).each($T.<W, java.lang.String>fromTraverse(T.INSTANCE)).headOption()");
+        .isEqualTo(".some($T.optionalSome()).each($T.<$L, $L>fromTraverse($L)).headOption()");
   }
 
   @Test
@@ -96,8 +96,7 @@ class WideningExpressionTest {
             kindStep(StepKind.KIND_EXACTLY_ONE, KindSemantics.EXACTLY_ONE));
 
     assertThat(expression)
-        .isEqualTo(
-            ".some($T.optionalSome()).each($T.<W, java.lang.String>fromTraverse(T.INSTANCE)).headOption()");
+        .isEqualTo(".some($T.optionalSome()).each($T.<$L, $L>fromTraverse($L)).headOption()");
   }
 
   @Test
@@ -107,8 +106,31 @@ class WideningExpressionTest {
         build(
             step(StepKind.LIST), kindStep(StepKind.KIND_ZERO_OR_MORE, KindSemantics.ZERO_OR_MORE));
 
-    assertThat(expression)
-        .isEqualTo(".each($T.listEach()).each($T.<W, java.lang.String>fromTraverse(T.INSTANCE))");
+    assertThat(expression).isEqualTo(".each($T.listEach()).each($T.<$L, $L>fromTraverse($L))");
+  }
+
+  @Test
+  @DisplayName(
+      "a Kind step passes its witness, element and traverse expression as arguments, so a '$' in"
+          + " a name is written as it is")
+  void kindStepPassesItsNamesAsArguments() {
+    KindFieldInfo kindInfo =
+        KindFieldInfo.of(
+            "Coin$Witness",
+            ClassName.get("com.example", "Mon$ey"),
+            "Coin$Traverse.INSTANCE",
+            KindSemantics.ZERO_OR_MORE);
+    List<Object> args = new ArrayList<>();
+    String expression =
+        WideningAnalysis.expression(
+            UNREAD,
+            List.of(new Step(StepKind.KIND_ZERO_OR_MORE, kindInfo, null, null, null)),
+            args,
+            "com.example");
+
+    assertThat(CodeBlock.of(expression, args.toArray()).toString())
+        .endsWith(
+            "EachInstances.<Coin$Witness, com.example.Mon$ey>fromTraverse(Coin$Traverse.INSTANCE))");
   }
 
   @Test

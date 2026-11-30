@@ -4,7 +4,6 @@ package org.higherkindedj.optics.processing.external;
 
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
 import java.util.stream.IntStream;
 import javax.annotation.processing.Messager;
 import javax.lang.model.element.Element;
@@ -76,20 +75,11 @@ final class CallableMembers {
   }
 
   /**
-   * Whether the generated class can call a member of a type, a method or a constructor.
-   *
-   * <p>The call names no type but the one it is made on, so it is the member's own access that
-   * decides, not where it was declared: a {@code public} method a package-private class declares is
-   * called through the public type that inherits it, as javac calls it. {@code protected} counts as
-   * package access, since a generated companion extends nothing.
+   * Whether the generated class can call a member of a type, a method or a constructor, as {@link
+   * ProcessorUtils#callableFrom} reads its access.
    */
   boolean callable(ExecutableElement member, String targetPackage) {
-    Set<Modifier> modifiers = member.getModifiers();
-    if (modifiers.contains(Modifier.PRIVATE)) {
-      return false;
-    }
-    return modifiers.contains(Modifier.PUBLIC)
-        || elementUtils.getPackageOf(member).getQualifiedName().contentEquals(targetPackage);
+    return ProcessorUtils.callableFrom(elementUtils, member, targetPackage);
   }
 
   /**

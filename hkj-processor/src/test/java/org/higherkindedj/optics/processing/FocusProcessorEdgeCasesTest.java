@@ -294,4 +294,67 @@ class FocusProcessorEdgeCasesTest {
           compilation, "com.example.OuterFocus", "FocusPath<Outer, Detail> detail()");
     }
   }
+
+  @Nested
+  @DisplayName("A Component Name With a Dollar Sign")
+  class DollarSignName {
+
+    @Test
+    @DisplayName("a plain or widened path over a component named with a '$' is generated as named")
+    void dollarSignNameIsWrittenAsItIs() {
+      final JavaFileObject sourceFile =
+          JavaFileObjects.forSourceString(
+              "com.example.Priced",
+              """
+              package com.example;
+              import java.util.Optional;
+              import org.higherkindedj.optics.annotations.GenerateFocus;
+              @GenerateFocus
+              public record Priced(String net$price, Optional<String> gross$price) {}
+              """);
+
+      Compilation compilation = javac().withProcessors(new FocusProcessor()).compile(sourceFile);
+
+      assertThat(compilation).succeeded();
+      assertGeneratedCodeContainsRaw(
+          compilation,
+          "com.example.PricedFocus",
+          "Lens.of(Priced::net$price, (source, newValue) -> new Priced(newValue,"
+              + " source.gross$price())), \"net$price\")");
+      assertGeneratedCodeContainsRaw(
+          compilation, "com.example.PricedFocus", "\"gross$price\").some(");
+    }
+
+    @Test
+    @DisplayName("a Kind field over a type named with a '$' widens as named")
+    void dollarSignInAKindElementIsWrittenAsItIs() {
+      final JavaFileObject coin =
+          JavaFileObjects.forSourceString(
+              "com.example.Coi$n",
+              """
+              package com.example;
+              public record Coi$n(long cents) {}
+              """);
+      final JavaFileObject purse =
+          JavaFileObjects.forSourceString(
+              "com.example.Purse",
+              """
+              package com.example;
+              import org.higherkindedj.hkt.Kind;
+              import org.higherkindedj.hkt.list.ListKind;
+              import org.higherkindedj.optics.annotations.GenerateFocus;
+              @GenerateFocus
+              public record Purse(Kind<ListKind.Witness, Coi$n> coins) {}
+              """);
+
+      Compilation compilation = javac().withProcessors(new FocusProcessor()).compile(coin, purse);
+
+      assertThat(compilation).succeeded();
+      assertGeneratedCodeContainsRaw(
+          compilation,
+          "com.example.PurseFocus",
+          ".each(EachInstances.<org.higherkindedj.hkt.list.ListKind.Witness,"
+              + " com.example.Coi$n>fromTraverse(");
+    }
+  }
 }

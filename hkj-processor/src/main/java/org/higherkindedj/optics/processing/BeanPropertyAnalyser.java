@@ -1874,14 +1874,13 @@ final class BeanPropertyAnalyser {
    * {@code new Wire()} illegal in the generated impl, so it is not treated as usable.
    */
   private boolean hasUsableNoArgsConstructor(TypeElement spec, TypeElement bean) {
-    boolean samePackage =
-        env.getElementUtils().getPackageOf(spec).equals(env.getElementUtils().getPackageOf(bean));
+    String implPackage = env.getElementUtils().getPackageOf(spec).getQualifiedName().toString();
     return ElementFilter.constructorsIn(bean.getEnclosedElements()).stream()
         .anyMatch(
-            c ->
-                c.getParameters().isEmpty()
-                    && (c.getModifiers().contains(Modifier.PUBLIC)
-                        || (samePackage && !c.getModifiers().contains(Modifier.PRIVATE))));
+            constructor ->
+                constructor.getParameters().isEmpty()
+                    && ProcessorUtils.callableFrom(
+                        env.getElementUtils(), constructor, implPackage));
   }
 
   /**

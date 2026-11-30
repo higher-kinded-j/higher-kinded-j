@@ -22,6 +22,7 @@ import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.TypeParameterElement;
 import org.higherkindedj.optics.Lens;
 import org.higherkindedj.optics.annotations.GenerateLenses;
+import org.higherkindedj.optics.processing.util.AccessorFunction;
 import org.higherkindedj.optics.processing.util.Diagnostics;
 import org.higherkindedj.optics.processing.util.ExcludeFromJacocoGeneratedReport;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
@@ -197,10 +198,15 @@ public class LensProcessor extends AbstractProcessor {
     String constructorArgs = ProcessorUtils.rebuildArguments(recordElement, componentName);
 
     methodBuilder.addStatement(
-        "return $T.of($T::$L, (source, newValue) -> new $T($L))",
+        "return $T.of($L, (source, newValue) -> new $T($L))",
         Lens.class,
-        recordTypeName,
-        componentName,
+        AccessorFunction.of(
+            processingEnv.getElementUtils(),
+            processingEnv.getTypeUtils(),
+            recordElement,
+            recordTypeName,
+            componentName,
+            packageName),
         recordTypeName,
         constructorArgs);
 

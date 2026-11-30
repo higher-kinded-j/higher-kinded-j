@@ -23,6 +23,7 @@ import javax.lang.model.element.TypeParameterElement;
 import javax.tools.Diagnostic;
 import org.higherkindedj.optics.Getter;
 import org.higherkindedj.optics.annotations.GenerateGetters;
+import org.higherkindedj.optics.processing.util.AccessorFunction;
 import org.higherkindedj.optics.processing.util.ExcludeFromJacocoGeneratedReport;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
 import org.higherkindedj.optics.processing.util.Reachability;
@@ -177,7 +178,16 @@ public class GetterProcessor extends AbstractProcessor {
           ProcessorUtils.typeVariableOf(processingEnv.getElementUtils(), typeParam, packageName));
     }
 
-    methodBuilder.addStatement("return $T.of($T::$L)", Getter.class, recordTypeName, componentName);
+    methodBuilder.addStatement(
+        "return $T.of($L)",
+        Getter.class,
+        AccessorFunction.of(
+            processingEnv.getElementUtils(),
+            processingEnv.getTypeUtils(),
+            recordElement,
+            recordTypeName,
+            componentName,
+            packageName));
 
     return methodBuilder.build();
   }

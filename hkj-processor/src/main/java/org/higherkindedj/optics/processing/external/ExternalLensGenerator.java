@@ -31,6 +31,7 @@ import org.higherkindedj.optics.processing.GeneratorRegistry;
 import org.higherkindedj.optics.processing.TraversalBodies;
 import org.higherkindedj.optics.processing.spi.GenerationContext;
 import org.higherkindedj.optics.processing.spi.TraversableGenerator;
+import org.higherkindedj.optics.processing.util.AccessorFunction;
 import org.higherkindedj.optics.processing.util.Diagnostics;
 import org.higherkindedj.optics.processing.util.ExcludeFromJacocoGeneratedReport;
 import org.higherkindedj.optics.processing.util.NestedOptic;
@@ -265,10 +266,10 @@ public class ExternalLensGenerator {
     String constructorArgs = ProcessorUtils.rebuildArguments(recordElement, field.name());
 
     methodBuilder.addStatement(
-        "return $T.of($T::$L, (source, newValue) -> new $T($L))",
+        "return $T.of($L, (source, newValue) -> new $T($L))",
         Lens.class,
-        recordTypeName,
-        field.accessorMethod(),
+        AccessorFunction.of(
+            elements, types, recordElement, recordTypeName, field.accessorMethod(), targetPackage),
         recordTypeName,
         constructorArgs);
 
@@ -324,10 +325,10 @@ public class ExternalLensGenerator {
             ? CodeBlock.of("($T) newValue", TypeName.get(parameterType))
             : CodeBlock.of("newValue");
     methodBuilder.addStatement(
-        "return $T.of($T::$L, (source, newValue) -> source.$L($L))",
+        "return $T.of($L, (source, newValue) -> source.$L($L))",
         Lens.class,
-        classTypeName,
-        wither.getterMethodName(),
+        AccessorFunction.of(
+            elements, types, classElement, classTypeName, wither.getterMethodName(), targetPackage),
         wither.witherMethodName(),
         argument);
 

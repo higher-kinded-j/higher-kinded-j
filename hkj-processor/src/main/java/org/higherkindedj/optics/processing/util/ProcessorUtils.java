@@ -209,6 +209,28 @@ public final class ProcessorUtils {
   }
 
   /**
+   * Whether a class generated into {@code targetPackage} can call {@code member}, a method or a
+   * constructor: one that is not private, and either public or in that package.
+   *
+   * <p>Unlike {@link #reachableFrom}, it reads only the member's own access, not the types
+   * enclosing it: the call names no type but the one it is made on, so a {@code public} method a
+   * package-private class declares is called through the public type that inherits it, as javac
+   * calls it. {@code protected} counts as package access, since a generated class extends none of
+   * the types whose members it calls.
+   *
+   * @param elements the round's element utilities; must not be null
+   * @param member the method or constructor called; must not be null
+   * @param targetPackage the package the generated class is written into; must not be null
+   * @return true when {@code member} is public, or neither private nor in another package
+   * @since 0.6.0
+   */
+  public static boolean callableFrom(
+      Elements elements, ExecutableElement member, String targetPackage) {
+    return visibleFrom(
+        member, elements.getPackageOf(member).getQualifiedName().toString(), targetPackage);
+  }
+
+  /**
    * Whether one type or member, declared in {@code home}, can be named from {@code targetPackage}:
    * not private, and either public or declared in that package. This is the one visibility rule
    * generated code is held to, whether what is named is a member it calls or an annotation it

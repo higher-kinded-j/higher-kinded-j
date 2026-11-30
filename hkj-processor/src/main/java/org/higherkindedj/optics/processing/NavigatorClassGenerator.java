@@ -29,7 +29,6 @@ import javax.lang.model.util.ElementFilter;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
 import javax.tools.Diagnostic;
-import org.higherkindedj.optics.Lens;
 import org.higherkindedj.optics.annotations.GenerateFocus;
 import org.higherkindedj.optics.processing.WideningAnalysis.SpiLookup;
 import org.higherkindedj.optics.processing.WideningAnalysis.Step;
@@ -2791,12 +2790,8 @@ public class NavigatorClassGenerator {
               processingEnv.getElementUtils(), typeParam, analysis.targetPackage()));
     }
 
-    // Build the constructor arguments for the setter lambda
-    String constructorArgs = ProcessorUtils.rebuildArguments(recordElement, componentName);
-
-    // The widening is the one the static Focus method would have carried, from the same analysis,
-    // and the component name rides along as the path's field-name segment so that a navigated path
-    // self-locates the way a static one does (issue #592).
+    // The path and its widening are the ones the static Focus method would have carried, from the
+    // same analysis, so that a navigated path self-locates the way a static one does.
     //
     // The navigator's type arguments are written out rather than inferred, so that its element
     // type, nullness included, is the one the static method declares, whatever a diamond would
@@ -2805,21 +2800,18 @@ public class NavigatorClassGenerator {
         new ArrayList<>(
             List.of(
                 returnType,
-                WideningAnalysis.FOCUS_PATH_CLASS,
-                Lens.class,
-                recordTypeName,
-                componentName,
-                recordTypeName,
-                constructorArgs,
-                componentName));
+                WideningAnalysis.componentPath(
+                    processingEnv.getElementUtils(),
+                    processingEnv.getTypeUtils(),
+                    recordElement,
+                    recordTypeName,
+                    component,
+                    declared.steps(),
+                    analysis.targetPackage())));
     String wideningExpression =
         WideningAnalysis.expression(
             processingEnv.getElementUtils(), declared.steps(), args, analysis.targetPackage());
-    methodBuilder.addStatement(
-        "return new $T($T.of($T.of($T::$L, (source, newValue) -> new $T($L)), \"$L\")"
-            + wideningExpression
-            + ")",
-        args.toArray());
+    methodBuilder.addStatement("return new $T($L" + wideningExpression + ")", args.toArray());
 
     return methodBuilder.build();
   }
