@@ -93,7 +93,8 @@ public class HKJCheckerPlugin implements Plugin {
         };
 
     enable.accept(
-        CheckerConfig.PATH_TYPE_MISMATCH, severity -> new PathTypeMismatchChecker(trees, severity));
+        CheckerConfig.PATH_TYPE_MISMATCH,
+        severity -> new PathTypeMismatchChecker(trees, elements, severity));
     enable.accept(
         CheckerConfig.EFFECT_COMPOSITION,
         severity -> new EffectCompositionChecker(trees, severity));

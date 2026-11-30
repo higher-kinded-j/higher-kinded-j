@@ -3,7 +3,6 @@
 package org.higherkindedj.checker;
 
 import java.util.Locale;
-import java.util.Optional;
 
 /**
  * Centralised error message formatting for the HKJ checker.
@@ -37,12 +36,19 @@ public final class DiagnosticMessages {
   /**
    * Formats a Path type mismatch error message.
    *
+   * <p>The note names the conversion into the expected type only when the received Path has it;
+   * otherwise it ends as the run-time mismatch message does, pointing to the conversion methods and
+   * the Path factories in general.
+   *
    * @param methodName the method where the mismatch was detected (e.g., "via", "zipWith")
    * @param expectedType the simple name of the expected Path type (e.g., "MaybePath")
    * @param actualType the simple name of the actual Path type (e.g., "IOPath")
+   * @param actualConverts whether the actual Path type has the conversion into the expected one,
+   *     named by {@link PathTypeRegistry#conversionMethodName(String)}
    * @return a formatted error message
    */
-  public static String pathTypeMismatch(String methodName, String expectedType, String actualType) {
+  public static String pathTypeMismatch(
+      String methodName, String expectedType, String actualType, boolean actualConverts) {
     String base =
         String.format(
                 Locale.ROOT,
@@ -52,11 +58,15 @@ public final class DiagnosticMessages {
                 actualType)
             + "Each Path type can only chain with the same type.";
 
-    Optional<String> conversion = PathTypeRegistry.suggestedConversion(actualType, expectedType);
     String body =
-        conversion.isPresent()
-            ? base + " Use conversion methods like " + conversion.get() + " to convert."
-            : base + " Use conversion methods (toEitherPath, toMaybePath, etc.) to change types.";
+        actualConverts
+            ? base
+                + " Use conversion methods like "
+                + PathTypeRegistry.conversionMethodName(expectedType)
+                + "() to convert."
+            : base
+                + " Use conversion methods (toEitherPath, toMaybePath, etc.) or a Path factory to"
+                + " change types.";
     return withDocLink(body, "effect/compiler_errors.html");
   }
 

@@ -63,7 +63,7 @@ error javac reports, so its severity only labels the line.
 
 | Check id | Detects | Default | Companion to a javac error? |
 |---|---|---|---|
-| `path-type-mismatch` | A step of another kind of Path in `via`/`flatMap`/`then`/`zipWith`/`zipWith3`/`recoverWith`/`orElse` or an accumulating method, naming the conversion | error | Companion; the only signal through a raw type, where the code compiles and throws `IllegalArgumentException` |
+| `path-type-mismatch` | A step of another kind of Path in `via`/`flatMap`/`then`/`zipWith`/`zipWith3`/`recoverWith`/`orElse` or an accumulating method, naming the conversion when the step's Path has one | error | Companion; the only signal through a raw type, where the code compiles and throws `IllegalArgumentException` |
 | `effect-composition` | `Interpreters.combine()` called with an unsupported arity | error | Companion |
 | `transformer-missing-monad` | Zero-arg construction of `EitherT`/`OptionalT`/`MaybeT`/`ReaderT`/`StateT`/`WriterTMonad` (the outer `Monad<F>`, and `Monoid<W>` for WriterT, is required) | error | Companion |
 | `free-switch-exhaustive` | A `switch` over `Free` matching `Pure`/`Suspend`/`FlatMapped` but missing `HandleError`/`Ap` | error | Companion |
