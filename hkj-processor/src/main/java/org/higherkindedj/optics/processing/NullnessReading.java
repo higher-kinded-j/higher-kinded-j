@@ -238,6 +238,58 @@ final class NullnessReading {
   }
 
   /**
+   * Whether a component a refusal names as nullable says so only on its accessor, while the
+   * component, its type and its backing field say nothing: an accessor the record declares itself,
+   * on the method or on the type it returns. A refusal then names that accessor, where the change
+   * belongs. Every recognised {@code @Nullable} written on a component reaches the component, its
+   * type or its field too, so only one that targets methods alone would read as the accessor's.
+   */
+  private static boolean nullableOnOwnAccessorAlone(RecordComponentElement component) {
+    return !NullableAnnotations.declaresNullableOnComponent(component);
+  }
+
+  /**
+   * How a refusal says that a component {@code build} or a merge reads may hold {@code null}, after
+   * its name {@code spelt}: that it is declared {@code @Nullable}, or, where only an accessor the
+   * record declares itself says so, that it is read through that accessor.
+   *
+   * @param component the component read
+   * @param spelt the component as the refusal names it, {@code 'Record.name'}
+   * @return the clause that says how the component may hold {@code null}
+   */
+  static String declaredNullable(RecordComponentElement component, String spelt) {
+    return nullableOnOwnAccessorAlone(component)
+        ? spelt
+            + " is read through its accessor "
+            + accessorSpelt(component)
+            + ", declared @Nullable"
+        : spelt + " is declared @Nullable";
+  }
+
+  /**
+   * The fix a refusal offers that rules the {@code null} out: declaring the component non-null, or
+   * its accessor, where only that says it may answer one.
+   *
+   * @param component the component read
+   * @param spelt the component as the refusal names it, {@code 'Record.name'}
+   * @return the fix, starting with {@code declare}
+   */
+  static String declareNonNull(RecordComponentElement component, String spelt) {
+    return nullableOnOwnAccessorAlone(component)
+        ? "declare the accessor " + accessorSpelt(component) + " non-null"
+        : "declare " + spelt + " non-null";
+  }
+
+  /** An accessor as a refusal names it: {@code 'Record.name()'}. */
+  private static String accessorSpelt(RecordComponentElement component) {
+    return "'"
+        + component.getEnclosingElement().getSimpleName()
+        + "."
+        + component.getSimpleName()
+        + "()'";
+  }
+
+  /**
    * Whether a component that a plain merge or a mapping's optic copies as it is may hand on a
    * {@code null}: its declaration says so, at the sites {@link
    * NullableAnnotations#declaresNullable(RecordComponentElement)} reads, the backing field

@@ -11231,7 +11231,10 @@ public class MappingProcessor extends AbstractProcessor {
     if (NullnessReading.readsNullable(component)) {
       return Optional.of(
           new NullableSource(
-              spelt, spelt + " is declared @Nullable", "declare " + spelt + " non-null", true));
+              spelt,
+              NullnessReading.declaredNullable(component, spelt),
+              NullnessReading.declareNonNull(component, spelt),
+              true));
     }
     Written written =
         new Written(

@@ -413,7 +413,7 @@ interface ReaderMapping extends MappingSpec<Reader, ReaderDto> {
              heading="domain field 'X.y' is declared @Nullable, and build copies it to the record component 'XDto.y', which is declared non-null",
              fragment="and build copies it to",
              meaning="A same-typed component is copied as it is, so the `null` the domain may hold would be written into a site declared non-null, by an annotation or by a JSpecify `@NullMarked` scope.",
-             fix="Mark the wire component `@Nullable` (on a Lombok bean, its field), or declare the domain component non-null.",
+             fix="Mark the wire component `@Nullable` (on a Lombok bean, its field), or declare the domain component non-null. Where only the record's own accessor is declared `@Nullable`, the message names it, and that accessor is the one to declare non-null.",
              rule=("A `@Nullable` component is not copied into a non-null one", "rules.md#nullable-copy-into-non-null"),
              code="""record Reader(String name, @Nullable String nickname) {}
 
@@ -1796,7 +1796,7 @@ interface DashboardAssembly {
              heading="@GenerateMerge: source component 'X.y' is declared @Nullable, and the merge copies it to the record component 'Z.y', which is declared non-null",
              fragment="and the merge copies it to",
              meaning="A plain merge copies each source value as it is, so the `null` the source may hold would be written into a target component declared non-null.",
-             fix="Mark the target component `@Nullable`, declare the source component non-null, or add a leaf for it and return `Validated`, so the merge, now fallible, reports the `null` as `must not be null`.",
+             fix="Mark the target component `@Nullable`, declare the source component non-null, or add a leaf for it and return `Validated`, so the merge, now fallible, reports the `null` as `must not be null`. Where only the source record's own accessor is declared `@Nullable`, the message names it, and that accessor is the one to declare non-null.",
              rule=("A `@Nullable` component is not copied into a non-null one", "rules.md#nullable-copy-into-non-null"),
              code="""record Gift(String item, @Nullable String note) {}
 
@@ -1883,8 +1883,8 @@ sealed interface LookupError<T> {
              fragment="cannot find symbol",
              display="cannot find symbol … class XMappingImpl",
              marker="class AuthorMappingImpl",
-             meaning="The generated Impl does not exist. Most often the spec was refused, which writes no Impl, so every use of it reports this too.",
-             fix="If the build also printed a `@GenerateMapping:` error, fix that first. Otherwise annotate the spec, and check that `hkj-processor` is on the annotation processor path, not only the compile classpath. Called as `AuthorMappingImpl.INSTANCE.build(...)`, the same cause reads `package AuthorMappingImpl does not exist`.",
+             meaning="The generated Impl does not exist. Most often the spec was refused, which writes no Impl, so every use of it reports this too. It is missing too where the spec waited for a type or constant another processor was to write, and it never came. javac then also reports that type or constant as `cannot find symbol`, as [Mapping over types other processors generate](../tooling/manual_setup.md#mapping-over-types-other-processors-generate) explains.",
+             fix="If the build also printed a `@GenerateMapping:` error, fix that first. If javac reports a type or constant the spec names as `cannot find symbol`, supply it, for example by adding the processor that writes it to the processor path. Otherwise annotate the spec, and check that `hkj-processor` is on the annotation processor path, not only the compile classpath. Called as `AuthorMappingImpl.INSTANCE.build(...)`, the same cause reads `package AuthorMappingImpl does not exist`.",
              rule=("Your first mapping", "basics.md#your-first-mapping"),
              code="""record Author(String name) {}
 

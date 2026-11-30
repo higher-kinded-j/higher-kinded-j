@@ -528,6 +528,21 @@ class NullableIntoBuildTest {
                 @Flatten
                 Note note();
               }
+
+              // Only the record's own accessor says the note may be absent.
+              public record Shelf(String title, Note note) {
+                public @Nullable Note note() {
+                  return title.isBlank() ? null : note;
+                }
+              }
+
+              public record ShelfDto(String title, @Nullable String text) {}
+
+              @GenerateMapping
+              public interface ShelfMapping extends MappingSpec<Shelf, ShelfDto> {
+                @Flatten
+                Note note();
+              }
             }
             """);
 
@@ -554,7 +569,14 @@ class NullableIntoBuildTest {
                 + " record from those components. Declare 'Entry.note' non-null, if build never"
                 + " meets it null; a flattened record has no absent state of its own on the"
                 + " wire.");
-    Assertions.assertThat(compilation.errors()).hasSize(3);
+    assertThat(compilation)
+        .hadErrorContaining(
+            "domain field 'Shelf.note' is read through its accessor 'Shelf.note()', declared"
+                + " @Nullable, and build spreads it across the wire");
+    assertThat(compilation)
+        .hadErrorContaining(
+            "Declare the accessor 'Shelf.note()' non-null, if build never meets it null;");
+    Assertions.assertThat(compilation.errors()).hasSize(4);
   }
 
   @Test
