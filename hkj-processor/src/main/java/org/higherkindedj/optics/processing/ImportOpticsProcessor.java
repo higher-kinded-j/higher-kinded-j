@@ -321,9 +321,7 @@ public class ImportOpticsProcessor extends AbstractProcessor {
       return;
     }
 
-    SpecInterfaceGenerator generator =
-        new SpecInterfaceGenerator(
-            processingEnv.getFiler(), processingEnv.getMessager(), processingEnv.getElementUtils());
+    SpecInterfaceGenerator generator = new SpecInterfaceGenerator(processingEnv);
 
     generator.generate(analysis, targetPackage, specInterface);
   }
@@ -398,16 +396,8 @@ public class ImportOpticsProcessor extends AbstractProcessor {
       TypeElement typeElement, String targetPackage, boolean allowMutable, Element sourceElement) {
 
     TypeKindAnalyser typeAnalyser = new TypeKindAnalyser(processingEnv.getTypeUtils());
-    ExternalLensGenerator lensGenerator =
-        new ExternalLensGenerator(
-            processingEnv.getFiler(),
-            processingEnv.getMessager(),
-            processingEnv.getElementUtils(),
-            processingEnv.getTypeUtils(),
-            generators);
-    ExternalPrismGenerator prismGenerator =
-        new ExternalPrismGenerator(
-            processingEnv.getFiler(), processingEnv.getMessager(), processingEnv.getElementUtils());
+    ExternalLensGenerator lensGenerator = new ExternalLensGenerator(processingEnv, generators);
+    ExternalPrismGenerator prismGenerator = new ExternalPrismGenerator(processingEnv);
 
     // Asked before the shape, not after a wither pairs: read from a class file, a hidden
     // parameter's own signatures resolve both names to the inner one, so none would pair.

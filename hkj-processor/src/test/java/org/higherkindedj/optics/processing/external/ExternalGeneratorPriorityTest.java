@@ -79,11 +79,7 @@ class ExternalGeneratorPriorityTest {
       // The override generator sits after the default it overrides.
       ExternalLensGenerator priGenerator =
           new ExternalLensGenerator(
-              processingEnv.getFiler(),
-              processingEnv.getMessager(),
-              processingEnv.getElementUtils(),
-              processingEnv.getTypeUtils(),
-              List.of(new PriDefaultGenerator(), new PriOverrideGenerator()));
+              processingEnv, List.of(new PriDefaultGenerator(), new PriOverrideGenerator()));
       priTraversal =
           priGenerator.createTraversal(
               FieldInfo.forRecordComponent("pri", components.get(0).asType()),
@@ -96,11 +92,7 @@ class ExternalGeneratorPriorityTest {
       // The fallback generator sits before the default that outranks it.
       ExternalLensGenerator fbGenerator =
           new ExternalLensGenerator(
-              processingEnv.getFiler(),
-              processingEnv.getMessager(),
-              processingEnv.getElementUtils(),
-              processingEnv.getTypeUtils(),
-              List.of(new FbFallbackGenerator(), new FbDefaultGenerator()));
+              processingEnv, List.of(new FbFallbackGenerator(), new FbDefaultGenerator()));
       fbTraversal =
           fbGenerator.createTraversal(
               FieldInfo.forRecordComponent("fb", components.get(1).asType()),
@@ -113,11 +105,7 @@ class ExternalGeneratorPriorityTest {
       // Two generators of equal priority: the first registered wins, with a warning.
       ExternalLensGenerator dupGenerator =
           new ExternalLensGenerator(
-              processingEnv.getFiler(),
-              processingEnv.getMessager(),
-              processingEnv.getElementUtils(),
-              processingEnv.getTypeUtils(),
-              List.of(new DupGeneratorAlpha(), new DupGeneratorBeta()));
+              processingEnv, List.of(new DupGeneratorAlpha(), new DupGeneratorBeta()));
       dupTraversal =
           dupGenerator.createTraversal(
               FieldInfo.forRecordComponent("dup", components.get(2).asType()),

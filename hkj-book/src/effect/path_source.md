@@ -310,8 +310,8 @@ class is not `public` is not supported yet: the generated file does not compile.
 
 ### What the processor refuses {#what-the-processor-refuses}
 
-The processor reports each refusal as an error, in three sentences: what is wrong, why, and the
-fix. The fix sentence is the one to act on; in short:
+The processor reports each refusal as an error, in three parts: what is wrong, why, and the
+fix. The fix comes last and is the one to act on; in short:
 
 | The message says | What it means | Fix |
 |---|---|---|
@@ -319,8 +319,7 @@ fix. The fix sentence is the one to act on; in short:
 | `which is not a Java identifier` | The suffix leaves a name no class can have | Use letters, digits, `_` or `$` |
 | `which Java does not allow as the name of a class` | The suffix makes a reserved word, such as `record` | Choose another suffix |
 | `That is the type it is generated for` | An empty suffix lands the Path on the annotated type itself | Give a suffix, or a `targetPackage` |
-| `A type of that name is already declared in the compilation` | Another type already has the Path's name | Change the suffix, or rename that type |
-| `A type of that name is already on the classpath` | A class read from a class file without HKJ's `@Generated` has the Path's name, as a dependency's may | Change the suffix, set a `targetPackage`, or rename that class where it is yours |
+| `has the name of a class no HKJ generator wrote` | A class compiled beside it, or read from a class file without HKJ's `@Generated`, as a dependency's is, already has the Path's name | Change the suffix, set a `targetPackage`, or rename that class where it is yours |
 | `is not a package name` | `targetPackage` is not a package name | Give a name such as `com.shop.paths` |
 | `witness 'int' is not a class` | The witness is a primitive, `void` or an array | Name the witness marker class |
 | `is generic, and a class literal can name only its raw type` | The witness, or the error type at `RECOVERABLE`, takes type arguments | Use `GenericPath`, or a non-generic error type |
@@ -366,7 +365,7 @@ record Traced<A>(A value, List<String> log) implements TracedKind<A> {}
 
 A Path name another type already has:
 
-<!-- verify:rejects "A type of that name is already declared in the compilation" -->
+<!-- verify:rejects "has the name of a class no HKJ generator wrote" -->
 ```java
 record TracedPath(String note) {}
 

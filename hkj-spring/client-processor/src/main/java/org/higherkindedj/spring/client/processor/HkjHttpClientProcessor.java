@@ -32,6 +32,7 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.annotation.processing.AbstractProcessor;
+import javax.annotation.processing.FilerException;
 import javax.annotation.processing.Processor;
 import javax.annotation.processing.RoundEnvironment;
 import javax.annotation.processing.SupportedAnnotationTypes;
@@ -398,20 +399,22 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
                 nativeName,
                 facadeName,
                 ClassName.get(packageName, simpleName + "ClientConfiguration"));
-    if (refusesReplacing(iface, written)) {
+    if (refusesTaken(iface, written)) {
       return true;
     }
 
     List<AnnotationMirror> inheritedExchange =
         inherited instanceof HttpExchanges.Found found ? found.annotations() : List.of();
-    writeFile(
-        packageName,
-        buildNativeInterface(iface, nativeName, typeVars, groups, infos, inheritedExchange),
-        iface);
-    writeFile(
-        packageName,
-        buildFacade(iface, nativeName, nativeType, facadeName, typeVars, groups, infos),
-        iface);
+    if (!writeFile(
+            packageName,
+            buildNativeInterface(iface, nativeName, typeVars, groups, infos, inheritedExchange),
+            iface)
+        || !writeFile(
+            packageName,
+            buildFacade(iface, nativeName, nativeType, facadeName, typeVars, groups, infos),
+            iface)) {
+      return true;
+    }
 
     // A generic client cannot be a singleton bean (no concrete type argument), so the
     // @ImportHttpServices + @Bean wiring is only generated for non-generic interfaces. Generic
@@ -880,31 +883,31 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
 
   /**
    * Refuses each name the client's generated classes would take that a class no HKJ generator wrote
-   * already has, read from a class file, and returns whether it refused any. javac's Filer refuses
-   * a name a source of this compilation declares, but writes over a class file with no more than a
-   * warning, and Gradle reads a hand-written class it did not recompile with the client from its
-   * class file.
+   * already has, and returns whether it refused any, before any of them is written. javac's Filer
+   * refuses a name a source of this compilation declares, but only once the files before it are
+   * written, and writes over a class file with no more than a warning, and Gradle reads a
+   * hand-written class it did not recompile with the client from its class file.
    */
-  private boolean refusesReplacing(TypeElement iface, List<ClassName> written) {
+  private boolean refusesTaken(TypeElement iface, List<ClassName> written) {
     List<String> taken =
         written.stream()
             .map(ClassName::canonicalName)
-            .filter(classFiles()::replacesUngeneratedClass)
+            .filter(classFiles()::takenByUngeneratedClass)
             .toList();
     for (String name : taken) {
-      // Worded as hkj-processor's GeneratedNames.refusesReplacing words it, so that one quoted
+      // Worded as hkj-processor's GeneratedNames.refusesTaken words it, so that one quoted
       // fragment finds both in the book.
       error(
           "@HkjHttpClient: the generated class '"
               + name
-              + "' has the name of a class on the classpath. javac reads that class from a class"
-              + " file without HKJ's @Generated, so it is a dependency's, another processor's"
-              + " output from an earlier build, or a hand-written class Gradle's incremental build"
-              + " did not recompile, and the generated class would replace it. Rename the class on"
-              + " the classpath where it is yours, or rename '"
+              + "' has the name of a class no HKJ generator wrote. That class is declared in this"
+              + " compilation, or read from a class file without HKJ's @Generated, such as a"
+              + " dependency's, another processor's output from an earlier build, or a"
+              + " hand-written class Gradle's incremental build did not recompile. A generated"
+              + " class cannot take its name. Rename that class where it is yours, or rebuild from"
+              + " clean where it is an earlier build's output. Otherwise rename '"
               + iface.getSimpleName()
-              + "', whose generated classes take their names from it, or rebuild from clean where"
-              + " it is an earlier build's output.",
+              + "', whose generated classes take their names from it.",
           iface);
     }
     return !taken.isEmpty();
@@ -2104,17 +2107,49 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
 
   /**
    * Writes one generated type, which names the client it was generated from as its only originating
-   * element: Gradle registers this processor as isolating, and recompiling the client is then what
-   * regenerates the type.
+   * element, and says whether it wrote it: Gradle registers this processor as isolating, and
+   * recompiling the client is then what regenerates the type. javac says {@code Attempt to
+   * recreate} or {@code Attempt to reopen} for a name it had already given out, as to two clients
+   * of one simple name in one package, which is reported as hkj-processor's {@code GeneratedNames}
+   * reports it.
    */
-  private void writeFile(String packageName, TypeSpec type, TypeElement originating) {
+  private boolean writeFile(String packageName, TypeSpec type, TypeElement originating) {
     try {
       JavaFile.builder(packageName, type)
           .addFileComment("Generated by hkj-spring-client-processor. Do not edit.")
           .build()
           .writeTo(processingEnv.getFiler());
+      return true;
     } catch (IOException e) {
-      error("Could not write generated client: " + e.getMessage(), originating);
+      String name = ClassName.get(packageName, type.name()).canonicalName();
+      String message = Objects.toString(e.getMessage(), e.getClass().getSimpleName()).trim();
+      String said = message.endsWith(".") ? message.substring(0, message.length() - 1) : message;
+      String prefix = "@HkjHttpClient: could not write the generated class '" + name + "'";
+      error(
+          !(e instanceof FilerException)
+              ? prefix
+                  + ". The filer reported: "
+                  + said
+                  + ". Check build-output permissions and free disk space, then rebuild."
+              : said.startsWith("Attempt to recreate") || said.startsWith("Attempt to reopen")
+                  ? prefix
+                      + ": a generated class of that name already exists. It was generated earlier"
+                      + " in this compilation, for another client of that simple name or by another"
+                      + " processor, or it is an earlier build's output compiled again as a source."
+                      + " The filer reported: "
+                      + said
+                      + ". Rename '"
+                      + originating.getSimpleName()
+                      + "', whose generated classes take their names from it."
+                  : prefix
+                      + ". The Filer refused it: "
+                      + said
+                      + ". Where another class has that name, rename '"
+                      + originating.getSimpleName()
+                      + "'; otherwise check the package the class is written into against the"
+                      + " packages and modules being compiled, then rebuild.",
+          originating);
+      return false;
     }
   }
 

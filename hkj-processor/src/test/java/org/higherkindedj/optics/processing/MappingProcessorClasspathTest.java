@@ -1670,10 +1670,12 @@ class MappingProcessorClasspathTest {
               .compile(
                   UPSTREAM_TYPES, customerMapping("com", "z$M"), customerMapping("com.z", "M"));
       assertThat(compilation).failed();
-      assertThat(compilation).hadErrorContaining("could not write the index entry for '");
       assertThat(compilation)
-          .hadErrorContaining("'org.higherkindedj.mapping.index.com$z$M' already exists");
-      assertThat(compilation).hadErrorContaining("Rename the spec whose name contains '$'");
+          .hadErrorContaining(
+              "could not write the generated class 'org.higherkindedj.mapping.index.com$z$M': a"
+                  + " generated class of that name already exists. An index entry is named after"
+                  + " the spec's canonical name with '$' for each dot");
+      assertThat(compilation).hadErrorContaining("Rename the spec whose name contains '$'.");
     }
   }
 

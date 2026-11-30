@@ -11,12 +11,10 @@ import com.palantir.javapoet.MethodSpec;
 import com.palantir.javapoet.ParameterizedTypeName;
 import com.palantir.javapoet.TypeName;
 import com.palantir.javapoet.TypeSpec;
-import java.io.IOException;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.IntStream;
 import javax.annotation.processing.AbstractProcessor;
-import javax.annotation.processing.FilerException;
 import javax.annotation.processing.Processor;
 import javax.annotation.processing.RoundEnvironment;
 import javax.annotation.processing.SupportedAnnotationTypes;
@@ -28,8 +26,7 @@ import javax.lang.model.element.RecordComponentElement;
 import javax.lang.model.element.TypeElement;
 import javax.tools.Diagnostic;
 import org.higherkindedj.optics.annotations.GenerateAssembly;
-import org.higherkindedj.optics.processing.util.Diagnostics;
-import org.higherkindedj.optics.processing.util.ExcludeFromJacocoGeneratedReport;
+import org.higherkindedj.optics.processing.util.GeneratedNames;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
 import org.higherkindedj.optics.processing.util.Reachability;
 
@@ -122,41 +119,15 @@ public class AssemblyProcessor extends AbstractProcessor {
     return true;
   }
 
-  @ExcludeFromJacocoGeneratedReport
   private void writeCompanion(TypeElement record) {
-    try {
-      generateCompanion(record).writeTo(processingEnv.getFiler());
-    } catch (FilerException e) {
-      String packageName =
-          processingEnv.getElementUtils().getPackageOf(record).getQualifiedName().toString();
-      List<String> modules =
-          ProcessorUtils.compiledModulesDeclaring(processingEnv.getElementUtils(), packageName);
-      if (modules.size() > 1) {
-        Diagnostics.sharedPackage(
-            processingEnv.getMessager(),
-            record,
-            "@GenerateAssembly",
-            "the companion '"
-                + companionSimpleName(record)
-                + "' for '"
-                + record.getSimpleName()
-                + "'",
-            packageName,
-            modules,
-            e.getMessage());
-      } else {
-        error(
-            "@GenerateAssembly on "
-                + record.getQualifiedName()
-                + ": the companion class "
-                + companionSimpleName(record)
-                + " already exists in the package (a hand-written class, or another record whose"
-                + " joined nested name collides). Fix: rename the record or the clashing type.",
-            record);
-      }
-    } catch (IOException e) {
-      error("Could not generate assembly companion: " + e.getMessage(), record);
-    }
+    GeneratedNames.write(
+        processingEnv,
+        record,
+        "@GenerateAssembly",
+        generateCompanion(record),
+        "rename '" + record.getSimpleName() + "', whose Assembly companion takes its name",
+        "Nested records join their enclosing simple names, so two records can collide on one"
+            + " companion name, and another processor may write a class of that name too.");
   }
 
   private static String companionSimpleName(TypeElement record) {

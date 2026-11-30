@@ -15,8 +15,10 @@ import java.io.Writer;
 import java.nio.file.Path;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.annotation.processing.AbstractProcessor;
 import javax.annotation.processing.Processor;
@@ -179,6 +181,13 @@ class ClassFileReprocessingTest {
                   point -> Tuple.of(point.x(), point.y()),
                   tuple -> new Point(tuple._1(), tuple._2()));
             }
+
+            @GenerateIsos(targetPackage = "com.example.isos")
+            public static Iso<Point, Point> mirror() {
+              return Iso.of(
+                  point -> new Point(point.y(), point.x()),
+                  point -> new Point(point.y(), point.x()));
+            }
           }
           """);
 
@@ -297,6 +306,308 @@ class ClassFileReprocessingTest {
               }
               """));
 
+  private static JavaFileObject source(String qualifiedName, String text) {
+    return JavaFileObjects.forSourceString(qualifiedName, text);
+  }
+
+  private static final JavaFileObject LENSES =
+      source(
+          "com.example.Point",
+          """
+          package com.example;
+
+          import org.higherkindedj.optics.annotations.GenerateLenses;
+
+          @GenerateLenses
+          public record Point(int x, int y) {}
+          """);
+
+  private static final JavaFileObject PRISMS =
+      source(
+          "com.example.Shape",
+          """
+          package com.example;
+
+          import org.higherkindedj.optics.annotations.GeneratePrisms;
+
+          @GeneratePrisms
+          public sealed interface Shape permits Shape.Circle, Shape.Square {
+            record Circle(double radius) implements Shape {}
+
+            record Square(double side) implements Shape {}
+          }
+          """);
+
+  private static final List<JavaFileObject> FOCUS =
+      List.of(
+          source(
+              "com.example.Person",
+              """
+              package com.example;
+
+              import java.util.List;
+              import java.util.Optional;
+              import org.higherkindedj.optics.annotations.GenerateFocus;
+
+              @GenerateFocus
+              public record Person(
+                  String name, Address address, Optional<Address> previous, List<Address> others) {}
+              """),
+          source(
+              "com.example.Address",
+              """
+              package com.example;
+
+              import org.higherkindedj.optics.annotations.GenerateFocus;
+
+              @GenerateFocus
+              public record Address(String street, String city) {}
+              """));
+
+  private static final JavaFileObject TRAVERSALS =
+      source(
+          "com.example.Team",
+          """
+          package com.example;
+
+          import java.util.List;
+          import java.util.Map;
+          import java.util.Optional;
+          import org.higherkindedj.optics.annotations.GenerateTraversals;
+
+          @GenerateTraversals
+          public record Team(
+              String name,
+              List<String> members,
+              Optional<String> lead,
+              Map<String, Integer> scores) {}
+          """);
+
+  private static final JavaFileObject GETTERS =
+      source(
+          "com.example.Account",
+          """
+          package com.example;
+
+          import org.higherkindedj.optics.annotations.GenerateGetters;
+
+          @GenerateGetters
+          public record Account(String id, int balance) {}
+          """);
+
+  private static final JavaFileObject SETTERS =
+      source(
+          "com.example.Settings",
+          """
+          package com.example;
+
+          import org.higherkindedj.optics.annotations.GenerateSetters;
+
+          @GenerateSetters
+          public record Settings(boolean darkMode, int volume) {}
+          """);
+
+  private static final JavaFileObject FOLDS =
+      source(
+          "com.example.Basket",
+          """
+          package com.example;
+
+          import java.util.List;
+          import org.higherkindedj.optics.annotations.GenerateFolds;
+
+          @GenerateFolds
+          public record Basket(String owner, List<String> items) {}
+          """);
+
+  private static final List<JavaFileObject> IMPORT_OPTICS =
+      List.of(
+          source(
+              "com.example.ext.Coordinate",
+              """
+              package com.example.ext;
+
+              public record Coordinate(double lat, double lon) {}
+              """),
+          source(
+              "com.example.ext.Status",
+              """
+              package com.example.ext;
+
+              public enum Status { ACTIVE, INACTIVE }
+              """),
+          source(
+              "com.example.Imports",
+              """
+              package com.example;
+
+              import com.example.ext.Coordinate;
+              import com.example.ext.Status;
+              import org.higherkindedj.optics.annotations.ImportOptics;
+
+              @ImportOptics({Coordinate.class, Status.class})
+              public final class Imports {}
+              """),
+          source(
+              "com.example.Fee",
+              """
+              package com.example;
+
+              public final class Fee {
+                private final long amount;
+                private final String currency;
+
+                public Fee(long amount, String currency) {
+                  this.amount = amount;
+                  this.currency = currency;
+                }
+
+                public long amount() {
+                  return amount;
+                }
+
+                public String currency() {
+                  return currency;
+                }
+
+                public Fee withAmount(long amount) {
+                  return new Fee(amount, currency);
+                }
+              }
+              """),
+          source(
+              "com.example.FeeOpticsSpec",
+              """
+              package com.example;
+
+              import org.higherkindedj.optics.Lens;
+              import org.higherkindedj.optics.annotations.ImportOptics;
+              import org.higherkindedj.optics.annotations.OpticsSpec;
+              import org.higherkindedj.optics.annotations.Wither;
+
+              @ImportOptics
+              public interface FeeOpticsSpec extends OpticsSpec<Fee> {
+                @Wither("withAmount")
+                Lens<Fee, Long> amount();
+              }
+              """));
+
+  private static final JavaFileObject ASSEMBLY =
+      source(
+          "com.example.Signup",
+          """
+          package com.example;
+
+          import org.higherkindedj.optics.annotations.GenerateAssembly;
+
+          @GenerateAssembly
+          public record Signup(String name, String email, int age) {}
+          """);
+
+  private static final JavaFileObject ACCUMULATORS =
+      source(
+          "com.example.trigger.package-info",
+          """
+          @GenerateAccumulators(minArity = 1, maxArity = 2)
+          package com.example.trigger;
+
+          import org.higherkindedj.optics.annotations.GenerateAccumulators;
+          """);
+
+  /**
+   * An arity past the For-comprehension tuples, so the accumulators write a tuple of their own
+   * where no generator has written it.
+   */
+  private static final JavaFileObject WIDE_ACCUMULATORS =
+      source(
+          "com.example.wide.package-info",
+          """
+          @GenerateAccumulators(minArity = 13, maxArity = 13)
+          package com.example.wide;
+
+          import org.higherkindedj.optics.annotations.GenerateAccumulators;
+          """);
+
+  private static final JavaFileObject FOR_COMPREHENSIONS =
+      source(
+          "org.higherkindedj.hkt.expression.package-info",
+          """
+          @GenerateForComprehensions(minArity = 2, maxArity = 3)
+          package org.higherkindedj.hkt.expression;
+
+          import org.higherkindedj.optics.annotations.GenerateForComprehensions;
+          """);
+
+  private static JavaFileObject algebra(String name) {
+    return source(
+        "com.example." + name,
+        """
+        package com.example;
+
+        import java.util.function.Function;
+        import org.higherkindedj.hkt.Unit;
+        import org.higherkindedj.hkt.effect.annotation.EffectAlgebra;
+
+        @EffectAlgebra
+        public sealed interface %1$s<A> permits %1$s.Say, %1$s.Ask {
+          <B> %1$s<B> mapK(Function<? super A, ? extends B> f);
+
+          record Say<A>(String text, Function<Unit, A> k) implements %1$s<A> {
+            @Override
+            public <B> %1$s<B> mapK(Function<? super A, ? extends B> f) {
+              return new Say<>(text, k.andThen(f));
+            }
+          }
+
+          record Ask<A>(String prompt, int retries, Function<String, A> k) implements %1$s<A> {
+            @Override
+            public <B> %1$s<B> mapK(Function<? super A, ? extends B> f) {
+              return new Ask<>(prompt, retries, k.andThen(f));
+            }
+          }
+        }
+        """
+            .formatted(name));
+  }
+
+  private static final List<JavaFileObject> EFFECT_ALGEBRA = List.of(algebra("ConsoleOp"));
+
+  private static final List<JavaFileObject> COMPOSE_EFFECTS =
+      List.of(
+          algebra("ConsoleOp"),
+          algebra("DbOp"),
+          source(
+              "com.example.AppEffects",
+              """
+              package com.example;
+
+              import org.higherkindedj.hkt.effect.annotation.ComposeEffects;
+
+              @ComposeEffects
+              public record AppEffects(Class<ConsoleOp<?>> console, Class<DbOp<?>> db) {}
+              """));
+
+  private static final JavaFileObject PATH_BRIDGE =
+      source(
+          "com.example.UserService",
+          """
+          package com.example;
+
+          import java.util.Optional;
+          import org.higherkindedj.hkt.either.Either;
+          import org.higherkindedj.hkt.effect.annotation.GeneratePathBridge;
+          import org.higherkindedj.hkt.effect.annotation.PathVia;
+
+          @GeneratePathBridge
+          public interface UserService {
+            @PathVia
+            Optional<String> findById(Long id);
+
+            @PathVia
+            Either<String, Integer> rename(String id, String name);
+          }
+          """);
+
   @TempDir Path tmp;
 
   /** The generators that write no parameter name, with the sources each generates from. */
@@ -306,17 +617,33 @@ class ClassFileReprocessingTest {
         arguments("@GenerateIsos", List.of(ISO)),
         arguments("@GenerateTraversals, nullable containers", NULLABLE_TRAVERSALS),
         arguments("@GenerateErrorEnvelope", ENVELOPE),
-        arguments("@PathSource", PATH_SOURCE));
+        arguments("@PathSource", PATH_SOURCE),
+        arguments("@GenerateLenses", List.of(LENSES)),
+        arguments("@GeneratePrisms", List.of(PRISMS)),
+        arguments("@GenerateFocus", FOCUS),
+        arguments("@GenerateTraversals", List.of(TRAVERSALS)),
+        arguments("@GenerateGetters", List.of(GETTERS)),
+        arguments("@GenerateSetters", List.of(SETTERS)),
+        arguments("@GenerateFolds", List.of(FOLDS)),
+        arguments("@ImportOptics", IMPORT_OPTICS),
+        arguments("@GenerateAssembly", List.of(ASSEMBLY)),
+        arguments("@GenerateAccumulators", List.of(ACCUMULATORS)),
+        arguments("@GenerateForComprehensions", List.of(FOR_COMPREHENSIONS)),
+        arguments("@EffectAlgebra", EFFECT_ALGEBRA),
+        arguments("@ComposeEffects", COMPOSE_EFFECTS));
   }
 
   /**
-   * The generators whose annotations became CLASS-retained, the merge's two shapes included. The
-   * others are not covered yet.
+   * Every generator, with the sources it generates from: those writing no parameter name, and the
+   * merge, in both its shapes, and the path bridge, which write one (see {@link ParameterNames}).
+   * {@link #everyGeneratorHasACase} holds each generator to a row here.
    */
   static Stream<Arguments> generators() {
     return Stream.concat(
         generatorsWritingNoParameterName(),
-        Stream.of(arguments("@GenerateMerge, plain and fallible", merges())));
+        Stream.of(
+            arguments("@GenerateMerge, plain and fallible", merges()),
+            arguments("@GeneratePathBridge", List.of(PATH_BRIDGE))));
   }
 
   private static List<JavaFileObject> merges() {
@@ -373,7 +700,35 @@ class ClassFileReprocessingTest {
         arguments("@GenerateIsos", List.of(ISO), "com.example.isos.PointConvertersIsos"),
         arguments("@GenerateIsos", List.of(UNNAMED_ISO), "UnnamedIsos"),
         arguments("@PathSource", PATH_SOURCE, "com.example.ApiResultSteps"),
-        arguments("@PathSource", inTheUnnamedPackage(PATH_SOURCE), "ApiResultSteps"));
+        arguments("@PathSource", inTheUnnamedPackage(PATH_SOURCE), "ApiResultSteps"),
+        arguments("@GenerateLenses", List.of(LENSES), "com.example.PointLenses"),
+        arguments("@GenerateLenses", inTheUnnamedPackage(List.of(LENSES)), "PointLenses"),
+        arguments("@GeneratePrisms", List.of(PRISMS), "com.example.ShapePrisms"),
+        arguments("@GenerateFocus", FOCUS, "com.example.PersonFocus"),
+        arguments("@GenerateTraversals", List.of(TRAVERSALS), "com.example.TeamTraversals"),
+        arguments("@GenerateGetters", List.of(GETTERS), "com.example.AccountGetters"),
+        arguments("@GenerateSetters", List.of(SETTERS), "com.example.SettingsSetters"),
+        arguments("@GenerateFolds", List.of(FOLDS), "com.example.BasketFolds"),
+        arguments("@ImportOptics", IMPORT_OPTICS, "com.example.CoordinateLenses"),
+        arguments("@ImportOptics", IMPORT_OPTICS, "com.example.StatusPrisms"),
+        arguments("@ImportOptics", IMPORT_OPTICS, "com.example.FeeOptics"),
+        arguments("@GenerateAssembly", List.of(ASSEMBLY), "com.example.SignupAssembly"),
+        arguments(
+            "@GenerateAccumulators",
+            List.of(ACCUMULATORS),
+            "org.higherkindedj.hkt.validated.ValidatedAccum1"),
+        arguments(
+            "@GenerateAccumulators",
+            List.of(WIDE_ACCUMULATORS),
+            "org.higherkindedj.hkt.tuple.Tuple13"),
+        arguments(
+            "@GenerateForComprehensions",
+            List.of(FOR_COMPREHENSIONS),
+            "org.higherkindedj.hkt.tuple.Tuple3"),
+        arguments("@EffectAlgebra", EFFECT_ALGEBRA, "com.example.ConsoleOpKind"),
+        arguments("@EffectAlgebra", EFFECT_ALGEBRA, "com.example.ConsoleOpInterpreter"),
+        arguments("@ComposeEffects", COMPOSE_EFFECTS, "com.example.AppEffectsSupport"),
+        arguments("@GeneratePathBridge", List.of(PATH_BRIDGE), "com.example.UserServicePaths"));
   }
 
   /** The same sources moved into the unnamed package, each named by its simple name. */
@@ -447,23 +802,220 @@ class ClassFileReprocessingTest {
 
     @ParameterizedTest(name = "{0} writing {2}")
     @MethodSource("org.higherkindedj.optics.processing.ClassFileReprocessingTest#generatedNames")
-    @DisplayName("a hand-written class of the generated name in source still fails the build")
-    void aHandWrittenSourceStillFails(String tag, List<JavaFileObject> sources, String generated)
-        throws Exception {
+    @DisplayName(
+        "a hand-written class of the generated name in source is refused as its class file")
+    void aHandWrittenSourceIsRefusedAsItsClassFileIs(
+        String tag, List<JavaFileObject> sources, String generated) throws Exception {
       List<JavaFileObject> withHandWritten =
           Stream.concat(sources.stream(), Stream.of(handWritten(generated))).toList();
 
-      Run run = Reprocessing.fromSource(tmp, withHandWritten, PARAMETERS);
+      Run clean = Reprocessing.fromSource(tmp.resolve("clean"), withHandWritten, PARAMETERS);
+      Run incremental =
+          Reprocessing.againstClassFiles(
+              tmp.resolve("incremental"),
+              List.of(handWritten(generated)),
+              false,
+              sources,
+              PARAMETERS);
+
+      assertThat(clean.succeeded()).isFalse();
+      assertThat(clean.diagnostics()).isEqualTo(incremental.diagnostics());
+      assertThat(clean.generated()).isEqualTo(incremental.generated());
+    }
+
+    @ParameterizedTest(name = "{0} writing {2}")
+    @MethodSource("org.higherkindedj.optics.processing.ClassFileReprocessingTest#generatedNames")
+    @DisplayName("a class of the generated name another build generated is written over")
+    void anotherBuildsGeneratedClassIsWrittenOver(
+        String tag, List<JavaFileObject> sources, String generated) throws Exception {
+      // As javac's Filer does: a build compiling a type a second time, as a multi-release overlay
+      // does, reads its first build's classes as a dependency's.
+      Run fromSource = Reprocessing.fromSource(tmp.resolve("source"), sources, PARAMETERS);
+      Run again =
+          Reprocessing.againstDependency(tmp.resolve("again"), sources, sources, PARAMETERS);
+
+      assertThat(again.succeeded()).isTrue();
+      assertThat(again.generated()).isEqualTo(fromSource.generated());
+    }
+
+    @Test
+    @DisplayName("an algebra with one of its five names taken writes none of its classes")
+    void anAlgebraWithOneNameTakenWritesNone() throws Exception {
+      Run run =
+          Reprocessing.fromSource(
+              tmp,
+              Stream.concat(
+                      EFFECT_ALGEBRA.stream(),
+                      Stream.of(handWritten("com.example.ConsoleOpInterpreter")))
+                  .toList(),
+              PARAMETERS);
 
       assertThat(run.succeeded()).isFalse();
+      assertThat(run.generated()).isEmpty();
       assertThat(run.diagnostics())
-          .anySatisfy(diagnostic -> assertThat(diagnostic).startsWith("ERROR").contains(generated));
+          .singleElement(InstanceOfAssertFactories.STRING)
+          .isEqualTo(
+              "ERROR: @EffectAlgebra: the generated class 'com.example.ConsoleOpInterpreter' has"
+                  + " the name of a class no HKJ generator wrote. That class is declared in this"
+                  + " compilation, or read from a class file without HKJ's @Generated, such as a"
+                  + " dependency's, another processor's output from an earlier build, or a"
+                  + " hand-written class Gradle's incremental build did not recompile. A generated"
+                  + " class cannot take its name. Rename that class where it is yours, or rebuild"
+                  + " from clean where it is an earlier build's output. Otherwise rename"
+                  + " 'ConsoleOp', whose generated classes take their names from it, or set"
+                  + " @EffectAlgebra(targetPackage) to write them into another package.");
+    }
+  }
+
+  /**
+   * Each generator Gradle registers as aggregating, one of whose annotations names a row of {@link
+   * #generators()} and of {@link #generatedNames()}, so that a new generator cannot skip either
+   * comparison.
+   */
+  @Test
+  @DisplayName("every generator Gradle registers as aggregating has a case in each comparison")
+  void everyGeneratorHasACase() throws IOException {
+    Map<String, String> categories = GeneratorTestHelper.gradleRegistrations();
+    List<Processor> aggregating =
+        GeneratorTestHelper.registeredProcessors()
+            .filter(
+                processor -> "aggregating".equals(categories.get(processor.getClass().getName())))
+            .toList();
+    Set<String> compared = tagsOf(generators());
+    Set<String> named = tagsOf(generatedNames());
+
+    assertThat(aggregating).isNotEmpty();
+    assertThat(aggregating)
+        .allSatisfy(
+            processor -> {
+              Set<String> claimed =
+                  processor.getSupportedAnnotationTypes().stream()
+                      .map(
+                          annotation -> "@" + annotation.substring(annotation.lastIndexOf('.') + 1))
+                      .collect(Collectors.toSet());
+              assertThat(claimed)
+                  .as(
+                      "%s reprocesses class files in Gradle's incremental build; give one of its"
+                          + " annotations a row in generators(), comparing its output from class"
+                          + " files with its output from source",
+                      processor.getClass().getSimpleName())
+                  .containsAnyElementsOf(compared);
+              assertThat(claimed)
+                  .as(
+                      "%s must refuse a name a class no HKJ generator wrote already has; give one"
+                          + " of its annotations a row in generatedNames()",
+                      processor.getClass().getSimpleName())
+                  .containsAnyElementsOf(named);
+            });
+  }
+
+  /** The annotation each case names, ahead of any comma describing the case. */
+  private static Set<String> tagsOf(Stream<Arguments> cases) {
+    return cases
+        .map(arguments -> (String) arguments.get()[0])
+        .map(tag -> tag.split(",")[0])
+        .collect(Collectors.toSet());
+  }
+
+  @Nested
+  @DisplayName("A record of this compilation, read from its class file")
+  class OwnRecords {
+
+    private static final JavaFileObject COMPANY =
+        source(
+            "com.example.Company",
+            """
+            package com.example;
+
+            import org.higherkindedj.optics.annotations.GenerateFocus;
+
+            @GenerateFocus(includeFields = {"address"})
+            public record Company(String name, Address address) {}
+            """);
+
+    private static final JavaFileObject ADDRESS =
+        source(
+            "com.example.Address",
+            """
+            package com.example;
+
+            public record Address(String street, String city) {}
+            """);
+
+    private static final List<JavaFileObject> SOURCES = List.of(COMPANY, ADDRESS);
+
+    private static final String ANNOTATE =
+        "Alternatively, annotate record Address with @GenerateFocus.";
+
+    /** The two records, in a package and in the unnamed package. */
+    static Stream<Arguments> packages() {
+      return Stream.of(
+          arguments("in a package", SOURCES),
+          arguments("in the unnamed package", inTheUnnamedPackage(SOURCES)));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("packages")
+    @DisplayName("a Focus warning offers to annotate it, as from source")
+    void aFocusWarningOffersToAnnotateIt(String where, List<JavaFileObject> sources)
+        throws Exception {
+      Run fromSource = Reprocessing.fromSource(tmp.resolve("source"), sources, PARAMETERS);
+      Run fromClassFiles =
+          Reprocessing.fromClassNames(tmp.resolve("class-files"), sources, PARAMETERS);
+
+      assertThat(fromSource.diagnostics())
+          .singleElement(InstanceOfAssertFactories.STRING)
+          .startsWith("WARNING: @GenerateFocus: includeFields on Company names \"address\"")
+          .endsWith(ANNOTATE);
+      assertThat(fromClassFiles).isEqualTo(fromSource);
+    }
+
+    @Test
+    @DisplayName("a Focus warning offers to annotate it where only the Focus record is recompiled")
+    void aFocusWarningOffersToAnnotateItBesideARecompiledRecord() throws Exception {
+      Run fromSource = Reprocessing.fromSource(tmp.resolve("source"), SOURCES, PARAMETERS);
+      Run recompiled =
+          Reprocessing.fromClassNames(
+              tmp.resolve("recompiled"), SOURCES, List.of(COMPANY), PARAMETERS, List::of);
+
+      assertThat(recompiled).isEqualTo(fromSource);
+    }
+
+    @Test
+    @DisplayName("a Focus warning offers no annotating a dependency's record")
+    void aFocusWarningOffersNoAnnotatingADependencysRecord() throws Exception {
+      Run run = Reprocessing.againstDependency(tmp, List.of(ADDRESS), List.of(COMPANY), PARAMETERS);
+
+      assertThat(run.diagnostics())
+          .singleElement(InstanceOfAssertFactories.STRING)
+          .startsWith("WARNING: @GenerateFocus: includeFields on Company names \"address\"")
+          .doesNotContain("Alternatively");
     }
   }
 
   @Nested
   @DisplayName("Parameter names")
   class ParameterNames {
+
+    @Test
+    @DisplayName(
+        "a bridge from a class file without -parameters names its parameters by position, as"
+            + " Manual Setup says, and compiles")
+    void aBridgeWithoutParameterNamesNamesThemByPosition() throws Exception {
+      Run fromSource =
+          Reprocessing.fromSource(tmp.resolve("source"), List.of(PATH_BRIDGE), List.of());
+      Run fromClassFiles =
+          Reprocessing.fromClassNames(tmp.resolve("class-files"), List.of(PATH_BRIDGE), List.of());
+
+      assertThat(fromSource.generated().get("com/example/UserServicePaths.java"))
+          .contains("public OptionalPath<String> findById(Long id)");
+      assertThat(fromClassFiles.succeeded()).isTrue();
+      assertThat(fromClassFiles.diagnostics()).isEqualTo(fromSource.diagnostics());
+      assertThat(fromClassFiles.generated().get("com/example/UserServicePaths.java"))
+          .contains("public OptionalPath<String> findById(Long arg0)")
+          .contains("Path.optional(this.delegate.findById(arg0))")
+          .contains("rename(String arg0, String arg1)");
+    }
 
     @Test
     @DisplayName("a merge whose class file records no parameter names is refused, not written")

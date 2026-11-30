@@ -31,6 +31,7 @@ import javax.lang.model.util.ElementFilter;
 import javax.tools.Diagnostic;
 import javax.tools.JavaFileObject;
 import org.assertj.core.api.Assertions;
+import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -778,6 +779,88 @@ class OpticsRoundsTest {
     }
 
     @Test
+    @DisplayName("a class's @GenerateIsos methods wait together and land in one iso class")
+    void aClassesIsoMethodsWaitTogether() throws IOException {
+      // 'same' resolves in the first round and 'profileId' only once Profile is written, so 'same'
+      // is held with it: written alone, it would take the iso class's name from its sibling.
+      Compilation compilation =
+          javac()
+              .withProcessors(new TypeWriter(WRITTEN), new IsoProcessor())
+              .compile(
+                  source(
+                      "com.example.Conv",
+                      """
+                      package com.example;
+
+                      import com.gen.Profile;
+                      import org.higherkindedj.optics.Iso;
+                      import org.higherkindedj.optics.annotations.GenerateIsos;
+
+                      public final class Conv {
+                        private Conv() {}
+
+                        @GenerateIsos
+                        public static Iso<String, String> same() {
+                          return Iso.of(text -> text, text -> text);
+                        }
+
+                        @GenerateIsos
+                        public static Iso<Profile, String> profileId() {
+                          return Iso.of(Profile::id, Profile::new);
+                        }
+                      }
+                      """));
+
+      assertThat(compilation).succeeded();
+      String isos =
+          compilation
+              .generatedSourceFile("com.example.ConvIsos")
+              .orElseThrow()
+              .getCharContent(true)
+              .toString();
+      Assertions.assertThat(isos)
+          .containsSubsequence(
+              "public static final Iso<Profile, String> profileId",
+              "public static final Iso<String, String> same");
+    }
+
+    @Test
+    @DisplayName("a held @GenerateIsos method is not reported beside the one it waited with")
+    void aHeldIsoMethodIsNotReported() {
+      Compilation compilation =
+          javac()
+              .withProcessors(new IsoProcessor())
+              .compile(
+                  source(
+                      "com.example.Conv",
+                      """
+                      package com.example;
+
+                      import org.higherkindedj.optics.Iso;
+                      import org.higherkindedj.optics.annotations.GenerateIsos;
+
+                      public final class Conv {
+                        private Conv() {}
+
+                        @GenerateIsos
+                        public static Iso<String, String> same() {
+                          return Iso.of(text -> text, text -> text);
+                        }
+
+                        @GenerateIsos
+                        public static Iso<Missing, String> nowhere() {
+                          return null;
+                        }
+                      }
+                      """));
+
+      assertThat(compilation).failed();
+      assertThat(compilation).hadErrorContaining("generated nothing for 'nowhere'");
+      Assertions.assertThat(compilation.errors())
+          .noneMatch(error -> error.getMessage(null).contains("generated nothing for 'same'"));
+    }
+
+    @Test
     @DisplayName(
         "two records naming each other's companions in full, in a later-round package, do not wait")
     void twoRecordsNamingEachOthersCompanionsInALaterRoundPackageDoNotWait() {
@@ -1215,43 +1298,47 @@ class OpticsRoundsTest {
     }
 
     @Test
-    @DisplayName("an iso method that waits is generated alone, apart from an overload of its name")
-    void anIsoMethodThatWaitsIsGeneratedApartFromItsOverload() {
-      // same() is generated in the first round; same(int) waits for Profile, and is refused for its
-      // parameter once it resolves, without same() being generated a second time.
-      RoundRoots roots = new RoundRoots();
-      Compilation compilation =
-          javac()
-              .withProcessors(roots, new TypeWriter(WRITTEN), new IsoProcessor())
-              .compile(
+    @DisplayName("an iso method that waits holds an overload of its name, and each is met once")
+    void anIsoMethodThatWaitsHoldsItsOverload(@TempDir Path temp) throws IOException {
+      // same(int) waits for Profile, so same() is held with it, keyed apart from it, and written
+      // once Profile resolves, when same(int) is refused for its parameter. compile-testing shows
+      // no generated file of a failed compilation, so the harness compiles it.
+      Reprocessing.Run run =
+          Reprocessing.fromSource(
+              temp,
+              List.of(
                   source(
                       "com.example.Wrap",
                       """
-                      package com.example;
+                          package com.example;
 
-                      import com.gen.Profile;
-                      import org.higherkindedj.optics.Iso;
-                      import org.higherkindedj.optics.annotations.GenerateIsos;
+                          import com.gen.Profile;
+                          import org.higherkindedj.optics.Iso;
+                          import org.higherkindedj.optics.annotations.GenerateIsos;
 
-                      public final class Wrap {
-                        private Wrap() {}
+                          public final class Wrap {
+                            private Wrap() {}
 
-                        @GenerateIsos
-                        public static Iso<String, String> same() {
-                          return Iso.of(text -> text, text -> text);
-                        }
+                            @GenerateIsos
+                            public static Iso<String, String> same() {
+                              return Iso.of(text -> text, text -> text);
+                            }
 
-                        @GenerateIsos
-                        public static Iso<Profile, String> same(int unused) {
-                          return Iso.of(Profile::id, Profile::new);
-                        }
-                      }
-                      """));
+                            @GenerateIsos
+                            public static Iso<Profile, String> same(int unused) {
+                              return Iso.of(Profile::id, Profile::new);
+                            }
+                          }
+                          """)),
+              List.of(),
+              () -> List.of(new TypeWriter(WRITTEN)));
 
-      assertThat(compilation).hadErrorContaining("'same' takes parameters");
-      assertThat(compilation).hadErrorCount(1);
-      // WrapIsos is written, for same(), in the round that writes Profile, so before it resolved.
-      Assertions.assertThat(roots.first("WrapIsos")).isEqualTo(roots.first("Profile"));
+      Assertions.assertThat(run.diagnostics())
+          .singleElement(InstanceOfAssertFactories.STRING)
+          .startsWith("ERROR: @GenerateIsos: 'same' takes parameters.");
+      Assertions.assertThat(run.generated().get("com/example/WrapIsos.java"))
+          .contains("Iso<String, String> same = Wrap.same();")
+          .doesNotContain("Profile");
     }
 
     @Test

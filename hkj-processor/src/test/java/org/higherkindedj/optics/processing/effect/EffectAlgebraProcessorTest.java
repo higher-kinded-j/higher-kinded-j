@@ -1204,4 +1204,64 @@ class EffectAlgebraProcessorTest {
           .contains("Function<Unit, A> k");
     }
   }
+
+  @Nested
+  @DisplayName("A component typed as an inner class of a generic class")
+  class InnerClassOfAGenericClass {
+
+    private static final JavaFileObject OUTER =
+        JavaFileObjects.forSourceString(
+            "test.pkg.Outer",
+            """
+            package test.pkg;
+
+            public class Outer<T> {
+              public class Inner {}
+
+              public class Deeper<U> {}
+            }
+            """);
+
+    private static final JavaFileObject KEY_OP =
+        JavaFileObjects.forSourceString(
+            "test.pkg.KeyOp",
+            """
+            package test.pkg;
+
+            import java.util.function.Function;
+            import org.higherkindedj.hkt.effect.annotation.EffectAlgebra;
+
+            @EffectAlgebra
+            public sealed interface KeyOp<A> permits KeyOp.Get, KeyOp.Dig {
+              <B> KeyOp<B> mapK(Function<? super A, ? extends B> f);
+
+              record Get<A>(Outer<String>.Inner key, Function<String, A> k) implements KeyOp<A> {
+                @Override
+                public <B> KeyOp<B> mapK(Function<? super A, ? extends B> f) {
+                  return new Get<>(key, k.andThen(f));
+                }
+              }
+
+              record Dig<A>(Outer<String>.Deeper<Integer> key, Function<String, A> k)
+                  implements KeyOp<A> {
+                @Override
+                public <B> KeyOp<B> mapK(Function<? super A, ? extends B> f) {
+                  return new Dig<>(key, k.andThen(f));
+                }
+              }
+            }
+            """);
+
+    @Test
+    @DisplayName("keeps the enclosing class's type arguments in the generated operations")
+    void keepsTheEnclosingTypeArguments() throws IOException {
+      Compilation compilation =
+          javac().withProcessors(new EffectAlgebraProcessor()).compile(OUTER, KEY_OP);
+
+      assertThat(compilation.errors()).isEmpty();
+      assertThat(getGeneratedSource(compilation, "test.pkg.KeyOpOps"))
+          .contains("Outer<String>.Inner key")
+          .contains("Outer<String>.Deeper<Integer> key");
+    }
+  }
 }

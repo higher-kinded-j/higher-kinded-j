@@ -2,11 +2,12 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.optics.processing;
 
-import java.io.IOException;
-import java.io.Writer;
+import com.palantir.javapoet.ClassName;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
-import javax.annotation.processing.ProcessingEnvironment;
-import javax.lang.model.element.Element;
+import java.util.stream.IntStream;
+import org.higherkindedj.optics.processing.util.GeneratedNames;
 
 /**
  * Generates {@code *PathStepsN} classes for all 10 ForPath effect types.
@@ -20,6 +21,9 @@ final class ForPathStepGenerator {
   private static final String[] TYPE_PARAMS = {
     "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L"
   };
+
+  /** The highest arity the type-parameter table reaches. */
+  static final int MAX_ARITY = TYPE_PARAMS.length;
 
   private static final String YIELD_NULL_MSG = "The yield function must not return null.";
 
@@ -247,33 +251,24 @@ final class ForPathStepGenerator {
   // Entry point
   // =========================================================================
 
-  static void generate(
-      int minArity, int maxArity, ProcessingEnvironment processingEnv, Element originatingElement)
-      throws IOException {
-    for (PathTypeDescriptor desc : PATH_TYPES) {
-      // Always generate from the next arity after the hand-written max, regardless of minArity.
-      // Each path type has its own current max arity (e.g. Maybe=5, Optional=3, Either=3).
-      int startArity = desc.currentMaxArity + 1;
-      for (int n = startArity; n <= maxArity; n++) {
-        boolean terminal = (n == maxArity);
-        generatePathSteps(desc, n, terminal, processingEnv, originatingElement);
-      }
-    }
+  static List<GeneratedNames.Source> generate(int minArity, int maxArity) {
+    // Always generate from the next arity after the hand-written max, regardless of minArity.
+    // Each path type has its own current max arity (e.g. Maybe=5, Optional=3, Either=3).
+    return Arrays.stream(PATH_TYPES)
+        .flatMap(
+            desc ->
+                IntStream.rangeClosed(desc.currentMaxArity + 1, maxArity)
+                    .mapToObj(n -> generatePathSteps(desc, n, n == maxArity)))
+        .toList();
   }
 
   // =========================================================================
   // Generate a single *PathStepsN class
   // =========================================================================
 
-  private static void generatePathSteps(
-      PathTypeDescriptor desc,
-      int n,
-      boolean terminal,
-      ProcessingEnvironment processingEnv,
-      Element originatingElement)
-      throws IOException {
+  private static GeneratedNames.Source generatePathSteps(
+      PathTypeDescriptor desc, int n, boolean terminal) {
     String className = desc.stepsPrefix + n;
-    String qualifiedName = PACKAGE + "." + className;
 
     StringBuilder sb = new StringBuilder();
 
@@ -337,10 +332,7 @@ final class ForPathStepGenerator {
 
     sb.append("}\n");
 
-    Writer writer =
-        processingEnv.getFiler().createSourceFile(qualifiedName, originatingElement).openWriter();
-    writer.write(sb.toString());
-    writer.close();
+    return new GeneratedNames.Source(ClassName.get(PACKAGE, className), sb.toString());
   }
 
   // =========================================================================

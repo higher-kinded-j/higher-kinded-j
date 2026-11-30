@@ -262,7 +262,7 @@ class AssemblyProcessorTest {
     }
 
     @Test
-    @DisplayName("a companion-name collision is reported with the colliding name")
+    @DisplayName("a hand-written class on the companion name is refused, naming it")
     void companionCollisionReported() {
       Compilation compilation =
           javac()
@@ -283,7 +283,46 @@ class AssemblyProcessorTest {
                       public record Solo(String a) {}
                       """));
       assertThat(compilation).failed();
-      assertThat(compilation).hadErrorContaining("SoloAssembly already exists");
+      assertThat(compilation)
+          .hadErrorContaining(
+              "@GenerateAssembly: the generated class 'com.example.SoloAssembly' has the name of a"
+                  + " class no HKJ generator wrote.");
+      assertThat(compilation)
+          .hadErrorContaining("rename 'Solo', whose Assembly companion takes its name");
+    }
+
+    @Test
+    @DisplayName("two records whose joined names collide get the collision diagnostic")
+    void joinedNamesCollide() {
+      Compilation compilation =
+          javac()
+              .withProcessors(new AssemblyProcessor())
+              .compile(
+                  JavaFileObjects.forSourceString(
+                      "com.example.Outer",
+                      """
+                      package com.example;
+                      import org.higherkindedj.optics.annotations.GenerateAssembly;
+                      public final class Outer {
+                        @GenerateAssembly
+                        public record Solo(String a) {}
+                      }
+                      """),
+                  JavaFileObjects.forSourceString(
+                      "com.example.OuterSolo",
+                      """
+                      package com.example;
+                      import org.higherkindedj.optics.annotations.GenerateAssembly;
+                      @GenerateAssembly
+                      public record OuterSolo(String a) {}
+                      """));
+      assertThat(compilation).failed();
+      assertThat(compilation)
+          .hadErrorContaining(
+              "could not write the generated class 'com.example.OuterSoloAssembly': a generated"
+                  + " class of that name already exists. Nested records join their enclosing"
+                  + " simple names, so two records can collide on one companion name");
+      assertThat(compilation).hadErrorContaining("whose Assembly companion takes its name.");
     }
 
     @Test

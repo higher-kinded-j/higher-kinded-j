@@ -10,6 +10,7 @@ import com.google.testing.compile.JavaFileObjects;
 import java.io.IOException;
 import java.util.Optional;
 import javax.tools.JavaFileObject;
+import org.higherkindedj.optics.annotations.ArityCeilings;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -1648,13 +1649,13 @@ class ForComprehensionGeneratorTest {
     }
 
     @Test
-    @DisplayName("maxArity > 26 should produce error")
-    void maxArityGreaterThan26ShouldError() {
+    @DisplayName("maxArity > 12 should produce error")
+    void maxArityGreaterThan12ShouldError() {
       var source =
           JavaFileObjects.forSourceString(
               "org.higherkindedj.hkt.expression.package-info",
               """
-              @GenerateForComprehensions(minArity = 2, maxArity = 27)
+              @GenerateForComprehensions(minArity = 2, maxArity = 13)
               package org.higherkindedj.hkt.expression;
 
               import org.higherkindedj.optics.annotations.GenerateForComprehensions;
@@ -1663,7 +1664,7 @@ class ForComprehensionGeneratorTest {
       Compilation compilation = compile(source);
 
       assertThat(compilation.errors()).isNotEmpty();
-      assertThat(compilation.errors().get(0).getMessage(null)).contains("maxArity must be <= 26");
+      assertThat(compilation.errors().get(0).getMessage(null)).contains("maxArity must be <= 12");
     }
 
     @Test
@@ -1717,5 +1718,12 @@ class ForComprehensionGeneratorTest {
       assertThat(compilation.generatedSourceFile("org.higherkindedj.hkt.expression.MonadicSteps6"))
           .isPresent();
     }
+  }
+
+  @Test
+  @DisplayName("the step generators' tables reach the arity hkj-core's build asks for")
+  void stepTablesReachTheCeiling() {
+    // Raising ArityCeilings.FOR_COMPREHENSION past the tables would refuse hkj-core's own trigger.
+    assertThat(ForComprehensionProcessor.MAX_ARITY).isEqualTo(ArityCeilings.FOR_COMPREHENSION);
   }
 }

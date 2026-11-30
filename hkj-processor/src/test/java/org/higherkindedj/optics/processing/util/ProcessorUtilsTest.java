@@ -11,6 +11,7 @@ import com.google.testing.compile.Compilation;
 import com.google.testing.compile.JavaFileObjects;
 import com.palantir.javapoet.TypeVariableName;
 import java.io.ByteArrayInputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.MethodBuilder;
@@ -23,6 +24,8 @@ import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Proxy;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -33,10 +36,14 @@ import java.util.function.Consumer;
 import java.util.function.UnaryOperator;
 import java.util.stream.Stream;
 import javax.annotation.processing.AbstractProcessor;
+import javax.annotation.processing.Filer;
+import javax.annotation.processing.ProcessingEnvironment;
 import javax.annotation.processing.RoundEnvironment;
 import javax.lang.model.SourceVersion;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.element.Name;
+import javax.lang.model.element.PackageElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.TypeParameterElement;
 import javax.lang.model.element.VariableElement;
@@ -52,6 +59,10 @@ import javax.tools.SimpleJavaFileObject;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 @DisplayName("ProcessorUtils - shared processor string helpers")
 class ProcessorUtilsTest {
@@ -2144,6 +2155,138 @@ class ProcessorUtilsTest {
           .containsEntry("placeholders", false);
       assertThat(askedOf("not a class file".getBytes(StandardCharsets.UTF_8)))
           .containsEntry("placeholders", false);
+    }
+  }
+
+  @Nested
+  @DisplayName("Whether a type read from a class file belongs to the source set")
+  class OfThisSourceSet {
+
+    private Name name(String value) {
+      return GeneratedNamesTest.stub(
+          Name.class, (method, args) -> "toString".equals(method) ? value : null);
+    }
+
+    /**
+     * An environment in which javac read {@code com.example.Address} from {@code classFile}, and
+     * the Filer answers for the class output as {@code resource} does.
+     */
+    private ProcessingEnvironment environment(URI classFile, GeneratedNamesTest.Answer resource) {
+      return environment(classFile, JavaFileObject.Kind.CLASS, resource);
+    }
+
+    /** {@link #environment(URI, GeneratedNamesTest.Answer)}, with javac reading a file of kind. */
+    private ProcessingEnvironment environment(
+        URI file, JavaFileObject.Kind kind, GeneratedNamesTest.Answer resource) {
+      // javac's file object for a jar's entry answers an opaque jar: URI, which
+      // SimpleJavaFileObject's constructor refuses, so the URI is answered by toUri alone.
+      JavaFileObject read =
+          new SimpleJavaFileObject(URI.create("file:///placeholder"), kind) {
+            @Override
+            public URI toUri() {
+              return file;
+            }
+          };
+      PackageElement pkg =
+          GeneratedNamesTest.stub(
+              PackageElement.class,
+              (method, args) -> "getQualifiedName".equals(method) ? name("com.example") : null);
+      Elements elements =
+          GeneratedNamesTest.stub(
+              Elements.class,
+              (method, args) ->
+                  switch (method) {
+                    case "getFileObjectOf" -> read;
+                    case "getPackageOf" -> pkg;
+                    case "getBinaryName" -> name("com.example.Address");
+                    default -> null;
+                  });
+      Filer filer = GeneratedNamesTest.stub(Filer.class, resource);
+      return GeneratedNamesTest.stub(
+          ProcessingEnvironment.class,
+          (method, args) ->
+              switch (method) {
+                case "getElementUtils" -> elements;
+                case "getFiler" -> filer;
+                default -> null;
+              });
+    }
+
+    private static final URI ELSEWHERE = URI.create("file:///deps/com/example/Address.class");
+
+    private static final TypeElement ADDRESS =
+        GeneratedNamesTest.stub(TypeElement.class, (method, args) -> null);
+
+    @ParameterizedTest(name = "the Filer throwing {0}")
+    @ValueSource(classes = {IOException.class, IllegalArgumentException.class})
+    @DisplayName("a class file the Filer cannot place in the class output is not the source set's")
+    void aClassFileTheFilerCannotPlace(Class<? extends Exception> thrown) {
+      ProcessingEnvironment env =
+          environment(
+              ELSEWHERE,
+              (method, args) -> {
+                throw thrown.getConstructor(String.class).newInstance("no class output");
+              });
+
+      assertThat(ProcessorUtils.ofThisSourceSet(env, ADDRESS)).isFalse();
+    }
+
+    @Test
+    @DisplayName("a type compiled from source is the source set's")
+    void aTypeCompiledFromSource() {
+      ProcessingEnvironment env =
+          environment(
+              URI.create("file:///src/com/example/Address.java"),
+              JavaFileObject.Kind.SOURCE,
+              (method, args) -> {
+                throw new AssertionError("a source needs no class output");
+              });
+
+      assertThat(ProcessorUtils.ofThisSourceSet(env, ADDRESS)).isTrue();
+    }
+
+    @Test
+    @DisplayName("the class output's class file is the source set's, however its path is spelled")
+    void theClassOutputsClassFileHoweverSpelled(@TempDir Path output) throws IOException {
+      Path held = Files.createDirectories(output.resolve("com/example")).resolve("Address.class");
+      Files.write(held, new byte[0]);
+      // javac read it through another spelling of the same path, as a symbolic link gives.
+      URI respelled = URI.create(output.toUri() + "com/../com/example/Address.class");
+      ProcessingEnvironment env =
+          environment(
+              respelled,
+              (method, args) ->
+                  new SimpleJavaFileObject(held.toUri(), JavaFileObject.Kind.CLASS) {});
+
+      assertThat(ProcessorUtils.ofThisSourceSet(env, ADDRESS)).isTrue();
+    }
+
+    @Test
+    @DisplayName("a class file the class output does not hold is not the source set's")
+    void aClassFileOutsideTheOutput(@TempDir Path output) {
+      URI absent = output.resolve("com/example/Address.class").toUri();
+      ProcessingEnvironment env =
+          environment(
+              ELSEWHERE,
+              (method, args) -> new SimpleJavaFileObject(absent, JavaFileObject.Kind.CLASS) {});
+
+      assertThat(ProcessorUtils.ofThisSourceSet(env, ADDRESS)).isFalse();
+    }
+
+    @ParameterizedTest(name = "class output {0}, read from {1}")
+    @CsvSource({
+      "mem:///CLASS_OUTPUT/com/example/Address.class, file:///deps/com/example/Address.class",
+      "file:///out/com/example/Address.class, jar:file:///deps.jar!/com/example/Address.class"
+    })
+    @DisplayName("a class file and a class output not both on the file system are told apart")
+    void filesNotBothOnTheFileSystem(String output, String read) {
+      ProcessingEnvironment env =
+          environment(
+              URI.create(read),
+              (method, args) ->
+                  new SimpleJavaFileObject(URI.create(output), JavaFileObject.Kind.CLASS) {});
+
+      assertThat(ProcessorUtils.ofThisSourceSet(env, ADDRESS)).isFalse();
     }
   }
 }

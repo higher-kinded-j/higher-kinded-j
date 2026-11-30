@@ -9,6 +9,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.google.testing.compile.Compilation;
 import com.google.testing.compile.JavaFileObjects;
 import java.io.IOException;
+import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
 import javax.tools.JavaFileObject;
@@ -16,6 +17,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Structural and diagnostic tests for the accumulator-stage generator (issue #581).
@@ -257,6 +259,47 @@ class AccumulatorGeneratorTest {
       assertThat(bad).failed();
       assertThat(bad).hadErrorContaining("maxArity (3) was less than minArity (5)");
       assertThat(bad).hadErrorContaining("Fix: set maxArity >= minArity");
+    }
+  }
+
+  /**
+   * The tuples a ladder past the For-comprehension range needs. hkj-core's own build writes them,
+   * so these compile without hkj-core on the classpath, as that build does, and the compilation
+   * fails for want of hkj-core: only what is generated is looked at.
+   */
+  @Nested
+  @DisplayName("Tuples past the For-comprehension range")
+  class TupleGap {
+
+    private static final JavaFileObject WIDE =
+        JavaFileObjects.forSourceString(
+            "com.example.wide.package-info",
+            """
+            @GenerateAccumulators(minArity = 13, maxArity = 14)
+            package com.example.wide;
+
+            import org.higherkindedj.optics.annotations.GenerateAccumulators;
+            """);
+
+    @Test
+    @DisplayName("are written where no generator has written them, as in hkj-core's own build")
+    void writtenWhereNoneExists(@TempDir Path dir) throws IOException {
+      Reprocessing.Run run = Reprocessing.withoutCore(dir, List.of(WIDE), List.of());
+
+      assertThat(run.generated())
+          .containsKeys(
+              "org/higherkindedj/hkt/tuple/Tuple13.java",
+              "org/higherkindedj/hkt/tuple/Tuple14.java");
+    }
+
+    @Test
+    @DisplayName(
+        "are not written again where a generator wrote them, as hkj-core's on the classpath")
+    void notWrittenWhereGenerated() {
+      Compilation compiled = javac().withProcessors(new AccumulatorProcessor()).compile(WIDE);
+
+      assertThat(compiled).succeeded();
+      assertThat(compiled.generatedSourceFile("org.higherkindedj.hkt.tuple.Tuple13")).isEmpty();
     }
   }
 }

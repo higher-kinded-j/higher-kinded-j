@@ -12,14 +12,10 @@ import java.lang.annotation.Target;
  *
  * <p>JaCoCo (since 0.8.2) automatically filters out any element annotated with an annotation whose
  * simple name contains {@code "Generated"} and whose retention is {@code CLASS} or {@code RUNTIME}.
- * This annotation leverages that mechanism to mark <strong>structurally untestable</strong> code —
- * specifically the {@code catch (IOException e)} blocks that wrap {@code javaFile.writeTo(filer)}
- * calls inside annotation processors.
- *
- * <p>These catches cannot be exercised through the standard {@code google/compile-testing} harness:
- * the in-memory {@code Filer} used by {@code javac()} never throws {@code IOException}. The catches
- * remain in production code as defensive error-reporting, but excluding them from coverage metrics
- * keeps the coverage report focused on genuinely exercisable code paths.
+ * This annotation leverages that mechanism to mark <strong>structurally untestable</strong> code:
+ * code the standard {@code google/compile-testing} harness cannot reach, whose in-memory {@code
+ * Filer}, for one, never throws {@code IOException}. Generated files are written through {@code
+ * GeneratedNames}, whose write failures stubbed environments test, so no write needs it.
  *
  * <p><strong>Usage guidelines:</strong>
  *

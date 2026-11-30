@@ -25,10 +25,13 @@
 # - another library's source-only annotations do not survive either, so a check that reads them,
 #   such as the one Lombok's @Singular asks for, is made only where the type is compiled from
 #   source, as for a dependency's;
-# - javac's Filer writes over a class file it refuses to write over in source, so a generator
-#   refuses a name a class file without HKJ's @Generated already has: the mapping, merge, error
-#   envelope and iso generators through GeneratedNames, and PathSourceProcessor in its own name
-#   checks. The other generators do not refuse one yet.
+# - javac's Filer writes over a class file it refuses to write over in source, so every generator
+#   refuses, through GeneratedNames and before writing the class, a name a class without HKJ's
+#   @Generated already has, whether compiled from source or read from a class file. A clean build
+#   and an incremental one then report the same error (ClassFileReprocessingTest holds each
+#   generator to it);
+# - Gradle compiles into the directory its last build wrote, first on the classpath, so a type read
+#   from a class file there is the source set's own (ProcessorUtils.ofThisSourceSet).
 #
 # CompanionAnnotationProcessor only claims the annotations the others read or write. It generates
 # nothing, so the one-origin-per-file rule holds for it trivially. ISOLATING leaves Gradle nothing to

@@ -28,7 +28,10 @@ package org.higherkindedj.optics.annotations;
  * <p>Invariant: {@code ASSEMBLY >= FOR_COMPREHENSION}. Raising {@link #FOR_COMPREHENSION} past
  * {@link #ASSEMBLY}, or lowering {@link #ASSEMBLY} below {@link #FOR_COMPREHENSION}, would make the
  * two processors emit overlapping or missing {@code TupleN} classes; both fail loudly at build
- * time. The ceiling ultimately stops at 26 (the {@code A..Z} type-parameter-letter limit).
+ * time. {@link #FOR_COMPREHENSION} stops where the type-parameter tables of the For-comprehension
+ * step generators end, at 12, and {@code @GenerateForComprehensions} refuses a {@code maxArity}
+ * past either; raising it means extending those tables first. Either ceiling stops at 26, the
+ * {@code A..Z} type-parameter-letter limit.
  *
  * <p>A non-instantiable holder for these constants.
  */

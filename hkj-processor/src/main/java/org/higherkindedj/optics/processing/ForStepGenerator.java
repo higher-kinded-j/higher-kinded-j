@@ -2,11 +2,12 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.optics.processing;
 
-import java.io.IOException;
-import java.io.Writer;
+import com.palantir.javapoet.ClassName;
+import java.util.List;
 import java.util.Locale;
-import javax.annotation.processing.ProcessingEnvironment;
-import javax.lang.model.element.Element;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
+import org.higherkindedj.optics.processing.util.GeneratedNames;
 
 /**
  * Generates {@code MonadicStepsN} and {@code FilterableStepsN} as top-level public classes in the
@@ -21,27 +22,26 @@ final class ForStepGenerator {
     "A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L"
   };
 
+  /** The highest arity the type-parameter table reaches. */
+  static final int MAX_ARITY = TYPE_PARAMS.length;
+
   private ForStepGenerator() {}
 
-  static void generate(
-      int minArity, int maxArity, ProcessingEnvironment processingEnv, Element originatingElement)
-      throws IOException {
-    for (int n = minArity; n <= maxArity; n++) {
-      generateMonadicSteps(n, maxArity, processingEnv, originatingElement);
-      generateFilterableSteps(n, maxArity, processingEnv, originatingElement);
-    }
+  static List<GeneratedNames.Source> generate(int minArity, int maxArity) {
+    return IntStream.rangeClosed(minArity, maxArity)
+        .boxed()
+        .flatMap(
+            n -> Stream.of(generateMonadicSteps(n, maxArity), generateFilterableSteps(n, maxArity)))
+        .toList();
   }
 
   // ---------------------------------------------------------------------------
   // MonadicStepsN
   // ---------------------------------------------------------------------------
 
-  private static void generateMonadicSteps(
-      int n, int maxArity, ProcessingEnvironment processingEnv, Element originatingElement)
-      throws IOException {
+  private static GeneratedNames.Source generateMonadicSteps(int n, int maxArity) {
     boolean terminal = (n == maxArity);
     String className = "MonadicSteps" + n;
-    String qualifiedName = PACKAGE + "." + className;
 
     StringBuilder sb = new StringBuilder();
 
@@ -196,22 +196,16 @@ final class ForStepGenerator {
 
     sb.append("}\n");
 
-    Writer writer =
-        processingEnv.getFiler().createSourceFile(qualifiedName, originatingElement).openWriter();
-    writer.write(sb.toString());
-    writer.close();
+    return new GeneratedNames.Source(ClassName.get(PACKAGE, className), sb.toString());
   }
 
   // ---------------------------------------------------------------------------
   // FilterableStepsN
   // ---------------------------------------------------------------------------
 
-  private static void generateFilterableSteps(
-      int n, int maxArity, ProcessingEnvironment processingEnv, Element originatingElement)
-      throws IOException {
+  private static GeneratedNames.Source generateFilterableSteps(int n, int maxArity) {
     boolean terminal = (n == maxArity);
     String className = "FilterableSteps" + n;
-    String qualifiedName = PACKAGE + "." + className;
 
     StringBuilder sb = new StringBuilder();
 
@@ -416,10 +410,7 @@ final class ForStepGenerator {
 
     sb.append("}\n");
 
-    Writer writer =
-        processingEnv.getFiler().createSourceFile(qualifiedName, originatingElement).openWriter();
-    writer.write(sb.toString());
-    writer.close();
+    return new GeneratedNames.Source(ClassName.get(PACKAGE, className), sb.toString());
   }
 
   // ---------------------------------------------------------------------------
