@@ -22,6 +22,7 @@ import javax.lang.model.element.TypeParameterElement;
 import javax.tools.Diagnostic;
 import org.higherkindedj.optics.Setter;
 import org.higherkindedj.optics.annotations.GenerateSetters;
+import org.higherkindedj.optics.processing.util.AccessorFunction;
 import org.higherkindedj.optics.processing.util.ExcludeFromJacocoGeneratedReport;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
 import org.higherkindedj.optics.processing.util.Reachability;
@@ -179,10 +180,15 @@ public class SetterProcessor extends AbstractProcessor {
     String constructorArgs = ProcessorUtils.rebuildArguments(recordElement, componentName);
 
     methodBuilder.addStatement(
-        "return $T.fromGetSet($T::$L, (source, newValue) -> new $T($L))",
+        "return $T.fromGetSet($L, (source, newValue) -> new $T($L))",
         Setter.class,
-        recordTypeName,
-        componentName,
+        AccessorFunction.of(
+            processingEnv.getElementUtils(),
+            processingEnv.getTypeUtils(),
+            recordElement,
+            recordTypeName,
+            componentName,
+            packageName),
         recordTypeName,
         constructorArgs);
 

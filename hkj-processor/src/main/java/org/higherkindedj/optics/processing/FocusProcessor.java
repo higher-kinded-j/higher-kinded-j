@@ -19,7 +19,6 @@ import javax.lang.model.element.RecordComponentElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.TypeParameterElement;
 import javax.lang.model.type.DeclaredType;
-import org.higherkindedj.optics.Lens;
 import org.higherkindedj.optics.annotations.GenerateFocus;
 import org.higherkindedj.optics.processing.spi.TraversableGenerator;
 import org.higherkindedj.optics.processing.util.Diagnostics;
@@ -106,9 +105,6 @@ public class FocusProcessor extends AbstractProcessor {
             getClass().getClassLoader(),
             processingEnv.getMessager()));
   }
-
-  /** ClassName for FocusPath, the path every generated method is built from. */
-  private static final ClassName FOCUS_PATH_CLASS = WideningAnalysis.FOCUS_PATH_CLASS;
 
   /** The records waiting for a type a later round brings (see {@link WaitingOptics}). */
   private final WaitingOptics waiting = new WaitingOptics(GenerateFocus.class);
@@ -364,27 +360,23 @@ public class FocusProcessor extends AbstractProcessor {
           ProcessorUtils.typeVariableOf(processingEnv.getElementUtils(), typeParam, packageName));
     }
 
-    // Build the constructor arguments for the setter lambda
-    String constructorArgs = ProcessorUtils.rebuildArguments(recordElement, componentName);
-
-    // Generate code based on path type widening. The component name rides along as the path's
-    // field-name segment, so generated paths self-locate.
-    String baseLens =
-        String.format(
-            Locale.ROOT,
-            "$T.of($T.of($T::%s, (source, newValue) -> new $T(%s)), \"%s\")",
-            componentName,
-            constructorArgs,
-            componentName);
-
     // One expression per widening, built by the same analysis the return type came from, so the
     // method's shape and its body cannot disagree.
     List<Object> args =
-        new ArrayList<>(List.of(FOCUS_PATH_CLASS, Lens.class, recordTypeName, recordTypeName));
+        new ArrayList<>(
+            List.of(
+                WideningAnalysis.componentPath(
+                    processingEnv.getElementUtils(),
+                    processingEnv.getTypeUtils(),
+                    recordElement,
+                    recordTypeName,
+                    component,
+                    widening.steps(),
+                    packageName)));
     String wideningExpression =
         WideningAnalysis.expression(
             processingEnv.getElementUtils(), widening.steps(), args, packageName);
-    methodBuilder.addStatement("return " + baseLens + wideningExpression, args.toArray());
+    methodBuilder.addStatement("return $L" + wideningExpression, args.toArray());
 
     return methodBuilder.build();
   }

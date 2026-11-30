@@ -4,11 +4,11 @@ package org.higherkindedj.optics.processing;
 
 import com.palantir.javapoet.AnnotationSpec;
 import com.palantir.javapoet.ClassName;
+import com.palantir.javapoet.CodeBlock;
 import com.palantir.javapoet.TypeName;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.stream.Stream;
@@ -21,10 +21,13 @@ import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.Elements;
+import javax.lang.model.util.Types;
+import org.higherkindedj.optics.Lens;
 import org.higherkindedj.optics.processing.kind.KindFieldAnalyser;
 import org.higherkindedj.optics.processing.kind.KindFieldInfo;
 import org.higherkindedj.optics.processing.spi.Cardinality;
 import org.higherkindedj.optics.processing.spi.TraversableGenerator;
+import org.higherkindedj.optics.processing.util.AccessorFunction;
 import org.higherkindedj.optics.processing.util.Lint;
 import org.higherkindedj.optics.processing.util.OpticExpressionResolver;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
@@ -658,6 +661,56 @@ public final class WideningAnalysis {
   }
 
   /**
+   * The Focus path a widening starts from, over the lens on one record component: {@code
+   * FocusPath.of(Lens.of(Person::name, (source, newValue) -> new Person(newValue)), "name")}, read
+   * through {@link AccessorFunction#of}. The component's name rides along as the path's field-name
+   * segment, so a generated path self-locates.
+   *
+   * <p>A widened path is the receiver of its first step's call, such as {@code .some(...)} or
+   * {@code .each(...)}, so the lens has no target type to take its type arguments from. Where
+   * another method shares the accessor's name, the read is inexact, and javac would look it up on
+   * {@code Object}, so the lens names its type arguments: {@code Lens.<Person,
+   * Optional<String>>of(...)}. The component's type is named rather than taken from a lambda's
+   * return, which javac captures: a {@code List<? extends Number>} would come back as a {@code
+   * List<CAP#1>} that the step's cast does not take.
+   *
+   * @param elements the round's element utilities
+   * @param types the round's type utilities
+   * @param record the record the lens reads and rebuilds
+   * @param recordTypeName how the generated code writes {@code record}
+   * @param component the component the lens focuses
+   * @param steps the layers the path widens through, empty when nothing widens
+   * @param targetPackage the package the path is written into
+   * @return the path, with no widening applied
+   */
+  static CodeBlock componentPath(
+      Elements elements,
+      Types types,
+      TypeElement record,
+      TypeName recordTypeName,
+      RecordComponentElement component,
+      List<Step> steps,
+      String targetPackage) {
+    String name = component.getSimpleName().toString();
+    CodeBlock lens =
+        !steps.isEmpty() && AccessorFunction.overloaded(elements, record, name, targetPackage)
+            ? CodeBlock.of(
+                "$T.<$T, $T>of",
+                Lens.class,
+                recordTypeName,
+                ProcessorUtils.typeNameOf(elements, component.asType(), targetPackage).box())
+            : CodeBlock.of("$T.of", Lens.class);
+    return CodeBlock.of(
+        "$T.of($L($L, (source, newValue) -> new $T($L)), $S)",
+        FOCUS_PATH_CLASS,
+        lens,
+        AccessorFunction.of(elements, types, record, recordTypeName, name, targetPackage),
+        recordTypeName,
+        ProcessorUtils.rebuildArguments(record, name),
+        name);
+  }
+
+  /**
    * Builds the chained widening expression a {@link Widening} emits.
    *
    * <p>For example, {@code Optional<List<String>>} produces {@code
@@ -843,14 +896,15 @@ public final class WideningAnalysis {
         step.undenotableContainer() == null
             ? ""
             : castTo(elements, EACH_CLASS, step, kindInfo.elementType(), args, targetPackage);
-    args.add(EACH_INSTANCES_CLASS);
-    return String.format(
-        Locale.ROOT,
-        ".each(%s$T.<%s, %s>fromTraverse(%s))",
-        cast,
-        witnessType,
-        kindInfo.elementType(),
-        kindInfo.traverseExpression());
+    // Passed as arguments, not spliced into the format, which would read a '$' in a name as one
+    // of its own.
+    args.addAll(
+        List.of(
+            EACH_INSTANCES_CLASS,
+            witnessType,
+            kindInfo.elementType(),
+            kindInfo.traverseExpression()));
+    return ".each(" + cast + "$T.<$L, $L>fromTraverse($L))";
   }
 
   /**

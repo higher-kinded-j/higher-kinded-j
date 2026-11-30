@@ -227,6 +227,7 @@ tasks.jacocoTestCoverageVerification {
                 "org.higherkindedj.optics.processing.util.ProcessorUtils*",
                 "org.higherkindedj.optics.processing.util.NamingConvention*",
                 "org.higherkindedj.optics.processing.util.Reachability*",
+                "org.higherkindedj.optics.processing.util.AccessorFunction*",
             )
             limit {
                 counter = "LINE"
