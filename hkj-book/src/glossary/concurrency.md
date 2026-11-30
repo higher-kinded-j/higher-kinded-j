@@ -88,7 +88,7 @@ VTask<Result> result = connResource.use(conn ->
 
 ## Promise (VTask)
 
-**Definition:** A cell that is completed once and read many times, for handing a value from one task to others running at the same time. `complete(value)` gives `true` when it set the value and `false` when another completion got there first. `get()` waits until a value arrives, parking a virtual thread, and stops when the thread is interrupted.
+**Definition:** A cell that is completed once and read many times, for handing a value from one task to others running at the same time. `complete(value)` gives `true` when it set the value and `false` when another completion got there first. `get()` waits until a value arrives, parking a virtual thread or blocking a platform one, and stops when the thread is interrupted.
 
 **Methods:**
 | Method | Use Case |

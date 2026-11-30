@@ -1,4 +1,4 @@
-<!-- description: Share state between Java virtual-thread tasks with Ref, hand a value from one task to another with Promise, and run a task once and share its result with VTask.memoize. -->
+<!-- description: Share state between Java virtual-thread tasks with Ref, hand a value to another task with Promise, and run a task once for all its readers with VTask.memoize. -->
 
 # Ref and Promise: Shared State
 
@@ -9,7 +9,7 @@ _Keep a count, hand a value over, and work something out once, without leaving t
 >
 > — Estragon and Vladimir, *Waiting for Godot*
 
-Vladimir and Estragon are reading a `Promise` that nobody completes: they cannot leave until the value comes. A task waiting on one parks the same way, but it stops when it is interrupted.
+Vladimir and Estragon are reading a `Promise` that nobody completes: they cannot leave until the value comes. A task waiting on one waits the same way, but it stops when it is interrupted.
 
 ~~~admonish info title="What You'll Learn"
 - Keep state that tasks running at the same time share, in a `Ref` whose reads and writes are tasks
@@ -35,9 +35,11 @@ The code on this page uses these imports, with `Order` and `LineItem` from the o
 ```java
 import java.util.Collections;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.higherkindedj.example.book.optics.cast.LineItem;
 import org.higherkindedj.example.book.optics.cast.Order;
 import org.higherkindedj.hkt.Pair;
+import org.higherkindedj.hkt.maybe.Maybe;
 import org.higherkindedj.hkt.vtask.Par;
 import org.higherkindedj.hkt.vtask.Promise;
 import org.higherkindedj.hkt.vtask.Ref;
@@ -112,7 +114,7 @@ The three quotes share one token. The second run of `quotes` makes a new cache, 
 Pass the inner task, `token`, to every branch that needs the value. Flattening it at once, as `memoize().flatMap(t -> t)`, makes a new cache on every run and caches nothing.
 ~~~
 
-A failure is not cached. If the fetch fails, the runs waiting on it fail with the same exception, and the next run tries again, so a retry around a memoised task can succeed. These are the extra imports:
+A failure is not cached. If the lookup fails, the runs waiting on it fail with the same exception, and the next run tries again, so a retry around a memoised task can succeed. These are the extra imports:
 
 <!-- verify -->
 ```java
@@ -124,7 +126,7 @@ import org.higherkindedj.hkt.trymonad.Try;
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/sharedstate/SharedStateBook.java:failure}}
 ```
 
-To keep a failure as well, memoise a task that gives it as a value. Let an `InterruptedException` through, so that a cancelled run is still handed over rather than kept:
+To keep a failure as well, as for a lookup that fails the same way every time, memoise a task that gives it as a value. Let a cancellation through, so that a cancelled run is still handed over rather than kept: an `InterruptedException`, or any failure while the thread is interrupted. If the task wraps its interrupt in an exception of its own, test that exception's cause too:
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/sharedstate/SharedStateBook.java:keep_failure}}
@@ -146,7 +148,7 @@ import org.higherkindedj.hkt.effect.VTaskPath;
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/sharedstate/SharedStateBook.java:path}}
 ```
 
-`zipWith` runs its two branches at the same time, and both read the one token.
+`served` is made once, with `unsafeCreate`, which [the next section](#state-that-lives-as-long-as-a-service) explains, so both runs of `serve` count in it. `zipWith` runs its two branches at the same time, and both read the one token.
 
 ## State that lives as long as a service {#state-that-lives-as-long-as-a-service}
 
@@ -198,7 +200,9 @@ import org.higherkindedj.hkt.Unit;
 - **A reader waiting on a virtual thread parks it.** It never spins and never pins its carrier, so a thousand waiting readers leave the carriers free for the task that completes the `Promise`. `Par`, `Scope` and `runAsync` run on virtual threads; `run()` on a platform thread blocks that thread.
 - **An interrupted reader stops waiting.** Its task fails with an `InterruptedException`, as `Thread.sleep` does, and the `Promise` keeps nothing of it. The loser of a `Par.race`, or a task in a [Scope](vtask_scope.md) that times out, is never left waiting.
 - **Waiting runs share a memoised task's failure.** They fail with the same exception object that the run they waited on threw.
-- **A cancelled run hands its work over.** A run counts as cancelled when its thread is interrupted, or it fails with an `InterruptedException` or an exception caused by one. A run waiting on it then does the work, so no run fails with an interrupt that was not its own.
+- **A cancelled run hands its work over.** A run that fails counts as cancelled when its thread is interrupted, or the failure is an `InterruptedException` or caused by one. A run waiting on it then does the work, so no run fails with an interrupt that was not its own.
+- **A failure caused by an interrupt is tried again by each waiter.** It counts as a cancellation even when nothing interrupted the run, so each waiting run then tries in turn.
+- **Every reader gets the same object.** Complete a `Promise`, or memoise a task, with an immutable value.
 - **A memoised value never expires.** For one that does, such as a token, keep it and its expiry in a `Ref`.
 - **A memoised task must not run itself.** It would wait for its own value, on its own thread or another, until it is interrupted.
 - **An update's function must not run a task.** A compare-and-set loop can retry a function, but not an effect that has already happened. Run the task first, then store what it gave.

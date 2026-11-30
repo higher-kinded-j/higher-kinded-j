@@ -31,10 +31,10 @@ import org.higherkindedj.hkt.vtask.VTask;
  * href="https://higher-kinded-j.github.io/latest/monads/vtask_shared_state.html">Shared State</a>
  * page: a count kept by tasks packing an order at the same time, tracking numbers handed out with
  * {@code modify}, a tracking number handed from one task to another through a {@code Promise}, a
- * courier token fetched once for every quote that needs it, and a dispatch desk that keeps its
- * state in {@code final} fields. The page {@code {{#include}}}s the anchored regions, {@code
- * SharedStateBookTest} holds the claims the page makes, and the book's output gate runs {@link
- * #main} against the comments in the regions.
+ * courier token fetched once and shared by every quote that needs it, a failure kept or retried,
+ * and a dispatch desk that keeps its state in {@code final} fields. The page {@code {{#include}}}s
+ * the anchored regions, {@code SharedStateBookTest} holds the claims the page makes, and the book's
+ * output gate runs {@link #main} against the comments in the regions.
  */
 public final class SharedStateBook {
 
@@ -249,18 +249,18 @@ public final class SharedStateBook {
         VTask.of(
             () -> {
               if (attempts.incrementAndGet() == 1) {
-                throw new IOException("the token service is busy");
+                throw new IOException("the depot directory is busy");
               }
-              return "token-" + attempts.get();
+              return "Leeds";
             });
-    VTask<String> token = busyOnce.memoize().run();
+    VTask<String> depot = busyOnce.memoize().run();
 
-    Try<String> firstTry = token.runSafe();
-    // Failure(java.io.IOException: the token service is busy)
-    Try<String> secondTry = token.runSafe();
-    // Success(token-2)
-    Try<String> thirdTry = token.runSafe();
-    // Success(token-2)
+    Try<String> firstTry = depot.runSafe();
+    // Failure(java.io.IOException: the depot directory is busy)
+    Try<String> secondTry = depot.runSafe();
+    // Success(Leeds)
+    Try<String> thirdTry = depot.runSafe();
+    // Success(Leeds)
     // ANCHOR_END: failure
     System.out.println(firstTry);
     System.out.println(secondTry);
@@ -272,22 +272,22 @@ public final class SharedStateBook {
         VTask.of(
             () -> {
               asked.incrementAndGet();
-              throw new IOException("the token service is down");
+              throw new IllegalArgumentException("no such SKU: LAMP-9");
             });
-    // Hold a failure as a value, and let an interrupt through
+    // Hold a failure as a value, and let a cancellation through
     VTask<Try<String>> held =
         down.map(Try::success)
             .recoverWith(
                 e ->
-                    e instanceof InterruptedException
+                    e instanceof InterruptedException || Thread.currentThread().isInterrupted()
                         ? VTask.fail(e)
                         : VTask.succeed(Try.failure(e)));
     VTask<Try<String>> remembered = held.memoize().run();
 
     Try<String> once = remembered.run();
-    // Failure(java.io.IOException: the token service is down)
+    // Failure(java.lang.IllegalArgumentException: no such SKU: LAMP-9)
     Try<String> twice = remembered.run();
-    // Failure(java.io.IOException: the token service is down)
+    // Failure(java.lang.IllegalArgumentException: no such SKU: LAMP-9)
     int timesAsked = asked.get();
     // 1
     // ANCHOR_END: keep_failure

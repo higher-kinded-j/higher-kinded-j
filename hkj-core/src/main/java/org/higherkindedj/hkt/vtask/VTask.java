@@ -586,16 +586,21 @@ public interface VTask<A> extends VTaskKind<A> {
    * <p><b>A failure is not cached.</b> If the run fails, the runs waiting on it fail with the same
    * exception, and the next run tries again. An effect may fail only for a moment, as on a network
    * error, and a cached failure would outlast it, so a retry around a memoised task would never
-   * succeed. To keep a failure as well, memoise a task that gives it as a value, and let an
-   * interrupt through, so that a cancelled run is still handed over:
+   * succeed. To keep a failure as well, as for a lookup that fails the same way every time, memoise
+   * a task that gives it as a value, and let a cancellation through, so that a cancelled run is
+   * still handed over: an {@code InterruptedException}, or any failure while the thread is
+   * interrupted. If the task wraps its interrupt in an exception of its own, test that exception's
+   * cause too.
    *
    * <pre>{@code
-   * VTask<Try<Rates>> rates =
-   *     fetchRates
+   * VTask<VTask<Try<Product>>> product =
+   *     lookUpProduct
    *         .map(Try::success)
    *         .recoverWith(e -> e instanceof InterruptedException
+   *                 || Thread.currentThread().isInterrupted()
    *             ? VTask.fail(e)
-   *             : VTask.succeed(Try.failure(e)));
+   *             : VTask.succeed(Try.failure(e)))
+   *         .memoize();
    * }</pre>
    *
    * <p>A {@link org.higherkindedj.hkt.lazy.Lazy} does cache a failure, as its computation is pure,
@@ -604,8 +609,9 @@ public interface VTask<A> extends VTaskKind<A> {
    * <p><b>Cancellation.</b> A run that is waiting and is interrupted stops waiting and fails with
    * an {@link InterruptedException}, and the run it waited on carries on. If the run computing the
    * value is cancelled, a run waiting on it takes the work over, so no run fails with an interrupt
-   * that was not its own. A run counts as cancelled when its thread is interrupted, or when it
-   * fails with an {@code InterruptedException}, or with an exception caused by one.
+   * that was not its own. A run that fails counts as cancelled when its thread is interrupted, or
+   * when the failure is an {@code InterruptedException} or is caused by one. A failure caused by
+   * one counts even when nothing interrupted the run, so then each waiting run tries in turn.
    *
    * @return a task that gives a memoised form of this task. Never null.
    * @see Ref

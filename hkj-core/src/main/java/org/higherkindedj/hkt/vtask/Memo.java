@@ -49,9 +49,15 @@ final class Memo<A> {
   private final VTask<A> task;
   private final Ref<Phase<A>> state;
 
+  // Built once, so a failed run needs little stack to empty the cache. Empty holds nothing, so one
+  // instance serves every reset: a run that read it before a reset may still claim the work.
+  private final VTask<Unit> empty;
+  private final Outcome<A> abandoned = new Abandoned<>();
+
   private Memo(VTask<A> task, Ref<Phase<A>> state) {
     this.task = task;
     this.state = state;
+    this.empty = state.set(new Empty<>());
   }
 
   /** A task that makes a new, empty cache for {@code task}, and gives the task that reads it. */
@@ -69,8 +75,7 @@ final class Memo<A> {
             current ->
                 switch (current) {
                   case Empty<A> _ -> {
-                    // Only the run that claims the work needs a Promise, and an unshared one is
-                    // pure
+                    // Only the run that claims the work makes a Promise; an unshared one is pure
                     Promise<Outcome<A>> mine = Promise.unsafeCreate();
                     yield Pair.of(new Computing<>(mine), compute(mine));
                   }
@@ -82,17 +87,17 @@ final class Memo<A> {
 
   /** Runs the task, caches a value, and settles {@code mine} for the runs waiting on it. */
   private VTask<A> compute(Promise<Outcome<A>> mine) {
+    // Built before the task runs, as empty is, so that settling a failure takes little stack
+    VTask<Boolean> abandon = mine.complete(abandoned);
     return () -> {
-      // Built before the task runs, so that a failure near the stack's limit can still empty the
-      // cache; emptied first, so that later runs never wait on a Promise nothing will complete
-      VTask<Unit> empty = state.set(new Empty<>());
       A value;
       try {
         value = Objects.requireNonNull(task.execute(), NULL_RESULT);
       } catch (Throwable failure) {
-        // A failure is not cached, so the next run computes the value again
+        // A failure is not cached, so the next run computes the value again. The cache is emptied
+        // first, so that no later run waits on a Promise nothing will complete.
         empty.execute();
-        mine.complete(cancelled(failure) ? new Abandoned<>() : new Failed<>(failure)).execute();
+        (cancelled(failure) ? abandon : mine.complete(new Failed<>(failure))).execute();
         throw failure;
       }
       // Cached first, so a run woken by the Promise and every later run see the same value

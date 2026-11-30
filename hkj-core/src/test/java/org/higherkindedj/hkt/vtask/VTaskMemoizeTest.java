@@ -218,11 +218,14 @@ class VTaskMemoizeTest {
     }
   }
 
-  /** The javadoc's way to keep a failure: hold it as a value, and let an interrupt through. */
+  /** The javadoc's way to keep a failure: hold it as a value, and let a cancellation through. */
   static <A> VTask<Try<A>> keepingFailure(VTask<A> task) {
     return task.map(Try::success)
         .recoverWith(
-            e -> e instanceof InterruptedException ? VTask.fail(e) : VTask.succeed(Try.failure(e)));
+            e ->
+                e instanceof InterruptedException || Thread.currentThread().isInterrupted()
+                    ? VTask.fail(e)
+                    : VTask.succeed(Try.failure(e)));
   }
 
   @Nested
@@ -360,6 +363,37 @@ class VTaskMemoizeTest {
       assertThatTry(first.await()).isFailure().hasExceptionOfType(InterruptedException.class);
       assertThatTry(waiting.await()).hasValue(Try.success("value"));
       assertThatTry(memoised.runSafe()).hasValue(Try.success("value"));
+      assertThat(runs).hasValue(2);
+    }
+
+    @Test
+    @DisplayName(
+        "under the Try recipe, a run that fails while interrupted is handed over, not kept")
+    void keepingFailureHandsOverAFailureWhileInterrupted() throws InterruptedException {
+      AtomicInteger runs = new AtomicInteger();
+      CountDownLatch firstStarted = new CountDownLatch(1);
+      CountDownLatch proceed = new CountDownLatch(1);
+      VTask<String> read =
+          () -> {
+            if (runs.incrementAndGet() == 1) {
+              firstStarted.countDown();
+              assertThat(proceed.await(5, TimeUnit.SECONDS)).isTrue();
+              // As an interruptible channel does: the status set, and a failure of its own
+              Thread.currentThread().interrupt();
+              throw new IOException("closed by interrupt");
+            }
+            return "value";
+          };
+      VTask<Try<String>> memoised = keepingFailure(read).memoize().run();
+      Run<Try<String>> first = Run.start(memoised);
+      assertThat(firstStarted.await(5, TimeUnit.SECONDS)).isTrue();
+      Run<Try<String>> waiting = Run.start(memoised);
+      awaitParked(waiting.thread());
+
+      proceed.countDown();
+
+      assertThatTry(first.await()).isFailure().hasExceptionOfType(IOException.class);
+      assertThatTry(waiting.await()).hasValue(Try.success("value"));
       assertThat(runs).hasValue(2);
     }
 
