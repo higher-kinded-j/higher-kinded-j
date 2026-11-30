@@ -8,6 +8,7 @@ import static org.higherkindedj.optics.processing.GeneratorTestHelper.assertGene
 
 import com.google.testing.compile.Compilation;
 import com.google.testing.compile.JavaFileObjects;
+import java.io.IOException;
 import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -55,6 +56,74 @@ public class IsoProcessorIntegrationTest {
     // Verify the generated class and its content
     final String generatedClassName = "com.example.PointConvertersIsos";
     assertGeneratedCodeContains(compilation, generatedClassName, expectedIsoField);
+  }
+
+  @Test
+  @DisplayName("gathers every @GenerateIsos method of a class into one iso class, by name")
+  void gathersAClassesMethodsIntoOneIsoClass() throws IOException {
+    var compilation =
+        compileIso(
+            "Units",
+            """
+            public final class Units {
+              private Units() {}
+
+              @GenerateIsos
+              public static Iso<Double, Double> metres() {
+                return Iso.of(feet -> feet * 0.3048, metres -> metres / 0.3048);
+              }
+
+              @GenerateIsos
+              public static Iso<Double, Double> celsius() {
+                return Iso.of(f -> (f - 32) * 5 / 9, c -> c * 9 / 5 + 32);
+              }
+
+              @GenerateIsos
+              public static Iso<String, Integer> length() {
+                return Iso.of(String::length, "x"::repeat);
+              }
+            }
+            """);
+
+    assertThat(compilation).succeeded();
+    String isos =
+        compilation
+            .generatedSourceFile("com.example.UnitsIsos")
+            .orElseThrow()
+            .getCharContent(true)
+            .toString();
+    Assertions.assertThat(isos)
+        .containsSubsequence(
+            "Iso<Double, Double> celsius = Units.celsius();",
+            "Iso<String, Integer> length = Units.length();",
+            "Iso<Double, Double> metres = Units.metres();");
+  }
+
+  @Test
+  @DisplayName("writes a class's methods that name another targetPackage into an iso class there")
+  void writesEachTargetPackagesMethodsIntoTheirOwnClass() {
+    var compilation =
+        compileIso(
+            "Split",
+            """
+            public final class Split {
+              private Split() {}
+
+              @GenerateIsos
+              public static Iso<String, Integer> length() {
+                return Iso.of(String::length, "x"::repeat);
+              }
+
+              @GenerateIsos(targetPackage = "com.example.isos")
+              public static Iso<Integer, Long> widen() {
+                return Iso.of(Integer::longValue, Long::intValue);
+              }
+            }
+            """);
+
+    assertThat(compilation).succeeded();
+    assertGeneratedCodeContains(compilation, "com.example.SplitIsos", "length = Split.length()");
+    assertGeneratedCodeContains(compilation, "com.example.isos.SplitIsos", "widen = Split.widen()");
   }
 
   private static Compilation compileIso(String name, String body) {

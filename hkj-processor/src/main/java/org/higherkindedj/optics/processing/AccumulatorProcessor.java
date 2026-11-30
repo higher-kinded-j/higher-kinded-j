@@ -4,7 +4,9 @@ package org.higherkindedj.optics.processing;
 
 import com.google.auto.service.AutoService;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
+import java.util.stream.Stream;
 import javax.annotation.processing.AbstractProcessor;
 import javax.annotation.processing.Processor;
 import javax.annotation.processing.RoundEnvironment;
@@ -16,7 +18,8 @@ import javax.lang.model.element.TypeElement;
 import javax.tools.Diagnostic;
 import org.higherkindedj.optics.annotations.ArityCeilings;
 import org.higherkindedj.optics.annotations.GenerateAccumulators;
-import org.higherkindedj.optics.processing.util.ExcludeFromJacocoGeneratedReport;
+import org.higherkindedj.optics.processing.util.GeneratedNames;
+import org.higherkindedj.optics.processing.util.ProcessorUtils;
 
 /**
  * Annotation processor that generates the staged accumulating-assembly builder classes (issue
@@ -125,20 +128,19 @@ public class AccumulatorProcessor extends AbstractProcessor {
           continue;
         }
 
-        runTupleGapGenerator(maxArity, element);
-        runAccumulatorStepGenerator(minArity, maxArity, element);
+        GeneratedNames.writeSources(
+            processingEnv,
+            element,
+            "@GenerateAccumulators",
+            Stream.concat(
+                    tupleGap(maxArity).stream(),
+                    AccumulatorStepGenerator.generate(minArity, maxArity).stream())
+                .toList(),
+            "leave @GenerateAccumulators to higher-kinded-j's own build, whose classes have fixed"
+                + " names");
       }
     }
     return true;
-  }
-
-  @ExcludeFromJacocoGeneratedReport
-  private void runAccumulatorStepGenerator(int minArity, int maxArity, Element element) {
-    try {
-      AccumulatorStepGenerator.generate(minArity, maxArity, processingEnv, element);
-    } catch (Exception e) {
-      error("Could not generate accumulator stage classes: " + e.getMessage(), element);
-    }
   }
 
   /**
@@ -146,27 +148,24 @@ public class AccumulatorProcessor extends AbstractProcessor {
    * {@code @GenerateForComprehensions} already covers, so raising the accumulator ceiling does not
    * drag the For-comprehension arity up with it (issue #626).
    */
-  @ExcludeFromJacocoGeneratedReport
-  private void runTupleGapGenerator(int maxArity, Element element) {
+  private List<GeneratedNames.Source> tupleGap(int maxArity) {
     if (maxArity <= FOR_COMPREHENSION_TUPLE_CEILING) {
-      return;
+      return List.of();
     }
     int firstGap = FOR_COMPREHENSION_TUPLE_CEILING + 1;
-    // Skip if the gap tuples already exist (already on the classpath, or emitted by an earlier
-    // trigger), so a second trigger cannot ask the Filer to recreate them.
-    if (processingEnv
+    // Skip if the gap tuples a generator wrote already exist (already on the classpath, or
+    // emitted by an earlier trigger), so a second trigger cannot ask the Filer to recreate them. A
+    // hand-written one is left for GeneratedNames to refuse.
+    TypeElement existing =
+        processingEnv
             .getElementUtils()
-            .getTypeElement("org.higherkindedj.hkt.tuple.Tuple" + firstGap)
-        != null) {
-      return;
+            .getTypeElement("org.higherkindedj.hkt.tuple.Tuple" + firstGap);
+    if (existing != null
+        && ProcessorUtils.findAnnotation(existing, "org.higherkindedj.optics.annotations.Generated")
+            != null) {
+      return List.of();
     }
-    try {
-      TupleGenerator.generate(firstGap, maxArity, processingEnv, element);
-    } catch (Exception e) {
-      error(
-          "Could not generate tuple classes for the accumulator ladder: " + e.getMessage(),
-          element);
-    }
+    return TupleGenerator.generate(firstGap, maxArity);
   }
 
   private void error(String msg, Element e) {

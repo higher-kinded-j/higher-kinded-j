@@ -2531,7 +2531,7 @@ public class NavigatorClassGenerator {
   }
 
   /**
-   * The record in this compilation whose annotation would give the field a usable navigator: the
+   * The record of the source set whose annotation would give the field a usable navigator: the
    * record the field's method focuses on, as itself or as a container's element. Empty where
    * annotating it would not.
    */
@@ -2544,7 +2544,7 @@ public class NavigatorClassGenerator {
     }
     TypeElement plain = (TypeElement) declared.asElement();
     Target annotated = new Target(plain, declared);
-    return ProcessorUtils.compiledFromSource(processingEnv.getElementUtils(), plain)
+    return ProcessorUtils.ofThisSourceSet(processingEnv, plain)
             && annotated.instantiable()
             && inheritedNames(path.tier(), annotated).isEmpty()
             && Reachability.firstHidden(

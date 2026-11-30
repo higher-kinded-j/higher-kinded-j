@@ -2,10 +2,9 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.optics.processing;
 
-import java.io.IOException;
-import java.io.Writer;
-import javax.annotation.processing.ProcessingEnvironment;
-import javax.lang.model.element.Element;
+import com.palantir.javapoet.ClassName;
+import java.util.List;
+import org.higherkindedj.optics.processing.util.GeneratedNames;
 
 /**
  * Generates {@code CoupledLenses}, a utility class holding {@code coupled3} ... {@code coupledN}
@@ -48,13 +47,11 @@ final class CoupledLensGenerator {
 
   private CoupledLensGenerator() {}
 
-  static void generate(
-      int minArity, int maxArity, ProcessingEnvironment processingEnv, Element originatingElement)
-      throws IOException {
+  static List<GeneratedNames.Source> generate(int minArity, int maxArity) {
     int effectiveMin = Math.max(minArity, MIN_SUPPORTED_ARITY);
     int effectiveMax = Math.min(maxArity, MAX_SUPPORTED_ARITY);
     if (effectiveMin > effectiveMax) {
-      return;
+      return List.of();
     }
 
     StringBuilder sb = new StringBuilder();
@@ -102,13 +99,7 @@ final class CoupledLensGenerator {
 
     sb.append("}\n");
 
-    try (Writer writer =
-        processingEnv
-            .getFiler()
-            .createSourceFile(PACKAGE + "." + CLASS_NAME, originatingElement)
-            .openWriter()) {
-      writer.write(sb.toString());
-    }
+    return List.of(new GeneratedNames.Source(ClassName.get(PACKAGE, CLASS_NAME), sb.toString()));
   }
 
   private static void generatePreservingForm(StringBuilder sb, int n) {

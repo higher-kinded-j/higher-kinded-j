@@ -651,7 +651,7 @@ class MutationKillingPhase3Test {
 
   // =============================================================================
   // ForComprehensionProcessor - process boundary conditions
-  // Targets: line 76 ConditionalsBoundaryMutator on maxArity > 26 → maxArity >= 26
+  // Targets: the ConditionalsBoundaryMutator on maxArity > 12 → maxArity >= 12
   // Also targets: lines 45, 54, 60 - equality conditions in process()
   // =============================================================================
 
@@ -660,13 +660,13 @@ class MutationKillingPhase3Test {
   class ForComprehensionProcessorBoundaryTests {
 
     @Test
-    @DisplayName("maxArity = 26 should succeed (boundary value)")
-    void maxArity26ShouldSucceed() {
+    @DisplayName("maxArity = 12 should succeed (boundary value)")
+    void maxArity12ShouldSucceed() {
       var source =
           JavaFileObjects.forSourceString(
               "com.example.package-info",
               """
-              @GenerateForComprehensions(minArity = 2, maxArity = 26)
+              @GenerateForComprehensions(minArity = 12, maxArity = 12)
               package com.example;
 
               import org.higherkindedj.optics.annotations.GenerateForComprehensions;
@@ -675,7 +675,7 @@ class MutationKillingPhase3Test {
       Compilation compilation =
           javac().withProcessors(new ForComprehensionProcessor()).compile(source);
 
-      // maxArity = 26 is valid, the processor should not report an error about maxArity
+      // maxArity = 12 is valid, the processor should not report an error about maxArity
       for (var diag : compilation.diagnostics()) {
         if (diag.getKind() == Diagnostic.Kind.ERROR) {
           assertThat(diag.getMessage(null)).doesNotContain("maxArity must be");
@@ -684,13 +684,13 @@ class MutationKillingPhase3Test {
     }
 
     @Test
-    @DisplayName("maxArity = 27 should fail")
-    void maxArity27ShouldFail() {
+    @DisplayName("maxArity = 13 should fail")
+    void maxArity13ShouldFail() {
       var source =
           JavaFileObjects.forSourceString(
               "com.example.package-info",
               """
-              @GenerateForComprehensions(minArity = 2, maxArity = 27)
+              @GenerateForComprehensions(minArity = 2, maxArity = 13)
               package com.example;
 
               import org.higherkindedj.optics.annotations.GenerateForComprehensions;
@@ -699,7 +699,7 @@ class MutationKillingPhase3Test {
       Compilation compilation =
           javac().withProcessors(new ForComprehensionProcessor()).compile(source);
 
-      assertThat(compilation).hadErrorContaining("maxArity must be <= 26");
+      assertThat(compilation).hadErrorContaining("maxArity must be <= 12");
     }
 
     @Test

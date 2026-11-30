@@ -79,7 +79,24 @@ class SharedPackageModulesTest {
 
               @GenerateAssembly
               public record Solo(String a) {}
+              """),
+          source(
+              "Spot",
+              """
+              import org.higherkindedj.optics.annotations.GenerateLenses;
+
+              @GenerateLenses
+              public record Spot(int x) {}
               """));
+
+  /** How each processor's error opens, naming the class it could not write. */
+  private static final List<String> WRITTEN =
+      List.of(
+          "@GenerateMapping: could not write the generated class '" + PKG + ".ContactMappingImpl'",
+          "@GenerateMerge: could not write the generated class '" + PKG + ".CardMergeImpl'",
+          "@GenerateErrorEnvelope: could not write the generated class '" + PKG + ".FooErrors'",
+          "@GenerateAssembly: could not write the generated class '" + PKG + ".SoloAssembly'",
+          "@GenerateLenses: could not write the generated class '" + PKG + ".SpotLenses'");
 
   @TempDir Path tmp;
 
@@ -107,42 +124,35 @@ class SharedPackageModulesTest {
 
   @Test
   @DisplayName(
-      "where the compiler cannot say which file a type came from, each processor reports the file"
-          + " it could not write as a name already taken")
-  void eachProcessorReportsTheRefusedFileWithoutAFileObjectLookup() throws IOException {
+      "where the compiler cannot say which file a type came from, each processor quotes the Filer,"
+          + " naming no shared package")
+  void eachProcessorQuotesTheFilerWithoutAFileObjectLookup() throws IOException {
     // Which modules declare the package in source is the compiler's to say; one that cannot say
-    // leaves each processor its report of a name already taken.
+    // leaves each processor quoting what the Filer refused.
     List<String> errors =
         errors(
             GeneratorTestHelper.withoutFileObjectLookup(
                 new MappingProcessor(),
                 new MergeProcessor(),
                 new ErrorEnvelopeProcessor(),
-                new AssemblyProcessor()),
+                new AssemblyProcessor(),
+                new LensProcessor()),
             Map.of("billing", SOURCES, "shipping", SOURCES));
+    WRITTEN.forEach(
+        written ->
+            Assertions.assertThat(errors)
+                .anySatisfy(
+                    error ->
+                        Assertions.assertThat(error)
+                            .startsWith(
+                                written
+                                    + ". The Filer refused it: Cannot determine target module."
+                                    + " Where another class has that name, ")
+                            .endsWith(
+                                "; otherwise check the package the class is written into against"
+                                    + " the packages and modules being compiled, then rebuild.")));
     Assertions.assertThat(errors)
-        .anyMatch(
-            error ->
-                error.startsWith(
-                    "@GenerateMapping: could not write the generated mapping for 'ContactMapping'"))
-        .anyMatch(
-            error ->
-                error.startsWith(
-                    "@GenerateMerge: could not write the generated merge for 'CardMerge'"))
-        .anyMatch(
-            error ->
-                error.startsWith(
-                    "@GenerateErrorEnvelope: could not write the generated companion for"
-                        + " 'FooError'"))
-        .anyMatch(
-            error ->
-                error.startsWith(
-                    "@GenerateAssembly on " + PKG + ".Solo: the companion class SoloAssembly"))
-        .allSatisfy(
-            error ->
-                Assertions.assertThat(error)
-                    .contains("already exists")
-                    .doesNotContain("more than one module"));
+        .allSatisfy(error -> Assertions.assertThat(error).doesNotContain("more than one module"));
   }
 
   /** The error messages of compiling {@code modules} together with {@code processors}. */
@@ -163,32 +173,17 @@ class SharedPackageModulesTest {
                 new MappingProcessor(),
                 new MergeProcessor(),
                 new ErrorEnvelopeProcessor(),
-                new AssemblyProcessor()),
+                new AssemblyProcessor(),
+                new LensProcessor()),
             modules);
     Assertions.assertThat(errors)
-        .anyMatch(
-            error ->
-                error.startsWith(
-                    "@GenerateMapping: could not write the generated mapping for 'ContactMapping'"
-                        + SHARED))
-        .anyMatch(
-            error ->
-                error.startsWith(
-                    "@GenerateMerge: could not write the generated merge for 'CardMerge'" + SHARED))
-        .anyMatch(
-            error ->
-                error.startsWith(
-                    "@GenerateErrorEnvelope: could not write the generated companion for 'FooError'"
-                        + SHARED))
-        .anyMatch(
-            error ->
-                error.startsWith(
-                    "@GenerateAssembly: could not write the companion 'SoloAssembly' for 'Solo'"
-                        + SHARED))
         .allSatisfy(
             error ->
                 Assertions.assertThat(error)
                     .contains("Declare the package in only one of those modules")
                     .doesNotContain("already exists"));
+    WRITTEN.forEach(
+        written ->
+            Assertions.assertThat(errors).anyMatch(error -> error.startsWith(written + SHARED)));
   }
 }

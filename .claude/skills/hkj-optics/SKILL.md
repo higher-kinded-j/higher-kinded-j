@@ -27,11 +27,11 @@ You are helping a developer use HKJ's optics system for type-safe immutable data
 | `@GenerateFocus` | `record` | `{Record}Focus` class with `FocusPath`/`AffinePath`/`TraversalPath` builders; a field holding another annotated record, or a `List`, `Optional` or other container of one, gets a navigator for cross-type chaining |
 | `@GenerateTraversals` | `record` with collection fields | `{Record}Traversals` with `Traversal<S, A>` for collection fields; a component that holds elements but has no generator (`Deque`, `SortedMap`, a raw `List`) draws a processor note (a note, not a warning: there is no per-component opt-out) |
 | `@GeneratePrisms` | `sealed interface` or `enum` | `{Type}Prisms` class with a `Prism<S, A>` for each permitted subtype or constant |
-| `@GenerateIsos` | a `static`, no-argument method returning an `Iso` with concrete type arguments | a companion class holding that `Iso<S, A>` as a static field |
+| `@GenerateIsos` | a `static`, no-argument method returning an `Iso` with concrete type arguments | `{Class}Isos`, one per declaring class and target package, with a static `Iso<S, A>` field named after each method |
 | `@GenerateGetters` | `record` | `{Record}Getters` class with `Getter<S, A>` for each field |
 | `@GenerateSetters` | `record` | `{Record}Setters` class with `Setter<S, A>` for each field |
 | `@GenerateFolds` | `record` | `{Record}Folds` class with `Fold<S, A>` for each field |
-| `@GenerateForComprehensions` | `record` | For-comprehension-aware traversals |
+| `@GenerateForComprehensions` | `package-info.java`, in higher-kinded-j's own build only | the `TupleN` and For-comprehension step classes, in fixed packages |
 | `@ImportOptics` | `package-info.java` or `interface extends OpticsSpec<S>` | Lenses for external types (JDK, Jackson, etc.) via auto-detection |
 | `OpticsSpec<S>` | Interface an `@ImportOptics` spec interface extends directly | Fine-grained optics for external types with custom copy strategies |
 

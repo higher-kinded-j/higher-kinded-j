@@ -204,9 +204,15 @@ class PathSourceAttributesTest {
 
       assertThat(compile(box))
           .hadErrorContaining(
-              "@PathSource: suffix \"Kind\" would name the generated Path 'com.example.BoxKind'."
-                  + " A type of that name is already declared in the compilation. Set a suffix that"
-                  + " names a free class, or rename 'com.example.BoxKind'.")
+              "@PathSource: the generated class 'com.example.BoxKind' has the name of a class no"
+                  + " HKJ generator wrote."
+                  + " That class is declared in this compilation, or read from a class file without"
+                  + " HKJ's @Generated, such as a dependency's, another processor's output from an"
+                  + " earlier build, or a hand-written class Gradle's incremental build did not"
+                  + " recompile. A generated class cannot take its name. Rename that class where it"
+                  + " is yours, or rebuild from clean where it is an earlier build's output."
+                  + " Otherwise set a suffix other than \"Kind\", or a targetPackage to write the"
+                  + " Path into another package.")
           .inFile(box)
           .onLineContaining("suffix");
     }
@@ -221,8 +227,8 @@ class PathSourceAttributesTest {
 
       assertThat(compile(box, handWritten))
           .hadErrorContaining(
-              "@PathSource: the default suffix \"Path\" would name the generated Path"
-                  + " 'com.example.BoxPath'.")
+              "@PathSource: the generated class 'com.example.BoxPath' has the name of a class no"
+                  + " HKJ generator wrote.")
           .inFile(box)
           .onLineContaining("@PathSource");
     }
@@ -266,14 +272,15 @@ class PathSourceAttributesTest {
 
       assertThat(compilation)
           .hadErrorContaining(
-              "@PathSource: the default suffix \"Path\" would name the generated Path"
-                  + " 'com.example.BoxPath'. A type of that name is already on the classpath, in a"
-                  + " class file without HKJ's @Generated, so it is a dependency's, another"
-                  + " processor's output from an earlier build, or a hand-written class Gradle's"
-                  + " incremental build did not recompile, and the Path would replace it. Set a"
-                  + " suffix that names a free class, set a targetPackage to write the Path"
-                  + " elsewhere, rename 'com.example.BoxPath' where it is yours, or rebuild from"
-                  + " clean where it is an earlier build's output.")
+              "@PathSource: the generated class 'com.example.BoxPath' has the name of a class no"
+                  + " HKJ generator wrote."
+                  + " That class is declared in this compilation, or read from a class file without"
+                  + " HKJ's @Generated, such as a dependency's, another processor's output from an"
+                  + " earlier build, or a hand-written class Gradle's incremental build did not"
+                  + " recompile. A generated class cannot take its name. Rename that class where it"
+                  + " is yours, or rebuild from clean where it is an earlier build's output."
+                  + " Otherwise set a suffix other than \"Path\", or a targetPackage to write the"
+                  + " Path into another package.")
           .inFile(box);
       assertThat(compilation).failed();
     }

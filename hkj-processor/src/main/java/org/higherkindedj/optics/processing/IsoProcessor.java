@@ -8,9 +8,12 @@ import static javax.lang.model.element.Modifier.STATIC;
 
 import com.google.auto.service.AutoService;
 import com.palantir.javapoet.*;
-import java.io.IOException;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.annotation.processing.AbstractProcessor;
 import javax.annotation.processing.Processor;
@@ -20,17 +23,18 @@ import javax.lang.model.SourceVersion;
 import javax.lang.model.element.*;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeMirror;
-import javax.tools.Diagnostic;
+import javax.lang.model.util.ElementFilter;
 import org.higherkindedj.optics.Iso;
 import org.higherkindedj.optics.annotations.GenerateIsos;
 import org.higherkindedj.optics.processing.util.Diagnostics;
-import org.higherkindedj.optics.processing.util.ExcludeFromJacocoGeneratedReport;
+import org.higherkindedj.optics.processing.util.GeneratedNames;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
 import org.higherkindedj.optics.processing.util.Reachability;
 
 /**
- * An annotation processor that generates a container class with static Iso fields for each method
- * annotated with {@link GenerateIsos}.
+ * An annotation processor that generates, for each class declaring methods annotated with {@link
+ * GenerateIsos}, a container class holding one static Iso field per method. Methods of one class
+ * that name different target packages get a container in each.
  */
 @AutoService(Processor.class)
 @SupportedAnnotationTypes("org.higherkindedj.optics.annotations.GenerateIsos")
@@ -53,21 +57,22 @@ public final class IsoProcessor extends AbstractProcessor {
   public boolean process(
       final Set<? extends TypeElement> annotations, final RoundEnvironment roundEnv) {
     WaitingOptics.Round round = waiting.round(processingEnv, roundEnv);
-    for (final Element element : round.elements()) {
-      if (element.getKind() == ElementKind.METHOD && round.ready(element)) {
-        writeIsoFile((ExecutableElement) element);
-      }
-    }
+    final Map<TypeElement, List<ExecutableElement>> byClass =
+        ElementFilter.methodsIn(round.elements()).stream()
+            .collect(
+                Collectors.groupingBy(
+                    method -> (TypeElement) method.getEnclosingElement(),
+                    LinkedHashMap::new,
+                    Collectors.toList()));
+    byClass.forEach(
+        (owner, methods) -> {
+          // A class's methods may share a container, and the package a waiting one targets may not
+          // be readable yet, so each waits while any of them does.
+          if (round.readyTogether(methods)) {
+            writeIsoClasses(owner, methods);
+          }
+        });
     return true;
-  }
-
-  @ExcludeFromJacocoGeneratedReport
-  private void writeIsoFile(final ExecutableElement method) {
-    try {
-      processMethod(method);
-    } catch (final IOException e) {
-      processingEnv.getMessager().printMessage(Diagnostic.Kind.ERROR, e.getMessage());
-    }
   }
 
   /**
@@ -186,22 +191,47 @@ public final class IsoProcessor extends AbstractProcessor {
         .contentEquals(Iso.class.getCanonicalName());
   }
 
-  private void processMethod(final ExecutableElement method) throws IOException {
-    final TypeElement classElement = (TypeElement) method.getEnclosingElement();
-    final String methodName = method.getSimpleName().toString();
-    final String className = classElement.getSimpleName().toString();
+  /**
+   * Writes a class's containers: one for each package its methods target, holding a field for each
+   * method that can have one, in name order, which reads the same from source and from a class
+   * file, where javac meets the methods in another order.
+   */
+  private void writeIsoClasses(
+      final TypeElement classElement, final List<ExecutableElement> methods) {
     final String defaultPackage =
         processingEnv.getElementUtils().getPackageOf(classElement).getQualifiedName().toString();
+    final Map<String, List<ExecutableElement>> byPackage =
+        methods.stream()
+            .sorted(Comparator.comparing(method -> method.getSimpleName().toString()))
+            .collect(
+                Collectors.groupingBy(
+                    method -> targetPackageOf(method, defaultPackage),
+                    LinkedHashMap::new,
+                    Collectors.toList()));
+    byPackage.forEach(
+        (packageName, targeting) -> {
+          final List<ExecutableElement> writable =
+              targeting.stream()
+                  .filter(method -> !rejectsUnwritableMethod(method, packageName))
+                  .toList();
+          if (!writable.isEmpty()) {
+            writeIsoClass(classElement, packageName, writable);
+          }
+        });
+  }
 
-    // Check for custom target package in annotation
-    final GenerateIsos annotation = method.getAnnotation(GenerateIsos.class);
-    final String targetPackage = annotation.targetPackage();
-    final String packageName = targetPackage.isEmpty() ? defaultPackage : targetPackage;
+  /** The package a method's container is written into: its targetPackage, or its class's. */
+  private static String targetPackageOf(
+      final ExecutableElement method, final String defaultPackage) {
+    final String targetPackage = method.getAnnotation(GenerateIsos.class).targetPackage();
+    return targetPackage.isEmpty() ? defaultPackage : targetPackage;
+  }
 
-    if (rejectsUnwritableMethod(method, packageName)) {
-      return;
-    }
-    // Checked by the gate above: a two-argument Iso, naming no type variable.
+  /** The field a method's iso is published as, its initialiser calling the method. */
+  private FieldSpec isoField(
+      final TypeElement classElement, final ExecutableElement method, final String packageName) {
+    final String methodName = method.getSimpleName().toString();
+    // Checked by rejectsUnwritableMethod: a two-argument Iso, naming no type variable.
     final List<? extends TypeMirror> typeArguments =
         ((DeclaredType) method.getReturnType()).getTypeArguments();
 
@@ -214,49 +244,50 @@ public final class IsoProcessor extends AbstractProcessor {
     final TypeName isoTypeName =
         ParameterizedTypeName.get(ClassName.get(Iso.class), sTypeName, aTypeName);
 
-    final String generatedClassName = className + "Isos";
+    return FieldSpec.builder(isoTypeName, methodName, PUBLIC, STATIC, FINAL)
+        // The field restates the Iso the annotated method declares, raw arguments and all, and
+        // its initialiser calls that method on the class that declares it.
+        .addAnnotations(
+            ProcessorUtils.memberSuppression(
+                processingEnv.getElementUtils(),
+                Stream.concat(typeArguments.stream(), Stream.of(classElement.asType())).toList(),
+                List.of(),
+                Stream.of(method)))
+        .initializer("$T.$L()", ClassName.get(classElement), methodName)
+        .build();
+  }
 
-    final FieldSpec isoField =
-        FieldSpec.builder(isoTypeName, methodName, PUBLIC, STATIC, FINAL)
-            // The field restates the Iso the annotated method declares, raw arguments and all, and
-            // its initialiser calls that method on the class that declares it.
-            .addAnnotations(
-                ProcessorUtils.memberSuppression(
-                    processingEnv.getElementUtils(),
-                    Stream.concat(typeArguments.stream(), Stream.of(classElement.asType()))
-                        .toList(),
-                    List.of(),
-                    Stream.of(method)))
-            .initializer("$T.$L()", ClassName.get(classElement), methodName)
-            .build();
-
-    final MethodSpec constructor =
-        MethodSpec.constructorBuilder().addModifiers(Modifier.PRIVATE).build();
-
-    final ClassName generatedAnnotation =
-        ClassName.get("org.higherkindedj.optics.annotations", "Generated");
-
-    final TypeSpec isoContainer =
-        TypeSpec.classBuilder(generatedClassName)
-            .addOriginatingElement(method)
-            // Add the @Generated annotation to the class
-            .addAnnotation(generatedAnnotation)
+  /**
+   * Writes one container, holding a field for each of {@code methods}, into {@code packageName}.
+   */
+  private void writeIsoClass(
+      final TypeElement classElement,
+      final String packageName,
+      final List<ExecutableElement> methods) {
+    final String className = classElement.getSimpleName().toString();
+    final TypeSpec.Builder isoContainer =
+        TypeSpec.classBuilder(className + "Isos")
+            .addAnnotation(ClassName.get("org.higherkindedj.optics.annotations", "Generated"))
             .addModifiers(PUBLIC, FINAL)
-            .addField(isoField)
-            .addMethod(constructor)
-            .build();
+            .addMethod(MethodSpec.constructorBuilder().addModifiers(Modifier.PRIVATE).build());
+    for (final ExecutableElement method : methods) {
+      isoContainer
+          .addOriginatingElement(method)
+          .addField(isoField(classElement, method, packageName));
+    }
 
-    if (GeneratedNames.refusesReplacing(
+    GeneratedNames.write(
         processingEnv,
-        method,
+        methods.getFirst(),
         TAG,
-        ClassName.get(packageName, generatedClassName),
+        JavaFile.builder(packageName, isoContainer.build()).build(),
         "rename '"
             + className
             + "', whose iso class takes its name, or set @GenerateIsos(targetPackage) to write the"
-            + " class into another package")) {
-      return;
-    }
-    JavaFile.builder(packageName, isoContainer).build().writeTo(processingEnv.getFiler());
+            + " class into another package",
+        "An iso class takes the simple name of the class declaring its methods, so two such"
+            + " classes nested in two classes of one package, or sent to one package by"
+            + " targetPackage, collide, and another processor may write a class of that name"
+            + " too.");
   }
 }

@@ -4019,15 +4019,15 @@ class MutationKillingTest {
     }
 
     @Test
-    @DisplayName("maxArity exactly 26 should pass validation (boundary check)")
-    void maxArityExactly26PassesValidation() {
-      // maxArity > 26 is the rejection condition, so maxArity=26 should pass validation.
-      // We just check it doesn't produce a "maxArity must be <= 26" error.
+    @DisplayName("maxArity exactly 12 should pass validation (boundary check)")
+    void maxArityExactly12PassesValidation() {
+      // maxArity > 12 is the rejection condition, so maxArity=12 should pass validation.
+      // We just check it doesn't produce a "maxArity must be <= 12" error.
       var source =
           JavaFileObjects.forSourceString(
               "org.higherkindedj.hkt.expression.package-info",
               """
-              @GenerateForComprehensions(minArity = 10, maxArity = 10)
+              @GenerateForComprehensions(minArity = 12, maxArity = 12)
               package org.higherkindedj.hkt.expression;
 
               import org.higherkindedj.optics.annotations.GenerateForComprehensions;
@@ -4036,10 +4036,10 @@ class MutationKillingTest {
       Compilation compilation =
           javac().withProcessors(new ForComprehensionProcessor()).compile(source);
 
-      // Should not contain the "maxArity must be <= 26" validation error
+      // Should not contain the "maxArity must be <= 12" validation error
       boolean hasMaxArityError =
           compilation.errors().stream()
-              .anyMatch(e -> e.getMessage(null).contains("maxArity must be <= 26"));
+              .anyMatch(e -> e.getMessage(null).contains("maxArity must be <= 12"));
       assertThat(hasMaxArityError).isFalse();
     }
 
@@ -4600,13 +4600,13 @@ class MutationKillingTest {
   class ForComprehensionErrorReportingTests {
 
     @Test
-    @DisplayName("maxArity=27 should produce boundary error")
-    void maxArity27ShouldFail() {
+    @DisplayName("maxArity=13 should produce boundary error")
+    void maxArity13ShouldFail() {
       var source =
           JavaFileObjects.forSourceString(
               "org.higherkindedj.hkt.expression.package-info",
               """
-              @GenerateForComprehensions(minArity = 2, maxArity = 27)
+              @GenerateForComprehensions(minArity = 2, maxArity = 13)
               package org.higherkindedj.hkt.expression;
 
               import org.higherkindedj.optics.annotations.GenerateForComprehensions;
@@ -4616,7 +4616,7 @@ class MutationKillingTest {
           javac().withProcessors(new ForComprehensionProcessor()).compile(source);
 
       assertThat(compilation.errors()).isNotEmpty();
-      assertThat(compilation.errors().get(0).getMessage(null)).contains("maxArity must be <= 26");
+      assertThat(compilation.errors().get(0).getMessage(null)).contains("maxArity must be <= 12");
     }
 
     @Test

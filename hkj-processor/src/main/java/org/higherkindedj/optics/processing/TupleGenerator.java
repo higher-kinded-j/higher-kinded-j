@@ -2,11 +2,11 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.optics.processing;
 
-import java.io.IOException;
-import java.io.Writer;
+import com.palantir.javapoet.ClassName;
+import java.util.List;
 import java.util.Locale;
-import javax.annotation.processing.ProcessingEnvironment;
-import javax.lang.model.element.Element;
+import java.util.stream.IntStream;
+import org.higherkindedj.optics.processing.util.GeneratedNames;
 
 /**
  * Generates {@code TupleN} record classes for extended arities.
@@ -53,18 +53,14 @@ final class TupleGenerator {
 
   private TupleGenerator() {}
 
-  static void generate(
-      int minArity, int maxArity, ProcessingEnvironment processingEnv, Element originatingElement)
-      throws IOException {
-    for (int n = minArity; n <= maxArity; n++) {
-      generateTuple(n, processingEnv, originatingElement);
-    }
+  static List<GeneratedNames.Source> generate(int minArity, int maxArity) {
+    return IntStream.rangeClosed(minArity, maxArity)
+        .mapToObj(TupleGenerator::generateTuple)
+        .toList();
   }
 
-  private static void generateTuple(
-      int n, ProcessingEnvironment processingEnv, Element originatingElement) throws IOException {
+  private static GeneratedNames.Source generateTuple(int n) {
     String className = "Tuple" + n;
-    String qualifiedName = PACKAGE + "." + className;
     String constName = className.toUpperCase(Locale.ROOT) + "_CLASS";
 
     StringBuilder sb = new StringBuilder();
@@ -148,10 +144,7 @@ final class TupleGenerator {
 
     sb.append("}\n");
 
-    Writer writer =
-        processingEnv.getFiler().createSourceFile(qualifiedName, originatingElement).openWriter();
-    writer.write(sb.toString());
-    writer.close();
+    return new GeneratedNames.Source(ClassName.get(PACKAGE, className), sb.toString());
   }
 
   private static void generateBimap(StringBuilder sb, String constName) {

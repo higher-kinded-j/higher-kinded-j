@@ -1670,13 +1670,13 @@ class MutationKillingPhase2Test {
     }
 
     @Test
-    @DisplayName("maxArity > 26 should produce error diagnostic")
-    void maxArityGreaterThan26ShouldError() {
+    @DisplayName("maxArity > 12 should produce error diagnostic")
+    void maxArityGreaterThan12ShouldError() {
       var source =
           JavaFileObjects.forSourceString(
               "org.higherkindedj.hkt.expression.package-info",
               """
-              @GenerateForComprehensions(minArity = 2, maxArity = 27)
+              @GenerateForComprehensions(minArity = 2, maxArity = 13)
               package org.higherkindedj.hkt.expression;
 
               import org.higherkindedj.optics.annotations.GenerateForComprehensions;
@@ -1686,7 +1686,7 @@ class MutationKillingPhase2Test {
           javac().withProcessors(new ForComprehensionProcessor()).compile(source);
 
       assertThat(compilation).failed();
-      assertThat(compilation).hadErrorContaining("maxArity must be <= 26");
+      assertThat(compilation).hadErrorContaining("maxArity must be <= 12");
     }
 
     @Test

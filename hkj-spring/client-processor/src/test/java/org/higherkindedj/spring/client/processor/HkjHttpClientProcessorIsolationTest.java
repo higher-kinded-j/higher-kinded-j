@@ -177,7 +177,7 @@ class HkjHttpClientProcessorIsolationTest {
             // The names the client's own generated classes take, checked before they are written.
             // The answer can only refuse the client, never change what is written for it, so a
             // class Gradle does not recompile with the client is safe to look up here.
-            "ClassFiles.replacesUngeneratedClass");
+            "ClassFiles.takenByUngeneratedClass");
     assertThat(callers(processor, RoundEnvironment.class, "getRootElements")).isEmpty();
     assertThat(callers(processor, Filer.class, "getResource")).isEmpty();
     assertThat(callers(processor, Filer.class, "createResource")).isEmpty();
@@ -202,11 +202,80 @@ class HkjHttpClientProcessorIsolationTest {
         .hadErrorContaining(
             "@HkjHttpClient: the generated class 'com.example."
                 + generated
-                + "' has the name of a class on the classpath.")
+                + "' has the name of a class no HKJ generator wrote.")
         .inFile(CLIENT);
     assertThat(compilation).hadErrorCount(1);
     // Refused before any of the client's three files is written.
     assertThat(processor.origins).isEmpty();
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @ValueSource(strings = {"UserApiHttpExchange", "UserApiClient", "UserApiClientConfiguration"})
+  @DisplayName("refuses a name a hand-written class in source has, as its class file, writing none")
+  void refusesANameAHandWrittenSourceHas(final String generated) {
+    // A clean build compiles the hand-written class beside the client. javac's Filer would refuse
+    // the name too, but only once the files before it were written, and in its own words.
+    final Recording processor = new Recording();
+    final Compilation compilation =
+        javac()
+            .withProcessors(processor)
+            .compile(
+                TYPES,
+                BASE,
+                CLIENT,
+                JavaFileObjects.forSourceString(
+                    "com.example." + generated,
+                    "package com.example; public class " + generated + " {}"));
+
+    assertThat(compilation).failed();
+    assertThat(compilation)
+        .hadErrorContaining(
+            "@HkjHttpClient: the generated class 'com.example."
+                + generated
+                + "' has the name of a class no HKJ generator wrote. That class is declared in"
+                + " this compilation, or read from a class file without HKJ's @Generated")
+        .inFile(CLIENT);
+    assertThat(compilation).hadErrorCount(1);
+    assertThat(processor.origins).isEmpty();
+  }
+
+  @Test
+  @DisplayName("two clients of one simple name get one error naming the clash, and stop writing")
+  void twoClientsOfOneSimpleNameGetOneError() {
+    // A nested client's generated classes take its simple name alone, so it shares them with a
+    // top-level client of that name, and the second write in the round is javac's recreate.
+    final JavaFileObject nested =
+        JavaFileObjects.forSourceString(
+            "com.example.Outer",
+            """
+            package com.example;
+
+            import org.higherkindedj.hkt.effect.EitherPath;
+            import org.higherkindedj.spring.client.HkjHttpClient;
+            import org.springframework.web.bind.annotation.PathVariable;
+            import org.springframework.web.service.annotation.GetExchange;
+            import org.springframework.web.service.annotation.HttpExchange;
+
+            public final class Outer {
+              @HttpExchange("/other")
+              @HkjHttpClient
+              public interface UserApi {
+                @GetExchange("/{id}")
+                EitherPath<Types.ApiErr, Types.UserDto> getUser(@PathVariable String id);
+              }
+            }
+            """);
+
+    final Compilation compilation =
+        javac().withProcessors(new HkjHttpClientProcessor()).compile(TYPES, BASE, CLIENT, nested);
+
+    assertThat(compilation).failed();
+    assertThat(compilation)
+        .hadErrorContaining(
+            "': a generated class of that name already exists. It was generated earlier in this"
+                + " compilation, for another client of that simple name or by another processor");
+    assertThat(compilation).hadErrorContaining("Rename 'UserApi', whose generated classes take");
+    assertThat(compilation).hadErrorCount(1);
   }
 
   @Test

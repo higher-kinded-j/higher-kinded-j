@@ -605,8 +605,8 @@ class ErrorEnvelopeProcessorTest {
     }
 
     @Test
-    @DisplayName("a hand-written type on the companion name gets the collision diagnostic")
-    void companionNameCollisionReported() {
+    @DisplayName("a hand-written type on the companion name is refused before anything is written")
+    void companionNameTakenByAHandWrittenType() {
       JavaFileObject clash =
           JavaFileObjects.forSourceString(
               "com.example.FooErrors",
@@ -619,8 +619,48 @@ class ErrorEnvelopeProcessorTest {
       assertThat(compilation).failed();
       assertThat(compilation)
           .hadErrorContaining(
-              "could not write the generated companion for 'FooError': the class already exists");
-      assertThat(compilation).hadErrorContaining("Rename the hierarchy or the clashing type");
+              "@GenerateErrorEnvelope: the generated class 'com.example.FooErrors' has the name of"
+                  + " a class no HKJ generator wrote.")
+          .inFile(FOO_ERROR);
+      assertThat(compilation)
+          .hadErrorContaining("rename the hierarchy 'FooError', whose companion takes its name");
+    }
+
+    @Test
+    @DisplayName("two hierarchies whose joined names collide get the collision diagnostic")
+    void companionNameCollisionReported() {
+      Compilation compilation =
+          compile(
+              CONTEXT,
+              errorSource(
+                  "Outer",
+                  """
+                  public final class Outer {
+                    @GenerateErrorEnvelope
+                    public sealed interface FooError {
+                      ErrorEnvelope<FooErrorContext> envelope();
+
+                      record Halted(ErrorEnvelope<FooErrorContext> envelope) implements FooError {}
+                    }
+                  }
+                  """),
+              errorSource(
+                  "OuterFooError",
+                  """
+                  @GenerateErrorEnvelope
+                  public sealed interface OuterFooError {
+                    ErrorEnvelope<FooErrorContext> envelope();
+
+                    record Stopped(ErrorEnvelope<FooErrorContext> envelope)
+                        implements OuterFooError {}
+                  }
+                  """));
+      assertThat(compilation).failed();
+      assertThat(compilation)
+          .hadErrorContaining(
+              "a generated class of that name already exists. Nested hierarchies join their"
+                  + " enclosing simple names");
+      assertThat(compilation).hadErrorContaining("whose companion takes its name.");
     }
 
     @Test
@@ -688,7 +728,7 @@ class ErrorEnvelopeProcessorTest {
       Assertions.assertThat(messages)
           .singleElement()
           .asString()
-          .contains("could not write the generated companion for 'BrokenError'")
+          .contains("could not write the generated class 'com.example.Broken'")
           .contains("disk full")
           .contains("Check build-output permissions and free disk space");
     }
