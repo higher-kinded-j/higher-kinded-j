@@ -738,7 +738,7 @@ class MetricsIntegrationTest {
 
 ### Testing Health Indicators
 
-These tests need spring-boot-starter-webmvc-test on the test classpath, which brings spring-boot-resttestclient.
+These tests need `spring-boot-starter-webmvc-test` on the test classpath, which brings `spring-boot-resttestclient`.
 
 ```java
 @SpringBootTest(webEnvironment = WebEnvironment.RANDOM_PORT)
@@ -778,7 +778,7 @@ class HkjEndpointIntegrationTest {
 
     @Test
     void shouldExposeHkjMetrics() {
-        Map<String, Object> health = client.get().uri("/actuator/hkj")
+        Map<String, Object> body = client.get().uri("/actuator/hkj")
                 .exchange()
                 .expectStatus().isOk()
                 .expectBody(Map.class)
