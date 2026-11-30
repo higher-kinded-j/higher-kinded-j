@@ -217,6 +217,24 @@ public final class NullableAnnotations {
   }
 
   /**
+   * Whether a record component says it may hold {@code null} on its own declaration, its type or
+   * its backing field, leaving its accessor out, by the reading {@link
+   * #declaresNullable(RecordComponentElement)} gives the same sites.
+   *
+   * @param component the record component to read
+   * @return whether the component, its type or its field reads as nullable
+   */
+  static boolean declaresNullableOnComponent(RecordComponentElement component) {
+    return Stream.concat(
+            Stream.of(component.getAnnotationMirrors(), component.asType().getAnnotationMirrors())
+                .<AnnotationMirror>flatMap(List::stream),
+            ElementFilter.fieldsIn(component.getEnclosingElement().getEnclosedElements()).stream()
+                .filter(candidate -> candidate.getSimpleName().equals(component.getSimpleName()))
+                .flatMap(candidate -> candidate.getAnnotationMirrors().stream()))
+        .anyMatch(NullableAnnotations::readsNullable);
+  }
+
+  /**
    * The annotations a record component's declaration carries, wherever javac puts them: on the
    * component, its type, its accessor and its backing field. An annotation targeting fields and
    * methods but not record components reaches the accessor only when the accessor is implicit, and

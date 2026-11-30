@@ -892,7 +892,7 @@ interface ReaderMapping extends MappingSpec<Reader, ReaderDto> {
 
 A same-typed component is copied as it is, so the `null` the domain may hold would be written into a site declared non-null, by an annotation or by a JSpecify `@NullMarked` scope.
 
-**Fix.** Mark the wire component `@Nullable` (on a Lombok bean, its field), or declare the domain component non-null.
+**Fix.** Mark the wire component `@Nullable` (on a Lombok bean, its field), or declare the domain component non-null. Where only the record's own accessor is declared `@Nullable`, the message names it, and that accessor is the one to declare non-null.
 
 ```
 @GenerateMapping: domain field 'Reader.nickname' is declared @Nullable, and build copies it to
@@ -3350,7 +3350,7 @@ interface DashboardAssembly {
 
 A plain merge copies each source value as it is, so the `null` the source may hold would be written into a target component declared non-null.
 
-**Fix.** Mark the target component `@Nullable`, declare the source component non-null, or add a leaf for it and return `Validated`, so the merge, now fallible, reports the `null` as `must not be null`.
+**Fix.** Mark the target component `@Nullable`, declare the source component non-null, or add a leaf for it and return `Validated`, so the merge, now fallible, reports the `null` as `must not be null`. Where only the source record's own accessor is declared `@Nullable`, the message names it, and that accessor is the one to declare non-null.
 
 ```
 @GenerateMerge: source component 'Gift.note' is declared @Nullable, and the merge copies it to

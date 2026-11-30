@@ -222,6 +222,32 @@ class NullableCopyIntoNonNullTest {
                   public interface RemarkedAssembly {
                     Remarked merge(Names names, Remarks remarks);
                   }
+
+                  // Only the record's own accessor says the code may be absent.
+                  public record Voucher(String code, String name) {
+                    public @Nullable String code() {
+                      return code.isBlank() ? null : code;
+                    }
+                  }
+
+                  public record VoucherView(String code, String name) {}
+
+                  @GenerateMapping
+                  public interface VoucherViewMapping extends MappingSpec<Voucher, VoucherView> {}
+
+                  // The component says the note may be absent, and the accessor answers one anyway.
+                  public record Draft(@Nullable String note) {
+                    public String note() {
+                      return note == null ? "" : note;
+                    }
+                  }
+
+                  public record Drafted(List<String> names, String note) {}
+
+                  @GenerateMerge
+                  public interface DraftedAssembly {
+                    Drafted merge(Names names, Draft draft);
+                  }
                 }
                 """));
 
@@ -287,13 +313,29 @@ class NullableCopyIntoNonNullTest {
                 + " reports a null as 'note: must not be null'.");
     assertThat(compilation)
         .hadErrorContaining(
-            "source component 'Remarks.note' is declared @Nullable, and the merge copies it to the"
-                + " record component 'Remarked.note', which is declared non-null.");
+            "source component 'Remarks.note' is read through its accessor 'Remarks.note()',"
+                + " declared @Nullable, and the merge copies it to the record component"
+                + " 'Remarked.note', which is declared non-null.");
+    assertThat(compilation)
+        .hadErrorContaining(
+            "or declare the accessor 'Remarks.note()' non-null, if the merge never meets it null;");
+    assertThat(compilation)
+        .hadErrorContaining(
+            "domain field 'Voucher.code' is read through its accessor 'Voucher.code()', declared"
+                + " @Nullable, and build copies it to the record component 'VoucherView.code',"
+                + " which is declared non-null.");
+    assertThat(compilation)
+        .hadErrorContaining(
+            "or declare the accessor 'Voucher.code()' non-null, if build never meets it null.");
+    assertThat(compilation)
+        .hadErrorContaining(
+            "source component 'Draft.note' is declared @Nullable, and the merge copies it to the"
+                + " record component 'Drafted.note', which is declared non-null.");
     assertThat(compilation)
         .hadErrorContaining(
             "As 'Account.id' may be absent, mark the parameter of setId(String) @Nullable; or"
                 + " declare 'Account.id' non-null");
-    Assertions.assertThat(compilation.errors()).hasSize(11);
+    Assertions.assertThat(compilation.errors()).hasSize(13);
   }
 
   @Test

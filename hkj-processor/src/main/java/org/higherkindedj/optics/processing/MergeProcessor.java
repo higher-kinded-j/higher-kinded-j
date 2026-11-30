@@ -347,8 +347,8 @@ public class MergeProcessor extends AbstractProcessor {
           mergeMethod,
           TAG,
           "source component "
-              + spelt
-              + " is declared @Nullable, and the merge copies it to "
+              + NullnessReading.declaredNullable(from, spelt)
+              + ", and the merge copies it to "
               + site.member()
               + ".",
           "A plain merge copies each source value as it is, a null included, and "
@@ -361,9 +361,9 @@ public class MergeProcessor extends AbstractProcessor {
               + spelt
               + " may be absent, "
               + nullable
-              + "; or declare "
-              + spelt
-              + " non-null, if the merge never meets it null; or add "
+              + "; or "
+              + NullnessReading.declareNonNull(from, spelt)
+              + ", if the merge never meets it null; or add "
               + leafDeclaration(fill.component(), from.asType(), to.asType())
               + " to the merge and return Validated<NonEmptyList<FieldError>, "
               + target.getSimpleName()
