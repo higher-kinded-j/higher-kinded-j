@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.StreamSupport;
 import org.codehaus.groovy.runtime.GStringImpl;
 import org.gradle.api.Project;
 import org.gradle.api.Task;
@@ -25,6 +26,7 @@ import org.gradle.external.javadoc.StandardJavadocDocletOptions;
 import org.gradle.jvm.toolchain.JavaInstallationMetadata;
 import org.gradle.jvm.toolchain.JavaLanguageVersion;
 import org.gradle.jvm.toolchain.JavadocTool;
+import org.gradle.process.CommandLineArgumentProvider;
 import org.gradle.testfixtures.ProjectBuilder;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -212,15 +214,18 @@ class HKJPluginTest {
     }
 
     @Test
-    @DisplayName("adds -Xplugin:HKJChecker to compiler args when checks are enabled")
+    @DisplayName("names the checker to javac through an argument provider when checks are enabled")
     void plugin_addsXpluginArg_whenChecksEnabled() {
       applyPlugin();
       evaluateProject();
 
       assertThat(javaCompileTasks())
           .allSatisfy(
-              task ->
-                  assertThat(task.getOptions().getCompilerArgs()).contains("-Xplugin:HKJChecker"));
+              task -> {
+                assertThat(task.getOptions().getAllCompilerArgs()).contains("-Xplugin:HKJChecker");
+                assertThat(task.getOptions().getCompilerArgs())
+                    .doesNotContain("-Xplugin:HKJChecker");
+              });
     }
 
     @Test
@@ -284,8 +289,8 @@ class HKJPluginTest {
       assertThat(javaCompileTasks())
           .allSatisfy(
               task ->
-                  assertThat(task.getOptions().getCompilerArgs())
-                      .doesNotContain("-Xplugin:HKJChecker"));
+                  assertThat(task.getOptions().getAllCompilerArgs())
+                      .noneMatch(arg -> arg.startsWith("-Xplugin:")));
     }
 
     @Test
@@ -371,13 +376,26 @@ class HKJPluginTest {
     }
 
     private void assertPluginArgs(String... expected) {
-      // All the compiler args, as javac receives them, with a GString turned to text.
       assertThat(javaCompileTasks())
-          .allSatisfy(
-              task ->
-                  assertThat(task.getOptions().getAllCompilerArgs())
-                      .filteredOn(arg -> arg.startsWith("-Xplugin:"))
-                      .containsExactly(expected));
+          .allSatisfy(task -> assertThat(pluginArgs(task)).containsExactly(expected));
+    }
+
+    private JavaCompile compileTask(String taskName) {
+      return project.getTasks().named(taskName, JavaCompile.class).get();
+    }
+
+    private List<String> pluginArgs(String taskName) {
+      return pluginArgs(compileTask(taskName));
+    }
+
+    /**
+     * The task's -Xplugin arguments as javac receives them: its compiler args, with a GString
+     * turned to text, then what each argument provider gives.
+     */
+    private static List<String> pluginArgs(JavaCompile task) {
+      return task.getOptions().getAllCompilerArgs().stream()
+          .filter(arg -> arg.startsWith("-Xplugin:"))
+          .toList();
     }
 
     @ParameterizedTest(name = "{0}")
@@ -422,6 +440,113 @@ class HKJPluginTest {
       evaluateProject();
 
       assertPluginArgs("-Xplugin:HKJChecker severity=warn");
+    }
+
+    @Test
+    @DisplayName(
+        "naming the checker after the plugin configures the task is the only checker argument")
+    void plugin_addsNoCheckerArg_whenBuildNamesCheckerLater() {
+      applyPlugin();
+      evaluateProject();
+      // As an afterEvaluate registered after the plugin's, or a doFirst, would
+      javaCompileTasks()
+          .forEach(
+              task -> task.getOptions().getCompilerArgs().add("-Xplugin:HKJChecker severity=warn"));
+
+      assertPluginArgs("-Xplugin:HKJChecker severity=warn");
+    }
+
+    @Test
+    @DisplayName("an argument provider naming the checker is the only checker argument")
+    void plugin_addsNoCheckerArg_whenAProviderNamesChecker() {
+      CommandLineArgumentProvider before = () -> List.of("-Xplugin:HKJChecker severity=warn");
+      CommandLineArgumentProvider after = () -> List.of("-Xplugin:HKJChecker disable=raw-kind");
+      applyPlugin();
+      project
+          .getTasks()
+          .named(
+              "compileJava",
+              JavaCompile.class,
+              task -> task.getOptions().getCompilerArgumentProviders().add(before));
+      evaluateProject();
+      // One provider ahead of the plugin's in the list, the other behind it
+      compileTask("compileTestJava").getOptions().getCompilerArgumentProviders().add(after);
+
+      assertThat(pluginArgs("compileJava")).containsExactly("-Xplugin:HKJChecker severity=warn");
+      assertThat(pluginArgs("compileTestJava"))
+          .containsExactly("-Xplugin:HKJChecker disable=raw-kind");
+    }
+
+    @Test
+    @DisplayName(
+        "an argument provider naming the checker in a Groovy GString is the only checker argument")
+    void plugin_addsNoCheckerArg_whenAProviderNamesCheckerInGString() {
+      // A Groovy provider's list holds its GStrings, whatever asArguments declares
+      List<?> gstrings =
+          List.of(
+              new GStringImpl(
+                  new Object[] {"warn"}, new String[] {"-Xplugin:HKJChecker severity=", ""}));
+      @SuppressWarnings("unchecked") // the erasure a Groovy provider relies on
+      Iterable<String> args = (Iterable<String>) gstrings;
+      applyPlugin();
+      evaluateProject();
+      javaCompileTasks()
+          .forEach(task -> task.getOptions().getCompilerArgumentProviders().add(() -> args));
+
+      assertPluginArgs("-Xplugin:HKJChecker severity=warn");
+    }
+
+    @Test
+    @DisplayName(
+        "names the checker beside an argument provider that asks the others for theirs, as the"
+            + " plugin's does")
+    void plugin_namesChecker_besideAProviderThatAsksTheOthers() {
+      applyPlugin();
+      evaluateProject();
+      JavaCompile task = compileTask("compileJava");
+      List<CommandLineArgumentProvider> providers =
+          task.getOptions().getCompilerArgumentProviders();
+      providers.add(
+          new CommandLineArgumentProvider() {
+            @Override
+            public Iterable<String> asArguments() {
+              boolean named =
+                  providers.stream()
+                      .filter(provider -> provider != this)
+                      .anyMatch(
+                          provider ->
+                              StreamSupport.stream(provider.asArguments().spliterator(), false)
+                                  .anyMatch("-Xplugin:Other"::equals));
+              return named ? List.of() : List.of("-Xplugin:Other");
+            }
+          });
+
+      assertThat(pluginArgs(task)).containsExactly("-Xplugin:HKJChecker", "-Xplugin:Other");
+    }
+
+    @Test
+    @DisplayName("an argument provider naming another plugin gets the checker's added beside it")
+    void plugin_addsCheckerArg_besideAProviderOfAnotherPlugin() {
+      applyPlugin();
+      evaluateProject();
+      javaCompileTasks()
+          .forEach(
+              task ->
+                  task.getOptions()
+                      .getCompilerArgumentProviders()
+                      .add(() -> List.of("-Xplugin:ErrorProne")));
+
+      assertPluginArgs("-Xplugin:HKJChecker", "-Xplugin:ErrorProne");
+    }
+
+    @Test
+    @DisplayName("a task whose compiler args the build replaces still names the checker")
+    void plugin_keepsCheckerArg_whenBuildReplacesCompilerArgs() {
+      applyPlugin();
+      evaluateProject();
+      javaCompileTasks().forEach(task -> task.getOptions().setCompilerArgs(List.of("-Xlint:all")));
+
+      assertPluginArgs("-Xplugin:HKJChecker");
     }
 
     @ParameterizedTest(name = "{0}")

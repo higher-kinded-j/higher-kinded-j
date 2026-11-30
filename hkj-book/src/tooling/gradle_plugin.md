@@ -81,7 +81,7 @@ hkj {
 }
 ```
 
-### Defaults
+### Defaults {#defaults}
 
 | Property | Default | Description |
 |----------|---------|-------------|
@@ -94,13 +94,15 @@ hkj {
 With default settings, the plugin adds:
 
 - `hkj-core` to `implementation`
-- `hkj-processor-plugins` to `annotationProcessor`
-- `hkj-checker` to `annotationProcessor`
+- `hkj-processor-plugins` to every source set's annotation processor configuration, such as `annotationProcessor`
+- `hkj-checker` to every source set's annotation processor configuration
 - `--enable-preview` to `JavaCompile`, `Test`, `JavaExec`, and `Javadoc` tasks
 - `--release`, at the javadoc tool's version, to a `Javadoc` task that passes no `-source` or `--release` of its own: javadoc takes `--enable-preview` only beside one of the two. A task that passes javadoc `--add-exports` for a JDK module sets `options.source` instead, since javadoc refuses that beside `--release`
 - `-parameters` to every `JavaCompile` task (unconditional)
 - `-implicit:class` to every `JavaCompile` task that sets no `-implicit` policy of its own, so a modular source set's incremental build passes under `-Werror` (see [Incremental compilation](manual_setup.md#incremental-compilation))
-- `-Xplugin:HKJChecker` to compiler arguments, or nothing to a task that already names the checker, such as one that [sets the checker's options](compile_checks.md#configuration)
+- `-Xplugin:HKJChecker` to every `JavaCompile` task, or nothing to a task that already names the checker, such as one that [sets the checker's options](compile_checks.md#configuration)
+
+The plugin decides whether to add `-Xplugin:HKJChecker` as each compile task runs, so it finds a checker argument the build adds in an `afterEvaluate` or a `doFirst`, or through `options.compilerArgumentProviders`, too. It passes its own through an argument provider, so `options.allCompilerArgs` lists it and `options.compilerArgs` does not.
 
 ---
 
@@ -176,7 +178,7 @@ hkj {
 With `preview = false` the plugin adds no `--enable-preview` flags, so code that reaches the preview classes fails to compile or to load. Add the flags yourself for that code; [Prerequisites](../quickstart.md#prerequisites) says which code it is.
 ~~~
 
-### Disable Compile-Time Checks
+### Disable Compile-Time Checks {#disable-compile-time-checks}
 
 To leave the HKJ checker out of the build:
 
@@ -189,6 +191,8 @@ hkj {
 ```
 
 This removes `hkj-checker` from the annotation processor path and omits the `-Xplugin:HKJChecker` compiler argument. To turn off one check or change its severity, keep this on and [set the checker's options](compile_checks.md#configuration).
+
+To keep the checker's findings out of one compile task, give that task its own checker argument, whose `disable=` lists [the checks](compile_checks.md#what-the-checker-detects) to skip, and the plugin adds none beside it. A compile task outside the source sets, such as JMH's `jmhCompileGeneratedClasses`, compiles on a processor path the plugin leaves alone. Add `hkj-checker`, at the version of `hkj-core`, to that task's `options.annotationProcessorPath` as well. Taking `-Xplugin:HKJChecker` out of `options.compilerArgs` changes nothing, since the plugin passes its own through an argument provider.
 
 ---
 

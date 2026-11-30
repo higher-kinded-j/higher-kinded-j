@@ -159,13 +159,16 @@ tasks.withType<JavaCompile>().configureEach {
 In Maven, put the same argument in an `<arg>` under `<compilerArgs>`,
 and under `<testCompilerArgs>` too if your build has one.
 While `pathTypeMismatch` is on, the plugin puts `hkj-checker` on the
-processor path and adds no `-Xplugin:HKJChecker` beside yours.
+processor path and adds no `-Xplugin:HKJChecker` beside yours,
+wherever the build adds it, as [Build Plugins](gradle_plugin.md#defaults)
+says.
 
 ### Opting out one declaration
 
-`disable=` is project-wide. To accept a single deliberate call site,
-name the check id in `@SuppressWarnings` on the enclosing class, method
-or variable — `hkj-checker` covers every check at once:
+`disable=` covers everything its compile task compiles. To accept a
+single deliberate call site, name the check id in `@SuppressWarnings`
+on the enclosing class, method or variable — `hkj-checker` covers every
+check at once:
 
 ```java
 @SuppressWarnings("migration-nudge") // the ergonomic layer the nudge points at

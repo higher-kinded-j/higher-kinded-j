@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.gradle;
 
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
@@ -10,9 +11,11 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import javax.tools.ToolProvider;
 import org.gradle.testkit.runner.BuildResult;
 import org.gradle.testkit.runner.BuildTask;
 import org.gradle.testkit.runner.GradleRunner;
@@ -53,14 +56,14 @@ class HKJPluginFunctionalTest {
   }
 
   /**
-   * Writes empty jars standing in for the published HKJ artifacts at 0.3.0, in {@code libs}.
-   * Storing a configuration cache entry resolves compileJava's classpaths, and with no sources
-   * javac never runs.
+   * Writes empty but valid jars standing in for the published HKJ {@code artifacts} at 0.3.0, in
+   * {@code libs}. Storing a configuration cache entry resolves compileJava's classpaths, and javac
+   * can open them, so a task depending on them compiles too.
    */
-  private void writeEmptyHkjJars() throws IOException {
+  private void writeEmptyJars(String... artifacts) throws IOException {
     Path libs = Files.createDirectories(testProjectDir.resolve("libs"));
-    for (String artifact : List.of("hkj-core", "hkj-processor-plugins", "hkj-checker")) {
-      Files.createFile(libs.resolve(artifact + "-0.3.0.jar"));
+    for (String artifact : artifacts) {
+      new JarOutputStream(Files.newOutputStream(libs.resolve(artifact + "-0.3.0.jar"))).close();
     }
   }
 
@@ -99,7 +102,7 @@ class HKJPluginFunctionalTest {
           """
               .formatted(hkj));
     }
-    writeEmptyHkjJars();
+    writeEmptyJars("hkj-core", "hkj-processor-plugins", "hkj-checker");
   }
 
   /** The outcomes of the tasks at {@code paths}, each of which the build must have run. */
@@ -152,10 +155,7 @@ class HKJPluginFunctionalTest {
         }
         """
             + extra);
-    Path libs = Files.createDirectories(testProjectDir.resolve("libs"));
-    for (String artifact : List.of("hkj-core", "hkj-processor-plugins")) {
-      new JarOutputStream(Files.newOutputStream(libs.resolve(artifact + "-0.3.0.jar"))).close();
-    }
+    writeEmptyJars("hkj-core", "hkj-processor-plugins");
     Path srcDir = Files.createDirectories(testProjectDir.resolve("src/main/java/test"));
     Files.writeString(
         srcDir.resolve("App.java"),
@@ -165,6 +165,93 @@ class HKJPluginFunctionalTest {
         /** An application. */
         public class App {}
         """);
+  }
+
+  /**
+   * Writes the jars the {@code libs} repository serves at 0.3.0. The hkj-checker jar holds a
+   * stand-in javac plugin, also named HKJChecker and compiled in {@code workDir}, that prints the
+   * options javac gives it. javac answers one request for a plugin and reports any other as not
+   * found, as it does for the real checker, so a compile task that hands it two different checker
+   * arguments fails. hkj-core and hkj-processor-plugins are empty.
+   */
+  private void writeStandInChecker(Path workDir) throws IOException {
+    Path source = workDir.resolve("standin/HKJChecker.java");
+    Files.createDirectories(source.getParent());
+    Files.writeString(
+        source,
+        """
+        package standin;
+
+        import com.sun.source.util.JavacTask;
+        import com.sun.source.util.Plugin;
+        import java.util.List;
+
+        public class HKJChecker implements Plugin {
+          @Override
+          public String getName() {
+            return "HKJChecker";
+          }
+
+          @Override
+          public void init(JavacTask task, String... args) {
+            System.out.println("HKJChecker options: " + List.of(args));
+          }
+        }
+        """);
+    Path classes = workDir.resolve("classes");
+    int exit =
+        ToolProvider.getSystemJavaCompiler()
+            .run(null, null, null, "-d", classes.toString(), source.toString());
+    assertThat(exit).as("javac exit code for the stand-in checker").isZero();
+
+    Path libs = Files.createDirectories(testProjectDir.resolve("libs"));
+    try (JarOutputStream jar =
+        new JarOutputStream(Files.newOutputStream(libs.resolve("hkj-checker-0.3.0.jar")))) {
+      jar.putNextEntry(new JarEntry("standin/HKJChecker.class"));
+      jar.write(Files.readAllBytes(classes.resolve("standin/HKJChecker.class")));
+      jar.putNextEntry(new JarEntry("META-INF/services/com.sun.source.util.Plugin"));
+      jar.write("standin.HKJChecker\n".getBytes(UTF_8));
+    }
+    writeEmptyJars("hkj-core", "hkj-processor-plugins");
+  }
+
+  /**
+   * Writes one class into the source set {@code sourceSet}, so that its compile task runs javac.
+   */
+  private void writeSource(String sourceSet) throws IOException {
+    Path dir = Files.createDirectories(testProjectDir.resolve("src/" + sourceSet + "/java/test"));
+    String name = capitalised(sourceSet);
+    Files.writeString(
+        dir.resolve(name + ".java"),
+        """
+        package test;
+
+        public class %s {}
+        """
+            .formatted(name));
+  }
+
+  /**
+   * The places a build can add its own checker argument, each on a source set of that name: in the
+   * script body, after the plugin configures the task, as the task runs, and through an argument
+   * provider.
+   */
+  private static final List<String> CHECKER_ARG_PLACES =
+      List.of(
+          "configureEach", "named", "afterEvaluate", "projectsEvaluated", "doFirst", "provider");
+
+  /** The compile task of the source set {@code sourceSet}. */
+  private static String compileTask(String sourceSet) {
+    return sourceSet.equals("main") ? "compileJava" : "compile" + capitalised(sourceSet) + "Java";
+  }
+
+  /** {@code args}, followed by the argument that fails a build using a deprecated feature. */
+  private static String[] withWarningsFailing(String... args) {
+    return Stream.concat(Stream.of(args), Stream.of(WARNINGS_FAIL)).toArray(String[]::new);
+  }
+
+  private static String capitalised(String name) {
+    return Character.toUpperCase(name.charAt(0)) + name.substring(1);
   }
 
   /** The options file Gradle wrote for the Javadoc task {@code taskName}. */
@@ -363,8 +450,11 @@ class HKJPluginFunctionalTest {
   }
 
   @Test
-  @DisplayName("a checker argument the build script writes is the only one javac receives")
-  void buildScriptCheckerArg_isTheOnlyCheckerArg() throws IOException {
+  @DisplayName(
+      "javac gets the build's own checker argument wherever the build adds it, with or without the"
+          + " configuration cache")
+  void checkerArgAddedAnywhere_isTheOnlyCheckerArg(@TempDir Path standIn) throws IOException {
+    // The GStrings are as a Groovy build writes them, and as a Groovy provider returns them
     writeBuildFile(
         """
         plugins {
@@ -376,28 +466,76 @@ class HKJPluginFunctionalTest {
             version = '0.3.0'
         }
 
-        def severity = 'warn'
-        tasks.withType(JavaCompile).configureEach {
-            options.compilerArgs << "-Xplugin:HKJChecker severity=${severity}"
+        repositories {
+            flatDir { dirs 'libs' }
         }
 
-        tasks.register('pluginArgs') {
-            doLast {
-                tasks.withType(JavaCompile).each { task ->
-                    def args = task.options.allCompilerArgs.findAll { it.startsWith('-Xplugin:') }
-                    println "${task.name}: ${args}"
-                }
+        %s.each { sourceSets.create(it) }
+
+        def checker = { String place -> "-Xplugin:HKJChecker severity=warn added=${place}" }
+
+        tasks.withType(JavaCompile).configureEach {
+            if (name == 'compileConfigureEachJava') {
+                options.compilerArgs << checker('configureEach')
             }
         }
-        """);
+        tasks.named('compileNamedJava') {
+            options.compilerArgs << checker('named')
+        }
+        afterEvaluate {
+            tasks.named('compileAfterEvaluateJava') {
+                options.compilerArgs << checker('afterEvaluate')
+            }
+        }
+        gradle.projectsEvaluated {
+            tasks.named('compileProjectsEvaluatedJava') {
+                options.compilerArgs << checker('projectsEvaluated')
+            }
+        }
+        tasks.named('compileDoFirstJava') {
+            doFirst { JavaCompile task ->
+                task.options.compilerArgs << '-Xplugin:HKJChecker severity=warn added=doFirst'
+            }
+        }
 
-    // Compiling would need published HKJ artifacts, so the test stops at the arguments
-    // Gradle hands javac, as the script's own GString leaves them.
-    String output = runner("pluginArgs").build().getOutput();
+        class CheckerOptions implements CommandLineArgumentProvider {
+            @Input String place
 
-    assertThat(output)
-        .contains("compileJava: [-Xplugin:HKJChecker severity=warn]")
-        .contains("compileTestJava: [-Xplugin:HKJChecker severity=warn]");
+            Iterable<String> asArguments() {
+                ["-Xplugin:HKJChecker severity=warn added=${place}"]
+            }
+        }
+        tasks.named('compileProviderJava') {
+            options.compilerArgumentProviders << new CheckerOptions(place: 'provider')
+        }
+        """
+            .formatted(
+                CHECKER_ARG_PLACES.stream()
+                    .map(place -> "'" + place + "'")
+                    .collect(Collectors.joining(", ", "[", "]"))));
+    writeStandInChecker(standIn);
+    List<String> tasks = new ArrayList<>(List.of("clean"));
+    for (String sourceSet :
+        Stream.concat(Stream.of("main"), CHECKER_ARG_PLACES.stream()).toList()) {
+      writeSource(sourceSet);
+      tasks.add(compileTask(sourceSet));
+    }
+    String[] args = tasks.toArray(String[]::new);
+
+    // A plain build, then one that stores a configuration cache entry and one that reuses it
+    String plain = runner(withWarningsFailing(args)).build().getOutput();
+    String stored = buildWithConfigurationCache(withWarningsFailing(args)).getOutput();
+    String reused = buildWithConfigurationCache(withWarningsFailing(args)).getOutput();
+
+    assertThat(stored).contains("Configuration cache entry stored.");
+    assertThat(reused).contains("Reusing configuration cache.");
+    for (String output : List.of(plain, stored, reused)) {
+      // compileJava gets the plugin's own argument, and each other task only the build's
+      assertThat(output).contains("HKJChecker options: []");
+      for (String place : CHECKER_ARG_PLACES) {
+        assertThat(output).contains("HKJChecker options: [severity=warn, added=" + place + "]");
+      }
+    }
   }
 
   @Test
@@ -812,7 +950,7 @@ class HKJPluginFunctionalTest {
             flatDir { dirs 'libs' }
         }
         """);
-    writeEmptyHkjJars();
+    writeEmptyJars("hkj-core", "hkj-processor-plugins", "hkj-checker");
     Path skillsDir = testProjectDir.resolve(".claude/skills");
     String installedInto = "into " + rootSkills();
 
@@ -1032,7 +1170,7 @@ class HKJPluginFunctionalTest {
             flatDir { dirs 'libs' }
         }
         """;
-    writeEmptyHkjJars();
+    writeEmptyJars("hkj-core", "hkj-processor-plugins", "hkj-checker");
     Files.createDirectories(testProjectDir.resolve(".claude/skills/hkj-guide"));
 
     writeBuildFile(build.formatted(false));
