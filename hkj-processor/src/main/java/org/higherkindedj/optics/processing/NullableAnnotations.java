@@ -452,6 +452,30 @@ public final class NullableAnnotations {
   }
 
   /**
+   * Whether a type variable inside {@code type}, at any depth, is declared nullable, as {@code T}
+   * is in {@code List<@Nullable T>}: in a type argument, a wildcard's bound, an array's component,
+   * or an enclosing type's arguments, as in {@code Outer<@Nullable T>.Inner}, though not {@code
+   * type} itself. A nullness checker that infers a call's type arguments from a method reference,
+   * as NullAway does, reads such a variable as {@code T}, so generated code names those type
+   * arguments where nothing else gives them.
+   *
+   * @param type the type to read
+   * @return whether a type variable inside it is declared nullable
+   */
+  static boolean hasNullableTypeVariableInside(TypeMirror type) {
+    Stream<? extends TypeMirror> enclosing =
+        type.getKind() == TypeKind.DECLARED
+                && ((DeclaredType) type).getEnclosingType().getKind() == TypeKind.DECLARED
+            ? Stream.of(((DeclaredType) type).getEnclosingType())
+            : Stream.empty();
+    return Stream.concat(inside(type), enclosing)
+        .anyMatch(
+            inner ->
+                (inner.getKind() == TypeKind.TYPEVAR && nullableHere(inner))
+                    || hasNullableTypeVariableInside(inner));
+  }
+
+  /**
    * The types one level inside {@code type}: a declared type's arguments, a wildcard's bounds, or
    * an array's component. An enclosing type's arguments are not among them.
    */

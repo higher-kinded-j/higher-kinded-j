@@ -674,6 +674,11 @@ public final class WideningAnalysis {
    * return, which javac captures: a {@code List<? extends Number>} would come back as a {@code
    * List<CAP#1>} that the step's cast does not take.
    *
+   * <p>The lens names them too where a nullable type variable sits inside the component's type, as
+   * in {@code List<@Nullable T>} ({@link NullableAnnotations#hasNullableTypeVariableInside}). A
+   * nullness checker that infers the lens from its read alone, as NullAway does, reads that
+   * argument as {@code T}, and the step then does not take the lens.
+   *
    * @param elements the round's element utilities
    * @param types the round's type utilities
    * @param record the record the lens reads and rebuilds
@@ -693,7 +698,9 @@ public final class WideningAnalysis {
       String targetPackage) {
     String name = component.getSimpleName().toString();
     CodeBlock lens =
-        !steps.isEmpty() && AccessorFunction.overloaded(elements, record, name, targetPackage)
+        !steps.isEmpty()
+                && (AccessorFunction.overloaded(elements, record, name, targetPackage)
+                    || NullableAnnotations.hasNullableTypeVariableInside(component.asType()))
             ? CodeBlock.of(
                 "$T.<$T, $T>of",
                 Lens.class,
