@@ -77,6 +77,64 @@ class GenericsAcceptanceAxisTest {
     }
 
     @Test
+    @DisplayName(
+        "@GenerateLenses, @GenerateGetters and @GenerateSetters on a generic record whose type"
+            + " parameter is named like the class they generate")
+    void typeParameterNamedLikeTheGeneratedClass() {
+      // The convenience method calls the optic through its class, which it names as a type, so
+      // a type parameter of the same simple name does not hide it.
+      var compilation =
+          javac()
+              .withOptions("-Xlint:unchecked,rawtypes", "-Werror")
+              .withProcessors(new LensProcessor(), new GetterProcessor(), new SetterProcessor())
+              .compile(
+                  JavaFileObjects.forSourceString(
+                      "com.example.Bag",
+                      """
+                      package com.example;
+
+                      import org.higherkindedj.optics.annotations.GenerateLenses;
+
+                      @GenerateLenses
+                      public record Bag<BagLenses>(BagLenses value) {}
+                      """),
+                  JavaFileObjects.forSourceString(
+                      "com.example.Jar",
+                      """
+                      package com.example;
+
+                      import org.higherkindedj.optics.annotations.GenerateGetters;
+
+                      @GenerateGetters
+                      public record Jar<JarGetters>(JarGetters value) {}
+                      """),
+                  JavaFileObjects.forSourceString(
+                      "com.example.Tin",
+                      """
+                      package com.example;
+
+                      import org.higherkindedj.optics.annotations.GenerateSetters;
+
+                      @GenerateSetters
+                      public record Tin<TinSetters>(TinSetters value) {}
+                      """));
+
+      assertThat(compilation).succeeded();
+      assertGeneratedCodeContains(
+          compilation,
+          "com.example.BagLenses",
+          "return com.example.BagLenses.<BagLenses>value().set(newValue, source);");
+      assertGeneratedCodeContains(
+          compilation,
+          "com.example.JarGetters",
+          "return com.example.JarGetters.<JarGetters>value().get(source);");
+      assertGeneratedCodeContains(
+          compilation,
+          "com.example.TinSetters",
+          "return com.example.TinSetters.<TinSetters>value().set(newValue, source);");
+    }
+
+    @Test
     @DisplayName("@GenerateTraversals on a generic record")
     void generateTraversals() {
       var compilation =

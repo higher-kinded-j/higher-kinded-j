@@ -7,7 +7,6 @@ import com.palantir.javapoet.*;
 import java.io.IOException;
 import java.util.List;
 import java.util.Set;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.annotation.processing.AbstractProcessor;
 import javax.annotation.processing.Processor;
@@ -229,17 +228,10 @@ public class GetterProcessor extends AbstractProcessor {
           ProcessorUtils.typeVariableOf(processingEnv.getElementUtils(), typeParam, packageName));
     }
 
-    String typeArguments =
-        typeParameters.stream()
-            .map(p -> p.getSimpleName().toString())
-            .collect(Collectors.joining(", "));
-
-    if (typeArguments.isEmpty()) {
-      methodBuilder.addStatement("return $L().get(source)", componentName);
-    } else {
-      methodBuilder.addStatement(
-          "return $L.<$L>$L().get(source)", gettersClassName, typeArguments, componentName);
-    }
+    methodBuilder.addStatement(
+        "return $L.get(source)",
+        ProcessorUtils.ownCall(
+            ClassName.get(packageName, gettersClassName), typeParameters, componentName));
 
     return methodBuilder.build();
   }

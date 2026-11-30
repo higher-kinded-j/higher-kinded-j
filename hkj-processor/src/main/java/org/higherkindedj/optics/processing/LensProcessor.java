@@ -8,7 +8,6 @@ import java.io.IOException;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
-import java.util.stream.Collectors;
 import javax.annotation.processing.AbstractProcessor;
 import javax.annotation.processing.Processor;
 import javax.annotation.processing.RoundEnvironment;
@@ -255,21 +254,11 @@ public class LensProcessor extends AbstractProcessor {
           ProcessorUtils.typeVariableOf(processingEnv.getElementUtils(), typeParam, packageName));
     }
 
-    String typeArguments =
-        typeParameters.stream()
-            .map(p -> p.getSimpleName().toString())
-            .collect(Collectors.joining(", "));
-
-    if (typeArguments.isEmpty()) {
-      methodBuilder.addStatement("return $L().set($L, source)", componentName, parameterName);
-    } else {
-      methodBuilder.addStatement(
-          "return $L.<$L>$L().set($L, source)",
-          lensesClassName,
-          typeArguments,
-          componentName,
-          parameterName);
-    }
+    methodBuilder.addStatement(
+        "return $L.set($L, source)",
+        ProcessorUtils.ownCall(
+            ClassName.get(packageName, lensesClassName), typeParameters, componentName),
+        parameterName);
 
     return methodBuilder.build();
   }
