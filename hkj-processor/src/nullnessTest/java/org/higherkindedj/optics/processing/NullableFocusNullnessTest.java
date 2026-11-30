@@ -1455,6 +1455,78 @@ class NullableFocusNullnessTest {
     }
 
     @Test
+    @DisplayName(
+        "@GenerateFocus: a widened path over a nullable type variable inside its container")
+    void focusWidensOverANullableTypeVariable() {
+      // Inferred from the read alone, the lens would hold a List<T>, and each() would not take it:
+      // the generated lens names its type arguments, List<@Nullable T> among them.
+      Compilation compilation =
+          compileChecked(
+              List.of(new FocusProcessor()),
+              source(
+                  "com.example.Bag",
+                  """
+                  package com.example;
+
+                  import java.util.List;
+                  import java.util.Optional;
+                  import org.higherkindedj.optics.annotations.GenerateFocus;
+                  import org.jspecify.annotations.Nullable;
+
+                  @GenerateFocus
+                  public record Bag<T extends @Nullable Object>(
+                      List<@Nullable T> items,
+                      Optional<List<@Nullable T>> later,
+                      List<? extends @Nullable T> loose,
+                      List<? super @Nullable T> sink,
+                      List<@Nullable T[]> arrays,
+                      List<Shell<@Nullable T>.Inner> inners) {}
+                  """),
+              source(
+                  "com.example.Shell",
+                  """
+                  package com.example;
+
+                  import org.jspecify.annotations.Nullable;
+
+                  public class Shell<V extends @Nullable Object> {
+                    public class Inner {}
+                  }
+                  """),
+              source(
+                  "com.example.Uses",
+                  """
+                  package com.example;
+
+                  import java.util.List;
+                  import org.higherkindedj.optics.focus.TraversalPath;
+                  import org.jspecify.annotations.Nullable;
+
+                  class Uses {
+                    static void use(Bag<@Nullable String> bag) {
+                      TraversalPath<Bag<@Nullable String>, @Nullable String> items = BagFocus.items();
+                      List<@Nullable String> all = items.getAll(bag);
+                      Bag<@Nullable String> cleared = items.setAll(null, bag);
+                      TraversalPath<Bag<@Nullable String>, @Nullable String> later = BagFocus.later();
+                      List<@Nullable String> pending = later.getAll(cleared);
+                      TraversalPath<Bag<@Nullable String>, @Nullable String> loose = BagFocus.loose();
+                      List<@Nullable String> any = loose.getAll(bag);
+                      TraversalPath<Bag<@Nullable String>, @Nullable String[]> arrays =
+                          BagFocus.arrays();
+                      List<@Nullable String[]> rows = arrays.getAll(bag);
+                      TraversalPath<Bag<@Nullable String>, Object> sink = BagFocus.sink();
+                      List<Object> sunk = sink.getAll(bag);
+                      TraversalPath<Bag<@Nullable String>, Shell<@Nullable String>.Inner> inners =
+                          BagFocus.inners();
+                      List<Shell<@Nullable String>.Inner> held = inners.getAll(bag);
+                    }
+                  }
+                  """));
+
+      assertThat(compilation).succeeded();
+    }
+
+    @Test
     @DisplayName("@GenerateFocus: a navigator into a generic record with a nullable type argument")
     void focusNavigatesIntoANullableTypeArgument() {
       // The navigator's type arguments are written out, so the nullable argument is the one the
@@ -1757,11 +1829,14 @@ class NullableFocusNullnessTest {
                   import org.higherkindedj.hkt.WitnessArity;
                   import org.higherkindedj.hkt.effect.EitherOrBothPath;
                   import org.higherkindedj.hkt.effect.EitherPath;
+                  import org.higherkindedj.hkt.effect.MaybePath;
+                  import org.higherkindedj.hkt.effect.OptionalPath;
                   import org.higherkindedj.hkt.effect.TryPath;
                   import org.higherkindedj.hkt.effect.ValidationPath;
                   import org.higherkindedj.hkt.either.Either;
                   import org.higherkindedj.hkt.eitherf.EitherF;
                   import org.higherkindedj.hkt.eitherorboth.EitherOrBoth;
+                  import org.higherkindedj.hkt.maybe.Maybe;
                   import org.higherkindedj.hkt.trymonad.Try;
                   import org.higherkindedj.hkt.validated.Validated;
                   import org.jspecify.annotations.Nullable;
@@ -1810,6 +1885,18 @@ class NullableFocusNullnessTest {
 
                     static @Nullable Integer tryPathFold(TryPath<Integer> p) {
                       return p.<@Nullable Integer>fold(_ -> null, v -> v);
+                    }
+
+                    static @Nullable Integer maybe(Maybe<Integer> m) {
+                      return m.<@Nullable Integer>fold(() -> null, v -> v);
+                    }
+
+                    static @Nullable Integer maybePath(MaybePath<Integer> p) {
+                      return p.<@Nullable Integer>fold(() -> null, v -> v);
+                    }
+
+                    static @Nullable Integer optionalPath(OptionalPath<Integer> p) {
+                      return p.<@Nullable Integer>fold(() -> null, v -> v);
                     }
                   }
                   """));

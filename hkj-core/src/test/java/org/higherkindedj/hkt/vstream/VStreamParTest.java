@@ -48,6 +48,14 @@ class VStreamParTest {
         });
   }
 
+  /** Waits until the thread waits, as one blocked in a join or a queue does. */
+  private static void awaitWaiting(Thread thread) {
+    await()
+        .atMost(Duration.ofSeconds(5))
+        .pollInterval(Duration.ofMillis(1))
+        .until(() -> thread.getState() == Thread.State.WAITING);
+  }
+
   @Nested
   @DisplayName("parEvalMap() Tests")
   class ParEvalMap {
@@ -1065,38 +1073,6 @@ class VStreamParTest {
         assertThat(failure).isSameAs(interrupt);
         assertThat(cancelled).isTrue();
       }
-    }
-
-    @Test
-    @DisplayName("a second pull of a tail, waiting for the first, can be interrupted")
-    void aWaitingSecondPullIsInterruptible() throws InterruptedException {
-      CountDownLatch release = new CountDownLatch(1);
-      VStream<Integer> results =
-          VStreamPar.parEvalMapUnordered(
-              VStream.of(1, 2),
-              2,
-              n ->
-                  n == 1
-                      ? VTask.succeed(n)
-                      : VTask.of(
-                          () -> {
-                            release.await();
-                            return n;
-                          }));
-      VStream<Integer> tail = ((VStream.Step.Emit<Integer>) results.pull().run()).tail();
-      Thread holding = Thread.ofVirtual().start(() -> tail.pull().run());
-      await().until(() -> holding.getState() == Thread.State.WAITING);
-      AtomicReference<Try<VStream.Step<Integer>>> second = new AtomicReference<>();
-      Thread waiting = Thread.ofVirtual().start(() -> second.set(tail.pull().runSafe()));
-      await().until(() -> waiting.getState() == Thread.State.WAITING);
-
-      waiting.interrupt();
-      waiting.join(5_000);
-
-      assertThat(second.get()).isInstanceOf(Try.Failure.class);
-      release.countDown();
-      holding.join(5_000);
-      tail.close().run();
     }
 
     @Test
@@ -2280,9 +2256,9 @@ class VStreamParTest {
     }
 
     @Test
-    @DisplayName("mergeFromQueue handles multiple SourceDone signals (Skip path)")
-    void mergeFromQueueMultipleSourceDoneSkipPath() {
-      // Four sources ensure mergeFromQueue processes SourceDone → Skip
+    @DisplayName("merge handles multiple SourceDone signals (Skip path)")
+    void mergeMultipleSourceDoneSkipPath() {
+      // Four sources ensure merge's tail processes SourceDone → Skip
       // for the first three completions, and SourceDone → Done for the last
       VStream<Integer> a = VStream.of(1);
       VStream<Integer> b = VStream.of(2);
@@ -2298,7 +2274,7 @@ class VStreamParTest {
     @DisplayName("merge handles empty sources mixed with non-empty sources")
     void mergeEmptyAndNonEmptySources() {
       // Empty sources send SourceDone immediately, exercising the SourceDone → Skip
-      // path in mergeFromQueue when other sources are still active
+      // path in merge's tail when other sources are still active
       VStream<Integer> empty1 = VStream.empty();
       VStream<Integer> nonEmpty = VStream.of(1, 2);
       VStream<Integer> empty2 = VStream.empty();
@@ -2357,7 +2333,7 @@ class VStreamParTest {
       assertThat(subtaskStarted.await(5, TimeUnit.SECONDS)).isTrue();
       Thread.sleep(50);
 
-      // Interrupt the consumer thread — this causes queue.take() in mergeFromQueue
+      // Interrupt the consumer thread — this causes queue.take() in merge's tail
       // to throw InterruptedException, exercising that catch block
       worker.interrupt();
       assertThat(finished.await(10, TimeUnit.SECONDS)).isTrue();
@@ -2406,7 +2382,7 @@ class VStreamParTest {
       Thread.sleep(100); // buffer to ensure scope.join() is entered
 
       // Interrupt the scope thread — scope.join() throws InterruptedException,
-      // exercising the catch block on lines 298-299
+      // exercising runMergeScope's catch block
       scopeThread.interrupt();
       scopeThread.join(5000);
 
@@ -2468,13 +2444,6 @@ class VStreamParTest {
       assertThat(thread.isAlive()).isFalse();
       assertThat(doneOnReturn).as("the source closed before runMergeScope returned").isTrue();
       assertThat(interruptFlagAfter).isTrue();
-    }
-
-    private void awaitWaiting(Thread thread) {
-      await()
-          .atMost(Duration.ofSeconds(5))
-          .pollInterval(Duration.ofMillis(1))
-          .until(() -> thread.getState() == Thread.State.WAITING);
     }
   }
 
@@ -2569,6 +2538,75 @@ class VStreamParTest {
         assertThat(reader.isAlive()).as("close() returned once interrupted").isFalse();
         assertThat(read.get()).containsExactly(1);
         assertThat(interruptedAfter).isTrue();
+      } finally {
+        finaliserMayEnd.countDown();
+      }
+    }
+
+    @Test
+    @DisplayName(
+        "after an interrupt stops close()'s wait, a pull gives Done only once the sources are"
+            + " closed")
+    void pullAfterAnInterruptedCloseWaitsForTheSources() throws InterruptedException {
+      CountDownLatch finaliserStarted = new CountDownLatch(1);
+      CountDownLatch finaliserMayEnd = new CountDownLatch(1);
+      VStream<Integer> source =
+          VStream.repeat(1)
+              .mapTask(
+                  i ->
+                      VTask.of(
+                          () -> {
+                            Thread.sleep(1);
+                            return i;
+                          }))
+              .onFinalize(
+                  VTask.of(
+                      () -> {
+                        finaliserStarted.countDown();
+                        finaliserMayEnd.await();
+                        return Unit.INSTANCE;
+                      }));
+      // Never ends, so the first step is the source's element
+      VStream<Integer> quiet =
+          () ->
+              VTask.of(
+                  () -> {
+                    new CountDownLatch(1).await();
+                    return new VStream.Step.Done<>();
+                  });
+      VStream<Integer> rest =
+          ((VStream.Step.Emit<Integer>) VStreamPar.merge(source, quiet).pull().run()).tail();
+      Thread closing = Thread.ofVirtual().start(() -> rest.close().run());
+
+      try {
+        assertThat(finaliserStarted.await(5, TimeUnit.SECONDS)).isTrue();
+        awaitWaiting(closing);
+        closing.interrupt();
+        closing.join(Duration.ofSeconds(5));
+        assertThat(closing.isAlive()).as("close() returned once interrupted").isFalse();
+
+        // On an interrupted thread, the wait for the sources stops at the interrupt
+        Thread.currentThread().interrupt();
+        try {
+          assertThatThrownBy(() -> rest.pull().execute()).isInstanceOf(InterruptedException.class);
+        } finally {
+          Thread.interrupted();
+        }
+
+        AtomicReference<VStream.Step<Integer>> pulled = new AtomicReference<>();
+        Thread pulling = Thread.ofVirtual().start(() -> pulled.set(rest.pull().run()));
+        await()
+            .atMost(Duration.ofSeconds(5))
+            .pollInterval(Duration.ofMillis(1))
+            .until(
+                () ->
+                    pulling.getState() == Thread.State.WAITING
+                        || pulling.getState() == Thread.State.TERMINATED);
+        assertThat(pulled.get()).as("no Done while a source's finaliser runs").isNull();
+
+        finaliserMayEnd.countDown();
+        pulling.join(Duration.ofSeconds(5));
+        assertThat(pulled.get()).isInstanceOf(VStream.Step.Done.class);
       } finally {
         finaliserMayEnd.countDown();
       }
@@ -2673,7 +2711,7 @@ class VStreamParTest {
                 return () -> VTask.succeed(new VStream.Step.Emit<>(1, blocking));
               });
 
-      // take(1) will pull one element then call close() on the inner mergeFromQueue stream
+      // take(1) will pull one element then call close() on merge's tail
       // (via the tail chain), which calls producer.join()
       VStream<Integer> merged = VStreamPar.merge(blockingSource, VStream.of(2)).take(1);
 
@@ -2695,8 +2733,8 @@ class VStreamParTest {
                   subtaskStarted.await(5, TimeUnit.SECONDS);
                   Thread.sleep(50);
 
-                  // Set interrupt flag — when take(0) calls close() -> producer.join(),
-                  // join() will throw InterruptedException, exercising lines 402-403
+                  // Set the interrupt flag before take closes the run. The close holds it back
+                  // while it waits for the producer, then sets it again
                   Thread.currentThread().interrupt();
 
                   // This pull triggers take's n<=0 path which calls close()

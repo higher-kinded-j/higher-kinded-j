@@ -104,8 +104,9 @@ signature, and sorted), so repeated builds produce byte-identical sources.
 | `EitherPath<E, T>` | `Right(body)` on 2xx, `Left(decoded)` on a 4xx/5xx envelope | Eager: the call runs when the method is invoked. |
 | `VTaskPath<Either<E, T>>` | the same `Either`, deferred on a virtual thread | Lazy: layer `withRetry` / `timeout` / `withCircuitBreaker` on the returned path before running it. |
 | `MaybePath<T>` | `Just(body)` on 2xx, `Nothing` on 404 or empty body | Other failures propagate as the original exception. |
-| `EitherPath<E, Unit>`, `VTaskPath<Either<E, Unit>>` | `Right(Unit.INSTANCE)` on 2xx, whatever the body | For an endpoint that sends no body. The native method returns `ResponseEntity<Void>`; declaring `Void` itself is a compile error. |
+| `EitherPath<E, Unit>`, `VTaskPath<Either<E, Unit>>` | `Right(Unit.INSTANCE)` on 2xx, whatever the body | For an endpoint that sends no body. The native method returns `ResponseEntity<Void>`; declaring `Void`, or a wildcard or type variable bounded by `Void`, is a compile error. |
 | `MaybePath<Unit>` | `Just(Unit.INSTANCE)` on 2xx, whatever the body, `Nothing` on 404 | For an endpoint that sends no body and may answer 404. |
+| `EitherPath<Unit, T>`, `VTaskPath<Either<Unit, T>>` | `Left(Unit.INSTANCE)` on a 4xx/5xx, whatever the body | For an endpoint whose errors carry nothing, with the default decoder. Declaring `Void` as the error type, or in an `@OnStatus`, is a compile error. |
 
 A `Right` always holds a value, so `EitherPath<E, T>` and `VTaskPath<Either<E, T>>` refuse a 2xx
 response with no body: it propagates as an `EmptyResponseBodyException`, a `RestClientException`
@@ -149,10 +150,15 @@ The default bean is `JsonResponseErrorDecoderFactory`, backed by the application
 `<E>`. A concrete error type decodes with no annotations; a sealed `DomainError` hierarchy needs a
 closed `@JsonTypeInfo`/`@JsonSubTypes` discriminator (see
 [Jackson Serialisation](JACKSON_SERIALIZATION.md#client-side-deserialisation-hkjhttpclient)).
+A `Unit` error type reads no body: every error response decodes to `Unit.INSTANCE`, whatever its
+body, just as a `Unit` success ignores its body. A `Void` error type cannot hold a value: the
+processor refuses it, and so does the decoder when it is built, with `IllegalArgumentException`.
+Declare `Unit` instead.
 
 **Talking to non-HKJ servers.** Against a server that does not emit the envelope (or returns an empty
-or foreign body) the default decoder raises `ResponseErrorDecodeException`. Register a custom
-`ResponseErrorDecoder` (or a whole `ResponseErrorDecoderFactory` bean, replacing the default) that
+or foreign body) the default decoder raises `ResponseErrorDecodeException`, for any error type but
+`Unit`. Register a custom `ResponseErrorDecoder` (or a whole `ResponseErrorDecoderFactory` bean,
+replacing the default) that
 maps the status and body to your error type. Each failure is presented to the decoder as a
 `ClientErrorResponse` record exposing the status (`statusValue()`), headers, body, and a parsed
 `retryAfter()`.
@@ -187,7 +193,8 @@ hkj:
 
 For each method, a configured status whose type is **assignable** to that method's declared error
 type decodes into the subtype; non-assignable mappings and unmapped statuses fall back to the
-declared type. A class that cannot be resolved fails fast at startup. Full key reference:
+declared type. A class that cannot be resolved, `java.lang.Void` or a primitive such as `int` fails fast at startup. Full key
+reference:
 [CONFIGURATION.md](CONFIGURATION.md#hkjclientstatus-error-mappings).
 
 **Precedence (highest first):** `@OnStatus` (per-method) → `hkj.client.status-error-mappings`
@@ -240,10 +247,78 @@ against a hostile or buggy upstream.
 
 ## Generic Clients
 
+A client may extend a generic base interface with concrete type arguments, such as
+`interface UserCrudApi extends CrudApi<ApiError, UserDto, String>`. The processor generates it as if
+it redeclared each inherited method with those arguments in place of the base's type variables,
+bean wiring included. A client with no type-level `@HttpExchange` of its own takes those Spring
+would read from its bases. A client with its own uses only its own, so a base's prefix is not
+joined to it. To find a composed one, the processor looks into the annotations the client and its
+bases carry. Where one of them sets a value naming an enum or class the compile classpath lacks,
+javac may warn of it; writing `@HttpExchange` on the client avoids that. The error type must be a concrete class, and the
+processor refuses a client that passes one of its own type variables on as the error type.
+
+The generated `…HttpExchange` is written into the client's package, so each annotation the
+processor copies from a base, at type level, on a method or on a parameter, must be one that package
+can write. The processor refuses the client, with one error naming the base and the annotation,
+where the annotation, or a class or enum it names, is not public, or where a base's class file
+names a type the compile classpath lacks, or was written against another version of one.
+Redeclare the method on the client where a method or parameter annotation is refused, or declare
+`@HttpExchange` on it where a type-level one is, or add the missing dependency, at the version the
+base was compiled with. A value javac would take as written against the version
+here, such as an `int` where a member is now a `long`, is copied.
+
+An annotation retained for the compiler alone, which Spring never reads, is left off instead. At
+type level, a missing annotation retained at run time, on a base with no `@HttpExchange` the
+processor can see, is refused too, since Spring may read one through it; a bare `@HttpExchange` on
+the client will do where it needs nothing at type level. A deprecated annotation, such as Spring 7's
+`org.springframework.lang.Nullable`, is copied with its warning suppressed on the generated
+declaration, as javac reports it where it is written.
+
+The facade and the native interface restate each method the client declares or inherits. Where the
+method is deprecated, or its signature names a deprecated type, each generated declaration that
+would draw the warning suppresses `deprecation`, or `removal`: the facade's method, which overrides
+the method and names its types; the native method, which carries the copied `@Deprecated` and
+suppresses the types it names; the decoder's field, for a deprecated error type; and the facade's
+constructor, for a deprecated error or `@OnStatus` error type. The facade and the native interface
+suppress a deprecated bound of a generic client's type parameter. For a deprecated client, or one
+nested in a deprecated class, the facade and its configuration class suppress the warning that
+naming it draws. A type-use annotation deprecated by `@Deprecated` or by a javadoc `@deprecated` tag
+alone is left off the restated types.
+
+A varargs parameter is restated as varargs on both, as the client declares it. Where the client
+inherits one method from two bases, one varargs and one taking an array, both take varargs, which
+accepts an array too. A raw type is suppressed as `rawtypes` on each declaration that writes it out:
+the facade's method for one anywhere in its signature, and the native method for one in a parameter,
+the success type or a bound; the facade and the native interface for one in a bound of a generic
+client's type parameter; and the decoder's field for a raw error type, as well as the constructor
+where the method has an `@OnStatus` override. A varargs parameter
+of a type javac does not reify, such as `List<String>...`, is suppressed as `unchecked` on both
+methods, for the heap pollution javac reports where it is declared. Where the facade's method takes
+varargs and a method it overrides takes an array, or the other way round, the facade suppresses
+`overrides` on the class, which is the only place javac reads that suppression for an interface's
+method. A client that redeclares a base's method with or without `...` draws the same warning in its
+own source, so suppress `overrides` on the interface, not on the method.
+
+A base read from a class file, a jar's or one that Gradle's incremental build did not recompile,
+must have been compiled with `-parameters` where it has a bare `@PathVariable`, `@RequestParam`,
+`@RequestHeader` or `@CookieValue`, which the processor names after its parameter. Without it
+javac reads the names as `arg0`, `arg1`, and the processor refuses the binding (`cannot name the
+binding of`) rather than bind that name. Compile the base with the flag, write the
+name, as `@PathVariable("id")`, or redeclare the method on the client.
+
+A client waits for the round that brings a type another processor writes, wherever it names one:
+in an annotation, its `@HkjHttpClient` and each `@OnStatus` included, in a method's signature, in
+a type parameter's bound, or in an interface it extends or that clause's type arguments. If no
+round brings it, the processor reports that it generated nothing for the client, beside javac's own
+error, and code that uses the generated types reports them missing too. javac itself refuses a
+repeated `@OnStatus` whose status is such a constant (`expression not allowed as annotation
+value`); write the repeats inside `@OnStatuses({...})`.
+
 A generic `@HkjHttpClient` interface is supported **codegen-only**: the native interface and the
 facade carry the type parameters, but the `@ImportHttpServices`/`@Bean` wiring is skipped, because a
 generic client cannot be registered as a singleton bean. Instantiate the generated facade for a
-concrete type rather than autowiring it.
+concrete type rather than autowiring it, or declare a non-generic `@HkjHttpClient` interface that
+extends the generic client with concrete type arguments; that interface gets a bean.
 
 ## Security
 

@@ -65,7 +65,8 @@ guide's "Chapter Guides" section says.
    request says which findings were declined, and why.
 9. **Add the release-notes entry** to `hkj-book/src/release-history/unreleased.md` when users can
    see the change, as the style guide's Release Notes section says. Never edit a released
-   version's page. A headline for the next release may also earn a card in the home page's band,
+   version's page, apart from the band that opens it at release, as the style guide's At release
+   steps say. A headline for the next release may also earn a card in the home page's band,
    as the style guide's Home Page Band section says. News that no release brings, such as an
    event, a survey or a release candidate, goes in a site announcement instead, as its Site
    Announcements section says.
@@ -89,10 +90,10 @@ guide's "Chapter Guides" section says.
   drawing from decoration. Write `->` or `→` in code, and put a drawing in an accessible `<pre>`.
 - **The anchor check accepts heading ids only.** mdbook renders an admonition's `id=`, but the check
   does not accept a link to it, so link the heading around the admonition.
-- **A module with annotation processors can fail `-Werror` after an incremental compile**, with
-  "Implicitly compiled files were not subject to annotation processing". It happens in `hkj-core`
-  after a javadoc-only edit, and in `hkj-processor` after a single-file edit. Clean the module and
-  rebuild.
+- **The root build's `-implicit:class` is load-bearing.** Without it, an incremental compile of a
+  modular module fails `-Werror` with "Implicitly compiled files were not subject to annotation
+  processing", since javac reads each javadoc-only `package-info.java` from the source path. Keep
+  it beside `-Werror`.
 - **Never run two Gradle builds at once.** If you installed Spotless's pre-push hook, with
   `./gradlew spotlessInstallGitPrePushHook`, a push also runs a Gradle build, so do not push while
   another build runs.

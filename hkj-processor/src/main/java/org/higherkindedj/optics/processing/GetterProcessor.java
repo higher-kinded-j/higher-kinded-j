@@ -7,7 +7,7 @@ import com.palantir.javapoet.*;
 import java.io.IOException;
 import java.util.List;
 import java.util.Set;
-import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import javax.annotation.processing.AbstractProcessor;
 import javax.annotation.processing.Processor;
 import javax.annotation.processing.RoundEnvironment;
@@ -22,6 +22,7 @@ import javax.lang.model.element.TypeParameterElement;
 import javax.tools.Diagnostic;
 import org.higherkindedj.optics.Getter;
 import org.higherkindedj.optics.annotations.GenerateGetters;
+import org.higherkindedj.optics.processing.util.AccessorFunction;
 import org.higherkindedj.optics.processing.util.ExcludeFromJacocoGeneratedReport;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
 import org.higherkindedj.optics.processing.util.Reachability;
@@ -39,15 +40,18 @@ public class GetterProcessor extends AbstractProcessor {
   /** Creates a new GetterProcessor. */
   public GetterProcessor() {}
 
+  /** The records waiting for a type a later round brings (see {@link WaitingOptics}). */
+  private final WaitingOptics waiting = new WaitingOptics(GenerateGetters.class);
+
   @Override
   public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
-    for (TypeElement annotation : annotations) {
-      Set<? extends Element> annotatedElements = roundEnv.getElementsAnnotatedWith(annotation);
-      for (Element element : annotatedElements) {
-        if (element.getKind() != ElementKind.RECORD) {
-          error("The @GenerateGetters annotation can only be applied to records.", element);
-          continue;
-        }
+    WaitingOptics.Round round = waiting.round(processingEnv, roundEnv);
+    for (Element element : round.elements()) {
+      if (element.getKind() != ElementKind.RECORD) {
+        error("The @GenerateGetters annotation can only be applied to records.", element);
+        continue;
+      }
+      if (round.ready(element)) {
         writeGettersFile((TypeElement) element);
       }
     }
@@ -123,7 +127,10 @@ public class GetterProcessor extends AbstractProcessor {
     } else {
       List<TypeVariableName> typeVars =
           typeParameters.stream()
-              .map(parameter -> ProcessorUtils.typeVariableOf(parameter, packageName))
+              .map(
+                  parameter ->
+                      ProcessorUtils.typeVariableOf(
+                          processingEnv.getElementUtils(), parameter, packageName))
               .toList();
       return ParameterizedTypeName.get(
           ClassName.get(typeElement), typeVars.toArray(new TypeName[0]));
@@ -137,7 +144,8 @@ public class GetterProcessor extends AbstractProcessor {
       String packageName) {
 
     String componentName = component.getSimpleName().toString();
-    TypeName componentTypeName = ProcessorUtils.typeNameOf(component.asType(), packageName);
+    TypeName componentTypeName =
+        ProcessorUtils.typeNameOf(processingEnv.getElementUtils(), component.asType(), packageName);
 
     ParameterizedTypeName getterTypeName =
         ParameterizedTypeName.get(
@@ -153,17 +161,32 @@ public class GetterProcessor extends AbstractProcessor {
                 recordTypeName,
                 recordTypeName,
                 componentTypeName.box())
-            // The getter type and the record's type-parameter bounds are written out here.
+            // The getter type and the record's type-parameter bounds are written out here, and the
+            // body calls the component's accessor.
             .addAnnotations(
-                ProcessorUtils.writtenTypesSuppression(component.asType(), recordElement))
+                ProcessorUtils.memberSuppression(
+                    processingEnv.getElementUtils(),
+                    List.of(component.asType(), recordElement.asType()),
+                    recordElement.getTypeParameters(),
+                    Stream.of(component.getAccessor())))
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
             .returns(getterTypeName);
 
     for (TypeParameterElement typeParam : recordElement.getTypeParameters()) {
-      methodBuilder.addTypeVariable(ProcessorUtils.typeVariableOf(typeParam, packageName));
+      methodBuilder.addTypeVariable(
+          ProcessorUtils.typeVariableOf(processingEnv.getElementUtils(), typeParam, packageName));
     }
 
-    methodBuilder.addStatement("return $T.of($T::$L)", Getter.class, recordTypeName, componentName);
+    methodBuilder.addStatement(
+        "return $T.of($L)",
+        Getter.class,
+        AccessorFunction.of(
+            processingEnv.getElementUtils(),
+            processingEnv.getTypeUtils(),
+            recordElement,
+            recordTypeName,
+            componentName,
+            packageName));
 
     return methodBuilder.build();
   }
@@ -175,7 +198,8 @@ public class GetterProcessor extends AbstractProcessor {
       String packageName) {
 
     String componentName = component.getSimpleName().toString();
-    TypeName componentTypeName = ProcessorUtils.typeNameOf(component.asType(), packageName);
+    TypeName componentTypeName =
+        ProcessorUtils.typeNameOf(processingEnv.getElementUtils(), component.asType(), packageName);
     String methodName = "get" + ProcessorUtils.capitalise(componentName);
     String gettersClassName = recordElement.getSimpleName().toString() + "Getters";
 
@@ -192,27 +216,22 @@ public class GetterProcessor extends AbstractProcessor {
                 recordTypeName,
                 componentName)
             .addAnnotations(
-                ProcessorUtils.writtenTypesSuppression(component.asType(), recordElement))
+                ProcessorUtils.writtenTypesSuppression(
+                    processingEnv.getElementUtils(), component.asType(), recordElement))
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
             .returns(componentTypeName)
             .addParameter(recordTypeName, "source");
 
     List<? extends TypeParameterElement> typeParameters = recordElement.getTypeParameters();
     for (TypeParameterElement typeParam : typeParameters) {
-      methodBuilder.addTypeVariable(ProcessorUtils.typeVariableOf(typeParam, packageName));
+      methodBuilder.addTypeVariable(
+          ProcessorUtils.typeVariableOf(processingEnv.getElementUtils(), typeParam, packageName));
     }
 
-    String typeArguments =
-        typeParameters.stream()
-            .map(p -> p.getSimpleName().toString())
-            .collect(Collectors.joining(", "));
-
-    if (typeArguments.isEmpty()) {
-      methodBuilder.addStatement("return $L().get(source)", componentName);
-    } else {
-      methodBuilder.addStatement(
-          "return $L.<$L>$L().get(source)", gettersClassName, typeArguments, componentName);
-    }
+    methodBuilder.addStatement(
+        "return $L.get(source)",
+        ProcessorUtils.ownCall(
+            ClassName.get(packageName, gettersClassName), typeParameters, componentName));
 
     return methodBuilder.build();
   }

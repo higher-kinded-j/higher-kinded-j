@@ -43,7 +43,7 @@ A navigator's method returns the same path type as the static method for the sam
 | `ImmutableSortedSet<A>`  | **`FocusPath`** ^1  | `fromIterableRebuilding((source, list) -> SortedSets.immutable.ofAll(source.comparator(), list))` |
 | `MutableSortedSet<A>`    | **`FocusPath`** ^1  | `fromIterableRebuilding((source, list) -> SortedSets.mutable.ofAll(source.comparator(), list))` |
 
-All Eclipse Collections types have cardinality `ZERO_OR_MORE`. The sorted sets are rebuilt with the source's comparator, so a custom order is kept; a wildcard element, `MutableSortedSet<? extends A>`, is refused under `@GenerateTraversals` (a note, no traversal) and, where the field is widened, `@GenerateFocus` (an error).
+All Eclipse Collections types have cardinality `ZERO_OR_MORE`. The sorted sets are rebuilt with the source's comparator, so a custom order is kept; a wildcard element, such as `MutableSortedSet<? extends A>`, is refused under `@GenerateTraversals` (a note, no traversal) and, where the field is widened, `@GenerateFocus` (an error).
 
 ## Guava, Vavr, and Apache Commons
 
@@ -55,9 +55,10 @@ All Eclipse Collections types have cardinality `ZERO_OR_MORE`. The sorted sets a
 | `io.vavr.collection.Set<A>`       | Vavr           | **`FocusPath`** ^1  | `fromIterableCollecting(list -> HashSet.ofAll(list))`    |
 | `HashBag<A>`                       | Apache Commons | **`FocusPath`** ^1  | `fromIterableCollecting(HashBag::new)`                   |
 | `HashMultiSet<A>`                  | Apache Commons | **`FocusPath`** ^1  | `fromIterableCollecting(HashMultiSet::new)`              |
+| `TreeMultiSet<A>`                  | Apache Commons | **`FocusPath`** ^1  | `fromIterableRebuilding((source, list) -> list.stream().collect(Collectors.toCollection(() -> new TreeMultiSet<>(source.comparator()))))` |
 | `UnmodifiableList<A>`              | Apache Commons | **`FocusPath`** ^1  | `fromIterableCollecting(UnmodifiableList::new)`           |
 
-All third-party types have cardinality `ZERO_OR_MORE` and use `EachInstances.fromIterableCollecting(collector)`.
+All the types in this table have cardinality `ZERO_OR_MORE` and use `EachInstances.fromIterableCollecting(collector)`, except `TreeMultiSet`. It uses `fromIterableRebuilding`, so it is rebuilt with the source's comparator, as the Eclipse sorted sets are. A wildcard element, such as `TreeMultiSet<? extends A>`, is refused as theirs is: a note and no traversal under `@GenerateTraversals`, and an error where `@GenerateFocus` widens the field.
 
 ## Generated Code Examples
 
@@ -85,7 +86,9 @@ public static AffinePath<Contractor, String> nickname() {
 }
 ```
 
-Any of the six recognised `@Nullable` annotations does this, wherever that annotation's own `@Target` puts it (JSpecify's `TYPE_USE` on the component's type, JetBrains', AndroidX's and SpotBugs' on the accessor, JSR-305's and Jakarta's on the component itself). A nullable container widens through `.nullable()` and then its own step, where it has one, so `@Nullable List<T>` is `.nullable().each(EachInstances.listEach())` and `@Nullable Optional<T>` is `.nullable().some(FocusPaths.optionalSome())`, and a null container has no focus. A nullable container inside another, as in `List<@Nullable List<T>>`, is ruled out the same way, and a navigator passes over a null element it would read. Position counts as Java defines it, so `String @Nullable []` is a nullable array while `@Nullable String[]` and `List<@Nullable String>` annotate the elements.
+Any of the six recognised `@Nullable` annotations does this, wherever that annotation's own `@Target` puts it (JSpecify's `TYPE_USE` on the component's type, JetBrains', AndroidX's and SpotBugs' on the accessor, or on the backing field when the record declares the accessor itself, JSR-305's and Jakarta's on the component itself). An annotation written on an accessor the record declares itself counts too, on the method or on the type it returns. A nullable container widens through `.nullable()` and then its own step, where it has one, so `@Nullable List<T>` is `.nullable().each(EachInstances.listEach())` and `@Nullable Optional<T>` is `.nullable().some(FocusPaths.optionalSome())`, and a null container has no focus. A nullable container inside another, as in `List<@Nullable List<T>>`, is ruled out the same way, and a navigator passes over a null element it would read. Position counts as Java defines it, so `String @Nullable []` is a nullable array while `@Nullable String[]` and `List<@Nullable String>` annotate the elements.
+
+A traversal from `@GenerateTraversals` or `@ImportOptics`, `@ThroughField` included, and a fold from `@GenerateFolds` read the same annotations, and a null nullable container has no elements there too: `Traversals.getAll` returns an empty list, `Traversals.modify` hands the record back as it is, and a fold gives the monoid's empty value.
 
 ### List<T> -> TraversalPath (element traversal)
 <!-- verify -->

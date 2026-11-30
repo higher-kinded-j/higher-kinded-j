@@ -320,6 +320,7 @@ fix. The fix sentence is the one to act on; in short:
 | `which Java does not allow as the name of a class` | The suffix makes a reserved word, such as `record` | Choose another suffix |
 | `That is the type it is generated for` | An empty suffix lands the Path on the annotated type itself | Give a suffix, or a `targetPackage` |
 | `A type of that name is already declared in the compilation` | Another type already has the Path's name | Change the suffix, or rename that type |
+| `A type of that name is already on the classpath` | A class read from a class file without HKJ's `@Generated` has the Path's name, as a dependency's may | Change the suffix, set a `targetPackage`, or rename that class where it is yours |
 | `is not a package name` | `targetPackage` is not a package name | Give a name such as `com.shop.paths` |
 | `witness 'int' is not a class` | The witness is a primitive, `void` or an array | Name the witness marker class |
 | `is generic, and a class literal can name only its raw type` | The witness, or the error type at `RECOVERABLE`, takes type arguments | Use `GenericPath`, or a non-generic error type |
@@ -429,11 +430,13 @@ record Traced<A>(A value, List<String> log) implements TracedKind<A> {}
 
 ### A witness another processor writes {#a-witness-another-processor-writes}
 
-The witness may be a type another annotation processor generates in the same build. javac runs
-the processors again over each batch of generated sources, a round at a time, so `@PathSource`
-waits, and writes the Path in the round after the witness appears. A witness that never appears is
+The witness may be a type another annotation processor generates in the same build, and so may one
+of its supertypes. javac runs the processors again over each batch of generated sources, a round at
+a time, so `@PathSource` waits, and writes the Path in the round after that type appears. A witness that never appears is
 left for javac to report: `cannot find symbol`, or `package TracedKind does not exist` for a
-`Witness` nested in a `Kind` interface that was never generated.
+`Witness` nested in a `Kind` interface that was never generated. The other effect annotations wait
+in the same way, as [Effect annotations naming what other processors generate](../tooling/manual_setup.md#effect-annotations-naming-what-other-processors-generate)
+shows.
 
 [`@EffectAlgebra`](effect_handlers_intro.md) writes such a witness, but an effect algebra comes with
 a `Functor` and no `Monad`, so you have nothing to pass to `of`. The Path is generated all the

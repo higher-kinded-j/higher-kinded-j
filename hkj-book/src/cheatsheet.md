@@ -92,7 +92,7 @@
 | `.run()` | Extract the underlying value | All paths |
 | `.unsafeRun()` | Execute a deferred effect (may throw) | IOPath, VTaskPath |
 | `.runSafe()` | Execute safely, returning `Try` | IOPath, VTaskPath |
-| `.fold(onErr, onOk)` | Handle both tracks (error-first) | EitherPath, TryPath, ValidationPath |
+| `.fold(onErr, onOk)` | Handle both tracks (error-first) | EitherPath, TryPath, ValidationPath, MaybePath, OptionalPath |
 | `.fold(identity, op)` | Reduce a sequence to one value | ListPath, NonDetPath, StreamPath, VStreamPath |
 | `.foldLeft(seed, fn)` / `.foldRight(seed, fn)` | Directional reduce (type-changing) | ListPath, NonDetPath, StreamPath |
 | `.foldMap(monoid, fn)` | Map then combine via a `Monoid` | ListPath, NonDetPath, StreamPath, VStreamPath |
@@ -155,14 +155,14 @@ import static org.higherkindedj.hkt.instances.Witnesses.*;
 | Need | Call |
 |------|------|
 | `Functor` / `Applicative` / `Monad` | `Instances.monad(maybe())` (also `functor`, `applicative`) |
-| `MonadError` (Maybe, Optional, Try, Either, ...) | `Instances.monadError(optional())` (`E` inferred from target) |
+| `MonadError` (Maybe, Optional, Try, Either, ...) | `Instances.monadError(optional())` (`E` is the instance's, `Unit` here) |
 | `MonadZero` (Maybe, Optional, List, Stream) / `Alternative` (those and VStream) | `Instances.monadZero(list())` / `Instances.alternative(maybe())` |
 | Phantom-typed (Either, Reader, Context, State) | `Instances.monad(either())` (`L`/`R`/`S` inferred from target) |
 | `Validated` (needs a `Semigroup`) | `Instances.validated(Semigroups.list())` |
 | `Writer` (needs a `Monoid`) | `Instances.writer(Monoids.string())` |
 | Transformers (need the outer `Monad`) | `Instances.eitherT(outer)`, `maybeT`, `optionalT`, `readerT`, `stateT`, `writerT(outer, monoid)` |
 
-> Tokens: `maybe() io() list() optional() try_() vtask() vstream() lazy() stream() completableFuture() trampoline() id() either() reader() context() state()`. The `monadError`/`monadZero`/`alternative` lookups are partial, only valid where the type implements that capability.
+> Tokens: `maybe() io() list() optional() try_() vtask() vstream() lazy() stream() completableFuture() trampoline() id() either() reader() context() state()`. The `monadError`/`monadZero`/`alternative` lookups compile only for a token whose instance has that capability.
 
 ---
 

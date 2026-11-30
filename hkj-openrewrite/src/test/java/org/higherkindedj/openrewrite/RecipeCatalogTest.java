@@ -65,7 +65,8 @@ class RecipeCatalogTest {
             "org.higherkindedj.openrewrite.RemovePathConfig",
             "org.higherkindedj.openrewrite.RemoveStateTMonadArgument",
             "org.higherkindedj.openrewrite.RenameTryFoldFailureFirst",
-            "org.higherkindedj.openrewrite.ReplaceNaturalTransformationWithNatural");
+            "org.higherkindedj.openrewrite.ReplaceNaturalTransformationWithNatural",
+            "org.higherkindedj.openrewrite.RenameWriterPathListenToTell");
   }
 
   @Test
@@ -82,6 +83,7 @@ class RecipeCatalogTest {
             "org.higherkindedj.openrewrite.AddHandleErrorCaseRecipe",
             "org.higherkindedj.openrewrite.ConvertRawFreeToFreePathRecipe",
             "org.higherkindedj.openrewrite.DetectInjectBoilerplateRecipe",
+            "org.higherkindedj.openrewrite.ReplaceVoidSuccessWithUnitRecipe",
             "org.higherkindedj.openrewrite.DetectNullSuccessValuesRecipe",
             "org.higherkindedj.openrewrite.DetectPossibleNullSuccessValuesRecipe",
             "org.higherkindedj.openrewrite.DetectNullErrorValuesRecipe",

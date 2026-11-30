@@ -450,8 +450,8 @@ Depending on what the mapping can honour:
 
 | Mapping is | You also get |
 |------------|--------------|
-| Lossless both ways | `asIso()`, unless a record wire declares `@Nullable` a component (or an element) the domain declares non-null |
-| A lossy projection (domain -> wire only) | all-identity (on a bean wire, all-primitive too): `asLens()`; any fallible correspondence, on a bean wire any reference property (it can be unset), or on a record wire a `@Nullable` component (or element) the domain declares non-null: validated `patch(domain, wire) : Validated<NonEmptyList<FieldError>, Domain>` (dense, the opposite of `UpdateSpec`'s sparse `updateFrom` below; null reads become located errors, a bridged `Optional` reads empty); **no** `parse` either way. Law-check: `MappingLaws.assertMappingLaws(Impl.INSTANCE::patch, Impl.INSTANCE::build, current, validWire, invalidWire)` (the valid wire must parse and change the domain) |
+| Lossless both ways | `asIso()`, unless a record wire declares `@Nullable` a component (or an element or map key) the domain declares non-null |
+| A lossy projection (domain -> wire only) | all-identity (on a bean wire, all-primitive too): `asLens()`; any fallible correspondence, on a bean wire any reference property (it can be unset), or on a record wire a `@Nullable` component (or element or map key) the domain declares non-null: validated `patch(domain, wire) : Validated<NonEmptyList<FieldError>, Domain>` (dense, the opposite of `UpdateSpec`'s sparse `updateFrom` below; null reads become located errors, a bridged `Optional` reads empty); **no** `parse` either way. Law-check: `MappingLaws.assertMappingLaws(Impl.INSTANCE::patch, Impl.INSTANCE::build, current, validWire, invalidWire)` (the valid wire must parse and change the domain) |
 | Full (it builds and parses, and no property is `@ReadOnly`, its own or a nested spec's) | `asValidatedPrism()` |
 | A bean wire with getters and nothing that writes it | `parse` + `asValidatedParse()`, **no** `build` |
 | A bean wire that is written and declares no getter | `build` + `asValidatedBuild()`, **no** `parse` |
@@ -473,19 +473,28 @@ matter: it maps build-only whatever its width, derived fields included.
   containers, each locating the way its container does: by index in a `List` or array
   (`emails.1: must not be null`), by key in a `Map`, and by the element's own rendering in a
   `Set` (`emails.nope`) - a null set element is the unlocated `emails: must not contain a null
-  element`, a set holding at most one. An identity container is scanned at every level its type
-  names (`grid.0.1` in a `List<List<String>>`, `byKey.k.1` in a `Map<String, List<String>>`), an
-  `Optional` holding a container included, and however it is declared: any `Collection` or `Map`
-  subtype or supertype (`ArrayList`, `Collection`, `LinkedHashMap`), raw, wildcard-argument, or a
-  type variable bounded by one. A `@MapKey` map's copied values are scanned too. A class that
-  fixes its own element (`class Bundle extends ArrayList<Bundle>`) is scanned one level into itself.
+  element`, a set holding at most one, and a null map key the unlocated `byKey: must not contain a
+  null key`, its value not looked at, whether the map copies or converts. An identity container is
+  scanned at every level its type names (`grid.0.1` in a `List<List<String>>`, `byKey.k.1` in a
+  `Map<String, List<String>>`), an `Optional` holding a container included, and however it is
+  declared: any `Collection` or `Map` subtype or supertype (`ArrayList`, `Collection`,
+  `LinkedHashMap`), raw, wildcard-argument, or a type variable bounded by one. A `@MapKey` map's
+  copied values are scanned too, and so is a key that is itself a container, whether the map copies
+  or its values convert: a failure inside it locates under the key's rendering
+  (`byPath.[a, null].1` in a `Map<List<String>, String>`), a path the value under that key can
+  share. A copied map reports in entry order, each key before its value; a map whose values a leaf
+  converts reports every key's failures before the values', so an order-sensitive assertion such
+  as `hasFieldErrors` lists them so. A key is never copied: both sides hold the same key object.
+  A class that fixes its own element (`class Bundle extends ArrayList<Bundle>`) is scanned one
+  level into itself.
   `Iterable`, `Stream`, `Maybe` and `NonEmptyList` are not looked inside yet. A primitive array
-  carries no element scan. What stays the caller's `NullPointerException`: a null *wire* itself,
-  and a null map *key* (a structurally broken map, not a wrong value). A null container *component* is guarded like any reference read
+  carries no element scan. What stays the caller's `NullPointerException`: a null *wire* itself. A
+  null container *component* is guarded like any reference read
   (`emails: must not be null`); only calling `parseAll`/`parseValues` directly with a null
   list/map is the caller's error. A lossless record mapping keeps `asIso()` (its guards cover hostile bindings, with
   parse-iso coherence scoped to non-null wires the domain accepts), unless its wire declares
-  `@Nullable` what the domain declares non-null; a bean's guarded reads still cost the Iso tier,
+  `@Nullable` what the domain declares non-null, a map's key (`Map<@Nullable String, V>`) or
+  what a key holds (`Map<List<@Nullable String>, V>`) included; a bean's guarded reads still cost the Iso tier,
   because an unset bean property is a representable state. The same guard covers every
   reference-typed source read on a `@GenerateMerge` `assemble`'s fallible path (a plain-return
   merge stays total by its declaration).
@@ -528,9 +537,13 @@ matter: it maps build-only whatever its width, derived fields included.
   `build`, does not reach the other side. Only a level declared exactly as one of those is copied:
   a subtype (`ArrayList`, `TreeSet`), another interface (`Deque`), a same-typed record, a type
   variable, a wildcard element, the collections inside an array and any element of a set that
-  holds a `Collection` are handed over as they are. A copied sorted set or map keeps its order but not its
-  comparator. A copied `Map` keeps every key: an `IdentityHashMap` stays one (writable, since a
-  view of one is no `IdentityHashMap`, and compared by the same key and value objects, so
+  holds a `Collection` are handed over as they are. Each `apply` of a sparse update copies again
+  any level of the copy its result could write into (an array, an `IdentityHashMap` held in a
+  `Map`, a container holding one), so one update applied to several sources gives each result its
+  own; a value a leaf or a nested spec parsed is shared, so call `updateFrom` once per source where
+  that matters. A copied sorted set or map keeps its order but not its comparator. A copied `Map`
+  keeps every key: an `IdentityHashMap` stays one (writable, since a view of one is no
+  `IdentityHashMap`, and compared by the same key and value objects, so
   `MappingLaws` may not check it by `equals` once its values are copied or converted), and a map holding two keys
   `equals` cannot tell apart (a `TreeMap` whose comparator is finer than `equals`) throws
   `IllegalArgumentException` on `parse` and `build` alike: declare the map's own type to hand it
@@ -542,26 +555,56 @@ matter: it maps build-only whatever its width, derived fields included.
   over a `null` too, so a domain component declared `@Nullable` that `build` copies into a record
   component, setter or builder setter declared non-null (a non-null annotation, or `@NullMarked`
   without `@Nullable`) is refused, and so is a plain `@GenerateMerge` source copied into such a
-  target. Mark the wire side `@Nullable` (on a Lombok bean, its field), or declare the domain side
+  target, a `@Nullable` on the source record's own accessor included. Mark the wire side `@Nullable` (on a Lombok bean, its field), or declare the domain side
   non-null; a merge can instead take a leaf and return `Validated`. `parse` needs no such rule: it
-  refuses every unbridged `null` read. A `@Nullable` component handed to a leaf, nested spec or
-  lifted container is not checked yet, and throws from `build` on a `null`. The generated copies,
-  guards and leaf caches declare their nulls in JSpecify's annotations, so the Impl passes
-  NullAway, `List<@Nullable String>` included. NullAway still reports any component of a generic
-  record, a leaf lifted over such a list, an array of arrays, a leg that widens and narrows at
-  once, a narrowing leg in a record of more than 16 components, and a container handed over as it
-  is (an `ArrayList`) whose nullness differs; no declaration clears the first five yet. Where only
-  the domain's elements may be null, it reports `build` rightly: declare both sides with one
-  nullness.
+  refuses every unbridged `null` read. A type variable counts as the spec instantiates it:
+  `One<@Nullable String>` makes a domain `T` nullable, `ItemDto<String>` a wire `T` non-null. The
+  generated copies, guards and leaf caches declare their nulls in JSpecify's annotations, so the
+  Impl passes NullAway, `List<@Nullable String>` included, and so does a leaf or spec lifted over
+  one, where it builds each element as the wire declares it inside (a leaf over `List<String>`
+  lifted into `List<List<@Nullable String>>` is reported: declare it over `List<@Nullable
+  String>`). NullAway still reports any component of a generic record, an array of arrays, a
+  generic spec (or a generic mix-in's leaf whose wire type names its type variable) lifted over
+  nullable elements, a leg that widens and narrows at once, a narrowing
+  leg in a record of more than 16 components or in a `@MapKey` map's copied values, a
+  component a leaf or spec converts whose domain type holds a `@Nullable` inside it (a
+  `List<@Nullable String>` from a leaf; a key both sides declare alike passes), and a
+  container handed over as it is (an `ArrayList`), or a map key, whose nullness differs,
+  though where the domain narrows a key, `parse`'s leg may pass; no declaration clears the
+  first six yet.
+- **A `@Nullable` component is not handed to anything that throws on it.** The processor refuses
+  one that a leaf, a nested spec or a lifted container converts (a `@MapKey` map included), a
+  lifted or bridged `Optional`, a flattened record or a oneof's sealed component, and one copied
+  into a Lombok `@Singular` method (unless `ignoreNullCollections = true`), a getter-only list or
+  a protobuf-java setter. It refuses a oneof variant's one component declared `@Nullable` too.
+  Hold the component as an `Optional` the bridge carries (`@OptionalBridge` on its leaf or a
+  marker on a record wire; a oneof takes `Optional<Sealed>`), or declare it non-null. A
+  `@Singular` collection and a getter-only list carry no absent `Optional`, so declare it non-null
+  there, or let a `@Singular` builder skip the `null` with `ignoreNullCollections = true`. A
+  record's own accessor decides, since `build` calls it, and a Lombok class read from a class file
+  is copied as before, since it keeps no `@Singular`. The processor refuses a lifted container's
+  `@Nullable` elements, a lifted map's keys, or a key or value a lifted map passes through, the
+  same way. It also refuses `@Nullable` elements a copy hands to a site whose elements are
+  non-null (`List<@Nullable String>` into `List<String>`, a map's values or keys, what a key that
+  is a container holds, an array's elements, every level a copy reaches), for `build` and a plain
+  merge: give both sides one nullness. A type argument declared `@Nullable` (`One<@Nullable String>`) is refused where a
+  nested spec takes it non-null (over `One<String>`, a use annotated `@NonNull`, a type variable
+  whose bound rules it out, or one its leaf converts), or builds it `@Nullable` into a wire site
+  declared non-null.
 - **A `@Nullable` record wire component costs the optics where the domain says non-null.** Where
   a record wire declares a component `@Nullable`, or an element type that `parse`'s null scan
-  reaches (`List<@Nullable String>`, a map's values, an array's elements, a wildcard's bound), and
-  the domain declares its own non-null, `parse` refuses the `null` and no total optic can hand it
-  over. So a full mapping has no `asIso()`, and a projection maps as `patch`, not `asLens()`. A type
-  argument counts where an unannotated type variable leaves the nullness to it (`Page<@Nullable
-  String>` for `Page<T extends @Nullable Object>`), and an annotated use (`@NonNull T`) decides
-  alone. A side that says nothing keeps the optic; map keys, `? super` wildcards and an
-  `Optional`'s own element do not count. Call `asValidatedPrism()` or `patch`, or give the pair one
+  reaches (`List<@Nullable String>`, a map's values or keys, what a key holds, an array's
+  elements, a wildcard's bound), and the domain declares its own non-null, `parse` refuses the
+  `null` and no total optic can hand it over. So a full mapping has no `asIso()`, and a projection maps as `patch`, not
+  `asLens()`. A record's own accessor counts too: a `@Nullable` on its return type, or inside it,
+  costs the optics as one on the component does, and an accessor stricter than its component keeps
+  the cost. A type argument counts where an unannotated type variable leaves the nullness to it
+  (`Page<@Nullable String>` for `Page<T extends @Nullable Object>`), and an annotated use
+  (`@NonNull T`) decides alone for the value itself. What any type variable holds, annotated or
+  not, is still its argument's, or its bound's where that rules a `null` out (`L extends
+  List<String>` in a marked record).
+  A side that says nothing keeps the optic; `? super` wildcards and an `Optional`'s own element do
+  not count. Call `asValidatedPrism()` or `patch`, or give the pair one
   nullness.
 - **The mapped record need not be yours.** The annotation sits on *your spec interface*, never on
   the record, so third-party and library records map fine.
@@ -601,7 +644,8 @@ matter: it maps build-only whatever its width, derived fields included.
   variant through a spec for the pair; a scalar member fills a one-component variant as it is (no
   leaf stands in for a variant, so an enum member keeps `UNRECOGNIZED`: refuse it in the variant's
   constructor). With no member set, an `Optional` reads empty and a plain sealed component reports
-  `must not be null`; `build` throws on a `null` one. Generic sealed types and variants, a
+  `must not be null`; the processor refuses one declared `@Nullable`, and a one-component
+  variant's component declared so, since `build` would throw. Generic sealed types and variants, a
   `@MapField` rename onto a oneof, a method named after the component and another component
   filling a held member are refused. Or map each member to an `Optional` of its own.
 - **A bean crossed one way maps that way.** Getters and nothing that writes it: parse-only
@@ -644,8 +688,10 @@ matter: it maps build-only whatever its width, derived fields included.
   bean property, builder or mix-in method read from one, that another annotation processor writes
   in the same compilation (an Immutables value, a schema-generated DTO) does not exist until the
   round after it is written. The `@GenerateMapping` or `@GenerateMerge` spec is generated once it
-  exists, and so is any spec nesting it. If it never appears, the spec generates nothing: javac
-  names the missing type, and code using the spec's `Impl` reports the `Impl` missing too.
+  exists, and so is any spec nesting it. So is a `@GenerateMapping` spec whose
+  `@MapField(to = ...)` or `@MapKey` names a constant such a type declares. If it never appears,
+  the spec generates nothing: javac names what is missing, and code using the spec's `Impl`
+  reports the `Impl` missing too.
 - **No component ceiling** on `parse`, the validated `patch`, or `@GenerateMerge`'s fallible
   merge: each is assembled via `Validated.fields()` ladders, chunked and combined applicatively
   past 16 legs, so a flat 20-30 field DTO maps without nesting. Error semantics are identical to
@@ -736,7 +782,8 @@ Validated<NonEmptyList<FieldError>, Customer> updated = update.apply(customer); 
   `JsonNullable` property's value does lift them) — delegate
   via an element leaf to the nested Impl's `asValidatedPrism()` (a FieldMask update lifts them). Same-typed identity containers are null-scanned at every
   depth, as on the dense tiers (`tags.1: must not be null`; a set's unlocated, as `tags: must not
-  contain a null element`), an `Optional` holding a container included. `@MapKey` applies here
+  contain a null element`, and a map's null key, as `labels: must not contain a null key`), an
+  `Optional` holding a container included. `@MapKey` applies here
   too.
 - A **getter-only `List`** property is rejected here: its getter creates the list on first call,
   so it never reads `null` and an omitted field would clear the domain value. Give it a setter,
@@ -947,7 +994,20 @@ records deterministic in tests.
 
 Nothing beyond the standard processor wiring. If you use the Gradle or Maven plugin, **`-parameters`
 is added for you**; do not set it by hand. `@GenerateMapping`'s copy strategies rely on it to read
-constructor parameter names.
+constructor parameter names. A Gradle build set up by hand passes two flags itself:
+
+- `-parameters`: an incremental build hands the processor an unchanged `@GenerateMerge` spec as a
+  class file, and the processor refuses one that records no parameter names
+  (`was read from a class file that records no parameter names`).
+- `-implicit:class`, in a modular source set built with `-Werror`: an incremental compile reads its
+  javadoc-only `package-info.java` files from the source path, and javac warns of it otherwise.
+  The Gradle plugin adds this one too.
+
+Compile at release 25, the release the library is built on today. Below Java 16 javac reads a
+record from a jar as a plain class, so `@GenerateMapping` and `@GenerateMerge` refuse every spec
+there (`this compilation is at Java 8, where javac reads a record as a plain class`). A Maven
+build that sets neither `maven.compiler.release` nor `maven.compiler.source` compiles at Java 8.
+A sealed pair needs Java 21 at least, since its `Impl` dispatches with a pattern `switch`.
 
 Processor diagnostics name the offending element, the reason, and the fix, so read the compile error
 before rearranging the spec.
@@ -987,7 +1047,8 @@ before rearranging the spec.
 | A `private` record or component type nested beside the spec, an `@GenerateAssembly` record or an `@GenerateErrorEnvelope` hierarchy | The generated Impl or companion is a top-level class in that package, so the processor refuses it (`cannot be reached from`): leave the nested type package-private, and make a type from another package `public` |
 | Assuming sealed hierarchies are unsupported | They are supported. Give each permitted subtype pair a spec; the parent dispatches |
 | `@GenerateAssembly` on a **generic** record | Not supported. Use the hand-written `fields()` ladder |
+| Declaring a domain component `@Nullable` to say a value may be absent | A leaf, nested spec, lifted container, `@Singular` method, getter-only list or protobuf-java setter throws on the `null`, so the processor refuses it. Absence in a mapping is an `Optional`: hold it as one and bridge it (`@OptionalBridge` on a record wire), or declare it non-null. A `@Singular` collection or getter-only list carries no absent `Optional`: declare it non-null there, or give the `@Singular` `ignoreNullCollections = true` |
 | Expecting `asIso()` or `asLens()` where a record wire declares `@Nullable` what a `@NullMarked` domain declares non-null | `parse` refuses that `null`, so no total optic is emitted: call `asValidatedPrism()` or `patch`, or give the pair one nullness |
 | Expecting `asIso()` alongside a derived field | A derived field is recomputed on the round trip, so the mapping is not an identity |
-| Adding `-parameters` manually | The plugin already does it |
+| Adding `-parameters` by hand with the HKJ plugin applied | The plugin already does it; a build without the plugin does need it |
 | Assuming `@GenerateErrorEnvelope` changes HTTP status codes | It does not. Status is mapped by error **class name** |

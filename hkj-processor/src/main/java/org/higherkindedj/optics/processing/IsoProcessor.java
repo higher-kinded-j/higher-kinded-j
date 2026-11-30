@@ -11,6 +11,7 @@ import com.palantir.javapoet.*;
 import java.io.IOException;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Stream;
 import javax.annotation.processing.AbstractProcessor;
 import javax.annotation.processing.Processor;
 import javax.annotation.processing.RoundEnvironment;
@@ -45,14 +46,16 @@ public final class IsoProcessor extends AbstractProcessor {
   /** Creates a new IsoProcessor. */
   public IsoProcessor() {}
 
+  /** The methods waiting for a type a later round brings (see {@link WaitingOptics}). */
+  private final WaitingOptics waiting = new WaitingOptics(GenerateIsos.class);
+
   @Override
   public boolean process(
       final Set<? extends TypeElement> annotations, final RoundEnvironment roundEnv) {
-    for (final TypeElement annotation : annotations) {
-      for (final Element element : roundEnv.getElementsAnnotatedWith(annotation)) {
-        if (element.getKind() == ElementKind.METHOD) {
-          writeIsoFile((ExecutableElement) element);
-        }
+    WaitingOptics.Round round = waiting.round(processingEnv, roundEnv);
+    for (final Element element : round.elements()) {
+      if (element.getKind() == ElementKind.METHOD && round.ready(element)) {
+        writeIsoFile((ExecutableElement) element);
       }
     }
     return true;
@@ -202,8 +205,12 @@ public final class IsoProcessor extends AbstractProcessor {
     final List<? extends TypeMirror> typeArguments =
         ((DeclaredType) method.getReturnType()).getTypeArguments();
 
-    final TypeName sTypeName = ProcessorUtils.typeNameOf(typeArguments.get(0), packageName);
-    final TypeName aTypeName = ProcessorUtils.typeNameOf(typeArguments.get(1), packageName);
+    final TypeName sTypeName =
+        ProcessorUtils.typeNameOf(
+            processingEnv.getElementUtils(), typeArguments.get(0), packageName);
+    final TypeName aTypeName =
+        ProcessorUtils.typeNameOf(
+            processingEnv.getElementUtils(), typeArguments.get(1), packageName);
     final TypeName isoTypeName =
         ParameterizedTypeName.get(ClassName.get(Iso.class), sTypeName, aTypeName);
 
@@ -211,8 +218,15 @@ public final class IsoProcessor extends AbstractProcessor {
 
     final FieldSpec isoField =
         FieldSpec.builder(isoTypeName, methodName, PUBLIC, STATIC, FINAL)
-            // The field restates the Iso the annotated method declares, raw arguments and all.
-            .addAnnotations(ProcessorUtils.writtenTypesSuppression(typeArguments))
+            // The field restates the Iso the annotated method declares, raw arguments and all, and
+            // its initialiser calls that method on the class that declares it.
+            .addAnnotations(
+                ProcessorUtils.memberSuppression(
+                    processingEnv.getElementUtils(),
+                    Stream.concat(typeArguments.stream(), Stream.of(classElement.asType()))
+                        .toList(),
+                    List.of(),
+                    Stream.of(method)))
             .initializer("$T.$L()", ClassName.get(classElement), methodName)
             .build();
 
@@ -232,6 +246,17 @@ public final class IsoProcessor extends AbstractProcessor {
             .addMethod(constructor)
             .build();
 
+    if (GeneratedNames.refusesReplacing(
+        processingEnv,
+        method,
+        TAG,
+        ClassName.get(packageName, generatedClassName),
+        "rename '"
+            + className
+            + "', whose iso class takes its name, or set @GenerateIsos(targetPackage) to write the"
+            + " class into another package")) {
+      return;
+    }
     JavaFile.builder(packageName, isoContainer).build().writeTo(processingEnv.getFiler());
   }
 }

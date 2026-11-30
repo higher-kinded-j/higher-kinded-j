@@ -12,6 +12,7 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Stream;
 import javax.annotation.processing.AbstractProcessor;
+import javax.annotation.processing.ProcessingEnvironment;
 import javax.annotation.processing.Processor;
 import javax.annotation.processing.RoundEnvironment;
 import javax.annotation.processing.SupportedAnnotationTypes;
@@ -25,6 +26,7 @@ import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.TypeParameterElement;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.Elements;
+import javax.lang.model.util.Types;
 import javax.tools.Diagnostic;
 import org.higherkindedj.optics.annotations.ImportOptics;
 import org.higherkindedj.optics.processing.external.ExternalLensGenerator;
@@ -34,6 +36,7 @@ import org.higherkindedj.optics.processing.external.SpecInterfaceAnalyser;
 import org.higherkindedj.optics.processing.external.SpecInterfaceGenerator;
 import org.higherkindedj.optics.processing.external.TypeAnalysis;
 import org.higherkindedj.optics.processing.external.TypeKindAnalyser;
+import org.higherkindedj.optics.processing.spi.TraversableGenerator;
 import org.higherkindedj.optics.processing.util.Diagnostics;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
 import org.higherkindedj.optics.processing.util.Reachability;
@@ -97,6 +100,19 @@ public class ImportOpticsProcessor extends AbstractProcessor {
   /** The importers met but not processed yet: arriving this round, or waiting for a type. */
   private final Set<WaitingImporters.Key> unprocessed = new LinkedHashSet<>();
 
+  /** The traversal generators on the processor path, loaded once. */
+  private final List<TraversableGenerator> generators = new ArrayList<>();
+
+  @Override
+  public synchronized void init(ProcessingEnvironment processingEnv) {
+    super.init(processingEnv);
+    generators.addAll(
+        GeneratorRegistry.load(
+            processingEnv.getElementUtils(),
+            getClass().getClassLoader(),
+            processingEnv.getMessager()));
+  }
+
   /**
    * Processes each importer once every type it names resolves. One naming a type another processor
    * has not written yet waits for a later round (see {@link WaitingImporters}).
@@ -137,25 +153,37 @@ public class ImportOpticsProcessor extends AbstractProcessor {
     for (Element importer : importers) {
       AnnotationMirror importOptics = ProcessorUtils.findAnnotation(importer, IMPORT_OPTICS_FQN);
       String target = targetPackage(importOptics, defaultPackageOf(importer));
-      if (importer instanceof TypeElement type && SpecInterfaceAnalyser.isSpecInterface(type)) {
-        addCompanion(
-            names,
-            target,
-            SpecInterfaceGenerator.generatedClassName(type.getSimpleName().toString()));
-      }
-      listedClasses(importOptics).stream()
-          .map(AnnotationValue::getValue)
-          .filter(TypeMirror.class::isInstance)
-          .map(listed -> processingEnv.getTypeUtils().asElement((TypeMirror) listed))
-          .filter(TypeElement.class::isInstance)
-          .map(listed -> listed.getSimpleName().toString())
-          .forEach(
-              simpleName -> {
-                addCompanion(names, target, simpleName + "Lenses");
-                addCompanion(names, target, simpleName + "Prisms");
-              });
+      generatedNames(processingEnv.getTypeUtils(), importer, importOptics)
+          .forEach(simpleName -> addCompanion(names, target, simpleName));
     }
     return names;
+  }
+
+  /**
+   * The simple names of the classes an importer generates: a spec's own generated class, and a
+   * companion for each class it lists. The optics generators exempt them too (see {@link
+   * WaitingOptics}), so a type one generates for may name a class an importer writes.
+   *
+   * @param types the type utilities of the compilation
+   * @param importer the element carrying {@code @ImportOptics}
+   * @param importOptics its annotation
+   * @return the names, in the order the annotation gives them
+   */
+  static Stream<String> generatedNames(
+      Types types, Element importer, AnnotationMirror importOptics) {
+    Stream<String> spec =
+        importer instanceof TypeElement type && SpecInterfaceAnalyser.isSpecInterface(type)
+            ? Stream.of(SpecInterfaceGenerator.generatedClassName(type.getSimpleName().toString()))
+            : Stream.empty();
+    Stream<String> listed =
+        listedClasses(importOptics).stream()
+            .map(AnnotationValue::getValue)
+            .filter(TypeMirror.class::isInstance)
+            .map(entry -> types.asElement((TypeMirror) entry))
+            .filter(TypeElement.class::isInstance)
+            .map(entry -> entry.getSimpleName().toString())
+            .flatMap(simpleName -> Stream.of(simpleName + "Lenses", simpleName + "Prisms"));
+    return Stream.concat(spec, listed);
   }
 
   private static void addCompanion(Set<String> names, String targetPackage, String simpleName) {
@@ -294,7 +322,8 @@ public class ImportOpticsProcessor extends AbstractProcessor {
     }
 
     SpecInterfaceGenerator generator =
-        new SpecInterfaceGenerator(processingEnv.getFiler(), processingEnv.getMessager());
+        new SpecInterfaceGenerator(
+            processingEnv.getFiler(), processingEnv.getMessager(), processingEnv.getElementUtils());
 
     generator.generate(analysis, targetPackage, specInterface);
   }
@@ -370,9 +399,15 @@ public class ImportOpticsProcessor extends AbstractProcessor {
 
     TypeKindAnalyser typeAnalyser = new TypeKindAnalyser(processingEnv.getTypeUtils());
     ExternalLensGenerator lensGenerator =
-        new ExternalLensGenerator(processingEnv.getFiler(), processingEnv.getMessager());
+        new ExternalLensGenerator(
+            processingEnv.getFiler(),
+            processingEnv.getMessager(),
+            processingEnv.getElementUtils(),
+            processingEnv.getTypeUtils(),
+            generators);
     ExternalPrismGenerator prismGenerator =
-        new ExternalPrismGenerator(processingEnv.getFiler(), processingEnv.getMessager());
+        new ExternalPrismGenerator(
+            processingEnv.getFiler(), processingEnv.getMessager(), processingEnv.getElementUtils());
 
     // Asked before the shape, not after a wither pairs: read from a class file, a hidden
     // parameter's own signatures resolve both names to the inner one, so none would pair.
@@ -442,7 +477,9 @@ public class ImportOpticsProcessor extends AbstractProcessor {
                   + "' is not a record, sealed interface, enum, or class with wither methods.",
               "The processor cannot determine how to generate optics for this shape. "
                   + WITHER_METHODS_ARE,
-              "Make the type one of those shapes, or define an OpticsSpec interface for it.");
+              Diagnostics.fixAtJavaLevel(
+                  processingEnv.getSourceVersion(),
+                  "Make the type one of those shapes, or define an OpticsSpec interface for it."));
         }
       }
     }

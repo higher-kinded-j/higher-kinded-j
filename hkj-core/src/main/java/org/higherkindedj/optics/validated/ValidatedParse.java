@@ -18,6 +18,7 @@ import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
 import org.higherkindedj.hkt.validated.FieldError;
 import org.higherkindedj.hkt.validated.Validated;
 import org.higherkindedj.optics.internal.MapEntries;
+import org.jspecify.annotations.Nullable;
 
 /**
  * The parse half of a {@link ValidatedPrism}: a fallible, accumulating conversion from a source
@@ -29,6 +30,11 @@ import org.higherkindedj.optics.internal.MapEntries;
  * every prism serves wherever only parsing is asked for. A value with no {@code build} at all, the
  * read side of a wire the domain is never written back to, is made with {@link #of}, or exposed by
  * a parse-only {@code @GenerateMapping} as {@code asValidatedParse()}.
+ *
+ * <p>The bulk forms take a container whose elements, or whose keys and values, may be null, as an
+ * inbound wire's often may: each {@code null} is one more failure they report, so their parameters
+ * declare it, and a nullness checker accepts a {@code List<@Nullable String>} there. What they hand
+ * back holds no {@code null}. {@link #parse} itself takes none.
  *
  * <p>With no {@code build} there is no round trip, so the prism's two laws have nothing to relate.
  * What remains is the parse contract itself: a source that parses is {@code Valid}, and one that
@@ -64,17 +70,18 @@ public sealed interface ValidatedParse<S, A> permits ValidatedPrism, ValidatedPa
    * A null element is a located {@code must not be null} at its index, never an exception,
    * completing the null doctrine inside containers.
    *
-   * @param sources the wire values; the list itself must not be null
+   * @param sources the wire values, any of which may be null; the list itself must not be null
    * @return {@code Valid(list)} or every failure from every element, located by index, in list
    *     order (non-null)
    * @throws NullPointerException if {@code sources} is null
    */
-  default Validated<NonEmptyList<FieldError>, List<A>> parseAll(List<? extends S> sources) {
+  default Validated<NonEmptyList<FieldError>, List<A>> parseAll(
+      List<? extends @Nullable S> sources) {
     Objects.requireNonNull(sources, "sources must not be null");
     List<A> values = new ArrayList<>(sources.size());
     List<FieldError> failures = new ArrayList<>();
     int i = 0;
-    for (S source : sources) {
+    for (@Nullable S source : sources) {
       int index = i++;
       if (source == null) {
         failures.add(FieldError.of("must not be null").at(String.valueOf(index)));
@@ -112,16 +119,16 @@ public sealed interface ValidatedParse<S, A> permits ValidatedPrism, ValidatedPa
    * dropped <em>silently</em>: the element that remains is equal to the one dropped, so the set
    * still holds every distinct value it was given. Iteration order is preserved.
    *
-   * @param sources the wire values; the set itself must not be null
+   * @param sources the wire values, one of which may be null; the set itself must not be null
    * @return {@code Valid(set)} or every failure from every element, in iteration order (non-null,
    *     immutable)
    * @throws NullPointerException if {@code sources} is null
    */
-  default Validated<NonEmptyList<FieldError>, Set<A>> parseAll(Set<? extends S> sources) {
+  default Validated<NonEmptyList<FieldError>, Set<A>> parseAll(Set<? extends @Nullable S> sources) {
     Objects.requireNonNull(sources, "sources must not be null");
     Set<A> values = LinkedHashSet.newLinkedHashSet(sources.size());
     List<FieldError> failures = new ArrayList<>();
-    for (S source : sources) {
+    for (@Nullable S source : sources) {
       if (source == null) {
         failures.add(FieldError.of("must not contain a null element"));
       } else {
@@ -146,20 +153,20 @@ public sealed interface ValidatedParse<S, A> permits ValidatedPrism, ValidatedPa
    * <p>{@code newArray} supplies the result array — a generic array cannot be created otherwise —
    * and is called once, with the source's length, in the mould of {@code Stream#toArray}.
    *
-   * @param sources the wire values; the array itself must not be null
+   * @param sources the wire values, any of which may be null; the array itself must not be null
    * @param newArray the domain array constructor, typically {@code Domain[]::new}; must not be null
    * @return {@code Valid(array)} or every failure from every element, located by index, in array
    *     order (non-null)
    * @throws NullPointerException if {@code sources} or {@code newArray} is null
    */
   default Validated<NonEmptyList<FieldError>, A[]> parseAll(
-      S[] sources, IntFunction<A[]> newArray) {
+      @Nullable S[] sources, IntFunction<A[]> newArray) {
     Objects.requireNonNull(sources, "sources must not be null");
     Objects.requireNonNull(newArray, "newArray must not be null");
     A[] values = newArray.apply(sources.length);
     List<FieldError> failures = new ArrayList<>();
     for (int i = 0; i < sources.length; i++) {
-      S source = sources[i];
+      @Nullable S source = sources[i];
       if (source == null) {
         failures.add(FieldError.of("must not be null").at(String.valueOf(i)));
       } else {
@@ -190,8 +197,11 @@ public sealed interface ValidatedParse<S, A> permits ValidatedPrism, ValidatedPa
    * other map comes back an unmodifiable map that looks keys up by {@code equals}. A source holding
    * two keys that {@code equals} cannot tell apart, such as a {@code TreeMap} whose comparator is
    * finer than {@code equals}, would lose an entry, so it is refused, whether or not its values
-   * parse: like a null key, it is a structurally broken map, not a wrong value. A null key is
-   * refused first.
+   * parse: it is a structurally broken map, not a wrong value.
+   *
+   * <p>A {@code null} key has no rendering to locate by, and a map holds at most one, so its entry
+   * is an <em>unlocated</em> {@code must not contain a null key} under the component's own label,
+   * as a set's {@code null} element is, and the value under it is not parsed.
    *
    * <p>Keys are located via {@code toString()}. In the RENDERED {@code pathString} a key containing
    * a dot is therefore indistinguishable from deeper nesting ({@code attributes.en.gb} could be key
@@ -199,21 +209,22 @@ public sealed interface ValidatedParse<S, A> permits ValidatedPrism, ValidatedPa
    * list stays exact, with the whole key as one segment. Distinct keys whose {@code toString()}
    * collide share a rendered location, but every error is still reported.
    *
-   * @param sources the wire values by key; neither the map nor its keys may be null — a null
-   *     <em>value</em> is a located {@code must not be null} under its key, never an exception,
+   * @param sources the wire values by key, any key or value of which may be null; the map itself
+   *     must not be null — a null <em>value</em> is a located {@code must not be null} under its
+   *     key, and a null key the unlocated {@code must not contain a null key}, never an exception,
    *     completing the null doctrine inside containers
-   * @param <K> the key type, carried through unchanged
-   * @return {@code Valid(map)} or every located failure from every entry, in entry order (non-null;
-   *     the map is unmodifiable unless it is an {@code IdentityHashMap})
-   * @throws NullPointerException if {@code sources} or one of its keys is null (a null key is a
-   *     structurally broken map, not a wrong value)
+   * @param <K> the key type, carried through unchanged: a null key fails, so a map that parses
+   *     holds none
+   * @return {@code Valid(map)} or every failure from every entry, in entry order (non-null; the map
+   *     is unmodifiable unless it is an {@code IdentityHashMap})
+   * @throws NullPointerException if {@code sources} is null
    * @throws IllegalArgumentException if {@code sources} holds two keys that {@code equals} cannot
    *     tell apart; the message names both
    */
   default <K> Validated<NonEmptyList<FieldError>, Map<K, A>> parseValues(
-      Map<K, ? extends S> sources) {
+      Map<? extends @Nullable K, ? extends @Nullable S> sources) {
     Objects.requireNonNull(sources, "sources must not be null");
-    MapEntries<K, ? extends S> entries =
+    MapEntries<? extends @Nullable K, ? extends @Nullable S> entries =
         MapEntries.of(
             sources,
             new MapEntries.Refusal(
@@ -221,10 +232,11 @@ public sealed interface ValidatedParse<S, A> permits ValidatedPrism, ValidatedPa
     List<A> values = new ArrayList<>(entries.keys().size());
     List<FieldError> failures = new ArrayList<>();
     for (int index = 0; index < entries.keys().size(); index++) {
-      K key =
-          Objects.requireNonNull(entries.keys().get(index), "sources must not contain a null key");
-      S source = entries.values().get(index);
-      if (source == null) {
+      @Nullable K key = entries.keys().get(index);
+      @Nullable S source = entries.values().get(index);
+      if (key == null) {
+        failures.add(nullKey());
+      } else if (source == null) {
         failures.add(FieldError.of("must not be null").at(key.toString()));
       } else {
         Validated<NonEmptyList<FieldError>, A> parsed = parse(source);
@@ -236,7 +248,9 @@ public sealed interface ValidatedParse<S, A> permits ValidatedPrism, ValidatedPa
       }
     }
     if (failures.isEmpty()) {
-      return Validated.valid(entries.rebuildToHandBack(values));
+      @SuppressWarnings("unchecked") // a fresh map, and a null key failed above
+      Map<K, A> parsed = (Map<K, A>) entries.rebuildToHandBack(values);
+      return Validated.valid(parsed);
     }
     // No map is built, but a source no map could hold is still refused, not hidden behind these.
     entries.requireDistinctKeys();
@@ -259,23 +273,29 @@ public sealed interface ValidatedParse<S, A> permits ValidatedPrism, ValidatedPa
    *
    * <p>Values pass through, but a {@code null} one is still a located {@code must not be null}
    * under its source key — the null doctrine reaches inside a container whether that container's
-   * contents convert or are copied.
+   * contents convert or are copied. A {@code null} source key is the unlocated {@code must not
+   * contain a null key}, as {@link #parseValues(Map)} reports it, and its value is not looked at.
    *
-   * @param sources the wire values by key; neither the map nor its keys may be null
-   * @param <V> the value type, carried through unchanged
-   * @return {@code Valid(map)} or every located failure, in entry order (non-null, immutable)
-   * @throws NullPointerException if {@code sources} or one of its keys is null (a null key is a
-   *     structurally broken map, not a wrong value)
+   * @param sources the wire values by key, any key or value of which may be null; the map itself
+   *     must not be null
+   * @param <V> the value type, carried through unchanged: a null value fails, so a map that parses
+   *     holds none
+   * @return {@code Valid(map)} or every failure, in entry order (non-null, immutable)
+   * @throws NullPointerException if {@code sources} is null
    */
   default <V> Validated<NonEmptyList<FieldError>, Map<A, V>> parseKeys(
-      Map<? extends S, V> sources) {
+      Map<? extends @Nullable S, ? extends @Nullable V> sources) {
     Objects.requireNonNull(sources, "sources must not be null");
     Map<A, V> values = LinkedHashMap.newLinkedHashMap(sources.size());
     Set<A> claimed = LinkedHashSet.newLinkedHashSet(sources.size());
     List<FieldError> failures = new ArrayList<>();
-    for (Map.Entry<? extends S, V> entry : sources.entrySet()) {
-      S source = Objects.requireNonNull(entry.getKey(), "sources must not contain a null key");
-      V value = entry.getValue();
+    for (Map.Entry<? extends @Nullable S, ? extends @Nullable V> entry : sources.entrySet()) {
+      @Nullable S source = entry.getKey();
+      if (source == null) {
+        failures.add(nullKey());
+        continue;
+      }
+      @Nullable V value = entry.getValue();
       Validated<NonEmptyList<FieldError>, A> parsedKey = parse(source);
       int reported = failures.size();
       if (!parsedKey.isValid()) {
@@ -285,8 +305,7 @@ public sealed interface ValidatedParse<S, A> permits ValidatedPrism, ValidatedPa
       }
       if (value == null) {
         failures.add(FieldError.of("must not be null").at(source.toString()));
-      }
-      if (failures.size() == reported) {
+      } else if (failures.size() == reported) {
         values.put(parsedKey.get(), value);
       }
     }
@@ -304,26 +323,33 @@ public sealed interface ValidatedParse<S, A> permits ValidatedPrism, ValidatedPa
    *
    * <p>Both a failing key and a failing value locate under the <em>source</em> key ({@code
    * attributes.en_GB}), so an entry that is wrong on both sides reports both reasons at that one
-   * location. A {@code null} value is a located {@code must not be null}, and colliding domain keys
-   * are a located failure, exactly as in {@link #parseKeys(Map)}. Entry order is preserved.
+   * location. A {@code null} value is a located {@code must not be null}, a {@code null} key the
+   * unlocated {@code must not contain a null key}, whose value is not parsed, and colliding domain
+   * keys are a located failure, exactly as in {@link #parseKeys(Map)}. Entry order is preserved.
    *
-   * @param sources the wire entries; neither the map nor its keys may be null
+   * @param sources the wire entries, any key or value of which may be null; the map itself must not
+   *     be null
    * @param valueParse the parse converting the values; must not be null
    * @param <SV> the wire value type
    * @param <V> the domain value type
-   * @return {@code Valid(map)} or every located failure, in entry order (non-null, immutable)
-   * @throws NullPointerException if {@code sources}, one of its keys, or {@code valueParse} is null
+   * @return {@code Valid(map)} or every failure, in entry order (non-null, immutable)
+   * @throws NullPointerException if {@code sources} or {@code valueParse} is null
    */
   default <SV, V> Validated<NonEmptyList<FieldError>, Map<A, V>> parseEntries(
-      Map<? extends S, ? extends SV> sources, ValidatedParse<SV, V> valueParse) {
+      Map<? extends @Nullable S, ? extends @Nullable SV> sources,
+      ValidatedParse<SV, V> valueParse) {
     Objects.requireNonNull(sources, "sources must not be null");
     Objects.requireNonNull(valueParse, "valueParse must not be null");
     Map<A, V> values = LinkedHashMap.newLinkedHashMap(sources.size());
     Set<A> claimed = LinkedHashSet.newLinkedHashSet(sources.size());
     List<FieldError> failures = new ArrayList<>();
-    for (Map.Entry<? extends S, ? extends SV> entry : sources.entrySet()) {
-      S source = Objects.requireNonNull(entry.getKey(), "sources must not contain a null key");
-      SV rawValue = entry.getValue();
+    for (Map.Entry<? extends @Nullable S, ? extends @Nullable SV> entry : sources.entrySet()) {
+      @Nullable S source = entry.getKey();
+      if (source == null) {
+        failures.add(nullKey());
+        continue;
+      }
+      @Nullable SV rawValue = entry.getValue();
       Validated<NonEmptyList<FieldError>, A> parsedKey = parse(source);
       Validated<NonEmptyList<FieldError>, V> parsedValue =
           rawValue == null
@@ -345,6 +371,14 @@ public sealed interface ValidatedParse<S, A> permits ValidatedPrism, ValidatedPa
     return failures.isEmpty()
         ? Validated.valid(Collections.unmodifiableMap(values))
         : failed(failures);
+  }
+
+  /**
+   * The failure for a map's {@code null} key: unlocated, since a {@code null} has no rendering to
+   * locate by, and a map holds at most one, as a set's {@code null} element is.
+   */
+  private static FieldError nullKey() {
+    return FieldError.of("must not contain a null key");
   }
 
   /**

@@ -6,7 +6,7 @@ This page is for the moment a build fails and you want to know what the message 
 
 ~~~admonish info title="Error, warning, or note?"
 - An **error** stops the build. Almost everything here is an error.
-- A **warning** stops the build only under `-Werror`. A processor warning cannot be suppressed, so the remedy is the fix rather than an annotation.
+- A **warning** stops the build only under `-Werror`. javac's `@SuppressWarnings` does not reach a processor's warning, so the remedy is the fix rather than an annotation. The exceptions are [`dropped-result`](#viacopyandset-dropped-result) and [`shorter-constructor`](#viaconstructor-shorter-constructor), which the processor checks for itself; their entries say where the annotation goes.
 - A **note** stops nothing. It shows in the compiler output as `Note: ...`, and tells you that something you asked for was quietly not applied.
 
 Rows below and headings on the page say which, wherever it is not an error.
@@ -20,7 +20,8 @@ Rows below and headings on the page say which, wherever it is not an error.
 
 | The message says | What it means |
 |------------------|---------------|
-| [`cannot find symbol: class XLenses`](#cannot-find-symbol-class-xlenses) | The processor has not run, or the IDE has not indexed the generated sources |
+| [`cannot find symbol: class XLenses`](#cannot-find-symbol-class-xlenses) | The processor has not run, the IDE has not indexed the generated sources, or the record waited for a type that never appeared |
+| [`generated nothing for`](#generated-nothing-no-round-resolved) | A type or constant it needs never appeared |
 | [`can only be applied to records`](#generatelenses-can-only-be-applied-to-records-but-foo-is-a-class) | `@GenerateLenses` or a sibling is on a class |
 | [`can only be applied to sealed interfaces or enums`](#the-generateprisms-annotation-can-only-be-applied-to-sealed-interfaces-or-enums) | `@GeneratePrisms` is on something else |
 | [`does not bind`](#generateprisms-does-not-bind) | A subtype needs a parameter its clause leaves free |
@@ -29,6 +30,7 @@ Rows below and headings on the page say which, wherever it is not an error.
 | [`'x' takes parameters`](#generateisos-x-takes-parameters) | The `@GenerateIsos` method takes arguments |
 | [`does not return an Iso with both type arguments`](#generateisos-x-does-not-return-an-iso-with-both-type-arguments) | The `@GenerateIsos` method returns something else |
 | [`cannot be reached from 'p'`](#generateisos-x-cannot-be-reached-from-p) | The `@GenerateIsos` method is not visible from the generated package |
+| [`has the name of a class on the classpath`](#generateisos-name-on-the-classpath) | `@GenerateIsos`: a class no HKJ generator wrote already has the iso class's name |
 | [`The generated companion is a top-level class`](#companion-cannot-be-reached) | A type the generated companion names is `private`, or hidden in another package |
 | [`has a wildcard type argument`, `has a raw Either`](#generatefocus-record-component-xy-has-a-wildcard-type-argument-in-set-extends-t) | A widened SPI container, such as `Either`, is raw or has a wildcard |
 | [`cannot navigate to`](#generatefocus-navigator-cannot-navigate) | A record that writes `generateNavigators = true` reaches a record with a field named like a no-argument path method |
@@ -44,6 +46,7 @@ Rows below and headings on the page say which, wherever it is not an error.
 | [`is widened without it`, `holds no container widenFields widens`](#generatefocus-widenfields-cannot-widen) | **Warning.** A `widenFields` name whose path widening cannot change |
 | [`no traversal was generated for component`](#generatetraversals-no-traversal-was-generated-for-component-xy-of-type-dequet-a-note) | **Note.** `@GenerateTraversals` found no generator for a container |
 | [`Multiple TraversableGenerator SPI providers with equal priority`](#multiple-traversablegenerator-spi-providers-with-equal-priority-n-support-type-x-a-warning) | **Warning.** Two generators claim one type and neither outranks the other |
+| [`A TraversableGenerator plugin on the annotation processor path cannot be loaded`](#traversablegenerator-plugin-cannot-be-loaded) | A plugin on the annotation processor path is missing a class or was built for an earlier hkj-processor, or a jar there cannot be read |
 | [`the annotation on record component 'X.y' is not applied`](#traversefield-the-annotation-on-record-component-xy-is-not-applied-a-note) | **Note.** `@TraverseField` is on something that is not a `Kind` with a declared witness |
 | [`names a witness the processor does not recognise`](#generatefocus-record-component-xy-names-a-witness-the-processor-does-not-recognise-a-note) | **Note.** A `Kind` field's witness has no registered `Traverse`, so nothing widens it |
 
@@ -120,6 +123,7 @@ Rows below and headings on the page say which, wherever it is not an error.
 | [`is already taken`](#pathvia-the-bridge-signature-for-x-is-already-taken) | Two `@PathVia` methods produce the same bridge signature |
 | [`is not a method name`](#pathvia-pathvianame---is-not-a-method-name) | `@PathVia(name = ...)` is not a Java identifier |
 | [`cannot be reached from 'p'`](#generatepathbridge-on-x-the-signature-names-y-which-cannot-be-reached-from-p) | Under `targetPackage`, part of the signature is not visible there |
+| [`cannot be generated in this compilation`](#generatepathbridge-cannot-be-generated-in-this-compilation) | An incremental build hides a supertype another processor writes |
 | [`no @PathVia method was found`](#generatepathbridge-no-pathvia-method-was-found-among-xs-members-a-warning) | **Warning.** The interface has nothing to bridge |
 
 **From javac, on code you wrote** ([Focus DSL chains](#focus-dsl-chains), [Free Monad](#free-monad-dsl-programs)):
@@ -177,7 +181,7 @@ flowchart TD
 
 Most of this page is the first branch. The processor reads your declaration, finds a shape it cannot write code for, and says so where you wrote it. Those messages name the element they rejected, so reading the processor's own output first is quicker than working backwards from a `cannot find symbol` further down the build.
 
-A `cannot find symbol: class XLenses` sits outside the diagram altogether: it means the processor never ran.
+A `cannot find symbol: class XLenses` sits outside the diagram altogether: the processor never ran, or the record waited for a type that never appeared.
 
 ---
 
@@ -185,9 +189,41 @@ A `cannot find symbol: class XLenses` sits outside the diagram altogether: it me
 
 ### "cannot find symbol: class XLenses"
 
-The annotation processor has not run yet, or the IDE has not picked up the generated sources directory. With `@ImportOptics`, the class is also missing when a type it imports never appeared: the import waits for a type another processor writes, and javac reports that type as missing too. An error reported earlier, or a warning under `-Werror`, stops annotation processing before a waiting import is read, so fix those first.
+The annotation processor has not run yet, or the IDE has not picked up the generated sources directory. The class is also missing when a type the record or the import names never appeared: each waits for a type another processor writes, and javac reports that type as missing too. An error reported earlier, or a warning under `-Werror`, stops annotation processing before a waiting record or import is read, and nothing more is said about it, so fix those first.
 
 **Fix.** Run a build (`./gradlew build` or `mvn compile`). After the build completes, refresh the project in your IDE so it indexes `build/generated/sources/annotationProcessor/java/main` (Gradle) or `target/generated-sources/annotations` (Maven).
+
+Where the record names a type that never appeared, its generator also reports [`generated nothing for`](#generated-nothing-no-round-resolved) at the declaration.
+
+### "@GenerateLenses: generated nothing for 'X', as no round of this compilation resolved what it names: Y" {#generated-nothing-no-round-resolved}
+
+The declaration names a type, or reads a constant, that javac never resolved, so its generator wrote nothing for it. The optics generators wait for a type another annotation processor writes, and generate once it exists, as [Optics over types other processors generate](../tooling/manual_setup.md#optics-over-types-other-processors-generate) says. This message is the case where no round brings it. javac reports the missing name as well, where the source writes it. After an earlier error, or a warning under `-Werror`, the message is not given, since that ended the rounds.
+
+**Fix.** Correct the name, or make it accessible. Where another processor writes the type, add that processor to the processor path, or add the dependency that provides the type.
+
+In Gradle's incremental build the message may have no file or line: a record read from its class file has no position, so the message names it in full, as `generated nothing for 'com.example.Person'`.
+
+```
+@GenerateLenses: generated nothing for 'Poster', as no round of this compilation resolved what
+it names: Avatar. Generated code written before they resolve could misread them, so the
+generator waits for the round that brings them, and none did. Correct each name or make it
+accessible, or add the dependency or the processor that writes it.
+```
+
+A constant or a class literal appears as the annotation member that sets it, such as `a value of @GenerateLenses's targetPackage()`, since javac does not say what was written. So a type-use annotation's class literal naming a class the record's own generator writes is reported too: the generator cannot tell it from one another processor writes. A name read in another declaration the record reaches says so, as `Profile in Address`, and so does a value set there, as `on street in Address`: correct it in that declaration.
+
+~~~admonish note title="Why" collapsible=true
+A type another processor writes does not exist in the round that writes it, so javac hands the processor a placeholder named as the source wrote it. A companion written against it would name an imported type without its import, or misread its shape, and fail inside generated code. So the generator waits for the round that brings the type. It waits for each record in your sources the declaration reaches as well, since a fold reads a component's supertypes and a navigator restates that record's components.
+~~~
+
+~~~admonish example title="A declaration that produces it" collapsible=true
+<!-- verify:rejects "as no round of this compilation resolved what it names" -->
+```java
+@GenerateLenses
+record Poster(Avatar avatar, String title) {}
+```
+~~~
+
 ### "@GenerateLenses: can only be applied to records, but 'Foo' is a class"
 
 `@GenerateLenses`, `@GenerateFocus`, `@GenerateFolds`, `@GenerateGetters`, `@GenerateSetters` and `@GenerateTraversals` only apply to records.
@@ -368,6 +404,12 @@ final class LengthIsos {
 }
 ```
 ~~~
+
+### "@GenerateIsos: the generated class '...' has the name of a class on the classpath" {#generateisos-name-on-the-classpath}
+
+The class the iso fields are written into, `XIsos`, is already on the classpath as a class file without HKJ's `@Generated`. It is a dependency's, another processor's, or a hand-written class that Gradle's incremental build read from its class file rather than recompile. javac would write the generated class over it.
+
+**Fix.** Set `targetPackage` to write the iso class into another package, rename the class on the classpath where it is yours, or rename the class declaring the method, whose name the iso class takes. Where the class is an earlier build's output, rebuild from clean. [Incremental compilation](../tooling/manual_setup.md#incremental-compilation) says which generators refuse such a name.
 
 ### "@GenerateLenses: record component 'x' of 'X' names 'Y', which cannot be reached from 'p'" {#companion-cannot-be-reached}
 
@@ -826,7 +868,7 @@ The component unmistakably holds elements, being a `java.util.Collection` or a `
 
 A component that is not a container at all is passed over without comment: a `String`, an `int`, or a `java.nio.file.Path`, which implements `Iterable` and is why a bare `Iterable` is not the bar.
 
-It is a note rather than a warning on purpose. `@GenerateTraversals` has no per-component opt-out, and a processor warning cannot be suppressed, so a warning would have failed every `-Werror` build with no remedy short of changing the record. A note shows in the compiler output as `Note: ...` and fails nothing.
+It is a note rather than a warning on purpose. `@GenerateTraversals` has no per-component opt-out, and javac's `@SuppressWarnings` does not reach a processor's warning, so a warning would have failed every `-Werror` build with no remedy short of changing the record. A note shows in the compiler output as `Note: ...` and fails nothing.
 ~~~
 
 ~~~admonish example title="A declaration that draws it" collapsible=true
@@ -847,6 +889,30 @@ Two generators on the annotation processor path both claim the type, and neither
 Selection is still deterministic, the first registered wins, but which one that is depends on registration order alone, which is what the warning points out. The same warning is raised whichever annotation asks: `@GenerateTraversals`, `@GenerateFocus` widening or `@ImportOptics`. `@GenerateFocus` raises it once per component.
 ~~~
 
+### "A TraversableGenerator plugin on the annotation processor path cannot be loaded" {#traversablegenerator-plugin-cannot-be-loaded}
+
+The JVM cannot load or create a plugin a `META-INF/services` entry names, or cannot read a service file at all. The other generators still load, and the build fails on these errors.
+
+```
+error: A TraversableGenerator plugin on the annotation processor path cannot be loaded. It does not link against this hkj-processor, as a plugin built against an earlier one does where it extends a built-in generator and overrides a form of generateModifyF the built-in declares final. Update the plugin to a release built for this hkj-processor, or remove it from the annotation processor path. To fix the plugin itself, override the generateModifyF form that takes a GenerationContext instead. The JVM reported: java.lang.IncompatibleClassChangeError: class com.acme.AcmeOptionalGenerator overrides final method org.higherkindedj.optics.processing.generator.basejdk.OptionalGenerator.generateModifyF(Ljavax/lang/model/element/RecordComponentElement;Lcom/palantir/javapoet/ClassName;Ljava/util/List;Ljava/lan
+```
+
+**Fix.** The message's second sentence says which case it is.
+
+- **It does not link against this hkj-processor.** Update the plugin to a release built for this hkj-processor, or remove it from the annotation processor path. The plugin overrides a form of `generateModifyF` a built-in generator declares final, and its author overrides the form that takes a `GenerationContext` instead. See [The TraversableGenerator Interface](../tooling/generator_plugins.md#the-traversablegenerator-interface).
+- **A service file names a class badly, or a class it names is missing, does not link or threw.** Add the jar holding the missing class to the annotation processor path, or update or remove the plugin. Where the JVM's report names a missing class rather than a plugin, the plugin is one that needs that class.
+- **The service files could not be read.** A jar on the annotation processor path may be damaged. Replace it with a fresh copy, or remove it.
+
+~~~admonish note title="Why" collapsible=true
+The JVM's own report ends the message, after hkj's. The JVM cuts its report of a class that does not link at 255 characters, which is why the quote of one stops mid-word, but it never cuts hkj's text. Where a plugin's own code threw, the report ends with the line it threw from, here a static initialiser's:
+
+```
+error: A TraversableGenerator plugin on the annotation processor path cannot be loaded. A service file names a class badly, or a class it names is missing, does not link or is not a TraversableGenerator, or its constructor or static initialiser threw. Add the jar holding any class the plugin is missing to the annotation processor path, update the plugin to a release built for this hkj-processor, or remove it from the annotation processor path. The JVM reported: java.util.ServiceConfigurationError: org.higherkindedj.optics.processing.spi.TraversableGenerator: Provider com.example.StaticBoom could not be instantiated, caused by java.lang.IllegalStateException: plugin.properties is missing, at com.example.StaticBoom.load(StaticBoom.java:10)
+```
+
+The plugins are loaded once per compilation, so each failure is reported once, however many of the hkj processors load them. Two plugins that fail alike, as two that need the same missing class do, share one error.
+~~~
+
 ### "@TraverseField: the annotation on record component 'X.y' is not applied" (a note)
 
 `@TraverseField` names a `Traverse` for a `Kind<F, A>` component with a declared witness, and this component is not one.
@@ -856,7 +922,7 @@ Selection is still deterministic, the first registered wins, but which one that 
 ~~~admonish note title="Why" collapsible=true
 The second sentence says which way: the component is not declared as a `Kind` at all (`List<String> is not declared as a Kind<F, A> component`), the `Kind` is written raw and so names neither a witness nor an element, its witness is a bare or `? super` wildcard (`Kind<?, String>`) that stands for no type and so names no `Traverse` instance, or its witness is one of the record's own type variables (`Kind<F, String>` in a `Holder<F>`, or `Kind<? extends F, String>`, whose wildcard resolves to `F`), which stands for any witness, while a `Traverse` is written for one. The component keeps the path it would have had without the annotation, a plain `FocusPath`, or `.each(EachInstances.listEach())` for a `List`, which compiles and is correct as far as it goes; what is missing is the traversal the annotation asked for.
 
-It is a note rather than an error because nothing is broken: the generated class is sound, and the same declaration without the annotation passes without comment. A warning cannot be suppressed and would fail a `-Werror` build with no remedy short of editing the record.
+It is a note rather than an error because nothing is broken: the generated class is sound, and the same declaration without the annotation passes without comment. javac's `@SuppressWarnings` does not reach a processor's warning, so a warning would fail a `-Werror` build with no remedy short of editing the record.
 ~~~
 
 ~~~admonish example title="A declaration that draws it" collapsible=true
@@ -898,7 +964,7 @@ An `@ImportOptics` on a `package-info.java`, or on a class or interface that doe
 **Fix.** List the classes to import, as `@ImportOptics({Order.class})`, or remove the annotation. On an interface you meant as a spec, extend `OpticsSpec<S>` for the type its optics are for.
 
 ~~~admonish note title="Why" collapsible=true
-A warning, because a build that compiles can still be missing the classes it expected, and the first sign would otherwise be a `cannot find symbol` somewhere else. A processor warning cannot be suppressed, so under `-Werror` the remedy is the fix. A class or interface whose supertype another processor writes is read once the supertype exists, so the warning is not given before then.
+A warning, because a build that compiles can still be missing the classes it expected, and the first sign would otherwise be a `cannot find symbol` somewhere else. `@SuppressWarnings` does not quiet this warning, so under `-Werror` the remedy is the fix. A class or interface whose supertype another processor writes is read once the supertype exists, so the warning is not given before then.
 ~~~
 
 ~~~admonish example title="A declaration that produces it" collapsible=true
@@ -2598,6 +2664,20 @@ interface Vault {
 ```
 ~~~
 
+### "@GeneratePathBridge: the bridge for 'X' cannot be generated in this compilation" {#generatepathbridge-cannot-be-generated-in-this-compilation}
+
+A supertype of the interface, however far up, is a type another annotation processor writes that a class file this build read names, so the interface is refused whatever that type declares. Only an incremental build, such as Gradle's, compiles beside class files that way.
+
+```
+error: @GeneratePathBridge: the bridge for 'com.example.UserService' cannot be generated in this compilation. javac shows annotation processors none of the methods of its supertype 'com.example.Lookups'. A class file this compilation read, such as one Gradle did not recompile, names it, and another processor writes it. javac looked the name up as the file was written, found nothing, and keeps that answer for every processor until the compilation ends. Build from clean, which compiles every type from source; each incremental build after a change refuses the bridge again. To build incrementally, declare 'Lookups' in source rather than have a processor write it.
+```
+
+**Fix.** Build from clean, which compiles every type from source, or declare the supertype in source rather than have a processor write it. [Incremental compilation](../tooling/manual_setup.md#incremental-compilation) lists what each effect processor does in that build.
+
+~~~admonish note title="Why" collapsible=true
+javac shows annotation processors none of that type's methods, so the bridge cannot be written with the methods the interface inherits. A bridge written without them would compile, short of what a clean build bridges, so the interface is refused instead. An interface read from its class file has no position, so the message may have no file or line, and names the interface in full.
+~~~
+
 ### "@GeneratePathBridge: no @PathVia method was found among 'X's members" (a warning)
 
 No `@PathVia` method survives among the interface's members, so the bridge is written with a constructor and nothing else.
@@ -2609,7 +2689,7 @@ Usually that means none was ever written; it can also mean one was hidden, which
 
 Inherited methods do count: a bridge for `StringStore extends Store<String>` picks up `Store`'s, read under `String`. But `@PathVia` is *not* inherited by an override, so a method that overrides an annotated one hides it unless it is annotated too, and that is the usual cause of this message on an interface whose parent is annotated.
 
-A processor warning cannot be suppressed, so a build running `-Werror` treats this as an error.
+`@SuppressWarnings` does not quiet this warning, so a build running `-Werror` treats it as an error.
 ~~~
 
 ~~~admonish example title="A declaration that draws it" collapsible=true

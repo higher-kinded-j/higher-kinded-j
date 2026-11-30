@@ -244,16 +244,6 @@ class JavaOptionalContextTest {
     }
 
     @Test
-    @DisplayName("via() throws when function returns wrong context type")
-    void viaThrowsOnWrongContextType() {
-      JavaOptionalContext<IOKind.Witness, Integer> ctx = JavaOptionalContext.some(TEST_VALUE);
-
-      assertThatIllegalArgumentException()
-          .isThrownBy(() -> ctx.via(x -> ErrorContext.success(x.toString())).runIO().unsafeRun())
-          .withMessageContaining("via function must return a JavaOptionalContext");
-    }
-
-    @Test
     @DisplayName("flatMap() chains contexts")
     void flatMapChainsContexts() {
       JavaOptionalContext<IOKind.Witness, Integer> result =

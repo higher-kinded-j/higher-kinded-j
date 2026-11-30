@@ -102,10 +102,9 @@ public final class NullableAnnotations {
 
   /**
    * Why a record component takes no {@code null}, or empty when it may take one or says nothing
-   * either way. The component is read at the three sites {@link #hasNullableAnnotation} reads, and
-   * at its backing field as well: an annotation targeting fields and methods but not record
-   * components reaches the accessor only when the accessor is implicit, and always reaches the
-   * field.
+   * either way. The component is read on itself, its type, its accessor and its backing field: an
+   * annotation targeting fields and methods but not record components reaches the accessor only
+   * when the accessor is implicit, and always reaches the field.
    *
    * @param component the record component a canonical constructor writes
    * @return the reason the component is declared non-null, if it is
@@ -170,19 +169,23 @@ public final class NullableAnnotations {
   }
 
   /**
-   * Whether a type rules {@code null} out where {@code site} names it: declared non-null, as {@link
-   * #nonNullReason(TypeMirror, Element)} reads it, or a type variable with no {@code @Nullable} of
-   * its own inside a {@code NullMarked} scope. Such a variable stands for whatever its type
-   * argument is, which may be non-null, so it may not hold a {@code null}: JSpecify calls its
-   * nullness parametric.
+   * Why a type rules {@code null} out where {@code site} names it, or empty where it does not:
+   * declared non-null, as {@link #nonNullReason(TypeMirror, Element)} reads it, or a type variable
+   * with no {@code @Nullable} of its own inside a {@code NullMarked} scope, which is then the
+   * reason. Such a variable stands for whatever its type argument is, which may be non-null, so it
+   * may not hold a {@code null}: JSpecify calls its nullness parametric.
    *
    * @param type the type, such as a container's element type
    * @param site the declaration that names it, whose scope decides an unannotated type
-   * @return whether a {@code null} is one the type may not hold
+   * @return the reason a {@code null} is one the type may not hold, if it is
    */
-  static boolean rulesOutNull(TypeMirror type, Element site) {
-    return nonNullReason(type, site).isPresent()
-        || declaredVariable(type) && !declaresNullable(type) && nullMarkedScope(site).isPresent();
+  static Optional<NonNullReason> rulesOutNullReason(TypeMirror type, Element site) {
+    return nonNullReason(type, site)
+        .or(
+            () ->
+                declaredVariable(type) && !declaresNullable(type)
+                    ? nullMarkedScope(site).map(NonNullReason.Marked::new)
+                    : Optional.empty());
   }
 
   /**
@@ -371,7 +374,7 @@ public final class NullableAnnotations {
    * <p>An annotation written on a record component does not necessarily land on the component
    * element. javac copies a declaration annotation to every declaration it is applicable to, and a
    * {@code TYPE_USE} annotation lands on the component's type instead, so where it ends up is
-   * decided by the annotation's own {@code @Target}. Three sites between them cover every
+   * decided by the annotation's own {@code @Target}. These sites between them cover every
    * recognised name:
    *
    * <ul>
@@ -379,12 +382,12 @@ public final class NullableAnnotations {
    *       it applicable to every declaration context (JSR-305's and Jakarta's)
    *   <li>the component's type: a {@code TYPE_USE} annotation (JSpecify's and JetBrains')
    *   <li>the accessor: an annotation targeting {@code METHOD} (JetBrains', AndroidX's and
-   *       SpotBugs')
+   *       SpotBugs'), which reaches it only when the accessor is implicit
+   *   <li>the backing field: an annotation targeting {@code FIELD} (AndroidX's and SpotBugs'),
+   *       which reaches it whether the accessor is implicit or the record declares its own
+   *   <li>the type an accessor the record declares returns: a {@code TYPE_USE} annotation written
+   *       there alone, as in {@code public @Nullable List<String> names()}
    * </ul>
-   *
-   * <p>The backing field and the canonical constructor parameter carry the same declaration
-   * annotation as the accessor, so they are not probed separately: every recognised name that
-   * targets {@code FIELD} or {@code PARAMETER} also targets {@code METHOD}.
    *
    * <p>Only the component's own type counts. A {@code TYPE_USE} annotation on a type argument, as
    * in {@code List<@Nullable String>}, describes the elements rather than the field and leaves the
@@ -394,9 +397,28 @@ public final class NullableAnnotations {
    * @return {@code true} if the component has a recognised nullable annotation
    */
   public static boolean hasNullableAnnotation(RecordComponentElement component) {
-    return hasNullable(component.getAnnotationMirrors())
-        || hasNullable(component.asType().getAnnotationMirrors())
-        || hasNullable(component.getAccessor().getAnnotationMirrors());
+    return hasNullable(
+        Stream.concat(
+                declaredOn(component).stream(),
+                component.getAccessor().getReturnType().getAnnotationMirrors().stream())
+            .toList());
+  }
+
+  /**
+   * Whether a getter is declared nullable with a recognised annotation, on itself or on the type it
+   * returns: a declaration annotation lands on the one, a {@code TYPE_USE} annotation on the other.
+   *
+   * <p>Only the getter's own type counts, as for {@link #hasNullableAnnotation}.
+   *
+   * @param getter the getter an optic reads through
+   * @return {@code true} if the getter is declared nullable
+   */
+  public static boolean getterHasNullableAnnotation(ExecutableElement getter) {
+    return hasNullable(
+        Stream.concat(
+                getter.getAnnotationMirrors().stream(),
+                getter.getReturnType().getAnnotationMirrors().stream())
+            .toList());
   }
 
   /**
@@ -406,7 +428,7 @@ public final class NullableAnnotations {
    * @param type the type to check
    * @return {@code true} if the type itself is annotated nullable
    */
-  static boolean isNullable(TypeMirror type) {
+  public static boolean isNullable(TypeMirror type) {
     return hasNullable(type.getAnnotationMirrors());
   }
 
@@ -427,6 +449,30 @@ public final class NullableAnnotations {
    */
   static boolean hasNullableTypeArgument(TypeMirror type) {
     return inside(type).anyMatch(inner -> nullableHere(inner) || hasNullableTypeArgument(inner));
+  }
+
+  /**
+   * Whether a type variable inside {@code type}, at any depth, is declared nullable, as {@code T}
+   * is in {@code List<@Nullable T>}: in a type argument, a wildcard's bound, an array's component,
+   * or an enclosing type's arguments, as in {@code Outer<@Nullable T>.Inner}, though not {@code
+   * type} itself. A nullness checker that infers a call's type arguments from a method reference,
+   * as NullAway does, reads such a variable as {@code T}, so generated code names those type
+   * arguments where nothing else gives them.
+   *
+   * @param type the type to read
+   * @return whether a type variable inside it is declared nullable
+   */
+  static boolean hasNullableTypeVariableInside(TypeMirror type) {
+    Stream<? extends TypeMirror> enclosing =
+        type.getKind() == TypeKind.DECLARED
+                && ((DeclaredType) type).getEnclosingType().getKind() == TypeKind.DECLARED
+            ? Stream.of(((DeclaredType) type).getEnclosingType())
+            : Stream.empty();
+    return Stream.concat(inside(type), enclosing)
+        .anyMatch(
+            inner ->
+                (inner.getKind() == TypeKind.TYPEVAR && nullableHere(inner))
+                    || hasNullableTypeVariableInside(inner));
   }
 
   /**

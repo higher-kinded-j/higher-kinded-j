@@ -9,6 +9,7 @@ import com.palantir.javapoet.TypeName;
 import com.palantir.javapoet.WildcardTypeName;
 import java.util.stream.Stream;
 import javax.lang.model.type.TypeMirror;
+import javax.lang.model.util.Elements;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
 
 /**
@@ -16,7 +17,9 @@ import org.higherkindedj.optics.processing.util.ProcessorUtils;
  * argument nullable that the copied type does not: {@code (List<@Nullable String>)
  * hkj$copyOf(domain.labels())}, which {@code build} hands a wire whose elements may be null and a
  * plain merge its target, and which {@code parse} and a fallible merge bind ahead of their ladder
- * for a record whose elements may be.
+ * for a record whose elements may be. The container an element-lifted leg's bulk form builds is
+ * fresh at its own level in the same way ({@link ContainerCopy#level}), so {@code build} types
+ * {@code (List<@Nullable String>) codes().buildAll(domain.codes())} as its site too.
  *
  * <p>A copy is typed by what it copies, and a nullness checker holds each type argument to the
  * nullness it declares, so to the checker a {@code List<String>} is no {@code List<@Nullable
@@ -28,6 +31,11 @@ import org.higherkindedj.optics.processing.util.ProcessorUtils;
  * types are the same, and javac reports no redundant cast whose type carries a type annotation, so
  * the cast is written only where the type as the generated class writes it still carries one. An
  * annotation the class could not name would be left out, and the cast with it.
+ *
+ * <p>A sparse update's setter copies its own lambda parameter on each apply, and a nullness checker
+ * infers that parameter's type arguments without the nullness they declare. There the copy is typed
+ * as its own type ({@link #named}): cast to it, or, for an array, through its helpers' type
+ * arguments, which a cast would not reach.
  *
  * <p>A copy whose type names a type variable takes no cast: the variable's declaration need not say
  * what its argument is, as a record's {@code T} instantiated as {@code @Nullable String} does not,
@@ -42,6 +50,7 @@ final class NullableArgumentCast {
    * {@code value}, the copy {@code copy} makes of a {@code from}, typed as {@code to} where that
    * widens it, or as it is otherwise.
    *
+   * @param elements the round's element utilities, which read a deprecation
    * @param copy the copy, or null where the value is handed over as it is
    * @param from the type copied
    * @param to the type the copy is handed on as
@@ -50,18 +59,44 @@ final class NullableArgumentCast {
    * @return the copy, cast where {@code to} widens it
    */
   static CodeBlock on(
-      ContainerCopy copy, TypeMirror from, TypeMirror to, String targetPackage, CodeBlock value) {
+      Elements elements,
+      ContainerCopy copy,
+      TypeMirror from,
+      TypeMirror to,
+      String targetPackage,
+      CodeBlock value) {
     if (ProcessorUtils.namesTypeVariable(from)
         || ContainerCopy.retyping(copy, from, to) != ContainerCopy.Retyping.CAST) {
       return value;
     }
-    TypeName type = ProcessorUtils.typeNameOf(to, targetPackage);
+    TypeName type = ProcessorUtils.typeNameOf(elements, to, targetPackage);
     if (!NullableAnnotations.nullableHere(to) && NullableAnnotations.nullableHere(from)) {
       type =
           type.withoutAnnotations()
-              .annotated(ProcessorUtils.typeNameOf(from, targetPackage).annotations());
+              .annotated(ProcessorUtils.typeNameOf(elements, from, targetPackage).annotations());
     }
     return annotated(type) ? CodeBlock.of("($T) $L", type, value) : value;
+  }
+
+  /**
+   * The type a sparse update's setter writes out the copy it makes on each apply as ({@link
+   * ContainerCopy#perApply}), where a type inside {@code type} is declared nullable. The setter
+   * copies its own lambda parameter, and a nullness checker infers that parameter's type arguments
+   * without the nullness they declare, so the copy is held to its own type only where that is
+   * written out. Null where nothing inside is declared nullable, and where the class cannot write
+   * the annotation, as {@link #on} leaves such a cast out.
+   *
+   * @param elements the round's element utilities, which read a deprecation
+   * @param type the component the setter writes
+   * @param targetPackage the package the generated class is written into
+   * @return the type to write out, or null
+   */
+  static TypeName named(Elements elements, TypeMirror type, String targetPackage) {
+    if (!NullableAnnotations.hasNullableTypeArgument(type)) {
+      return null;
+    }
+    TypeName name = ProcessorUtils.typeNameOf(elements, type, targetPackage);
+    return annotated(name) ? name : null;
   }
 
   /** Whether a type annotation is written anywhere in {@code type}. */

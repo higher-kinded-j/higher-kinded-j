@@ -95,8 +95,9 @@ public final class VStreamPar {
   // ===== Internal merge signal types =====
 
   /**
-   * Signal type for the queue-based merge. Each source stream pushes signals to a shared queue; the
-   * consumer VStream pulls from the queue to build the output.
+   * Signal type for the queue-based merge. Each source stream pushes signals to a shared queue, and
+   * closing the run pushes {@link Closed}; the consumer VStream pulls from the queue to build the
+   * output.
    */
   private sealed interface MergeSignal<A> {
     /** An element produced by a source stream. */
@@ -107,6 +108,9 @@ public final class VStreamPar {
 
     /** A source stream failed with an exception. */
     record SourceError<A>(Throwable cause) implements MergeSignal<A> {}
+
+    /** The run was closed, which ends it. */
+    record Closed<A>() implements MergeSignal<A> {}
   }
 
   /**
@@ -189,13 +193,16 @@ public final class VStreamPar {
    *
    * <p>Each run of the pulled {@code VTask} starts a virtual thread that reads the source and forks
    * each element's task. A tail the stream gives keeps its step, so pulling it again gives the same
-   * step. A failed element of the source, such as one whose {@link VStream#mapTask} task failed, is
-   * handed on as it is read. A task that fails, or gives null, hands on a failed element as it
-   * completes, in completion order, as a result is handed on. The stream goes on after either, so a
-   * {@link VStream#recover} after it gives a value in its place. If a task is interrupted, or the
-   * function fails, the tasks still running are cancelled, the source is closed where the reading
-   * got to, and the stream fails with that failure, so a {@code recover} after it ends there. If a
-   * pull from the source fails, the tasks already running finish, and their results come before the
+   * step. A pull that need not wait gives its step on an interrupted thread too. An interrupt of
+   * the pulling thread that stops a wait throws {@link InterruptedException}, with the interrupt
+   * status set again, and keeps nothing, so pulling that tail again waits again. A failed element
+   * of the source, such as one whose {@link VStream#mapTask} task failed, is handed on as it is
+   * read. A task that fails, or gives null, hands on a failed element as it completes, in
+   * completion order, as a result is handed on. The stream goes on after either, so a {@link
+   * VStream#recover} after it gives a value in its place. If a task is interrupted, or the function
+   * fails, the tasks still running are cancelled, the source is closed where the reading got to,
+   * and the stream fails with that failure, so a {@code recover} after it ends there. If a pull
+   * from the source fails, the tasks already running finish, and their results come before the
    * failure; an interrupt cancels them at once. A function that closes a tail of its own run gets
    * what closing the source throws. Closing the tail a run holds part-way, as {@link VStream#take}
    * does once it has its elements, cancels the tasks still running and closes the source. A run
@@ -298,6 +305,17 @@ public final class VStreamPar {
    * since the run has already stopped. Closing the merged stream itself stops no run's producer,
    * since several runs may read it at once; before any run, it closes the sources.
    *
+   * <p>With more than one source, once a tail's pulled {@code VTask} has given a step, or a
+   * source's failure, it gives the same one each time it runs. So a tail read twice gives the same
+   * elements, as far as the first read went, and a tail you hold keeps every step read after it. A
+   * pull that need not wait gives its step on an interrupted thread too. An interrupt of the
+   * pulling thread that stops a wait throws {@link InterruptedException}, with the interrupt status
+   * set again, and keeps nothing, so pulling that tail again waits again. Running the head's pulled
+   * {@code VTask} again starts another run. A read that stops early, as {@code take} does, closes
+   * the run. A tail first pulled after that gives {@code Done}, and so does a pull still waiting
+   * when the run is closed, once the sources are closed, so a finaliser after the merge runs after
+   * theirs.
+   *
    * <p>With more than one source, the sources are read on threads the merge starts, which do not
    * see the caller's {@code ScopedValue} bindings, and each is read as fast as it gives elements,
    * with the elements not yet pulled held without a limit. A merge of one stream is that stream.
@@ -327,18 +345,7 @@ public final class VStreamPar {
     // Each run of the pulled VTask starts its own producer, so producer threads are not started
     // until the first pull runs. Only the run's own tails reach its producer.
     return DeferredStream.opening(
-        VTask.delay(
-            () -> {
-              LinkedBlockingQueue<MergeSignal<A>> queue = new LinkedBlockingQueue<>();
-              AtomicBoolean cancelled = new AtomicBoolean(false);
-
-              // Background thread manages a StructuredTaskScope with one subtask per source.
-              // Each subtask pulls elements and pushes them to the shared queue.
-              Thread producer =
-                  Thread.ofVirtual().start(() -> runMergeScope(streams, queue, cancelled));
-
-              return mergeFromQueue(queue, sourceCount, cancelled, producer);
-            }),
+        VTask.delay(() -> new MergeTail<>(MergeRun.start(streams), sourceCount)),
         streams.toArray(VStream<?>[]::new));
   }
 
@@ -461,82 +468,132 @@ public final class VStreamPar {
   }
 
   /**
-   * Builds a {@code VStream} that pulls elements from the merge queue. Each pull blocks on {@link
-   * LinkedBlockingQueue#take()} until a signal arrives.
-   *
-   * <p>The returned stream overrides {@link VStream#close()} to set the {@code cancelled} flag and
-   * interrupt the producer, which signals the source subtasks to stop, then waits while the
-   * producer closes the sources that did not finish. This is essential for preventing memory leaks
-   * when the consumer terminates early (e.g. via {@link VStream#take}).
-   *
-   * @param queue the shared queue populated by source-consuming subtasks.
-   * @param remainingSources the number of source streams that have not yet sent {@link
-   *     MergeSignal.SourceDone}.
-   * @param cancelled shared cancellation flag; set to {@code true} to stop producers.
-   * @param producer the background producer thread to join on close.
+   * One run of a {@link #merge}: the queue its sources fill, the flag that tells them to stop, the
+   * producer thread that reads them and then closes those that did not finish, and whether a close
+   * has begun.
    */
-  private static <A> VStream<A> mergeFromQueue(
-      LinkedBlockingQueue<MergeSignal<A>> queue,
-      int remainingSources,
-      AtomicBoolean cancelled,
-      Thread producer) {
-    // No guard needed: merge() guarantees remainingSources >= 2 on the initial call,
-    // and recursive calls pass newRemaining >= 1 (the newRemaining <= 0 branch yields Done).
-    return new VStream<>() {
-      @Override
-      public VTask<VStream.Step<A>> pull() {
-        return () -> {
-          MergeSignal<A> signal;
-          try {
-            signal = queue.take();
-          } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw e;
-          }
-          return switch (signal) {
-            case MergeSignal.Element<A> e ->
-                new VStream.Step.Emit<>(
-                    e.value(), mergeFromQueue(queue, remainingSources, cancelled, producer));
-            case MergeSignal.SourceDone<A> _ -> {
-              int newRemaining = remainingSources - 1;
-              if (newRemaining <= 0) {
-                yield new VStream.Step.Done<>();
-              }
-              yield new VStream.Step.Skip<>(
-                  mergeFromQueue(queue, newRemaining, cancelled, producer));
-            }
-            case MergeSignal.SourceError<A> err -> {
-              // Stop this run before failing, since a consumer reading through a stream that
-              // keeps nothing it built has nothing that reaches it. The failure is the source's
-              // own, an InterruptedException included, so it is thrown outside the take's catch
-              Throwable failure = err.cause();
-              Closing.runAfterFailure(close(), failure);
-              throw failure;
-            }
-          };
-        };
-      }
+  private static final class MergeRun<A> {
 
-      @Override
-      public VTask<Unit> close() {
-        return VTask.delay(
-            () -> {
-              cancelled.set(true);
-              queue.clear();
-              // Interrupt the producer so a source blocked in a pull stops; its scope stops the
-              // others, then the producer closes the sources that did not finish. Wait for that
-              // with an interrupt already pending held back, as cleanup runs, so the sources are
-              // closed when this returns; an interrupt that arrives while waiting stops the wait
-              producer.interrupt();
-              try {
-                Cleanup.withInterruptCleared(producer::join);
-              } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-              }
-              return Unit.INSTANCE;
-            });
+    private final LinkedBlockingQueue<MergeSignal<A>> queue;
+    // Tells the sources to stop, which a source's failure sets too
+    private final AtomicBoolean cancelled;
+    private final Thread producer;
+    // Set only by close, so a source's failure is not taken for one
+    private final AtomicBoolean closed = new AtomicBoolean();
+
+    private MergeRun(
+        LinkedBlockingQueue<MergeSignal<A>> queue, AtomicBoolean cancelled, Thread producer) {
+      this.queue = queue;
+      this.cancelled = cancelled;
+      this.producer = producer;
+    }
+
+    /** Starts a run over the sources, whose producer begins reading them at once. */
+    static <A> MergeRun<A> start(List<VStream<A>> streams) {
+      LinkedBlockingQueue<MergeSignal<A>> queue = new LinkedBlockingQueue<>();
+      AtomicBoolean cancelled = new AtomicBoolean();
+      // A StructuredTaskScope with one subtask per source, each pushing what it reads to the queue
+      Thread producer = Thread.ofVirtual().start(() -> runMergeScope(streams, queue, cancelled));
+      return new MergeRun<>(queue, cancelled, producer);
+    }
+
+    /**
+     * Gives the run's next signal, as {@link TakeOnceTail#pollOrTake} does. Once the run is closed,
+     * any signal is {@link MergeSignal.Closed}, given once the producer has closed the sources, so
+     * a pull that waited through the close ends after their finalisers, even if a source sent one
+     * more element as it stopped, or an interrupt stopped the close's own wait. The run stays
+     * closed for any position pulled after, an interrupted one included.
+     */
+    MergeSignal<A> take() throws InterruptedException {
+      MergeSignal<A> signal = TakeOnceTail.pollOrTake(queue);
+      if (!closed.get()) {
+        return signal;
       }
-    };
+      queue.add(new MergeSignal.Closed<>());
+      // A run whose sources are closed needs no wait, so a pull then gives Done on an interrupted
+      // thread too
+      if (producer.isAlive()) {
+        producer.join();
+      }
+      return new MergeSignal.Closed<>();
+    }
+
+    /**
+     * Stops the run, so a consumer that stops early leaves no source being read. It interrupts the
+     * producer, so a source blocked in a pull stops; the producer's scope stops the others, then
+     * the producer closes the sources that did not finish. This waits for that with an interrupt
+     * already pending held back, as cleanup runs, so the sources are closed when it returns; an
+     * interrupt that arrives while it waits stops the wait. A position first pulled after this, or
+     * one waiting for a signal, then gives {@code Done} once the sources are closed.
+     */
+    VTask<Unit> close() {
+      return VTask.delay(
+          () -> {
+            // A later close leaves the Closed an earlier one added, so a pull meanwhile ends
+            if (!closed.getAndSet(true)) {
+              queue.clear();
+            }
+            cancelled.set(true);
+            producer.interrupt();
+            try {
+              Cleanup.withInterruptCleared(producer::join);
+            } catch (InterruptedException e) {
+              Thread.currentThread().interrupt();
+            }
+            // Drop what the sources sent as they stopped, which nothing will read, and wake a
+            // pull that waits
+            queue.clear();
+            queue.add(new MergeSignal.Closed<>());
+            return Unit.INSTANCE;
+          });
+    }
+  }
+
+  /**
+   * A position in one run of a {@link #merge}, a {@link TakeOnceTail} over the run's queue: its
+   * first pull takes the next signal, and it keeps the step that gives, or the failure, so pulling
+   * it again gives the same step. Closing it stops the run.
+   */
+  private static final class MergeTail<A> extends TakeOnceTail<MergeSignal<A>, A> {
+
+    private final MergeRun<A> run;
+    // The sources that have not yet sent SourceDone, at least one
+    private final int remainingSources;
+
+    MergeTail(MergeRun<A> run, int remainingSources) {
+      this.run = run;
+      this.remainingSources = remainingSources;
+    }
+
+    @Override
+    MergeSignal<A> nextSignal() throws InterruptedException {
+      return run.take();
+    }
+
+    @Override
+    VStream.Step<A> stepFor(MergeSignal<A> signal) throws Throwable {
+      return switch (signal) {
+        case MergeSignal.Element<A> e ->
+            new VStream.Step.Emit<>(e.value(), new MergeTail<>(run, remainingSources));
+        case MergeSignal.SourceDone<A> _ ->
+            remainingSources == 1
+                ? new VStream.Step.Done<>()
+                : new VStream.Step.Skip<>(new MergeTail<>(run, remainingSources - 1));
+        case MergeSignal.SourceError<A> err -> {
+          // Stop this run before failing, since a consumer reading through a stream that keeps
+          // nothing it built has nothing that reaches it
+          Throwable cause = err.cause();
+          Closing.runAfterFailure(close(), cause);
+          throw cause;
+        }
+        case MergeSignal.Closed<A> _ -> new VStream.Step.Done<>();
+      };
+    }
+
+    @Override
+    public VTask<Unit> close() {
+      return run.close();
+    }
   }
 
   /**

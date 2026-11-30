@@ -11,11 +11,14 @@ import com.google.testing.compile.Compilation;
 import com.google.testing.compile.JavaFileObjects;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Stream;
 import javax.tools.JavaFileObject;
 import org.assertj.core.api.Assertions;
 import org.higherkindedj.hkt.validated.Validated;
+import org.higherkindedj.optics.Iso;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -28,15 +31,17 @@ import org.junit.jupiter.params.provider.MethodSource;
  * total optic can hand it over. Such a full mapping offers no {@code asIso()}, and such a
  * projection maps as the validated {@code patch}, with no {@code asLens()}, as a bean's guarded
  * read does. The same holds where the {@code null} sits inside the value, at any level the copy
- * reaches: a list's element, a map's value, an array's element, or one inside an {@code Optional}.
+ * reaches: a list's element, a map's value or key, an array's element, or one inside an {@code
+ * Optional}. A map's key is read at its level, and {@code parse} reports a {@code null} one, and a
+ * key that is itself a container is read inside, as {@code parse} scans it.
  *
  * <p>A type is read as the record declares it and as it is instantiated. A type variable with no
  * nullness of its own stands for its type argument, read where that argument is written and in the
  * Impl's package, and an unannotated one in a {@code @NullMarked} scope may not hold a {@code
  * null}; an annotated use decides alone. A wildcard is read through its bound. A pair whose sides
  * agree, or where either side says nothing about {@code null}, keeps the optic it has always had,
- * as do a domain whose canonical constructor takes the {@code null}, a primitive, a map's keys,
- * which {@code parse} does not scan, and an {@code Optional}, which cannot hold a {@code null}
+ * as do a domain whose canonical constructor takes the {@code null}, a primitive, a key read
+ * through {@code ? super} or a raw map, and an {@code Optional}, which cannot hold a {@code null}
  * itself.
  *
  * <p>Every spec shares one javac run, under every lint but the processing one, as errors, and is
@@ -79,13 +84,76 @@ class NullableReadIntoNonNullTest {
           package com.loose;
 
           import com.marked.Wires;
+          import java.util.ArrayList;
+          import java.util.List;
           import org.higherkindedj.optics.annotations.Flatten;
           import org.higherkindedj.optics.annotations.GenerateMapping;
           import org.higherkindedj.optics.annotations.MappingSpec;
+          import org.jspecify.annotations.NonNull;
           import org.jspecify.annotations.Nullable;
 
           public final class LooseSpecs {
             private LooseSpecs() {}
+
+            public record TagsDto(List<@Nullable String> tags) {}
+
+            // Only the canonical constructor, which parse calls, rules a null element out.
+            public record Guarded(List<String> tags) {
+              public Guarded(List<@NonNull String> tags) {
+                this.tags = tags;
+              }
+            }
+
+            @GenerateMapping
+            public interface GuardedMapping extends MappingSpec<Guarded, TagsDto> {}
+
+            // The constructor takes a null element, but parse refuses the one its component rules
+            // out.
+            public record Loosened(List<@NonNull String> tags) {
+              public Loosened(List<@Nullable String> tags) {
+                this.tags = tags.stream().filter(tag -> tag != null).toList();
+              }
+            }
+
+            @GenerateMapping
+            public interface LoosenedMapping extends MappingSpec<Loosened, TagsDto> {}
+
+            // Below a type variable, its argument is read where the spec writes it, which says
+            // nothing, but the variable's own bound rules a null out where it is declared, at
+            // every level inside it, and through a variable it names.
+            @GenerateMapping
+            public interface LooseRacksMapping
+                extends MappingSpec<Wires.Racks<List<String>>, Wires.HoledRacks> {}
+
+            @GenerateMapping
+            public interface LinkedMapping
+                extends MappingSpec<Wires.Linked<String, List<String>>, Wires.HoledGrid> {}
+
+            @GenerateMapping
+            public interface CubeMapping
+                extends MappingSpec<Wires.Cube<List<List<String>>>, Wires.HoledCube> {}
+
+            // Unannotated, through an intersection either way round, through another variable,
+            // and through an Iterable.
+            @GenerateMapping
+            public interface PlainRacksMapping
+                extends MappingSpec<Wires.PlainRacks<List<String>>, Wires.HoledRacks> {}
+
+            @GenerateMapping
+            public interface RankedMapping
+                extends MappingSpec<Wires.Ranked<ArrayList<String>>, Wires.HoledArrayRows> {}
+
+            @GenerateMapping
+            public interface SerialMapping
+                extends MappingSpec<Wires.Serial<ArrayList<String>>, Wires.HoledArrayRows> {}
+
+            @GenerateMapping
+            public interface ChainedMapping
+                extends MappingSpec<Wires.Chained<List<String>, List<String>>, Wires.HoledGrid> {}
+
+            @GenerateMapping
+            public interface IteratedMapping
+                extends MappingSpec<Wires.Iterated<List<String>>, Wires.HoledGrid> {}
 
             // The argument the spec writes says nothing, here and where the Impl is declared.
             @GenerateMapping
@@ -118,6 +186,7 @@ class NullableReadIntoNonNullTest {
           """
           package com.marked;
 
+          import java.io.Serializable;
           import java.lang.annotation.ElementType;
           import java.lang.annotation.Target;
           import java.util.ArrayList;
@@ -125,6 +194,8 @@ class NullableReadIntoNonNullTest {
           import java.util.List;
           import java.util.Map;
           import java.util.Optional;
+          import java.util.RandomAccess;
+          import java.util.Set;
           import org.higherkindedj.optics.annotations.Flatten;
           import org.higherkindedj.optics.annotations.GenerateMapping;
           import org.higherkindedj.optics.annotations.MappingSpec;
@@ -274,6 +345,105 @@ class NullableReadIntoNonNullTest {
 
             @GenerateMapping
             public interface HoledLookupMapping extends MappingSpec<Lookup, HoledLookup> {}
+
+            // A map's key, at any level the copy reaches.
+            public record Keyed(Map<String, String> byKey) {}
+
+            public record HoledKeys(Map<@Nullable String, String> byKey) {}
+
+            @GenerateMapping
+            public interface HoledKeysMapping extends MappingSpec<Keyed, HoledKeys> {}
+
+            public record HoledKeyLookup(Inverted<String, @Nullable String> byKey) {}
+
+            @GenerateMapping
+            public interface HoledKeyLookupMapping extends MappingSpec<Lookup, HoledKeyLookup> {}
+
+            public record KeyRows(List<Map<String, String>> rows) {}
+
+            public record HoledKeyRows(List<Map<@Nullable String, String>> rows) {}
+
+            @GenerateMapping
+            public interface HoledKeyRowsMapping extends MappingSpec<KeyRows, HoledKeyRows> {}
+
+            public record MaybeKeys(Optional<Map<String, String>> byKey) {}
+
+            public record HoledMaybeKeys(Optional<Map<@Nullable String, String>> byKey) {}
+
+            @GenerateMapping
+            public interface HoledMaybeKeysMapping extends MappingSpec<MaybeKeys, HoledMaybeKeys> {}
+
+            public record WildKeys(Map<? extends String, String> byKey) {}
+
+            public record HoledWildKeys(Map<? extends @Nullable String, String> byKey) {}
+
+            @GenerateMapping
+            public interface HoledWildKeysMapping extends MappingSpec<WildKeys, HoledWildKeys> {}
+
+            public record Shelf(String id, Map<String, String> byKey) {}
+
+            @GenerateMapping
+            public interface HoledKeysViewMapping extends MappingSpec<Shelf, HoledKeys> {}
+
+            // Inside a key that is itself a container, at any level the copy reaches.
+            public record PathKeyed(Map<List<String>, String> byPath) {}
+
+            public record HoledPathKeys(Map<List<@Nullable String>, String> byPath) {}
+
+            @GenerateMapping
+            public interface HoledPathKeysMapping extends MappingSpec<PathKeyed, HoledPathKeys> {}
+
+            public record PathRows(List<Map<Set<String>, String>> rows) {}
+
+            public record HoledPathRows(List<Map<Set<@Nullable String>, String>> rows) {}
+
+            @GenerateMapping
+            public interface HoledPathRowsMapping extends MappingSpec<PathRows, HoledPathRows> {}
+
+            public record PathShelf(String id, Map<List<String>, String> byPath) {}
+
+            @GenerateMapping
+            public interface HoledPathKeysViewMapping extends MappingSpec<PathShelf, HoledPathKeys> {}
+
+            // A key a type variable leaves to its argument, which the spec supplies.
+            public record KeyedBy<K extends @Nullable Object>(Map<K, String> byKey) {}
+
+            @GenerateMapping
+            public interface KeyedByMapping extends MappingSpec<Keyed, KeyedBy<@Nullable String>> {}
+
+            public record Slot<T extends @Nullable Object>(T byKey) {}
+
+            @GenerateMapping
+            public interface SlotMapping
+                extends MappingSpec<Keyed, Slot<Map<@Nullable String, String>>> {}
+
+            // An annotated type variable names no key of its own, so its argument's is read.
+            public record PinnedKeys<M extends Map<@Nullable String, String>>(@NonNull M byKey) {}
+
+            @GenerateMapping
+            public interface PinnedKeysMapping
+                extends MappingSpec<Keyed, PinnedKeys<Map<@Nullable String, String>>> {}
+
+            public record PinnedValues<M extends Map<String, @Nullable String>>(@NonNull M labels) {}
+
+            @GenerateMapping
+            public interface PinnedValuesMapping
+                extends MappingSpec<Labels, PinnedValues<Map<String, @Nullable String>>> {}
+
+            // A bound that names no array says nothing of one.
+            public record ArrayItems<T extends @Nullable Object>(List<@NonNull T> rows) {}
+
+            public record HoledArrayItems(List<@Nullable String[]> rows) {}
+
+            @GenerateMapping
+            public interface ArrayItemsMapping
+                extends MappingSpec<ArrayItems<String[]>, HoledArrayItems> {}
+
+            public record PinnedTags<L extends List<@Nullable String>>(@NonNull L codes) {}
+
+            @GenerateMapping
+            public interface PinnedTagsMapping
+                extends MappingSpec<Codes, PinnedTags<List<@Nullable String>>> {}
 
             // Nullness a generic record leaves to its type argument, which the spec supplies.
             public record Form<T extends @Nullable Object>(T title) {}
@@ -457,17 +627,99 @@ class NullableReadIntoNonNullTest {
             @GenerateMapping
             public interface HolesMapping extends MappingSpec<Holes, HoledList> {}
 
-            public record Keyed(Map<String, String> byKey) {}
-
-            public record HoledKeys(Map<@Nullable String, String> byKey) {}
-
-            @GenerateMapping
-            public interface HoledKeysMapping extends MappingSpec<Keyed, HoledKeys> {}
-
-            public record HoledKeyLookup(Inverted<String, @Nullable String> byKey) {}
+            // Keys whose sides agree, or that say nothing.
+            public record NullableKeys(Map<@Nullable String, String> byKey) {}
 
             @GenerateMapping
-            public interface HoledKeyLookupMapping extends MappingSpec<Lookup, HoledKeyLookup> {}
+            public interface NullableKeysMapping extends MappingSpec<NullableKeys, HoledKeys> {}
+
+            public record SuperKeys(Map<? super String, String> byKey) {}
+
+            public record HoledSuperKeys(Map<? super @Nullable String, String> byKey) {}
+
+            @GenerateMapping
+            public interface HoledSuperKeysMapping extends MappingSpec<SuperKeys, HoledSuperKeys> {}
+
+            public record NullablePathKeys(Map<List<@Nullable String>, String> byPath) {}
+
+            @GenerateMapping
+            public interface NullablePathKeysMapping
+                extends MappingSpec<NullablePathKeys, HoledPathKeys> {}
+
+            public record SuperPathKeys(Map<List<? super String>, String> byPath) {}
+
+            public record HoledSuperPathKeys(Map<List<? super @Nullable String>, String> byPath) {}
+
+            @GenerateMapping
+            public interface HoledSuperPathKeysMapping
+                extends MappingSpec<SuperPathKeys, HoledSuperPathKeys> {}
+
+            @SuppressWarnings("rawtypes")
+            public record RawKeys(Map byKey) {}
+
+            @SuppressWarnings("rawtypes")
+            public record RawKeysDto(Map byKey) {}
+
+            @GenerateMapping
+            public interface RawKeysMapping extends MappingSpec<RawKeys, RawKeysDto> {}
+
+            public record Holding<M extends Map<String, String>>(M byKey) {}
+
+            public record HoldingDto<M extends Map<String, String>>(M byKey) {}
+
+            @GenerateMapping
+            public interface HoldingMapping<M extends Map<String, String>>
+                extends MappingSpec<Holding<M>, HoldingDto<M>> {}
+
+            // javac takes ? and ? extends Object for one argument: a key unnamed says nothing.
+            public record AnyKeys(Map<?, String> byKey) {}
+
+            public record ObjectKeys(Map<? extends @Nullable Object, String> byKey) {}
+
+            @GenerateMapping
+            public interface AnyKeysMapping extends MappingSpec<AnyKeys, ObjectKeys> {}
+
+            // A domain variable whose argument may hold a null takes the wire's nulls.
+            public record OpenRows<T extends @Nullable Object>(List<@NonNull T> rows) {}
+
+            @GenerateMapping
+            public interface OpenRowsMapping
+                extends MappingSpec<OpenRows<List<@Nullable String>>, HoledGrid> {}
+
+            // A variable inside a bound stands for its own argument: its bound decides, not the
+            // scope it is read in.
+            public record Paired<E extends @Nullable Object, L extends List<E>>(
+                List<@NonNull L> rows) {}
+
+            @GenerateMapping
+            public interface PairedMapping
+                extends MappingSpec<Paired<@Nullable String, List<@Nullable String>>, HoledGrid> {}
+
+            // Bounds the unmarked package's specs read.
+            public record Linked<E, L extends List<E>>(List<@NonNull L> rows) {}
+
+            public record Cube<L extends List<List<String>>>(List<@NonNull L> grid) {}
+
+            public record HoledCube(List<List<List<@Nullable String>>> grid) {}
+
+            public record PlainRacks<L extends List<String>>(List<L> racks) {}
+
+            public record Ranked<L extends List<String> & RandomAccess>(List<@NonNull L> rows) {}
+
+            public record Serial<L extends Serializable & List<String>>(List<@NonNull L> rows) {}
+
+            public record Chained<M extends List<String>, L extends M>(List<@NonNull L> rows) {}
+
+            public record Iterated<L extends Iterable<String>>(List<@NonNull L> rows) {}
+
+            public record HoledArrayRows(List<ArrayList<@Nullable String>> rows) {}
+
+            public record AnyKeyRows(List<Map<?, String>> rows) {}
+
+            public record ObjectKeyRows(List<Map<? extends @Nullable Object, String>> rows) {}
+
+            @GenerateMapping
+            public interface AnyKeyRowsMapping extends MappingSpec<AnyKeyRows, ObjectKeyRows> {}
 
             public record HoledOptional(Optional<@Nullable List<String>> maybe) {}
 
@@ -547,6 +799,92 @@ class NullableReadIntoNonNullTest {
 
             @GenerateMapping
             public interface NoteViewMapping extends MappingSpec<Note, DraftDto> {}
+
+            // A wire whose own accessor answers a null its component does not declare, which the
+            // optic calls: at the top, inside the value, and on a projection.
+            public record Contact(String email) {}
+
+            public record AccessorDto(String email) {
+              public @Nullable String email() {
+                return email.isBlank() ? null : email;
+              }
+            }
+
+            @GenerateMapping
+            public interface AccessorMapping extends MappingSpec<Contact, AccessorDto> {}
+
+            public record Roll(List<String> names) {}
+
+            public record AccessorRollDto(List<String> names) {
+              public List<@Nullable String> names() {
+                return names;
+              }
+            }
+
+            @GenerateMapping
+            public interface AccessorRollMapping extends MappingSpec<Roll, AccessorRollDto> {}
+
+            public record Member(String id, String nick) {}
+
+            public record AccessorNickView(String nick) {
+              public @Nullable String nick() {
+                return nick.isBlank() ? null : nick;
+              }
+            }
+
+            @GenerateMapping
+            public interface AccessorNickViewMapping extends MappingSpec<Member, AccessorNickView> {}
+
+            // An annotation that reaches only the field once the record declares its accessor.
+            public record LegacyFieldDto(@com.legacy.Nullable String email) {
+              public String email() {
+                return email;
+              }
+            }
+
+            @GenerateMapping
+            public interface LegacyFieldMapping extends MappingSpec<Contact, LegacyFieldDto> {}
+
+            // An accessor stricter than its component still costs the optic: the component says
+            // what the wire holds, inside the value and through a type argument.
+            public record StrictRollDto(List<@Nullable String> names) {
+              public List<String> names() {
+                return names.stream().filter(name -> name != null).toList();
+              }
+            }
+
+            @GenerateMapping
+            public interface StrictRollMapping extends MappingSpec<Roll, StrictRollDto> {}
+
+            public record StrictBox<T extends @Nullable Object>(T email) {
+              public @NonNull T email() {
+                return java.util.Objects.requireNonNull(email);
+              }
+            }
+
+            @GenerateMapping
+            public interface StrictBoxMapping extends MappingSpec<Contact, StrictBox<@Nullable String>> {}
+
+            // An accessor whose type variable leaves its nullness to the argument costs it too.
+            public record DeferredBox<T extends @Nullable Object>(@NonNull T email) {
+              public T email() {
+                return email;
+              }
+            }
+
+            @GenerateMapping
+            public interface DeferredBoxMapping
+                extends MappingSpec<Contact, DeferredBox<@Nullable String>> {}
+
+            // An accessor of the record's own that declares nothing nullable keeps the optic.
+            public record PlainAccessorDto(String email) {
+              public String email() {
+                return email;
+              }
+            }
+
+            @GenerateMapping
+            public interface PlainAccessorMapping extends MappingSpec<Contact, PlainAccessorDto> {}
           }
           """);
 
@@ -591,7 +929,26 @@ class NullableReadIntoNonNullTest {
         "LabelledMapping",
         "NestedMapping",
         "ArrayRowsMapping",
-        "WildRowsMapping");
+        "WildRowsMapping",
+        "HoledKeysMapping",
+        "HoledKeyLookupMapping",
+        "HoledKeyRowsMapping",
+        "HoledMaybeKeysMapping",
+        "HoledWildKeysMapping",
+        "HoledPathKeysMapping",
+        "HoledPathRowsMapping",
+        "KeyedByMapping",
+        "SlotMapping",
+        "PinnedKeysMapping",
+        "PinnedValuesMapping",
+        "PinnedTagsMapping",
+        "ArrayItemsMapping",
+        "AccessorMapping",
+        "AccessorRollMapping",
+        "LegacyFieldMapping",
+        "StrictRollMapping",
+        "StrictBoxMapping",
+        "DeferredBoxMapping");
   }
 
   @ParameterizedTest(name = "{0}")
@@ -618,8 +975,16 @@ class NullableReadIntoNonNullTest {
         "DefaultedMapping",
         "LooseCodesMapping",
         "HolesMapping",
-        "HoledKeysMapping",
-        "HoledKeyLookupMapping",
+        "NullableKeysMapping",
+        "HoledSuperKeysMapping",
+        "NullablePathKeysMapping",
+        "HoledSuperPathKeysMapping",
+        "RawKeysMapping",
+        "HoldingMapping",
+        "AnyKeysMapping",
+        "AnyKeyRowsMapping",
+        "OpenRowsMapping",
+        "PairedMapping",
         "HoledOptionalMapping",
         "RawMapping",
         "RosterMapping",
@@ -634,7 +999,8 @@ class NullableReadIntoNonNullTest {
         "AnyListMapping",
         "RawRosterMapping",
         "ShelvingMapping",
-        "IntsMapping");
+        "IntsMapping",
+        "PlainAccessorMapping");
   }
 
   @ParameterizedTest(name = "{0}")
@@ -645,16 +1011,46 @@ class NullableReadIntoNonNullTest {
   }
 
   static Stream<String> aProjectionMapsAsThePatch() {
-    return Stream.of("AccountViewMapping", "HoledTagsMapping");
+    return Stream.of(
+        "AccountViewMapping",
+        "HoledTagsMapping",
+        "HoledKeysViewMapping",
+        "HoledPathKeysViewMapping",
+        "AccessorNickViewMapping");
   }
 
   @Test
   @DisplayName(
-      "a spec in a package that says nothing writes arguments that say nothing, but a flattened"
-          + " group's arguments are written by its domain, and a non-null bound holds")
+      "a spec in a package that says nothing writes arguments that say nothing, below a type"
+          + " variable too, but a flattened group's arguments are written by its domain, and a"
+          + " non-null bound holds, at its own level and at every level inside it, as does a"
+          + " canonical constructor's parameter that rules a null element out, beside its"
+          + " component")
   void aSpecOutsideTheMarkedPackage() {
     Assertions.assertThat(methodsOfImpl("com.loose.LooseSpecsLooseBagMappingImpl"))
         .contains("asIso");
+    Stream.of("GuardedMapping", "LoosenedMapping")
+        .forEach(
+            spec ->
+                Assertions.assertThat(methodsOfImpl("com.loose.LooseSpecs" + spec + "Impl"))
+                    .as(spec)
+                    .contains("build", "parse")
+                    .doesNotContain("asIso"));
+    Stream.of(
+            "LooseRacksMapping",
+            "LinkedMapping",
+            "CubeMapping",
+            "PlainRacksMapping",
+            "RankedMapping",
+            "SerialMapping",
+            "ChainedMapping",
+            "IteratedMapping")
+        .forEach(
+            spec ->
+                Assertions.assertThat(methodsOfImpl("com.loose.LooseSpecs" + spec + "Impl"))
+                    .as(spec)
+                    .contains("build", "parse")
+                    .doesNotContain("asIso"));
     Assertions.assertThat(methodsOfImpl("com.loose.LooseSpecsLooseItemMappingImpl"))
         .contains("asIso");
     Assertions.assertThat(methodsOfImpl("com.loose.LooseSpecsNamedOrderMappingImpl"))
@@ -672,8 +1068,10 @@ class NullableReadIntoNonNullTest {
   }
 
   @Test
-  @DisplayName("parse and the patch locate the null the optics would have handed over")
-  void parseAndThePatchLocateTheNull() throws ReflectiveOperationException {
+  @DisplayName(
+      "parse and the patch report the null the optics would have handed over, a map's key, and"
+          + " one inside a key, included")
+  void parseAndThePatchReportTheNull() throws ReflectiveOperationException {
     Object customers = compiled.instance(implOf("CustomerMapping"));
     Object empty =
         compiled
@@ -698,6 +1096,76 @@ class NullableReadIntoNonNullTest {
     assertThatValidated(validated(invoke(accounts, "patch", account, renamed)))
         .isValid()
         .hasValue(compiled.newInstance(PKG + ".Wires$Account", "a1", "Bo"));
+
+    Object keyless = wire("HoledKeys", Map.class, nullKeyed());
+    assertThatValidated(
+            validated(invoke(compiled.instance(implOf("HoledKeysMapping")), "parse", keyless)))
+        .isInvalid()
+        .hasFieldErrors("byKey: must not contain a null key");
+    Object shelf =
+        compiled
+            .loadClass(PKG + ".Wires$Shelf")
+            .getDeclaredConstructor(String.class, Map.class)
+            .newInstance("s1", Map.of("a", "b"));
+    assertThatValidated(
+            validated(
+                invoke(compiled.instance(implOf("HoledKeysViewMapping")), "patch", shelf, keyless)))
+        .isInvalid()
+        .hasFieldErrors("byKey: must not contain a null key");
+
+    Object holedPath = wire("HoledPathKeys", Map.class, Map.of(Arrays.asList("a", null), "v"));
+    assertThatValidated(
+            validated(
+                invoke(compiled.instance(implOf("HoledPathKeysMapping")), "parse", holedPath)))
+        .isInvalid()
+        .hasFieldErrors("byPath.[a, null].1: must not be null");
+    Object pathShelf =
+        compiled
+            .loadClass(PKG + ".Wires$PathShelf")
+            .getDeclaredConstructor(String.class, Map.class)
+            .newInstance("s1", Map.of(List.of("a"), "b"));
+    assertThatValidated(
+            validated(
+                invoke(
+                    compiled.instance(implOf("HoledPathKeysViewMapping")),
+                    "patch",
+                    pathShelf,
+                    holedPath)))
+        .isInvalid()
+        .hasFieldErrors("byPath.[a, null].1: must not be null");
+  }
+
+  @Test
+  @DisplayName(
+      "a mapping whose domain may hold a null key keeps asIso(), which copies the key that parse"
+          + " reports")
+  void aDomainThatHoldsANullKeyKeepsItsIso() throws ReflectiveOperationException {
+    Map<String, String> keys = nullKeyed();
+    Object holed = wire("HoledKeys", Map.class, keys);
+    Object agreeing = compiled.instance(implOf("NullableKeysMapping"));
+    assertThatValidated(validated(invoke(agreeing, "parse", holed)))
+        .isInvalid()
+        .hasFieldErrors("byKey: must not contain a null key");
+    @SuppressWarnings("unchecked")
+    Iso<Object, Object> iso = (Iso<Object, Object>) invoke(agreeing, "asIso");
+    Assertions.assertThat(invoke(iso.reverseGet(holed), "byKey")).isEqualTo(keys);
+  }
+
+  /** A map holding a null key, beside a present one. */
+  private static Map<String, String> nullKeyed() {
+    Map<String, String> keys = new HashMap<>();
+    keys.put(null, "v");
+    keys.put("k", "w");
+    return keys;
+  }
+
+  /** A wire of the given simple name, made by its one-component constructor. */
+  private static Object wire(String name, Class<?> component, Object value)
+      throws ReflectiveOperationException {
+    return compiled
+        .loadClass(PKG + ".Wires$" + name)
+        .getDeclaredConstructor(component)
+        .newInstance(value);
   }
 
   @Test

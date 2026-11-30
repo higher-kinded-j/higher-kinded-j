@@ -19,6 +19,12 @@ Each of these compiles with javac's `[removal]` warning, which fails a `-Werror`
 | `NaturalTransformation<F, G>`, in `org.higherkindedj.hkt.effect` | 0.6.0 | `Natural<F, G>`, which it extends | `ReplaceNaturalTransformationWithNatural` |
 | `FreePath.foldMapWith(interpreter, monad)` | 0.6.0 | `foldMap(interpreter, monad)` | `ReplaceNaturalTransformationWithNatural` |
 | `FreeApPath.foldMapWith(interpreter, applicative)` | 0.6.0 | `foldMapKind(interpreter, applicative)` | `ReplaceNaturalTransformationWithNatural` |
+| `WriterPath.listen(log)` | 0.6.0 | `tell(log)`, which appends the same log. `listen()` reads the log, as `MonadWriter.listen` does | `RenameWriterPathListenToTell` |
+| `ProcessorUtils.typeNameOf`, `resolvedTypeNameOf` and `typeVariableOf(parameter, targetPackage)`, in their forms that take no `Elements` | 0.6.0 | The same call with the round's `Elements` first, from `context.elements()` in a generator. In a generator, `context.typeNameOf(type)` replaces `typeNameOf(type, targetPackage)` | By hand |
+| `ProcessorUtils.typeVariableOf(parameter)` | 0.6.0 | `typeVariableOf(elements, parameter, targetPackage)` | By hand |
+| `TraversableGenerator.generateModifyF(component, recordClassName, allComponents, targetPackage)`, with the built-in generators' final forms of it | 0.6.0 | The `GenerationContext` form, naming each type with `context.typeNameOf(type)`; `context.targetPackage()` is the same package | By hand |
+| `BaseTraversableGenerator.getTypeArgumentName(component, index)` and `getTypeArgumentName(component, index, targetPackage)` | 0.6.0 | `getTypeArgumentName(component, index, context)`, or `getTypeArgumentName(component, index, naming)` in a body shared with the three-argument form | By hand |
+| `BaseTraversableGenerator.getGenericTypeName(component)`, with `ValidatedGenerator`'s | 0.6.0 | `getTypeArgumentName(component, 0, context)`, or index 1 for a `Validated` | By hand |
 
 ---
 
@@ -68,7 +74,7 @@ This release is not out yet. [Upgrading from 0.5.0](unreleased.md#upgrading) col
 
 0.6.0 brings back `fold` on `Try` and `TryPath`, failure first, so a success-first `fold` left over from 0.4.x compiles again wherever both its functions accept either argument, and runs the two the wrong way round. On a `Try<String>`, `t.fold(v -> true, e -> false)` gave `true` for a success on 0.4.x, and gives `true` for a failure on 0.6.0. A constant, `Object::toString` or `String::valueOf` in either place does the same. Nothing warns you, so a project on 0.4.x takes these steps in order, with `hkj-openrewrite` 0.6.x for each run:
 
-1. While the project still compiles against 0.4.x, run `MigrateDeprecationsTo0_5_0`, which swaps each success-first `fold` into `foldFailureFirst`, as [To 0.5.0](#to-050) says. Under `-Werror`, run `MigrateDeprecationsTo0_6_0` in the same pass.
+1. While the project still compiles against 0.4.x, run `MigrateDeprecationsTo0_5_0`, which swaps each success-first `fold` into `foldFailureFirst`, as [To 0.5.0](#to-050) says. Under `-Werror`, run `MigrateDeprecationsTo0_6_0` in the same pass. It also rewrites `Void` to `Unit`, which 0.4.x writes as a JSON string, so release nothing before step 3.
 2. Replace each jar compiled against 0.4.x: rebuild it from migrated source, or take a release of it built against 0.5.0 or later. Such a jar calls the same method signature, so on 0.6.0 it runs its `fold` calls swapped, or fails with a `ClassCastException` inside one, where on 0.5.0 it threw `NoSuchMethodError`.
 3. Move to 0.6.0, then run `MigrateDeprecationsTo0_7_0`, which renames each `foldFailureFirst` the swap wrote to `fold`. 0.6.0 deprecates `foldFailureFirst`, so until then a `-Werror` build fails, and a rewrite plugin that compiles the project first needs `-Werror` lifted for the run.
 
@@ -78,7 +84,20 @@ Already moved without step 1? Run it on your last commit on 0.4.x, or check each
 
 ## To 0.5.0 {#to-050}
 
-The 0.5.0 notes give the details in [Upgrading from 0.4.11](v0_5_0.md#upgrading). Run `MigrateDeprecationsTo0_5_0` first, while the project is still on 0.4.11, since its recipes find the APIs in [Removals in 0.5.0](#removals-in-050) only there. [Before you upgrade](v0_5_0.md#before-you-upgrade) lists that step and the others to take first. Then read [What a running program can notice](v0_5_0.md#runtime-changes), most of it about null values, because the compiler cannot point at those changes. Each entry in [What stops a build that compiled](v0_5_0.md#build-changes) fails at a line the message names, with its fix. That table's entries for a nullness checker leave out a lambda that returns null through `VTask.of`, `Try.of`, `IO.delay` or another factory taking a JDK `Supplier` or `Callable`. NullAway flags one only with the two options in [What a nullness checker sees](../hkts/core-concepts.md#what-a-nullness-checker-sees).
+The 0.5.0 notes give the details in [Upgrading from 0.4.11](v0_5_0.md#upgrading). Run `MigrateDeprecationsTo0_5_0` first, while the project is still on 0.4.11, since its recipes find the APIs in [Removals in 0.5.0](#removals-in-050) only there. Take `hkj-openrewrite` 0.6.0 or later for it, which rewrites `Void` to `Unit` where 0.5.0 only marks it, as [`Void` becomes `Unit`](../tooling/openrewrite.md#void-becomes-unit) explains. [Before you upgrade](v0_5_0.md#before-you-upgrade) lists that step and the others to take first. Then read [What a running program can notice](v0_5_0.md#runtime-changes), most of it about null values, because the compiler cannot point at those changes. Each entry in [What stops a build that compiled](v0_5_0.md#build-changes) fails at a line the message names, with its fix. That table's entries for a nullness checker leave out a lambda that returns null through `VTask.of`, `Try.of`, `IO.delay` or another factory taking a JDK `Supplier` or `Callable`. NullAway flags one only with the two options in [What a nullness checker sees](../hkts/core-concepts.md#what-a-nullness-checker-sees).
+
+Two more changes come with 0.5.0, and neither stops the build:
+
+- **A 200 response that answered `Right(null)` now sends no body**: on 0.4.x the handler wrote a JSON `null`. Its `Unit` replacement writes no body, as a `void` controller method does, so a client that parses the body notices. A 204 response is unchanged.
+- **`hkj-spring` brings Spring Boot 4.1's own changes**: under Gradle it raises your Spring Boot to 4.1.1, so read [Spring Boot 4.1's release notes](https://github.com/spring-projects/spring-boot/wiki/Spring-Boot-4.1-Release-Notes) too. Boot 4.1 split the servlet `OAuth2ResourceServerAutoConfiguration` in two, and silently skips an excluded class it cannot find, so excluding the old class excludes nothing. Name both new classes in its place:
+
+  ```properties
+  # Spring Boot 4.0
+  spring.autoconfigure.exclude=org.springframework.boot.security.oauth2.server.resource.autoconfigure.servlet.OAuth2ResourceServerAutoConfiguration
+  # Spring Boot 4.1
+  spring.autoconfigure.exclude=org.springframework.boot.security.oauth2.server.resource.autoconfigure.OAuth2ResourceServerAutoConfiguration,\
+    org.springframework.boot.security.oauth2.server.resource.autoconfigure.web.OAuth2ResourceServerWebSecurityAutoConfiguration
+  ```
 
 ---
 

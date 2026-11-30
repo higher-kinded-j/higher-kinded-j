@@ -6,6 +6,7 @@ import com.google.auto.service.AutoService;
 import com.palantir.javapoet.*;
 import java.io.IOException;
 import java.util.*;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
@@ -22,6 +23,7 @@ import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.type.TypeVariable;
 import javax.lang.model.util.ElementFilter;
+import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
 import org.higherkindedj.hkt.effect.annotation.GeneratePathBridge;
 import org.higherkindedj.hkt.effect.annotation.PathVia;
@@ -90,26 +92,135 @@ public class PathProcessor extends AbstractProcessor {
       ClassName.get("org.higherkindedj.hkt.effect", "OptionalPath");
   private static final ClassName IO_PATH = ClassName.get("org.higherkindedj.hkt.effect", "IOPath");
 
+  /**
+   * The interfaces waiting for a value or a type a later round brings (see {@link WaitingEffects}).
+   */
+  private final WaitingEffects waiting = new WaitingEffects(GeneratePathBridge.class);
+
   @Override
   public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
-    for (TypeElement annotation : annotations) {
-      Set<? extends Element> annotatedElements = roundEnv.getElementsAnnotatedWith(annotation);
-      for (Element element : annotatedElements) {
-        if (element.getKind() != ElementKind.INTERFACE) {
-          Diagnostics.error(
-              processingEnv.getMessager(),
-              element,
-              BRIDGE_TAG,
-              "'" + element.getSimpleName() + "' is not an interface.",
-              "The bridge holds one delegate and calls it through an interface reference, which is"
-                  + " the only shape it knows how to wrap.",
-              "Move @GeneratePathBridge onto the service interface, or extract one.");
-          continue;
-        }
-        writeBridgeClass((TypeElement) element);
+    Elements elements = processingEnv.getElementUtils();
+    for (Element element : waiting.round(elements, roundEnv)) {
+      if (element.getKind() != ElementKind.INTERFACE) {
+        Diagnostics.error(
+            processingEnv.getMessager(),
+            element,
+            BRIDGE_TAG,
+            "'" + element.getSimpleName() + "' is not an interface.",
+            "The bridge holds one delegate and calls it through an interface reference, which is"
+                + " the only shape it knows how to wrap.",
+            "Move @GeneratePathBridge onto the service interface, or extract one.");
+        continue;
+      }
+      TypeElement interfaceElement = (TypeElement) element;
+      List<WaitingEffects.Supertype> supertypes = WaitingEffects.supertypesOf(interfaceElement);
+      Optional<TypeMirror> hidden =
+          supertypes.stream()
+              .map(WaitingEffects.Supertype::type)
+              .filter(waiting::stale)
+              .findFirst();
+      if (hidden.isPresent()) {
+        refuseHiddenSupertype(interfaceElement, hidden.get());
+        continue;
+      }
+      // Each method refusal reads the signatures and members waited for, so the interface waits
+      // before any of them.
+      if (waiting.ready(elements, interfaceElement, unresolved(interfaceElement, supertypes))) {
+        writeBridgeClass(interfaceElement);
       }
     }
     return true;
+  }
+
+  /**
+   * Whether what the bridge reads is something javac could not resolve, which another processor may
+   * write: a value the interface's {@code GeneratePathBridge} sets, or one a {@code PathVia} sets
+   * on a method it bridges, inherited ones included, or a type.
+   *
+   * <p>A supertype counts wherever it is named, however far up, since one javac could not resolve
+   * hides the methods the interface inherits from it. Waiting for one a class file names is what
+   * lets a later round tell a hidden one, which is refused, from one still to come. javac reports
+   * one the classpath lacks where an interface in source reaches it; an interface read from its
+   * class file reaches one only where the classpath changed under the build that wrote it, and
+   * waits there for good. Otherwise a type counts where a declaration in source writes it (see
+   * {@link WaitingEffects#inSource}), each of which the bridge writes down: a supertype's type
+   * arguments, the bounds of the interface's type parameters, and the signature of each method it
+   * bridges. One a class file names is written down in full, as the class file names it.
+   *
+   * <p>A supertype javac hides though a round has brought it is refused before this is asked (see
+   * {@link #refuseHiddenSupertype}); a hidden type elsewhere is not waited for, and is named in
+   * full as javac's compile reads it.
+   */
+  private boolean unresolved(
+      TypeElement interfaceElement, List<WaitingEffects.Supertype> supertypes) {
+    Elements elements = processingEnv.getElementUtils();
+    List<ExecutableElement> bridged = pathViaMethodsOf(interfaceElement);
+    return WaitingEffects.unresolved(interfaceElement, GeneratePathBridge.class)
+        || bridged.stream().anyMatch(method -> WaitingEffects.unresolved(method, PathVia.class))
+        || supertypes.stream()
+            .flatMap(
+                supertype ->
+                    WaitingEffects.inSource(elements, supertype.declaration())
+                        ? WaitingEffects.partsOf(supertype.type())
+                        : Stream.of(supertype.type()))
+            .anyMatch(waiting::waitsFor)
+        || Stream.concat(
+                WaitingEffects.inSource(elements, interfaceElement)
+                    ? interfaceElement.getTypeParameters().stream()
+                        .flatMap(parameter -> parameter.getBounds().stream())
+                    : Stream.empty(),
+                bridged.stream()
+                    .filter(
+                        method ->
+                            WaitingEffects.inSource(
+                                elements, (TypeElement) method.getEnclosingElement()))
+                    .flatMap(PathProcessor::signatureOf))
+            .flatMap(WaitingEffects::partsOf)
+            .anyMatch(waiting::waitsFor);
+  }
+
+  /**
+   * A method's signature as it declares it: its return type, its parameter types, the types it
+   * throws, and the bounds of its type parameters, with the types of the annotations on each
+   * parameter, where javac keeps a type-use one it could not resolve (see {@link
+   * WaitingEffects#annotationTypesOf}).
+   */
+  private static Stream<TypeMirror> signatureOf(ExecutableElement method) {
+    return Stream.of(
+            Stream.of(method.getReturnType()),
+            method.getParameters().stream()
+                .flatMap(
+                    parameter ->
+                        Stream.concat(
+                            WaitingEffects.annotationTypesOf(parameter),
+                            Stream.of(parameter.asType()))),
+            method.getThrownTypes().stream(),
+            method.getTypeParameters().stream()
+                .flatMap(parameter -> parameter.getBounds().stream()))
+        .flatMap(Function.identity());
+  }
+
+  /**
+   * Refuses an interface with a supertype javac hides from the processors though a round brought it
+   * (see {@link WaitingEffects#stale}): the bridge would be written without the methods that
+   * supertype declares, which a clean build bridges. The interface is named in full, as one Gradle
+   * hands over by name is read from its class file, which gives it no position.
+   */
+  private void refuseHiddenSupertype(TypeElement interfaceElement, TypeMirror supertype) {
+    // Cast, not a pattern: a stale type is an error type, whose element is a type.
+    TypeElement hidden = (TypeElement) ((DeclaredType) supertype).asElement();
+    Diagnostics.error(
+        processingEnv.getMessager(),
+        interfaceElement,
+        BRIDGE_TAG,
+        "the bridge for '"
+            + interfaceElement.getQualifiedName()
+            + "' cannot be generated in this compilation.",
+        "javac shows annotation processors none of the methods of its supertype '"
+            + hidden.getQualifiedName()
+            + "'. "
+            + WaitingEffects.HIDDEN_BECAUSE,
+        WaitingEffects.hiddenFix("the bridge", hidden));
   }
 
   @ExcludeFromJacocoGeneratedReport
@@ -148,7 +259,10 @@ public class PathProcessor extends AbstractProcessor {
     // those parameters pointing at a variable the bridge never brings into scope.
     List<TypeVariableName> interfaceVariables =
         interfaceElement.getTypeParameters().stream()
-            .map(parameter -> ProcessorUtils.typeVariableOf(parameter, packageName))
+            .map(
+                parameter ->
+                    ProcessorUtils.typeVariableOf(
+                        processingEnv.getElementUtils(), parameter, packageName))
             .toList();
     TypeName delegateType =
         interfaceVariables.isEmpty()
@@ -383,7 +497,8 @@ public class PathProcessor extends AbstractProcessor {
 
     // Each name the bridge writes is paired with the delegate's own declaration of it: reading the
     // method under the interface drops an annotation written on a type variable's use, and
-    // ProcessorUtils.typeNameOf(TypeMirror, TypeMirror, DeclaredType, String) puts it back.
+    // ProcessorUtils.typeNameOf(Elements, TypeMirror, TypeMirror, DeclaredType, String) puts it
+    // back.
     List<TypeVariableName> typeVariables = new ArrayList<>();
     List<? extends TypeVariable> variables = asMember.getTypeVariables();
     for (int index = 0; index < variables.size(); index++) {
@@ -394,6 +509,10 @@ public class PathProcessor extends AbstractProcessor {
         return null;
       }
       List<? extends TypeMirror> declaredBounds = method.getTypeParameters().get(index).getBounds();
+      // Substitution keeps the declaration's bounds in order, but javac rebuilds an intersection of
+      // interfaces alone with Object in front, so the two are paired from the end. A bound with no
+      // counterpart is that Object, named from itself, which javapoet leaves off the declaration.
+      int offset = bounds.size() - declaredBounds.size();
       typeVariables.add(
           TypeVariableName.get(
               variableName.toString(),
@@ -401,8 +520,11 @@ public class PathProcessor extends AbstractProcessor {
                   .mapToObj(
                       bound ->
                           ProcessorUtils.typeNameOf(
+                              processingEnv.getElementUtils(),
                               bounds.get(bound),
-                              declaredBounds.get(bound),
+                              bound >= offset
+                                  ? declaredBounds.get(bound - offset)
+                                  : bounds.get(bound),
                               interfaceType,
                               packageName))
                   .toArray(TypeName[]::new)));
@@ -521,7 +643,11 @@ public class PathProcessor extends AbstractProcessor {
     TypeName[] effectArguments =
         ((ParameterizedTypeName)
                 ProcessorUtils.typeNameOf(
-                    asMember.getReturnType(), method.getReturnType(), interfaceType, packageName))
+                    processingEnv.getElementUtils(),
+                    asMember.getReturnType(),
+                    method.getReturnType(),
+                    interfaceType,
+                    packageName))
             .typeArguments()
             .toArray(TypeName[]::new);
     MethodSpec.Builder methodBuilder =
@@ -535,7 +661,11 @@ public class PathProcessor extends AbstractProcessor {
     for (int index = 0; index < thrown.size(); index++) {
       methodBuilder.addException(
           ProcessorUtils.typeNameOf(
-              thrown.get(index), method.getThrownTypes().get(index), interfaceType, packageName));
+              processingEnv.getElementUtils(),
+              thrown.get(index),
+              method.getThrownTypes().get(index),
+              interfaceType,
+              packageName));
     }
 
     // Description first, then the block tags in order. A tag written before the description takes
@@ -571,6 +701,7 @@ public class PathProcessor extends AbstractProcessor {
       argumentNames.add(parameterName);
       methodBuilder.addParameter(
           ProcessorUtils.typeNameOf(
+              processingEnv.getElementUtils(),
               parameterTypes.get(index),
               parameters.get(index).asType(),
               interfaceType,

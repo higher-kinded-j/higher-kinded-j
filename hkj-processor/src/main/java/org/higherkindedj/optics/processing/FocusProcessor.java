@@ -6,11 +6,10 @@ import com.google.auto.service.AutoService;
 import com.palantir.javapoet.*;
 import java.io.IOException;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.ServiceLoader;
 import java.util.Set;
+import java.util.stream.Collectors;
 import javax.annotation.processing.*;
 import javax.lang.model.SourceVersion;
 import javax.lang.model.element.Element;
@@ -20,7 +19,6 @@ import javax.lang.model.element.RecordComponentElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.TypeParameterElement;
 import javax.lang.model.type.DeclaredType;
-import org.higherkindedj.optics.Lens;
 import org.higherkindedj.optics.annotations.GenerateFocus;
 import org.higherkindedj.optics.processing.spi.TraversableGenerator;
 import org.higherkindedj.optics.processing.util.Diagnostics;
@@ -101,48 +99,55 @@ public class FocusProcessor extends AbstractProcessor {
   @Override
   public synchronized void init(ProcessingEnvironment processingEnv) {
     super.init(processingEnv);
-    ServiceLoader.load(TraversableGenerator.class, getClass().getClassLoader())
-        .forEach(traversableGenerators::add);
+    traversableGenerators.addAll(
+        GeneratorRegistry.load(
+            processingEnv.getElementUtils(),
+            getClass().getClassLoader(),
+            processingEnv.getMessager()));
   }
 
-  /** ClassName for FocusPath, the path every generated method is built from. */
-  private static final ClassName FOCUS_PATH_CLASS = WideningAnalysis.FOCUS_PATH_CLASS;
+  /** The records waiting for a type a later round brings (see {@link WaitingOptics}). */
+  private final WaitingOptics waiting = new WaitingOptics(GenerateFocus.class);
 
   @Override
   public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
-    // First pass: collect all @GenerateFocus annotated types for navigator resolution
-    Set<String> navigableTypes = new HashSet<>();
-    Set<? extends Element> allAnnotated = roundEnv.getElementsAnnotatedWith(GenerateFocus.class);
-    // A record whose settings cannot be read writes no companion, so nothing navigates into it.
-    for (Element element : allAnnotated) {
-      if (element.getKind() == ElementKind.RECORD
+    // First pass: the records this round generates for, which a navigator steps into by the
+    // analysis their own companions are generated from, since none of those is written yet. A
+    // record waiting for a later round has none either, but it is not stepped into from here: a
+    // record whose navigator would step into it reads what it waits for, and waits with it.
+    List<TypeElement> ready = new ArrayList<>();
+    WaitingOptics.Round round = waiting.round(processingEnv, roundEnv);
+    for (Element element : round.elements()) {
+      if (element.getKind() != ElementKind.RECORD) {
+        Diagnostics.error(
+            processingEnv.getMessager(),
+            element,
+            "@GenerateFocus",
+            "can only be applied to records, but '"
+                + element.getSimpleName()
+                + "' is a "
+                + element.getKind().toString().toLowerCase(Locale.ROOT)
+                + ".",
+            "The processor derives FocusPath methods from record components.",
+            "Move the annotation to a record, or use @ImportOptics with an OpticsSpec"
+                + " interface for types you cannot change.");
+        continue;
+      }
+      // A record read from its class file, written against another version of the annotation,
+      // has settings that cannot be read, so it is passed over, and nothing navigates into it.
+      if (round.ready(element)
           && !NavigatorClassGenerator.unreadable(element.getAnnotation(GenerateFocus.class))) {
-        TypeElement typeElement = (TypeElement) element;
-        navigableTypes.add(typeElement.getQualifiedName().toString());
+        ready.add((TypeElement) element);
       }
     }
+    Set<String> navigableTypes =
+        ready.stream()
+            .map(record -> record.getQualifiedName().toString())
+            .collect(Collectors.toUnmodifiableSet());
 
     // Second pass: generate Focus classes
-    for (TypeElement annotation : annotations) {
-      Set<? extends Element> annotatedElements = roundEnv.getElementsAnnotatedWith(annotation);
-      for (Element element : annotatedElements) {
-        if (element.getKind() != ElementKind.RECORD) {
-          Diagnostics.error(
-              processingEnv.getMessager(),
-              element,
-              "@GenerateFocus",
-              "can only be applied to records, but '"
-                  + element.getSimpleName()
-                  + "' is a "
-                  + element.getKind().toString().toLowerCase(java.util.Locale.ROOT)
-                  + ".",
-              "The processor derives FocusPath methods from record components.",
-              "Move the annotation to a record, or use @ImportOptics with an OpticsSpec"
-                  + " interface for types you cannot change.");
-          continue;
-        }
-        writeFocusFile((TypeElement) element, navigableTypes);
-      }
+    for (TypeElement record : ready) {
+      writeFocusFile(record, navigableTypes);
     }
     return true;
   }
@@ -168,11 +173,9 @@ public class FocusProcessor extends AbstractProcessor {
     String defaultPackage =
         processingEnv.getElementUtils().getPackageOf(recordElement).getQualifiedName().toString();
 
-    // Check for annotation attributes
+    // Its settings name nothing unresolved, or it would still be waiting, and are readable, so each
+    // reads as written.
     GenerateFocus annotation = recordElement.getAnnotation(GenerateFocus.class);
-    if (NavigatorClassGenerator.unreadable(annotation)) {
-      return;
-    }
     String targetPackage = annotation.targetPackage();
     String packageName = targetPackage.isEmpty() ? defaultPackage : targetPackage;
     if (!Reachability.check(
@@ -283,7 +286,10 @@ public class FocusProcessor extends AbstractProcessor {
     } else {
       List<TypeVariableName> typeVars =
           typeParameters.stream()
-              .map(parameter -> ProcessorUtils.typeVariableOf(parameter, packageName))
+              .map(
+                  parameter ->
+                      ProcessorUtils.typeVariableOf(
+                          processingEnv.getElementUtils(), parameter, packageName))
               .toList();
       return ParameterizedTypeName.get(
           ClassName.get(typeElement), typeVars.toArray(new TypeName[0]));
@@ -337,35 +343,40 @@ public class FocusProcessor extends AbstractProcessor {
                 innerTypeName)
             // The path type, the setter lambda's inferred value and the record's type-parameter
             // bounds all land in this method, and so may a cast to a raw or wildcard container.
+            // The body calls the record's accessors and constructor.
             .addAnnotations(
-                WideningAnalysis.warningSuppression(component, recordElement, widening.steps()))
+                WideningAnalysis.warningSuppression(
+                    processingEnv.getElementUtils(),
+                    component,
+                    recordElement,
+                    widening.steps(),
+                    ProcessorUtils.rebuildCalls(processingEnv.getTypeUtils(), recordElement)))
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
             .returns(returnTypeName);
 
     // Add type parameters if the record is generic
     for (TypeParameterElement typeParam : recordElement.getTypeParameters()) {
-      methodBuilder.addTypeVariable(ProcessorUtils.typeVariableOf(typeParam, packageName));
+      methodBuilder.addTypeVariable(
+          ProcessorUtils.typeVariableOf(processingEnv.getElementUtils(), typeParam, packageName));
     }
-
-    // Build the constructor arguments for the setter lambda
-    String constructorArgs = ProcessorUtils.rebuildArguments(recordElement, componentName);
-
-    // Generate code based on path type widening. The component name rides along as the path's
-    // field-name segment, so generated paths self-locate.
-    String baseLens =
-        String.format(
-            Locale.ROOT,
-            "$T.of($T.of($T::%s, (source, newValue) -> new $T(%s)), \"%s\")",
-            componentName,
-            constructorArgs,
-            componentName);
 
     // One expression per widening, built by the same analysis the return type came from, so the
     // method's shape and its body cannot disagree.
     List<Object> args =
-        new ArrayList<>(List.of(FOCUS_PATH_CLASS, Lens.class, recordTypeName, recordTypeName));
-    String wideningExpression = WideningAnalysis.expression(widening.steps(), args, packageName);
-    methodBuilder.addStatement("return " + baseLens + wideningExpression, args.toArray());
+        new ArrayList<>(
+            List.of(
+                WideningAnalysis.componentPath(
+                    processingEnv.getElementUtils(),
+                    processingEnv.getTypeUtils(),
+                    recordElement,
+                    recordTypeName,
+                    component,
+                    widening.steps(),
+                    packageName)));
+    String wideningExpression =
+        WideningAnalysis.expression(
+            processingEnv.getElementUtils(), widening.steps(), args, packageName);
+    methodBuilder.addStatement("return $L" + wideningExpression, args.toArray());
 
     return methodBuilder.build();
   }

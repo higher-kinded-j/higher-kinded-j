@@ -59,11 +59,13 @@ final class LeafCache {
    * @param elements the compilation's element utilities
    * @param spec the spec whose leaf the Impl calls
    * @param leaf the leaf's name
-   * @return the call, {@code leaf()}
+   * @return the call, {@code leaf()}, or {@code this.yield()} for a leaf named {@code yield}
    */
   CodeBlock call(Elements elements, TypeElement spec, CharSequence leaf) {
     called.computeIfAbsent(TypeKey.of(elements, spec), key -> new HashSet<>()).add(leaf.toString());
-    return CodeBlock.of("$L()", leaf);
+    return ProcessorUtils.callableUnqualified(leaf)
+        ? CodeBlock.of("$L()", leaf)
+        : CodeBlock.of("this.$L()", leaf);
   }
 
   /**
@@ -109,6 +111,7 @@ final class LeafCache {
       String field = "hkj$leaf$" + name;
       TypeName typeName =
           ProcessorUtils.typeNameOf(
+              env.getElementUtils(),
               leafType,
               method.getReturnType(),
               (DeclaredType) spec.asType(),

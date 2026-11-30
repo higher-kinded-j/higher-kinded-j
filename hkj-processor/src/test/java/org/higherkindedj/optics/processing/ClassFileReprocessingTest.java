@@ -1,0 +1,2092 @@
+// Copyright (c) 2025 - 2026 Magnus Smith
+// Licensed under the MIT License. See LICENSE.md in the project root for license information.
+package org.higherkindedj.optics.processing;
+
+import static com.google.testing.compile.Compiler.javac;
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
+
+import com.google.testing.compile.Compilation;
+import com.google.testing.compile.CompilationSubject;
+import com.google.testing.compile.JavaFileObjects;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.io.Writer;
+import java.nio.file.Path;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Set;
+import java.util.function.Supplier;
+import java.util.stream.Stream;
+import javax.annotation.processing.AbstractProcessor;
+import javax.annotation.processing.Processor;
+import javax.annotation.processing.RoundEnvironment;
+import javax.lang.model.SourceVersion;
+import javax.lang.model.element.TypeElement;
+import javax.tools.JavaFileObject;
+import org.assertj.core.api.InstanceOfAssertFactories;
+import org.higherkindedj.optics.processing.Reprocessing.Run;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
+
+/**
+ * hkj-processor's generators are registered with Gradle as aggregating, so in an incremental build
+ * Gradle hands them each unchanged annotated type of the compilation by name, and javac reads that
+ * type from the class file the last build wrote. A generator must write from the class file what it
+ * writes from source, or the build after an unrelated change differs from a clean build.
+ * compile-testing compiles from source alone, so none of its tests can see the difference.
+ */
+@DisplayName("Generating from the class files Gradle's incremental build hands over")
+class ClassFileReprocessingTest {
+
+  private static final List<String> PARAMETERS = List.of("-parameters");
+
+  private static final JavaFileObject RECORDS =
+      JavaFileObjects.forSourceString(
+          "com.example.Records",
+          """
+          package com.example;
+
+          public final class Records {
+            public record User(String name, String email) {}
+
+            public record Account(String iban, int balance) {}
+
+            public record Settings(boolean darkMode) {}
+
+            public record EmailAddress(String value) {}
+
+            public record Dashboard(String name, String iban, boolean darkMode) {}
+
+            public record TypedDashboard(String name, EmailAddress email, int balance) {}
+
+            public record Customer(String id, String name) {}
+
+            public record CustomerDto(String id, String fullName) {}
+          }
+          """);
+
+  private static final JavaFileObject MAPPING =
+      JavaFileObjects.forSourceString(
+          "com.example.CustomerMapping",
+          """
+          package com.example;
+
+          import org.higherkindedj.optics.annotations.GenerateMapping;
+          import org.higherkindedj.optics.annotations.MapField;
+          import org.higherkindedj.optics.annotations.MappingSpec;
+
+          @GenerateMapping
+          public interface CustomerMapping
+              extends MappingSpec<Records.Customer, Records.CustomerDto> {
+            @MapField(to = "fullName")
+            String name();
+          }
+          """);
+
+  private static final JavaFileObject MERGE =
+      JavaFileObjects.forSourceString(
+          "com.example.DashboardAssembly",
+          """
+          package com.example;
+
+          import org.higherkindedj.optics.annotations.GenerateMerge;
+
+          @GenerateMerge
+          public interface DashboardAssembly {
+            Records.Dashboard assemble(
+                Records.User owner, Records.Account account, Records.Settings settings);
+          }
+          """);
+
+  /** A fallible merge: its leaf is a default method, which the class file carries too. */
+  private static final JavaFileObject FALLIBLE_MERGE =
+      JavaFileObjects.forSourceString(
+          "com.example.TypedAssembly",
+          """
+          package com.example;
+
+          import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
+          import org.higherkindedj.hkt.validated.FieldError;
+          import org.higherkindedj.hkt.validated.Validated;
+          import org.higherkindedj.optics.annotations.GenerateMerge;
+          import org.higherkindedj.optics.validated.ValidatedPrism;
+
+          @GenerateMerge
+          public interface TypedAssembly {
+            Validated<NonEmptyList<FieldError>, Records.TypedDashboard> assemble(
+                Records.User user, Records.Account account);
+
+            default ValidatedPrism<String, Records.EmailAddress> email() {
+              return ValidatedPrism.of(
+                  raw ->
+                      raw.contains("@")
+                          ? Validated.validNel(new Records.EmailAddress(raw))
+                          : Validated.invalidNel(FieldError.of("not an email address")),
+                  Records.EmailAddress::value);
+            }
+          }
+          """);
+
+  /**
+   * A record whose containers are declared nullable, JSpecify's way and JSR-305's, so that each
+   * traversal checks for a null container before its body, and a container that is not.
+   */
+  private static final List<JavaFileObject> NULLABLE_TRAVERSALS =
+      List.of(
+          Jsr305NullableStub.SOURCE,
+          JavaFileObjects.forSourceString(
+              "com.example.Shelf",
+              """
+              package com.example;
+
+              import java.util.List;
+              import java.util.Map;
+              import org.higherkindedj.optics.annotations.GenerateTraversals;
+              import org.jspecify.annotations.Nullable;
+
+              @GenerateTraversals
+              public record Shelf(
+                  @Nullable List<String> titles,
+                  String @Nullable [] labels,
+                  @javax.annotation.Nullable Map<String, String> notes,
+                  List<String> plain) {}
+              """));
+
+  private static final JavaFileObject ISO =
+      JavaFileObjects.forSourceString(
+          "com.example.PointConverters",
+          """
+          package com.example;
+
+          import org.higherkindedj.hkt.tuple.Tuple;
+          import org.higherkindedj.hkt.tuple.Tuple2;
+          import org.higherkindedj.optics.Iso;
+          import org.higherkindedj.optics.annotations.GenerateIsos;
+
+          public class PointConverters {
+            public record Point(int x, int y) {}
+
+            @GenerateIsos(targetPackage = "com.example.isos")
+            public static Iso<Point, Tuple2<Integer, Integer>> pointToTuple() {
+              return Iso.of(
+                  point -> Tuple.of(point.x(), point.y()),
+                  tuple -> new Point(tuple._1(), tuple._2()));
+            }
+          }
+          """);
+
+  /**
+   * An iso in the unnamed package, whose generated class has a simple name for its canonical one.
+   */
+  private static final JavaFileObject UNNAMED_ISO =
+      JavaFileObjects.forSourceString(
+          "Unnamed",
+          """
+          import org.higherkindedj.optics.Iso;
+          import org.higherkindedj.optics.annotations.GenerateIsos;
+
+          public class Unnamed {
+            public record Celsius(double value) {}
+
+            @GenerateIsos
+            public static Iso<Celsius, Double> celsius() {
+              return Iso.of(Celsius::value, Celsius::new);
+            }
+          }
+          """);
+
+  private static final List<JavaFileObject> ENVELOPE =
+      List.of(
+          JavaFileObjects.forSourceString(
+              "com.example.FooErrorContext",
+              """
+              package com.example;
+
+              public record FooErrorContext(String orderId, String traceId) {}
+              """),
+          JavaFileObjects.forSourceString(
+              "com.example.FooError",
+              """
+              package com.example;
+
+              import java.util.List;
+              import java.util.function.UnaryOperator;
+              import org.higherkindedj.hkt.error.ErrorEnvelope;
+              import org.higherkindedj.optics.annotations.GenerateErrorEnvelope;
+
+              @GenerateErrorEnvelope
+              public sealed interface FooError {
+                ErrorEnvelope<FooErrorContext> envelope();
+
+                default FooError editContext(UnaryOperator<FooErrors.ContextBuilder> edit) {
+                  return FooErrors.editContext(this, edit);
+                }
+
+                record OutOfStock(List<String> products, ErrorEnvelope<FooErrorContext> envelope)
+                    implements FooError {}
+
+                record PaymentDeclined(
+                    ErrorEnvelope<FooErrorContext> envelope, String card, String reason)
+                    implements FooError {}
+
+                record SystemHalted(ErrorEnvelope<FooErrorContext> envelope) implements FooError {}
+              }
+              """));
+
+  private static final List<JavaFileObject> PATH_SOURCE =
+      List.of(
+          JavaFileObjects.forSourceString(
+              "com.example.ApiResultKind",
+              """
+              package com.example;
+
+              import org.higherkindedj.hkt.Kind;
+              import org.higherkindedj.hkt.TypeArity;
+              import org.higherkindedj.hkt.WitnessArity;
+
+              public interface ApiResultKind<A> extends Kind<ApiResultKind.Witness, A> {
+                final class Witness implements WitnessArity<TypeArity.Unary> {}
+              }
+              """),
+          JavaFileObjects.forSourceString(
+              "com.example.ApiResult",
+              """
+              package com.example;
+
+              import java.util.function.Function;
+              import org.higherkindedj.hkt.effect.annotation.PathSource;
+
+              @PathSource(witness = ApiResultKind.Witness.class, suffix = "Steps")
+              public sealed interface ApiResult<A> permits ApiSuccess, ApiFailure {
+                <B> ApiResult<B> map(Function<? super A, ? extends B> f);
+              }
+              """),
+          JavaFileObjects.forSourceString(
+              "com.example.ApiSuccess",
+              """
+              package com.example;
+
+              import java.util.function.Function;
+
+              public record ApiSuccess<A>(A value) implements ApiResult<A> {
+                @Override
+                public <B> ApiResult<B> map(Function<? super A, ? extends B> f) {
+                  return new ApiSuccess<>(f.apply(value));
+                }
+              }
+              """),
+          JavaFileObjects.forSourceString(
+              "com.example.ApiFailure",
+              """
+              package com.example;
+
+              import java.util.function.Function;
+
+              public record ApiFailure<A>(String error) implements ApiResult<A> {
+                @Override
+                public <B> ApiResult<B> map(Function<? super A, ? extends B> f) {
+                  return new ApiFailure<>(error);
+                }
+              }
+              """));
+
+  @TempDir Path tmp;
+
+  /** The generators that write no parameter name, with the sources each generates from. */
+  static Stream<Arguments> generatorsWritingNoParameterName() {
+    return Stream.of(
+        arguments("@GenerateMapping, every golden case", MappingGoldenFileTest.fixtures()),
+        arguments("@GenerateIsos", List.of(ISO)),
+        arguments("@GenerateTraversals, nullable containers", NULLABLE_TRAVERSALS),
+        arguments("@GenerateErrorEnvelope", ENVELOPE),
+        arguments("@PathSource", PATH_SOURCE));
+  }
+
+  /**
+   * The generators whose annotations became CLASS-retained, the merge's two shapes included. The
+   * others are not covered yet.
+   */
+  static Stream<Arguments> generators() {
+    return Stream.concat(
+        generatorsWritingNoParameterName(),
+        Stream.of(arguments("@GenerateMerge, plain and fallible", merges())));
+  }
+
+  private static List<JavaFileObject> merges() {
+    return List.of(RECORDS, MERGE, FALLIBLE_MERGE);
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("generators")
+  @DisplayName(
+      "each generator writes from class files compiled with -parameters what it writes from source")
+  void writesFromClassFilesWhatItWritesFromSource(String generator, List<JavaFileObject> sources)
+      throws Exception {
+    Run fromSource = Reprocessing.fromSource(tmp.resolve("source"), sources, PARAMETERS);
+    Run fromClassFiles =
+        Reprocessing.fromClassNames(tmp.resolve("class-files"), sources, PARAMETERS);
+
+    assertThat(fromSource.succeeded()).isTrue();
+    assertThat(fromSource.generated()).isNotEmpty();
+    assertThat(fromClassFiles).isEqualTo(fromSource);
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("generatorsWritingNoParameterName")
+  @DisplayName("a generator writing no parameter name needs no -parameters to write it again")
+  void needsNoParameterNames(String generator, List<JavaFileObject> sources) throws Exception {
+    Run fromSource = Reprocessing.fromSource(tmp.resolve("source"), sources, List.of());
+    Run fromClassFiles =
+        Reprocessing.fromClassNames(tmp.resolve("class-files"), sources, List.of());
+
+    assertThat(fromSource.generated()).isNotEmpty();
+    assertThat(fromClassFiles).isEqualTo(fromSource);
+  }
+
+  @Test
+  @DisplayName("a traversal read from a class file checks each nullable container, as from source")
+  void aTraversalReadFromAClassFileChecksEachNullableContainer() throws Exception {
+    Run fromClassFiles =
+        Reprocessing.fromClassNames(tmp.resolve("class-files"), NULLABLE_TRAVERSALS, PARAMETERS);
+
+    String traversals = fromClassFiles.generated().get("com/example/ShelfTraversals.java");
+    assertThat(traversals)
+        .contains("if (source.titles() == null)")
+        .contains("if (source.labels() == null)")
+        .contains("if (source.notes() == null)")
+        .doesNotContain("if (source.plain() == null)");
+  }
+
+  /** Each generator's annotation, the sources it generates from, and the class it writes. */
+  static Stream<Arguments> generatedNames() {
+    return Stream.of(
+        arguments("@GenerateMapping", List.of(RECORDS, MAPPING), "com.example.CustomerMappingImpl"),
+        arguments("@GenerateMerge", List.of(RECORDS, MERGE), "com.example.DashboardAssemblyImpl"),
+        arguments("@GenerateErrorEnvelope", ENVELOPE, "com.example.FooErrors"),
+        arguments("@GenerateIsos", List.of(ISO), "com.example.isos.PointConvertersIsos"),
+        arguments("@GenerateIsos", List.of(UNNAMED_ISO), "UnnamedIsos"),
+        arguments("@PathSource", PATH_SOURCE, "com.example.ApiResultSteps"),
+        arguments("@PathSource", inTheUnnamedPackage(PATH_SOURCE), "ApiResultSteps"));
+  }
+
+  /** The same sources moved into the unnamed package, each named by its simple name. */
+  private static List<JavaFileObject> inTheUnnamedPackage(List<JavaFileObject> sources) {
+    return sources.stream()
+        .map(
+            source -> {
+              String file = source.getName();
+              String simpleName =
+                  file.substring(file.lastIndexOf('/') + 1, file.length() - ".java".length());
+              try {
+                return JavaFileObjects.forSourceString(
+                    simpleName,
+                    source
+                        .getCharContent(true)
+                        .toString()
+                        .replaceFirst("package [\\w.]+;\\s*", ""));
+              } catch (IOException unreadable) {
+                throw new UncheckedIOException(unreadable);
+              }
+            })
+        .toList();
+  }
+
+  /** A hand-written class of the given canonical name, a simple name in the unnamed package. */
+  private static JavaFileObject handWritten(String qualifiedName) {
+    int dot = qualifiedName.lastIndexOf('.');
+    String declaration = "public class " + qualifiedName.substring(dot + 1) + " {}\n";
+    return JavaFileObjects.forSourceString(
+        qualifiedName,
+        dot < 0
+            ? declaration
+            : "package " + qualifiedName.substring(0, dot) + ";\n\n" + declaration);
+  }
+
+  @Nested
+  @DisplayName("Generated names")
+  class GeneratedNameChecks {
+
+    @ParameterizedTest(name = "{0} writing {2}")
+    @MethodSource("org.higherkindedj.optics.processing.ClassFileReprocessingTest#generatedNames")
+    @DisplayName("a hand-written class file of the generated name is refused, not replaced")
+    void aHandWrittenClassFileIsRefused(String tag, List<JavaFileObject> sources, String generated)
+        throws Exception {
+      Run run =
+          Reprocessing.againstClassFiles(
+              tmp, List.of(handWritten(generated)), false, sources, PARAMETERS);
+
+      assertThat(run.succeeded()).isFalse();
+      assertThat(run.generated()).doesNotContainKey(generated.replace('.', '/') + ".java");
+      assertThat(run.diagnostics())
+          .anySatisfy(
+              diagnostic ->
+                  assertThat(diagnostic)
+                      .startsWith("ERROR: " + tag + ":")
+                      .contains("'" + generated + "'"));
+    }
+
+    @ParameterizedTest(name = "{0} writing {2}")
+    @MethodSource("org.higherkindedj.optics.processing.ClassFileReprocessingTest#generatedNames")
+    @DisplayName("the class file a previous build generated is written again, as from source")
+    void aPreviouslyGeneratedClassFileIsWrittenAgain(
+        String tag, List<JavaFileObject> sources, String generated) throws Exception {
+      Run fromSource = Reprocessing.fromSource(tmp.resolve("source"), sources, PARAMETERS);
+      Run again =
+          Reprocessing.againstClassFiles(tmp.resolve("again"), sources, true, sources, PARAMETERS);
+
+      assertThat(again.succeeded()).isTrue();
+      assertThat(again.generated()).isEqualTo(fromSource.generated());
+    }
+
+    @ParameterizedTest(name = "{0} writing {2}")
+    @MethodSource("org.higherkindedj.optics.processing.ClassFileReprocessingTest#generatedNames")
+    @DisplayName("a hand-written class of the generated name in source still fails the build")
+    void aHandWrittenSourceStillFails(String tag, List<JavaFileObject> sources, String generated)
+        throws Exception {
+      List<JavaFileObject> withHandWritten =
+          Stream.concat(sources.stream(), Stream.of(handWritten(generated))).toList();
+
+      Run run = Reprocessing.fromSource(tmp, withHandWritten, PARAMETERS);
+
+      assertThat(run.succeeded()).isFalse();
+      assertThat(run.diagnostics())
+          .anySatisfy(diagnostic -> assertThat(diagnostic).startsWith("ERROR").contains(generated));
+    }
+  }
+
+  @Nested
+  @DisplayName("Parameter names")
+  class ParameterNames {
+
+    @Test
+    @DisplayName("a merge whose class file records no parameter names is refused, not written")
+    void aMergeWithoutParameterNamesIsRefused() throws Exception {
+      Run fromClassFiles = Reprocessing.fromClassNames(tmp, merges(), List.of());
+
+      assertThat(fromClassFiles.succeeded()).isFalse();
+      assertThat(fromClassFiles.generated())
+          .doesNotContainKeys("com/example/DashboardAssemblyImpl.java")
+          .doesNotContainKeys("com/example/TypedAssemblyImpl.java");
+      assertThat(fromClassFiles.diagnostics())
+          .contains(
+              "ERROR: @GenerateMerge: merge method 'com.example.DashboardAssembly.assemble' was"
+                  + " read from a class file that records no parameter names. Gradle's incremental"
+                  + " build reads an unchanged spec from the class file its last build wrote, and"
+                  + " without -parameters javac names the sources 'arg0', 'arg1', so the Impl's"
+                  + " null checks would say 'arg0 must not be null' where a build from source names"
+                  + " each source. Compile the source set with -parameters, as the HKJ Gradle"
+                  + " plugin does.");
+    }
+
+    @Test
+    @DisplayName("the null check names the source as the spec does, from source or class file")
+    void theNullCheckNamesTheSourceAsTheSpecDoes() throws Exception {
+      Run fromClassFiles = Reprocessing.fromClassNames(tmp, merges(), PARAMETERS);
+
+      assertThat(fromClassFiles.generated().get("com/example/DashboardAssemblyImpl.java"))
+          .contains("Objects.requireNonNull(owner, \"owner must not be null\");");
+    }
+  }
+
+  @Nested
+  @DisplayName("Suppressed warnings")
+  class SuppressedWarnings {
+
+    @Test
+    @DisplayName("a warning suppressed on a spec is not reported once the spec is a class file")
+    void aSuppressedImplConstantStaysQuiet() throws Exception {
+      List<JavaFileObject> sources =
+          List.of(
+              RECORDS,
+              JavaFileObjects.forSourceString(
+                  "com.example.QuietMapping",
+                  """
+                  package com.example;
+
+                  import org.higherkindedj.optics.annotations.GenerateMapping;
+                  import org.higherkindedj.optics.annotations.MapField;
+                  import org.higherkindedj.optics.annotations.MappingSpec;
+
+                  @GenerateMapping
+                  public interface QuietMapping
+                      extends MappingSpec<Records.Customer, Records.CustomerDto> {
+                    @SuppressWarnings("impl-constant")
+                    QuietMappingImpl MAPPER = QuietMappingImpl.INSTANCE;
+
+                    @MapField(to = "fullName")
+                    String name();
+                  }
+                  """));
+
+      Run fromSource = Reprocessing.fromSource(tmp.resolve("source"), sources, List.of());
+      Run fromClassFiles =
+          Reprocessing.fromClassNames(tmp.resolve("class-files"), sources, List.of());
+
+      assertThat(fromSource.diagnostics()).isEmpty();
+      assertThat(fromClassFiles).isEqualTo(fromSource);
+    }
+
+    @Test
+    @DisplayName("a dropped-result warning suppressed on an @ImportOptics lens stays quiet")
+    void aSuppressedDroppedResultStaysQuiet() throws Exception {
+      List<JavaFileObject> sources =
+          List.of(
+              JavaFileObjects.forSourceString(
+                  "com.example.SprigBase",
+                  """
+                  package com.example;
+
+                  public class SprigBase {
+                    protected String title;
+
+                    public SprigBase withTitle(String title) {
+                      SprigBase copy = new SprigBase();
+                      copy.title = title;
+                      return copy;
+                    }
+                  }
+                  """),
+              JavaFileObjects.forSourceString(
+                  "com.example.Twig",
+                  """
+                  package com.example;
+
+                  public class Twig extends SprigBase {
+                    public Twig() {}
+
+                    public Twig(Twig other) {
+                      title = other.title;
+                    }
+
+                    public String getTitle() {
+                      return title;
+                    }
+                  }
+                  """),
+              JavaFileObjects.forSourceString(
+                  "com.example.TwigOpticsSpec",
+                  """
+                  package com.example;
+
+                  import org.higherkindedj.optics.Lens;
+                  import org.higherkindedj.optics.annotations.ImportOptics;
+                  import org.higherkindedj.optics.annotations.OpticsSpec;
+                  import org.higherkindedj.optics.annotations.ViaCopyAndSet;
+
+                  @ImportOptics
+                  public interface TwigOpticsSpec extends OpticsSpec<Twig> {
+                    @SuppressWarnings("dropped-result")
+                    @ViaCopyAndSet(setter = "withTitle")
+                    Lens<Twig, String> getTitle();
+                  }
+                  """));
+
+      Run fromSource = Reprocessing.fromSource(tmp.resolve("source"), sources, List.of());
+      Run fromClassFiles =
+          Reprocessing.fromClassNames(tmp.resolve("class-files"), sources, List.of());
+
+      assertThat(fromSource.diagnostics()).isEmpty();
+      assertThat(fromSource.generated()).containsKey("com/example/TwigOptics.java");
+      assertThat(fromClassFiles).isEqualTo(fromSource);
+    }
+
+    @Test
+    @DisplayName("a warning the build that compiled a spec reported is not reported again")
+    void aReportedWarningIsNotRepeated() throws Exception {
+      // javac repeats none of its own lint warnings for a class it does not recompile either.
+      List<JavaFileObject> sources =
+          List.of(
+              RECORDS,
+              JavaFileObjects.forSourceString(
+                  "com.example.LoudMapping",
+                  """
+                  package com.example;
+
+                  import org.higherkindedj.optics.annotations.GenerateMapping;
+                  import org.higherkindedj.optics.annotations.MapField;
+                  import org.higherkindedj.optics.annotations.MappingSpec;
+
+                  @GenerateMapping
+                  public interface LoudMapping
+                      extends MappingSpec<Records.Customer, Records.CustomerDto> {
+                    LoudMappingImpl MAPPER = LoudMappingImpl.INSTANCE;
+
+                    @MapField(to = "fullName")
+                    String name();
+                  }
+                  """));
+
+      Run fromSource = Reprocessing.fromSource(tmp.resolve("source"), sources, List.of());
+      Run fromClassFiles =
+          Reprocessing.fromClassNames(tmp.resolve("class-files"), sources, List.of());
+
+      assertThat(fromSource.diagnostics())
+          .singleElement(InstanceOfAssertFactories.STRING)
+          .startsWith("WARNING: @GenerateMapping: 'LoudMapping.MAPPER' holds the generated");
+      assertThat(fromClassFiles.diagnostics()).isEmpty();
+      assertThat(fromClassFiles.generated()).isEqualTo(fromSource.generated());
+    }
+
+    @Test
+    @DisplayName("a warning suppressed on an @ImportOptics lens stays quiet from its class file")
+    void aSuppressedShorterConstructorStaysQuiet() throws Exception {
+      List<JavaFileObject> sources =
+          List.of(
+              JavaFileObjects.forSourceString(
+                  "com.example.Fee",
+                  """
+                  package com.example;
+
+                  public final class Fee {
+                    private final long amount;
+                    private final String currency;
+
+                    public Fee(long amount, String currency) {
+                      this.amount = amount;
+                      this.currency = currency;
+                    }
+
+                    public Fee(long amount) {
+                      this(amount, "GBP");
+                    }
+
+                    public long amount() {
+                      return amount;
+                    }
+
+                    public String currency() {
+                      return currency;
+                    }
+                  }
+                  """),
+              JavaFileObjects.forSourceString(
+                  "com.example.FeeOpticsSpec",
+                  """
+                  package com.example;
+
+                  import org.higherkindedj.optics.Lens;
+                  import org.higherkindedj.optics.annotations.ImportOptics;
+                  import org.higherkindedj.optics.annotations.OpticsSpec;
+                  import org.higherkindedj.optics.annotations.ViaConstructor;
+
+                  @ImportOptics
+                  public interface FeeOpticsSpec extends OpticsSpec<Fee> {
+                    // The shorter constructor fills the currency in, so the lens stays lawful.
+                    @SuppressWarnings("shorter-constructor")
+                    @ViaConstructor(parameterOrder = {"amount"})
+                    Lens<Fee, Long> amount();
+                  }
+                  """));
+
+      Run fromSource = Reprocessing.fromSource(tmp.resolve("source"), sources, List.of());
+      Run fromClassFiles =
+          Reprocessing.fromClassNames(tmp.resolve("class-files"), sources, List.of());
+
+      assertThat(fromSource.diagnostics()).isEmpty();
+      assertThat(fromSource.generated()).containsKey("com/example/FeeOptics.java");
+      assertThat(fromClassFiles).isEqualTo(fromSource);
+    }
+  }
+
+  @Nested
+  @DisplayName(
+      "Effect annotations over a library whose class files name a type the classpath lacks")
+  class EffectLibraries {
+
+    /** A type-use annotation of a dependency the consumer's classpath lacks. */
+    private static final JavaFileObject NUL =
+        JavaFileObjects.forSourceString(
+            "dep.Nul",
+            """
+            package dep;
+
+            import java.lang.annotation.ElementType;
+            import java.lang.annotation.Target;
+
+            @Target(ElementType.TYPE_USE)
+            public @interface Nul {}
+            """);
+
+    private static JavaFileObject source(String qualifiedName, String text) {
+      return JavaFileObjects.forSourceString(qualifiedName, text);
+    }
+
+    /** The consumer's {@code app.Api}, bridging a library interface it extends. */
+    private static JavaFileObject api(String extended) {
+      return source(
+          "app.Api",
+          """
+          package app;
+
+          import org.higherkindedj.hkt.effect.annotation.GeneratePathBridge;
+
+          @GeneratePathBridge
+          public interface Api extends %s {}
+          """
+              .formatted(extended));
+    }
+
+    /** The consumer's {@code app.Box}, a Path over the library's witness. */
+    private static final JavaFileObject BOX =
+        source(
+            "app.Box",
+            """
+            package app;
+
+            import org.higherkindedj.hkt.effect.annotation.PathSource;
+
+            @PathSource(witness = lib.BoxKind.Witness.class)
+            public interface Box<A> {}
+            """);
+
+    /** A library witness implementing {@code implemented}. */
+    private static JavaFileObject boxKind(String implemented) {
+      return source(
+          "lib.BoxKind",
+          """
+          package lib;
+
+          import org.higherkindedj.hkt.Kind;
+          import org.higherkindedj.hkt.TypeArity;
+          import org.higherkindedj.hkt.WitnessArity;
+
+          public interface BoxKind<A> extends Kind<BoxKind.Witness, A> {
+            final class Witness implements %s {}
+          }
+          """
+              .formatted(implemented));
+    }
+
+    /** The consumer's {@code app.AppEffects}, composing the library's two algebras. */
+    private static final JavaFileObject APP_EFFECTS =
+        source(
+            "app.AppEffects",
+            """
+            package app;
+
+            import org.higherkindedj.hkt.effect.annotation.ComposeEffects;
+
+            @ComposeEffects
+            public record AppEffects(Class<lib.LogOp<?>> log, Class<lib.DbOp<?>> db) {}
+            """);
+
+    /** A supertype of a library witness that the consumer's classpath lacks. */
+    private static final JavaFileObject MARKER =
+        source("dep.Marker", "package dep;\n\npublic interface Marker {}\n");
+
+    /**
+     * Two library interfaces passing an arity on to {@code WitnessArity}, each through a type
+     * parameter of its own.
+     */
+    private static final List<JavaFileObject> ARITIES =
+        List.of(
+            source(
+                "lib.Arity",
+                """
+                package lib;
+
+                import org.higherkindedj.hkt.TypeArity;
+                import org.higherkindedj.hkt.WitnessArity;
+
+                public interface Arity<A extends TypeArity> extends WitnessArity<A> {}
+                """),
+            source(
+                "lib.HasArity",
+                """
+                package lib;
+
+                import org.higherkindedj.hkt.TypeArity;
+
+                public interface HasArity<B extends TypeArity> extends Arity<B> {}
+                """));
+
+    /** A library effect algebra whose one operation holds {@code component}. */
+    private static JavaFileObject algebra(String name, String component) {
+      return source(
+          "lib." + name,
+          """
+          package lib;
+
+          import java.util.function.Function;
+          import org.higherkindedj.hkt.Unit;
+          import org.higherkindedj.hkt.effect.annotation.EffectAlgebra;
+
+          @EffectAlgebra
+          public sealed interface %1$s<A> permits %1$s.Only {
+            <B> %1$s<B> mapK(Function<? super A, ? extends B> f);
+
+            record Only<A>(%2$s, Function<Unit, A> k) implements %1$s<A> {
+              @Override
+              public <B> %1$s<B> mapK(Function<? super A, ? extends B> f) {
+                return new Only<>(text, k.andThen(f));
+              }
+            }
+          }
+          """
+              .formatted(name, component));
+    }
+
+    static Stream<Arguments> libraries() {
+      return Stream.of(
+          arguments(
+              "an inherited @PathVia method's parameter annotation",
+              "dep.Nul",
+              List.of(
+                  NUL,
+                  source(
+                      "lib.UserApi",
+                      """
+                      package lib;
+
+                      import java.util.Optional;
+                      import org.higherkindedj.hkt.effect.annotation.PathVia;
+
+                      public interface UserApi {
+                        @PathVia
+                        Optional<String> findById(@dep.Nul Long id);
+                      }
+                      """)),
+              List.of(api("lib.UserApi")),
+              "app.ApiPaths"),
+          arguments(
+              "a type argument of a supertype's clause",
+              "dep.Nul",
+              List.of(
+                  NUL,
+                  source(
+                      "lib.Named",
+                      """
+                      package lib;
+
+                      import java.util.Optional;
+                      import java.util.function.Supplier;
+                      import org.higherkindedj.hkt.effect.annotation.PathVia;
+
+                      public interface Named extends Supplier<@dep.Nul String> {
+                        @PathVia
+                        Optional<String> findByName(String name);
+                      }
+                      """)),
+              List.of(api("lib.Named")),
+              "app.ApiPaths"),
+          arguments(
+              "an operation's component annotation, in an algebra a composition names",
+              "dep.Nul",
+              List.of(
+                  NUL, algebra("LogOp", "@dep.Nul String text"), algebra("DbOp", "String text")),
+              List.of(APP_EFFECTS),
+              "app.AppEffectsSupport"),
+          arguments(
+              "an operation an algebra a composition names permits",
+              "lib.Extra",
+              List.of(
+                  source(
+                      "lib.LogOp",
+                      """
+                      package lib;
+
+                      import java.util.function.Function;
+                      import org.higherkindedj.hkt.Unit;
+                      import org.higherkindedj.hkt.effect.annotation.EffectAlgebra;
+
+                      @EffectAlgebra
+                      public sealed interface LogOp<A> permits LogOp.Only, Extra {
+                        <B> LogOp<B> mapK(Function<? super A, ? extends B> f);
+
+                        record Only<A>(String text, Function<Unit, A> k) implements LogOp<A> {
+                          @Override
+                          public <B> LogOp<B> mapK(Function<? super A, ? extends B> f) {
+                            return new Only<>(text, k.andThen(f));
+                          }
+                        }
+                      }
+                      """),
+                  source(
+                      "lib.Extra",
+                      """
+                      package lib;
+
+                      import java.util.function.Function;
+                      import org.higherkindedj.hkt.Unit;
+
+                      public record Extra<A>(String text, Function<Unit, A> k) implements LogOp<A> {
+                        @Override
+                        public <B> LogOp<B> mapK(Function<? super A, ? extends B> f) {
+                          return new Extra<>(text, k.andThen(f));
+                        }
+                      }
+                      """),
+                  algebra("DbOp", "String text")),
+              List.of(APP_EFFECTS),
+              "app.AppEffectsSupport"),
+          arguments(
+              "a type argument of a @PathSource witness's supertype",
+              "dep.Nul",
+              List.of(
+                  NUL,
+                  source("lib.Tagged", "package lib;\n\npublic interface Tagged<T> {}\n"),
+                  boxKind("WitnessArity<TypeArity.Unary>, Tagged<@dep.Nul String>")),
+              List.of(BOX),
+              "app.BoxPath"),
+          arguments(
+              "a @PathSource witness's supertype",
+              "dep.Marker",
+              List.of(MARKER, boxKind("WitnessArity<TypeArity.Unary>, dep.Marker")),
+              List.of(BOX),
+              "app.BoxPath"),
+          arguments(
+              "a @PathSource witness's supertype, beside the interfaces passing its arity on",
+              "dep.Marker",
+              Stream.concat(
+                      ARITIES.stream(),
+                      Stream.of(MARKER, boxKind("HasArity<TypeArity.Unary>, dep.Marker")))
+                  .toList(),
+              List.of(BOX),
+              "app.BoxPath"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("libraries")
+    @DisplayName(
+        "a type a library's class file names that the classpath lacks is not waited for, and the"
+            + " class is generated as where the classpath has it")
+    void aMissingTypeALibraryNamesIsNotWaitedFor(
+        String shape,
+        String missing,
+        List<JavaFileObject> library,
+        List<JavaFileObject> app,
+        String generated)
+        throws IOException {
+      // A dependency declared compile-only, such as an annotation library, is missing from the
+      // consumer's classpath, and no round of its compilation brings what the library names.
+      Compilation lib =
+          javac()
+              .withProcessors(GeneratorTestHelper.registeredProcessors().toList())
+              .compile(library);
+      CompilationSubject.assertThat(lib).succeeded();
+      // Deleting a class file that is not there throws, so the missing class was compiled first.
+      Path classes = GeneratorTestHelper.classDirectoryWithout(lib, tmp.resolve("lib"), missing);
+      Compilation compilation =
+          javac()
+              .withClasspath(GeneratorTestHelper.classpathWith(classes))
+              .withProcessors(GeneratorTestHelper.registeredProcessors().toList())
+              .compile(app);
+
+      CompilationSubject.assertThat(compilation).succeeded();
+      CompilationSubject.assertThat(compilation).generatedSourceFile(generated);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+        strings = {
+          "WitnessArity<TypeArity.Binary>, dep.Marker",
+          "HasArity<TypeArity.Binary>, dep.Marker"
+        })
+    @DisplayName(
+        "a library witness of another arity, with a supertype the classpath lacks, is refused as"
+            + " where the classpath has it")
+    void aWitnessOfAnotherArityIsRefused(String implemented) throws IOException {
+      // The supertype it lacks cannot be the one giving the witness one type parameter, as the
+      // arity it implements can be given only once.
+      Compilation lib =
+          javac()
+              .compile(
+                  Stream.concat(ARITIES.stream(), Stream.of(MARKER, boxKind(implemented)))
+                      .toList());
+      Path classes =
+          GeneratorTestHelper.classDirectoryWithout(lib, tmp.resolve("lib"), "dep.Marker");
+      Compilation compilation =
+          javac()
+              .withClasspath(GeneratorTestHelper.classpathWith(classes))
+              .withProcessors(GeneratorTestHelper.registeredProcessors().toList())
+              .compile(BOX);
+
+      CompilationSubject.assertThat(compilation)
+          .hadErrorContaining("is not a witness of one type parameter")
+          .inFile(BOX);
+    }
+
+    @Test
+    @DisplayName(
+        "an inherited @PathVia method naming a class the classpath lacks is bridged, and javac"
+            + " reports the class")
+    void anInheritedMethodNamingAMissingClassIsBridged() throws IOException {
+      Compilation lib =
+          javac()
+              .compile(
+                  source("dep.Missing", "package dep;\n\npublic final class Missing {}\n"),
+                  source(
+                      "lib.UserApi",
+                      """
+                      package lib;
+
+                      import java.util.Optional;
+                      import org.higherkindedj.hkt.effect.annotation.PathVia;
+
+                      public interface UserApi {
+                        @PathVia
+                        Optional<dep.Missing> findMissing(Long id);
+                      }
+                      """));
+      Path classes =
+          GeneratorTestHelper.classDirectoryWithout(lib, tmp.resolve("lib"), "dep.Missing");
+      Compilation compilation =
+          javac()
+              .withClasspath(GeneratorTestHelper.classpathWith(classes))
+              .withProcessors(GeneratorTestHelper.registeredProcessors().toList())
+              .compile(api("lib.UserApi"));
+
+      // The bridge names it as the class file does, so javac reports it there, not nothing.
+      CompilationSubject.assertThat(compilation).failed();
+      assertThat(compilation.errors())
+          .anySatisfy(
+              error -> {
+                assertThat(error.getSource().getName()).endsWith("/app/ApiPaths.java");
+                assertThat(error.getMessage(null)).contains("package dep does not exist");
+              });
+    }
+  }
+
+  @Nested
+  @DisplayName("Effect annotation values")
+  class EffectValues {
+
+    @Test
+    @DisplayName(
+        "a @PathSource witness or error type, a @Handles algebra or a @ComposeEffects algebra that a"
+            + " class file names and the classpath lacks generates and reports nothing")
+    void aClassTheClasspathLacksGeneratesAndReportsNothing() throws IOException {
+      // A class literal a class file names reaches the processors as an error type, where a source
+      // reference leaves javac's mark, and no later round resolves it. Each processor waits for it
+      // all the same, as a round may bring it (see EffectTypesWritten), and none here does.
+      Compilation clean =
+          javac()
+              .withProcessors(GeneratorTestHelper.registeredProcessors().toList())
+              .compile(
+                  JavaFileObjects.forSourceString(
+                      "com.example.BoxKind",
+                      """
+                      package com.example;
+
+                      import org.higherkindedj.hkt.Kind;
+                      import org.higherkindedj.hkt.TypeArity;
+                      import org.higherkindedj.hkt.WitnessArity;
+
+                      public interface BoxKind<A> extends Kind<BoxKind.Witness, A> {
+                        final class Witness implements WitnessArity<TypeArity.Unary> {}
+                      }
+                      """),
+                  JavaFileObjects.forSourceString(
+                      "com.example.Box",
+                      """
+                      package com.example;
+
+                      import org.higherkindedj.hkt.effect.annotation.PathSource;
+
+                      @PathSource(witness = BoxKind.Witness.class)
+                      public interface Box<A> {}
+                      """),
+                  JavaFileObjects.forSourceString(
+                      "com.example.Failure",
+                      """
+                      package com.example;
+
+                      public record Failure(String reason) {}
+                      """),
+                  JavaFileObjects.forSourceString(
+                      "com.example.Recovering",
+                      """
+                      package com.example;
+
+                      import org.higherkindedj.hkt.effect.annotation.PathSource;
+
+                      @PathSource(
+                          witness = ApiResultKind.Witness.class,
+                          errorType = Failure.class,
+                          capability = PathSource.Capability.RECOVERABLE)
+                      public interface Recovering<A> {}
+                      """),
+                  JavaFileObjects.forSourceString(
+                      "com.example.ApiResultKind",
+                      """
+                      package com.example;
+
+                      import org.higherkindedj.hkt.Kind;
+                      import org.higherkindedj.hkt.TypeArity;
+                      import org.higherkindedj.hkt.WitnessArity;
+
+                      public interface ApiResultKind<A> extends Kind<ApiResultKind.Witness, A> {
+                        final class Witness implements WitnessArity<TypeArity.Unary> {}
+                      }
+                      """),
+                  JavaFileObjects.forSourceString(
+                      "com.example.GoneOp",
+                      """
+                      package com.example;
+
+                      import java.util.function.Function;
+                      import org.higherkindedj.hkt.Unit;
+                      import org.higherkindedj.hkt.effect.annotation.EffectAlgebra;
+
+                      @EffectAlgebra
+                      public sealed interface GoneOp<A> permits GoneOp.Only {
+                        <B> GoneOp<B> mapK(Function<? super A, ? extends B> f);
+
+                        record Only<A>(String text, Function<Unit, A> k) implements GoneOp<A> {
+                          @Override
+                          public <B> GoneOp<B> mapK(Function<? super A, ? extends B> f) {
+                            return new Only<>(text, k.andThen(f));
+                          }
+                        }
+                      }
+                      """),
+                  JavaFileObjects.forSourceString(
+                      "com.example.KeptOp",
+                      """
+                      package com.example;
+
+                      import java.util.function.Function;
+                      import org.higherkindedj.hkt.Unit;
+                      import org.higherkindedj.hkt.effect.annotation.EffectAlgebra;
+
+                      @EffectAlgebra
+                      public sealed interface KeptOp<A> permits KeptOp.Only {
+                        <B> KeptOp<B> mapK(Function<? super A, ? extends B> f);
+
+                        record Only<A>(String text, Function<Unit, A> k) implements KeptOp<A> {
+                          @Override
+                          public <B> KeptOp<B> mapK(Function<? super A, ? extends B> f) {
+                            return new Only<>(text, k.andThen(f));
+                          }
+                        }
+                      }
+                      """),
+                  JavaFileObjects.forSourceString(
+                      "com.example.AppEffects",
+                      """
+                      package com.example;
+
+                      import org.higherkindedj.hkt.effect.annotation.ComposeEffects;
+
+                      @ComposeEffects
+                      public record AppEffects(Class<GoneOp<?>> gone, Class<KeptOp<?>> kept) {}
+                      """),
+                  JavaFileObjects.forSourceString(
+                      "com.example.LaterOp",
+                      """
+                      package com.example;
+
+                      public sealed interface LaterOp<A> permits LaterOp.Only {
+                        record Only<A>(String text) implements LaterOp<A> {}
+                      }
+                      """),
+                  JavaFileObjects.forSourceString(
+                      "com.example.LaterInterpreter",
+                      """
+                      package com.example;
+
+                      import org.higherkindedj.hkt.effect.annotation.Handles;
+
+                      @Handles(LaterOp.class)
+                      public final class LaterInterpreter {
+                        public void handleOnly(LaterOp.Only<?> op) {}
+                      }
+                      """));
+      CompilationSubject.assertThat(clean).succeeded();
+      CompilationSubject.assertThat(clean).generatedSourceFile("com.example.BoxPath");
+      CompilationSubject.assertThat(clean).generatedSourceFile("com.example.RecoveringPath");
+      CompilationSubject.assertThat(clean).generatedSourceFile("com.example.AppEffectsSupport");
+
+      // The clean build's class files, less those of a witness, an error type, two algebras and the
+      // Paths.
+      Path classes =
+          GeneratorTestHelper.classDirectoryWithout(
+              clean,
+              tmp.resolve("classes"),
+              "com.example.BoxKind",
+              "com.example.BoxKind$Witness",
+              "com.example.Failure",
+              "com.example.GoneOp",
+              "com.example.GoneOp$Only",
+              "com.example.LaterOp",
+              "com.example.LaterOp$Only",
+              "com.example.BoxPath",
+              "com.example.RecoveringPath");
+      Run byName =
+          Reprocessing.byName(
+              tmp.resolve("by-name"),
+              classes,
+              List.of(
+                  "com.example.Box",
+                  "com.example.Recovering",
+                  "com.example.LaterInterpreter",
+                  "com.example.AppEffects"),
+              GeneratorTestHelper.registeredProcessors().toList());
+
+      assertThat(byName.succeeded()).isTrue();
+      assertThat(byName.generated()).isEmpty();
+      assertThat(byName.diagnostics()).isEmpty();
+    }
+  }
+
+  @Nested
+  @DisplayName("Effect types a processor writes")
+  class EffectTypesWritten {
+
+    /**
+     * Writes one source in its first round, standing in for any processor whose output an effect
+     * annotation names.
+     */
+    private static final class TypeWriter extends AbstractProcessor {
+
+      private final String qualifiedName;
+      private final String text;
+      private boolean written;
+
+      TypeWriter(String qualifiedName, String text) {
+        this.qualifiedName = qualifiedName;
+        this.text = text;
+      }
+
+      @Override
+      public Set<String> getSupportedAnnotationTypes() {
+        return Set.of("*");
+      }
+
+      @Override
+      public SourceVersion getSupportedSourceVersion() {
+        return SourceVersion.latestSupported();
+      }
+
+      @Override
+      public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
+        if (!written) {
+          written = true;
+          write();
+        }
+        return false;
+      }
+
+      private void write() {
+        try (Writer out = processingEnv.getFiler().createSourceFile(qualifiedName).openWriter()) {
+          out.write(text);
+        } catch (IOException e) {
+          throw new UncheckedIOException(e);
+        }
+      }
+    }
+
+    /** One operation, as a plain sealed interface and as an effect algebra. */
+    private static final String LATER_OP =
+        """
+        package com.example;
+
+        public sealed interface LaterOp<A> permits LaterOp.Only {
+          record Only<A>(String text) implements LaterOp<A> {}
+        }
+        """;
+
+    /** The same, gaining a second operation. */
+    private static final String LATER_OP_EXTENDED =
+        """
+        package com.example;
+
+        public sealed interface LaterOp<A> permits LaterOp.Only, LaterOp.Extra {
+          record Only<A>(String text) implements LaterOp<A> {}
+
+          record Extra<A>(String text) implements LaterOp<A> {}
+        }
+        """;
+
+    private static final String LATER_ALGEBRA =
+        """
+        package com.example;
+
+        import java.util.function.Function;
+        import org.higherkindedj.hkt.Unit;
+        import org.higherkindedj.hkt.effect.annotation.EffectAlgebra;
+
+        @EffectAlgebra
+        public sealed interface LaterOp<A> permits LaterOp.Only {
+          <B> LaterOp<B> mapK(Function<? super A, ? extends B> f);
+
+          record Only<A>(String text, Function<Unit, A> k) implements LaterOp<A> {
+            @Override
+            public <B> LaterOp<B> mapK(Function<? super A, ? extends B> f) {
+              return new Only<>(text, k.andThen(f));
+            }
+          }
+        }
+        """;
+
+    private static final JavaFileObject CONSOLE =
+        JavaFileObjects.forSourceString(
+            "com.example.Console",
+            """
+            package com.example;
+
+            import org.higherkindedj.hkt.effect.annotation.PathSource;
+
+            @PathSource(witness = ConsoleOpKind.Witness.class)
+            public interface Console<A> {}
+            """);
+
+    private static final JavaFileObject LATER_INTERPRETER =
+        JavaFileObjects.forSourceString(
+            "com.example.LaterInterpreter",
+            """
+            package com.example;
+
+            import org.higherkindedj.hkt.effect.annotation.Handles;
+
+            @Handles(LaterOp.class)
+            public final class LaterInterpreter {
+              public void handleOnly(LaterOp.Only<?> op) {}
+            }
+            """);
+
+    private static final JavaFileObject APP_EFFECTS =
+        JavaFileObjects.forSourceString(
+            "com.example.AppEffects",
+            """
+            package com.example;
+
+            import org.higherkindedj.hkt.effect.annotation.ComposeEffects;
+
+            @ComposeEffects
+            public record AppEffects(Class<LaterOp<?>> later, Class<ConsoleOp<?>> console) {}
+            """);
+
+    /** A type-use annotation, for another processor to write. */
+    private static final String TAG =
+        """
+        package com.example.gen;
+
+        import java.lang.annotation.ElementType;
+        import java.lang.annotation.Target;
+
+        @Target(ElementType.TYPE_USE)
+        public @interface Tag {}
+        """;
+
+    /** The effect algebra ConsoleOp, carrying {@code annotation} beside its own. */
+    private static JavaFileObject consoleOp(String annotation) {
+      return JavaFileObjects.forSourceString(
+          "com.example.ConsoleOp",
+          """
+          package com.example;
+
+          import java.util.function.Function;
+          import org.higherkindedj.hkt.Unit;
+          import org.higherkindedj.hkt.effect.annotation.EffectAlgebra;
+          import org.higherkindedj.hkt.effect.annotation.PathSource;
+
+          @EffectAlgebra
+          %s
+          public sealed interface ConsoleOp<A> permits ConsoleOp.Only {
+            <B> ConsoleOp<B> mapK(Function<? super A, ? extends B> f);
+
+            record Only<A>(String text, Function<Unit, A> k) implements ConsoleOp<A> {
+              @Override
+              public <B> ConsoleOp<B> mapK(Function<? super A, ? extends B> f) {
+                return new Only<>(text, k.andThen(f));
+              }
+            }
+          }
+          """
+              .formatted(annotation));
+    }
+
+    /**
+     * A processor that writes the type named as each build's text in turn, the clean build's first.
+     */
+    private static Supplier<List<Processor>> writing(String qualifiedName, String... builds) {
+      Iterator<String> texts = List.of(builds).iterator();
+      return () -> List.of(new TypeWriter(qualifiedName, texts.next()));
+    }
+
+    private static Supplier<List<Processor>> writingLaterOp(String... builds) {
+      return writing("com.example.LaterOp", builds);
+    }
+
+    /** A source in {@code com.example}, declaring {@code body} after the effect imports. */
+    private static JavaFileObject example(String simpleName, String body) {
+      return JavaFileObjects.forSourceString(
+          "com.example." + simpleName,
+          """
+          package com.example;
+
+          import java.util.Optional;
+          import java.util.function.Function;
+          import org.higherkindedj.hkt.Kind;
+          import org.higherkindedj.hkt.Unit;
+          import org.higherkindedj.hkt.effect.annotation.ComposeEffects;
+          import org.higherkindedj.hkt.effect.annotation.EffectAlgebra;
+          import org.higherkindedj.hkt.effect.annotation.GeneratePathBridge;
+          import org.higherkindedj.hkt.effect.annotation.Handles;
+          import org.higherkindedj.hkt.effect.annotation.PathSource;
+          import org.higherkindedj.hkt.effect.annotation.PathVia;
+
+          """
+              + body);
+    }
+
+    static Stream<Arguments> pathSources() {
+      JavaFileObject annotated = consoleOp("@PathSource(witness = ConsoleOpKind.Witness.class)");
+      return Stream.of(
+          arguments(
+              "on the algebra itself",
+              List.of(annotated),
+              List.of(),
+              List.of("com/example/ConsoleOpPath.java")),
+          arguments(
+              "on a separate type",
+              List.of(consoleOp(""), CONSOLE),
+              List.of(),
+              List.of("com/example/ConsolePath.java")),
+          arguments(
+              "on a separate type compiled from source beside it",
+              List.of(annotated, CONSOLE),
+              List.of(CONSOLE),
+              List.of("com/example/ConsoleOpPath.java", "com/example/ConsolePath.java")));
+    }
+
+    @ParameterizedTest(name = "@PathSource {0}")
+    @MethodSource("pathSources")
+    @DisplayName(
+        "a @PathSource over the witness @EffectAlgebra writes generates and reports what a clean"
+            + " build does")
+    void aPathSourceOverAWrittenWitness(
+        String shape,
+        List<JavaFileObject> sources,
+        List<JavaFileObject> recompiled,
+        List<String> paths)
+        throws IOException {
+      // The class file names the witness, missing until @EffectAlgebra writes it, so javac answers
+      // every processor from its failed lookup there for the rest of the build.
+      Run fromSource = Reprocessing.fromSource(tmp.resolve("source"), sources, List.of());
+      Run fromClassFiles =
+          Reprocessing.fromClassNames(
+              tmp.resolve("class-files"), sources, recompiled, List.of(), List::of);
+
+      assertThat(fromSource.generated()).containsKeys(paths.toArray(String[]::new));
+      assertThat(fromSource.diagnostics())
+          .hasSize(paths.size())
+          .allSatisfy(note -> assertThat(note).startsWith("NOTE: @PathSource: '"));
+      assertThat(fromClassFiles).isEqualTo(fromSource);
+    }
+
+    @Test
+    @DisplayName(
+        "a @Handles over an algebra another processor writes reports a missing handler as a clean"
+            + " build does")
+    void aHandlesOverAWrittenAlgebra() throws IOException {
+      List<JavaFileObject> sources = List.of(LATER_INTERPRETER);
+      Run fromSource =
+          Reprocessing.fromSource(
+              tmp.resolve("source"), sources, List.of(), writingLaterOp(LATER_OP_EXTENDED));
+      // The other processor's output gains an operation between the two builds.
+      Run fromClassFiles =
+          Reprocessing.fromClassNames(
+              tmp.resolve("class-files"),
+              sources,
+              List.of(),
+              writingLaterOp(LATER_OP, LATER_OP_EXTENDED));
+
+      assertThat(fromSource.diagnostics())
+          .containsExactly(
+              "ERROR: No handler for operation: Extra. Expected method:"
+                  + " handleExtra(LaterOp.Extra)");
+      assertThat(fromClassFiles).isEqualTo(fromSource);
+    }
+
+    @Test
+    @DisplayName(
+        "a @ComposeEffects naming a type another processor writes, not an algebra, is refused as a"
+            + " clean build refuses it")
+    void aCompositionOverAWrittenNonAlgebra() throws IOException {
+      List<JavaFileObject> sources = List.of(consoleOp(""), APP_EFFECTS);
+      Run fromSource =
+          Reprocessing.fromSource(
+              tmp.resolve("source"), sources, List.of(), writingLaterOp(LATER_OP));
+      // The other processor's output stops being an algebra between the two builds.
+      Run fromClassFiles =
+          Reprocessing.fromClassNames(
+              tmp.resolve("class-files"),
+              sources,
+              List.of(),
+              writingLaterOp(LATER_ALGEBRA, LATER_OP));
+
+      assertThat(fromSource.diagnostics())
+          .containsExactly(
+              "ERROR: @ComposeEffects field 'later' names com.example.LaterOp, which is not"
+                  + " annotated @EffectAlgebra. Composition derives the witness and Ops from that"
+                  + " annotation.");
+      assertThat(fromClassFiles).isEqualTo(fromSource);
+    }
+
+    /** An algebra whose one operation, {@code Print}, another processor writes. */
+    private static final JavaFileObject PRINT_OP =
+        example(
+            "PrintOp",
+            """
+            @EffectAlgebra
+            public sealed interface PrintOp<A> permits Print {
+              <B> PrintOp<B> mapK(Function<? super A, ? extends B> f);
+            }
+            """);
+
+    /** Composes {@link #PRINT_OP} with ConsoleOp. */
+    private static final JavaFileObject PRINT_EFFECTS =
+        example(
+            "AppEffects",
+            """
+            @ComposeEffects
+            public record AppEffects(Class<PrintOp<?>> print, Class<ConsoleOp<?>> console) {}
+            """);
+
+    /** The operation {@link #PRINT_OP} permits, for another processor to write. */
+    private static final String PRINT =
+        """
+        package com.example;
+
+        import java.util.function.Function;
+        import org.higherkindedj.hkt.Unit;
+
+        public record Print<A>(String text, Function<Unit, A> k) implements PrintOp<A> {
+          @Override
+          public <B> PrintOp<B> mapK(Function<? super A, ? extends B> f) {
+            return new Print<>(text, k.andThen(f));
+          }
+        }
+        """;
+
+    static Stream<Arguments> recompiledBesideAHiddenPermit() {
+      return Stream.of(
+          arguments("the algebra", PRINT_OP), arguments("the composition", PRINT_EFFECTS));
+    }
+
+    @ParameterizedTest(name = "recompiling {0}")
+    @MethodSource("recompiledBesideAHiddenPermit")
+    @DisplayName(
+        "an algebra permitting an operation another processor writes, which a class file names, is"
+            + " refused with why, as is a composition naming it, where the clean build generates both")
+    void aWrittenPermitAClassFileNamesIsRefused(String shape, JavaFileObject recompiled)
+        throws IOException {
+      // PrintHandler's class file names Print, as PrintOp's does where it is handed over by name,
+      // so javac hides Print from the processors.
+      List<JavaFileObject> sources =
+          List.of(
+              PRINT_OP,
+              consoleOp(""),
+              PRINT_EFFECTS,
+              example(
+                  "PrintHandler",
+                  """
+                  @Handles(PrintOp.class)
+                  public final class PrintHandler {
+                    public void handlePrint(Print<?> op) {}
+                  }
+                  """));
+      Run fromSource =
+          Reprocessing.fromSource(
+              tmp.resolve("source"), sources, List.of(), writing("com.example.Print", PRINT));
+      Run fromClassFiles =
+          Reprocessing.fromClassNames(
+              tmp.resolve("class-files"),
+              sources,
+              List.of(recompiled),
+              List.of(),
+              writing("com.example.Print", PRINT, PRINT));
+
+      assertThat(fromSource.diagnostics()).isEmpty();
+      assertThat(fromSource.generated())
+          .containsKeys("com/example/PrintOpOps.java", "com/example/AppEffectsSupport.java");
+      // Hidden, the operation shows neither its type parameter nor its supertypes, so whether it
+      // carries the algebra's result type, as its factory and its case assume, cannot be checked.
+      assertThat(fromClassFiles.diagnostics())
+          .containsExactlyInAnyOrder(
+              "ERROR: @ComposeEffects field 'print' names com.example.PrintOp, which @EffectAlgebra"
+                  + " rejects because javac shows annotation processors none of the type"
+                  + " parameters or supertypes of its operation 'com.example.Print' in this"
+                  + " compilation, so its Kind and Ops are not generated.",
+              "ERROR: @EffectAlgebra: the support classes of 'com.example.PrintOp' cannot be"
+                  + " generated in this compilation. javac shows annotation processors none of the"
+                  + " type parameters or supertypes of its operation 'com.example.Print'. A class"
+                  + " file this compilation read, such as one Gradle did not recompile, names it,"
+                  + " and another processor writes it. javac looked the name up as the file was"
+                  + " written, found nothing, and keeps that answer for every processor until the"
+                  + " compilation ends. Build from clean, which compiles every type from source;"
+                  + " each incremental build after a change refuses the algebra again. To build"
+                  + " incrementally, declare 'Print' in source rather than have a processor write"
+                  + " it.");
+      assertThat(fromClassFiles.generated())
+          .doesNotContainKeys("com/example/PrintOpOps.java", "com/example/AppEffectsSupport.java");
+    }
+
+    @Test
+    @DisplayName(
+        "an algebra handed over by name that permits an operation the classpath lacks, which no"
+            + " round brings, generates and reports nothing, as a class literal a class file names")
+    void aPermitNoRoundBringsIsWaitedForSilently() throws IOException {
+      // The algebra waits for it, as for one another processor writes, and no source names it for
+      // javac to report.
+      Compilation clean =
+          javac()
+              .compile(
+                  example(
+                      "PartOp",
+                      """
+                      @EffectAlgebra
+                      public sealed interface PartOp<A> permits PartOp.Only, Gone {
+                        record Only<A>(String text) implements PartOp<A> {}
+                      }
+                      """),
+                  example("Gone", "public record Gone<A>(String text) implements PartOp<A> {}\n"));
+      CompilationSubject.assertThat(clean).succeededWithoutWarnings();
+      Path classes =
+          GeneratorTestHelper.classDirectoryWithout(
+              clean, tmp.resolve("classes"), "com.example.Gone");
+      Run byName =
+          Reprocessing.byName(
+              tmp.resolve("by-name"),
+              classes,
+              List.of("com.example.PartOp"),
+              GeneratorTestHelper.registeredProcessors().toList());
+
+      assertThat(byName.succeeded()).isTrue();
+      assertThat(byName.generated()).isEmpty();
+      assertThat(byName.diagnostics()).isEmpty();
+    }
+
+    @Test
+    @DisplayName(
+        "an algebra another processor writes, which a class file names, is refused with why, where"
+            + " the clean build generates it")
+    void aWrittenAlgebraAClassFileNamesIsRefused() throws IOException {
+      List<JavaFileObject> sources = List.of(consoleOp(""), APP_EFFECTS);
+      Run fromSource =
+          Reprocessing.fromSource(
+              tmp.resolve("source"), sources, List.of(), writingLaterOp(LATER_ALGEBRA));
+      Run fromClassFiles =
+          Reprocessing.fromClassNames(
+              tmp.resolve("class-files"),
+              sources,
+              List.of(),
+              writingLaterOp(LATER_ALGEBRA, LATER_ALGEBRA));
+
+      assertThat(fromSource.diagnostics()).isEmpty();
+      assertThat(fromSource.generated())
+          .containsKeys("com/example/AppEffectsSupport.java", "com/example/LaterOpFunctor.java");
+      // Hidden, the algebra shows neither its type parameter nor its mapK, and a Functor guessed
+      // without them could map by a cast where it should call mapK.
+      assertThat(fromClassFiles.diagnostics())
+          .containsExactly(
+              "ERROR: @ComposeEffects field 'later' names com.example.LaterOp, which @EffectAlgebra"
+                  + " rejects because javac shows annotation processors none of its type"
+                  + " parameters or methods in this compilation, so its Kind and Ops are not"
+                  + " generated.",
+              "ERROR: @EffectAlgebra: the support classes of 'com.example.LaterOp' cannot be"
+                  + " generated in this compilation. javac shows annotation processors none of its"
+                  + " type parameters or methods. A class file this compilation read, such as one"
+                  + " Gradle did not recompile, names it, and another processor writes it. javac"
+                  + " looked the name up as the file was written, found nothing, and keeps that"
+                  + " answer for every processor until the compilation ends. Build from clean,"
+                  + " which compiles every type from source; each incremental build after a change"
+                  + " refuses it again. To build incrementally, declare 'LaterOp' in source rather"
+                  + " than have a processor write it.");
+      assertThat(fromClassFiles.generated())
+          .doesNotContainKeys(
+              "com/example/LaterOpFunctor.java", "com/example/AppEffectsSupport.java");
+    }
+
+    @Test
+    @DisplayName(
+        "a @PathSource over an error type another processor writes generates what a clean build"
+            + " does")
+    void aPathSourceOverAWrittenErrorType() throws IOException {
+      List<JavaFileObject> sources =
+          List.of(
+              JavaFileObjects.forSourceString(
+                  "com.example.BoxKind",
+                  """
+                  package com.example;
+
+                  import org.higherkindedj.hkt.Kind;
+                  import org.higherkindedj.hkt.TypeArity;
+                  import org.higherkindedj.hkt.WitnessArity;
+
+                  public interface BoxKind<A> extends Kind<BoxKind.Witness, A> {
+                    final class Witness implements WitnessArity<TypeArity.Unary> {}
+                  }
+                  """),
+              JavaFileObjects.forSourceString(
+                  "com.example.Box",
+                  """
+                  package com.example;
+
+                  import org.higherkindedj.hkt.effect.annotation.PathSource;
+
+                  @PathSource(
+                      witness = BoxKind.Witness.class,
+                      errorType = Failure.class,
+                      capability = PathSource.Capability.RECOVERABLE)
+                  public interface Box<A> {}
+                  """));
+      String failure =
+          """
+          package com.example;
+
+          public record Failure(String reason) {}
+          """;
+      Run fromSource =
+          Reprocessing.fromSource(
+              tmp.resolve("source"), sources, List.of(), writing("com.example.Failure", failure));
+      Run fromClassFiles =
+          Reprocessing.fromClassNames(
+              tmp.resolve("class-files"),
+              sources,
+              List.of(),
+              writing("com.example.Failure", failure, failure));
+
+      assertThat(fromSource.diagnostics()).isEmpty();
+      assertThat(fromSource.generated())
+          .hasEntrySatisfying(
+              "com/example/BoxPath.java", path -> assertThat(path).contains("recoverWith("));
+      assertThat(fromClassFiles).isEqualTo(fromSource);
+    }
+
+    @Test
+    @DisplayName(
+        "a bridged interface extending a type another processor writes, which a class file names,"
+            + " is refused with why, where the clean build bridges that type's methods")
+    void aBridgeOverAWrittenSupertypeIsRefused() throws IOException {
+      List<JavaFileObject> sources =
+          List.of(
+              example(
+                  "UserService",
+                  """
+                  @GeneratePathBridge
+                  public interface UserService extends Lookups {
+                    @PathVia
+                    Optional<String> findByName(String name);
+                  }
+                  """));
+      String lookups =
+          """
+          package com.example;
+
+          import java.util.Optional;
+          import org.higherkindedj.hkt.effect.annotation.PathVia;
+
+          public interface Lookups {
+            @PathVia
+            Optional<String> findById(Long id);
+          }
+          """;
+      Run fromSource =
+          Reprocessing.fromSource(
+              tmp.resolve("source"), sources, List.of(), writing("com.example.Lookups", lookups));
+      Run fromClassFiles =
+          Reprocessing.fromClassNames(
+              tmp.resolve("class-files"),
+              sources,
+              List.of(),
+              writing("com.example.Lookups", lookups, lookups));
+
+      assertThat(fromSource.diagnostics()).isEmpty();
+      assertThat(fromSource.generated())
+          .hasEntrySatisfying(
+              "com/example/UserServicePaths.java",
+              bridge -> assertThat(bridge).contains("findById(", "findByName("));
+      // Hidden, Lookups shows no methods, and a bridge written without them would compile, short
+      // of what the clean build bridges.
+      assertThat(fromClassFiles.diagnostics())
+          .containsExactly(
+              "ERROR: @GeneratePathBridge: the bridge for 'com.example.UserService' cannot be"
+                  + " generated in this compilation. javac shows annotation processors none of the"
+                  + " methods of its supertype 'com.example.Lookups'. A class file this"
+                  + " compilation read, such as one Gradle did not recompile, names it, and another"
+                  + " processor writes it. javac looked the name up as the file was written, found"
+                  + " nothing, and keeps that answer for every processor until the compilation"
+                  + " ends. Build from clean, which compiles every type from source; each"
+                  + " incremental build after a change refuses the bridge again. To build"
+                  + " incrementally, declare 'Lookups' in source rather than have a processor"
+                  + " write it.");
+      assertThat(fromClassFiles.generated()).doesNotContainKey("com/example/UserServicePaths.java");
+    }
+
+    static Stream<Arguments> writtenTypesNamedInFull() {
+      return Stream.of(
+          arguments(
+              "a bridged signature, with a targetPackage",
+              "com.example.UserDto",
+              """
+              package com.example;
+
+              public record UserDto(String name) {}
+              """,
+              List.of(
+                  example(
+                      "UserService",
+                      """
+                      @GeneratePathBridge(targetPackage = "com.example.paths")
+                      public interface UserService {
+                        @PathVia
+                        Optional<UserDto> findById(Long id);
+                      }
+                      """)),
+              "com/example/paths/UserServicePaths.java"),
+          arguments(
+              "an operation's component, from another package",
+              "com.example.gen.Msg",
+              """
+              package com.example.gen;
+
+              public record Msg(String text) {}
+              """,
+              List.of(
+                  example(
+                      "ConsoleOp",
+                      """
+                      @EffectAlgebra
+                      public sealed interface ConsoleOp<A> permits ConsoleOp.Only {
+                        <B> ConsoleOp<B> mapK(Function<? super A, ? extends B> f);
+
+                        record Only<A>(com.example.gen.Msg msg, Function<Unit, A> k)
+                            implements ConsoleOp<A> {
+                          @Override
+                          public <B> ConsoleOp<B> mapK(Function<? super A, ? extends B> f) {
+                            return new Only<>(msg, k.andThen(f));
+                          }
+                        }
+                      }
+                      """)),
+              "com/example/ConsoleOpOps.java"),
+          arguments(
+              "a supertype of a @PathSource witness",
+              "com.example.UnaryWitness",
+              """
+              package com.example;
+
+              import org.higherkindedj.hkt.TypeArity;
+              import org.higherkindedj.hkt.WitnessArity;
+
+              public interface UnaryWitness extends WitnessArity<TypeArity.Unary> {}
+              """,
+              List.of(
+                  example(
+                      "BoxKind",
+                      """
+                      public interface BoxKind<A> extends Kind<BoxKind.Witness, A> {
+                        final class Witness implements UnaryWitness {}
+                      }
+                      """),
+                  example(
+                      "Box",
+                      """
+                      @PathSource(witness = BoxKind.Witness.class)
+                      public interface Box<A> {}
+                      """)),
+              "com/example/BoxPath.java"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("writtenTypesNamedInFull")
+    @DisplayName(
+        "a type another processor writes, which a class file names, is named in full, and"
+            + " generates what a clean build does")
+    void aWrittenTypeAClassFileNamesGeneratesAsCleanBuildDoes(
+        String shape,
+        String qualifiedName,
+        String text,
+        List<JavaFileObject> sources,
+        String generated)
+        throws IOException {
+      // -parameters, as a class file keeps no parameter names without it.
+      List<String> options = List.of("-parameters");
+      Run fromSource =
+          Reprocessing.fromSource(
+              tmp.resolve("source"), sources, options, writing(qualifiedName, text));
+      Run fromClassFiles =
+          Reprocessing.fromClassNames(
+              tmp.resolve("class-files"),
+              sources,
+              List.of(),
+              options,
+              writing(qualifiedName, text, text));
+
+      assertThat(fromSource.diagnostics()).isEmpty();
+      assertThat(fromSource.generated()).containsKey(generated);
+      assertThat(fromClassFiles).isEqualTo(fromSource);
+    }
+
+    @Test
+    @DisplayName(
+        "a bridged interface recompiled from source, naming a type another class file hides, waits"
+            + " for the round that brings it, then generates what a clean build does")
+    void aRecompiledBridgeNamingAHiddenType() throws IOException {
+      // OtherService's class file names UserDto, so javac hides it; UserService, recompiled, names
+      // it too, and waits only until a round has brought it.
+      JavaFileObject userService =
+          example(
+              "UserService",
+              """
+              @GeneratePathBridge
+              public interface UserService {
+                @PathVia
+                Optional<UserDto> findById(Long id);
+              }
+              """);
+      List<JavaFileObject> sources =
+          List.of(
+              userService,
+              example(
+                  "OtherService",
+                  """
+                  @GeneratePathBridge
+                  public interface OtherService {
+                    @PathVia
+                    Optional<UserDto> findOther(Long id);
+                  }
+                  """));
+      String userDto =
+          """
+          package com.example;
+
+          public record UserDto(String name) {}
+          """;
+      List<String> options = List.of("-parameters");
+      Run fromSource =
+          Reprocessing.fromSource(
+              tmp.resolve("source"), sources, options, writing("com.example.UserDto", userDto));
+      Run fromClassFiles =
+          Reprocessing.fromClassNames(
+              tmp.resolve("class-files"),
+              sources,
+              List.of(userService),
+              options,
+              writing("com.example.UserDto", userDto, userDto));
+
+      assertThat(fromSource.diagnostics()).isEmpty();
+      assertThat(fromSource.generated())
+          .containsKeys("com/example/UserServicePaths.java", "com/example/OtherServicePaths.java");
+      assertThat(fromClassFiles).isEqualTo(fromSource);
+    }
+
+    static Stream<Arguments> writtenAnnotations() {
+      return Stream.of(
+          arguments(
+              "a bridged signature",
+              example(
+                  "UserService",
+                  """
+                  @GeneratePathBridge
+                  public interface UserService {
+                    @PathVia
+                    Optional<@com.example.gen.Tag String> findById(Long id);
+                  }
+                  """),
+              "com/example/UserServicePaths.java",
+              "OptionalPath<@Tag String>"),
+          arguments(
+              "an operation's component",
+              example(
+                  "ConsoleOp",
+                  """
+                  @EffectAlgebra
+                  public sealed interface ConsoleOp<A> permits ConsoleOp.Only {
+                    <B> ConsoleOp<B> mapK(Function<? super A, ? extends B> f);
+
+                    record Only<A>(@com.example.gen.Tag String text, Function<Unit, A> k)
+                        implements ConsoleOp<A> {
+                      @Override
+                      public <B> ConsoleOp<B> mapK(Function<? super A, ? extends B> f) {
+                        return new Only<>(text, k.andThen(f));
+                      }
+                    }
+                  }
+                  """),
+              "com/example/ConsoleOpOps.java",
+              "@Tag String text"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("writtenAnnotations")
+    @DisplayName(
+        "a type-use annotation another processor writes, which a class file names, is left off, as"
+            + " an optic leaves it off")
+    void aWrittenAnnotationAClassFileNamesIsLeftOff(
+        String shape, JavaFileObject source, String generated, String annotated)
+        throws IOException {
+      // javac never resolves Tag in the second build, so the generated code cannot write it, and
+      // the next clean build writes it again.
+      List<JavaFileObject> sources = List.of(source);
+      List<String> options = List.of("-parameters");
+      Run fromSource =
+          Reprocessing.fromSource(
+              tmp.resolve("source"), sources, options, writing("com.example.gen.Tag", TAG));
+      Run fromClassFiles =
+          Reprocessing.fromClassNames(
+              tmp.resolve("class-files"),
+              sources,
+              List.of(),
+              options,
+              writing("com.example.gen.Tag", TAG, TAG));
+
+      assertThat(fromSource.diagnostics()).isEmpty();
+      assertThat(fromSource.generated())
+          .hasEntrySatisfying(generated, file -> assertThat(file).contains(annotated));
+      assertThat(fromClassFiles.succeeded()).isTrue();
+      assertThat(fromClassFiles.diagnostics()).isEmpty();
+      assertThat(fromClassFiles.generated())
+          .hasEntrySatisfying(
+              generated,
+              file ->
+                  assertThat(file).contains(annotated.replace("@Tag ", "")).doesNotContain("@Tag"));
+    }
+
+    @Test
+    @DisplayName(
+        "a misspelt @ComposeEffects algebra is left for javac to report, bare, nested in a type"
+            + " the compilation declares, or named like a type of the unnamed package")
+    void aMisspeltAlgebraIsLeftForJavac() throws IOException {
+      // javac makes a name it cannot find in ConsoleOp an error type belonging to ConsoleOp, which
+      // a round brought, and which it shows in full: nothing hides it, so it is waited for. A bare
+      // name it cannot find belongs to no package, so the unnamed package's Unnamed, which the
+      // other processor writes and a named package cannot see, does not hide it either.
+      Run fromSource =
+          Reprocessing.fromSource(
+              tmp.resolve("source"),
+              List.of(
+                  consoleOp(""),
+                  JavaFileObjects.forSourceString(
+                      "com.example.AppEffects",
+                      """
+                      package com.example;
+
+                      import org.higherkindedj.hkt.effect.annotation.ComposeEffects;
+
+                      @ComposeEffects
+                      public record AppEffects(
+                          Class<ConsoleOpp<?>> bare,
+                          Class<ConsoleOp.Typo<?>> nested,
+                          Class<Unnamed<?>> unnamed) {}
+                      """)),
+              List.of(),
+              writing("Unnamed", "public interface Unnamed<A> {}\n"));
+
+      assertThat(fromSource.succeeded()).isFalse();
+      assertThat(fromSource.diagnostics())
+          .hasSize(3)
+          .allSatisfy(error -> assertThat(error).startsWith("ERROR: cannot find symbol"));
+    }
+  }
+}

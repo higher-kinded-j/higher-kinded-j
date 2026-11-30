@@ -81,6 +81,8 @@ class ExternalGeneratorPriorityTest {
           new ExternalLensGenerator(
               processingEnv.getFiler(),
               processingEnv.getMessager(),
+              processingEnv.getElementUtils(),
+              processingEnv.getTypeUtils(),
               List.of(new PriDefaultGenerator(), new PriOverrideGenerator()));
       priTraversal =
           priGenerator.createTraversal(
@@ -96,6 +98,8 @@ class ExternalGeneratorPriorityTest {
           new ExternalLensGenerator(
               processingEnv.getFiler(),
               processingEnv.getMessager(),
+              processingEnv.getElementUtils(),
+              processingEnv.getTypeUtils(),
               List.of(new FbFallbackGenerator(), new FbDefaultGenerator()));
       fbTraversal =
           fbGenerator.createTraversal(
@@ -111,6 +115,8 @@ class ExternalGeneratorPriorityTest {
           new ExternalLensGenerator(
               processingEnv.getFiler(),
               processingEnv.getMessager(),
+              processingEnv.getElementUtils(),
+              processingEnv.getTypeUtils(),
               List.of(new DupGeneratorAlpha(), new DupGeneratorBeta()));
       dupTraversal =
           dupGenerator.createTraversal(

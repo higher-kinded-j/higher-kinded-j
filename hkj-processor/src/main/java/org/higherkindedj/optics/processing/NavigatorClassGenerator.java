@@ -26,9 +26,9 @@ import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.type.WildcardType;
 import javax.lang.model.util.ElementFilter;
+import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
 import javax.tools.Diagnostic;
-import org.higherkindedj.optics.Lens;
 import org.higherkindedj.optics.annotations.GenerateFocus;
 import org.higherkindedj.optics.processing.WideningAnalysis.SpiLookup;
 import org.higherkindedj.optics.processing.WideningAnalysis.Step;
@@ -71,9 +71,9 @@ import org.higherkindedj.optics.processing.util.Reachability;
  *
  * <p>A navigation method never works a container's widening out for itself: it composes the static
  * Focus method the target record's own companion generated, so the two report the same path type
- * for the same declaration by construction (issue #719). For a target annotated in this round,
- * {@link WideningAnalysis} says what that method is about to return; for any other target, the
- * return type is read from the method its companion actually published.
+ * for the same declaration by construction. For a target generated in this round, {@link
+ * WideningAnalysis} says what that method is about to return; for any other target, the return type
+ * is read from the method its companion actually published.
  *
  * <p>Each navigator has a form nested in it for each tier wider than its own, {@code AffineForm} or
  * {@code TraversalForm}: the same navigator over that wider path. Composing a field's path with a
@@ -174,11 +174,14 @@ public class NavigatorClassGenerator {
   }
 
   /**
-   * Whether a record's {@code @GenerateFocus} names a constant javac has not resolved, which reads
-   * as a value of the wrong type. javac reports the constant itself, and neither the record's own
-   * companion nor a navigator into it can be generated from settings that cannot be read, so the
-   * processor writes no companion for the record and treats it as not navigable. Every attribute is
-   * read, so one added later is covered too.
+   * Whether a record's {@code @GenerateFocus} cannot be read as this processor declares it: a class
+   * file written against another version of the annotation, one of whose attributes has since
+   * changed type, reads as a value of the wrong type. Neither the record's own companion nor a
+   * navigator into it can be generated from settings that cannot be read, so the processor passes
+   * over such a record handed to it by name, and treats it as not navigable. A record in source
+   * never has such settings: one whose settings name something javac has not resolved waits for a
+   * later round, and so does every record whose navigator would read them (see {@link
+   * WaitingOptics}). Every attribute is read, so one added later is covered too.
    *
    * @param settings the annotation as javac reads it
    * @return true when an attribute cannot be read
@@ -1163,7 +1166,10 @@ public class NavigatorClassGenerator {
         TypeVariableName.get(ProcessorUtils.freeTypeVariableName("S", targetRecord));
     List<TypeVariableName> targetTypeVars =
         targetRecord.getTypeParameters().stream()
-            .map(parameter -> ProcessorUtils.typeVariableOf(parameter, analysis.targetPackage()))
+            .map(
+                parameter ->
+                    ProcessorUtils.typeVariableOf(
+                        processingEnv.getElementUtils(), parameter, analysis.targetPackage()))
             .toList();
 
     // The navigator is a path of the component's own tier, and is built from the very path the
@@ -1176,7 +1182,9 @@ public class NavigatorClassGenerator {
             .map(
                 element ->
                     targetTypeName.annotated(
-                        ProcessorUtils.typeNameOf(element, analysis.targetPackage()).annotations()))
+                        ProcessorUtils.typeNameOf(
+                                processingEnv.getElementUtils(), element, analysis.targetPackage())
+                            .annotations()))
             .orElse(targetTypeName);
     ClassName pathClass = tier.pathClass();
     ParameterizedTypeName pathType =
@@ -1196,7 +1204,8 @@ public class NavigatorClassGenerator {
         TypeSpec.classBuilder(navigatorClassName)
             .addAnnotation(GENERATED)
             .addAnnotations(
-                ProcessorUtils.writtenTypesSuppression(targetRecord.asType(), targetRecord))
+                ProcessorUtils.writtenTypesSuppression(
+                    processingEnv.getElementUtils(), targetRecord.asType(), targetRecord))
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC, Modifier.FINAL)
             .addTypeVariable(sourceTypeVar)
             .addTypeVariables(targetTypeVars)
@@ -1276,7 +1285,10 @@ public class NavigatorClassGenerator {
   /** Type arguments as the generated Focus class writes them. */
   private List<TypeName> typeNamesOf(List<? extends TypeMirror> arguments) {
     return arguments.stream()
-        .map(argument -> ProcessorUtils.typeNameOf(argument, analysis.targetPackage()))
+        .map(
+            argument ->
+                ProcessorUtils.typeNameOf(
+                    processingEnv.getElementUtils(), argument, analysis.targetPackage()))
         .toList();
   }
 
@@ -1308,6 +1320,7 @@ public class NavigatorClassGenerator {
         case FieldShape.Path path ->
             navigatorBuilder.addMethod(
                 navigationMethod(
+                        processingEnv.getElementUtils(),
                         component,
                         fieldName,
                         sourceTypeVar,
@@ -1319,7 +1332,12 @@ public class NavigatorClassGenerator {
           Tier composed = currentTier.widen(navigator.tier());
           MethodSpec.Builder methodBuilder =
               navigationMethod(
-                  component, fieldName, sourceTypeVar, composed, navigator.focusType());
+                  processingEnv.getElementUtils(),
+                  component,
+                  fieldName,
+                  sourceTypeVar,
+                  composed,
+                  navigator.focusType());
           addNavigatorComposition(
               methodBuilder,
               navigator,
@@ -1538,6 +1556,7 @@ public class NavigatorClassGenerator {
 
   /** A navigation method's declaration: its name, the path it returns, and its javadoc. */
   private static MethodSpec.Builder navigationMethod(
+      Elements elements,
       RecordComponentElement component,
       String fieldName,
       TypeVariableName sourceTypeVar,
@@ -1546,7 +1565,8 @@ public class NavigatorClassGenerator {
     return MethodSpec.methodBuilder(fieldName)
         // The method writes the target's field type out. The target's type-parameter bounds are
         // the navigator class's, and answered there.
-        .addAnnotations(ProcessorUtils.writtenTypesSuppression(List.of(component.asType())))
+        .addAnnotations(
+            ProcessorUtils.writtenTypesSuppression(elements, List.of(component.asType())))
         .addModifiers(Modifier.PUBLIC)
         .returns(ParameterizedTypeName.get(composed.pathClass(), sourceTypeVar, focusType))
         .addJavadoc(
@@ -1709,7 +1729,7 @@ public class NavigatorClassGenerator {
   /**
    * The shape of the static Focus method a navigation method composes.
    *
-   * <p>A target annotated in this round has no companion to read yet, so its shape is worked out by
+   * <p>A target generated in this round has no companion to read yet, so its shape is worked out by
    * the same analysis its companion is about to be generated from. Any other target, from a
    * dependency or from an earlier round, already has one, so its shape is read from the method that
    * was actually published rather than worked out again: a dependency may have been built under a
@@ -1934,7 +1954,12 @@ public class NavigatorClassGenerator {
     return constructibleFrom(navigator, wraps)
         ? new FieldShape.Navigator(
             path.tier(),
-            ProcessorUtils.typeNameOf(focusType, declaredFocus, declared, analysis.targetPackage()),
+            ProcessorUtils.typeNameOf(
+                processingEnv.getElementUtils(),
+                focusType,
+                declaredFocus,
+                declared,
+                analysis.targetPackage()),
             ClassName.get(navigator),
             typeNamesOf(arguments.subList(1, arguments.size())),
             List.of())
@@ -2020,7 +2045,9 @@ public class NavigatorClassGenerator {
                 new FieldShape.Path(
                     tier,
                     ProcessorUtils.typeNameOf(
-                        declared.getTypeArguments().get(1), analysis.targetPackage())))
+                        processingEnv.getElementUtils(),
+                        declared.getTypeArguments().get(1),
+                        analysis.targetPackage())))
         .findFirst()
         .orElseGet(FieldShape.Unrecognised::new);
   }
@@ -2105,11 +2132,11 @@ public class NavigatorClassGenerator {
    * How a type relates to navigation: navigable, a record whose companion cannot be composed, or
    * neither.
    *
-   * <p>Two questions, and both are load-bearing. {@code navigableTypes} holds the records annotated
-   * in this round, whose {@code Focus} classes this round is about to write and so cannot yet look
-   * up. A type outside that set, from a dependency or from an earlier round, is answered by the
-   * annotation instead, which is why {@link GenerateFocus} is retained in the class file: a record
-   * in one module stays navigable from another's {@code Focus}.
+   * <p>Two questions, and both are load-bearing. {@code navigableTypes} holds the records generated
+   * for in this round, whose {@code Focus} classes this round is about to write and so cannot yet
+   * look up. A type outside that set, from a dependency or from an earlier round, is answered by
+   * the annotation instead, which is why {@link GenerateFocus} is retained in the class file: a
+   * record in one module stays navigable from another's {@code Focus}.
    *
    * <p>Such a type is held to what was actually published. Navigating into it composes its {@code
    * Focus} class from generated code in another package, so a record whose module did not run the
@@ -2254,14 +2281,18 @@ public class NavigatorClassGenerator {
    */
   private void warnIncludedWithoutNavigator(TypeElement record, RecordComponentElement component) {
     String name = component.getSimpleName().toString();
+    // A component naming a type javac could not resolve reaches here only where that type is a
+    // companion, which its record does not wait for (see WaitingOptics), and nothing can be said
+    // of a navigator into it.
     if (!Arrays.asList(focusSettings(record).includeFields()).contains(name)
         || reachableTarget(record, component) != null
         || unresolvedPart(component.asType()).isPresent()
         || widening(record, component).declined() != null) {
       return;
     }
-    // An unreadable target has javac's own error at its annotation, whether reached directly or
-    // through a container. Ask about what the method would reach with every container widened.
+    // Ask about what the method would reach with every container widened. A target whose
+    // settings another version of the annotation wrote is not one without @GenerateFocus, and
+    // nothing can be said of a navigator into it.
     MethodPath widened = widenedPath(record, component);
     if (widened.focus() instanceof DeclaredType declared
         && declared.asElement().getAnnotation(GenerateFocus.class) instanceof GenerateFocus settings
@@ -2740,24 +2771,27 @@ public class NavigatorClassGenerator {
                 declared.tier().getMethod(),
                 componentName)
             // The navigator type and the record's type-parameter bounds are written out here, and
-            // so may a cast to a raw or wildcard container.
+            // so may a cast to a raw or wildcard container. The body calls the record's accessors
+            // and constructor.
             .addAnnotations(
-                WideningAnalysis.warningSuppression(component, recordElement, declared.steps()))
+                WideningAnalysis.warningSuppression(
+                    processingEnv.getElementUtils(),
+                    component,
+                    recordElement,
+                    declared.steps(),
+                    ProcessorUtils.rebuildCalls(processingEnv.getTypeUtils(), recordElement)))
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
             .returns(returnType);
 
     // Add type parameters if the record is generic
     for (TypeParameterElement typeParam : recordElement.getTypeParameters()) {
       methodBuilder.addTypeVariable(
-          ProcessorUtils.typeVariableOf(typeParam, analysis.targetPackage()));
+          ProcessorUtils.typeVariableOf(
+              processingEnv.getElementUtils(), typeParam, analysis.targetPackage()));
     }
 
-    // Build the constructor arguments for the setter lambda
-    String constructorArgs = ProcessorUtils.rebuildArguments(recordElement, componentName);
-
-    // The widening is the one the static Focus method would have carried, from the same analysis,
-    // and the component name rides along as the path's field-name segment so that a navigated path
-    // self-locates the way a static one does (issue #592).
+    // The path and its widening are the ones the static Focus method would have carried, from the
+    // same analysis, so that a navigated path self-locates the way a static one does.
     //
     // The navigator's type arguments are written out rather than inferred, so that its element
     // type, nullness included, is the one the static method declares, whatever a diamond would
@@ -2766,20 +2800,18 @@ public class NavigatorClassGenerator {
         new ArrayList<>(
             List.of(
                 returnType,
-                WideningAnalysis.FOCUS_PATH_CLASS,
-                Lens.class,
-                recordTypeName,
-                componentName,
-                recordTypeName,
-                constructorArgs,
-                componentName));
+                WideningAnalysis.componentPath(
+                    processingEnv.getElementUtils(),
+                    processingEnv.getTypeUtils(),
+                    recordElement,
+                    recordTypeName,
+                    component,
+                    declared.steps(),
+                    analysis.targetPackage())));
     String wideningExpression =
-        WideningAnalysis.expression(declared.steps(), args, analysis.targetPackage());
-    methodBuilder.addStatement(
-        "return new $T($T.of($T.of($T::$L, (source, newValue) -> new $T($L)), \"$L\")"
-            + wideningExpression
-            + ")",
-        args.toArray());
+        WideningAnalysis.expression(
+            processingEnv.getElementUtils(), declared.steps(), args, analysis.targetPackage());
+    methodBuilder.addStatement("return new $T($L" + wideningExpression + ")", args.toArray());
 
     return methodBuilder.build();
   }

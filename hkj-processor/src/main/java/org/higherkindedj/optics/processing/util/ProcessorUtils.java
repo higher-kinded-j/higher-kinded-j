@@ -10,6 +10,11 @@ import com.palantir.javapoet.ParameterizedTypeName;
 import com.palantir.javapoet.TypeName;
 import com.palantir.javapoet.TypeVariableName;
 import com.palantir.javapoet.WildcardTypeName;
+import java.io.IOException;
+import java.io.InputStream;
+import java.lang.classfile.Attributes;
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.MethodModel;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -52,6 +57,7 @@ import javax.lang.model.type.TypeVariable;
 import javax.lang.model.type.WildcardType;
 import javax.lang.model.util.ElementFilter;
 import javax.lang.model.util.Elements;
+import javax.lang.model.util.SimpleAnnotationValueVisitor14;
 import javax.lang.model.util.Types;
 import javax.tools.JavaFileObject;
 
@@ -95,6 +101,29 @@ public final class ProcessorUtils {
   }
 
   /**
+   * {@link #resolvedTypeNameOf(Elements, TypeMirror, String)}, with the type named as {@link
+   * #typeNameOf(TypeMirror, String)} names it, a deprecation read from {@code @Deprecated} alone,
+   * so an annotation deprecated only by a javadoc {@code @deprecated} tag is kept, and draws
+   * javac's warning where it is written.
+   *
+   * @param typeArgument a type argument as written
+   * @param targetPackage the package the generated file is written into; must not be null
+   * @return the type it stands for, boxed
+   * @since 0.4.11
+   * @deprecated since 0.6.0, scheduled for removal in 0.7.0. Call {@link
+   *     #resolvedTypeNameOf(Elements, TypeMirror, String)} with the round's {@link Elements}, which
+   *     reads a javadoc {@code @deprecated} tag too; a generator's {@code GenerationContext} hands
+   *     it over as {@code elements()}.
+   */
+  @Deprecated(since = "0.6.0", forRemoval = true)
+  public static TypeName resolvedTypeNameOf(TypeMirror typeArgument, String targetPackage) {
+    TypeMirror resolved = resolveWildcard(typeArgument);
+    return resolved == null
+        ? ClassName.get(Object.class)
+        : typeNameOf(resolved, targetPackage).box();
+  }
+
+  /**
    * The type a type argument stands for, boxed: the argument itself, the bound of an {@code ?
    * extends} wildcard, or {@code Object} for an unbounded or super-bounded wildcard, which stands
    * for no type of its own.
@@ -102,16 +131,20 @@ public final class ProcessorUtils {
    * <p>A generated method focuses on this type, and writes it out wherever an explicit type
    * argument is needed, because the wildcard the declaration wrote can be neither.
    *
+   * <p>The type is named as {@link #typeNameOf(Elements, TypeMirror, String)} names it.
+   *
+   * @param elements the round's element utilities, which read a deprecation; must not be null
    * @param typeArgument a type argument as written
    * @param targetPackage the package the generated file is written into; must not be null
    * @return the type it stands for, boxed
-   * @since 0.4.11
+   * @since 0.6.0
    */
-  public static TypeName resolvedTypeNameOf(TypeMirror typeArgument, String targetPackage) {
+  public static TypeName resolvedTypeNameOf(
+      Elements elements, TypeMirror typeArgument, String targetPackage) {
     TypeMirror resolved = resolveWildcard(typeArgument);
     return resolved == null
         ? ClassName.get(Object.class)
-        : typeNameOf(resolved, targetPackage).box();
+        : typeNameOf(elements, resolved, targetPackage).box();
   }
 
   /**
@@ -173,6 +206,28 @@ public final class ProcessorUtils {
       }
     }
     return true;
+  }
+
+  /**
+   * Whether a class generated into {@code targetPackage} can call {@code member}, a method or a
+   * constructor: one that is not private, and either public or in that package.
+   *
+   * <p>Unlike {@link #reachableFrom}, it reads only the member's own access, not the types
+   * enclosing it: the call names no type but the one it is made on, so a {@code public} method a
+   * package-private class declares is called through the public type that inherits it, as javac
+   * calls it. {@code protected} counts as package access, since a generated class extends none of
+   * the types whose members it calls.
+   *
+   * @param elements the round's element utilities; must not be null
+   * @param member the method or constructor called; must not be null
+   * @param targetPackage the package the generated class is written into; must not be null
+   * @return true when {@code member} is public, or neither private nor in another package
+   * @since 0.6.0
+   */
+  public static boolean callableFrom(
+      Elements elements, ExecutableElement member, String targetPackage) {
+    return visibleFrom(
+        member, elements.getPackageOf(member).getQualifiedName().toString(), targetPackage);
   }
 
   /**
@@ -287,6 +342,8 @@ public final class ProcessorUtils {
    * @since 0.4.11
    */
   public static TypeElement firstRawIn(TypeMirror type) {
+    // hkj-spring's client processor keeps a copy of this walk in its RawTypes, with an arm for an
+    // intersection; a change here belongs there too.
     switch (type.getKind()) {
       case ARRAY -> {
         return firstRawIn(((ArrayType) type).getComponentType());
@@ -360,6 +417,8 @@ public final class ProcessorUtils {
    * enclosing types ends at the {@code NoType} past the outermost.
    */
   private static boolean reifiableTarget(TypeMirror target) {
+    // hkj-spring's client processor keeps a copy of this reading in its RawTypes, which also
+    // answers for a type variable; a change here belongs there too.
     return target.getKind() == TypeKind.ARRAY
         ? reifiableTarget(((ArrayType) target).getComponentType())
         : Stream.iterate(
@@ -571,17 +630,36 @@ public final class ProcessorUtils {
    * @since 0.6.0
    */
   public static List<Lint> deprecationOf(Elements elements, Stream<? extends Element> used) {
+    // hkj-spring's client processor reads a deprecation the same way, in its Deprecations; a change
+    // here belongs there too.
     return used.filter(elements::isDeprecated)
-        .map(
-            element ->
-                Optional.ofNullable(element.getAnnotation(Deprecated.class))
-                        .filter(Deprecated::forRemoval)
-                        .isPresent()
-                    ? Lint.REMOVAL
-                    : Lint.DEPRECATION)
+        .flatMap(element -> deprecationOf(element).stream())
         .distinct()
         .sorted()
         .toList();
+  }
+
+  /**
+   * The categories a use of one element {@link Elements#isDeprecated} says is deprecated draws:
+   * {@link Lint#REMOVAL} where its {@code Deprecated} says {@code forRemoval}, and {@link
+   * Lint#DEPRECATION} otherwise, as where a javadoc tag alone deprecates it. The annotation is read
+   * from its mirror, never through a proxy, so a {@code forRemoval} set to a constant javac could
+   * not resolve yet, one another processor writes in a later round, does not throw (see {@link
+   * #unresolvedMark}). It draws both, since it may resolve either way, and suppressing both covers
+   * the use.
+   */
+  private static List<Lint> deprecationOf(Element deprecated) {
+    return Optional.ofNullable(findAnnotation(deprecated, Deprecated.class.getCanonicalName()))
+        .map(mirror -> getAnnotationValue(mirror, "forRemoval"))
+        .map(
+            forRemoval ->
+                unresolvedMark(forRemoval)
+                    ? List.of(Lint.DEPRECATION, Lint.REMOVAL)
+                    : List.of(
+                        Boolean.TRUE.equals(forRemoval.getValue())
+                            ? Lint.REMOVAL
+                            : Lint.DEPRECATION))
+        .orElse(List.of(Lint.DEPRECATION));
   }
 
   /**
@@ -593,25 +671,30 @@ public final class ProcessorUtils {
    * element type by declaring the component, where javac reports it to them and their own
    * suppression answers for it. The generated file is a compilation unit of its own, which that
    * suppression does not reach, so a member naming the type answers for it itself. Deprecation is
-   * read from the {@code @Deprecated} annotation; a class deprecated only by a javadoc tag is not
-   * found.
+   * read as {@link #deprecationOf(Elements, Stream)} reads it, a javadoc tag included.
    *
+   * <p>A member whose body also calls a deprecated accessor, constructor, wither or enum constant
+   * takes {@link #memberSuppression} instead, and one that raises a category of its own adds it to
+   * {@link #memberLints}.
+   *
+   * @param elements the round's element utilities, which read a deprecation; must not be null
    * @param types the types the member may write out or infer; a wider set only widens where the
    *     suppression lands; must not be null
    * @return the suppression, or no annotations when none of the categories applies
    * @since 0.6.0
    */
-  public static List<AnnotationSpec> writtenTypesSuppression(List<? extends TypeMirror> types) {
-    return suppression(
-        Stream.concat(rawTypesOf(types).stream(), deprecationNamedBy(types)).toList());
+  public static List<AnnotationSpec> writtenTypesSuppression(
+      Elements elements, List<? extends TypeMirror> types) {
+    return memberSuppression(elements, types, List.of(), Stream.empty());
   }
 
   /**
-   * As {@link #writtenTypesSuppression(List)} for a member generated around {@code written} that
-   * also redeclares {@code owner}'s type parameters and names {@code owner} itself, so a raw or
-   * deprecated bound, or a deprecated {@code owner}, reaches it even where {@code written} names
-   * none.
+   * As {@link #writtenTypesSuppression(Elements, List)} for a member generated around {@code
+   * written} that also redeclares {@code owner}'s type parameters and names {@code owner} itself,
+   * so a raw or deprecated bound, or a deprecated {@code owner}, reaches it even where {@code
+   * written} names none.
    *
+   * @param elements the round's element utilities, which read a deprecation; must not be null
    * @param written the type the member is generated around; must not be null
    * @param owner the type whose type parameters the member redeclares and which it names; must not
    *     be null
@@ -619,50 +702,125 @@ public final class ProcessorUtils {
    * @since 0.6.0
    */
   public static List<AnnotationSpec> writtenTypesSuppression(
-      TypeMirror written, TypeElement owner) {
-    List<TypeMirror> redeclared = withBounds(written, owner.getTypeParameters());
-    return suppression(
-        Stream.concat(
-                rawTypesOf(redeclared).stream(),
-                deprecationNamedBy(
-                    Stream.concat(redeclared.stream(), Stream.of(owner.asType())).toList()))
-            .toList());
+      Elements elements, TypeMirror written, TypeElement owner) {
+    return memberSuppression(
+        elements, List.of(written, owner.asType()), owner.getTypeParameters(), Stream.empty());
   }
 
   /**
-   * As {@link #writtenTypesSuppression(List)} for a member generated around {@code written} that
-   * redeclares the given type parameters, bounds and all.
+   * As {@link #writtenTypesSuppression(Elements, List)} for a member generated around {@code
+   * written} that redeclares the given type parameters, bounds and all.
    *
+   * @param elements the round's element utilities, which read a deprecation; must not be null
    * @param written the type the member is generated around; must not be null
    * @param redeclared the type parameters the member redeclares; must not be null
    * @return the suppression, or no annotations when none of the categories applies
    * @since 0.6.0
    */
   public static List<AnnotationSpec> writtenTypesSuppression(
-      TypeMirror written, List<? extends TypeParameterElement> redeclared) {
-    return writtenTypesSuppression(withBounds(written, redeclared));
+      Elements elements, TypeMirror written, List<? extends TypeParameterElement> redeclared) {
+    return memberSuppression(elements, List.of(written), redeclared, Stream.empty());
+  }
+
+  /**
+   * The one {@code @SuppressWarnings} a generated member carries for what it writes out and what
+   * its body calls: the categories {@link #memberLints} finds, merged as {@link #suppression}
+   * merges them. The {@code writtenTypesSuppression} forms are this one with nothing called.
+   *
+   * <p>A deprecated member draws the lint as a deprecated type does, and is the author's as that
+   * type is: they chose the record whose accessor is deprecated, or the class whose wither is, by
+   * generating optics over it, and javac reports a call to it in the generated file, which their
+   * own suppression does not reach.
+   *
+   * @param elements the round's element utilities, which read a deprecation; must not be null
+   * @param written the types the member writes out or infers, and the classes it names, such as the
+   *     type it is generated over; a wider set only widens where the suppression lands; must not be
+   *     null
+   * @param redeclared the type parameters the member, or the class it is, redeclares, bounds and
+   *     all; must not be null
+   * @param called the methods and constructors the member's body calls, and the fields it reads,
+   *     such as an accessor, a wither or an enum constant, consumed by this call; must not be null
+   * @return the suppression, or no annotations when none of the categories applies
+   * @since 0.6.0
+   */
+  public static List<AnnotationSpec> memberSuppression(
+      Elements elements,
+      List<? extends TypeMirror> written,
+      List<? extends TypeParameterElement> redeclared,
+      Stream<? extends Element> called) {
+    return suppression(memberLints(elements, written, redeclared, called));
+  }
+
+  /**
+   * The categories a generated member raises by what it writes out and what its body calls: {@code
+   * rawtypes} for a raw type among {@code written} or the bounds of {@code redeclared}, as {@link
+   * #rawTypesSuppression(List)} describes, and {@code deprecation} or {@code removal} for a
+   * deprecated class {@link #typesNamedBy} finds among them or a deprecated element among {@code
+   * called}. Deprecation is read as {@link #deprecationOf(Elements, Stream)} reads it, a javadoc
+   * tag included.
+   *
+   * <p>A generator whose member raises a category of its own, such as {@code unchecked} for a cast,
+   * adds it to these and hands them all to {@link #suppression}, so the member carries one
+   * annotation.
+   *
+   * @param elements the round's element utilities, which read a deprecation; must not be null
+   * @param written the types the member writes out or infers, and the classes it names; must not be
+   *     null
+   * @param redeclared the type parameters the member, or the class it is, redeclares, bounds and
+   *     all; must not be null
+   * @param called the members its body calls or reads, consumed by this call; must not be null
+   * @return the categories raised, possibly with repeats, which {@link #suppression} merges
+   * @since 0.6.0
+   */
+  public static List<Lint> memberLints(
+      Elements elements,
+      List<? extends TypeMirror> written,
+      List<? extends TypeParameterElement> redeclared,
+      Stream<? extends Element> called) {
+    List<TypeMirror> types =
+        Stream.concat(
+                written.stream(),
+                redeclared.stream().flatMap(parameter -> parameter.getBounds().stream()))
+            .toList();
+    return Stream.of(
+            rawTypesOf(types).stream(),
+            deprecationNamedBy(elements, types),
+            deprecationOf(elements, called).stream())
+        .flatMap(Function.identity())
+        .toList();
+  }
+
+  /**
+   * The members generated code calls to read a record and build one: every accessor and the
+   * canonical constructor; none for a type that is not a record. An optic rebuilding a record with
+   * one component replaced, such as a lens or a setter, as {@link #rebuildArguments} writes it,
+   * reads each other component from the source, calls the focused one's accessor as its getter, and
+   * calls the constructor; a mapping reads and builds a record wire the same way.
+   *
+   * @param types the round's type utilities; must not be null
+   * @param record the record; must not be null
+   * @return the accessors, in declaration order, then the canonical constructor
+   * @since 0.6.0
+   */
+  public static Stream<ExecutableElement> rebuildCalls(Types types, TypeElement record) {
+    return Stream.concat(accessorsOf(record), canonicalConstructorOf(types, record));
   }
 
   /**
    * The deprecation categories raised by writing these types out: those of the deprecated classes
-   * {@link #typesNamedBy} finds, each once, in {@link Lint}'s order.
+   * {@link #typesNamedBy} finds, each once, in {@link Lint}'s order, read as {@link
+   * #deprecationOf(Elements, Stream)} reads them, a javadoc tag included.
    *
+   * @param elements the round's element utilities, which read a deprecation; must not be null
    * @param types the types written out; must not be null
    * @return the categories raised, as a stream
    * @since 0.6.0
    */
-  public static Stream<Lint> deprecationNamedBy(List<? extends TypeMirror> types) {
-    return types.stream()
-        .flatMap(ProcessorUtils::typesNamedBy)
-        .map(ProcessorUtils::deprecationOf)
-        .flatMap(Optional::stream)
-        .distinct();
-  }
-
-  /** The category using a class raises, or none for one that is not deprecated. */
-  private static Optional<Lint> deprecationOf(Element element) {
-    return Optional.ofNullable(element.getAnnotation(Deprecated.class))
-        .map(deprecated -> deprecated.forRemoval() ? Lint.REMOVAL : Lint.DEPRECATION);
+  public static Stream<Lint> deprecationNamedBy(
+      Elements elements, List<? extends TypeMirror> types) {
+    // hkj-spring's client processor reads the types a generated declaration names the same way,
+    // in its Deprecations; a change here belongs there too.
+    return deprecationOf(elements, types.stream().flatMap(ProcessorUtils::typesNamedBy)).stream();
   }
 
   /**
@@ -683,6 +841,9 @@ public final class ProcessorUtils {
    * @since 0.6.0
    */
   public static Stream<TypeElement> typesNamedBy(TypeMirror type) {
+    // hkj-spring's client processor keeps a copy of this walk in its Deprecations, with an arm for
+    // an intersection, which a client reads its method's type variables' bounds as; a change here
+    // belongs there too.
     return switch (type.getKind()) {
       case ARRAY -> typesNamedBy(((ArrayType) type).getComponentType());
       case WILDCARD -> {
@@ -812,15 +973,6 @@ public final class ProcessorUtils {
         Objects::nonNull,
         current ->
             current.getEnclosingElement() instanceof TypeElement enclosing ? enclosing : null);
-  }
-
-  /** A type with the bounds of the type parameters a member redeclares beside it. */
-  private static List<TypeMirror> withBounds(
-      TypeMirror written, List<? extends TypeParameterElement> redeclared) {
-    return Stream.concat(
-            Stream.of(written),
-            redeclared.stream().flatMap(parameter -> parameter.getBounds().stream()))
-        .toList();
   }
 
   /**
@@ -1441,6 +1593,28 @@ public final class ProcessorUtils {
   }
 
   /**
+   * {@link #typeNameOf(Elements, TypeMirror)}, with a deprecation read from {@code @Deprecated}
+   * alone, so an annotation deprecated only by a javadoc {@code @deprecated} tag is kept, and draws
+   * javac's warning where it is written.
+   *
+   * @param type the type to name; must not be null
+   * @return its name, annotated as the source annotated it wherever some file could say so
+   *     (non-null)
+   * @since 0.4.10
+   * @deprecated since 0.6.0, scheduled for removal in 0.7.0. Call {@link #typeNameOf(Elements,
+   *     TypeMirror)} with the round's {@link Elements}, which reads a javadoc {@code @deprecated}
+   *     tag too, or {@link #typeNameOf(Elements, TypeMirror, String)} where the package the file is
+   *     written into is known; a generator's {@code GenerationContext} hands both over.
+   */
+  @Deprecated(since = "0.6.0", forRemoval = true)
+  public static TypeName typeNameOf(TypeMirror type) {
+    return new Naming(
+            Map.of(),
+            annotation -> writableSomewhere(annotation, ProcessorUtils::annotatedDeprecated))
+        .name(type, type);
+  }
+
+  /**
    * The name of a type as written, with its type-use annotations kept.
    *
    * <p>{@link TypeName#get(TypeMirror)} rebuilds a name from the element alone and never consults
@@ -1456,40 +1630,99 @@ public final class ProcessorUtils {
    * annotation is kept wherever it was written: on the type itself, on a type argument at any
    * depth, on an array's component or on the array, and on a wildcard bound. A type read with
    * {@link Types#asMemberOf} has already lost the annotations written on a type variable's use;
-   * name one of those with {@link #typeNameOf(TypeMirror, TypeMirror, DeclaredType, String)}.
+   * name one of those with {@link #typeNameOf(Elements, TypeMirror, TypeMirror, DeclaredType,
+   * String)}.
    *
    * <p>An annotation is kept only where some generated file could write it cleanly. One javac could
    * not resolve, which is one missing from the compile classpath, one private anywhere in its
    * nesting, and one deprecated anywhere in its nesting are left off: the first two fail the build
-   * compiling the generated file, and the third draws a warning there that no one can suppress. A
-   * package-private one is kept: it can be written from its own package, which is where a generated
-   * file lands unless a target package says otherwise. A generator that knows its package names
-   * with {@link #typeNameOf(TypeMirror, String)}, which decides exactly.
+   * compiling the generated file, and the third draws a warning there that no one can suppress. So
+   * is one whose arguments name a class, an enum constant or an annotation that fails the same
+   * test. A package-private one is kept: it can be written from its own package, which is where a
+   * generated file lands unless a target package says otherwise. A generator that knows its package
+   * names with {@link #typeNameOf(Elements, TypeMirror, String)}, which decides exactly.
    *
+   * <p>A deprecation is read as {@link Elements#isDeprecated} reads it: from {@code @Deprecated},
+   * and from the mark javac keeps for a javadoc {@code @deprecated} tag, in source and in a class
+   * file alike. An annotation deprecated either way is left off.
+   *
+   * @param elements the round's element utilities, which read a deprecation; must not be null
    * @param type the type to name; must not be null
    * @return its name, annotated as the source annotated it wherever some file could say so
    *     (non-null)
-   * @since 0.4.10
+   * @since 0.6.0
    */
-  public static TypeName typeNameOf(TypeMirror type) {
-    return new Naming(Map.of(), annotation -> writableSomewhere(annotation.getAnnotationType()))
+  public static TypeName typeNameOf(Elements elements, TypeMirror type) {
+    return new Naming(Map.of(), annotation -> writableSomewhere(annotation, elements::isDeprecated))
         .name(type, type);
   }
 
   /**
-   * {@link #typeNameOf(TypeMirror)} for a file written into {@code targetPackage}: an annotation is
-   * kept only where that package can write it cleanly, resolved, with every type in its nesting
-   * public or declared in that package, and none of them private or deprecated.
+   * {@link #typeNameOf(Elements, TypeMirror, String)}, with a deprecation read from {@code
+   * @Deprecated} alone, so an annotation deprecated only by a javadoc {@code @deprecated} tag is
+   * kept, and draws javac's warning where it is written.
    *
    * @param type the type to name; must not be null
    * @param targetPackage the package the generated file is written into; must not be null
    * @return its name, annotated as the source annotated it wherever the file can say so (non-null)
    * @since 0.4.11
+   * @deprecated since 0.6.0, scheduled for removal in 0.7.0. Call {@link #typeNameOf(Elements,
+   *     TypeMirror, String)} with the round's {@link Elements}, which reads a javadoc {@code
+   *     @deprecated} tag too. In a generator, {@code context.typeNameOf(type)} makes that call.
    */
+  @Deprecated(since = "0.6.0", forRemoval = true)
   public static TypeName typeNameOf(TypeMirror type, String targetPackage) {
     return new Naming(
-            Map.of(), annotation -> writableFrom(annotation.getAnnotationType(), targetPackage))
+            Map.of(),
+            annotation ->
+                writableFrom(annotation, targetPackage, ProcessorUtils::annotatedDeprecated))
         .name(type, type);
+  }
+
+  /**
+   * {@link #typeNameOf(Elements, TypeMirror)} for a file written into {@code targetPackage}: an
+   * annotation is kept only where that package can write it cleanly, resolved, with every type in
+   * its nesting public or declared in that package, and none of them private or deprecated, and so
+   * is every class, enum constant and annotation its arguments name.
+   *
+   * @param elements the round's element utilities, which read a deprecation; must not be null
+   * @param type the type to name; must not be null
+   * @param targetPackage the package the generated file is written into; must not be null
+   * @return its name, annotated as the source annotated it wherever the file can say so (non-null)
+   * @since 0.6.0
+   */
+  public static TypeName typeNameOf(Elements elements, TypeMirror type, String targetPackage) {
+    return new Naming(
+            Map.of(), annotation -> writableFrom(annotation, targetPackage, elements::isDeprecated))
+        .name(type, type);
+  }
+
+  /**
+   * {@link #typeNameOf(Elements, TypeMirror, TypeMirror, DeclaredType, String)}, with a deprecation
+   * read from {@code @Deprecated} alone, so an annotation deprecated only by a javadoc
+   * {@code @deprecated} tag is kept, and draws javac's warning where it is written.
+   *
+   * @param type the member's type as the owner has it, {@code asMemberOf}'s answer; must not be
+   *     null
+   * @param declared the same type as the member declares it, such as its own {@code
+   *     getReturnType()}; must not be null
+   * @param owner the instantiation the member was read under; must not be null
+   * @param targetPackage the package the generated file is written into; must not be null
+   * @return its name, annotated as the source annotated it wherever the file can say so (non-null)
+   * @since 0.4.11
+   * @deprecated since 0.6.0, scheduled for removal in 0.7.0. Call {@link #typeNameOf(Elements,
+   *     TypeMirror, TypeMirror, DeclaredType, String)} with the round's {@link Elements}, which
+   *     reads a javadoc {@code @deprecated} tag too; a generator's {@code GenerationContext} hands
+   *     it over as {@code elements()}.
+   */
+  @Deprecated(since = "0.6.0", forRemoval = true)
+  public static TypeName typeNameOf(
+      TypeMirror type, TypeMirror declared, DeclaredType owner, String targetPackage) {
+    return new Naming(
+            clausesOf(owner),
+            annotation ->
+                writableFrom(annotation, targetPackage, ProcessorUtils::annotatedDeprecated))
+        .name(type, declared);
   }
 
   /**
@@ -1510,8 +1743,9 @@ public final class ProcessorUtils {
    * superinterface clauses as written, from the variable to what each clause binds it to, and keeps
    * what each of them wrote. Where the declaration and the substituted type part company, below a
    * replaced variable, it goes on with the substituted type alone. Annotations are kept as {@link
-   * #typeNameOf(TypeMirror, String)} keeps them.
+   * #typeNameOf(Elements, TypeMirror, String)} keeps them.
    *
+   * @param elements the round's element utilities, which read a deprecation; must not be null
    * @param type the member's type as the owner has it, {@code asMemberOf}'s answer; must not be
    *     null
    * @param declared the same type as the member declares it, such as its own {@code
@@ -1519,50 +1753,277 @@ public final class ProcessorUtils {
    * @param owner the instantiation the member was read under; must not be null
    * @param targetPackage the package the generated file is written into; must not be null
    * @return its name, annotated as the source annotated it wherever the file can say so (non-null)
-   * @since 0.4.11
+   * @since 0.6.0
    */
   public static TypeName typeNameOf(
-      TypeMirror type, TypeMirror declared, DeclaredType owner, String targetPackage) {
+      Elements elements,
+      TypeMirror type,
+      TypeMirror declared,
+      DeclaredType owner,
+      String targetPackage) {
     return new Naming(
             clausesOf(owner),
-            annotation -> writableFrom(annotation.getAnnotationType(), targetPackage))
+            annotation -> writableFrom(annotation, targetPackage, elements::isDeprecated))
         .name(type, declared);
   }
 
   /**
-   * Whether some generated file can write this annotation type cleanly: resolved, and neither
-   * private nor deprecated anywhere in its nesting.
+   * Whether some generated file can write this annotation cleanly: its type, and every class, enum
+   * constant and annotation its arguments name, resolved, and neither private nor deprecated
+   * anywhere in its nesting, with no member it sets deprecated, and written against the version of
+   * its types this classpath has. {@code deprecated} says whether an element is deprecated.
    */
-  private static boolean writableSomewhere(DeclaredType annotationType) {
-    return writable(annotationType, element -> !element.getModifiers().contains(Modifier.PRIVATE));
-  }
-
-  /**
-   * Whether a generated file in {@code targetPackage} can write this annotation type cleanly:
-   * resolved, and every type in its nesting public or declared in that package, and neither private
-   * nor deprecated.
-   */
-  private static boolean writableFrom(DeclaredType annotationType, String targetPackage) {
+  private static boolean writableSomewhere(
+      AnnotationMirror annotation, Predicate<Element> deprecated) {
     return writable(
-        annotationType, element -> visibleFrom(element, packageOf(element), targetPackage));
+        annotation, element -> !element.getModifiers().contains(Modifier.PRIVATE), deprecated);
   }
 
   /**
-   * Whether an annotation type can be written, given what counts as visible to the file writing it.
-   *
-   * <p>A deprecation written only as a javadoc {@code @deprecated} tag is not seen: reading that
-   * needs the round's {@link Elements}, which naming a type does not take. Such an annotation is
-   * written, and the generated file carries javac's deprecation warning for it, as it did before
-   * any of them were left off.
+   * Whether a generated file in {@code targetPackage} can write this annotation cleanly: its type,
+   * and every class, enum constant and annotation its arguments name, resolved, and every type in
+   * its nesting public or declared in that package, and neither private nor deprecated, with no
+   * member it sets deprecated, and written against the version of its types this classpath has.
+   * {@code @Tag(Internal.class)} is left off another package's file where {@code Internal} is
+   * package-private. {@code deprecated} says whether an element is deprecated.
    */
-  private static boolean writable(DeclaredType annotationType, Predicate<Element> visible) {
-    if (annotationType.getKind() == TypeKind.ERROR) {
+  private static boolean writableFrom(
+      AnnotationMirror annotation, String targetPackage, Predicate<Element> deprecated) {
+    return writable(
+        annotation, element -> visibleFrom(element, packageOf(element), targetPackage), deprecated);
+  }
+
+  /**
+   * Whether an element carries {@code @Deprecated}: a deprecation as a caller with no {@link
+   * Elements} reads it, which misses one written only as a javadoc tag.
+   */
+  private static boolean annotatedDeprecated(Element element) {
+    return element.getAnnotation(Deprecated.class) != null;
+  }
+
+  /**
+   * Whether an annotation can be written, given what counts as visible to the file writing it. Only
+   * the arguments written count, as javapoet writes no others. A deprecated member draws a warning
+   * where it is set, as a deprecated annotation does.
+   *
+   * <p>A class file may have been compiled against another version of a type its annotation names:
+   * one whose annotation type lacks a member it sets, or declares the member as another type, or
+   * whose enum lacks a constant it names. javac makes up the member or constant it lacks, and the
+   * file would not compile, so such an annotation is left off too, as is one whose annotation type
+   * is no longer an annotation interface, or now declares a member with no default that it does not
+   * set. A member javac made up has no type, and one declared with a type this classpath lacks has
+   * none javac can read, so no value either is set to is one its type holds. A value javac accepts
+   * as written is kept: an {@code int} where the member is now a {@code long}, an {@code int} that
+   * fits where it is now a {@code byte}, or a single value where it is now an array of its kind.
+   *
+   * <p>hkj-spring's client processor keeps the same rules, with the reasons a refusal names, in its
+   * {@code AnnotationSpecs}; a change here belongs there too.
+   */
+  private static boolean writable(
+      AnnotationMirror annotation, Predicate<Element> visible, Predicate<Element> deprecated) {
+    return writable(annotation.getAnnotationType(), visible, deprecated)
+        && shaped(annotation)
+        && annotation.getElementValues().entrySet().stream()
+            .allMatch(
+                entry ->
+                    !deprecated.test(entry.getKey())
+                        && writable(
+                            entry.getValue(), entry.getKey().getReturnType(), visible, deprecated));
+  }
+
+  /**
+   * Whether the annotation type on this classpath takes the annotation as written: an annotation
+   * interface still, with each member it declares with no default set.
+   */
+  private static boolean shaped(AnnotationMirror annotation) {
+    Element type = annotation.getAnnotationType().asElement();
+    return type.getKind() == ElementKind.ANNOTATION_TYPE
+        && ElementFilter.methodsIn(type.getEnclosedElements()).stream()
+            .allMatch(
+                member ->
+                    member.getDefaultValue() != null
+                        || annotation.getElementValues().containsKey(member));
+  }
+
+  /**
+   * Whether an annotation value is javac's mark for one it could not resolve. In source, javac
+   * hands over a class literal or a constant it could not resolve as a mark that visits as a string
+   * but, unlike a string, is not written in quotes. An array's elements are separate values, so a
+   * mark inside one is found by asking of each.
+   *
+   * @param value an annotation value; must not be null
+   * @return true where the value is the mark
+   * @since 0.6.0
+   */
+  public static boolean unresolvedMark(AnnotationValue value) {
+    return value.getValue() instanceof String && !value.toString().startsWith("\"");
+  }
+
+  /**
+   * Whether a value can be written, and is one the member's declared type takes as written: not
+   * javac's mark for one it could not resolve (see {@link #unresolvedMark}).
+   */
+  private static boolean writable(
+      AnnotationValue value,
+      TypeMirror declared,
+      Predicate<Element> visible,
+      Predicate<Element> deprecated) {
+    if (unresolvedMark(value)) {
       return false;
     }
-    for (Element current = annotationType.asElement();
+    if (declared instanceof ArrayType array && !(value.getValue() instanceof List)) {
+      return writable(value, array.getComponentType(), visible, deprecated);
+    }
+    return value.accept(
+        new SimpleAnnotationValueVisitor14<Boolean, Void>(false) {
+          @Override
+          public Boolean visitBoolean(boolean value, Void unused) {
+            return widens(TypeKind.BOOLEAN, declared.getKind());
+          }
+
+          @Override
+          public Boolean visitByte(byte value, Void unused) {
+            return widens(TypeKind.BYTE, declared.getKind()) || fits(value, declared.getKind());
+          }
+
+          @Override
+          public Boolean visitChar(char value, Void unused) {
+            return widens(TypeKind.CHAR, declared.getKind()) || fits(value, declared.getKind());
+          }
+
+          @Override
+          public Boolean visitShort(short value, Void unused) {
+            return widens(TypeKind.SHORT, declared.getKind()) || fits(value, declared.getKind());
+          }
+
+          @Override
+          public Boolean visitInt(int value, Void unused) {
+            return widens(TypeKind.INT, declared.getKind()) || fits(value, declared.getKind());
+          }
+
+          @Override
+          public Boolean visitLong(long value, Void unused) {
+            return widens(TypeKind.LONG, declared.getKind());
+          }
+
+          @Override
+          public Boolean visitFloat(float value, Void unused) {
+            return widens(TypeKind.FLOAT, declared.getKind());
+          }
+
+          @Override
+          public Boolean visitDouble(double value, Void unused) {
+            return widens(TypeKind.DOUBLE, declared.getKind());
+          }
+
+          @Override
+          public Boolean visitString(String string, Void unused) {
+            return isNamed(declared, "java.lang.String");
+          }
+
+          @Override
+          public Boolean visitType(TypeMirror type, Void unused) {
+            return isNamed(declared, "java.lang.Class") && writable(type, visible, deprecated);
+          }
+
+          @Override
+          public Boolean visitEnumConstant(VariableElement constant, Void unused) {
+            // A constant the enum on this classpath lacks is one javac made up.
+            return constant.getKind() == ElementKind.ENUM_CONSTANT
+                && declared.getKind() == TypeKind.DECLARED
+                && ((DeclaredType) declared).asElement().equals(constant.getEnclosingElement())
+                && nestingWritable(constant, visible, deprecated);
+          }
+
+          @Override
+          public Boolean visitAnnotation(AnnotationMirror nested, Void unused) {
+            return declared.getKind() == TypeKind.DECLARED
+                && ((DeclaredType) declared)
+                    .asElement()
+                    .equals(nested.getAnnotationType().asElement())
+                && writable(nested, visible, deprecated);
+          }
+
+          @Override
+          public Boolean visitArray(List<? extends AnnotationValue> values, Void unused) {
+            return declared instanceof ArrayType array
+                && values.stream()
+                    .allMatch(
+                        element ->
+                            writable(element, array.getComponentType(), visible, deprecated));
+          }
+        },
+        null);
+  }
+
+  private static boolean isNamed(TypeMirror type, String qualifiedName) {
+    return type.getKind() == TypeKind.DECLARED
+        && ((TypeElement) ((DeclaredType) type).asElement())
+            .getQualifiedName()
+            .contentEquals(qualifiedName);
+  }
+
+  /**
+   * Whether a value of one primitive kind can be written where a member declares another: the same
+   * kind, or a widening javac applies to a constant written in source.
+   */
+  private static boolean widens(TypeKind from, TypeKind to) {
+    return from == to
+        || switch (from) {
+          case BYTE -> WIDER_THAN_BYTE.contains(to);
+          case SHORT, CHAR -> WIDER_THAN_SHORT.contains(to);
+          case INT -> WIDER_THAN_INT.contains(to);
+          case LONG -> WIDER_THAN_LONG.contains(to);
+          case FLOAT -> to == TypeKind.DOUBLE;
+          default -> false;
+        };
+  }
+
+  /**
+   * Whether an integral constant fits a member declared {@code byte}, {@code short} or {@code
+   * char}, where javac narrows a constant written in source.
+   */
+  private static boolean fits(int value, TypeKind to) {
+    return switch (to) {
+      case BYTE -> value == (byte) value;
+      case SHORT -> value == (short) value;
+      case CHAR -> value == (char) value;
+      default -> false;
+    };
+  }
+
+  private static final Set<TypeKind> WIDER_THAN_LONG = Set.of(TypeKind.FLOAT, TypeKind.DOUBLE);
+  private static final Set<TypeKind> WIDER_THAN_INT =
+      Set.of(TypeKind.LONG, TypeKind.FLOAT, TypeKind.DOUBLE);
+  private static final Set<TypeKind> WIDER_THAN_SHORT =
+      Set.of(TypeKind.INT, TypeKind.LONG, TypeKind.FLOAT, TypeKind.DOUBLE);
+  private static final Set<TypeKind> WIDER_THAN_BYTE =
+      Set.of(TypeKind.SHORT, TypeKind.INT, TypeKind.LONG, TypeKind.FLOAT, TypeKind.DOUBLE);
+
+  /**
+   * Whether a type an annotation names can be written: resolved, and visible and current throughout
+   * its nesting. A primitive can, and an array can where its component can.
+   *
+   * <p>A deprecation is read as {@code deprecated} reads it: a javadoc {@code @deprecated} tag
+   * counts where the caller reads one with the round's {@link Elements}, and is missed where it
+   * reads {@code @Deprecated} alone.
+   */
+  private static boolean writable(
+      TypeMirror type, Predicate<Element> visible, Predicate<Element> deprecated) {
+    return switch (type.getKind()) {
+      case DECLARED -> nestingWritable(((DeclaredType) type).asElement(), visible, deprecated);
+      case ARRAY -> writable(((ArrayType) type).getComponentType(), visible, deprecated);
+      case ERROR -> false;
+      default -> true;
+    };
+  }
+
+  private static boolean nestingWritable(
+      Element element, Predicate<Element> visible, Predicate<Element> deprecated) {
+    for (Element current = element;
         current.getKind() != ElementKind.PACKAGE;
         current = current.getEnclosingElement()) {
-      if (current.getAnnotation(Deprecated.class) != null || !visible.test(current)) {
+      if (deprecated.test(current) || !visible.test(current)) {
         return false;
       }
     }
@@ -1621,6 +2082,10 @@ public final class ProcessorUtils {
   /**
    * One naming walk: the supertype clauses a variable may be bound through, and which annotations
    * the file being written can carry.
+   *
+   * <p>hkj-spring's client processor keeps a copy of this walk and of the {@code typeNameOf} forms
+   * that name a type for a target package, in its {@code TypeNames}, and of which annotations a
+   * file can write, in its {@code AnnotationSpecs}; a change here belongs there too.
    */
   private record Naming(
       Map<Element, TypeMirror> clauses, Predicate<? super AnnotationMirror> writable) {
@@ -1737,7 +2202,54 @@ public final class ProcessorUtils {
   }
 
   /**
-   * The declaration of a type parameter, with the annotations on its bounds kept.
+   * {@link #typeVariableOf(Elements, TypeParameterElement, String)} for a file whose package is not
+   * known, its bounds named as {@link #typeNameOf(TypeMirror)} names a type: a package-private
+   * annotation is kept, and a deprecation read from {@code @Deprecated} alone, so an annotation
+   * deprecated only by a javadoc {@code @deprecated} tag is kept, and draws javac's warning where
+   * it is written.
+   *
+   * @param parameter the type parameter to name; must not be null
+   * @return its name, with its bounds annotated wherever some file could say so (non-null)
+   * @since 0.4.10
+   * @deprecated since 0.6.0, scheduled for removal in 0.7.0. Call {@link #typeVariableOf(Elements,
+   *     TypeParameterElement, String)} with the round's {@link Elements} and the package the file
+   *     is written into, which reads a javadoc {@code @deprecated} tag too; a generator's {@code
+   *     GenerationContext} hands both over.
+   */
+  @Deprecated(since = "0.6.0", forRemoval = true)
+  public static TypeVariableName typeVariableOf(TypeParameterElement parameter) {
+    TypeName[] bounds =
+        parameter.getBounds().stream().map(ProcessorUtils::typeNameOf).toArray(TypeName[]::new);
+    return TypeVariableName.get(parameter.getSimpleName().toString(), bounds);
+  }
+
+  /**
+   * {@link #typeVariableOf(Elements, TypeParameterElement, String)}, its bounds named with a
+   * deprecation read from {@code @Deprecated} alone, so an annotation deprecated only by a javadoc
+   * {@code @deprecated} tag is kept, and draws javac's warning where it is written.
+   *
+   * @param parameter the type parameter to name; must not be null
+   * @param targetPackage the package the generated file is written into; must not be null
+   * @return its name, with its bounds annotated wherever the file can say so (non-null)
+   * @since 0.4.11
+   * @deprecated since 0.6.0, scheduled for removal in 0.7.0. Call {@link #typeVariableOf(Elements,
+   *     TypeParameterElement, String)} with the round's {@link Elements}, which reads a javadoc
+   *     {@code @deprecated} tag too; a generator's {@code GenerationContext} hands it over as
+   *     {@code elements()}.
+   */
+  @Deprecated(since = "0.6.0", forRemoval = true)
+  public static TypeVariableName typeVariableOf(
+      TypeParameterElement parameter, String targetPackage) {
+    TypeName[] bounds =
+        parameter.getBounds().stream()
+            .map(bound -> typeNameOf(bound, targetPackage))
+            .toArray(TypeName[]::new);
+    return TypeVariableName.get(parameter.getSimpleName().toString(), bounds);
+  }
+
+  /**
+   * The declaration of a type parameter, for a file written into {@code targetPackage}, with the
+   * annotations on its bounds kept.
    *
    * <p>{@link TypeVariableName#get(TypeParameterElement)} names each bound through {@link
    * TypeName#get(TypeMirror)}, which drops the annotation, and then removes any bound that is bare
@@ -1745,13 +2257,9 @@ public final class ProcessorUtils {
    * the narrower declaration: the generated type no longer admits an instantiation the type it
    * wraps permits.
    *
-   * <p>Naming the bounds through {@link #typeNameOf(TypeMirror)} is enough to fix both halves. An
-   * annotated {@code Object} is not equal to the bare one, so it survives the removal that the bare
-   * bound is still rightly subject to.
-   *
-   * <p>Annotations are kept as {@link #typeNameOf(TypeMirror)} keeps them, so a generator that
-   * knows the package it is writing into declares its parameters with {@link
-   * #typeVariableOf(TypeParameterElement, String)} instead.
+   * <p>Naming each bound as {@link #typeNameOf(Elements, TypeMirror, String)} names a type is
+   * enough to fix both halves. An annotated {@code Object} is not equal to the bare one, so it
+   * survives the removal that the bare bound is still rightly subject to.
    *
    * <p>The bounds are all that is copied. An annotation written on the parameter itself, as in
    * {@code <@Marker T>}, is left behind: one {@code TypeVariableName} both declares a parameter and
@@ -1761,30 +2269,17 @@ public final class ProcessorUtils {
    * the consuming build cannot compile. Nothing is lost for nullness: JSpecify states a nullable
    * parameter as {@code <T extends @Nullable Object>}, which is a bound.
    *
-   * @param parameter the type parameter to name; must not be null
-   * @return its name, with its bounds annotated wherever some file could say so (non-null)
-   * @since 0.4.10
-   */
-  public static TypeVariableName typeVariableOf(TypeParameterElement parameter) {
-    TypeName[] bounds =
-        parameter.getBounds().stream().map(ProcessorUtils::typeNameOf).toArray(TypeName[]::new);
-    return TypeVariableName.get(parameter.getSimpleName().toString(), bounds);
-  }
-
-  /**
-   * {@link #typeVariableOf(TypeParameterElement)} for a file written into {@code targetPackage},
-   * its bounds named as {@link #typeNameOf(TypeMirror, String)} names a type.
-   *
+   * @param elements the round's element utilities, which read a deprecation; must not be null
    * @param parameter the type parameter to name; must not be null
    * @param targetPackage the package the generated file is written into; must not be null
    * @return its name, with its bounds annotated wherever the file can say so (non-null)
-   * @since 0.4.11
+   * @since 0.6.0
    */
   public static TypeVariableName typeVariableOf(
-      TypeParameterElement parameter, String targetPackage) {
+      Elements elements, TypeParameterElement parameter, String targetPackage) {
     TypeName[] bounds =
         parameter.getBounds().stream()
-            .map(bound -> typeNameOf(bound, targetPackage))
+            .map(bound -> typeNameOf(elements, bound, targetPackage))
             .toArray(TypeName[]::new);
     return TypeVariableName.get(parameter.getSimpleName().toString(), bounds);
   }
@@ -2272,6 +2767,47 @@ public final class ProcessorUtils {
   }
 
   /**
+   * Whether a method of this name can be called by its bare name. Every name can but {@code yield},
+   * which an unqualified method invocation cannot use (JLS 15.12), so a call to a method of that
+   * name names its class, {@code PersonLenses.yield()}, or its receiver, {@code this.yield()}.
+   *
+   * @param method the name of the method called; must not be null
+   * @return false only for {@code yield}
+   * @since 0.6.0
+   */
+  public static boolean callableUnqualified(CharSequence method) {
+    return !method.toString().equals("yield");
+  }
+
+  /**
+   * The call a generated class makes, from one of its static methods, to another taking no
+   * arguments: {@code name()}, or through {@code owner} where it has to be. A generic owner's call
+   * writes its type arguments, {@code PersonLenses.<T>name()}, and a method {@link
+   * #callableUnqualified} cannot reach is called through the class, {@code PersonLenses.yield()}.
+   * The owner is written as a type, not by its simple name, so that a type parameter named like it
+   * cannot shadow it.
+   *
+   * @param owner the generated class that declares the method; must not be null
+   * @param typeParameters the owner's type parameters, empty where it has none; must not be null
+   * @param method the name of the method called; must not be null
+   * @return the call, ready for a member access such as {@code .get(source)}
+   * @since 0.6.0
+   */
+  public static CodeBlock ownCall(
+      ClassName owner, List<? extends TypeParameterElement> typeParameters, String method) {
+    if (!typeParameters.isEmpty()) {
+      String typeArguments =
+          typeParameters.stream()
+              .map(parameter -> parameter.getSimpleName().toString())
+              .collect(Collectors.joining(", "));
+      return CodeBlock.of("$T.<$L>$L()", owner, typeArguments, method);
+    }
+    return callableUnqualified(method)
+        ? CodeBlock.of("$L()", method)
+        : CodeBlock.of("$T.$L()", owner, method);
+  }
+
+  /**
    * Converts a string to camelCase.
    *
    * <p>Handles various input formats:
@@ -2591,25 +3127,150 @@ public final class ProcessorUtils {
    * Whether the compiler read an element from a source file of this compilation: a type's own, or a
    * package's {@code package-info.java}. Only the compiler can say, through {@code
    * Elements.getFileObjectOf}, a default method that throws {@link UnsupportedOperationException}
-   * unless the compiler overrides it, as javac does. So this is the one place that asks: an element
-   * the compiler cannot place is not taken for source, and each caller treats it as it treats one
-   * read from a class file, rather than the compilation aborting on the unsupported operation. A
-   * {@code false} is therefore no confirmation of a class file: it is also the answer for an
-   * element read from no file at all, such as a package without a {@code package-info.java}.
+   * unless the compiler overrides it, as javac does, so this answers without asking where the
+   * compiler cannot say: an element the compiler cannot place is not taken for source, and each
+   * caller treats it as it treats one read from a class file, rather than the compilation aborting
+   * on the unsupported operation. A {@code false} is therefore no confirmation of a class file: it
+   * is also the answer for an element read from no file at all, such as a package without a {@code
+   * package-info.java}. {@link #readFromClassFile} confirms one.
    *
-   * @param elements the compilation's element utilities
-   * @param element a type or package
+   * @param elements the compilation's element utilities; must not be null
+   * @param element a type, a member, or a package; must not be null
    * @return {@code true} only when the compiler reports the element's file as a source file
    * @since 0.4.11
    */
   public static boolean compiledFromSource(Elements elements, Element element) {
-    try {
-      return Optional.ofNullable(elements.getFileObjectOf(element))
-          .map(JavaFileObject::getKind)
-          .filter(JavaFileObject.Kind.SOURCE::equals)
-          .isPresent();
-    } catch (UnsupportedOperationException unsupported) {
+    return fileOf(elements, element)
+        .map(JavaFileObject::getKind)
+        .filter(JavaFileObject.Kind.SOURCE::equals)
+        .isPresent();
+  }
+
+  /**
+   * Whether the compiler read an element from a class file: a type's own, or the one declaring a
+   * member. Gradle's incremental build reads a type of the compilation this way when its source has
+   * not changed, handing an aggregating processor each such annotated type by name, so a processor
+   * meets class files of its own compilation as well as its dependencies'. The counterpart of
+   * {@link #compiledFromSource}, it answers {@code false} where the compiler cannot say, and a
+   * caller that treats a class file differently treats such an element as source.
+   *
+   * @param elements the compilation's element utilities; must not be null
+   * @param element a type, a member, or a package; must not be null
+   * @return {@code true} only when the compiler reports the element's file as a class file
+   * @since 0.6.0
+   */
+  public static boolean readFromClassFile(Elements elements, Element element) {
+    return fileOf(elements, element)
+        .map(JavaFileObject::getKind)
+        .filter(JavaFileObject.Kind.CLASS::equals)
+        .isPresent();
+  }
+
+  /**
+   * Whether writing a source named {@code qualifiedName} would replace a class no HKJ generator
+   * wrote: one the compiler read from a class file that carries no HKJ {@code
+   * org.higherkindedj.optics.annotations.Generated}, such as a dependency's, or a hand-written
+   * class Gradle's incremental build did not recompile. javac's Filer refuses a name a source of
+   * this compilation declares, but writes over a class file with no more than a warning. A class
+   * file carrying {@code @Generated}, such as one a previous build wrote, is a generator's to
+   * replace.
+   *
+   * @param elements the compilation's element utilities; must not be null
+   * @param qualifiedName the canonical name of the class a generator is about to write, a simple
+   *     name in the unnamed package; must not be null
+   * @return {@code true} only when a class of that name is read from a class file without the mark
+   * @since 0.6.0
+   */
+  public static boolean replacesUngeneratedClass(Elements elements, String qualifiedName) {
+    // ClassFiles.replacesUngeneratedClass in hkj-spring's client processor answers the same way.
+    TypeElement taken = elements.getTypeElement(qualifiedName);
+    return taken != null
+        && readFromClassFile(elements, taken)
+        && findAnnotation(taken, "org.higherkindedj.optics.annotations.Generated") == null;
+  }
+
+  /**
+   * Whether a method's parameters carry the names its source wrote. javac reads them from source,
+   * or from a class file's {@code MethodParameters} attribute, which {@code -parameters} writes, or
+   * from the local variable table {@code -g} writes for a method with a body. Where it finds none
+   * it names them {@code arg0}, {@code arg1} by position, as it does every parameter of an abstract
+   * method compiled without {@code -parameters}. Those names are taken as lost unless the class
+   * file records names for every method of that name and parameter count, in case the source wrote
+   * them. A class file this cannot read records none.
+   *
+   * @param elements the compilation's element utilities; must not be null
+   * @param method the method whose parameter names a generator would write; must not be null
+   * @return {@code false} only when javac names every parameter by its position and the method's
+   *     class file records no names for it
+   * @since 0.6.0
+   */
+  public static boolean keepsParameterNames(Elements elements, ExecutableElement method) {
+    // ClassFiles.keepsParameterNames in hkj-spring's client processor answers the same way.
+    List<? extends VariableElement> parameters = method.getParameters();
+    boolean placeholders =
+        !parameters.isEmpty()
+            && IntStream.range(0, parameters.size())
+                .allMatch(
+                    index -> parameters.get(index).getSimpleName().contentEquals("arg" + index));
+    if (!placeholders) {
+      return true;
+    }
+    String name = method.getSimpleName().toString();
+    return fileOf(elements, method)
+        .filter(file -> file.getKind() == JavaFileObject.Kind.CLASS)
+        .map(file -> recordsNames(file, name, parameters.size()))
+        .orElse(true);
+  }
+
+  /**
+   * Whether a class file records the parameter names of each method of that name and parameter
+   * count, as javac reads them: it passes over a name the file marks mandated, as it marks a
+   * compact canonical constructor's, or synthetic, and a record's canonical constructor records
+   * names even without {@code -parameters}, so another constructor answers only for itself.
+   */
+  private static boolean recordsNames(JavaFileObject file, String name, int arity) {
+    try (InputStream in = file.openInputStream()) {
+      List<MethodModel> candidates =
+          ClassFile.of().parse(in.readAllBytes()).methods().stream()
+              .filter(method -> method.methodName().equalsString(name))
+              .filter(method -> method.methodTypeSymbol().parameterCount() == arity)
+              .toList();
+      return !candidates.isEmpty()
+          && candidates.stream().allMatch(ProcessorUtils::namesItsParameters);
+    } catch (IOException
+        | IllegalArgumentException
+        | IllegalStateException
+        | UnsupportedOperationException unreadable) {
       return false;
+    }
+  }
+
+  private static boolean namesItsParameters(MethodModel method) {
+    return method
+        .findAttribute(Attributes.methodParameters())
+        .map(
+            attribute ->
+                !attribute.parameters().isEmpty()
+                    && attribute.parameters().stream()
+                        .allMatch(
+                            parameter ->
+                                parameter.name().isPresent()
+                                    && (parameter.flagsMask()
+                                            & (ClassFile.ACC_MANDATED | ClassFile.ACC_SYNTHETIC))
+                                        == 0))
+        .orElse(false);
+  }
+
+  /**
+   * The file the compiler read an element from. Only the compiler can say, through {@code
+   * Elements.getFileObjectOf}, a default method that throws {@link UnsupportedOperationException}
+   * unless the compiler overrides it, as javac does; there the file is unknown.
+   */
+  private static Optional<JavaFileObject> fileOf(Elements elements, Element element) {
+    try {
+      return Optional.ofNullable(elements.getFileObjectOf(element));
+    } catch (UnsupportedOperationException unsupported) {
+      return Optional.empty();
     }
   }
 }

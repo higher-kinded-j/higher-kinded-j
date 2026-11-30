@@ -7,7 +7,6 @@ import com.palantir.javapoet.*;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.ServiceLoader;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -35,6 +34,7 @@ import org.higherkindedj.hkt.TypeArity;
 import org.higherkindedj.hkt.WitnessArity;
 import org.higherkindedj.optics.Traversal;
 import org.higherkindedj.optics.annotations.GenerateTraversals;
+import org.higherkindedj.optics.processing.spi.GenerationContext;
 import org.higherkindedj.optics.processing.spi.TraversableGenerator;
 import org.higherkindedj.optics.processing.util.Diagnostics;
 import org.higherkindedj.optics.processing.util.ExcludeFromJacocoGeneratedReport;
@@ -53,10 +53,10 @@ import org.higherkindedj.optics.processing.util.Reachability;
  * sorted one ordered by a wildcard, which it cannot rebuild — is reported as a note where it is
  * declared, because the generated class compiles perfectly well without it and the missing method
  * would otherwise be found at the call site. A note rather than a warning: the annotation has no
- * per-component opt-out and a processor warning cannot be suppressed, so a warning would fail a
- * {@code -Werror} build with no remedy short of changing the record. A component that is not a
- * container at all, a {@code String} or an {@code int}, is passed over silently: not generating for
- * it is the expected outcome, not a gap.
+ * per-component opt-out and javac's {@code @SuppressWarnings} does not reach a processor's warning,
+ * so a warning would fail a {@code -Werror} build with no remedy short of changing the record. A
+ * component that is not a container at all, a {@code String} or an {@code int}, is passed over
+ * silently: not generating for it is the expected outcome, not a gap.
  */
 @AutoService(Processor.class)
 @SupportedAnnotationTypes("org.higherkindedj.optics.annotations.GenerateTraversals")
@@ -77,21 +77,30 @@ public class TraversalProcessor extends AbstractProcessor {
 
   private final List<TraversableGenerator> generators = new ArrayList<>();
 
+  /** The records waiting for a type a later round brings (see {@link WaitingOptics}). */
+  private final WaitingOptics waiting = new WaitingOptics(GenerateTraversals.class);
+
   @Override
   public synchronized void init(ProcessingEnvironment processingEnv) {
     super.init(processingEnv);
-    ServiceLoader.load(TraversableGenerator.class, getClass().getClassLoader())
-        .forEach(generators::add);
+    generators.addAll(
+        GeneratorRegistry.load(
+            processingEnv.getElementUtils(),
+            getClass().getClassLoader(),
+            processingEnv.getMessager()));
   }
 
   @Override
   public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
-    for (Element element : roundEnv.getElementsAnnotatedWith(GenerateTraversals.class)) {
+    WaitingOptics.Round round = waiting.round(processingEnv, roundEnv);
+    for (Element element : round.elements()) {
       if (element.getKind() != ElementKind.RECORD) {
         error("The @GenerateTraversals annotation can only be applied to records.", element);
         continue;
       }
-      writeTraversalsFile((TypeElement) element);
+      if (round.ready(element)) {
+        writeTraversalsFile((TypeElement) element);
+      }
     }
     return true;
   }
@@ -184,7 +193,10 @@ public class TraversalProcessor extends AbstractProcessor {
     final TypeMirror componentType = component.asType();
 
     if (componentType instanceof ArrayType arrayType) {
-      focusType = ProcessorUtils.typeNameOf(arrayType.getComponentType(), packageName).box();
+      focusType =
+          ProcessorUtils.typeNameOf(
+                  processingEnv.getElementUtils(), arrayType.getComponentType(), packageName)
+              .box();
     } else if (componentType instanceof DeclaredType declaredType) {
       if (declaredType.getTypeArguments().isEmpty()) {
         // A raw List, or a type the generator claims that declares no type parameter at all: the
@@ -245,7 +257,9 @@ public class TraversalProcessor extends AbstractProcessor {
       }
       focusType =
           ProcessorUtils.resolvedTypeNameOf(
-              declaredType.getTypeArguments().get(typeArgumentIndex), packageName);
+              processingEnv.getElementUtils(),
+              declaredType.getTypeArguments().get(typeArgumentIndex),
+              packageName);
 
     } else {
       noteNoTraversal(
@@ -265,8 +279,12 @@ public class TraversalProcessor extends AbstractProcessor {
         ParameterizedTypeName.get(ClassName.get(Traversal.class), recordTypeName, focusType);
 
     final CodeBlock modifyFBody =
-        generator.generateModifyF(
-            component, recordClassName, recordElement.getRecordComponents(), packageName);
+        TraversalBodies.modifyF(
+            generator,
+            component,
+            recordClassName,
+            recordElement.getRecordComponents(),
+            new GenerationContext(packageName, processingEnv.getElementUtils()));
 
     // Create F extends WitnessArity<TypeArity.Unary>
     final ParameterizedTypeName witnessArityBound =
@@ -280,9 +298,14 @@ public class TraversalProcessor extends AbstractProcessor {
         TypeSpec.classBuilder(implementationName)
             .addAnnotation(GENERATED)
             // The class names the traversal type in its superinterface clause and redeclares the
-            // record's type parameters, neither of which a member annotation reaches.
+            // record's type parameters, neither of which a member annotation reaches, and its
+            // body calls the record's accessors and constructor.
             .addAnnotations(
-                ProcessorUtils.writtenTypesSuppression(component.asType(), recordElement))
+                ProcessorUtils.memberSuppression(
+                    processingEnv.getElementUtils(),
+                    List.of(component.asType(), recordElement.asType()),
+                    recordElement.getTypeParameters(),
+                    ProcessorUtils.rebuildCalls(processingEnv.getTypeUtils(), recordElement)))
             .addModifiers(Modifier.PRIVATE, Modifier.STATIC, Modifier.FINAL)
             .addSuperinterface(traversalTypeName)
             .addMethod(
@@ -311,7 +334,9 @@ public class TraversalProcessor extends AbstractProcessor {
     // record's type variables for itself.
     final MethodSpec.Builder methodBuilder = MethodSpec.methodBuilder(componentName);
     for (TypeParameterElement typeParameter : recordElement.getTypeParameters()) {
-      TypeVariableName typeVariable = ProcessorUtils.typeVariableOf(typeParameter, packageName);
+      TypeVariableName typeVariable =
+          ProcessorUtils.typeVariableOf(
+              processingEnv.getElementUtils(), typeParameter, packageName);
       methodBuilder.addTypeVariable(typeVariable);
       implementation.addTypeVariable(typeVariable);
     }
@@ -320,7 +345,8 @@ public class TraversalProcessor extends AbstractProcessor {
     final MethodSpec factory =
         methodBuilder
             .addAnnotations(
-                ProcessorUtils.writtenTypesSuppression(component.asType(), recordElement))
+                ProcessorUtils.writtenTypesSuppression(
+                    processingEnv.getElementUtils(), component.asType(), recordElement))
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
             .addJavadoc(
                 "Creates a {@link $T} for the {@code $L} field of {@link $T}.\n"
@@ -357,7 +383,10 @@ public class TraversalProcessor extends AbstractProcessor {
     return ParameterizedTypeName.get(
         recordClassName,
         typeParameters.stream()
-            .map(parameter -> ProcessorUtils.typeVariableOf(parameter, packageName))
+            .map(
+                parameter ->
+                    ProcessorUtils.typeVariableOf(
+                        processingEnv.getElementUtils(), parameter, packageName))
             .toArray(TypeName[]::new));
   }
 
@@ -366,8 +395,8 @@ public class TraversalProcessor extends AbstractProcessor {
    * java.util.Collection} or a {@link java.util.Map} by erasure. A bare {@link Iterable} is not
    * counted — {@code java.nio.file.Path} implements it — so a component of such a type is passed
    * over as any other non-container is, and so is a type variable, even one bounded by a
-   * collection. An unresolved type is kept out on purpose: {@code isSubtype} answers true for an
-   * error type, and the author already has javac's error for it.
+   * collection. An unresolved type is kept out on purpose, as {@code isSubtype} answers true for an
+   * error type.
    */
   private boolean holdsElements(TypeMirror type) {
     if (type.getKind() != TypeKind.DECLARED) {

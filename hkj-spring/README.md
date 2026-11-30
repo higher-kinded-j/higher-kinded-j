@@ -205,7 +205,8 @@ envelope. Against a server that doesn't emit it (or an empty/foreign body) it ra
 `ResponseErrorDecodeException`; supply a custom `ResponseErrorDecoder` (or `ResponseErrorDecoderFactory`
 bean) that maps the status/body to your error type instead. A client-only app without the server-side
 auto-configuration should register `HkjJacksonModule` on its `JsonMapper` so nested `Either`/`Validated`
-errors deserialise.
+errors deserialise. A `Unit` error type reads no body, so it never raises this and needs no module.
+Declare `Unit`, not `Void`, for errors that carry nothing: a `Void` error type is a compile error.
 
 **Per-status error types.** Map individual statuses to distinct error subtypes with `@OnStatus`
 (each subtype must be assignable to the method's declared error type):
@@ -232,11 +233,14 @@ hkj:
 For each method, a configured status whose type is **assignable** to that method's declared error
 type decodes into the subtype; non-assignable mappings and unmapped statuses fall back to the declared
 type. Precedence is **`@OnStatus` (per-method) → global config → declared type**, so a method's
-explicit `@OnStatus` always wins. A configured class that can't be resolved fails fast at startup.
+explicit `@OnStatus` always wins. A configured class that can't be resolved, `java.lang.Void` or a
+primitive such as `int` fails fast at startup.
 
 **Generics.** A generic `@HkjHttpClient` interface is supported codegen-only — the native interface
 and facade carry the type parameters, but the `@ImportHttpServices`/`@Bean` wiring is skipped (a
-generic client can't be a singleton bean), so you instantiate the facade for a concrete type.
+generic client can't be a singleton bean), so you instantiate the facade for a concrete type. A
+non-generic client that extends a generic base with concrete type arguments is generated with its
+bean; see [Generic Clients](HTTP_CLIENT.md#generic-clients).
 
 **Retry-After.** `ClientErrorResponse.retryAfter()` exposes a server `Retry-After` hint (delta-seconds
 or HTTP-date) as an `Optional<Duration>` — read it in a custom decoder to seed `VTaskPath.withRetry`.

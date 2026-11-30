@@ -25,10 +25,11 @@ import org.junit.jupiter.params.provider.CsvSource;
  * {@code @GenerateFocus(widenCollections = true)}, beside a probe that names the generated optics
  * as user code would, and the probe is run. A source in reverse order must come back in reverse
  * order from either route, an element with no natural order must be sorted by the source's
- * comparator rather than fail, a source in natural order, whose Eclipse comparator is null, must
- * stay in natural order, and a mutable source must be left as it was. A {@code PSortedSet} or
- * {@code PSortedMap} of another implementation may report a null comparator for natural order, as
- * {@code SortedSet} allows, and must stay in natural order too.
+ * comparator rather than fail, a source in natural order, whose Eclipse or Apache comparator is
+ * null, must stay in natural order, a multiset must keep each element's count, and a mutable source
+ * must be left as it was. A {@code PSortedSet} or {@code PSortedMap} of another implementation may
+ * report a null comparator for natural order, as {@code SortedSet} allows, and must stay in natural
+ * order too.
  */
 @DisplayName("Generated optics over a sorted container")
 class SortedContainerOrderTest {
@@ -38,6 +39,7 @@ class SortedContainerOrderTest {
       package com.example;
 
       import java.util.*;
+      import org.apache.commons.collections4.multiset.TreeMultiSet;
       import org.eclipse.collections.api.set.sorted.ImmutableSortedSet;
       import org.eclipse.collections.api.set.sorted.MutableSortedSet;
       import org.higherkindedj.optics.annotations.GenerateFocus;
@@ -68,6 +70,7 @@ class SortedContainerOrderTest {
           import java.lang.reflect.Proxy;
           import java.util.*;
           import java.util.function.Function;
+          import org.apache.commons.collections4.multiset.TreeMultiSet;
           import org.eclipse.collections.api.factory.SortedSets;
           import org.higherkindedj.optics.util.Traversals;
           import org.pcollections.PSortedMap;
@@ -106,6 +109,13 @@ class SortedContainerOrderTest {
 
             private static String keyName(Object key) {
               return key instanceof Leaf leaf ? leaf.name() : String.valueOf(key);
+            }
+
+            @SafeVarargs
+            private static <T> TreeMultiSet<T> multiSet(Comparator<? super T> order, T... elements) {
+              TreeMultiSet<T> multiSet = new TreeMultiSet<>(order);
+              multiSet.addAll(List.of(elements));
+              return multiSet;
             }
 
             /**
@@ -147,6 +157,10 @@ class SortedContainerOrderTest {
             private static final PmLeaf PM_LEAF =
                 new PmLeaf(
                     TreePMap.from(BY_NAME_REVERSED, Map.of(new Leaf("a"), 1, new Leaf("b"), 2)));
+            private static final Am AM = new Am(multiSet(REVERSE, "a", "b", "b", "c"));
+            private static final Am AM_NATURAL = new Am(multiSet(null, "c", "b", "a", "b"));
+            private static final AmLeaf AM_LEAF =
+                new AmLeaf(multiSet(BY_NAME_REVERSED, new Leaf("a"), new Leaf("b"), new Leaf("b")));
 
             public static List<String> run(String which) {
               return switch (which) {
@@ -197,6 +211,24 @@ class SortedContainerOrderTest {
                   }
                   yield strings(EC.names());
                 }
+                case "am traversal" -> strings(Traversals.modify(AmTraversals.names(), UP, AM).names());
+                case "am focus" -> strings(AmFocus.names().modifyAll(UP, AM).names());
+                case "am natural traversal" ->
+                    strings(Traversals.modify(AmTraversals.names(), UP, AM_NATURAL).names());
+                case "am natural focus" -> strings(AmFocus.names().modifyAll(UP, AM_NATURAL).names());
+                case "am leaf traversal" ->
+                    leaves(Traversals.modify(AmLeafTraversals.leaves(), LEAF_UP, AM_LEAF).leaves());
+                case "am leaf focus" ->
+                    leaves(AmLeafFocus.leaves().modifyAll(LEAF_UP, AM_LEAF).leaves());
+                case "am source untouched" -> {
+                  // A mutable source is read, never rebuilt in place, by either route.
+                  var traversed = Traversals.modify(AmTraversals.names(), UP, AM);
+                  var focused = AmFocus.names().modifyAll(UP, AM);
+                  if (traversed.names() == AM.names() || focused.names() == AM.names()) {
+                    throw new AssertionError("the rebuild handed back the source's own multiset");
+                  }
+                  yield strings(AM.names());
+                }
                 default -> throw new IllegalArgumentException(which);
               };
             }
@@ -222,6 +254,8 @@ class SortedContainerOrderTest {
                 record("EiLeaf", "ImmutableSortedSet<Leaf> leaves"),
                 record("PcLeaf", "PSortedSet<Leaf> leaves"),
                 record("PmLeaf", "PSortedMap<Leaf, Integer> scores"),
+                record("Am", "TreeMultiSet<String> names"),
+                record("AmLeaf", "TreeMultiSet<Leaf> leaves"),
                 PROBE);
     loader = new GeneratedClassLoader(compilation);
   }
@@ -268,6 +302,13 @@ class SortedContainerOrderTest {
           pm leaf traversal    | b=20, a=10
           pm leaf focus        | b=20, a=10
           ec source untouched  | c, b, a
+          am traversal         | C, B, B, A
+          am focus             | C, B, B, A
+          am natural traversal | A, B, B, C
+          am natural focus     | A, B, B, C
+          am leaf traversal    | B, B, A
+          am leaf focus        | B, B, A
+          am source untouched  | c, b, b, a
           """)
   @DisplayName("should keep the source's order")
   void shouldKeepTheSourcesOrder(String route, String expected) throws Exception {

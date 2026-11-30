@@ -7,6 +7,7 @@ import com.palantir.javapoet.*;
 import java.io.IOException;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Stream;
 import javax.annotation.processing.AbstractProcessor;
 import javax.annotation.processing.Processor;
 import javax.annotation.processing.RoundEnvironment;
@@ -49,15 +50,18 @@ public class FoldProcessor extends AbstractProcessor {
   /** Creates a new FoldProcessor. */
   public FoldProcessor() {}
 
+  /** The records waiting for a type a later round brings (see {@link WaitingOptics}). */
+  private final WaitingOptics waiting = new WaitingOptics(GenerateFolds.class);
+
   @Override
   public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
-    for (TypeElement annotation : annotations) {
-      Set<? extends Element> annotatedElements = roundEnv.getElementsAnnotatedWith(annotation);
-      for (Element element : annotatedElements) {
-        if (element.getKind() != ElementKind.RECORD) {
-          error("The @GenerateFolds annotation can only be applied to records.", element);
-          continue;
-        }
+    WaitingOptics.Round round = waiting.round(processingEnv, roundEnv);
+    for (Element element : round.elements()) {
+      if (element.getKind() != ElementKind.RECORD) {
+        error("The @GenerateFolds annotation can only be applied to records.", element);
+        continue;
+      }
+      if (round.ready(element)) {
         writeFoldsFile((TypeElement) element);
       }
     }
@@ -126,7 +130,10 @@ public class FoldProcessor extends AbstractProcessor {
     } else {
       List<TypeVariableName> typeVars =
           typeParameters.stream()
-              .map(parameter -> ProcessorUtils.typeVariableOf(parameter, packageName))
+              .map(
+                  parameter ->
+                      ProcessorUtils.typeVariableOf(
+                          processingEnv.getElementUtils(), parameter, packageName))
               .toList();
       return ParameterizedTypeName.get(
           ClassName.get(typeElement), typeVars.toArray(new TypeName[0]));
@@ -141,7 +148,8 @@ public class FoldProcessor extends AbstractProcessor {
       String packageName) {
 
     String componentName = component.getSimpleName().toString();
-    TypeName componentTypeName = ProcessorUtils.typeNameOf(component.asType(), packageName);
+    TypeName componentTypeName =
+        ProcessorUtils.typeNameOf(processingEnv.getElementUtils(), component.asType(), packageName);
 
     // Check if this is an Iterable type (List, Set, etc.)
     boolean isIterable = isIterableType(component.asType());
@@ -169,6 +177,17 @@ public class FoldProcessor extends AbstractProcessor {
                     WildcardTypeName.subtypeOf(monoidType)),
                 "f")
             .addParameter(recordTypeName, "source");
+    // A primitive holds no null whatever annotation javac lets onto it, and comparing one with
+    // null does not compile.
+    if (!component.asType().getKind().isPrimitive()
+        && NullableAnnotations.hasNullableAnnotation(component)) {
+      // A null the component is declared to hold has nothing in it to fold, as the Focus path
+      // reads it, so the fold gives the monoid's empty value rather than a null to the function.
+      foldMap
+          .beginControlFlow("if (source.$L() == null)", componentName)
+          .addStatement("return monoid.empty()")
+          .endControlFlow();
+    }
     if (isIterable) {
       // For Iterable types, fold over each element, declared as the fold's own element type: a
       // 'var' would infer whatever the container's class declares, which can be a type this
@@ -189,9 +208,14 @@ public class FoldProcessor extends AbstractProcessor {
         TypeSpec.classBuilder(implementationName)
             .addAnnotation(GENERATED)
             // The class declares the record's type parameters and names the fold type in its
-            // superinterface clause, neither of which a member annotation reaches.
+            // superinterface clause, neither of which a member annotation reaches, and its body
+            // calls the component's accessor.
             .addAnnotations(
-                ProcessorUtils.writtenTypesSuppression(component.asType(), recordElement))
+                ProcessorUtils.memberSuppression(
+                    processingEnv.getElementUtils(),
+                    List.of(component.asType(), recordElement.asType()),
+                    recordElement.getTypeParameters(),
+                    Stream.of(component.getAccessor())))
             .addModifiers(Modifier.PRIVATE, Modifier.STATIC, Modifier.FINAL)
             .addSuperinterface(foldTypeName)
             .addMethod(foldMap.build());
@@ -208,14 +232,17 @@ public class FoldProcessor extends AbstractProcessor {
                 targetType)
             // The fold type and the record's type-parameter bounds are written out here.
             .addAnnotations(
-                ProcessorUtils.writtenTypesSuppression(component.asType(), recordElement))
+                ProcessorUtils.writtenTypesSuppression(
+                    processingEnv.getElementUtils(), component.asType(), recordElement))
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
             .returns(foldTypeName);
 
     // The implementation is declared beside the factory, not inside it, so it declares the
     // record's type variables for itself.
     for (TypeParameterElement typeParameter : recordElement.getTypeParameters()) {
-      TypeVariableName typeVariable = ProcessorUtils.typeVariableOf(typeParameter, packageName);
+      TypeVariableName typeVariable =
+          ProcessorUtils.typeVariableOf(
+              processingEnv.getElementUtils(), typeParameter, packageName);
       factory.addTypeVariable(typeVariable);
       implementation.addTypeVariable(typeVariable);
     }
@@ -254,7 +281,9 @@ public class FoldProcessor extends AbstractProcessor {
     DeclaredType containerType = (DeclaredType) component.asType();
     if (!containerType.getTypeArguments().isEmpty()) {
       return ProcessorUtils.resolvedTypeNameOf(
-              containerType.getTypeArguments().getFirst(), packageName)
+              processingEnv.getElementUtils(),
+              containerType.getTypeArguments().getFirst(),
+              packageName)
           .box();
     }
     return ClassName.get(Object.class);

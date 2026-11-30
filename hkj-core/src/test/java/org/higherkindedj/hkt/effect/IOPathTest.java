@@ -285,7 +285,9 @@ class IOPathTest {
 
       assertThatIllegalArgumentException()
           .isThrownBy(result::unsafeRun)
-          .withMessageContaining("via mapper must return IOPath");
+          .withMessageContaining(
+              "Type mismatch in via(): expected IOPath but mapper returned MaybePath")
+          .withMessageContaining("Use conversion methods");
     }
 
     @Test
@@ -353,7 +355,9 @@ class IOPathTest {
       // Exception thrown when executed
       assertThatIllegalArgumentException()
           .isThrownBy(result::unsafeRun)
-          .withMessageContaining("then supplier must return IOPath");
+          .withMessageContaining(
+              "Type mismatch in then(): expected IOPath but supplier returned MaybePath")
+          .withMessageContaining("Use conversion methods");
     }
   }
 
@@ -437,7 +441,9 @@ class IOPathTest {
 
       assertThatIllegalArgumentException()
           .isThrownBy(() -> path.zipWith(Mismatched.other(maybePath), (s, i) -> s + i))
-          .withMessageContaining("Cannot zipWith non-IOPath");
+          .withMessageContaining(
+              "Type mismatch in zipWith(): expected IOPath but other was MaybePath")
+          .withMessageContaining("Use conversion methods");
     }
   }
 
@@ -1471,6 +1477,49 @@ class IOPathTest {
         release.countDown();
         holder.join();
       }
+    }
+
+    @Test
+    @DisplayName("withBulkhead: one bulkhead applied twice runs the call on one permit")
+    void withBulkheadTwiceTakesOnePermit() {
+      // A second permit would never come: the wait gives up after 200 ms
+      Bulkhead bulkhead =
+          Bulkhead.create(
+              BulkheadConfig.builder()
+                  .maxConcurrent(1)
+                  .waitTimeout(Duration.ofMillis(200))
+                  .build());
+
+      String result =
+          Path.io(() -> "inventory")
+              .withBulkhead(bulkhead)
+              .map(String::toUpperCase)
+              .withBulkhead(bulkhead)
+              .unsafeRun();
+
+      assertThat(result).isEqualTo("INVENTORY");
+      assertThat(bulkhead.availablePermits()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("withBulkhead: a withTimeout between two guards of one bulkhead keeps one permit")
+    void withBulkheadTwiceAcrossATimeout() {
+      Bulkhead bulkhead =
+          Bulkhead.create(
+              BulkheadConfig.builder()
+                  .maxConcurrent(1)
+                  .waitTimeout(Duration.ofMillis(200))
+                  .build());
+
+      String result =
+          Path.io(() -> "inventory")
+              .withBulkhead(bulkhead)
+              .withTimeout(Duration.ofSeconds(5))
+              .withBulkhead(bulkhead)
+              .unsafeRun();
+
+      assertThat(result).isEqualTo("inventory");
+      assertThat(bulkhead.availablePermits()).isEqualTo(1);
     }
 
     @Test

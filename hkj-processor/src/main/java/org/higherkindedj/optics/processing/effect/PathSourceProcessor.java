@@ -5,8 +5,9 @@ package org.higherkindedj.optics.processing.effect;
 import com.google.auto.service.AutoService;
 import com.palantir.javapoet.*;
 import java.io.IOException;
-import java.lang.annotation.AnnotationTypeMismatchException;
 import java.util.*;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import javax.annotation.processing.AbstractProcessor;
 import javax.annotation.processing.Processor;
@@ -18,6 +19,7 @@ import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.MirroredTypeException;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
+import javax.lang.model.type.TypeVariable;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
 import javax.tools.Diagnostic;
@@ -27,7 +29,6 @@ import org.higherkindedj.optics.processing.util.ExcludeFromJacocoGeneratedReport
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
 import org.higherkindedj.optics.processing.util.Reachability;
 import org.higherkindedj.optics.processing.util.Reachability.Crossing;
-import org.higherkindedj.optics.processing.util.TypeKey;
 
 /**
  * Annotation processor that generates Path wrapper classes for custom effect types.
@@ -96,40 +97,23 @@ public class PathSourceProcessor extends AbstractProcessor {
   private static final ClassName MONAD = ClassName.get("org.higherkindedj.hkt", "Monad");
   private static final ClassName MONAD_ERROR = ClassName.get("org.higherkindedj.hkt", "MonadError");
 
-  /**
-   * The annotated types whose attributes name a type or constant javac has not resolved yet.
-   * Another processor may generate it, such as the witness {@code @EffectAlgebra} writes, and javac
-   * supplies it in the round after the one that writes it.
-   */
-  private final Set<TypeKey> waiting = new LinkedHashSet<>();
+  /** The types waiting for a value a later round brings (see {@link WaitingEffects}). */
+  private final WaitingEffects waiting = new WaitingEffects(PathSource.class);
 
   /**
    * Generates a Path for each type annotated this round, and for each one waiting on an earlier
    * round whose attributes now resolve. A type still waiting when processing ends generates nothing
-   * and reports nothing: what it waits for is a reference javac reports as {@code cannot find
-   * symbol}.
+   * and reports nothing (see {@link WaitingEffects}).
    */
   @Override
   public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
-    // Nothing is written in the last round, which javac also makes of the round after an error.
-    if (roundEnv.processingOver()) {
-      waiting.clear();
-      return true;
-    }
     Elements elements = processingEnv.getElementUtils();
-    // A waiting type is read afresh: javac attributes its annotation again each round.
-    List<TypeElement> candidates =
-        Stream.concat(
-                waiting.stream().map(key -> key.in(elements)),
-                roundEnv.getElementsAnnotatedWith(PathSource.class).stream()
-                    .filter(this::acceptedKind)
-                    .map(TypeElement.class::cast))
-            .toList();
-    waiting.clear();
-    for (TypeElement type : candidates) {
-      if (unresolved(type)) {
-        waiting.add(TypeKey.of(elements, type));
-      } else {
+    for (Element element : waiting.round(elements, roundEnv)) {
+      if (!acceptedKind(element)) {
+        continue;
+      }
+      TypeElement type = (TypeElement) element;
+      if (waiting.ready(elements, type, unresolved(type))) {
         writePathClass(type);
       }
     }
@@ -173,20 +157,43 @@ public class PathSourceProcessor extends AbstractProcessor {
   }
 
   /**
-   * Whether an attribute names a type or a constant javac has not resolved, which a later round's
-   * generated sources may supply. A class literal whose type is unresolved reads as an error type;
-   * any other unresolved value reads as a value of the wrong type.
+   * Whether an attribute names a type or a constant javac has not resolved: a value that is javac's
+   * mark for one, which a later round's generated sources may supply, or a class literal whose type
+   * reads as an error type, as one a class file names does where the classpath lacks it, or a type
+   * a declaration in source among the witness's supertypes writes (see {@link
+   * WaitingEffects#inSource}), which leaves the check that it is a witness of one type parameter
+   * nothing to read. A witness or error type javac hides though a round has brought it (see {@link
+   * WaitingEffects#stale}) is not waited for: the Path names it as the class literal does. The
+   * checks that read its declaration, whether it is generic, reachable or of one type parameter,
+   * find nothing to read, so javac's compile of the Path makes them, and a declaration a clean
+   * build refuses fails there instead, or, for a generic error type, draws javac's raw-type
+   * warnings. A supertype of the witness that does not resolve and is not waited for, one a class
+   * file names or one javac hides, leaves javac's compile the same check.
    */
-  private static boolean unresolved(TypeElement type) {
-    PathSource annotation = type.getAnnotation(PathSource.class);
-    try {
-      annotation.suffix();
-      annotation.targetPackage();
-      return getWitnessType(annotation).getKind() == TypeKind.ERROR
-          || getErrorType(annotation).getKind() == TypeKind.ERROR;
-    } catch (AnnotationTypeMismatchException e) {
+  private boolean unresolved(TypeElement type) {
+    if (WaitingEffects.unresolved(type, PathSource.class)) {
       return true;
     }
+    PathSource annotation = type.getAnnotation(PathSource.class);
+    TypeMirror witness = getWitnessType(annotation);
+    return Stream.of(witness, getErrorType(annotation)).anyMatch(waiting::waitsFor)
+        || supertypesOf(witness).stream()
+            .filter(
+                supertype ->
+                    WaitingEffects.inSource(
+                        processingEnv.getElementUtils(), supertype.declaration()))
+            .flatMap(supertype -> WaitingEffects.partsOf(supertype.type()))
+            .anyMatch(waiting::waitsFor);
+  }
+
+  /**
+   * The supertypes of a witness a class literal names, and theirs in turn (see {@link
+   * WaitingEffects#supertypesOf}); none for one that reads as no declared type.
+   */
+  private static List<WaitingEffects.Supertype> supertypesOf(TypeMirror witness) {
+    return witness.getKind() == TypeKind.DECLARED
+        ? WaitingEffects.supertypesOf((TypeElement) ((DeclaredType) witness).asElement())
+        : List.of();
   }
 
   @ExcludeFromJacocoGeneratedReport
@@ -410,9 +417,11 @@ public class PathSourceProcessor extends AbstractProcessor {
   }
 
   /**
-   * Refuses a Path class name a type compiled from source here already has: the annotated type's
-   * own, where an empty suffix leaves it in its package, or any other. A class file of that name,
-   * such as one a previous build generated, is not in the way, since the Filer writes a source.
+   * Refuses a Path class name another type already has: the annotated type's own, where an empty
+   * suffix leaves it in its package, or any other. A class file carrying {@code @Generated}, such
+   * as the Path a previous build wrote, is not in the way, since the Filer writes a source in its
+   * place. One without it is a hand-written type that Gradle's incremental build read from its
+   * class file rather than recompile, or a dependency's, and the Path would replace it.
    */
   private boolean checkNameIsFree(
       TypeElement source,
@@ -421,8 +430,13 @@ public class PathSourceProcessor extends AbstractProcessor {
       String packageName,
       String pathClassName) {
     Elements elements = processingEnv.getElementUtils();
-    TypeElement taken = elements.getTypeElement(packageName + "." + pathClassName);
-    if (taken == null || !ProcessorUtils.compiledFromSource(elements, taken)) {
+    String name = ClassName.get(packageName, pathClassName).canonicalName();
+    TypeElement taken = elements.getTypeElement(name);
+    if (taken == null) {
+      return true;
+    }
+    boolean declaredHere = ProcessorUtils.compiledFromSource(elements, taken);
+    if (!declaredHere && !ProcessorUtils.replacesUngeneratedClass(elements, name)) {
       return true;
     }
     boolean itself = taken.equals(source);
@@ -440,13 +454,24 @@ public class PathSourceProcessor extends AbstractProcessor {
             + "'",
         itself
             ? "That is the type it is generated for."
-            : "A type of that name is already declared in the compilation.",
+            : declaredHere
+                ? "A type of that name is already declared in the compilation."
+                : "A type of that name is already on the classpath, in a class file without HKJ's"
+                    + " @Generated, so it is a dependency's, another processor's output from an"
+                    + " earlier build, or a hand-written class Gradle's incremental build did not"
+                    + " recompile, and the Path would replace it.",
         itself
             ? "Give a non-empty suffix, remove suffix to use the default \"Path\", or set a"
                 + " targetPackage to write the Path elsewhere."
-            : "Set a suffix that names a free class, or rename '"
-                + taken.getQualifiedName()
-                + "'.");
+            : declaredHere
+                ? "Set a suffix that names a free class, or rename '"
+                    + taken.getQualifiedName()
+                    + "'."
+                : "Set a suffix that names a free class, set a targetPackage to write the Path"
+                    + " elsewhere, rename '"
+                    + taken.getQualifiedName()
+                    + "' where it is yours, or rebuild from clean where it is an earlier build's"
+                    + " output.");
     return false;
   }
 
@@ -509,18 +534,77 @@ public class PathSourceProcessor extends AbstractProcessor {
   /**
    * Whether the witness implements {@code WitnessArity<TypeArity.Unary>}. Without hkj-api on the
    * classpath there is nothing to check it against, and the generated file reports the Kind it
-   * cannot find.
+   * cannot find. A witness javac hides (see {@link WaitingEffects#stale}) shows no supertypes, so
+   * javac's compile of the Path checks it instead.
+   *
+   * <p>Nor is javac asked about a witness with a supertype that reads as an error type, a hidden
+   * one or one a class file names that the classpath lacks: asking whether such a witness is a
+   * subtype leaves javac's own compile reading it without that supertype, so the generated Path
+   * then fails to compile. Its arity is read from the supertypes that resolve instead (see {@link
+   * #arityGiven}). One naming {@code WitnessArity} gives it, as a type implements that interface
+   * once; where none does, the arity may come through the one that does not resolve, and javac's
+   * compile of the Path checks it.
    */
   private boolean unaryWitness(TypeMirror witness) {
     Elements elements = processingEnv.getElementUtils();
     TypeElement arity = elements.getTypeElement("org.higherkindedj.hkt.WitnessArity");
-    if (arity == null) {
+    if (arity == null || waiting.stale(witness)) {
       return true;
     }
     // TypeArity ships beside WitnessArity, so its Unary is present wherever WitnessArity is.
     TypeElement unary = elements.getTypeElement("org.higherkindedj.hkt.TypeArity.Unary");
     Types types = processingEnv.getTypeUtils();
-    return types.isSubtype(witness, types.getDeclaredType(arity, unary.asType()));
+    List<WaitingEffects.Supertype> supertypes = supertypesOf(witness);
+    if (supertypes.stream().noneMatch(supertype -> supertype.type().getKind() == TypeKind.ERROR)) {
+      return types.isSubtype(witness, types.getDeclaredType(arity, unary.asType()));
+    }
+    return arityGiven(supertypes, arity)
+        // A raw WitnessArity names no arity, so it gives none.
+        .map(
+            given ->
+                given.stream().anyMatch(argument -> types.isSameType(argument, unary.asType())))
+        .orElse(true);
+  }
+
+  /**
+   * The type arguments the first clause naming {@code WitnessArity} passes it, among supertypes
+   * read nearest first (see {@link WaitingEffects#supertypesOf}), or none where no clause that
+   * resolves names it. A clause names its declaration's type parameters, such as {@code A} in
+   * {@code Arity<A> extends WitnessArity<A>}, so each is read as what the clause naming that
+   * declaration passes it, and a raw clause passes none. That reads the supertypes alone, as javac
+   * is not asked (see {@link #unaryWitness}).
+   */
+  private static Optional<List<TypeMirror>> arityGiven(
+      List<WaitingEffects.Supertype> supertypes, TypeElement arity) {
+    // Read nearest first, a declaration's clauses come after the clause naming it, so what that
+    // clause passes is known by then. The witness, being no generic type, is passed nothing.
+    Map<Element, Map<Element, TypeMirror>> passed = new HashMap<>();
+    for (WaitingEffects.Supertype supertype : supertypes) {
+      if (supertype.type().getKind() != TypeKind.DECLARED) {
+        continue;
+      }
+      DeclaredType clause = (DeclaredType) supertype.type();
+      Map<Element, TypeMirror> given = passed.getOrDefault(supertype.declaration(), Map.of());
+      List<TypeMirror> arguments =
+          clause.getTypeArguments().stream()
+              .map(
+                  argument ->
+                      argument.getKind() == TypeKind.TYPEVAR
+                          ? given.getOrDefault(((TypeVariable) argument).asElement(), argument)
+                          : argument)
+              .toList();
+      TypeElement declaration = (TypeElement) clause.asElement();
+      if (declaration.equals(arity)) {
+        return Optional.of(arguments);
+      }
+      List<? extends TypeParameterElement> parameters = declaration.getTypeParameters();
+      passed.putIfAbsent(
+          declaration,
+          IntStream.range(0, arguments.size())
+              .boxed()
+              .collect(Collectors.toUnmodifiableMap(parameters::get, arguments::get)));
+    }
+    return Optional.empty();
   }
 
   /**
@@ -593,7 +677,8 @@ public class PathSourceProcessor extends AbstractProcessor {
    * Notes an errorType and a capability that do not generate recovery methods together: an
    * errorType with a capability below RECOVERABLE is not used, and RECOVERABLE without one has no
    * error type to recover from. A note rather than a warning, since the Path generated either way
-   * is sound, and a processor's warning cannot be suppressed under {@code -Werror}.
+   * is sound, and javac's {@code @SuppressWarnings} does not reach a processor's warning, so a
+   * warning would fail a {@code -Werror} build.
    */
   private void noteRecoveryMismatch(
       TypeElement source,

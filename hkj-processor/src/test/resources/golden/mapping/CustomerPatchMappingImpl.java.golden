@@ -26,6 +26,7 @@ import org.higherkindedj.optics.annotations.Generated;
 import org.higherkindedj.optics.edit.Edit;
 import org.higherkindedj.optics.edit.Edits;
 import org.higherkindedj.optics.validated.ValidatedPrism;
+import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -45,7 +46,7 @@ public final class CustomerPatchMappingImpl implements CustomerPatchMapping {
   }
 
   /**
-   * Folds the present (non-null) properties of {@code wire} into an update: an absent property leaves the domain unchanged, a present one is set (or parsed through its leaf) and located on failure. The domain is constructed once, from the values the update ends on.
+   * Folds the present (non-null) properties of {@code wire} into an update: an absent property leaves the domain unchanged, a present one is set (or parsed through its leaf) and located on failure. The domain is constructed once, from the values the update ends on. Each apply copies again an array or {@code IdentityHashMap} the update's own copies made, so no two results of one update share it.
    */
   public Edits.Accumulated<Customer> updateFrom(CustomerPatchDto wire) {
     Objects.requireNonNull(wire, "wire must not be null");
@@ -55,10 +56,10 @@ public final class CustomerPatchMappingImpl implements CustomerPatchMapping {
                 (d, c) -> new Customer(c.name(), c.phones(), c.speedDial(), c.fax(), c.tags(), c.labels())),
             Edit.setIfPresent(Setter.fromGetSet(Components::name, (c, v) -> new Components(v, c.phones(), c.speedDial(), c.fax(), c.tags(), c.labels())), wire.getName()),
             Edit.parseIfPresent(Setter.fromGetSet(Components::phones, (c, v) -> new Components(c.name(), v, c.speedDial(), c.fax(), c.tags(), c.labels())), wire.getPhones(), phones()::parseAll).at("phones"),
-            Edit.parseIfPresent(Setter.fromGetSet(Components::speedDial, (c, v) -> new Components(c.name(), c.phones(), v, c.fax(), c.tags(), c.labels())), wire.getSpeedDial(), speedDial()::parseValues).at("speedDial"),
+            Edit.parseIfPresent(Setter.fromGetSet(Components::speedDial, (c, v) -> new Components(c.name(), c.phones(), (v instanceof IdentityHashMap<?, ?> ? hkj$copyOf(v) : v), c.fax(), c.tags(), c.labels())), wire.getSpeedDial(), speedDial()::parseValues).at("speedDial"),
             Edit.parseIfPresent(Setter.fromGetSet(Components::fax, (c, v) -> new Components(c.name(), c.phones(), c.speedDial(), v, c.tags(), c.labels())), wire.getFax(), o -> hkj$parsePresent(o.orElse(null), v -> fax().parse(v).map(Optional::of))).at("fax"),
             Edit.parseIfPresent(Setter.fromGetSet(Components::tags, (c, v) -> new Components(c.name(), c.phones(), c.speedDial(), c.fax(), v, c.labels())), hkj$copyOf(wire.getTags()), CustomerPatchMappingImpl::hkj$allPresent).at("tags"),
-            Edit.parseIfPresent(Setter.fromGetSet(Components::labels, (c, v) -> new Components(c.name(), c.phones(), c.speedDial(), c.fax(), c.tags(), v)), hkj$copyOf(wire.getLabels()), CustomerPatchMappingImpl::hkj$valuesPresent).at("labels"));
+            Edit.parseIfPresent(Setter.fromGetSet(Components::labels, (c, v) -> new Components(c.name(), c.phones(), c.speedDial(), c.fax(), c.tags(), (v instanceof IdentityHashMap<?, ?> ? hkj$copyOf(v) : v))), hkj$copyOf(wire.getLabels()), CustomerPatchMappingImpl::hkj$valuesPresent).at("labels"));
   }
 
   /**
@@ -111,7 +112,7 @@ public final class CustomerPatchMappingImpl implements CustomerPatchMapping {
    */
   private static <S, A> Validated<NonEmptyList<FieldError>, Optional<A>> hkj$parsePresent(
       @Nullable S value,
-      Function<? super S, Validated<NonEmptyList<FieldError>, Optional<A>>> parse) {
+      Function<? super @NonNull S, Validated<NonEmptyList<FieldError>, Optional<A>>> parse) {
     return value == null ? Validated.validNel(Optional.empty()) : parse.apply(value);
   }
 
@@ -133,11 +134,11 @@ public final class CustomerPatchMappingImpl implements CustomerPatchMapping {
       }
       i++;
     }
-    return failures.isEmpty() ? Validated.valid(values) : Validated.invalid(NonEmptyList.of(failures.getFirst(), failures.subList(1, failures.size())));
+    return failures.isEmpty() ? Validated.valid(values) : Validated.invalid(NonEmptyList.of(failures.get(0), failures.subList(1, failures.size())));
   }
 
   /**
-   * Guards an identity-copied map: a null value is a located invalid under its key, accumulating; a null key is the caller's NullPointerException.
+   * Guards an identity-copied map: a null value is a located invalid under its key, and a null key, which has nothing to locate by, the unlocated {@code must not contain a null key}, accumulating.
    */
   private static <C extends Map<?, ?>> Validated<NonEmptyList<FieldError>, C> hkj$valuesPresent(
       @Nullable C values) {
@@ -146,13 +147,14 @@ public final class CustomerPatchMappingImpl implements CustomerPatchMapping {
     }
     List<FieldError> failures = new ArrayList<>();
     for (Map.Entry<?, ?> entry : values.entrySet()) {
-      Objects.requireNonNull(entry.getKey(), "map keys must not be null");
-      if (entry.getValue() == null) {
+      if (entry.getKey() == null) {
+        failures.add(FieldError.of("must not contain a null key"));
+      } else if (entry.getValue() == null) {
         NonEmptyList<FieldError> located = NonEmptyList.of(FieldError.of("must not be null").at(String.valueOf(entry.getKey())));
         failures.addAll(located.toJavaList());
       }
     }
-    return failures.isEmpty() ? Validated.valid(values) : Validated.invalid(NonEmptyList.of(failures.getFirst(), failures.subList(1, failures.size())));
+    return failures.isEmpty() ? Validated.valid(values) : Validated.invalid(NonEmptyList.of(failures.get(0), failures.subList(1, failures.size())));
   }
 
   /**
@@ -195,7 +197,7 @@ public final class CustomerPatchMappingImpl implements CustomerPatchMapping {
       Map<@Nullable K, @Nullable V> clone = (Map<@Nullable K, @Nullable V>) identity.clone();
       return clone;
     }
-    Map<@Nullable K, @Nullable V> copy = LinkedHashMap.newLinkedHashMap(values.size());
+    Map<@Nullable K, @Nullable V> copy = new LinkedHashMap<>((int) Math.ceil(values.size() / 0.75));
     for (Map.Entry<? extends K, ? extends V> entry : values.entrySet()) {
       int before = copy.size();
       copy.put(entry.getKey(), entry.getValue());

@@ -431,14 +431,87 @@ class ProcessorArchitectureRules {
   }
 
   /**
+   * Every route writes a traversal body through {@code TraversalBodies}.
+   *
+   * <p>{@code TraversalBodies.modifyF} writes a null check before a generator's body for a
+   * component declared nullable, and the SPI promises each generator that such a component reaches
+   * its body non-null. A route calling {@code generateModifyF} itself would hand a generator the
+   * null it was promised it would not see. {@code @GenerateTraversals} and {@code @ImportOptics}
+   * each reach it from their {@code createTraversal}. A generator calling another form of its own,
+   * as the SPI's defaults do, is not a route. Collecting the callers also fails the rule if it
+   * stops seeing the ones it allows.
+   */
+  @Test
+  @DisplayName("Every route should write a traversal body through TraversalBodies")
+  void every_route_should_write_a_traversal_body_through_traversal_bodies() {
+    assertThat(
+            StreamSupport.stream(classes.spliterator(), false)
+                .flatMap(ProcessorArchitectureRules::callsAndReferencesFrom)
+                .filter(
+                    access -> access.getTarget().getOwner().isAssignableTo(TRAVERSABLE_GENERATOR))
+                .filter(access -> access.getTarget().getName().equals("generateModifyF"))
+                .filter(access -> !access.getOriginOwner().isAssignableTo(TRAVERSABLE_GENERATOR))
+                .map(
+                    access ->
+                        access.getOriginOwner().getSimpleName()
+                            + "."
+                            + access.getOrigin().getName())
+                .collect(Collectors.toSet()))
+        .as("write the body through TraversalBodies.modifyF, which checks a nullable component")
+        .isEqualTo(Set.of("TraversalBodies.modifyF"));
+    assertThat(callersOf(TRAVERSAL_BODIES, "modifyF"))
+        .isEqualTo(
+            Set.of("TraversalProcessor.createTraversal", "ExternalLensGenerator.createTraversal"));
+  }
+
+  /**
+   * Every processor loads the generators through the registry.
+   *
+   * <p>{@code GeneratorRegistry.load} loads the generators once per compilation, through its {@code
+   * discover}, which reports a plugin that cannot be loaded and loads the rest. A site loading them
+   * through {@code ServiceLoader} itself would let one broken plugin on the processor path stop
+   * every compilation with an uncaught exception, as a plugin built against an earlier release that
+   * overrides a built-in's final form would. Collecting the callers also fails the rule if it stops
+   * seeing the ones it allows.
+   */
+  @Test
+  @DisplayName("Every processor should load the generators through the registry")
+  void every_processor_should_load_the_generators_through_the_registry() {
+    assertThat(callersOf(GENERATOR_REGISTRY, "load"))
+        .isEqualTo(
+            Set.of("FocusProcessor.init", "ImportOpticsProcessor.init", "TraversalProcessor.init"));
+    // The optics processors' own ServiceLoader calls; the effect-path registry in hkj-core loads a
+    // service of its own.
+    assertThat(
+            StreamSupport.stream(classes.spliterator(), false)
+                .filter(
+                    javaClass ->
+                        javaClass
+                            .getPackageName()
+                            .startsWith("org.higherkindedj.optics.processing"))
+                .flatMap(ProcessorArchitectureRules::callsAndReferencesFrom)
+                .filter(access -> access.getTarget().getOwner().getName().equals(SERVICE_LOADER))
+                .filter(access -> access.getTarget().getName().equals("load"))
+                .map(
+                    access ->
+                        access.getOriginOwner().getSimpleName()
+                            + "."
+                            + access.getOrigin().getName())
+                .collect(Collectors.toSet()))
+        .as("load the generators through GeneratorRegistry.load, which reports a broken plugin")
+        .isEqualTo(Set.of("GeneratorRegistry.discover"));
+  }
+
+  /**
    * Only the guarded lookup asks which file an element was read from.
    *
    * <p>{@code Elements.getFileObjectOf} is a default method that throws unless the compiler
    * overrides it, as javac does, so a processor calling it directly aborts the compilation wherever
-   * it is left unsupported. {@code ProcessorUtils.compiledFromSource} is the one caller: it answers
-   * for an element the compiler cannot place as for one read from a class file, and every other
-   * question about an element's file goes through it. Collecting the callers rather than forbidding
-   * the rest also fails the rule if it stops seeing the one caller it allows.
+   * it is left unsupported. {@code ProcessorUtils.fileOf} is the one caller, answering with no file
+   * where the compiler cannot place one, and every question about an element's file goes through
+   * the guarded questions built on it: {@code compiledFromSource}, {@code readFromClassFile} and
+   * {@code keepsParameterNames}. Collecting the callers rather than forbidding the rest also fails
+   * the rule if it stops seeing the one caller it allows.
    */
   @Test
   @DisplayName("Only the guarded lookup should ask which file an element was read from")
@@ -455,9 +528,9 @@ class ProcessorArchitectureRules {
 
     assertThat(askers)
         .as(
-            "call ProcessorUtils.compiledFromSource instead, which answers for an element the"
-                + " compiler cannot place as for one read from a class file")
-        .isEqualTo(Set.of("ProcessorUtils.compiledFromSource"));
+            "call ProcessorUtils.compiledFromSource, readFromClassFile or keepsParameterNames"
+                + " instead, which answer for an element the compiler cannot place")
+        .isEqualTo(Set.of("ProcessorUtils.fileOf"));
   }
 
   /**
@@ -520,6 +593,39 @@ class ProcessorArchitectureRules {
               .as("move what %s needs from another check into a class the checks share", owner)
               .isEqualTo(allowed);
         });
+  }
+
+  /**
+   * The null reading asks neither processor that reads through it.
+   *
+   * <p>{@code NullnessReading} reads what each side of a copy says about {@code null}, for {@code
+   * MappingProcessor}'s checks on {@code parse} and {@code build} and for {@code MergeProcessor}'s,
+   * as {@code NullScan} and {@code ContainerCopy} emit for them. A reading that called back into a
+   * processor for a helper would tie them into a cycle, so it reads only the classes the processors
+   * share with it. Comparing both its dependents and its own dependencies with the ones allowed,
+   * rather than forbidding the rest, also fails the rule if a class it names is renamed or stops
+   * depending on what it allows.
+   */
+  @Test
+  @DisplayName("The null reading should ask neither processor that reads through it")
+  void the_null_reading_should_ask_neither_processor_that_reads_through_it() {
+    assertThat(dependentsOf(PROCESSING + "NullnessReading"))
+        .as("read a copy's nullness through NullnessReading from the processors that check it")
+        .isEqualTo(Set.of("MappingProcessor", "MergeProcessor"));
+    Set<String> asked =
+        StreamSupport.stream(classes.spliterator(), false)
+            .filter(javaClass -> topLevelName(javaClass).equals(PROCESSING + "NullnessReading"))
+            .flatMap(javaClass -> javaClass.getDirectDependenciesFromSelf().stream())
+            .map(dependency -> topLevelName(dependency.getTargetClass()))
+            .filter(target -> target.startsWith(PROCESSING))
+            .map(target -> target.substring(PROCESSING.length()))
+            .filter(target -> !target.equals("NullnessReading"))
+            .collect(Collectors.toSet());
+    assertThat(asked)
+        .as(
+            "move what NullnessReading needs from a processor into NullnessReading, or into a"
+                + " class they share")
+        .isEqualTo(Set.of("NullableAnnotations", "NullScan", "util.ProcessorUtils"));
   }
 
   /**
@@ -807,7 +913,13 @@ class ProcessorArchitectureRules {
   private static final String TRAVERSABLE_GENERATOR =
       "org.higherkindedj.optics.processing.spi.TraversableGenerator";
 
+  /** The one writer of a traversal body, which checks a nullable component first. */
+  private static final String TRAVERSAL_BODIES =
+      "org.higherkindedj.optics.processing.TraversalBodies";
+
   /** The single home for generator selection. */
+  private static final String SERVICE_LOADER = "java.util.ServiceLoader";
+
   private static final String GENERATOR_REGISTRY =
       "org.higherkindedj.optics.processing.GeneratorRegistry";
 
@@ -825,6 +937,9 @@ class ProcessorArchitectureRules {
 
   /** The package the copy-strategy checks are declared in. */
   private static final String EXTERNAL = "org.higherkindedj.optics.processing.external.";
+
+  /** The package the processors and the classes they share live in. */
+  private static final String PROCESSING = "org.higherkindedj.optics.processing.";
 
   /** The copy-strategy checks, which a class they share may not ask. */
   private static final Set<String> COPY_STRATEGY_CHECKS =

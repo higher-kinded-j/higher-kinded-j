@@ -10,11 +10,28 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 import com.google.testing.compile.Compilation;
 import com.google.testing.compile.JavaFileObjects;
 import com.palantir.javapoet.TypeVariableName;
+import java.io.ByteArrayInputStream;
+import java.io.InputStream;
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.MethodBuilder;
+import java.lang.classfile.attribute.MethodParameterInfo;
+import java.lang.classfile.attribute.MethodParametersAttribute;
+import java.lang.constant.ClassDesc;
+import java.lang.constant.ConstantDescs;
+import java.lang.constant.MethodTypeDesc;
+import java.lang.reflect.InvocationTargetException;
+import java.lang.reflect.Proxy;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
+import java.util.stream.Stream;
 import javax.annotation.processing.AbstractProcessor;
 import javax.annotation.processing.RoundEnvironment;
 import javax.lang.model.SourceVersion;
@@ -28,7 +45,10 @@ import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.type.TypeVariable;
 import javax.lang.model.util.ElementFilter;
+import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
+import javax.tools.JavaFileObject;
+import javax.tools.SimpleJavaFileObject;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -1036,24 +1056,25 @@ class ProcessorUtilsTest {
 
       @Override
       public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment round) {
-        TypeElement subject = processingEnv.getElementUtils().getTypeElement("com.test.Subject");
+        Elements elements = processingEnv.getElementUtils();
+        TypeElement subject = elements.getTypeElement("com.test.Subject");
         if (subject == null) {
           return false;
         }
         for (VariableElement field : ElementFilter.fieldsIn(subject.getEnclosedElements())) {
           names.put(
               field.getSimpleName().toString(),
-              ProcessorUtils.typeNameOf(field.asType()).toString());
+              ProcessorUtils.typeNameOf(elements, field.asType()).toString());
         }
         for (TypeParameterElement parameter : subject.getTypeParameters()) {
-          variables.put(parameter.getSimpleName().toString(), render(parameter));
+          variables.put(parameter.getSimpleName().toString(), render(elements, parameter));
         }
         return false;
       }
 
       /** The declaration as the generated file would write it: annotations, name, then bounds. */
-      private static String render(TypeParameterElement parameter) {
-        TypeVariableName variable = ProcessorUtils.typeVariableOf(parameter);
+      private static String render(Elements elements, TypeParameterElement parameter) {
+        TypeVariableName variable = ProcessorUtils.typeVariableOf(elements, parameter, "com.test");
         StringBuilder out = new StringBuilder();
         variable.annotations().forEach(annotation -> out.append(annotation).append(" "));
         out.append(variable.name());
@@ -1289,7 +1310,10 @@ class ProcessorUtilsTest {
                   ((javax.lang.model.type.TypeVariable)
                           type.getTypeParameters().getFirst().asType())
                       .getUpperBound();
-              thrown = catchThrowable(() -> ProcessorUtils.typeNameOf(intersection));
+              thrown =
+                  catchThrowable(
+                      () ->
+                          ProcessorUtils.typeNameOf(processingEnv.getElementUtils(), intersection));
               return false;
             }
           };
@@ -1301,7 +1325,7 @@ class ProcessorUtilsTest {
     @Test
     @DisplayName("without a package, keeps what some file could name and leaves off the rest")
     void withoutAPackageKeepsWhatSomeFileCouldName() {
-      // A generator that does not know its package names with the one-argument form: a
+      // A generator that does not know its package names with the form that takes none: a
       // package-private annotation can be written from its own package, where such a file lands,
       // while an unresolved, private or deprecated one could not be written cleanly anywhere.
       var subject =
@@ -1361,10 +1385,332 @@ class ProcessorUtilsTest {
   }
 
   /**
-   * Contract tests for {@link ProcessorUtils#typeNameOf(TypeMirror, TypeMirror, DeclaredType,
-   * String)}: a member's type read under an instantiation, named beside the type its declaration
-   * wrote. Each method of the subject interface is read under several owners, as a generator
-   * restating an inherited or generic member reads it.
+   * Contract tests for how each naming form reads a deprecation: a form given the round's {@link
+   * Elements} reads a javadoc {@code @deprecated} tag as well as {@code @Deprecated}, and one given
+   * none reads {@code @Deprecated} alone. Both leave off what they read as deprecated.
+   */
+  @Nested
+  @DisplayName("how each naming form reads a deprecation")
+  class DeprecationReading {
+
+    /** Renders each probe under each form, keyed "form.probe". */
+    private static final class CapturingProcessor extends AbstractProcessor {
+      private final Map<String, String> names = new LinkedHashMap<>();
+
+      @Override
+      public Set<String> getSupportedAnnotationTypes() {
+        return Set.of("*");
+      }
+
+      @Override
+      public SourceVersion getSupportedSourceVersion() {
+        return SourceVersion.latestSupported();
+      }
+
+      @Override
+      @SuppressWarnings("removal") // exercises the deprecated methods until their removal
+      public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment round) {
+        Elements elements = processingEnv.getElementUtils();
+        TypeElement subject = elements.getTypeElement("com.test.Subject");
+        if (subject == null) {
+          return false;
+        }
+        for (VariableElement field : ElementFilter.fieldsIn(subject.getEnclosedElements())) {
+          String name = field.getSimpleName().toString();
+          TypeMirror type = field.asType();
+          names.put("plain." + name, ProcessorUtils.typeNameOf(type).toString());
+          names.put("plainRead." + name, ProcessorUtils.typeNameOf(elements, type).toString());
+          names.put("packaged." + name, ProcessorUtils.typeNameOf(type, "com.test").toString());
+          names.put(
+              "packagedRead." + name,
+              ProcessorUtils.typeNameOf(elements, type, "com.test").toString());
+          TypeMirror argument = ((DeclaredType) type).getTypeArguments().getFirst();
+          names.put(
+              "resolved." + name,
+              ProcessorUtils.resolvedTypeNameOf(argument, "com.test").toString());
+          names.put(
+              "resolvedRead." + name,
+              ProcessorUtils.resolvedTypeNameOf(elements, argument, "com.test").toString());
+        }
+        TypeParameterElement parameter = subject.getTypeParameters().getFirst();
+        names.put("plainVariable.T", bounds(ProcessorUtils.typeVariableOf(parameter)));
+        names.put("variable.T", bounds(ProcessorUtils.typeVariableOf(parameter, "com.test")));
+        names.put(
+            "variableRead.T",
+            bounds(ProcessorUtils.typeVariableOf(elements, parameter, "com.test")));
+        DeclaredType owner = (DeclaredType) subject.asType();
+        for (ExecutableElement method : ElementFilter.methodsIn(subject.getEnclosedElements())) {
+          TypeMirror read =
+              ProcessorUtils.memberOf(processingEnv.getTypeUtils(), owner, method).getReturnType();
+          String name = method.getSimpleName().toString();
+          names.put(
+              "member." + name,
+              ProcessorUtils.typeNameOf(read, method.getReturnType(), owner, "com.test")
+                  .toString());
+          names.put(
+              "memberRead." + name,
+              ProcessorUtils.typeNameOf(elements, read, method.getReturnType(), owner, "com.test")
+                  .toString());
+        }
+        return false;
+      }
+
+      private static String bounds(TypeVariableName variable) {
+        return variable.bounds().toString();
+      }
+    }
+
+    /** The rendered names, from one compilation every test here shares. */
+    private static final Map<String, String> NAMES = probe();
+
+    private static Map<String, String> probe() {
+      var processor = new CapturingProcessor();
+      Compilation compilation =
+          javac()
+              .withProcessors(processor)
+              .compile(
+                  typeUse(
+                      "com.test.Old",
+                      """
+                      /**
+                       * A mark deprecated by its javadoc alone.
+                       *
+                       * @deprecated mark nothing
+                       */
+                      """),
+                  typeUse("com.test.Dep", "@Deprecated\n"),
+                  typeUse("com.test.Fine", ""),
+                  JavaFileObjects.forSourceString(
+                      "com.test.Subject",
+                      """
+                      package com.test;
+                      import java.util.List;
+                      @SuppressWarnings({"deprecation", "unused"})
+                      public abstract class Subject<T extends @Old @Fine Object> {
+                          List<? extends @Old @Fine String> tagged;
+                          List<? extends @Dep @Fine String> marked;
+                          List<?> any;
+                          abstract @Old @Fine T value();
+                      }
+                      """));
+      assertThat(compilation).succeeded();
+      return processor.names;
+    }
+
+    private static JavaFileObject typeUse(String qualifiedName, String header) {
+      String simpleName = qualifiedName.substring(qualifiedName.lastIndexOf('.') + 1);
+      return JavaFileObjects.forSourceString(
+          qualifiedName,
+          """
+          package com.test;
+          import java.lang.annotation.ElementType;
+          import java.lang.annotation.Target;
+          %s@Target(ElementType.TYPE_USE)
+          public @interface %s {}
+          """
+              .formatted(header, simpleName));
+    }
+
+    private static final String FINE = "@com.test.Fine";
+    private static final String OLD = "@com.test.Old";
+
+    /** {@code java.lang.String} carrying the given annotations, as javapoet writes it. */
+    private static String string(String annotations) {
+      return "java.lang. " + annotations + " String";
+    }
+
+    @Test
+    @DisplayName("a form given Elements leaves off an annotation a javadoc tag alone deprecates")
+    void aFormGivenElementsReadsTheJavadocTag() {
+      assertThat(NAMES.get("plainRead.tagged"))
+          .isEqualTo("java.util.List<? extends " + string(FINE) + ">");
+      assertThat(NAMES.get("packagedRead.tagged"))
+          .isEqualTo("java.util.List<? extends " + string(FINE) + ">");
+      assertThat(NAMES.get("resolvedRead.tagged")).isEqualTo(string(FINE));
+      assertThat(NAMES.get("variableRead.T")).isEqualTo("[java.lang. " + FINE + " Object]");
+      assertThat(NAMES.get("memberRead.value")).isEqualTo(FINE + " T");
+    }
+
+    @Test
+    @DisplayName("a form given no Elements keeps it, as it reads @Deprecated alone")
+    void aFormGivenNoElementsKeepsIt() {
+      String both = OLD + " " + FINE;
+      assertThat(NAMES.get("plain.tagged"))
+          .isEqualTo("java.util.List<? extends " + string(both) + ">");
+      assertThat(NAMES.get("packaged.tagged"))
+          .isEqualTo("java.util.List<? extends " + string(both) + ">");
+      assertThat(NAMES.get("resolved.tagged")).isEqualTo(string(both));
+      assertThat(NAMES.get("plainVariable.T")).isEqualTo("[java.lang. " + both + " Object]");
+      assertThat(NAMES.get("variable.T")).isEqualTo("[java.lang. " + both + " Object]");
+      assertThat(NAMES.get("member.value")).isEqualTo(both + " T");
+    }
+
+    @Test
+    @DisplayName("every form leaves off an annotation @Deprecated marks")
+    void everyFormLeavesOffWhatDeprecatedMarks() {
+      for (String form : List.of("plain", "plainRead", "packaged", "packagedRead")) {
+        assertThat(NAMES.get(form + ".marked"))
+            .as(form)
+            .isEqualTo("java.util.List<? extends " + string(FINE) + ">");
+      }
+      for (String form : List.of("resolved", "resolvedRead")) {
+        assertThat(NAMES.get(form + ".marked")).as(form).isEqualTo(string(FINE));
+      }
+    }
+
+    @Test
+    @DisplayName("either resolved form names a wildcard standing for anything Object")
+    void eitherResolvedFormNamesAnUnboundedWildcardObject() {
+      assertThat(NAMES.get("resolved.any")).isEqualTo("java.lang.Object");
+      assertThat(NAMES.get("resolvedRead.any")).isEqualTo("java.lang.Object");
+    }
+  }
+
+  /**
+   * Contract tests for {@link ProcessorUtils#memberSuppression}, the {@code
+   * writtenTypesSuppression} form that takes type parameters, and {@link
+   * ProcessorUtils#rebuildCalls}: a deprecated bound or called member draws the lint a deprecated
+   * written type does.
+   */
+  @Nested
+  @DisplayName("memberSuppression and rebuildCalls")
+  class MemberSuppression {
+
+    /** Renders each suppression and the rebuild's calls, keyed by what was asked. */
+    private static final class CapturingProcessor extends AbstractProcessor {
+      private final Map<String, String> rendered = new LinkedHashMap<>();
+
+      @Override
+      public Set<String> getSupportedAnnotationTypes() {
+        return Set.of("*");
+      }
+
+      @Override
+      public SourceVersion getSupportedSourceVersion() {
+        return SourceVersion.latestSupported();
+      }
+
+      @Override
+      public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment round) {
+        Elements elements = processingEnv.getElementUtils();
+        TypeElement subject = elements.getTypeElement("com.test.Subject");
+        if (subject == null) {
+          return false;
+        }
+        TypeMirror string = elements.getTypeElement("java.lang.String").asType();
+        for (TypeElement type : ElementFilter.typesIn(subject.getEnclosedElements())) {
+          rendered.put(
+              "bounds." + type.getSimpleName(),
+              ProcessorUtils.writtenTypesSuppression(elements, string, type.getTypeParameters())
+                  .toString());
+        }
+        for (ExecutableElement method : ElementFilter.methodsIn(subject.getEnclosedElements())) {
+          rendered.put(
+              "called." + method.getSimpleName(),
+              ProcessorUtils.memberSuppression(elements, List.of(), List.of(), Stream.of(method))
+                  .toString());
+        }
+        TypeElement old = elements.getTypeElement("com.test.Subject.Old");
+        ExecutableElement gone =
+            ElementFilter.methodsIn(subject.getEnclosedElements()).stream()
+                .filter(method -> method.getSimpleName().contentEquals("gone"))
+                .findFirst()
+                .orElseThrow();
+        rendered.put(
+            "merged",
+            ProcessorUtils.memberSuppression(
+                    elements, List.of(old.asType()), List.of(), Stream.of(gone))
+                .toString());
+        TypeElement rebuilt = elements.getTypeElement("com.test.Subject.Rebuilt");
+        rendered.put(
+            "rebuild",
+            ProcessorUtils.rebuildCalls(processingEnv.getTypeUtils(), rebuilt).toList().toString());
+        return false;
+      }
+    }
+
+    /** The rendered results, from one compilation every test here shares. */
+    private static final Map<String, String> RENDERED = probe();
+
+    private static Map<String, String> probe() {
+      var processor = new CapturingProcessor();
+      Compilation compilation =
+          javac()
+              .withProcessors(processor)
+              .compile(
+                  JavaFileObjects.forSourceString(
+                      "com.test.Subject",
+                      """
+                      package com.test;
+
+                      public class Subject {
+                        @Deprecated
+                        public static class Old {}
+
+                        public static class Fresh {}
+
+                        public static class OldBound<T extends Old> {}
+
+                        public static class FreshBound<T extends Fresh> {}
+
+                        @Deprecated
+                        public void legacy() {}
+
+                        @Deprecated(forRemoval = true)
+                        public void gone() {}
+
+                        @Deprecated(since = "1.0", forRemoval = false)
+                        public void kept() {}
+
+                        public void current() {}
+
+                        public record Rebuilt(String name, int count) {}
+                      }
+                      """));
+      assertThat(compilation).succeeded();
+      return Map.copyOf(processor.rendered);
+    }
+
+    @Test
+    @DisplayName("a redeclared type parameter's deprecated bound draws deprecation")
+    void aRedeclaredParametersDeprecatedBoundDrawsDeprecation() {
+      assertThat(RENDERED.get("bounds.OldBound"))
+          .isEqualTo("[@java.lang.SuppressWarnings(\"deprecation\")]");
+      assertThat(RENDERED.get("bounds.FreshBound")).isEqualTo("[]");
+    }
+
+    @Test
+    @DisplayName("a deprecated called member draws deprecation, or removal for removal")
+    void aDeprecatedCalledMemberDrawsItsCategory() {
+      assertThat(RENDERED.get("called.legacy"))
+          .isEqualTo("[@java.lang.SuppressWarnings(\"deprecation\")]");
+      assertThat(RENDERED.get("called.gone"))
+          .isEqualTo("[@java.lang.SuppressWarnings(\"removal\")]");
+      assertThat(RENDERED.get("called.kept"))
+          .isEqualTo("[@java.lang.SuppressWarnings(\"deprecation\")]");
+      assertThat(RENDERED.get("called.current")).isEqualTo("[]");
+    }
+
+    @Test
+    @DisplayName("a deprecated written type and a called member merge into one annotation")
+    void aDeprecatedWrittenTypeAndCalledMemberMergeIntoOneAnnotation() {
+      assertThat(RENDERED.get("merged"))
+          .isEqualTo("[@java.lang.SuppressWarnings({\"deprecation\", \"removal\"})]");
+    }
+
+    @Test
+    @DisplayName("a rebuild calls every accessor and the canonical constructor")
+    void aRebuildCallsEveryAccessorAndTheCanonicalConstructor() {
+      assertThat(RENDERED.get("rebuild"))
+          .isEqualTo("[name(), count(), Rebuilt(java.lang.String,int)]");
+    }
+  }
+
+  /**
+   * Contract tests for {@link ProcessorUtils#typeNameOf(Elements, TypeMirror, TypeMirror,
+   * DeclaredType, String)}: a member's type read under an instantiation, named beside the type its
+   * declaration wrote. Each method of the subject interface is read under several owners, as a
+   * generator restating an inherited or generic member reads it.
    */
   @Nested
   @DisplayName("typeNameOf under an instantiation")
@@ -1427,7 +1773,11 @@ class ProcessorUtilsTest {
             names.put(
                 owner.getKey() + "." + method.getSimpleName(),
                 ProcessorUtils.typeNameOf(
-                        read, method.getReturnType(), owner.getValue(), targetPackage)
+                        processingEnv.getElementUtils(),
+                        read,
+                        method.getReturnType(),
+                        owner.getValue(),
+                        targetPackage)
                     .toString());
           }
         }
@@ -1598,6 +1948,202 @@ class ProcessorUtilsTest {
       assertThat(elsewhere.names)
           .containsEntry("string.local", "java.lang.String")
           .containsEntry("string.nested", "java.lang.String");
+    }
+  }
+
+  /**
+   * Contract tests for {@link ProcessorUtils#keepsParameterNames}. A javac compilation supplies the
+   * methods, with the names its source gives them, and the test builds the class file javac is told
+   * they were read from, which decides the answer.
+   */
+  @Nested
+  @DisplayName("keepsParameterNames")
+  class KeepsParameterNames {
+
+    /** {@code placeholders} has the names javac gives parameters it finds no names for. */
+    private static final JavaFileObject SUBJECT =
+        JavaFileObjects.forSourceString(
+            "com.test.Subject",
+            """
+            package com.test;
+            public interface Subject {
+              void none();
+              void placeholders(String arg0, int arg1);
+              void named(String name);
+            }
+            """);
+
+    /** The subject's class file, recording no parameter names, as one without -parameters. */
+    private static byte[] withoutNames() {
+      return subject(method -> {});
+    }
+
+    /** The subject's class file, its {@code placeholders} recording the given names. */
+    private static byte[] recording(List<Optional<String>> names) {
+      return recording(names, 0);
+    }
+
+    /**
+     * The subject's class file, its {@code placeholders} recording the given names with the given
+     * access flags, which javac reads past where they mark a name mandated or synthetic.
+     */
+    private static byte[] recording(List<Optional<String>> names, int flags) {
+      return subject(
+          method ->
+              method.with(
+                  MethodParametersAttribute.of(
+                      names.stream()
+                          .map(name -> MethodParameterInfo.ofParameter(name, flags))
+                          .toList())));
+    }
+
+    /**
+     * The subject's class file, {@code placeholders} given {@code attributes}. An overload of
+     * another parameter count records its name, and answers only for itself.
+     */
+    private static byte[] subject(Consumer<MethodBuilder> attributes) {
+      return ClassFile.of()
+          .build(
+              ClassDesc.of("com.test.Subject"),
+              type ->
+                  type.withFlags(
+                          ClassFile.ACC_PUBLIC | ClassFile.ACC_INTERFACE | ClassFile.ACC_ABSTRACT)
+                      .withMethod(
+                          "placeholders",
+                          MethodTypeDesc.of(
+                              ConstantDescs.CD_void, ConstantDescs.CD_String, ConstantDescs.CD_int),
+                          ClassFile.ACC_PUBLIC | ClassFile.ACC_ABSTRACT,
+                          attributes)
+                      .withMethod(
+                          "placeholders",
+                          MethodTypeDesc.of(ConstantDescs.CD_void, ConstantDescs.CD_String),
+                          ClassFile.ACC_PUBLIC | ClassFile.ACC_ABSTRACT,
+                          method ->
+                              method.with(
+                                  MethodParametersAttribute.of(
+                                      MethodParameterInfo.ofParameter(Optional.of("arg0"), 0)))));
+    }
+
+    /** What keepsParameterNames answers for each subject method, read from source as it was. */
+    private static Map<String, Boolean> askedFromSource() {
+      return asked(UnaryOperator.identity());
+    }
+
+    /**
+     * What keepsParameterNames answers for each subject method, with javac reporting each read from
+     * a class file holding {@code bytes}.
+     */
+    private static Map<String, Boolean> askedOf(byte[] bytes) {
+      return asked(real -> readFrom(real, bytes));
+    }
+
+    private static Map<String, Boolean> asked(UnaryOperator<Elements> view) {
+      Map<String, Boolean> answers = new LinkedHashMap<>();
+      AbstractProcessor processor =
+          new AbstractProcessor() {
+            @Override
+            public Set<String> getSupportedAnnotationTypes() {
+              return Set.of("*");
+            }
+
+            @Override
+            public SourceVersion getSupportedSourceVersion() {
+              return SourceVersion.latestSupported();
+            }
+
+            @Override
+            public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment round) {
+              Elements real = processingEnv.getElementUtils();
+              TypeElement type = real.getTypeElement("com.test.Subject");
+              if (type == null || !answers.isEmpty()) {
+                return false;
+              }
+              Elements asked = view.apply(real);
+              for (ExecutableElement method : ElementFilter.methodsIn(type.getEnclosedElements())) {
+                answers.put(
+                    method.getSimpleName().toString(),
+                    ProcessorUtils.keepsParameterNames(asked, method));
+              }
+              return false;
+            }
+          };
+      assertThat(javac().withProcessors(processor).compile(SUBJECT)).succeeded();
+      return answers;
+    }
+
+    /** {@code real}, but reporting every element read from a class file holding {@code bytes}. */
+    private static Elements readFrom(Elements real, byte[] bytes) {
+      JavaFileObject classFile =
+          new SimpleJavaFileObject(
+              URI.create("mem:///com/test/Subject.class"), JavaFileObject.Kind.CLASS) {
+            @Override
+            public InputStream openInputStream() {
+              return new ByteArrayInputStream(bytes);
+            }
+          };
+      return (Elements)
+          Proxy.newProxyInstance(
+              Elements.class.getClassLoader(),
+              new Class<?>[] {Elements.class},
+              (_, called, arguments) -> {
+                if (called.getName().equals("getFileObjectOf")) {
+                  return classFile;
+                }
+                try {
+                  return called.invoke(real, arguments);
+                } catch (InvocationTargetException e) {
+                  throw e.getCause();
+                }
+              });
+    }
+
+    @Test
+    @DisplayName("names javac gives by position are lost where the class file records none")
+    void placeholderNamesAreLostWithoutRecordedNames() {
+      assertThat(askedOf(withoutNames()))
+          .containsEntry("placeholders", false)
+          .containsEntry("named", true)
+          .containsEntry("none", true);
+    }
+
+    @Test
+    @DisplayName("a method read from source keeps the names it was given, arg0 included")
+    void aMethodReadFromSourceKeepsItsNames() {
+      assertThat(askedFromSource()).containsEntry("placeholders", true);
+    }
+
+    @Test
+    @DisplayName("a class file recording every name keeps them, one leaving a name out does not")
+    void aClassFileRecordingTheNamesKeepsThem() {
+      assertThat(askedOf(recording(List.of(Optional.of("arg0"), Optional.of("arg1")))))
+          .containsEntry("placeholders", true);
+      assertThat(askedOf(recording(List.of(Optional.of("arg0"), Optional.empty()))))
+          .containsEntry("placeholders", false);
+      assertThat(askedOf(recording(List.of()))).containsEntry("placeholders", false);
+      assertThat(
+              askedOf(
+                  recording(
+                      List.of(Optional.of("arg0"), Optional.of("arg1")), ClassFile.ACC_MANDATED)))
+          .containsEntry("placeholders", false);
+      assertThat(
+              askedOf(
+                  recording(
+                      List.of(Optional.of("arg0"), Optional.of("arg1")), ClassFile.ACC_SYNTHETIC)))
+          .containsEntry("placeholders", false);
+    }
+
+    @Test
+    @DisplayName("a class file that declares no such method, or cannot be read, records none")
+    void aClassFileThatCannotSayRecordsNone() {
+      assertThat(
+              askedOf(
+                  ClassFile.of()
+                      .build(
+                          ClassDesc.of("com.test.Subject"),
+                          type -> type.withFlags(ClassFile.ACC_PUBLIC | ClassFile.ACC_INTERFACE))))
+          .containsEntry("placeholders", false);
+      assertThat(askedOf("not a class file".getBytes(StandardCharsets.UTF_8)))
+          .containsEntry("placeholders", false);
     }
   }
 }

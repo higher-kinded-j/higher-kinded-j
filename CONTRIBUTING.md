@@ -13,8 +13,8 @@ This project and everyone participating in it is governed by the [Code of Conduc
 ### Reporting Bugs
 
 * Ensure the bug was not already reported by searching on GitHub under [Issues](https://github.com/higher-kinded-j/higher-kinded-j/issues).
-* If you're unable to find an open issue addressing the problem, [open a new one](https://github.com/higher-kinded-j/higher-kinded-j/issues/new). Be sure to include a **title and clear description**, as much relevant information as possible, and a **code sample or an executable test case** demonstrating the expected behaviour that is not occurring.
-* Use the "Bug Report" issue template if available.
+* If you're unable to find an open issue addressing the problem, [open a new one](https://github.com/higher-kinded-j/higher-kinded-j/issues/new/choose) with the **Bug Report** form. It asks for the smallest code that shows the bug, which you have run, and the output it printed. Bugs found with an AI assistant are welcome on the same terms.
+* For a mistake in the book, the Javadoc, an example or a skill, use the **Documentation Problem** form instead.
 
 ### Suggesting Enhancements
 
@@ -24,6 +24,8 @@ This project and everyone participating in it is governed by the [Code of Conduc
 ### Your First Code Contribution
 
 Unsure where to begin contributing? You can start by looking through `good first issue` or `help wanted` issues (you can add these labels yourself to issues you think fit). Once you have a first change merged, `good second issue` marks the next step up: still one module and a clear model to copy, but with a judgement call or two to make along the way.
+
+Working with an AI coding agent? [AGENTS.md](AGENTS.md) points it to what this file asks, and to the project's skills, and changes with this file.
 
 ### Pull Requests
 
@@ -79,6 +81,10 @@ git merge upstream/main
 The pull request is squash-merged, so the merge commit never reaches `main`. Once a review has started, avoid rebasing and force-pushing, which hides what changed since the review. After updating, check that the pull request's Files tab shows only your own changes.
 
 ## Development Setup
+
+The quickest start needs nothing installed: open the repository in a [GitHub Codespace](https://codespaces.new/higher-kinded-j/higher-kinded-j), or in VS Code with the Dev Containers extension. The dev container has JDK 25, Node.js and the pinned book tools, so every command on this page runs in it except `hkj-book/docker.sh`, which needs Docker. It serves the book on port 3000. Use it to run the build and the checks from the terminal: VS Code's Java extension compiles each module's main and test sources as one, and reports errors in `hkj-core` that the build does not.
+
+To set up your own machine instead:
 
 * You need a Java Development Kit (JDK), version **25**. The build uses preview features, which tie it to that release.
 * This project uses Gradle. You can use the included Gradle Wrapper (`gradlew`) to build and test.
@@ -164,7 +170,7 @@ hkj-book/docker.sh check             # the book checks CI runs
 
 The first run fetches (or builds) an image holding the exact mdbook, preprocessors, Node and Python that CI uses. Later runs start at once, and the page reloads as you save.
 
-Prefer a browser? Open the repository in a GitHub Codespace, or in VS Code with the Dev Containers extension: the dev container serves the book on port 3000 automatically.
+Prefer a browser? Open the repository in a GitHub Codespace, or in VS Code with the Dev Containers extension. The dev container serves the book on port 3000 as it starts. It has no Docker, so in it run the scripts `docker.sh` wraps: `hkj-book/check.sh` for the checks, and `hkj-book/preview-changes.sh v0.4.11 3001` for the marked preview, on a port the served book is not using.
 
 With a Rust toolchain you can run `hkj-book/serve.sh` instead, which installs the same pinned tools under `hkj-book/.tools`.
 

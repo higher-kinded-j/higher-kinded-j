@@ -444,7 +444,7 @@ Configure Jackson serialisation for higher-kinded-j types.
 
 ### `hkj.json.custom-serializers-enabled`
 
-Enable or disable the custom Jackson serialisers for `Either`, `Validated`, `EitherOrBoth`, and `NonEmptyList`.
+Enable or disable the custom Jackson serialisers for `Either`, `Validated`, `EitherOrBoth`, `NonEmptyList`, and `Unit`.
 
 - **Type:** `boolean`
 - **Default:** `true`
@@ -591,7 +591,8 @@ maps an error type to a status; the client maps a status back to an error type.
 - **Value:** Fully-qualified class name of the error type to decode into
 - **Effect:** For a given method, a configured status whose type is **assignable** to that method's
   declared error type decodes into the subtype. Non-assignable mappings and unmapped statuses fall
-  back to the method's declared error type. A class that cannot be loaded fails fast at startup.
+  back to the method's declared error type. A class that cannot be loaded, `java.lang.Void` or a
+  primitive such as `int` fails fast at startup.
 
 **Example:**
 ```yaml
@@ -712,6 +713,7 @@ hkj:
 
 **Effect:**
 - Nested Either/Validated in DTOs will use default Jackson serialisation
+- A nested `Unit` writes as `"()"`, or as `"INSTANCE"` under Jackson 2's defaults, rather than `null`
 - Will likely fail with serialisation errors
 
 ### Disable Virtual Thread Support

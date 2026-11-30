@@ -29,6 +29,7 @@ import javax.annotation.processing.Messager;
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.lang.model.element.Name;
 import javax.lang.model.element.TypeElement;
+import javax.lang.model.util.Elements;
 import javax.tools.JavaFileObject;
 import org.assertj.core.api.Assertions;
 import org.assertj.core.api.InstanceOfAssertFactories;
@@ -966,8 +967,8 @@ class MappingProcessorTest {
           .contains("var hkj$tags = hkj$copyOrNull(wire.tags(), e -> e.clone());")
           .contains(".field(\"tags\", hkj$allPresent(hkj$tags))")
           .containsPattern(
-              "Validated<NonEmptyList<FieldError>, E\\[\\]> hkj\\$allPresent\\(\\s+E @Nullable \\[\\]"
-                  + " values\\)")
+              "Validated<NonEmptyList<FieldError>, E\\[\\]> hkj\\$allPresent\\(\\s+@Nullable E"
+                  + " @Nullable \\[\\] values\\)")
           // a primitive array cannot hold a null element, so it takes the plain identity leg
           .contains("var hkj$counts = hkj$copyOrNull(wire.counts(), e -> e.clone());")
           .contains(".field(\"counts\", hkj$ifPresent(hkj$counts, Validated::validNel))");
@@ -6915,6 +6916,12 @@ class MappingProcessorTest {
                       switch (method.getName()) {
                         case "getFiler" -> filer;
                         case "getMessager" -> messager;
+                        // An Elements that knows no type, so no class holds the generated name.
+                        case "getElementUtils" ->
+                            Proxy.newProxyInstance(
+                                getClass().getClassLoader(),
+                                new Class<?>[] {Elements.class},
+                                (_, _, _) -> null);
                         default -> null;
                       });
       Name simpleName =
@@ -10966,7 +10973,9 @@ class MappingProcessorTest {
     }
 
     @Test
-    @DisplayName("identity map values are scanned: null values locate by key; keys stay structural")
+    @DisplayName(
+        "identity map values are scanned: null values locate by key, and a null key, which has"
+            + " nothing to locate by, reports under the map")
     void identityMapValuesAreScanned() throws Exception {
       JavaFileObject domain =
           JavaFileObjects.forSourceString(
@@ -11020,7 +11029,7 @@ class MappingProcessorTest {
       Assertions.assertThat(bad.getError().toJavaList())
           .containsExactly(new FieldError(List.of("byPlayer", "bob"), "must not be null"));
 
-      // A null KEY is a structurally broken map: the caller contract, matching parseValues.
+      // A null KEY is wire content too, reported unlocated under the map, as parseValues does.
       java.util.Map<String, Integer> nullKey = new java.util.HashMap<>();
       nullKey.put(null, 1);
       Object nullKeyDto =
@@ -11028,10 +11037,11 @@ class MappingProcessorTest {
               .loadClass("com.example.ScoresDto")
               .getDeclaredConstructor(java.util.Map.class)
               .newInstance(nullKey);
-      Assertions.assertThatThrownBy(() -> invoke(impl, "parse", nullKeyDto))
-          .hasRootCauseInstanceOf(NullPointerException.class)
-          .rootCause()
-          .hasMessageContaining("map keys must not be null");
+      @SuppressWarnings("unchecked")
+      Validated<NonEmptyList<FieldError>, Object> keyless =
+          (Validated<NonEmptyList<FieldError>, Object>) invoke(impl, "parse", nullKeyDto);
+      Assertions.assertThat(keyless.getError().toJavaList())
+          .containsExactly(new FieldError(List.of("byPlayer"), "must not contain a null key"));
     }
 
     @Test

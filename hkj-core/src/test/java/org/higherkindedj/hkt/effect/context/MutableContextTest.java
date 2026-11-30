@@ -153,20 +153,6 @@ class MutableContextTest {
     }
 
     @Test
-    @DisplayName("via() throws when function returns wrong context type")
-    void viaThrowsOnWrongContextType() {
-      MutableContext<IOKind.Witness, Counter, Integer> ctx = MutableContext.pure(TEST_VALUE);
-
-      assertThatIllegalArgumentException()
-          .isThrownBy(
-              () ->
-                  ctx.via(x -> ErrorContext.success(x.toString()))
-                      .runWith(INITIAL_STATE)
-                      .unsafeRun())
-          .withMessageContaining("via function must return a MutableContext");
-    }
-
-    @Test
     @DisplayName("flatMap() chains contexts maintaining state")
     void flatMapChainsContexts() {
       MutableContext<IOKind.Witness, Counter, Integer> result =

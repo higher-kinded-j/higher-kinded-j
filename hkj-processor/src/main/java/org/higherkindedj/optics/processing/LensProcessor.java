@@ -6,8 +6,8 @@ import com.google.auto.service.AutoService;
 import com.palantir.javapoet.*;
 import java.io.IOException;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
-import java.util.stream.Collectors;
 import javax.annotation.processing.AbstractProcessor;
 import javax.annotation.processing.Processor;
 import javax.annotation.processing.RoundEnvironment;
@@ -21,6 +21,7 @@ import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.TypeParameterElement;
 import org.higherkindedj.optics.Lens;
 import org.higherkindedj.optics.annotations.GenerateLenses;
+import org.higherkindedj.optics.processing.util.AccessorFunction;
 import org.higherkindedj.optics.processing.util.Diagnostics;
 import org.higherkindedj.optics.processing.util.ExcludeFromJacocoGeneratedReport;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
@@ -39,26 +40,29 @@ public class LensProcessor extends AbstractProcessor {
   /** Creates a new LensProcessor. */
   public LensProcessor() {}
 
+  /** The records waiting for a type a later round brings (see {@link WaitingOptics}). */
+  private final WaitingOptics waiting = new WaitingOptics(GenerateLenses.class);
+
   @Override
   public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
-    for (TypeElement annotation : annotations) {
-      Set<? extends Element> annotatedElements = roundEnv.getElementsAnnotatedWith(annotation);
-      for (Element element : annotatedElements) {
-        if (element.getKind() != ElementKind.RECORD) {
-          Diagnostics.error(
-              processingEnv.getMessager(),
-              element,
-              "@GenerateLenses",
-              "can only be applied to records, but '"
-                  + element.getSimpleName()
-                  + "' is a "
-                  + element.getKind().toString().toLowerCase(java.util.Locale.ROOT)
-                  + ".",
-              "The processor derives one Lens per record component.",
-              "Move the annotation to a record, or use @ImportOptics with an OpticsSpec"
-                  + " interface for types you cannot change.");
-          continue;
-        }
+    WaitingOptics.Round round = waiting.round(processingEnv, roundEnv);
+    for (Element element : round.elements()) {
+      if (element.getKind() != ElementKind.RECORD) {
+        Diagnostics.error(
+            processingEnv.getMessager(),
+            element,
+            "@GenerateLenses",
+            "can only be applied to records, but '"
+                + element.getSimpleName()
+                + "' is a "
+                + element.getKind().toString().toLowerCase(Locale.ROOT)
+                + ".",
+            "The processor derives one Lens per record component.",
+            "Move the annotation to a record, or use @ImportOptics with an OpticsSpec"
+                + " interface for types you cannot change.");
+        continue;
+      }
+      if (round.ready(element)) {
         writeLensesFile((TypeElement) element);
       }
     }
@@ -140,7 +144,10 @@ public class LensProcessor extends AbstractProcessor {
     } else {
       List<TypeVariableName> typeVars =
           typeParameters.stream()
-              .map(parameter -> ProcessorUtils.typeVariableOf(parameter, packageName))
+              .map(
+                  parameter ->
+                      ProcessorUtils.typeVariableOf(
+                          processingEnv.getElementUtils(), parameter, packageName))
               .toList();
       return ParameterizedTypeName.get(
           ClassName.get(typeElement), typeVars.toArray(new TypeName[0]));
@@ -154,7 +161,8 @@ public class LensProcessor extends AbstractProcessor {
       String packageName) {
 
     String componentName = component.getSimpleName().toString();
-    TypeName componentTypeName = ProcessorUtils.typeNameOf(component.asType(), packageName);
+    TypeName componentTypeName =
+        ProcessorUtils.typeNameOf(processingEnv.getElementUtils(), component.asType(), packageName);
 
     ParameterizedTypeName lensTypeName =
         ParameterizedTypeName.get(
@@ -170,23 +178,34 @@ public class LensProcessor extends AbstractProcessor {
                 recordTypeName,
                 recordTypeName,
                 componentTypeName.box())
-            // The lens type and the record's type-parameter bounds are written out here.
+            // The lens type and the record's type-parameter bounds are written out here, and the
+            // body calls the record's accessors and constructor.
             .addAnnotations(
-                ProcessorUtils.writtenTypesSuppression(component.asType(), recordElement))
+                ProcessorUtils.memberSuppression(
+                    processingEnv.getElementUtils(),
+                    List.of(component.asType(), recordElement.asType()),
+                    recordElement.getTypeParameters(),
+                    ProcessorUtils.rebuildCalls(processingEnv.getTypeUtils(), recordElement)))
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
             .returns(lensTypeName);
 
     for (TypeParameterElement typeParam : recordElement.getTypeParameters()) {
-      methodBuilder.addTypeVariable(ProcessorUtils.typeVariableOf(typeParam, packageName));
+      methodBuilder.addTypeVariable(
+          ProcessorUtils.typeVariableOf(processingEnv.getElementUtils(), typeParam, packageName));
     }
 
     String constructorArgs = ProcessorUtils.rebuildArguments(recordElement, componentName);
 
     methodBuilder.addStatement(
-        "return $T.of($T::$L, (source, newValue) -> new $T($L))",
+        "return $T.of($L, (source, newValue) -> new $T($L))",
         Lens.class,
-        recordTypeName,
-        componentName,
+        AccessorFunction.of(
+            processingEnv.getElementUtils(),
+            processingEnv.getTypeUtils(),
+            recordElement,
+            recordTypeName,
+            componentName,
+            packageName),
         recordTypeName,
         constructorArgs);
 
@@ -200,7 +219,8 @@ public class LensProcessor extends AbstractProcessor {
       String packageName) {
 
     String componentName = component.getSimpleName().toString();
-    TypeName componentTypeName = ProcessorUtils.typeNameOf(component.asType(), packageName);
+    TypeName componentTypeName =
+        ProcessorUtils.typeNameOf(processingEnv.getElementUtils(), component.asType(), packageName);
     String methodName = "with" + ProcessorUtils.capitalise(componentName);
     String parameterName = "new" + ProcessorUtils.capitalise(componentName);
     String lensesClassName = recordElement.getSimpleName().toString() + "Lenses";
@@ -221,7 +241,8 @@ public class LensProcessor extends AbstractProcessor {
                 componentName,
                 recordTypeName)
             .addAnnotations(
-                ProcessorUtils.writtenTypesSuppression(component.asType(), recordElement))
+                ProcessorUtils.writtenTypesSuppression(
+                    processingEnv.getElementUtils(), component.asType(), recordElement))
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
             .returns(recordTypeName)
             .addParameter(recordTypeName, "source")
@@ -229,24 +250,15 @@ public class LensProcessor extends AbstractProcessor {
 
     List<? extends TypeParameterElement> typeParameters = recordElement.getTypeParameters();
     for (TypeParameterElement typeParam : typeParameters) {
-      methodBuilder.addTypeVariable(ProcessorUtils.typeVariableOf(typeParam, packageName));
+      methodBuilder.addTypeVariable(
+          ProcessorUtils.typeVariableOf(processingEnv.getElementUtils(), typeParam, packageName));
     }
 
-    String typeArguments =
-        typeParameters.stream()
-            .map(p -> p.getSimpleName().toString())
-            .collect(Collectors.joining(", "));
-
-    if (typeArguments.isEmpty()) {
-      methodBuilder.addStatement("return $L().set($L, source)", componentName, parameterName);
-    } else {
-      methodBuilder.addStatement(
-          "return $L.<$L>$L().set($L, source)",
-          lensesClassName,
-          typeArguments,
-          componentName,
-          parameterName);
-    }
+    methodBuilder.addStatement(
+        "return $L.set($L, source)",
+        ProcessorUtils.ownCall(
+            ClassName.get(packageName, lensesClassName), typeParameters, componentName),
+        parameterName);
 
     return methodBuilder.build();
   }

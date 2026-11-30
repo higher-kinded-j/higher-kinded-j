@@ -22,8 +22,10 @@ import javax.lang.model.type.TypeMirror;
 import javax.lang.model.type.TypeVariable;
 import javax.lang.model.util.ElementFilter;
 import javax.lang.model.util.Elements;
+import javax.lang.model.util.Types;
 import javax.tools.Diagnostic;
 import org.higherkindedj.hkt.effect.annotation.EffectAlgebra;
+import org.higherkindedj.optics.processing.util.Diagnostics;
 import org.higherkindedj.optics.processing.util.ExcludeFromJacocoGeneratedReport;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
 import org.higherkindedj.optics.processing.util.Reachability;
@@ -80,62 +82,76 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
   private static final ClassName FUNCTION = ClassName.get("java.util.function", "Function");
   private static final ClassName OBJECTS = ClassName.get("java.util", "Objects");
 
+  /**
+   * The algebras waiting for a value or a type a later round brings (see {@link WaitingEffects}).
+   */
+  private final WaitingEffects waiting = new WaitingEffects(EffectAlgebra.class);
+
   @Override
   public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
-    for (TypeElement annotation : annotations) {
-      for (Element element : roundEnv.getElementsAnnotatedWith(annotation)) {
-        if (element.getKind() != ElementKind.INTERFACE) {
-          error(
-              "@EffectAlgebra can only annotate sealed interfaces, but found "
-                  + element.getKind().toString().toLowerCase(Locale.ROOT),
-              element);
-          continue;
-        }
-        TypeElement typeElement = (TypeElement) element;
-        if (!typeElement.getModifiers().contains(Modifier.SEALED)) {
-          error(
-              "@EffectAlgebra can only annotate sealed interfaces. "
-                  + "Add the 'sealed' modifier to "
-                  + typeElement.getSimpleName(),
-              element);
-          continue;
-        }
-        if (typeElement.getTypeParameters().size() != 1) {
-          error(
-              "Effect algebra must have exactly one type parameter <A> (the result type), "
-                  + "found "
-                  + typeElement.getTypeParameters().size(),
-              element);
-          continue;
-        }
-        if (!isUnbounded(typeElement.getTypeParameters().getFirst())) {
-          error(
-              "Effect algebra's result type parameter must be unbounded: the generated Kind and"
-                  + " Functor range over every type, so there is nowhere to carry a bound",
-              element);
-          continue;
-        }
-
-        // Validate all permits are records with no extra type params
-        List<TypeElement> permits = getPermittedRecords(typeElement);
-        if (permits == null) continue; // errors already reported
-        if (!Reachability.check(
-            processingEnv,
-            "@EffectAlgebra",
-            element,
-            Reachability.companion(
-                generatedPackage(processingEnv.getElementUtils(), typeElement),
-                processingEnv
-                    .getElementUtils()
-                    .getPackageOf(typeElement)
-                    .getQualifiedName()
-                    .toString()),
-            crossings(typeElement, permits))) {
-          continue;
-        }
-
-        writeAlgebraClasses(typeElement, permits, element);
+    Elements elements = processingEnv.getElementUtils();
+    for (Element element : waiting.round(elements, roundEnv)) {
+      if (element.getKind() != ElementKind.INTERFACE) {
+        error(
+            "@EffectAlgebra can only annotate sealed interfaces, but found "
+                + element.getKind().toString().toLowerCase(Locale.ROOT),
+            element);
+        continue;
       }
+      TypeElement typeElement = (TypeElement) element;
+      if (!typeElement.getModifiers().contains(Modifier.SEALED)) {
+        error(
+            "@EffectAlgebra can only annotate sealed interfaces. "
+                + "Add the 'sealed' modifier to "
+                + typeElement.getSimpleName(),
+            element);
+        continue;
+      }
+      if (waiting.stale(typeElement.asType())) {
+        refuseStale(typeElement);
+        continue;
+      }
+      if (typeElement.getTypeParameters().size() != 1) {
+        error(
+            "Effect algebra must have exactly one type parameter <A> (the result type), "
+                + "found "
+                + typeElement.getTypeParameters().size(),
+            element);
+        continue;
+      }
+      if (!isUnbounded(typeElement.getTypeParameters().getFirst())) {
+        error(
+            "Effect algebra's result type parameter must be unbounded: the generated Kind and"
+                + " Functor range over every type, so there is nowhere to carry a bound",
+            element);
+        continue;
+      }
+
+      // Validate all permits are records with no extra type params
+      List<TypeElement> permits = getPermittedRecords(typeElement);
+      if (permits == null) continue; // errors already reported
+      // Every refusal above reads no value and no component, and passes over a permit a later
+      // round may bring, so an algebra waits only once none of them refuses it.
+      if (!waiting.ready(
+          elements,
+          typeElement,
+          WaitingEffects.unresolved(typeElement, EffectAlgebra.class)
+              || permitsWait(waiting, typeElement)
+              || componentsWait(elements, waiting, permits))) {
+        continue;
+      }
+      if (!Reachability.check(
+          processingEnv,
+          "@EffectAlgebra",
+          element,
+          Reachability.companion(
+              generatedPackage(elements, typeElement),
+              elements.getPackageOf(typeElement).getQualifiedName().toString()),
+          crossings(typeElement, permits))) {
+        continue;
+      }
+
+      writeAlgebraClasses(typeElement, permits, element);
     }
     return true;
   }
@@ -165,11 +181,58 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
   }
 
   /**
+   * The operations an algebra permits, as declarations: each type among its permitted subtypes. A
+   * permitted type variable, which javac refuses only after the processors have run, is none.
+   * Shared with {@code ComposeEffectsProcessor}, which reads an algebra this processor may not have
+   * accepted.
+   */
+  static List<TypeElement> operationsOf(Types types, TypeElement algebra) {
+    return ElementFilter.typesIn(
+        algebra.getPermittedSubclasses().stream().map(types::asElement).toList());
+  }
+
+  /**
+   * Whether the type of a component of one of an algebra's operations names one {@code waiting}
+   * waits for (see {@link WaitingEffects#waitsFor}), at any depth or as a type-use annotation on
+   * it, the component's own annotations included (see {@link WaitingEffects#annotationTypesOf}).
+   * The Ops class names each such type, in its factories and its {@code Bound} methods, so a type
+   * another processor writes there must exist before it is generated. Only an operation declared in
+   * source counts (see {@link WaitingEffects#inSource}): one read from a class file names its types
+   * in full. Shared with {@code ComposeEffectsProcessor}, whose support class names what this
+   * processor generates for the algebra.
+   */
+  static boolean componentsWait(
+      Elements elements, WaitingEffects waiting, List<TypeElement> operations) {
+    return operations.stream()
+        .filter(operation -> WaitingEffects.inSource(elements, operation))
+        .flatMap(operation -> operation.getRecordComponents().stream())
+        .flatMap(
+            component ->
+                Stream.concat(
+                    WaitingEffects.annotationTypesOf(component),
+                    WaitingEffects.partsOf(component.asType())))
+        .anyMatch(waiting::waitsFor);
+  }
+
+  /**
+   * Whether an algebra permits a type {@code waiting} waits for (see {@link
+   * WaitingEffects#waitsFor}), such as an operation record another processor writes. Every algebra
+   * this processor reads is one a round brings, so it waits for such a permit wherever the algebra
+   * was read from. Shared with {@code ComposeEffectsProcessor}, whose support class names what this
+   * processor generates for the algebra, and which asks it only of an algebra in source or one a
+   * round brings.
+   */
+  static boolean permitsWait(WaitingEffects waiting, TypeElement algebra) {
+    return algebra.getPermittedSubclasses().stream().anyMatch(waiting::waitsFor);
+  }
+
+  /**
    * The algebra a witness belongs to, where this processor generated it. It writes {@code
    * XKind.Witness} beside an {@code XKindHelper} whose {@code narrow} returns the algebra {@code
    * X}, so the helper names it wherever targetPackage put them; the witness's Kind must then be the
-   * one this processor writes for {@code X}. Shared with {@code PathSourceProcessor}, which notes a
-   * Path over such a witness.
+   * one this processor writes for {@code X}. An algebra whose targetPackage javac could not resolve
+   * has nothing written for it yet, so no witness is its. Shared with {@code PathSourceProcessor},
+   * which notes a Path over such a witness.
    */
   static Optional<TypeElement> algebraOf(Elements elements, Element witness) {
     return witness.getEnclosingElement() instanceof TypeElement kind
@@ -180,6 +243,7 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
             .filter(DeclaredType.class::isInstance)
             .map(type -> (TypeElement) ((DeclaredType) type).asElement())
             .filter(algebra -> algebra.getAnnotation(EffectAlgebra.class) != null)
+            .filter(algebra -> !WaitingEffects.unresolved(algebra, EffectAlgebra.class))
             .filter(
                 algebra ->
                     kind.getQualifiedName()
@@ -230,6 +294,13 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
 
     List<TypeElement> permits = new ArrayList<>();
     for (TypeMirror mirror : permitted) {
+      if (waiting.stale(mirror)) {
+        refuseHiddenPermit(sealedInterface, mirror);
+        return null;
+      }
+      if (waiting.waitsFor(mirror)) {
+        continue; // a later round may bring it, and the algebra waits for it (see process)
+      }
       Element permitElement = processingEnv.getTypeUtils().asElement(mirror);
       if (permitElement.getKind() != ElementKind.RECORD) {
         error(
@@ -301,7 +372,7 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
    * the failure would land in generated source rather than on the declaration that caused it.
    *
    * <p>Any type variable found here is necessarily the permit's own: it declares exactly one, and a
-   * record nested in an interface is implicitly static, so no enclosing parameter is in scope. That
+   * record is implicitly static wherever it is nested, so no enclosing parameter is in scope. That
    * is the same fact {@link #substituted} relies on.
    */
   private boolean carriesResultType(TypeElement permitType, TypeElement sealedInterface) {
@@ -682,7 +753,8 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
     // Add parameters for all record components
     for (RecordComponentElement component : components) {
       builder.addParameter(
-          componentTypeIn(component, typeA, packageName), component.getSimpleName().toString());
+          componentTypeIn(processingEnv.getElementUtils(), component, typeA, packageName),
+          component.getSimpleName().toString());
     }
 
     // Return type: Free<Witness, A>
@@ -695,7 +767,7 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
       constructorArgs.append(components.get(i).getSimpleName());
     }
 
-    ClassName permitClass = sourceClass.nestedClass(permit.getSimpleName().toString());
+    ClassName permitClass = ClassName.get(permit);
 
     builder.addStatement(
         "$T<A> op = new $T<>($L)", sourceClass, permitClass, constructorArgs.toString());
@@ -778,22 +850,27 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
    * that type verbatim leaves a name with no declaration in scope, so the record's type variable is
    * rewritten to the generated one.
    *
+   * @param elements the round's element utilities, which read a deprecation
    * @param component the record component whose type is being copied
    * @param resultType the type variable the generated method declares
    * @param packageName the package the generated file is written into
    * @return the component's type, expressed in the generated method's scope
    */
   private static TypeName componentTypeIn(
-      RecordComponentElement component, TypeVariableName resultType, String packageName) {
-    return substituted(ProcessorUtils.typeNameOf(component.asType(), packageName), resultType);
+      Elements elements,
+      RecordComponentElement component,
+      TypeVariableName resultType,
+      String packageName) {
+    return substituted(
+        ProcessorUtils.typeNameOf(elements, component.asType(), packageName), resultType);
   }
 
   /**
    * Rewrites every type variable in {@code type} to {@code resultType}.
    *
    * <p>A permitted record declares the algebra's result type parameter and may declare no other,
-   * and a sealed interface is implicitly static so no enclosing class's parameter is in scope
-   * either. Every type variable a component can mention is therefore that one.
+   * and a record is implicitly static wherever it is nested, so no enclosing class's parameter is
+   * in scope either. Every type variable a component can mention is therefore that one.
    *
    * <p>Each rebuilt layer is re-annotated. The smart constructors this feeds are emitted into a
    * {@code @NullMarked} class, where dropping a component's {@code @Nullable} would not merely lose
@@ -845,7 +922,8 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
     // Add parameters for record components
     for (RecordComponentElement component : components) {
       builder.addParameter(
-          componentTypeIn(component, typeA, packageName), component.getSimpleName().toString());
+          componentTypeIn(processingEnv.getElementUtils(), component, typeA, packageName),
+          component.getSimpleName().toString());
     }
 
     builder.returns(ParameterizedTypeName.get(FREE, typeG, typeA));
@@ -919,7 +997,7 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
     // Abstract handle method per permit
     for (TypeElement permit : permits) {
       String handleName = "handle" + permit.getSimpleName();
-      ClassName permitClass = sourceClass.nestedClass(permit.getSimpleName().toString());
+      ClassName permitClass = ClassName.get(permit);
 
       interpreterBuilder.addMethod(
           MethodSpec.methodBuilder(handleName)
@@ -951,7 +1029,7 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
     applyBuilder.addCode("return switch (op) {\n");
     for (TypeElement permit : permits) {
       String handleName = "handle" + permit.getSimpleName();
-      ClassName permitClass = sourceClass.nestedClass(permit.getSimpleName().toString());
+      ClassName permitClass = ClassName.get(permit);
       applyBuilder.addCode("  case $T<A> p -> $L(p);\n", permitClass, handleName);
     }
     applyBuilder.addCode("};\n");
@@ -981,7 +1059,9 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
 
   /**
    * The package this processor writes an algebra's types into: its targetPackage, or the algebra's
-   * own. Shared with {@code ComposeEffectsProcessor}, which names those types.
+   * own. Shared with {@code ComposeEffectsProcessor}, which names those types. Read only of an
+   * algebra whose targetPackage javac has resolved (see {@link WaitingEffects}), since the
+   * annotation's proxy throws on one it has not.
    */
   static String generatedPackage(Elements elements, TypeElement algebra) {
     String targetPackage = algebra.getAnnotation(EffectAlgebra.class).targetPackage();
@@ -1024,6 +1104,49 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
       sb.append(Character.toUpperCase(c));
     }
     return sb.toString();
+  }
+
+  /**
+   * Refuses an algebra javac hides from the processors though a round brought it (see {@link
+   * WaitingEffects#stale}): with neither its type parameter nor its {@code mapK} to read, the
+   * Functor could be generated wrong, mapping by a cast where the algebra maps its continuation.
+   * javac gives the hidden algebra no position, so it is named in full.
+   */
+  private void refuseStale(TypeElement algebra) {
+    Diagnostics.error(
+        processingEnv.getMessager(),
+        algebra,
+        "@EffectAlgebra",
+        "the support classes of '"
+            + algebra.getQualifiedName()
+            + "' cannot be generated in this compilation",
+        "javac shows annotation processors none of its type parameters or methods. "
+            + WaitingEffects.HIDDEN_BECAUSE,
+        WaitingEffects.hiddenFix("it", algebra));
+  }
+
+  /**
+   * Refuses an algebra permitting an operation javac hides from the processors though a round
+   * brought it (see {@link WaitingEffects#stale}): with neither the operation's type parameter nor
+   * its supertypes to read, this processor cannot check that it carries the algebra's result type,
+   * as its factory in the Ops and its case in the interpreter assume. javac gives the hidden
+   * operation no position, so it is named in full.
+   */
+  private void refuseHiddenPermit(TypeElement algebra, TypeMirror permit) {
+    TypeElement operation = (TypeElement) processingEnv.getTypeUtils().asElement(permit);
+    Diagnostics.error(
+        processingEnv.getMessager(),
+        algebra,
+        "@EffectAlgebra",
+        "the support classes of '"
+            + algebra.getQualifiedName()
+            + "' cannot be generated in this compilation",
+        "javac shows annotation processors none of the type parameters or supertypes of its"
+            + " operation '"
+            + operation.getQualifiedName()
+            + "'. "
+            + WaitingEffects.HIDDEN_BECAUSE,
+        WaitingEffects.hiddenFix("the algebra", operation));
   }
 
   private void error(String msg, Element element) {

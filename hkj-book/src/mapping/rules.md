@@ -22,7 +22,7 @@ Each question links to its rule. *By design* means the behaviour or the refusal 
 | [Can a bridged component be declared non-null, or primitive?](#bridged-component-nullable) | No: `build` writes `null` for empty, so declare it `@Nullable`. | by design |
 | [Can a sparse or sealed spec declare `@OptionalBridge`?](#bridged-component-nullable) | No; one inherited from a mix-in stays inert. | by design |
 | [Can a `@Nullable` component be copied into one declared non-null?](#nullable-copy-into-non-null) | No: `build` would write the `null`, so give both one nullness. | by design |
-| [Is a `@Nullable` component handed to a leaf or a nested spec refused?](#nullable-copy-into-non-null) | Not yet: `build` throws when it meets the `null`. | not supported yet |
+| [Is a `@Nullable` component handed to a leaf or a nested spec refused?](#nullable-where-build-throws) | Yes: `build` would throw on the `null`, so hold it as an `Optional` or declare it non-null. | by design |
 | [Can a bean spec declare `@OptionalBridge`?](#optional-bridge-on-a-bean-wire) | Yes, but it changes nothing: the processor answers with a note. | by design |
 | [Can a bridged value go through a leaf or a spec?](#what-converts-a-bridged-value) | Yes: whatever converts it unbridged, over the inner types. | by design |
 | **Shared vocabulary** | | |
@@ -36,6 +36,8 @@ Each question links to its rule. *By design* means the behaviour or the refusal 
 | **Containers** | | |
 | [Is a same-typed container shared with the wire?](#same-typed-containers-cross-as-copies) | Not when declared exactly `List`, `Set`, `Collection`, `Map`, `Optional` or array. | by design |
 | [Does NullAway pass a component typed `List<@Nullable String>`?](#same-typed-containers-cross-as-copies) | Yes, but for the shapes the rule names. | not supported yet |
+| [Can a type argument declared `@Nullable` cross a nested spec that declares it non-null?](#nullable-argument-across-a-spec) | No: the spec's `build` would hand on the `null` its own types rule out, so give both one nullness. | by design |
+| [Can a `List<@Nullable String>` be copied into a `List<String>` whose elements are declared non-null?](#nullable-elements-into-non-null) | No: `build` would hand the wire a `null` element its type rules out, so give both one nullness. | by design |
 | [Does a `List` lift against a `Set`, or an `ArrayList`?](#what-lifts) | No: the same exact container on both sides, one level deep. | by design |
 | [Can a lifted array hold `T` or `List<Tag>`?](#what-lifts) | No: the generated array creation would be generic. | by design |
 | [Can a raw or wildcard `Map` have its keys or values converted?](#what-lifts) | No: name its type arguments. | by design |
@@ -53,6 +55,8 @@ Each question links to its rule. *By design* means the behaviour or the refusal 
 | [Does a spec compiled in another module nest?](structure.md#across-modules) | Yes, when that module ran `hkj-processor`. | by design |
 | [What if two dependencies map the same pair?](#how-a-dependencys-specs-are-found) | The more specific is used, with a note. Where neither is, your own spec or a leaf picks one. | by design |
 | [Can a spec-carrying module sit on the module path?](#how-a-dependencys-specs-are-found) | Not with the index: keep those jars on the classpath, or delegate with a leaf. | not supported yet |
+| [Can a generated `Impl` or envelope reuse a class name from the classpath?](../tooling/manual_setup.md#incremental-compilation) | No, unless HKJ wrote that class: the processor refuses it, `has the name of a class on the classpath`. | by design |
+| [Can a spec compile at Java 15 or earlier?](#java-level) | No: javac reads a jar's records as plain classes there, so the processor refuses every spec, `where javac reads a record as a plain class`. | by design |
 | **Emission tiers** | | |
 | [Why does a bean mapping, or an `@OptionalBridge` component, lose `asIso()`?](#where-a-bean-or-bridged-component-lands) | A reference property can be unset, and a bridged value can be absent. An all-primitive bean keeps it. | by design |
 | [Why does a record wire's `@Nullable` component cost `asIso()` or `asLens()`?](#where-a-nullable-record-component-lands) | Where the domain declares it non-null, an optic would hand over a `null` the domain's type rules out; `parse` refuses it. | by design |
@@ -111,6 +115,7 @@ Each question links to its rule. *By design* means the behaviour or the refusal 
 | [Can a merge fill a component through a spec's `build`?](#how-a-merge-fills) | No: a merge runs a spec's `parse` only. | not supported yet |
 | [Can a merge fill a component through a threaded spec?](#how-a-merge-fills) | Yes, by the rule a mapping nests it by. | by design |
 | [Can a merge fill a component through an element-mapped spec?](#how-a-merge-fills) | No: a leaf over the whole pair builds it with `of(...)`. | not supported yet |
+| [Does an incremental build need `-parameters` for a merge?](../tooling/manual_setup.md#incremental-compilation) | Yes: a merge's null checks name its sources, so the processor refuses a spec whose class file records no parameter names. | by design |
 | [Can an error envelope hierarchy be generic?](#error-envelope-rules) | No: the hierarchy, its variants and the context are non-generic. | by design |
 | [Does an error envelope over a deprecated type compile under `-Werror`?](../optics/production_readiness.md#build-time-impact) | No: the generated envelope names the type, and nothing there suppresses the warning. | not supported yet |
 
@@ -175,13 +180,147 @@ interface ReaderViewMapping extends MappingSpec<Reader, ReaderView> {}
 
 The processor answers that `Reader.nickname` `is declared @Nullable, and build copies it to` a component declared non-null. Give the pair one nullness: mark `ReaderView.nickname` `@Nullable`, or declare `Reader.nickname` non-null if every `Reader` that `build` is given has one. On a Lombok bean, mark the field: Lombok copies its `@Nullable` to the setter it writes. In a mapping, a leaf is no way out, since its `build` refuses a `null`.
 
-- The domain component counts as nullable by the same wide reading: any annotation named `Nullable` or `CheckForNull`, or JSR-305's `@Nonnull(when = MAYBE)`, on the component, its type, its accessor or its field.
+- The domain component counts as nullable by the same wide reading: any annotation named `Nullable` or `CheckForNull`, or JSR-305's `@Nonnull(when = MAYBE)`. It is read at the accessor `build` calls, where javac copies one written on the component, unless that annotation targets only fields or record components.
+- A type variable counts as the spec instantiates it. A domain component `T` is nullable where the spec writes `One<@Nullable String>` for `record One<T extends @Nullable Object>(T value)`. A wire component of that shape is non-null where the spec writes `ItemDto<String>`.
 - The site is read where `build` hands it the value, a record's canonical constructor parameter. One that an explicit constructor declares `@Nullable` takes the `null` whatever the component says, and one it declares non-null takes none where the component says nothing.
 - A wire class you cannot change keeps one more way. Hold the component as an `Optional` in the domain, and give it a leaf over the whole `Optional` that says what an absent value becomes on the wire.
 - `parse` needs no such rule: it refuses a `null` read whatever the domain declares, as [the null contract](#the-null-contract-precisely) says.
 - A primitive, a bean property `build` never writes, and a component or a site that says nothing either way are copied as before. A mapping that only parses, such as a protobuf [`FieldMask` update](beans.md#a-patch-through-its-fieldmask), writes no site, so this rule never refuses it.
 - A plain [`@GenerateMerge`](#how-a-merge-fills) refuses a `@Nullable` source component copied into a target component declared non-null, the same way. It offers one more fix: a leaf on that fill, or on any other, makes the merge fallible, and a fallible merge guards each read, reporting a `null` as `must not be null`.
-- Only a copy is checked. Refusing a `@Nullable` component that `build` hands to a leaf, a nested spec, a lifted container, a `@Singular` builder method or a getter-only list is not supported yet. Each of those throws when `build` meets the `null`, but a `@Singular(ignoreNullCollections = true)` method skips it.
+- A merge counts a `@Nullable` on a source's own accessor too.
+- The processor [refuses a `@Nullable` component](#nullable-where-build-throws) that `build` hands to anything but such a copy, wherever what takes it would throw on the `null`.
+
+### A `@Nullable` component is not handed to what throws on it {#nullable-where-build-throws}
+
+**The processor refuses a `@Nullable` domain component where `build` hands it to something that throws on a `null`.** Here a patron's pass may be absent, and a leaf converts it:
+
+<!-- verify:rejects "and build converts it through the leaf" -->
+```java
+import org.higherkindedj.hkt.validated.Validated;
+import org.higherkindedj.optics.annotations.GenerateMapping;
+import org.higherkindedj.optics.annotations.MappingSpec;
+import org.higherkindedj.optics.validated.ValidatedPrism;
+import org.jspecify.annotations.Nullable;
+
+record Pass(String code) {}
+
+record Patron(String name, @Nullable Pass pass) {}
+
+record PatronView(String name, @Nullable String pass) {}
+
+@GenerateMapping
+interface PatronViewMapping extends MappingSpec<Patron, PatronView> {
+  default ValidatedPrism<String, Pass> pass() {
+    return ValidatedPrism.of(code -> Validated.validNel(new Pass(code)), Pass::code);
+  }
+}
+```
+
+The processor answers that `Patron.pass` is declared `@Nullable`, `and build converts it through the leaf` `pass()`. A leaf's `build` refuses a `null`, so `build` would throw `NullPointerException: value must not be null`. Absence in a mapping is an `Optional`, which the [bridge](absence.md#optional-bridge) writes as the wire's `null` and reads back as empty. So declare `Patron.pass` as `Optional<Pass>` and annotate `pass()` with `@OptionalBridge`. Or declare it non-null, if every `Patron` that `build` is given has a pass.
+
+What else takes the `null`, and the fix the processor offers there:
+
+| `build` hands the `null` to | What throws | The fix offered |
+|---|---|---|
+| A leaf or a nested spec | Its `build`: `value must not be null` | An `Optional` the bridge carries, or a non-null component |
+| A container lifted through a leaf or a spec, a `@MapKey` map among them | Its bulk `build`: `values must not be null` | An `Optional` the bridge carries, or a non-null component |
+| A map's keys passed through while a leaf or a spec converts its values, or its values passed through while a `@MapKey` leaf converts its keys | Its bulk `build`: `values must not contain a null key`, or a null value under its key | Non-null keys or values |
+| A oneof variant's one component, which fills its member as it is | protoc's setter | A non-null component, since an empty `Optional` of the sealed interface already sets no member |
+| An `Optional`, lifted or bridged | The `map` over its value | A non-null component, since an empty `Optional` already says the value is absent |
+| A flattened record | The read of its components | A non-null component |
+| A oneof's sealed component | The write of the member its variant names | An `Optional` of the sealed interface, which sets no member when empty |
+| A Lombok `@Singular` collection | Its builder method: `tags cannot be null` | `@Singular(ignoreNullCollections = true)`, which skips the `null`, or a non-null component |
+| A getter-only `List` | `getTags().addAll(...)` | A non-null component |
+| A protobuf-java message's field | protoc's setter, whatever it declares | An `Optional`, over a field with `hasX()`, or a non-null component |
+
+- **A lifted container's elements and keys count too.** The processor refuses a domain `List<@Nullable Pass>` lifted through a leaf, since the leaf throws on the `null` element, and a `Map<@Nullable Pass, String>` whose keys a `@MapKey` leaf converts: declare them non-null.
+- **The processor reads inside a passed-through key as inside a copy.** A map whose values convert hands its keys on as they are, so a `null` inside one is refused as [a copied element](#nullable-elements-into-non-null) is.
+- **`@Nullable` is read as for [a copy](#nullable-copy-into-non-null)**, a type argument the spec writes `@Nullable` included. Holding such a component as an `Optional` is no fix, so its type argument is offered instead.
+- **A record's own accessor decides.** `build` calls it, so the processor accepts an accessor that answers a value where the field holds `null`.
+- **A bridge onto a site declared non-null needs it nullable too**, so the fix line says to mark it. A leaf a mix-in declares is overridden on the spec, carrying `@OptionalBridge`, since the mix-in serves specs whose component is no `Optional`.
+- **A Lombok class read from a class file is copied as before**, with Lombok 1.18.34 or later. Lombok keeps `@Singular` in source only, so a compiled builder cannot show whether it skips a `null`. That includes a bean Gradle's [incremental build](../tooling/manual_setup.md#incremental-compilation) did not recompile, so the next clean build refuses what that build let through.
+- **`parse` never produces such a `null`.** It refuses any read that no `Optional` bridges, as [the null contract](#the-null-contract-precisely) says, so carrying the `null` through `build` would make the two directions disagree.
+- **The processor leaves a `@GenerateMerge` with a leaf or a nested spec alone.** Such a merge is fallible, and guards each read, reporting a `null` as `must not be null`.
+- **A mapping that only parses writes nothing**, so this rule never refuses it.
+
+### Nullable elements are not copied into ones declared non-null {#nullable-elements-into-non-null}
+
+**A copy hands over every element as it is, a `null` included.** So the processor refuses a domain container whose elements are declared `@Nullable` where `build` copies it into a site whose elements are declared non-null. Here an album may hold a gap, and the view says it never does:
+
+<!-- verify:rejects "declares its elements @Nullable, and build copies them to" -->
+```java
+import java.util.List;
+import org.higherkindedj.optics.annotations.GenerateMapping;
+import org.higherkindedj.optics.annotations.MappingSpec;
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
+
+@NullMarked
+record Album(String title, List<@Nullable String> tracks) {}
+
+@NullMarked
+record AlbumView(String title, List<String> tracks) {}
+
+@GenerateMapping
+interface AlbumViewMapping extends MappingSpec<Album, AlbumView> {}
+```
+
+The processor answers that `Album.tracks` `declares its elements @Nullable, and build copies them to` the record component `AlbumView.tracks`, whose element type carries no `@Nullable` inside a `@NullMarked` scope. Give the pair one nullness: write the view's `List<@Nullable String>`, or declare the album's elements non-null if `build` never meets a gap.
+
+- **The processor checks every level the copy reaches.** That is a `Map`'s values, keys and what a key holds, an array's elements, the container an `Optional` holds, and each level inside, as in `List<List<@Nullable String>>`.
+- **The site is read where the copy writes it.** That is a record component, a setter's or builder setter's parameter, the field Lombok writes one from, or a getter-only `List`'s getter. A type variable's element counts as the spec instantiates it: `ItemsDto<String>` non-null, `ItemsDto<@Nullable String>` nullable.
+- **A record's explicit canonical constructor decides too**, in a mapping and a merge. `build` calls it, so its parameter decides wherever it says anything, the component wherever it says nothing.
+- **The domain is read at the accessor `build` calls**, as [its own nullness](#nullable-where-build-throws) is, so one that leaves out the gaps may declare its elements non-null.
+- **A type variable's bound counts.** `ShelfDto<L extends List<String>>`, in a `@NullMarked` record, holds non-null strings whatever the spec's argument says.
+- **A bean's inherited setter is read as its superclass declares it.** What a subclass gives its type variable cannot be read there, so such a variable rules a `null` out only by its own bound.
+- **A protobuf-java repeated or map field is refused a nullable element or key**, whatever it declares, since protoc's builder throws on one.
+- **The processor refuses a plain `@GenerateMerge` the same way.** A fallible one scans what it copies, reporting a `null` element as a located error, and a `null` key as an error under the map.
+- **`parse` still refuses a `null` element**, as [the null contract](#the-null-contract-precisely) says, so a value holding one survives `build` but not a round trip.
+- **The wire-to-domain direction is [Where a `@Nullable` record component lands](#where-a-nullable-record-component-lands).** There a nullable wire element withholds `asIso()` and `asLens()`.
+
+### A nullable type argument does not cross a nested spec that rules it out {#nullable-argument-across-a-spec}
+
+**A nested spec takes the value as it declares its domain, and builds its wire as it declares it.** So the processor refuses a type argument the domain declares `@Nullable` where the spec it nests rules a `null` out there, and one the spec builds `@Nullable` where the wire's site rules it out. Here a tray's slot may be empty, and the spec for a slot says it never is:
+
+<!-- verify:rejects "and build passes it to the spec 'SlotViewMapping'" -->
+```java
+import org.higherkindedj.optics.annotations.GenerateMapping;
+import org.higherkindedj.optics.annotations.MappingSpec;
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
+
+@NullMarked
+record Slot<T extends @Nullable Object>(T value) {}
+
+@NullMarked
+record SlotView(String value) {}
+
+@NullMarked
+@GenerateMapping
+interface SlotViewMapping extends MappingSpec<Slot<String>, SlotView> {}
+
+@NullMarked
+record Tray(Slot<@Nullable String> slot) {}
+
+@NullMarked
+record TrayView(SlotView slot) {}
+
+@GenerateMapping
+interface TrayViewMapping extends MappingSpec<Tray, TrayView> {}
+```
+
+The processor answers that `Tray.slot` declares the type argument `String` `@Nullable`, `and build passes it to the spec 'SlotViewMapping'`, which maps `Slot<String>`. Declare the tray's argument non-null, or map `Slot<@Nullable String>` with a spec whose own types take the `null`. Letting the `null` into the spec moves the question to its own types, which must then take it.
+
+- **The spec's domain is read as it is written.** An argument it declares non-null rules the `null` out, as does a use annotated `@NonNull`, as in `Slot<@NonNull T>`, or a type variable a leaf of an element-mapped spec converts.
+- **A type variable's own non-null bound rules it out too**, and the fix line rewrites that bound as it is declared, as `T extends @Nullable CharSequence`.
+- **What a type variable stands for is read in its bound.** A spec over `Slot<L>` with `L extends List<String>` rules out a `null` element of the list the tray hands it.
+- **The spec is read where its Impl is declared**, as [a copy's type argument](#where-a-nullable-record-component-lands) is: a `@NullUnmarked` spec in a `@NullMarked` package still rules the `null` out.
+- **The wire the spec builds is read the same way**, its type variables bound at any depth and a wire's own type variable by its bound. A use annotated for itself, as `BoxDto<@Nullable T>`, counts as written, and an array's elements as a list's do. A record's canonical constructor decides as it does [for a copy](#nullable-elements-into-non-null).
+
+- **A generic spec's type variable takes no nullable argument where its own bound is non-null.** `BoxMapping<T>` in a `@NullMarked` scope rules a `null` out, and `BoxMapping<T extends @Nullable Object>` lets it through to its own types.
+- **An element-mapped spec's leaf takes no `null` either.** A type variable its abstract `ValidatedPrism<B, T>` leaf converts is refused a nullable argument, since the leaf's `build` throws on one.
+- **What the spec builds counts too.** `LooseBoxMapping<T extends @Nullable Object>` bound to `@Nullable String` builds `LooseBoxDto<@Nullable String>`, which the processor refuses where the wire's site is `LooseBoxDto<String>`.
+- **Every depth counts**, as in `Slot<List<@Nullable String>>` against a spec over `Slot<List<String>>`, on both sides.
 
 ### The null contract, precisely {#the-null-contract-precisely}
 
@@ -189,6 +328,7 @@ The null guard covers every reference-typed `parse` read that is not [bridged](a
 
 - A `null` element or map value locates the way its container locates anything ([lifting grammar](structure.md#other-containers)): by index in a `List` or array (`emails.1: must not be null`), by key in a `Map`, whether the container lifts through a leaf ([the bulk forms](../optics/validated_prism.md#the-bulk-forms-parseall-and-parsevalues)) or copies by identity. The index is a plain positional segment, matching the map-key grammar.
 - A `null` element of a `Set` has no rendering to locate by, and a set holds at most one, so it reports unlocated under the component: `emails: must not contain a null element`, which is distinct from `must not be null`, the message that says the set itself is absent.
+- A `null` map key is the same: `byKey: must not contain a null key`, at whatever depth the map sits (`rows.0`), whether the map is copied or its keys or values convert. The value under it is not looked at.
 - An array of primitives (`int[]`) carries no element scan: a primitive element cannot be null. The component is still a reference, so a `null` *array* is guarded like any other read.
 - An identity container is scanned at every level its type names, so a `null` deep inside carries its full path: `grid.0.1` in a `List<List<String>>`, `byKey.k.1` in a `Map<String, List<String>>`, `matrix.0.1` in a `String[][]`. An `Optional` cannot hold a `null`, but one holding a container is scanned through, and locates at the component itself, since it holds only the one value (`nicknames.1`).
 - How the container is declared does not matter. Any `Collection` counts, and any `Map`: a subtype (`ArrayList`, `LinkedHashMap`, `EnumMap`), a supertype (`Collection`), a raw type, one with a wildcard argument, or a type variable bounded by one. A collection that is a `Set` when it is parsed follows the set rule above; any other locates by position, in iteration order.
@@ -196,11 +336,13 @@ The null guard covers every reference-typed `parse` read that is not [bridged](a
 - A container class that fixes its own element type, such as a product bundle declared `class Bundle extends ArrayList<Bundle>`, can hold itself at any depth. It is scanned one level into itself: where the class recurs, its elements are checked for `null` but not scanned inside.
 - Only these containers are looked inside. An `Iterable` or `Stream` component, and the library's own `Maybe` and `NonEmptyList`, are guarded against `null` themselves, but nothing inside them is scanned yet.
 - The values a [`@MapKey`](structure.md#converting-map-keys) map copies are scanned the same way, located under their source key.
-- The scan only locates nulls. What `parse` hands the domain is a [copy](#same-typed-containers-cross-as-copies), made before the scan runs, so the scan reads exactly what the wire held.
+- A key that is itself a container is scanned like a value, whether the map is copied or its values convert. A failure inside it locates under the key's rendering, as a set element's does: `byPath.[a, null].1` in a `Map<List<String>, String>`.
+- A failure inside the value under that key locates there too, so the two can share a path, as a converted key and value do. A key's failures come before its value's. Where a leaf or a spec converts the values, every key's failures come before the values' failures, and before a `null` key's.
+- The scan only locates nulls. What `parse` hands the domain is a [copy](#same-typed-containers-cross-as-copies), made before the scan runs, so the scan reads exactly what the wire held. A key is not copied: the domain holds the wire's own key object, as the scan read it.
 - A `null` container *component* is guarded like any reference read (`emails: must not be null`).
 - A [bridged](absence.md#optional-bridge) container excuses only the absent case: `null` reads as empty, and a *present* container is scanned exactly as an unbridged one is.
 
-What stays the caller's error (`NullPointerException`), by contract: a `null` *wire* itself, a `null` map *key* (a structurally broken map, not a wrong value), and calling the bulk forms directly with a `null` list or map. A key is never scanned inside, even when it is a container.
+What stays the caller's error (`NullPointerException`), by contract: a `null` *wire* itself, and calling the bulk forms directly with a `null` list or map.
 
 Absence-as-a-meaning is deliberate everywhere it appears. A record component cannot express it by itself (it can only be wrong), so it takes either the [sparse `UpdateSpec` tier](beans_patch.md#sparse-patch-write-back-updatespec), where every `null` means *leave unchanged*, or an [`@OptionalBridge`](absence.md#optional-bridge) component, where one named field's `null` means *absent*. Neither is inferred; both are declarations.
 
@@ -235,7 +377,7 @@ A domain component the wire does not carry needs no visibility. A projection or 
 
 - **It warns whether or not the interface declares such a method**, since the first leaf added arms the trap.
 - **It is a warning, not a refusal.** The Impl is still generated, and only a `-Werror` build fails on it.
-- **`@SuppressWarnings("impl-constant")` keeps a deliberate constant quiet**, on the constant or on a declaration enclosing it. The chapter's checkpoints use it to show the trap. `@SuppressWarnings("all")` does not, since it is the compiler's own switch.
+- **`@SuppressWarnings("impl-constant")` keeps a deliberate constant quiet**, on the constant or on a declaration enclosing it. The chapter's checkpoints use it to show the trap. `@SuppressWarnings("all")` does not, since it is the compiler's own switch. An id set to a constant another processor writes in a later round counts as this one, since the processor cannot read it yet.
 - **Only the constant's type is read, never its initialiser**, so a constant typed as the spec, or as a surface of the Impl, draws no warning. [Bind in the caller](basics.md#bind-in-the-caller) warns of the surface.
 - **Another spec's Impl draws nothing.** It is initialised on its own, so the constant reads it set, unless specs hold each other's Impls in a cycle, of two specs or more, which the processor does not trace.
 
@@ -374,23 +516,31 @@ A component whose type is the same on both sides, with no leaf of its own, cross
 - The copy keeps the source's order, with a `Set` copied as a set and any other `Collection` as a list: the shape an element-lifted leg's result already has. It is unmodifiable, an `IdentityHashMap` aside. Code that adds to a built bean's list afterwards throws `UnsupportedOperationException`; set a new list instead, or copy it first (`new ArrayList<>(bean.getTags())`). A getter-only list filled through `getTags().addAll(...)` stays the bean's own.
 - It carries what it copies. A `null` element stays where it was (the [null scan](#the-null-contract-precisely) decides what `parse` makes of it, and `build` stays total), and a `null` container copies to `null`.
 - It says so to a nullness checker: where your module can read JSpecify, each copy, and each guard `parse` reads through, declares the `null` it takes or gives. A type argument declared nullable, as in `List<@Nullable String>`, is written out where inference would drop it, so the Impl passes NullAway in [both configurations](../hkts/core-concepts.md#what-a-nullness-checker-sees). Nothing changes at run time.
-- NullAway still reports some shapes, which are not supported yet. They are any component of a generic record, a leaf lifted over such a list, and an array of arrays. So are a leg whose nullness widens in one place and narrows in another, and a narrowing leg in a record of more than 16 components.
-- A container handed over as it is, such as an `ArrayList`, is reported wherever its nullness differs between the two sides, rightly, since both sides keep it.
-- Where only the wire's elements may be null, `asIso()` and `asLens()` hand the record a `null`, since their way back has no guard; where only the record's may be, `build` hands the wire one. NullAway reports both rightly: give the pair one nullness, as for [a component](#nullable-copy-into-non-null).
-- Every level inside is copied too: each list inside a `List<List<String>>`, each value of a `Map<String, List<String>>`, each row of a `String[][]`, and the container an `Optional` holds. Each call allocates one copy per container it hands over, at every level.
+- NullAway still reports some shapes, which are not supported yet. They are any component of a generic record and an array of arrays. So is a generic spec [lifted](#what-lifts) over elements the wire declares nullable, or a generic mix-in's leaf whose wire type names the mix-in's type variable.
+- It also reports a leg whose nullness widens in one place and narrows in another. It reports, too, a leg that narrows in a record of more than 16 components, or inside the values a `@MapKey` map copies.
+- NullAway also reports a component a leaf or a spec converts where the domain's type holds a `@Nullable` inside it, as a `List<@Nullable String>` from a leaf, or map values or keys the domain declares `@Nullable`. What the leaf's own result declares is not read, and a key both sides declare alike is not reported.
+- A container handed over as it is, such as an `ArrayList`, is reported wherever its nullness differs between the two sides, rightly, since both sides keep it. So is a difference inside a map's key, as `List<@Nullable String>` against `List<String>`: a key is never copied, so both sides hold the same key object.
+- Where the domain narrows a key, as `List<String>` from the wire's `List<@Nullable String>`, NullAway may pass `parse`'s leg, inferring the key without its nullness. It reports `build`'s leg, and a sparse update's where a leaf converts the values; `parse` still reports a `null` inside the key.
+- Where only the wire's elements or keys may be null, a record mapping [has no `asIso()` or `asLens()`](#where-a-nullable-record-component-lands). Where only the record's may be, the processor [refuses the copy](#nullable-elements-into-non-null).
+- Every level inside is copied too: each list inside a `List<List<String>>`, each value of a `Map<String, List<String>>`, each row of a `String[][]`, and the container an `Optional` holds. A map's keys are not: both sides hold the same key object. Each call allocates one copy per container it hands over, at every level.
 - A copy compares the way a list, set or map does. A sorted source (`TreeSet`, `TreeMap`) keeps its order but not its comparator; declare the sorted type, which is handed over as it is, or sort again in the record's compact constructor. A `Collection` holding an `ArrayDeque`, which compares by identity, comes back comparing by its elements.
 - A `Map` copy keeps every entry under the source's own key. An `IdentityHashMap` declared as `Map` comes back an `IdentityHashMap` of its own, in the same order, so equal keys that are not the same object stay apart. It alone can be written to: a read-only view of one is no `IdentityHashMap`, so the next copy would refuse it.
 - An `IdentityHashMap` compares by the same key and value objects. So a copy whose values were copied or converted need not equal its source, and `MappingLaws` may not check such a component by `equals`: assert its entries one by one.
 - Any other map comes back looking keys up by `equals`. One holding two keys that `equals` cannot tell apart, such as a `TreeMap` whose comparator is finer than `equals`, would lose an entry. So the copy throws `IllegalArgumentException` naming both keys, on `parse` as on `build`. Declare the map's own type to hand it over as it is.
-- A sparse `UpdateSpec` copies once, when `updateFrom` reads the wire, so an update applied to several sources gives each result the same copy. A writable one, an array or an `IdentityHashMap`, is then shared between those results: call `updateFrom` once for each source to give each its own.
 - A map whose values a leaf converts keeps its keys by the same rule, through [`parseValues` and `buildValues`](../optics/validated_prism.md#keys-that-pass-through). There, hold an `IdentityHashMap` copy in the component in place of a map they refuse.
 - An array is copied with `clone()`, a primitive array included, and so is each row that is itself an array. A record compares an array component by reference, so a record with an array component and no `equals` of its own is not equal to its own round trip (see [Testing with hkj-test](../tooling/test_assertions.md#optic-laws)).
 - A copy keeps the declared type, so only a level declared as exactly `List`, `Set`, `Collection`, `Map` or `Optional`, or as an array, is copied. Everything else is handed over as it is, and so is everything inside it: a subtype (`ArrayList`, `LinkedHashMap`, `TreeSet`), any other interface (`Deque`, `SortedSet`), a same-typed record or other class, a type variable, and an element declared through a wildcard (the rows of a `List<? extends List<String>>`). So are the collections inside an array, whose runtime type may not hold a copy (an `ArrayList[]` behind a `List<String>[]`), and any element of a set that holds a `Collection`, however deeply (a `Set<Optional<Collection<String>>>` as much as a `Set<Collection<String>>`), since copying one into a list could make two elements equal and the set would keep one. Declare the interface type, or copy in the record's compact constructor, where sharing would matter.
 - A raw container is copied one level deep; what it holds is handed over as it is.
+- A sparse `UpdateSpec` copies when `updateFrom` reads the wire. Each `apply` copies again any level of that copy its result could write into: an array, an `IdentityHashMap` held in a `Map`, and a container holding one. So results of one update applied to several sources never share those, and share every copy nothing can write into.
+- What a leaf or a nested spec parses is parsed once, when `updateFrom` runs, and every result holds that one value, an array inside a nested spec's record included. Where sharing it would matter, call `updateFrom` once for each source, or copy the array in the domain's compact constructor, which each `apply` runs, rebuilding a nested record to do so.
 
 ### What lifts, and what does not {#what-lifts}
 
 Lifting needs the *same* container on both sides. A `List` against a `Set`, or an array against a `List`, is not a pair: it reports as a plain type mismatch rather than silently changing what the collection promises. The container must also be named exactly, one level deep: an `ArrayList`, a `SortedSet` or a `Collection` does not lift, nor does a wildcard element such as `List<? extends Customer>`, and a leaf over the elements of a nested container (the `String` inside `Optional<List<String>>`) is not lifted twice. The refusal says so, and where the component would lift once both sides declare the same exact container, say `List<Customer>` against `List<CustomerDto>`, it offers that declaration. An array of primitives (`int[]`) is copied whole, because a `ValidatedPrism` cannot focus a primitive, and a primitive element cannot be null. An array element type must also be able to name its own constructor, since lifting builds a new array: a type variable or a parameterised element (`T[]`, `List<Tag>[]`) is refused, because the generated `T[]::new` is generic array creation. `Map` keys are identity unless a `@MapKey` leaf converts them, and a raw or wildcard `Map` cannot have its keys or values converted.
+
+A lifted container passes a nullness checker where the wire declares its elements, keys or values nullable, as an inbound `List<@Nullable String>` often does, but for the shapes [NullAway still reports](#same-typed-containers-cross-as-copies). `parse` hands the wire's container to a [bulk form](../optics/validated_prism.md#the-bulk-forms-parseall-and-parsevalues) that takes it and reports each `null`. `build` types the new container as the wire's, where the leaf or spec builds each element as the wire declares it inside. Nothing changes at run time.
+
+A leaf over `List<String>` lifted into a wire's `List<List<@Nullable String>>` is still reported, rightly, since the lists it builds are its own. Declare it over `List<@Nullable String>`, the type the wire holds.
 
 ### A key leaf beside a whole-map leaf {#key-leaf-beside-a-whole-map-leaf}
 
@@ -441,6 +591,14 @@ The index is classpath-only. A module with a `module-info` writes no entry and r
 
 None of these index caveats apply to a vocabulary itself: it is found by ordinary inheritance, not through the index at all. A dependency's spec that extends one is another matter, since it can be used here only with the vocabulary on this module's compile classpath too (the last of the five rules).
 
+### A spec is compiled at the release the library is built on {#java-level}
+
+The Java level a build compiles at is set separately from the JDK that runs it, and javac reads every type as that level would. At Java 15 or earlier javac reads a record's class file as a plain class, and up to Java 16 a sealed interface's class file as an open interface. So `@GenerateMapping` and `@GenerateMerge` refuse every spec in a compilation at Java 15 or earlier, `this compilation is at Java 8, where javac reads a record as a plain class`, and generate nothing.
+
+Later levels still fall short of a sealed pair. At Java 16 a spec mapping a sealed pair from a jar is refused, with a sentence saying how javac read it, and a jar's spec for a nested sealed pair is passed over. From Java 17 to 20 a sealed pair's `Impl` fails to compile, since it dispatches with a pattern `switch`, which javac accepts from Java 21.
+
+Compile at the release the library is built on, Java 25 today: javac's `--release 25`, or Maven's `maven.compiler.release` as [Manual Setup](../tooling/manual_setup.md#maven-manual-setup) sets it. A Maven build that sets neither a release nor a source compiles at Java 8, the default of maven-compiler-plugin 3.11 and later.
+
 ---
 
 ## Emission tiers {#emission-tiers}
@@ -455,13 +613,15 @@ The [tier grid](tiers.md#which-methods-your-spec-gets) asks whether every compon
 
 Such a mapping withholds `asIso()`, so a call to it fails with [`cannot find symbol`](compiler_errors.md#no-such-surface), and such a projection takes `patch` in place of `asLens()`, as a bean does. The mapping keeps `parse` and `build`, and `parse`, `asValidatedPrism()` and `patch` report the `null` as a located error.
 
-- **Inside the value counts too.** An element type declared nullable, as in `List<@Nullable String>`, against the domain's non-null one, costs the optic at any level [the null scan](#the-null-contract-precisely) reaches. That is an element of a `Collection` or an array, a `Map`'s value, or an element of a container inside an `Optional`.
+- **Inside the value counts too.** An element type declared nullable, as in `List<@Nullable String>`, against the domain's non-null one, costs the optic at any level [the null scan](#the-null-contract-precisely) reaches. That is an element of a `Collection`, an array or a container inside an `Optional`, or a `Map`'s value, key or key's element. So `Map<@Nullable String, V>` against `Map<String, V>` costs it.
 - **A wildcard is read through its `extends` bound**, so `List<? extends @Nullable String>` counts as nullable.
-- **Three places do not count:** a `? super` wildcard, a map's keys, which are not scanned, and an `Optional`'s own element, as in `Optional<@Nullable String>`, since an `Optional` cannot hold a `null`.
+- **Two places do not count:** a `? super` wildcard, and an `Optional`'s own element, as in `Optional<@Nullable String>`, since an `Optional` cannot hold a `null`.
 - **Each side is read by the rules of [the check on `build`](#nullable-copy-into-non-null), with the roles swapped.** The wire's component counts as nullable by the wide reading that check gives the domain's. The domain's counts as non-null by an annotation, or by the `@NullMarked` scope it is declared in, with no `@Nullable`, read at its canonical constructor's parameter.
+- **A record's own accessor counts too.** The optic calls the wire's accessor, so where the wire declares its own, a `@Nullable` on its return type, or inside it, costs the optic as one on the component does. An accessor declared stricter than its component keeps the cost.
 - **A type argument counts too.** Where a generic record leaves a component's nullness to an unannotated type variable, as `record Page<T extends @Nullable Object>(T item)` does, its argument decides. `Page<@Nullable String>` may hold a `null`. An unannotated argument is non-null where it is written, by the spec or by the domain for a flattened group, or where the Impl is declared, the spec's package, is `@NullMarked`.
-- **An annotated use decides alone**, as `@NonNull T` or `@Nullable T` does, whatever the argument, and so does a non-null bound, as on `<T>` in a `@NullMarked` record. An unannotated type variable in a `@NullMarked` scope may stand for a non-null type, so it rules a `null` out too.
-- **A side that says nothing either way keeps the optic**, as does a domain whose canonical constructor declares the parameter itself `@Nullable`. The parameter's element types are not read.
+- **An annotated use decides alone for the value itself**, as `@NonNull T` or `@Nullable T` does, whatever the argument, and so does a non-null bound, as on `<T>` in a `@NullMarked` record. An unannotated type variable in a `@NullMarked` scope may stand for a non-null type, so it rules a `null` out too.
+- **What a type variable's value holds is still the argument's**, annotated or not, unless the variable's own bound rules a `null` out there. A `@NonNull M` whose `M` is `Map<String, @Nullable String>` holds nullable values, so it costs the optic as that map would. In a `@NullMarked` record, `L extends List<String>` holds non-null strings, whatever its argument says.
+- **A side that says nothing either way keeps the optic**, as does a domain whose canonical constructor declares the parameter itself `@Nullable`. An element type the parameter declares non-null costs the optic too, beside the component's, since the optic calls the constructor.
 - **To keep the optic**, give the pair one nullness. Or call `asValidatedPrism()` or `patch` in its place.
 
 ---
@@ -590,6 +750,7 @@ A one-directional mapping follows these rules:
 - **Among several candidates, a regular English singular wins.** That is `tag` for `tags`, or `entry` for `entries`, ahead of a writer the name only begins with. An irregular singular, such as `person` for `people`, is not recognised. Failing that, the only candidate no other collection claims is the adder.
 - **The processor refuses a build-only adder it cannot tell apart.** A derived field for it would add its value on top of the collection's. Drop `@Singular` there, so the builder takes the collection whole.
 - **A `@Singular` collection is never absent.** Its builder builds an empty collection when nothing is added, and refuses a `null`. So the processor refuses an [`Optional` bridge](#bean-optional-bridge) onto one, and a PATCH bean whose builder writes one, as it refuses a [getter-only `List`](#no-getter-only-list-on-a-patch). Neither is supported yet: drop `@Singular`, so the builder stores what it is given.
+- **A `@Nullable` domain component copied into one is [refused](#nullable-where-build-throws)**, unless its `@Singular` says `ignoreNullCollections = true`.
 
 ### How a protobuf-java message is read {#how-a-message-is-read}
 
@@ -602,6 +763,7 @@ A one-directional mapping follows these rules:
 - **The other accessors are not fields.** `getXBytes()`, `getXValue()` beside an open enum, `getUnknownFields()`, counts, element getters and `OrBuilder` views stay out of the mapping. A domain component named after one has no wire counterpart.
 - **A field with `hasX()` reads `null` when it is unset.** A message field has one, as has a field declared `optional`, a oneof member and every singular proto2 field. Any component but an `Optional` then reports `must not be null`, so every message `parse` accepts builds back equal, bar the unknown fields and extensions it carries, which no domain component holds.
 - **An `Optional` over such a field reads it as empty when it is unset.** `build` leaves the field unset for an empty one, since protobuf's setters refuse `null`.
+- **A `@Nullable` domain component copied into a field is [refused](#nullable-where-build-throws).** protoc's setters throw on a `null`, whatever they declare.
 - **A field with no `hasX()` reads its default when unset**, as protobuf's own getter does: `""`, `0`, `false`, the first enum constant, or an empty collection.
 - **A primitive field reads as its wrapper where the domain holds a reference.** So a `ValidatedPrism<Long, Instant>` leaf converts an `int64` field, and an `Integer` component maps an `int32` field as it is.
 - **A message maps both ways, and leaves no accessor unpaired.** So an [`@Unmapped`](#what-unmapped-withholds) or [`@ReadOnly`](#what-readonly-reads) marker has nothing on it to name.
@@ -618,7 +780,7 @@ A one-directional mapping follows these rules:
 - **A member's value becomes its variant through a spec for the pair**, as a nested message does, or fills the variant's one component when that component has the member's type. A variant filled neither way is refused.
 - **No leaf stands in for a variant**, so a method named after the component is refused. A scalar member fills its variant as it is, and an enum member keeps the generated enum, `UNRECOGNIZED` included: refuse it in the variant's constructor. Converting a member through a leaf is not supported yet.
 - **The component carries the oneof's name.** A `@MapField` rename onto a oneof is not supported yet, and a component filling a member the sealed component holds is refused.
-- **`build` writes the member the variant names**, and leaves the oneof unset for an empty `Optional`. A plain sealed component holding `null` throws, as a protobuf setter does.
+- **`build` writes the member the variant names**, and leaves the oneof unset for an empty `Optional`. A plain sealed component holding `null` would throw, as a protobuf setter does, so the processor [refuses one declared `@Nullable`](#nullable-where-build-throws), and a variant's one component declared so.
 - **`parse` reads the member the message has set as its variant.** With no member set, an `Optional` reads as empty, and a sealed component reports `must not be null`. That failure, and a variant's own refusal, are located at the component.
 - **An `Optional` for each member reads a member that is not set as empty**, and `build` writes only the members present. The domain can then hold two members, and `build` keeps only the last one it wrote.
 
@@ -667,6 +829,7 @@ A one-directional mapping follows these rules:
 **A same-typed nested record, `Optional`, `List` or `Map` replaces wholesale** through identity, the fallback when no more specific leaf applies. The details:
 
 - A same-typed container carries the dense tiers' [null scan](#the-null-contract-precisely), at every depth and however it is declared: a null inside is a located, accumulating invalid (`tags.1: must not be null`, `grid.0.1` in a nested list; a set's, unlocated as `tags: must not contain a null element`), never written into the domain; a valid container is written as a [copy](#same-typed-containers-cross-as-copies), so the patched domain does not share it with the wire.
+- A map's `null` key reports unlocated under the map, as on the dense tiers: `labels: must not contain a null key`.
 - A same-typed `Optional` cannot hold a null, so one holding a plain value is written unconditionally: a present empty sets empty, absent leaves unchanged. One holding a container is scanned through, as above.
 - A nested record whose wire differs is patched wholesale through its own full mapping spec. Deep merge is out of scope.
 
@@ -964,7 +1127,7 @@ interface SearchMapping<U extends Number> extends MappingSpec<Search<U>, SearchD
 **A merge is one abstract method on an `@GenerateMerge` interface: two or more record sources in, one record target out.** The processor refuses fewer than two sources, a second abstract method, and a generic merge.
 
 - **Each target component fills from the one source with a component of the same name.** A merge matches by name only and has no rename, so the processor refuses a target component no source names ([`is not filled by any source`](compiler_errors.md#merge-unfilled)), and one that two or more sources carry ([`both carry it`](compiler_errors.md#merge-component-ambiguous)). A source component the target lacks fills nothing.
-- **A fill copies when the types match**, a same-typed container as a [copy](#same-typed-containers-cross-as-copies). A plain merge refuses a `@Nullable` source component whose target component is [declared non-null](#nullable-copy-into-non-null).
+- **A fill copies when the types match**, a same-typed container as a [copy](#same-typed-containers-cross-as-copies). A plain merge refuses a `@Nullable` source component whose target component is [declared non-null](#nullable-copy-into-non-null), and [`@Nullable` elements](#nullable-elements-into-non-null) copied into elements declared non-null.
 - **A leaf converts a fill.** It is a zero-parameter `default` method on the merge interface, named after the target component, returning `ValidatedPrism<SourceComponent, TargetComponent>`, source first. An explicit leaf wins even when the types match.
 - **A `@GenerateMapping` spec fills a component as `parse`.** The source component must be the spec's wire and the target component its domain, in this module or a dependency. A merge never runs a spec's `build`, so an outbound view cannot fill through one yet.
 - **A threaded spec fills by the rule a mapping nests it by.** It fills where its pair has the components' shape and its bounds admit each argument, through `PageMappingImpl.<Integer>instance()`, and [the most specific spec is used](#generic-spec-precedence), your own specs before a dependency's.
@@ -1076,7 +1239,7 @@ interface LeaderboardMerge {
 
 ### Nulls and guards in a merge {#nulls-and-guards-in-a-merge}
 
-A fallible merge, one returning `Validated`, carries the [same null doctrine as `parse`](basics.md#null-doctrine): a null source-component read is a located, accumulated `FieldError`, never an exception, while a null source *argument* stays the caller's `NullPointerException`. It carries parse's [constructor guard](absence.md#constructor-invariants) too: an exception the target's constructor throws becomes an unlabelled `FieldError` with its message. A plain-return merge is total *by its declaration*: nulls flow through to the target constructor exactly as `build` copies them, and whatever that constructor throws propagates. A `@Nullable` source component whose target component is declared non-null is [refused](#nullable-copy-into-non-null). (The return type follows the fills, so the guards cannot be bought by declaration alone: an identity-only merge that wants them should add a normalising `ValidatedPrism<X, X>` leaf, which makes the merge fallible and brings the `Validated` return with it.)
+A fallible merge, one returning `Validated`, carries the [same null doctrine as `parse`](basics.md#null-doctrine): a null source-component read is a located, accumulated `FieldError`, never an exception, while a null source *argument* stays the caller's `NullPointerException`. It carries parse's [constructor guard](absence.md#constructor-invariants) too: an exception the target's constructor throws becomes an unlabelled `FieldError` with its message. A plain-return merge is total *by its declaration*: nulls flow through to the target constructor exactly as `build` copies them, and whatever that constructor throws propagates. A `@Nullable` source component whose target component is declared non-null is [refused](#nullable-copy-into-non-null), and so are [`@Nullable` elements](#nullable-elements-into-non-null) whose target's are. (The return type follows the fills, so the guards cannot be bought by declaration alone: an identity-only merge that wants them should add a normalising `ValidatedPrism<X, X>` leaf, which makes the merge fallible and brings the `Validated` return with it.)
 
 ### Error envelope rules {#error-envelope-rules}
 

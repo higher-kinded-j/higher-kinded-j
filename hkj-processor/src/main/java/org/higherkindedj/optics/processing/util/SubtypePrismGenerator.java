@@ -12,25 +12,83 @@ import java.util.Optional;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.annotation.processing.Messager;
+import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.TypeParameterElement;
+import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeVariable;
+import javax.lang.model.util.ElementFilter;
+import javax.lang.model.util.Elements;
 import org.higherkindedj.optics.Prism;
 
 /**
- * The prism factory method for one permitted subtype of a sealed type.
+ * The prism factory methods for the permitted subtypes of a sealed type, and for the constants of
+ * an enum.
  *
- * <p>{@code @GeneratePrisms} writes this method into a companion class beside the sealed type, and
- * {@code @ImportOptics} writes the same method into a generated class beside the spec. The two
- * differ only in which messager reports a rejection and which annotation the diagnostic names, so
- * they ask for the method here rather than each holding a copy: the wording of the rejection is
- * asserted by tests on both sides, and two copies would let it drift on one.
+ * <p>{@code @GeneratePrisms} writes these methods into a companion class beside the sealed type or
+ * enum, and {@code @ImportOptics} writes the same methods into a generated class beside the spec.
+ * One body for both keeps the prism's shape, and the warnings it suppresses, from drifting between
+ * them. The two differ only in which messager reports a rejection and which annotation the
+ * diagnostic names, so they ask for the method here rather than each holding a copy: the wording of
+ * the rejection is asserted by tests on both sides, and two copies would let it drift on one.
  */
 public final class SubtypePrismGenerator {
 
   private SubtypePrismGenerator() {}
+
+  /**
+   * The constants of an enum, in declaration order, each of which gets a prism.
+   *
+   * @param enumType the enum
+   * @return its constants
+   */
+  public static List<VariableElement> enumConstantsOf(TypeElement enumType) {
+    return ElementFilter.fieldsIn(enumType.getEnclosedElements()).stream()
+        .filter(field -> field.getKind() == ElementKind.ENUM_CONSTANT)
+        .toList();
+  }
+
+  /**
+   * Builds the prism factory method for one constant of an enum, which matches that constant by
+   * identity.
+   *
+   * @param elements the round's element utilities, which read a deprecation
+   * @param enumType the enum
+   * @param constant the constant to focus on
+   * @return the factory method
+   */
+  public static MethodSpec enumConstantPrismMethodFor(
+      Elements elements, TypeElement enumType, VariableElement constant) {
+    ClassName enumClassName = ClassName.get(enumType);
+    return MethodSpec.methodBuilder(
+            ProcessorUtils.toMethodName(constant.getSimpleName().toString()))
+        .addJavadoc(
+            "Creates a {@link $T} that focuses on the {@code $L} constant of the {@link $T}"
+                + " enum.\n\n"
+                + "@return A non-null {@code Prism<$T, $T>}.",
+            Prism.class,
+            constant.getSimpleName(),
+            enumClassName,
+            enumClassName,
+            enumClassName)
+        // The prism names the enum and reads the constant.
+        .addAnnotations(
+            ProcessorUtils.memberSuppression(
+                elements, List.of(enumType.asType()), List.of(), Stream.of(constant)))
+        .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+        .returns(
+            ParameterizedTypeName.get(ClassName.get(Prism.class), enumClassName, enumClassName))
+        .addStatement(
+            "return $T.of(source -> source == $T.$L ? $T.of(source) : $T.empty(), value -> value)",
+            Prism.class,
+            enumClassName,
+            constant.getSimpleName(),
+            Optional.class,
+            Optional.class)
+        .build();
+  }
 
   /**
    * Builds the prism factory method for a permitted subtype, or reports why it cannot be written.
@@ -40,6 +98,7 @@ public final class SubtypePrismGenerator {
    * declaration instead would name variables the method never declares. An inner class of a generic
    * class is named under its enclosing class's arguments as well, as {@link #nameUnder} explains.
    *
+   * @param elements the round's element utilities, which read a deprecation
    * @param messager the round's messager, for a rejection
    * @param tag the annotation tag naming the caller, for the diagnostic
    * @param sumType the sealed type
@@ -48,6 +107,7 @@ public final class SubtypePrismGenerator {
    * @return the factory method, or null when the subtype was rejected and an error reported
    */
   public static MethodSpec prismMethodFor(
+      Elements elements,
       Messager messager,
       String tag,
       TypeElement sumType,
@@ -56,7 +116,7 @@ public final class SubtypePrismGenerator {
 
     String methodName = ProcessorUtils.toMethodName(subtype.getSimpleName().toString());
     DeclaredType namedSumType = ProcessorUtils.sumTypeAsNamedBy(sumType, subtype);
-    TypeName sourceTypeName = ProcessorUtils.typeNameOf(namedSumType, targetPackage);
+    TypeName sourceTypeName = ProcessorUtils.typeNameOf(elements, namedSumType, targetPackage);
     if (rejectsUnboundParameter(messager, tag, sumType, subtype, namedSumType)) {
       return null;
     }
@@ -73,7 +133,8 @@ public final class SubtypePrismGenerator {
         messager, tag, sumType, subtype, namedSumType, inScope, declared)) {
       return null;
     }
-    TypeName subTypeName = nameUnder((DeclaredType) subtype.asType(), declared, targetPackage);
+    TypeName subTypeName =
+        nameUnder(elements, (DeclaredType) subtype.asType(), declared, targetPackage);
 
     ParameterizedTypeName prismTypeName =
         ParameterizedTypeName.get(ClassName.get(Prism.class), sourceTypeName, subTypeName);
@@ -89,14 +150,17 @@ public final class SubtypePrismGenerator {
                 ClassName.get(sumType),
                 sourceTypeName,
                 subTypeName)
-            // The prism type is written in the subtype's vocabulary, and the method redeclares the
-            // type parameters it names with their bounds.
-            .addAnnotations(ProcessorUtils.writtenTypesSuppression(namedSumType, declared))
+            // The prism type names the sum type and the subtype, in the subtype's vocabulary, and
+            // the method redeclares the type parameters it names with their bounds.
+            .addAnnotations(
+                ProcessorUtils.memberSuppression(
+                    elements, List.of(namedSumType, subtype.asType()), declared, Stream.empty()))
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
             .returns(prismTypeName);
 
     for (TypeParameterElement typeParameter : declared) {
-      methodBuilder.addTypeVariable(ProcessorUtils.typeVariableOf(typeParameter, targetPackage));
+      methodBuilder.addTypeVariable(
+          ProcessorUtils.typeVariableOf(elements, typeParameter, targetPackage));
     }
 
     return methodBuilder
@@ -125,6 +189,7 @@ public final class SubtypePrismGenerator {
    * Prism<Shape, Shapes<?>.Circle>}. javac proves both casts, so neither draws a warning. An
    * {@code @InstanceOf} target is named the same way, by {@code InstanceOfNarrowing}.
    *
+   * @param elements the round's element utilities, which read a deprecation
    * @param type the subtype's own type, or one of its enclosing types, as {@code asType()} gives
    *     it, so that every argument is a type variable of the class it belongs to
    * @param declared the type parameters the prism method declares
@@ -132,7 +197,10 @@ public final class SubtypePrismGenerator {
    * @return the name, with a wildcard wherever the clause binds nothing
    */
   private static TypeName nameUnder(
-      DeclaredType type, List<TypeParameterElement> declared, String targetPackage) {
+      Elements elements,
+      DeclaredType type,
+      List<TypeParameterElement> declared,
+      String targetPackage) {
     ClassName rawType = ClassName.get((TypeElement) type.asElement());
     List<TypeName> arguments =
         type.getTypeArguments().stream()
@@ -140,13 +208,14 @@ public final class SubtypePrismGenerator {
             .map(
                 parameter ->
                     declared.contains(parameter)
-                        ? ProcessorUtils.typeVariableOf(parameter, targetPackage)
+                        ? ProcessorUtils.typeVariableOf(elements, parameter, targetPackage)
                         : WildcardTypeName.subtypeOf(Object.class))
             .toList();
     // A static member, like a top-level type, has no enclosing instance type: javac reports a
     // NoType for it, and the element's own name is the whole of it.
     if (type.getEnclosingType() instanceof DeclaredType enclosing
-        && nameUnder(enclosing, declared, targetPackage) instanceof ParameterizedTypeName outer) {
+        && nameUnder(elements, enclosing, declared, targetPackage)
+            instanceof ParameterizedTypeName outer) {
       return outer.nestedClass(rawType.simpleName(), arguments);
     }
     return arguments.isEmpty()
