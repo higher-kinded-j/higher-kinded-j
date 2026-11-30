@@ -17,6 +17,8 @@ import com.sun.tools.javac.tree.TreeInfo;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.util.ElementFilter;
 import javax.lang.model.util.Elements;
@@ -303,16 +305,20 @@ public class PathTypeMismatchChecker implements CheckVisitor {
   }
 
   /**
-   * Whether the received Path has the conversion into the expected type, declared or inherited, so
-   * the note never names a method the step cannot call: {@code ListPath} has no {@code
-   * toEitherPath}. A member javac cannot read leaves the note general rather than losing the
-   * report.
+   * Whether the received Path has the conversion into the expected type as a public instance
+   * method, declared or inherited, so the note never names a conversion the step's Path lacks:
+   * {@code ListPath} has no {@code toEitherPath}. A member javac cannot read leaves the note
+   * general rather than losing the report.
    */
   private boolean hasConversion(TypeElement actualType, String expectedType) {
     String conversion = PathTypeRegistry.conversionMethodName(expectedType);
     try {
       return ElementFilter.methodsIn(elements.getAllMembers(actualType)).stream()
-          .anyMatch(method -> method.getSimpleName().contentEquals(conversion));
+          .filter(method -> method.getSimpleName().contentEquals(conversion))
+          .map(ExecutableElement::getModifiers)
+          .anyMatch(
+              modifiers ->
+                  modifiers.contains(Modifier.PUBLIC) && !modifiers.contains(Modifier.STATIC));
     } catch (RuntimeException e) {
       return false;
     }

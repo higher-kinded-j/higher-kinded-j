@@ -434,7 +434,7 @@ class PathTypeMismatchCheckerTest {
           "Path.<String, Integer>right(1) | Path.listPath(List.of(n)) | EitherPath | ListPath",
           "Path.just(1)                   | Path.vtaskPure(n)         | MaybePath  | VTaskPath"
         })
-    @DisplayName("names no conversion the step's Path lacks, though another Path has it")
+    @DisplayName("gives the general hint when the step's Path lacks a conversion another Path has")
     void stepLacksTheConversion(String chain, String step, String expected, String received) {
       Compilation compilation = compileStep(chain, step);
 

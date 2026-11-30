@@ -3,7 +3,10 @@
 package org.higherkindedj.checker;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
+import java.util.function.Function;
+import org.higherkindedj.hkt.effect.Path;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -54,6 +57,18 @@ class DiagnosticMessagesTest {
           .contains(
               " Use conversion methods (toEitherPath, toMaybePath, etc.) or a Path factory to"
                   + " change types.");
+    }
+
+    @Test
+    @DisplayName("ends the general hint as a Path's run-time mismatch message does")
+    @SuppressWarnings({"rawtypes", "unchecked"}) // a raw step reaches the run-time check
+    void pathTypeMismatch_fallbackMatchesTheRunTimeHint() {
+      Function step = n -> Path.right(n);
+      String runTime = catchThrowable(() -> Path.just(1).via(step)).getMessage();
+      String runTimeHint = runTime.substring(runTime.indexOf(" Use conversion methods"));
+
+      assertThat(DiagnosticMessages.pathTypeMismatch("via", "MaybePath", "EitherPath", false))
+          .contains("Each Path type can only chain with the same type." + runTimeHint);
     }
 
     @Test
