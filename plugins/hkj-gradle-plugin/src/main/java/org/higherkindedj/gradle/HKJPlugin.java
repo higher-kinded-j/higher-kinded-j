@@ -52,13 +52,6 @@ public class HKJPlugin implements Plugin<Project> {
   private static final String INSTALL_SKILLS = "hkjInstallSkills";
 
   /**
-   * An argument naming the checker, with or without options: javac takes the first word after
-   * {@code -Xplugin:} as the plugin's name and the rest as its options.
-   */
-  private static final Pattern CHECKER_ARG =
-      Pattern.compile("-Xplugin:HKJChecker(\\s.*)?", Pattern.DOTALL);
-
-  /**
    * A line of a javadoc options file that sets the language level: -source, --source or --release.
    */
   private static final Pattern LANGUAGE_LEVEL_OPTION = Pattern.compile("--?(source|release)\\s.*");
@@ -89,10 +82,10 @@ public class HKJPlugin implements Plugin<Project> {
 
     deps.add("implementation", GROUP_ID + ":hkj-core:" + version);
 
-    // Register annotation processors on every source set's processor classpath so that
-    // all JavaCompile tasks (compileJava, compileTestJava, and any custom source sets
-    // such as integrationTest) can load -Xplugin:HKJChecker. Using sourceSets.all(...)
-    // also wires up source sets added after the plugin is configured.
+    // Register the processors on every source set's processor path, so that each source set's
+    // compile task (compileJava, compileTestJava, and a custom source set's, such as
+    // integrationTest's) loads them. A compile task outside the source sets keeps its own path.
+    // Using sourceSets.all(...) also wires up source sets added after the plugin is configured.
     sourceSets.all(
         sourceSet ->
             deps.add(
@@ -102,6 +95,10 @@ public class HKJPlugin implements Plugin<Project> {
     // Record parameter names in class files: some copy strategies read them, and in Gradle's
     // incremental build javac reads an unchanged merge spec, or a client's unchanged base
     // interface, from its class file, which keeps those names only under this flag.
+    //
+    // -parameters and -implicit:class, unlike the checker's argument, are decided here rather than
+    // as the task runs: javac accepts either twice and applies the last -implicit policy it is
+    // given, so a flag the build adds later does no harm, and the build's own policy still wins.
     project
         .getTasks()
         .withType(JavaCompile.class)
@@ -137,10 +134,10 @@ public class HKJPlugin implements Plugin<Project> {
           .withType(JavaCompile.class)
           .configureEach(
               task -> {
-                List<String> args = task.getOptions().getCompilerArgs();
-                if (!requestsChecker(args)) {
-                  args.add("-Xplugin:HKJChecker");
-                }
+                // Decided as the task runs, to find a checker argument the build adds anywhere
+                task.getOptions()
+                    .getCompilerArgumentProviders()
+                    .add(new CheckerArgument(task.getOptions()));
                 // The checker accesses jdk.compiler internals at compile time
                 task.getOptions().setFork(true);
                 task.getOptions()
@@ -246,16 +243,6 @@ public class HKJPlugin implements Plugin<Project> {
     } catch (IOException e) {
       throw new GradleException("Could not read the javadoc options: " + e.getMessage(), e);
     }
-  }
-
-  /**
-   * Whether the build already names the checker. javac reports a second request for the checker
-   * with other options as a plugin not found, so the plugin adds none beside the build's own. Each
-   * element is read through {@code toString}, as Gradle reads them, since a Groovy build script can
-   * add a {@code GString}.
-   */
-  private static boolean requestsChecker(List<?> args) {
-    return args.stream().map(String::valueOf).anyMatch(arg -> CHECKER_ARG.matcher(arg).matches());
   }
 
   /**
@@ -387,7 +374,7 @@ public class HKJPlugin implements Plugin<Project> {
       compilerArgs.add("--enable-preview");
     }
     if (checks) {
-      compilerArgs.add("-Xplugin:HKJChecker");
+      compilerArgs.add(CheckerArgument.CHECKER);
     }
 
     StringBuilder sb = new StringBuilder();
