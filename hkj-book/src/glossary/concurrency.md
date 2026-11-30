@@ -78,6 +78,44 @@ VTask<Result> result = connResource.use(conn ->
 
 ---
 
+## Memoise (VTask)
+
+**Definition:** `VTask.memoize()` gives a task that makes a cache, and from it a task whose runs share one result. The first run runs the original task, runs that start meanwhile wait for it, and later runs give its value. Making the cache is itself an effect, so each run of a program gets its own. A failure is not cached, and the next run tries again.
+
+**Related:** [Promise (VTask)](#promise-vtask), [Ref (VTask)](#ref-vtask), [Shared State](../monads/vtask_shared_state.md#running-a-task-once-with-memoize), [LazyPath](effect-paths.md#lazypath)
+
+---
+
+## Promise (VTask)
+
+**Definition:** A cell that is completed once and read many times, for handing a value from one task to others running at the same time. `complete(value)` gives `true` when it set the value and `false` when another completion got there first. `get()` waits until a value arrives, parking its virtual thread, and stops when the thread is interrupted.
+
+**Methods:**
+| Method | Use Case |
+|--------|----------|
+| `create()`, `unsafeCreate()` | Make a `Promise` when a task runs, or at once for a `final` field |
+| `complete(value)` | Set the value, if nothing has |
+| `get()`, `tryGet()` | Wait for the value, or give it as a `Maybe` without waiting |
+
+**Related:** [Ref (VTask)](#ref-vtask), [Memoise (VTask)](#memoise-vtask), [Shared State](../monads/vtask_shared_state.md#handing-a-value-over-with-promise)
+
+---
+
+## Ref (VTask)
+
+**Definition:** A mutable cell shared by tasks running at the same time, whose reads and writes are themselves `VTask`s, so nothing happens until the program runs. Each update is atomic, and no update is lost under contention. An update's function may run more than once when another task writes first, so it must be pure. `Ref.of` makes the cell as an effect, and `Ref.unsafeCreate` makes it at once, for a `final` field.
+
+**Methods:**
+| Method | Use Case |
+|--------|----------|
+| `get()`, `set(value)`, `getAndSet(value)` | Read the cell, write it, or both in one step |
+| `update(f)`, `updateAndGet(f)`, `getAndUpdate(f)` | Apply a pure function atomically |
+| `modify(f)` | Store a new value and give a result worked out from the old one |
+
+**Related:** [Promise (VTask)](#promise-vtask), [Memoise (VTask)](#memoise-vtask), [Shared State](../monads/vtask_shared_state.md#a-count-kept-by-many-tasks)
+
+---
+
 ## Resilience Combinators
 
 **Definition:** A single `with*` vocabulary for wrapping a computation in a resilience policy: `withRetry`, `withTimeout`, `withCircuitBreaker`, and `withBulkhead`, available across the Path family. On the lazy carriers (`IOPath`, `VTaskPath`, [VResultPath](effect-paths.md#vresultpath)) they chain as instance methods; on the eager `EitherPath` the same combinators are static, taking the step as a `Supplier`, because resilience wraps a *computation* and an eager path has already run.

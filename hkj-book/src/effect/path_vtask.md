@@ -329,6 +329,7 @@ VTask<List<User>> users = conn.use(c ->
 For comprehensive documentation on Scope, ScopeJoiner, and Resource, see:
 - [Structured Concurrency](../monads/vtask_scope.md) - Scope and ScopeJoiner
 - [Resource Management](../monads/vtask_resource.md) - Bracket pattern
+- [Shared State](../monads/vtask_shared_state.md) - `Ref`, `Promise` and `memoize()`, which a `VTaskPath` has too
 ~~~
 
 ---

@@ -254,6 +254,13 @@ final class DefaultVTaskPath<A> implements VTaskPath<A> {
     return new DefaultVTaskPath<>(value.detachOnCancel());
   }
 
+  // ===== Memoisation =====
+
+  @Override
+  public VTaskPath<VTaskPath<A>> memoize() {
+    return new DefaultVTaskPath<>(value.memoize().map(DefaultVTaskPath::new));
+  }
+
   // ===== Focus Bridge Methods =====
 
   @Override

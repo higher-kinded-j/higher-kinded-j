@@ -209,6 +209,7 @@
     - [VTask](monads/vtask_monad.md)
       - [Structured Concurrency](monads/vtask_scope.md)
       - [Resource Management](monads/vtask_resource.md)
+      - [Shared State](monads/vtask_shared_state.md)
     - [VStream](monads/vstream.md)
       - [HKT and Type Classes](monads/vstream_hkt.md)
       - [Parallel Operations](monads/vstream_parallel.md)

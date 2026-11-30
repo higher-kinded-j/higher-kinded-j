@@ -282,6 +282,26 @@ public sealed interface VTaskPath<A> extends VTaskKind<A>, Effectful<VTaskPath<?
    */
   VTaskPath<A> detachOnCancel();
 
+  // ===== Memoisation =====
+
+  /**
+   * Returns a VTaskPath that gives a memoised form of this one, whose runs share a single result,
+   * as {@link VTask#memoize()} describes. Making the cache is itself an effect, so each run of the
+   * path this method returns makes a new memoised path, with an empty cache of its own.
+   *
+   * <pre>{@code
+   * VTaskPath<Report> report =
+   *     fetchToken.memoize().via(token ->
+   *         token.via(orders::recent).zipWith(token.via(orders::pending), Report::new));
+   * }</pre>
+   *
+   * <p>A failure is not cached: the runs waiting on a failed run fail with the same exception, and
+   * the next run tries again, so {@code withRetry} around a memoised path retries as expected.
+   *
+   * @return a VTaskPath that gives a memoised form of this one
+   */
+  VTaskPath<VTaskPath<A>> memoize();
+
   // ===== Focus Bridge Methods =====
 
   /**

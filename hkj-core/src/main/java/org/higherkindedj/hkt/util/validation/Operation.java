@@ -126,7 +126,14 @@ public enum Operation {
   CONSTANT("constant"),
   DONE("done"),
   REPEAT("repeat"),
-  ITERATE("iterate");
+  ITERATE("iterate"),
+  // Ref and Promise operations
+  UNSAFE_CREATE("unsafeCreate"),
+  GET_AND_SET("getAndSet"),
+  UPDATE("update"),
+  UPDATE_AND_GET("updateAndGet"),
+  GET_AND_UPDATE("getAndUpdate"),
+  COMPLETE("complete");
 
   Operation(String label) {
     this.label = label;
