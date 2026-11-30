@@ -6,7 +6,6 @@ import com.palantir.javapoet.*;
 import java.io.IOException;
 import java.util.List;
 import java.util.function.Function;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.annotation.processing.Filer;
 import javax.annotation.processing.Messager;
@@ -380,23 +379,11 @@ public class ExternalLensGenerator {
           ProcessorUtils.typeVariableOf(elements, typeParam, targetPackage));
     }
 
-    String typeArguments =
-        typeParameters.stream()
-            .map(p -> p.getSimpleName().toString())
-            .collect(Collectors.joining(", "));
-
-    if (typeArguments.isEmpty()) {
-      methodBuilder.addStatement(
-          "return $L().set($L, source)", ProcessorUtils.escapeKeyword(field.name()), parameterName);
-    } else {
-      // $T, not the simple name: a type parameter named like the companion would shadow it.
-      methodBuilder.addStatement(
-          "return $T.<$L>$L().set($L, source)",
-          lensesClass,
-          typeArguments,
-          ProcessorUtils.escapeKeyword(field.name()),
-          parameterName);
-    }
+    methodBuilder.addStatement(
+        "return $L.set($L, source)",
+        ProcessorUtils.ownCall(
+            lensesClass, typeParameters, ProcessorUtils.escapeKeyword(field.name())),
+        parameterName);
 
     return methodBuilder.build();
   }

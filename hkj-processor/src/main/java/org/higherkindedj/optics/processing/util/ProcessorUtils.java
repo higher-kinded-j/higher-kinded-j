@@ -2767,6 +2767,47 @@ public final class ProcessorUtils {
   }
 
   /**
+   * Whether a method of this name can be called by its bare name. Every name can but {@code yield},
+   * which an unqualified method invocation cannot use (JLS 15.12), so a call to a method of that
+   * name names its class, {@code PersonLenses.yield()}, or its receiver, {@code this.yield()}.
+   *
+   * @param method the name of the method called; must not be null
+   * @return false only for {@code yield}
+   * @since 0.6.0
+   */
+  public static boolean callableUnqualified(CharSequence method) {
+    return !method.toString().equals("yield");
+  }
+
+  /**
+   * The call a generated class makes, from one of its static methods, to another taking no
+   * arguments: {@code name()}, or through {@code owner} where it has to be. A generic owner's call
+   * writes its type arguments, {@code PersonLenses.<T>name()}, and a method {@link
+   * #callableUnqualified} cannot reach is called through the class, {@code PersonLenses.yield()}.
+   * The owner is written as a type, not by its simple name, so that a type parameter named like it
+   * cannot shadow it.
+   *
+   * @param owner the generated class that declares the method; must not be null
+   * @param typeParameters the owner's type parameters, empty where it has none; must not be null
+   * @param method the name of the method called; must not be null
+   * @return the call, ready for a member access such as {@code .get(source)}
+   * @since 0.6.0
+   */
+  public static CodeBlock ownCall(
+      ClassName owner, List<? extends TypeParameterElement> typeParameters, String method) {
+    if (!typeParameters.isEmpty()) {
+      String typeArguments =
+          typeParameters.stream()
+              .map(parameter -> parameter.getSimpleName().toString())
+              .collect(Collectors.joining(", "));
+      return CodeBlock.of("$T.<$L>$L()", owner, typeArguments, method);
+    }
+    return callableUnqualified(method)
+        ? CodeBlock.of("$L()", method)
+        : CodeBlock.of("$T.$L()", owner, method);
+  }
+
+  /**
    * Converts a string to camelCase.
    *
    * <p>Handles various input formats:
