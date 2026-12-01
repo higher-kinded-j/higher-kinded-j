@@ -5,6 +5,8 @@ package org.higherkindedj.spring.web.returnvalue;
 import jakarta.servlet.http.HttpServletResponse;
 import java.util.Map;
 import org.higherkindedj.hkt.effect.TryPath;
+import org.higherkindedj.spring.http.ErrorStatus;
+import org.higherkindedj.spring.http.HttpStatusCarrier;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -29,6 +31,10 @@ import tools.jackson.databind.json.JsonMapper;
  *   <li>{@code Success<A>} → HTTP 200 OK with value as JSON body
  *   <li>{@code Failure<Throwable>} → HTTP 500 Internal Server Error (configurable)
  * </ul>
+ *
+ * <p>A failure that declares its own status, by implementing {@link HttpStatusCarrier} or through
+ * {@link ErrorStatus @ErrorStatus} on its type, is written with that status instead of the
+ * configured one.
  *
  * <p>Exception details can be included or hidden based on configuration (recommended to hide in
  * production).
@@ -111,8 +117,12 @@ public class TryPathReturnValueHandler implements HandlerMethodReturnValueHandle
    */
   private void writeFailureResponse(Throwable throwable, HttpServletResponse response) {
     try {
-      response.setStatus(failureStatus);
+      int status = ErrorResponseStatus.declaredBy(throwable).orElse(failureStatus);
+      response.setStatus(status);
       ErrorResponseHeaders.applyTo(throwable, response);
+      if (JsonResponses.isBodilessStatus(status)) {
+        return;
+      }
       JsonResponses.setJsonContentType(response);
 
       Map<String, Object> errorBody;

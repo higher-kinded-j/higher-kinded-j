@@ -4,6 +4,8 @@ package org.higherkindedj.spring.web.returnvalue;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutionException;
 import org.higherkindedj.hkt.Unit;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -20,5 +22,25 @@ class JsonResponsesTest {
     assertThat(JsonResponses.hasSuccessBody(ok, "value")).isTrue();
     assertThat(JsonResponses.hasSuccessBody(ok, Unit.INSTANCE)).isFalse();
     assertThat(JsonResponses.hasSuccessBody(HttpStatus.NO_CONTENT.value(), "value")).isFalse();
+  }
+
+  @Test
+  @DisplayName("unwraps nested async wrappers down to the first other exception, keeping its cause")
+  void unwrapsNestedAsyncWrappers() {
+    IllegalStateException rootCause = new IllegalStateException("root");
+    IllegalArgumentException failure = new IllegalArgumentException("failure", rootCause);
+    Throwable wrapped =
+        new CompletionException(new ExecutionException(new CompletionException(failure)));
+
+    assertThat(JsonResponses.unwrapAsyncException(wrapped)).isSameAs(failure);
+    assertThat(JsonResponses.unwrapAsyncException(failure)).isSameAs(failure);
+  }
+
+  @Test
+  @DisplayName("keeps a wrapper that has no cause")
+  void keepsAWrapperWithNoCause() {
+    CompletionException empty = new CompletionException("no cause", null);
+
+    assertThat(JsonResponses.unwrapAsyncException(new CompletionException(empty))).isSameAs(empty);
   }
 }

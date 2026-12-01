@@ -12,9 +12,11 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
 import java.util.HashMap;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
+import org.higherkindedj.spring.http.HttpHeaderCarrier;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -56,6 +58,60 @@ class ErrorResponseHeadersTest {
   }
 
   record PlainError(String msg) {}
+
+  /** An error bag that carries its own header and is Iterable but not a Collection. */
+  record ThrottledBatch(List<String> items) implements Iterable<String>, HttpHeaderCarrier {
+    @Override
+    public Iterator<String> iterator() {
+      return items.iterator();
+    }
+
+    @Override
+    public Map<String, String> headers() {
+      return Map.of("Retry-After", "30");
+    }
+  }
+
+  /** An error written against the deprecated type, as a 0.5.x application has it. */
+  @SuppressWarnings("removal") // the deprecated type is what this test exercises
+  record LegacyThrottledError(int seconds)
+      implements org.higherkindedj.spring.web.returnvalue.HttpHeaderCarrier {
+    @Override
+    public Map<String, String> headers() {
+      return Map.of("Retry-After", Integer.toString(seconds));
+    }
+  }
+
+  @Test
+  @DisplayName("Applies the headers of an error that implements the deprecated HttpHeaderCarrier")
+  void deprecatedCarrierStillApplies() {
+    ErrorResponseHeaders.applyTo(new LegacyThrottledError(15), response);
+
+    verify(response).addHeader("Retry-After", "15");
+  }
+
+  @Test
+  @DisplayName("Reads a payload's own headers from the original, not the materialised copy")
+  void ownHeadersReadFromTheOriginal() {
+    ThrottledBatch batch = new ThrottledBatch(List.of("a"));
+
+    ErrorResponseHeaders.applyTo(batch, List.copyOf(batch.items()), response);
+
+    verify(response).addHeader("Retry-After", "30");
+  }
+
+  @Test
+  @DisplayName("Reads element headers from the copy, never iterating the original")
+  void elementHeadersReadFromTheCopy() {
+    Iterable<Object> exhausted =
+        () -> {
+          throw new AssertionError("the original was iterated");
+        };
+
+    ErrorResponseHeaders.applyTo(exhausted, List.of(new ThrottledError(5)), response);
+
+    verify(response).addHeader("Retry-After", "5");
+  }
 
   @Test
   @DisplayName("Skips when error is null")

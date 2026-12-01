@@ -8,6 +8,8 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.higherkindedj.hkt.effect.VTaskPath;
 import org.higherkindedj.spring.actuator.HkjMetricsService;
+import org.higherkindedj.spring.http.ErrorStatus;
+import org.higherkindedj.spring.http.HttpStatusCarrier;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -47,6 +49,10 @@ import tools.jackson.databind.json.JsonMapper;
  *   <li>Failed execution → HTTP 500 Internal Server Error (configurable)
  *   <li>Timeout → HTTP 504 Gateway Timeout
  * </ul>
+ *
+ * <p>A failure that declares its own status, by implementing {@link HttpStatusCarrier} or through
+ * {@link ErrorStatus @ErrorStatus} on its type, is written with that status instead of the
+ * configured one.
  *
  * <p>Example usage:
  *
@@ -218,12 +224,15 @@ public class VTaskPathReturnValueHandler implements AsyncHandlerMethodReturnValu
 
   private void writeFailureResponse(Throwable throwable, HttpServletResponse response) {
     try {
-      response.setStatus(failureStatus);
-      JsonResponses.setJsonContentType(response);
-
       Throwable cause = JsonResponses.unwrapAsyncException(throwable);
 
+      int status = ErrorResponseStatus.declaredBy(cause).orElse(failureStatus);
+      response.setStatus(status);
       ErrorResponseHeaders.applyTo(cause, response);
+      if (JsonResponses.isBodilessStatus(status)) {
+        return;
+      }
+      JsonResponses.setJsonContentType(response);
 
       Map<String, Object> errorBody;
       if (includeExceptionDetails) {

@@ -86,7 +86,7 @@ No additional configuration is needed. The starter auto-configures all handlers.
 }
 ```
 
-Error types are mapped to HTTP status codes via pattern matching on the error class name (configurable via `hkj.web.error-status-mappings`).
+Error types are mapped to HTTP status codes by `@ErrorStatus` or `HttpStatusCarrier` on the error, by `ErrorStatusResolver` beans, by `hkj.web.error-status-mappings`, or by pattern matching on the error class name. `ErrorStatusFixtureController` and its slice test exercise each.
 
 ## Testing
 

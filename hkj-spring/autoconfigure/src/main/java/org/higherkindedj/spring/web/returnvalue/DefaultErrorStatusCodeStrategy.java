@@ -13,6 +13,9 @@ import org.jspecify.annotations.Nullable;
  * <p>Resolution order matches {@link ErrorStatusCodeMapper#determineStatusCode(Object, int, Map)}:
  * explicit mapping by simple class name → explicit mapping by fully-qualified class name → token
  * heuristic → {@code defaultStatus}.
+ *
+ * <p>A {@code Left} reaches this strategy only when it declares no status of its own and no {@link
+ * ErrorStatusResolver} answers for it; see {@link ErrorStatusCodeStrategy} for the whole order.
  */
 public final class DefaultErrorStatusCodeStrategy implements ErrorStatusCodeStrategy {
 

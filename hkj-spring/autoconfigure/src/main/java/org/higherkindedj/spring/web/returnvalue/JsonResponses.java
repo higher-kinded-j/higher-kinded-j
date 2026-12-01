@@ -32,8 +32,9 @@ final class JsonResponses {
 
   /**
    * Whether the given status forbids a response body per HTTP semantics: {@code 204 No Content},
-   * {@code 205 Reset Content}, and {@code 304 Not Modified}. Successful response writers must skip
-   * serialisation for these.
+   * {@code 205 Reset Content}, and {@code 304 Not Modified}. Every response writer, success or
+   * error, skips serialisation for these, so an error that declares one is written with its status
+   * and headers and no body.
    *
    * @param status the HTTP status code
    * @return {@code true} when the status must not carry a body
@@ -58,17 +59,21 @@ final class JsonResponses {
   }
 
   /**
-   * Unwraps only the async wrapper exceptions ({@link CompletionException}, {@link
-   * ExecutionException}); a domain exception's own cause chain is preserved.
+   * Unwraps the async wrapper exceptions ({@link CompletionException}, {@link ExecutionException}),
+   * however many are nested, and stops at the first other exception, so a domain exception's own
+   * cause chain is preserved. A {@code VTask} that joins a failed future fails with two: the one
+   * {@code join()} throws, and the one {@code runAsync()} adds.
    *
    * @param throwable the raw failure from an async computation
-   * @return the wrapped cause, or the throwable itself
+   * @return the innermost wrapped cause, or the throwable itself
    */
   static Throwable unwrapAsyncException(Throwable throwable) {
-    return (throwable instanceof CompletionException || throwable instanceof ExecutionException)
-            && throwable.getCause() != null
-        ? throwable.getCause()
-        : throwable;
+    Throwable current = throwable;
+    while ((current instanceof CompletionException || current instanceof ExecutionException)
+        && current.getCause() instanceof Throwable cause) {
+      current = cause;
+    }
+    return current;
   }
 
   /**

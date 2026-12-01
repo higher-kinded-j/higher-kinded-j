@@ -47,11 +47,11 @@ Long `Free`, `State`, `Coyoneda` and `FreeAp` programs run without overflowing t
 
 </div>
 <div class="hkj-spotlight-card">
-<span class="hkj-spotlight-chip">Nullness</span>
+<span class="hkj-spotlight-chip">Spring</span>
 
-**[Generated mappings pass NullAway](../mapping/rules.md#same-typed-containers-cross-as-copies)**
+**[An error type states its own HTTP status](../spring/spring_boot_integration.md#error-status-mapping)**
 
-Copies, guards and `JsonNullable` reads keep what a `@Nullable` component declares.
+`@ErrorStatus(409)` on the variant replaces a class-name table or a naming rule.
 
 </div>
 <div class="hkj-spotlight-card">
@@ -79,6 +79,7 @@ Copies, guards and `JsonNullable` reads keep what a `@Nullable` component declar
 - **A `@GenerateFocus` message that offers a navigator asks first for the renames it needs.** Following its fix line no longer leads into another note or error.
 - **A `@GenerateMapping` bean refusal's fix line compiles once followed**, and names the near miss it passed over, such as `setx(int)` beside `Integer getX()`.
 - **A timeout cancels the task it timed out, as a `Scope`'s timeout does**, so a retried timeout leaves no attempt running.
+- **An error type states its own HTTP status**: `@ErrorStatus(409)` on the variant, where the status used to hide in a class-name table or a naming rule.
 ~~~
 
 ---
@@ -219,6 +220,8 @@ Copies, guards and `JsonNullable` reads keep what a `@Nullable` component declar
 - **An `@HkjHttpClient` client over a deprecated, varargs or raw-typed signature compiles under `-Werror`** ([#1583](https://github.com/higher-kinded-j/higher-kinded-j/issues/1583), [#1590](https://github.com/higher-kinded-j/higher-kinded-j/issues/1590)). The generated facade and `…HttpExchange` restate each method, so such a signature drew warnings there that your own `@SuppressWarnings` cannot reach. They now restate varargs as varargs, and suppress what they draw, such as `rawtypes`, themselves. See [What Gets Generated](../spring/declarative_http_clients.md#what-gets-generated).
 - **A client inheriting a bare `@PathVariable` from a base compiled without `-parameters` is refused** ([#855](https://github.com/higher-kinded-j/higher-kinded-j/issues/855)). The base's class file names the parameter `arg0`, so the client bound `arg0` and the request failed at run time. The processor now says `cannot name the binding of`. Compile the base with `-parameters`, name the binding, or redeclare the method. See [Declarative HTTP Clients](../spring/declarative_http_clients.md#generic-clients).
 - **The starter depends on `spring-boot-starter-webmvc`** ([#1377](https://github.com/higher-kinded-j/higher-kinded-j/issues/1377)). Spring Boot 4 deprecates `spring-boot-starter-web`, which the starter put on every application's classpath. The new starter brings the same modules, so nothing changes at runtime.
+- **An error type states its own HTTP status** ([#799](https://github.com/higher-kinded-j/higher-kinded-j/issues/799)). Put `@ErrorStatus(409)` on a variant, or implement `HttpStatusCarrier` to read the status off the value. Either one is final. An `ErrorStatusResolver` bean places a type you cannot annotate, and passes on the rest. See [Error Status Mapping](../spring/spring_boot_integration.md#error-status-mapping).
+- **A shared API module can declare its errors' statuses** ([#799](https://github.com/higher-kinded-j/higher-kinded-j/issues/799)). `@ErrorStatus`, `HttpStatusCarrier` and `HttpHeaderCarrier` are in the new `hkj-spring-boot-http`, which depends on nothing from Spring. The starter brings it. The old `HttpHeaderCarrier` extends the new one, and is deprecated. See [Deprecated for removal in 0.7.0](#deprecated).
 
 ---
 
@@ -425,6 +428,7 @@ Copies, guards and `JsonNullable` reads keep what a `@Nullable` component declar
 | `FreePath.foldMapWith(interpreter, monad)` | `foldMap(interpreter, monad)` | `ReplaceNaturalTransformationWithNatural` |
 | `FreeApPath.foldMapWith(interpreter, applicative)` | `foldMapKind(interpreter, applicative)` | `ReplaceNaturalTransformationWithNatural` |
 | `WriterPath.listen(log)` | `tell(log)`, which appends the same log. `listen()` reads the log, as `MonadWriter.listen` does | `RenameWriterPathListenToTell`, in `MigrateDeprecationsTo0_7_0` |
+| `HttpHeaderCarrier`, in `org.higherkindedj.spring.web.returnvalue` | `HttpHeaderCarrier`, in `org.higherkindedj.spring.http`, which it extends | `MoveHttpHeaderCarrierToHttpPackage`, in `MigrateDeprecationsTo0_7_0` |
 | `ProcessorUtils.typeNameOf`, `resolvedTypeNameOf` and `typeVariableOf(parameter, targetPackage)`, in their forms that take no `Elements` | The same call with the round's `Elements` first, from `context.elements()` in a generator. In a generator, `context.typeNameOf(type)` replaces `typeNameOf(type, targetPackage)` | By hand |
 | `ProcessorUtils.typeVariableOf(parameter)` | `typeVariableOf(elements, parameter, targetPackage)` | By hand |
 | `TraversableGenerator.generateModifyF(component, recordClassName, allComponents, targetPackage)`, with the built-in generators' final forms of it | The `GenerationContext` form, naming each type with `context.typeNameOf(type)`; `context.targetPackage()` is the same package | By hand |

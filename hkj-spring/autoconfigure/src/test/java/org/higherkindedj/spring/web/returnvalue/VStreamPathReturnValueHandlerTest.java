@@ -20,6 +20,7 @@ import org.higherkindedj.hkt.effect.VStreamPath;
 import org.higherkindedj.hkt.vstream.VStream;
 import org.higherkindedj.hkt.vtask.VTask;
 import org.higherkindedj.spring.actuator.HkjMetricsService;
+import org.higherkindedj.spring.http.ErrorStatus;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -124,6 +125,52 @@ class VStreamPathReturnValueHandlerTest {
                 assertThat(mockResponse.getContentAsString()).contains("boom at start");
                 assertThat(mockResponse.getContentAsString()).doesNotContain("event:");
               });
+    }
+
+    @Test
+    @DisplayName("Failure before the first element takes the status its type declares")
+    void preCommitFailureTakesDeclaredStatus() throws Exception {
+      VStreamPath<Integer> path =
+          Path.vstream(
+              VStream.<Integer>generate(
+                  () -> {
+                    throw new UnavailableFailure();
+                  }));
+
+      handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+
+      await()
+          .atMost(Duration.ofSeconds(2))
+          .pollInterval(Duration.ofMillis(10))
+          .untilAsserted(() -> assertThat(mockResponse.getStatus()).isEqualTo(503));
+    }
+
+    @Test
+    @DisplayName("A checked failure before the first element takes the status its type declares")
+    void preCommitCheckedFailureTakesDeclaredStatus() throws Exception {
+      VStreamPath<Integer> path = Path.vstream(VStream.<Integer>fail(new CheckedUnavailable()));
+
+      handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+
+      await()
+          .atMost(Duration.ofSeconds(2))
+          .pollInterval(Duration.ofMillis(10))
+          .untilAsserted(() -> assertThat(mockResponse.getStatus()).isEqualTo(503));
+    }
+
+    @Test
+    @DisplayName("A declared status that forbids a body is written with its headers and no body")
+    void bodilessStatusWritesNoBody() throws Exception {
+      VStreamPath<Integer> path = Path.vstream(VStream.<Integer>fail(new NotModifiedFailure()));
+
+      handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+
+      await()
+          .atMost(Duration.ofSeconds(2))
+          .pollInterval(Duration.ofMillis(10))
+          .untilAsserted(() -> assertThat(mockResponse.getStatus()).isEqualTo(304));
+      assertThat(mockResponse.getHeader("ETag")).isEqualTo(NotModifiedFailure.ETAG);
+      assertThat(mockResponse.getContentAsString()).isEmpty();
     }
 
     @Test
@@ -311,6 +358,14 @@ class VStreamPathReturnValueHandlerTest {
         brokenWriter = new PrintWriter(failing, false);
       }
       return brokenWriter;
+    }
+  }
+
+  /** A checked failure that declares its own status, which a pull wraps on the way out. */
+  @ErrorStatus(503)
+  static class CheckedUnavailable extends Exception {
+    CheckedUnavailable() {
+      super("unavailable");
     }
   }
 }

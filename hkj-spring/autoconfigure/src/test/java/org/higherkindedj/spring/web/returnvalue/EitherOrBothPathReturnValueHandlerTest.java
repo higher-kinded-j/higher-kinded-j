@@ -15,6 +15,9 @@ import org.higherkindedj.hkt.Semigroups;
 import org.higherkindedj.hkt.effect.EitherOrBothPath;
 import org.higherkindedj.hkt.effect.Path;
 import org.higherkindedj.hkt.eitherorboth.EitherOrBoth;
+import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
+import org.higherkindedj.spring.http.ErrorStatus;
+import org.higherkindedj.spring.http.HttpHeaderCarrier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -190,6 +193,32 @@ class EitherOrBothPathReturnValueHandlerTest {
       verify(response).setStatus(429);
       verify(response).addHeader("Retry-After", "45");
     }
+
+    @Test
+    @DisplayName("A NonEmptyList of warnings that all declare one status is written with it")
+    void agreedWarningsDeclareTheStatus() {
+      EitherOrBothPathReturnValueHandler custom =
+          new EitherOrBothPathReturnValueHandler(jsonMapper, 500, (error, defaultStatus) -> 418);
+      EitherOrBothPath<NonEmptyList<AccessWarning>, User> path =
+          Path.left(
+              NonEmptyList.of(new AccessWarning("read"), new AccessWarning("write")),
+              NonEmptyList.semigroup());
+      custom.handleReturnValue(path, returnType, mavContainer, webRequest);
+
+      verify(response).setStatus(403);
+    }
+
+    @Test
+    @DisplayName("A declared status that forbids a body is written with its headers and no body")
+    void bodilessStatusWritesNoBody() throws Exception {
+      EitherOrBothPath<NonEmptyList<NotModifiedFailure>, User> path =
+          Path.left(NonEmptyList.of(new NotModifiedFailure()), NonEmptyList.semigroup());
+      handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+
+      verify(response).setStatus(304);
+      verify(response).addHeader("ETag", NotModifiedFailure.ETAG);
+      verify(response, never()).getWriter();
+    }
   }
 
   @Nested
@@ -246,6 +275,9 @@ class EitherOrBothPathReturnValueHandlerTest {
   record User(String id, String email) {}
 
   record UserNotFoundError(String userId) {}
+
+  @ErrorStatus(403)
+  record AccessWarning(String scope) {}
 
   record ThrottledError(int retryAfterSeconds) implements HttpHeaderCarrier {
     @Override

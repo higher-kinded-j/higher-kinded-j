@@ -3,16 +3,24 @@
 package org.higherkindedj.spring.web.returnvalue;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.lang.reflect.Method;
+import java.util.Iterator;
+import java.util.List;
 import java.util.Map;
+import java.util.stream.Stream;
 import org.higherkindedj.hkt.Unit;
 import org.higherkindedj.hkt.effect.EitherPath;
 import org.higherkindedj.hkt.effect.Path;
+import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
+import org.higherkindedj.spring.http.ErrorStatus;
+import org.higherkindedj.spring.http.HttpHeaderCarrier;
+import org.higherkindedj.spring.http.HttpStatusCarrier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -431,10 +439,134 @@ class EitherPathReturnValueHandlerTest {
     }
   }
 
+  @Nested
+  @DisplayName("A status the Left declares for itself")
+  class DeclaredStatusTests {
+
+    /** Builds a handler whose strategy always answers 418, to show when the strategy is reached. */
+    private EitherPathReturnValueHandler teapotHandler() {
+      return new EitherPathReturnValueHandler(jsonMapper, 500, (error, defaultStatus) -> 418);
+    }
+
+    @Test
+    @DisplayName("An HttpStatusCarrier Left is written with its status, not the strategy's")
+    void carrierWinsOverStrategy() throws Exception {
+      teapotHandler()
+          .handleReturnValue(
+              Path.left(new RejectedError(409)), returnType, mavContainer, webRequest);
+
+      verify(response).setStatus(409);
+    }
+
+    @Test
+    @DisplayName("A declared status that forbids a body is written with its headers and no body")
+    void bodilessStatusWritesNoBody() throws Exception {
+      teapotHandler()
+          .handleReturnValue(
+              Path.left(new NotModifiedFailure()), returnType, mavContainer, webRequest);
+
+      verify(response).setStatus(304);
+      verify(response).addHeader("ETag", NotModifiedFailure.ETAG);
+      verify(response, never()).getWriter();
+    }
+
+    @Test
+    @DisplayName("@ErrorStatus wins over a mapping-table entry for the same class")
+    void annotationWinsOverMappingTable() throws Exception {
+      EitherPathReturnValueHandler mappedHandler =
+          new EitherPathReturnValueHandler(
+              jsonMapper, 500, new DefaultErrorStatusCodeStrategy(Map.of("GoneError", 404)));
+
+      mappedHandler.handleReturnValue(
+          Path.left(new GoneError("x")), returnType, mavContainer, webRequest);
+
+      verify(response).setStatus(410);
+    }
+
+    @Test
+    @DisplayName("A collection Left takes the status its elements agree on")
+    void collectionTakesAgreedStatus() throws Exception {
+      teapotHandler()
+          .handleReturnValue(
+              Path.left(NonEmptyList.of(new GoneError("a"), new GoneError("b"))),
+              returnType,
+              mavContainer,
+              webRequest);
+
+      verify(response).setStatus(410);
+    }
+
+    @Test
+    @DisplayName(
+        "An Iterable Left that declares its own status keeps it, though the handler copies it")
+    void iterableLeftKeepsItsOwnDeclaration() throws Exception {
+      teapotHandler()
+          .handleReturnValue(
+              Path.left(new ProblemBag(List.of("a", "b"))), returnType, mavContainer, webRequest);
+
+      verify(response).setStatus(422);
+      printWriter.flush();
+      assertThat(stringWriter.toString()).contains("[\"a\",\"b\"]");
+    }
+
+    @Test
+    @DisplayName("A one-shot Iterable Left takes its elements' status and keeps them in the body")
+    void oneShotLeftKeepsEveryElement() throws Exception {
+      Iterable<GoneError> oneShot = Stream.of(new GoneError("a"), new GoneError("b"))::iterator;
+
+      teapotHandler().handleReturnValue(Path.left(oneShot), returnType, mavContainer, webRequest);
+
+      verify(response).setStatus(410);
+      printWriter.flush();
+      assertThat(stringWriter.toString()).contains("\"a\"").contains("\"b\"");
+    }
+
+    @Test
+    @DisplayName("A collection Left whose elements disagree goes to the strategy")
+    void disagreeingCollectionGoesToStrategy() throws Exception {
+      teapotHandler()
+          .handleReturnValue(
+              Path.left(List.of(new GoneError("a"), new RejectedError(409))),
+              returnType,
+              mavContainer,
+              webRequest);
+
+      verify(response).setStatus(418);
+    }
+
+    @Test
+    @DisplayName("A declared status outside 100 to 999 fails the response")
+    void outOfRangeFails() {
+      assertThatThrownBy(
+              () ->
+                  teapotHandler()
+                      .handleReturnValue(
+                          Path.left(new RejectedError(42)), returnType, mavContainer, webRequest))
+          .isInstanceOf(RuntimeException.class)
+          .hasRootCauseInstanceOf(IllegalStateException.class);
+    }
+  }
+
   // Test DTOs
   record TestUser(String id, String email) {}
 
   record TestComplexObject(String name, int value, boolean active) {}
+
+  /** Carries a status decided per value. */
+  record RejectedError(int httpStatus) implements HttpStatusCarrier {}
+
+  /** An error bag that is Iterable but not a Collection, so the handler copies it to a list. */
+  @ErrorStatus(422)
+  record ProblemBag(List<String> problems) implements Iterable<String> {
+    @Override
+    public Iterator<String> iterator() {
+      return problems.iterator();
+    }
+  }
+
+  /** Declares its status on the type; the mapping table would otherwise answer 404. */
+  @ErrorStatus(410)
+  record GoneError(String id) {}
 
   record TestUserNotFoundError(String userId) {}
 

@@ -32,6 +32,7 @@ include(
     "hkj-gradle-plugin",
     "hkj-maven-plugin",
     // Spring Boot integration modules
+    "hkj-spring:http",
     "hkj-spring:autoconfigure",
     "hkj-spring:client",
     "hkj-spring:client-processor",

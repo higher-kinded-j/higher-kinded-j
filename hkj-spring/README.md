@@ -79,12 +79,15 @@ Return Effect Path types from controllers and the framework automatically:
 - Converts success cases → HTTP 200 with JSON body
 - Converts failure cases → Appropriate HTTP error status with JSON body
 
-Error → Status Code mapping for EitherPath:
-- `*NotFoundError` → 404
-- `*ValidationError` / `*InvalidError` → 400
-- `*AuthorizationError` / `*ForbiddenError` → 403
-- `*AuthenticationError` / `*UnauthorizedError` → 401
+Error → Status Code mapping for EitherPath, first answer wins:
+- `@ErrorStatus(409)` on the error type, or `HttpStatusCarrier` on the value
+- `ErrorStatusResolver` beans, for a configured threshold or a type you cannot annotate
+- `hkj.web.error-status-mappings`, keyed by class name
+- The class-name heuristic: `*NotFoundError` → 404; `*ValidationError` / `*InvalidError` → 400;
+  `*AuthorizationError` / `*ForbiddenError` → 403; `*AuthenticationError` / `*UnauthorizedError` → 401
 - Default → 400 (configurable)
+
+The full order is in [CONFIGURATION.md](CONFIGURATION.md#error-status-resolution-order).
 
 ### Zero Configuration
 
@@ -118,11 +121,11 @@ hkj:
     vtask-failure-status: 500
     vstream-failure-status: 500
 
-    # Per-class overrides (take precedence over the heuristic table)
+    # Per-class overrides (take precedence over the heuristic table;
+    # @ErrorStatus on a type you own takes precedence over both)
     error-status-mappings:
-      MfaAlreadyEnrolledError: 409
-      PaymentDeclinedError: 422
-      MfaThrottledError: 429
+      CardDeclined: 422     # a library's error type you cannot annotate
+      QuotaExceeded: 429
 
     # Exception details (disable in production!)
     try-include-exception-details: false
@@ -262,6 +265,10 @@ Full reference: [HTTP Client Reference](HTTP_CLIENT.md). Narrative guide:
 
 ```
 hkj-spring/
+├── http/              # Spring-free vocabulary an error type declares its response with
+│   ├── ErrorStatus                     # Annotation: an error type's own HTTP status
+│   ├── HttpStatusCarrier               # Mix-in: an error value's own HTTP status
+│   └── HttpHeaderCarrier               # Mix-in for Retry-After / WWW-Authenticate / etc.
 ├── autoconfigure/     # Auto-configuration classes
 │   ├── HkjAutoConfiguration
 │   ├── HkjWebMvcAutoConfiguration
@@ -276,10 +283,12 @@ hkj-spring/
 │   │   ├── VTaskPathReturnValueHandler     # Virtual thread async
 │   │   ├── VStreamPathReturnValueHandler   # Virtual thread SSE streaming
 │   │   ├── FreePathReturnValueHandler      # Effect boundary interpretation
-│   │   ├── ErrorStatusCodeStrategy         # Pluggable error -> HTTP status resolver
+│   │   ├── ErrorStatusResolver             # Partial rule bean: places the errors it knows
+│   │   ├── ErrorStatusCodeStrategy         # Pluggable error -> HTTP status fallback
 │   │   ├── DefaultErrorStatusCodeStrategy  # Mappings + heuristics, registered as default bean
 │   │   ├── ErrorStatusCodeMapper           # Token-aware heuristic helper
-│   │   ├── HttpHeaderCarrier               # Mix-in for Retry-After / WWW-Authenticate / etc.
+│   │   ├── HttpHeaderCarrier               # Deprecated: extends http/HttpHeaderCarrier
+│   │   ├── ErrorResponseStatus             # Internal helper that reads a declared status
 │   │   └── ErrorResponseHeaders            # Internal helper that copies carrier headers
 │   ├── effect/
 │   │   ├── EnableEffectBoundary            # Auto-wire interpreters

@@ -5,15 +5,17 @@
 # toList() on the stream, Try.foldFailureFirst and TryPath.foldFailureFirst
 # become fold, the effect package's NaturalTransformation becomes Natural,
 # with FreePath.foldMapWith renamed foldMap and FreeApPath.foldMapWith renamed
-# foldMapKind, and WriterPath.listen(log) becomes tell(log).
+# foldMapKind, WriterPath.listen(log) becomes tell(log), and the Spring
+# integration's web.returnvalue.HttpHeaderCarrier becomes http.HttpHeaderCarrier.
 #
 # Run it with hkj-openrewrite 0.6.x while the project is on 0.6.x: it matches
 # the deprecated signatures, which 0.7.0 removes. toList() compiles against
 # 0.4.x and later. fold takes the failure function first only from 0.6.0, so
 # the rename leaves a file alone unless its foldFailureFirst is deprecated.
 # The rewritten Natural code builds on 0.6.x, where GenericPath.mapK takes a
-# Natural and VStreamTransformations returns one, and the rewritten tell(log)
-# on 0.6.x, where WriterPath first has it.
+# Natural and VStreamTransformations returns one, the rewritten tell(log)
+# on 0.6.x, where WriterPath first has it, and the new HttpHeaderCarrier on
+# 0.6.x, where hkj-spring-boot-http first has it.
 #
 # Usage:
 #   rewrite {
@@ -36,7 +38,9 @@ description: >-
   NaturalTransformation becomes Natural, which it extends, and
   FreePath.foldMapWith and FreeApPath.foldMapWith become foldMap and
   foldMapKind, which take a Natural. WriterPath.listen(log), which appends to
-  the log, becomes tell(log), which appends the same log.
+  the log, becomes tell(log), which appends the same log. Each use of the
+  Spring integration's web.returnvalue.HttpHeaderCarrier becomes
+  http.HttpHeaderCarrier, which it extends.
 tags:
   - higher-kinded-j
   - migration
@@ -46,6 +50,7 @@ recipeList:
   - org.higherkindedj.openrewrite.RenameTryFoldFailureFirst
   - org.higherkindedj.openrewrite.ReplaceNaturalTransformationWithNatural
   - org.higherkindedj.openrewrite.RenameWriterPathListenToTell
+  - org.higherkindedj.openrewrite.MoveHttpHeaderCarrierToHttpPackage
 
 ---
 type: specs.openrewrite.org/v1beta/recipe
@@ -119,4 +124,26 @@ recipeList:
   - org.openrewrite.java.ChangeMethodName:
       methodPattern: org.higherkindedj.hkt.effect.WriterPath listen(*)
       newMethodName: tell
+      ignoreDefinition: true
+
+---
+type: specs.openrewrite.org/v1beta/recipe
+name: org.higherkindedj.openrewrite.MoveHttpHeaderCarrierToHttpPackage
+displayName: web.returnvalue.HttpHeaderCarrier -> http.HttpHeaderCarrier
+description: >-
+  org.higherkindedj.spring.web.returnvalue.HttpHeaderCarrier, deprecated in
+  0.6.0 for removal in 0.7.0, extends
+  org.higherkindedj.spring.http.HttpHeaderCarrier, which has the same
+  headers() method. The new type is in hkj-spring-boot-http, which depends on
+  nothing from Spring, so a shared API module can implement it. Every use of
+  the old type becomes the new one. Run it while the project is on 0.6.x,
+  where both exist.
+tags:
+  - higher-kinded-j
+  - spring
+  - deprecation
+recipeList:
+  - org.openrewrite.java.ChangeType:
+      oldFullyQualifiedTypeName: org.higherkindedj.spring.web.returnvalue.HttpHeaderCarrier
+      newFullyQualifiedTypeName: org.higherkindedj.spring.http.HttpHeaderCarrier
       ignoreDefinition: true

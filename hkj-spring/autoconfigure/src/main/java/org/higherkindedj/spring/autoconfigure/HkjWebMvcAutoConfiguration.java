@@ -12,6 +12,7 @@ import org.higherkindedj.spring.web.returnvalue.DefaultErrorStatusCodeStrategy;
 import org.higherkindedj.spring.web.returnvalue.EitherOrBothPathReturnValueHandler;
 import org.higherkindedj.spring.web.returnvalue.EitherPathReturnValueHandler;
 import org.higherkindedj.spring.web.returnvalue.ErrorStatusCodeStrategy;
+import org.higherkindedj.spring.web.returnvalue.ErrorStatusResolver;
 import org.higherkindedj.spring.web.returnvalue.FreePathReturnValueHandler;
 import org.higherkindedj.spring.web.returnvalue.IOPathReturnValueHandler;
 import org.higherkindedj.spring.web.returnvalue.MaybePathReturnValueHandler;
@@ -22,6 +23,7 @@ import org.higherkindedj.spring.web.returnvalue.ValidationPathReturnValueHandler
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.SmartInitializingSingleton;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
@@ -107,10 +109,10 @@ public class HkjWebMvcAutoConfiguration {
 
   /**
    * Default {@link ErrorStatusCodeStrategy} that combines the {@code hkj.web.error-status-mappings}
-   * property table with the heuristics in {@code ErrorStatusCodeMapper}. Adopters who need
-   * field-aware mappings (e.g. {@code MfaThrottledError.retryAfter() ≥ N → 503}) can replace this
-   * by declaring their own bean of type {@link ErrorStatusCodeStrategy}; the
-   * {@code @ConditionalOnMissingBean} guard ensures the user bean wins.
+   * property table with the heuristics in {@code ErrorStatusCodeMapper}. To place a few errors,
+   * declare {@link ErrorStatusResolver} beans, which answer before this strategy; to replace the
+   * whole table-and-heuristic resolution, declare a bean of type {@link ErrorStatusCodeStrategy},
+   * and the {@code @ConditionalOnMissingBean} guard lets it win.
    *
    * @param properties the HKJ configuration properties
    * @return the default error status code strategy
@@ -146,6 +148,7 @@ public class HkjWebMvcAutoConfiguration {
    * @param jsonMapper The Jackson 3.x JsonMapper bean for JSON serialisation
    * @param applicationContext The application context
    * @param errorStatusCodeStrategy The strategy that maps an error value to an HTTP status code
+   * @param errorStatusResolvers The resolvers asked, in order, before the strategy
    * @param metricsService The metrics service for recording handler invocations (may be null)
    * @return WebMvcRegistrations that customise the handler adapter
    */
@@ -155,6 +158,7 @@ public class HkjWebMvcAutoConfiguration {
       JsonMapper jsonMapper,
       ApplicationContext applicationContext,
       ErrorStatusCodeStrategy errorStatusCodeStrategy,
+      ObjectProvider<ErrorStatusResolver> errorStatusResolvers,
       @Autowired(required = false) @Nullable HkjMetricsService metricsService) {
     return new WebMvcRegistrations() {
       @Override
@@ -163,6 +167,13 @@ public class HkjWebMvcAutoConfiguration {
           @Override
           public void afterPropertiesSet() {
             super.afterPropertiesSet();
+
+            // Every resolver bean answers before the strategy, the default or a custom one
+            List<ErrorStatusResolver> resolvers = errorStatusResolvers.orderedStream().toList();
+            ErrorStatusCodeStrategy statusStrategy =
+                resolvers.isEmpty()
+                    ? errorStatusCodeStrategy
+                    : ErrorStatusResolver.firstOf(resolvers).orElse(errorStatusCodeStrategy);
 
             // Get the current list of handlers
             List<HandlerMethodReturnValueHandler> originalHandlers =
@@ -176,7 +187,7 @@ public class HkjWebMvcAutoConfiguration {
             if (webConfig.isEitherPathEnabled()) {
               newHandlers.add(
                   new EitherPathReturnValueHandler(
-                      jsonMapper, webConfig.getDefaultErrorStatus(), errorStatusCodeStrategy));
+                      jsonMapper, webConfig.getDefaultErrorStatus(), statusStrategy));
             }
 
             if (webConfig.isMaybePathEnabled()) {
@@ -203,7 +214,7 @@ public class HkjWebMvcAutoConfiguration {
             if (webConfig.isEitherOrBothPathEnabled()) {
               newHandlers.add(
                   new EitherOrBothPathReturnValueHandler(
-                      jsonMapper, webConfig.getDefaultErrorStatus(), errorStatusCodeStrategy));
+                      jsonMapper, webConfig.getDefaultErrorStatus(), statusStrategy));
             }
 
             if (webConfig.isIoPathEnabled()) {

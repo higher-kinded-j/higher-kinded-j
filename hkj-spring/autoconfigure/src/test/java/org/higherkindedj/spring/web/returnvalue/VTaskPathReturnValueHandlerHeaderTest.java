@@ -7,8 +7,10 @@ import static org.awaitility.Awaitility.await;
 
 import java.time.Duration;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import org.higherkindedj.hkt.effect.Path;
 import org.higherkindedj.hkt.effect.VTaskPath;
+import org.higherkindedj.spring.http.HttpHeaderCarrier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -27,9 +29,9 @@ import org.springframework.web.method.support.ModelAndViewContainer;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Targeted coverage test for the {@link HttpHeaderCarrier} integration line added to {@link
- * VTaskPathReturnValueHandler#writeFailureResponse}. The handler's other tests are in {@link
- * VTaskPathReturnValueHandlerTest}.
+ * Targeted coverage for what {@link VTaskPathReturnValueHandler#writeFailureResponse} reads off a
+ * failure: the headers of an {@link HttpHeaderCarrier} and a status the failure declares. The
+ * handler's other tests are in {@link VTaskPathReturnValueHandlerTest}.
  */
 @ExtendWith(MockitoExtension.class)
 @DisplayName("VTaskPathReturnValueHandler header-carrier coverage")
@@ -84,6 +86,49 @@ class VTaskPathReturnValueHandlerHeaderTest {
         .atMost(Duration.ofSeconds(2))
         .pollInterval(Duration.ofMillis(10))
         .untilAsserted(() -> assertThat(mockResponse.getHeader("Retry-After")).isNull());
+  }
+
+  @Test
+  @DisplayName("Failure whose type carries @ErrorStatus replaces the failure status")
+  void annotatedFailureDeclaresStatus() throws Exception {
+    VTaskPath<String> path = Path.vtaskFail(new UnavailableFailure());
+
+    handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+
+    await()
+        .atMost(Duration.ofSeconds(2))
+        .pollInterval(Duration.ofMillis(10))
+        .untilAsserted(() -> assertThat(mockResponse.getStatus()).isEqualTo(503));
+  }
+
+  @Test
+  @DisplayName("A failure joined from a failed future takes the status its type declares")
+  void joinedFailureDeclaresStatus() throws Exception {
+    // join() wraps the failure once, and runAsync() wraps it again
+    VTaskPath<String> path =
+        Path.vtask(() -> CompletableFuture.<String>failedFuture(new UnavailableFailure()).join());
+
+    handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+
+    await()
+        .atMost(Duration.ofSeconds(2))
+        .pollInterval(Duration.ofMillis(10))
+        .untilAsserted(() -> assertThat(mockResponse.getStatus()).isEqualTo(503));
+  }
+
+  @Test
+  @DisplayName("A declared status that forbids a body is written with its headers and no body")
+  void bodilessStatusWritesNoBody() throws Exception {
+    VTaskPath<String> path = Path.vtaskFail(new NotModifiedFailure());
+
+    handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+
+    await()
+        .atMost(Duration.ofSeconds(2))
+        .pollInterval(Duration.ofMillis(10))
+        .untilAsserted(() -> assertThat(mockResponse.getStatus()).isEqualTo(304));
+    assertThat(mockResponse.getHeader("ETag")).isEqualTo(NotModifiedFailure.ETAG);
+    assertThat(mockResponse.getContentAsString()).isEmpty();
   }
 
   /** Test exception that surfaces a Retry-After header via {@link HttpHeaderCarrier}. */

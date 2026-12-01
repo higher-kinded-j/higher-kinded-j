@@ -3,6 +3,8 @@
 package org.higherkindedj.spring.web.returnvalue;
 
 import java.util.Map;
+import org.higherkindedj.spring.http.ErrorStatus;
+import org.higherkindedj.spring.http.HttpStatusCarrier;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
 
@@ -22,8 +24,10 @@ import org.springframework.http.HttpStatus;
  * <p>The heuristics are applied to a tokenised form of the simple class name (CamelCase split on
  * upper-case boundaries, then lower-cased and bracketed with separators). This means {@code
  * RevalidationError} no longer matches the {@code validation} rule, while {@code MfaNotFoundError}
- * still matches {@code NotFound}. Adopters who need anything beyond this should configure {@link
- * ErrorStatusCodeStrategy} as a Spring bean.
+ * still matches {@code NotFound}. To place an error the table and the heuristic cannot, give its
+ * type {@link ErrorStatus @ErrorStatus}, implement {@link HttpStatusCarrier}, or declare an {@link
+ * ErrorStatusResolver} bean. The handlers read all three before they consult this mapper; a direct
+ * call to {@code determineStatusCode} reads only the table and the heuristic.
  *
  * @see ErrorStatusCodeStrategy
  * @see DefaultErrorStatusCodeStrategy

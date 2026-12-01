@@ -12,6 +12,7 @@ import java.util.Map;
 import org.higherkindedj.hkt.Unit;
 import org.higherkindedj.hkt.effect.IOPath;
 import org.higherkindedj.hkt.effect.Path;
+import org.higherkindedj.spring.http.HttpHeaderCarrier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -308,6 +309,37 @@ class IOPathReturnValueHandlerTest {
               });
       handler.handleReturnValue(path, returnType, mavContainer, webRequest);
       verify(response, never()).addHeader(anyString(), anyString());
+    }
+  }
+
+  @Nested
+  @DisplayName("A status the failure declares for itself")
+  class DeclaredStatusTests {
+
+    @Test
+    @DisplayName("@ErrorStatus on the failure's type replaces the failure status")
+    void annotatedFailureDeclaresStatus() throws Exception {
+      IOPath<TestUser> path =
+          Path.io(
+              () -> {
+                throw new UnavailableFailure();
+              });
+      handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+      verify(response).setStatus(503);
+    }
+
+    @Test
+    @DisplayName("A declared status that forbids a body is written with its headers and no body")
+    void bodilessStatusWritesNoBody() throws Exception {
+      IOPath<TestUser> path =
+          Path.io(
+              () -> {
+                throw new NotModifiedFailure();
+              });
+      handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+      verify(response).setStatus(304);
+      verify(response).addHeader("ETag", NotModifiedFailure.ETAG);
+      verify(response, never()).getWriter();
     }
   }
 

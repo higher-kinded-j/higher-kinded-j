@@ -53,9 +53,11 @@ public class VirtualThreadUserService {
    * <p><b>Known limitation:</b> {@code VTaskPathReturnValueHandler} carries failures as exceptions,
    * not typed {@code Left} values, so folding the {@link UserNotFoundError} into a {@code
    * RuntimeException} here means a missing user maps to the configured VTask failure status
-   * (default 500), <em>not</em> 404 — the per-error-class {@code ErrorStatusCodeStrategy} does not
-   * apply to VTask failures. Endpoints that need {@code Left(UserNotFoundError)} → 404 semantics
-   * should return {@code Either} at the boundary instead (see {@link UserService#findById}).
+   * (default 500), <em>not</em> 404. The per-error-class {@code ErrorStatusCodeStrategy} and the
+   * {@code ErrorStatusResolver} beans do not apply to VTask failures; only a status the exception
+   * declares on its own type, with {@code @ErrorStatus} or {@code HttpStatusCarrier}, does.
+   * Endpoints that need {@code Left(UserNotFoundError)} → 404 semantics should return {@code
+   * Either} at the boundary instead (see {@link UserService#findById}).
    *
    * @param id the user ID to find
    * @return VTaskPath containing the User, or failing with an exception (→ 500)

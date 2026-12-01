@@ -12,6 +12,8 @@ import java.util.Map;
 import org.higherkindedj.hkt.Unit;
 import org.higherkindedj.hkt.effect.Path;
 import org.higherkindedj.hkt.effect.TryPath;
+import org.higherkindedj.spring.http.HttpHeaderCarrier;
+import org.higherkindedj.spring.http.HttpStatusCarrier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -259,6 +261,37 @@ class TryPathReturnValueHandlerTest {
     }
   }
 
+  @Nested
+  @DisplayName("A status the failure declares for itself")
+  class DeclaredStatusTests {
+
+    @Test
+    @DisplayName("@ErrorStatus on the failure's type replaces the failure status")
+    void annotatedFailureDeclaresStatus() throws Exception {
+      TryPath<TestUser> path = Path.failure(new UnavailableFailure());
+      handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+      verify(response).setStatus(503);
+    }
+
+    @Test
+    @DisplayName("An HttpStatusCarrier failure is written with the status it carries")
+    void carrierFailureDeclaresStatus() throws Exception {
+      TryPath<TestUser> path = Path.failure(new RejectedFailure(409));
+      handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+      verify(response).setStatus(409);
+    }
+
+    @Test
+    @DisplayName("A declared status that forbids a body is written with its headers and no body")
+    void bodilessStatusWritesNoBody() throws Exception {
+      TryPath<TestUser> path = Path.failure(new NotModifiedFailure());
+      handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+      verify(response).setStatus(304);
+      verify(response).addHeader("ETag", NotModifiedFailure.ETAG);
+      verify(response, never()).getWriter();
+    }
+  }
+
   /** Test exception that surfaces a Retry-After header via {@link HttpHeaderCarrier}. */
   static class ThrottledFailure extends RuntimeException implements HttpHeaderCarrier {
     private final int seconds;
@@ -271,6 +304,21 @@ class TryPathReturnValueHandlerTest {
     @Override
     public Map<String, String> headers() {
       return Map.of("Retry-After", Integer.toString(seconds));
+    }
+  }
+
+  /** A failure that carries a status decided per value. */
+  static class RejectedFailure extends RuntimeException implements HttpStatusCarrier {
+    private final int httpStatus;
+
+    RejectedFailure(int httpStatus) {
+      super("rejected");
+      this.httpStatus = httpStatus;
+    }
+
+    @Override
+    public int httpStatus() {
+      return httpStatus;
     }
   }
 

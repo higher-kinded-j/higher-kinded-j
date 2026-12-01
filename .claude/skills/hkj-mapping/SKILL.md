@@ -984,9 +984,10 @@ typo is a compile error and the fields are discoverable.
 Timestamps are read from an injected `TimeSource` (see `/hkj-arch`), which is what makes error
 records deterministic in tests.
 
-> **No Spring integration.** `hkj-spring` does not inspect `ErrorEnvelope`. Error -> HTTP status is
-> still resolved by **class name** (`ErrorStatusCodeMapper` / `DefaultErrorStatusCodeStrategy`).
-> Adding `@GenerateErrorEnvelope` does not change your status codes.
+> **No Spring integration.** `hkj-spring` does not inspect `ErrorEnvelope`. Adding
+> `@GenerateErrorEnvelope` does not change your status codes. Give a variant its status with
+> `@ErrorStatus`, or key one off the envelope's `code()` with an `ErrorStatusResolver` bean (see the
+> `hkj-spring` skill).
 
 ---
 
@@ -1051,4 +1052,4 @@ before rearranging the spec.
 | Expecting `asIso()` or `asLens()` where a record wire declares `@Nullable` what a `@NullMarked` domain declares non-null | `parse` refuses that `null`, so no total optic is emitted: call `asValidatedPrism()` or `patch`, or give the pair one nullness |
 | Expecting `asIso()` alongside a derived field | A derived field is recomputed on the round trip, so the mapping is not an identity |
 | Adding `-parameters` by hand with the HKJ plugin applied | The plugin already does it; a build without the plugin does need it |
-| Assuming `@GenerateErrorEnvelope` changes HTTP status codes | It does not. Status is mapped by error **class name** |
+| Assuming `@GenerateErrorEnvelope` changes HTTP status codes | It does not. Status comes from `@ErrorStatus` / `HttpStatusCarrier` on the error, then resolver beans, then the error's **class name** |

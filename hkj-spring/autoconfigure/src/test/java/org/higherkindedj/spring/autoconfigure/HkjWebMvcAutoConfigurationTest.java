@@ -5,9 +5,16 @@ package org.higherkindedj.spring.autoconfigure;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.util.List;
+import java.util.OptionalInt;
+import org.higherkindedj.hkt.effect.EitherPath;
+import org.higherkindedj.hkt.effect.Path;
+import org.higherkindedj.hkt.eitherorboth.EitherOrBoth;
+import org.higherkindedj.spring.http.ErrorStatus;
 import org.higherkindedj.spring.web.returnvalue.DefaultErrorStatusCodeStrategy;
+import org.higherkindedj.spring.web.returnvalue.EitherOrBothPathReturnValueHandler;
 import org.higherkindedj.spring.web.returnvalue.EitherPathReturnValueHandler;
 import org.higherkindedj.spring.web.returnvalue.ErrorStatusCodeStrategy;
+import org.higherkindedj.spring.web.returnvalue.ErrorStatusResolver;
 import org.higherkindedj.spring.web.returnvalue.ValidationPathReturnValueHandler;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -17,9 +24,16 @@ import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
 import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
 import org.springframework.boot.webmvc.autoconfigure.DispatcherServletAutoConfiguration;
 import org.springframework.boot.webmvc.autoconfigure.WebMvcAutoConfiguration;
+import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.MethodParameter;
+import org.springframework.core.annotation.Order;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.method.support.HandlerMethodReturnValueHandler;
+import org.springframework.web.method.support.ModelAndViewContainer;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerAdapter;
 
 /**
@@ -442,6 +456,142 @@ class HkjWebMvcAutoConfigurationTest {
                 assertThat(strategy).isNotInstanceOf(DefaultErrorStatusCodeStrategy.class);
                 assertThat(strategy.statusCodeFor(new Object(), 400)).isEqualTo(418);
               });
+    }
+  }
+
+  @Nested
+  @DisplayName("ErrorStatusResolver beans")
+  class ErrorStatusResolverBeanTests {
+
+    @Test
+    @DisplayName("Resolver beans answer in @Order before the default strategy")
+    void resolversAnswerInOrderBeforeTheDefault() {
+      contextRunner
+          .withUserConfiguration(ResolverConfig.class)
+          .withPropertyValues("hkj.web.error-status-mappings.MissingError=410")
+          .run(
+              context -> {
+                assertThat(statusWritten(context, new MissingError("x"))).isEqualTo(404);
+                assertThat(statusWritten(context, new ThrottledError(90))).isEqualTo(503);
+                assertThat(statusWritten(context, new ThrottledError(30))).isEqualTo(429);
+              });
+    }
+
+    @Test
+    @DisplayName("An error no resolver answers falls through to the mapping table")
+    void unansweredErrorReachesTheMappingTable() {
+      contextRunner
+          .withUserConfiguration(ResolverConfig.class)
+          .withPropertyValues("hkj.web.error-status-mappings.OtherError=422")
+          .run(context -> assertThat(statusWritten(context, new OtherError())).isEqualTo(422));
+    }
+
+    @Test
+    @DisplayName("Resolver beans answer before a custom strategy too")
+    void resolversAnswerBeforeACustomStrategy() {
+      contextRunner
+          .withUserConfiguration(ResolverConfig.class, CustomStrategyConfig.class)
+          .run(
+              context -> {
+                assertThat(statusWritten(context, new MissingError("x"))).isEqualTo(404);
+                assertThat(statusWritten(context, new OtherError())).isEqualTo(418);
+              });
+    }
+
+    @Test
+    @DisplayName("Resolver beans reach the EitherOrBothPath handler too")
+    void resolversReachTheEitherOrBothHandler() {
+      contextRunner
+          .withUserConfiguration(ResolverConfig.class)
+          .run(
+              context ->
+                  assertThat(eitherOrBothStatusWritten(context, new MissingError("x")))
+                      .isEqualTo(404));
+    }
+
+    @Test
+    @DisplayName("A status the Left declares for itself wins over every resolver")
+    void declaredStatusWinsOverResolvers() {
+      contextRunner
+          .withUserConfiguration(ResolverConfig.class)
+          .run(context -> assertThat(statusWritten(context, new GoneError())).isEqualTo(410));
+    }
+  }
+
+  /** Writes {@code Left(error)} through the registered Either handler and returns its status. */
+  private static int statusWritten(ApplicationContext context, Object error) throws Exception {
+    return statusWritten(context, EitherPathReturnValueHandler.class, Path.left(error));
+  }
+
+  /**
+   * Writes {@code Left(error)} through the registered EitherOrBoth handler and returns its status.
+   */
+  private static int eitherOrBothStatusWritten(ApplicationContext context, Object error)
+      throws Exception {
+    return statusWritten(
+        context, EitherOrBothPathReturnValueHandler.class, EitherOrBoth.left(error));
+  }
+
+  /** Writes {@code returnValue} through the registered handler of type {@code handlerType}. */
+  private static int statusWritten(
+      ApplicationContext context,
+      Class<? extends HandlerMethodReturnValueHandler> handlerType,
+      Object returnValue)
+      throws Exception {
+    HandlerMethodReturnValueHandler handler =
+        context.getBean(RequestMappingHandlerAdapter.class).getReturnValueHandlers().stream()
+            .filter(handlerType::isInstance)
+            .findFirst()
+            .orElseThrow();
+    MockHttpServletResponse response = new MockHttpServletResponse();
+    handler.handleReturnValue(
+        returnValue,
+        new MethodParameter(Endpoints.class.getMethod("left"), -1),
+        new ModelAndViewContainer(),
+        new ServletWebRequest(new MockHttpServletRequest(), response));
+    return response.getStatus();
+  }
+
+  record MissingError(String id) {}
+
+  record ThrottledError(int retryAfterSeconds) {}
+
+  record OtherError() {}
+
+  @ErrorStatus(410)
+  record GoneError() {}
+
+  /** Supplies a method for the handler's return-type parameter. */
+  static class Endpoints {
+    public EitherPath<Object, String> left() {
+      return Path.left("unused");
+    }
+  }
+
+  @Configuration
+  static class ResolverConfig {
+    // Declared before the @Order(1) bean, so registration order alone would put it first
+    @Bean
+    @Order(2)
+    ErrorStatusResolver laterRuleForMissing() {
+      return error -> error instanceof MissingError ? OptionalInt.of(409) : OptionalInt.empty();
+    }
+
+    @Bean
+    @Order(1)
+    ErrorStatusResolver missing() {
+      return ErrorStatusResolver.forType(MissingError.class, 404);
+    }
+
+    @Bean
+    ErrorStatusResolver goneAsConflict() {
+      return ErrorStatusResolver.forType(GoneError.class, 409);
+    }
+
+    @Bean
+    ErrorStatusResolver throttling() {
+      return ErrorStatusResolver.forType(
+          ThrottledError.class, t -> t.retryAfterSeconds() > 60 ? 503 : 429);
     }
   }
 

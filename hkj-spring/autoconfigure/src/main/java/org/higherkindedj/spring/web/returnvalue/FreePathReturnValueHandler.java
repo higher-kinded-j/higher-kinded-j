@@ -6,6 +6,8 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.util.Map;
 import org.higherkindedj.hkt.effect.FreePath;
 import org.higherkindedj.hkt.effect.boundary.EffectBoundary;
+import org.higherkindedj.spring.http.ErrorStatus;
+import org.higherkindedj.spring.http.HttpStatusCarrier;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -24,7 +26,9 @@ import tools.jackson.databind.json.JsonMapper;
  *
  * <p>This handler is the ninth return value handler in the hkj-spring family. It follows the same
  * pattern as {@link IOPathReturnValueHandler}: detect the return type, interpret, serialise the
- * result, and map errors to HTTP status codes.
+ * result, and map errors to HTTP status codes. An interpretation failure is written with {@code
+ * hkj.web.free-path-failure-status}, unless it declares its own status by implementing {@link
+ * HttpStatusCarrier} or through {@link ErrorStatus @ErrorStatus} on its type.
  *
  * <p>The handler looks up a single {@link EffectBoundary} bean from the application context. If no
  * bean is found, the handler is effectively a no-op (returns null for unsupported return values).
@@ -125,8 +129,12 @@ public class FreePathReturnValueHandler implements HandlerMethodReturnValueHandl
 
   private void writeFailureResponse(Throwable throwable, HttpServletResponse response) {
     try {
-      response.setStatus(failureStatus);
+      int status = ErrorResponseStatus.declaredBy(throwable).orElse(failureStatus);
+      response.setStatus(status);
       ErrorResponseHeaders.applyTo(throwable, response);
+      if (JsonResponses.isBodilessStatus(status)) {
+        return;
+      }
       JsonResponses.setJsonContentType(response);
 
       Map<String, Object> errorBody;

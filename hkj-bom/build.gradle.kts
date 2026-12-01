@@ -18,6 +18,7 @@ dependencies {
         api(project(":hkj-checker"))
         api(project(":hkj-spring:starter"))
         api(project(":hkj-spring:autoconfigure"))
+        api(project(":hkj-spring:http"))
         api(project(":hkj-spring:client"))
         api(project(":hkj-spring:client-processor"))
         api(project(":hkj-openrewrite"))

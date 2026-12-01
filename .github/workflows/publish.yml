@@ -143,6 +143,7 @@ jobs:
           echo "    - io.github.higher-kinded-j:hkj-gradle-plugin:$VERSION"
           echo "    - io.github.higher-kinded-j:hkj-maven-plugin:$VERSION"
           echo "    - io.github.higher-kinded-j:hkj-spring-boot-autoconfigure:$VERSION"
+          echo "    - io.github.higher-kinded-j:hkj-spring-boot-http:$VERSION"
           echo "    - io.github.higher-kinded-j:hkj-spring-boot-starter:$VERSION"
           echo "    - io.github.higher-kinded-j:hkj-spring-boot-client:$VERSION"
           echo "    - io.github.higher-kinded-j:hkj-spring-boot-client-processor:$VERSION"

@@ -5,6 +5,8 @@ package org.higherkindedj.spring.web.returnvalue;
 import jakarta.servlet.http.HttpServletResponse;
 import java.util.Map;
 import org.higherkindedj.hkt.effect.IOPath;
+import org.higherkindedj.spring.http.ErrorStatus;
+import org.higherkindedj.spring.http.HttpStatusCarrier;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -38,6 +40,10 @@ import tools.jackson.databind.json.JsonMapper;
  *   <li>Successful execution → HTTP 200 OK with result as JSON body
  *   <li>Failed execution → HTTP 500 Internal Server Error (configurable)
  * </ul>
+ *
+ * <p>A failure that declares its own status, by implementing {@link HttpStatusCarrier} or through
+ * {@link ErrorStatus @ErrorStatus} on its type, is written with that status instead of the
+ * configured one.
  *
  * <p>Example usage:
  *
@@ -117,8 +123,12 @@ public class IOPathReturnValueHandler implements HandlerMethodReturnValueHandler
    */
   private void writeFailureResponse(Throwable throwable, HttpServletResponse response) {
     try {
-      response.setStatus(failureStatus);
+      int status = ErrorResponseStatus.declaredBy(throwable).orElse(failureStatus);
+      response.setStatus(status);
       ErrorResponseHeaders.applyTo(throwable, response);
+      if (JsonResponses.isBodilessStatus(status)) {
+        return;
+      }
       JsonResponses.setJsonContentType(response);
 
       Map<String, Object> errorBody;

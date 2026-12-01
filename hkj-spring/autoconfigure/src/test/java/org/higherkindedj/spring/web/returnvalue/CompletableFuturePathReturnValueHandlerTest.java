@@ -12,6 +12,7 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import org.higherkindedj.hkt.effect.CompletableFuturePath;
 import org.higherkindedj.hkt.effect.Path;
+import org.higherkindedj.spring.http.HttpHeaderCarrier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -328,6 +329,45 @@ class CompletableFuturePathReturnValueHandlerTest {
           .atMost(Duration.ofSeconds(2))
           .pollInterval(Duration.ofMillis(10))
           .untilAsserted(() -> assertThat(mockResponse.getHeader("Retry-After")).isNull());
+    }
+  }
+
+  @Nested
+  @DisplayName("A status the failure declares for itself")
+  class DeclaredStatusTests {
+
+    @Test
+    @DisplayName("The cause's @ErrorStatus replaces the failure status, read through a wrapper")
+    void wrappedCauseDeclaresStatus() throws Exception {
+      CompletableFuturePath<TestUser> path =
+          Path.future(
+              CompletableFuture.supplyAsync(
+                  () -> {
+                    throw new UnavailableFailure();
+                  }));
+
+      handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+
+      await()
+          .atMost(Duration.ofSeconds(2))
+          .pollInterval(Duration.ofMillis(10))
+          .untilAsserted(() -> assertThat(mockResponse.getStatus()).isEqualTo(503));
+    }
+
+    @Test
+    @DisplayName("A declared status that forbids a body is written with its headers and no body")
+    void bodilessStatusWritesNoBody() throws Exception {
+      CompletableFuturePath<TestUser> path =
+          Path.future(CompletableFuture.failedFuture(new NotModifiedFailure()));
+
+      handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+
+      await()
+          .atMost(Duration.ofSeconds(2))
+          .pollInterval(Duration.ofMillis(10))
+          .untilAsserted(() -> assertThat(mockResponse.getStatus()).isEqualTo(304));
+      assertThat(mockResponse.getHeader("ETag")).isEqualTo(NotModifiedFailure.ETAG);
+      assertThat(mockResponse.getContentAsString()).isEmpty();
     }
   }
 

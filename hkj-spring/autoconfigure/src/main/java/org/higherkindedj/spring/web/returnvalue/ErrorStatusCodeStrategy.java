@@ -2,30 +2,39 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.spring.web.returnvalue;
 
+import org.higherkindedj.spring.http.ErrorStatus;
+import org.higherkindedj.spring.http.HttpStatusCarrier;
+
 /**
- * Strategy for resolving the HTTP status code carried by an error value emitted from an Effect Path
- * handler.
+ * Strategy for resolving the HTTP status code of an {@code EitherPath} or {@code EitherOrBothPath}
+ * {@code Left} that nothing more specific has placed.
  *
- * <p>The auto-configuration registers a {@link DefaultErrorStatusCodeStrategy} bean by default,
- * combining the {@code hkj.web.error-status-mappings} property map with the built-in heuristics in
- * {@link ErrorStatusCodeMapper}. Adopters who need finer control — for example, mapping a single
- * error class to different status codes based on its fields ({@code MfaThrottledError.retryAfter()
- * ≥ N → 503}) — can replace it by declaring their own bean of this type:
+ * <p>The status of a {@code Left} is resolved in this order, and the first answer wins:
  *
- * <pre>{@code
- * @Bean
- * ErrorStatusCodeStrategy errorStatusCodeStrategy() {
- *     return (error, defaultStatus) -> switch (error) {
- *         case MfaThrottledError t when t.retryAfter() > 60 -> 503;
- *         case MfaThrottledError ignored -> 429;
- *         default -> ErrorStatusCodeMapper.determineStatusCode(error, defaultStatus);
- *     };
- * }
- * }</pre>
+ * <ol>
+ *   <li>The value's own {@link HttpStatusCarrier#httpStatus()}.
+ *   <li>{@link ErrorStatus @ErrorStatus} on the value's class or a supertype.
+ *   <li>For a collection {@code Left}, the status every element declares by the two rules above,
+ *       when they all declare the same one.
+ *   <li>The {@link ErrorStatusResolver} beans, in {@code @Order}.
+ *   <li>This strategy. The auto-configured {@link DefaultErrorStatusCodeStrategy} consults the
+ *       {@code hkj.web.error-status-mappings} table, then the class-name heuristic in {@link
+ *       ErrorStatusCodeMapper}, then the configured default status.
+ * </ol>
  *
- * <p>Implementations are invoked once per error response on the request thread (or the async
- * completion thread for {@code CompletableFuturePath} / {@code VTaskPath}), so they should be
- * thread-safe and side-effect-free.
+ * <p>To change one answer, declare an {@link ErrorStatusResolver} bean rather than a strategy: a
+ * resolver says only what it knows and leaves the rest of the resolution as it is. Declare a bean
+ * of this type only to replace the table-and-heuristic resolution as a whole; the default backs off
+ * when one exists. A status the value declares for itself, through {@link HttpStatusCarrier} or
+ * {@link ErrorStatus @ErrorStatus}, is final and never reaches a strategy.
+ *
+ * <p>A handler invokes the strategy at most once per error response, on the request thread, and
+ * only when no earlier rule answers. Implementations should therefore be thread-safe and
+ * side-effect-free.
+ *
+ * @see ErrorStatusResolver
+ * @see HttpStatusCarrier
+ * @see ErrorStatus
  */
 @FunctionalInterface
 public interface ErrorStatusCodeStrategy {
