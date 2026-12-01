@@ -938,6 +938,44 @@ class ComposeEffectsProcessorTest {
               .reduce("", (a, b) -> a + " " + b);
       assertThat(errors).contains("No handler for operation: Foo");
       assertThat(errors).contains("No handler for operation: Bar");
+      assertThat(errors).contains("Expected method: handleFoo(TestOp.Foo)");
+    }
+
+    @Test
+    @DisplayName("A missing handler's message names a top-level operation as declared")
+    void missingHandlerNamesATopLevelOperationAsDeclared() {
+      var algebra =
+          JavaFileObjects.forSourceString(
+              "test.pkg.PrintOp",
+              """
+              package test.pkg;
+
+              public sealed interface PrintOp<A> permits Print {}
+              """);
+      var operation =
+          JavaFileObjects.forSourceString(
+              "test.pkg.Print",
+              """
+              package test.pkg;
+
+              public record Print<A>(String text) implements PrintOp<A> {}
+              """);
+      var interpreter =
+          JavaFileObjects.forSourceString(
+              "test.pkg.PrintInterpreter",
+              """
+              package test.pkg;
+              import org.higherkindedj.hkt.effect.annotation.Handles;
+
+              @Handles(PrintOp.class)
+              public class PrintInterpreter {}
+              """);
+
+      Compilation compilation = compile(algebra, operation, interpreter);
+      assertThat(compilation.errors())
+          .singleElement()
+          .extracting(error -> error.getMessage(null))
+          .isEqualTo("No handler for operation: Print. Expected method: handlePrint(Print)");
     }
 
     @Test

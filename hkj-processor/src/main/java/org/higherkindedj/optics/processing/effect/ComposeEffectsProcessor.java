@@ -5,9 +5,11 @@ package org.higherkindedj.optics.processing.effect;
 import com.google.auto.service.AutoService;
 import com.palantir.javapoet.*;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import javax.annotation.processing.AbstractProcessor;
@@ -677,13 +679,14 @@ public class ComposeEffectsProcessor extends AbstractProcessor {
         continue;
       }
 
-      // Get all permits of the algebra
+      // Keep each permitted operation's name alongside its handler name.
       List<? extends TypeMirror> permits = algebraType.getPermittedSubclasses();
-      Set<String> expectedHandlers = new HashSet<>();
+      Map<String, String> expectedHandlers = new HashMap<>();
       for (TypeMirror permit : permits) {
         Element permitElement = processingEnv.getTypeUtils().asElement(permit);
         if (permitElement != null) {
-          expectedHandlers.add("handle" + permitElement.getSimpleName());
+          expectedHandlers.put(
+              "handle" + permitElement.getSimpleName(), nameInPackage(permitElement));
         }
       }
 
@@ -699,18 +702,17 @@ public class ComposeEffectsProcessor extends AbstractProcessor {
       }
 
       // Report missing handlers
-      for (String expected : expectedHandlers) {
-        if (!foundHandlers.contains(expected)) {
-          String opName = expected.substring("handle".length());
+      for (Map.Entry<String, String> expected : expectedHandlers.entrySet()) {
+        String handlerName = expected.getKey();
+        if (!foundHandlers.contains(handlerName)) {
+          String opName = handlerName.substring("handle".length());
           error(
               "No handler for operation: "
                   + opName
                   + ". Expected method: "
-                  + expected
+                  + handlerName
                   + "("
-                  + algebraType.getSimpleName()
-                  + "."
-                  + opName
+                  + expected.getValue()
                   + ")",
               element);
         }
@@ -718,13 +720,21 @@ public class ComposeEffectsProcessor extends AbstractProcessor {
 
       // Report extra handlers
       for (String found : foundHandlers) {
-        if (!expectedHandlers.contains(found)) {
+        if (!expectedHandlers.containsKey(found)) {
           warning(
               "Handler " + found + " doesn't match any operation in " + algebraType.getSimpleName(),
               element);
         }
       }
     }
+  }
+
+  /** Returns the type's name within its package, including any enclosing types. */
+  private static String nameInPackage(Element type) {
+    Element enclosing = type.getEnclosingElement();
+    return enclosing.getKind().isDeclaredType()
+        ? nameInPackage(enclosing) + "." + type.getSimpleName()
+        : type.getSimpleName().toString();
   }
 
   /**
