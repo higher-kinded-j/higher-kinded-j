@@ -4,7 +4,10 @@ package org.higherkindedj.spring.example.controller;
 
 import java.util.Map;
 import org.higherkindedj.hkt.either.Either;
+import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
+import org.higherkindedj.spring.web.returnvalue.ErrorStatus;
 import org.higherkindedj.spring.web.returnvalue.HttpHeaderCarrier;
+import org.higherkindedj.spring.web.returnvalue.HttpStatusCarrier;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -21,12 +24,20 @@ import org.springframework.web.bind.annotation.RestController;
  * <ul>
  *   <li>Each built-in heuristic ({@code not-found}, {@code validation}, {@code invalid}, {@code
  *       forbidden}, {@code authorization}, {@code authentication}, {@code unauthorized})
- *   <li>Status codes that require explicit {@code hkj.web.error-status-mappings} entries ({@code
+ *   <li>A status declared on the variant's type with {@link ErrorStatus @ErrorStatus} ({@code gone}
+ *       → 410)
+ *   <li>A status read off the value through {@link HttpStatusCarrier} ({@code rejected-forbidden} →
+ *       403, {@code rejected-conflict} → 409)
+ *   <li>Status codes placed by explicit {@code hkj.web.error-status-mappings} entries ({@code
  *       conflict} → 409, {@code unprocessable} → 422)
- *   <li>An error that surfaces a {@code Retry-After} header via {@link HttpHeaderCarrier} ({@code
- *       throttled})
+ *   <li>A status chosen by an {@code ErrorStatusResolver} bean from a field, with a {@code
+ *       Retry-After} header via {@link HttpHeaderCarrier} ({@code throttled} → 429, {@code
+ *       throttled-long} → 503); the bean is in {@code ErrorStatusFixtureConfig}
  *   <li>A no-match variant that should fall through to the configured default ({@code unmapped})
  * </ul>
+ *
+ * <p>The endpoint {@code /api/error-status-fixture/batch} returns a {@code NonEmptyList} of errors
+ * whose every element declares 410, so the collection is written with 410.
  *
  * <p>See {@code ErrorStatusFixtureSliceTest} for the matching assertions and {@code
  * application-error-status-fixture.yml}-style property bindings.
@@ -56,12 +67,30 @@ public class ErrorStatusFixtureController {
           case "authorization" -> new DomainError.AuthorizationError("scope");
           case "authentication" -> new DomainError.AuthenticationError("missing token");
           case "unauthorized" -> new DomainError.UnauthorizedAccess("expired");
+          case "gone" -> new DomainError.AccountClosedError("acct-1");
+          case "rejected-forbidden" -> new DomainError.Rejected(403, "not the owner");
+          case "rejected-conflict" -> new DomainError.Rejected(409, "edited since read");
           case "conflict" -> new DomainError.MfaAlreadyEnrolledError("user-1");
           case "unprocessable" -> new DomainError.PaymentDeclinedError("insufficient funds");
           case "throttled" -> new DomainError.MfaThrottledError(30);
+          case "throttled-long" -> new DomainError.MfaThrottledError(90);
           case "unmapped" -> new DomainError.UnmappedError("opaque");
           default -> throw new IllegalArgumentException("Unknown kind: " + kind);
         });
+  }
+
+  /**
+   * Returns a collection of errors whose every element declares the same status, so the collection
+   * is written with it.
+   *
+   * @return an {@code Either} whose {@code Left} is two closed-account errors
+   */
+  @GetMapping("/batch")
+  public Either<NonEmptyList<DomainError>, String> batch() {
+    return Either.left(
+        NonEmptyList.of(
+            new DomainError.AccountClosedError("acct-1"),
+            new DomainError.AccountClosedError("acct-2")));
   }
 
   /** Sealed domain-error hierarchy that exercises every supported mapping rule. */
@@ -117,22 +146,40 @@ public class ErrorStatusFixtureController {
     record UnauthorizedAccess(String reason) implements DomainError {}
 
     /**
-     * Requires explicit mapping → 409.
+     * Declares 410 on its type, so no mapping or heuristic is consulted.
+     *
+     * @param accountId the closed account identifier
+     */
+    @ErrorStatus(410)
+    record AccountClosedError(String accountId) implements DomainError {}
+
+    /**
+     * Carries a status decided per value: the {@code httpStatus} component implements {@link
+     * HttpStatusCarrier#httpStatus()}.
+     *
+     * @param httpStatus the HTTP status this rejection is written with
+     * @param reason why the request was rejected
+     */
+    record Rejected(int httpStatus, String reason) implements DomainError, HttpStatusCarrier {}
+
+    /**
+     * Placed by an explicit mapping → 409.
      *
      * @param userId the already-enrolled user identifier
      */
     record MfaAlreadyEnrolledError(String userId) implements DomainError {}
 
     /**
-     * Requires explicit mapping → 422.
+     * Placed by an explicit mapping → 422.
      *
      * @param reason the payment decline reason
      */
     record PaymentDeclinedError(String reason) implements DomainError {}
 
     /**
-     * Requires explicit mapping → 429 and surfaces a {@code Retry-After} header by implementing
-     * {@link HttpHeaderCarrier}.
+     * Placed by an {@code ErrorStatusResolver} bean (429, or 503 for a wait over the configured
+     * escalation threshold) and surfaces a {@code Retry-After} header by implementing {@link
+     * HttpHeaderCarrier}.
      *
      * @param retryAfterSeconds the number of seconds to wait before retrying
      */

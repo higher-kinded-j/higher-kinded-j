@@ -42,6 +42,10 @@ import tools.jackson.databind.json.JsonMapper;
  *   <li>Failed completion → HTTP 500 Internal Server Error (configurable)
  * </ul>
  *
+ * <p>A failure that declares its own status, by implementing {@link HttpStatusCarrier} or through
+ * {@link ErrorStatus @ErrorStatus} on its type, is written with that status instead of the
+ * configured one.
+ *
  * <p>Example usage:
  *
  * <pre>{@code
@@ -188,11 +192,10 @@ public class CompletableFuturePathReturnValueHandler
    */
   private void writeFailureResponse(Throwable throwable, HttpServletResponse response) {
     try {
-      response.setStatus(failureStatus);
-      JsonResponses.setJsonContentType(response);
-
       Throwable cause = JsonResponses.unwrapAsyncException(throwable);
 
+      response.setStatus(ErrorResponseStatus.declaredBy(cause).orElse(failureStatus));
+      JsonResponses.setJsonContentType(response);
       ErrorResponseHeaders.applyTo(cause, response);
 
       Map<String, Object> errorBody;

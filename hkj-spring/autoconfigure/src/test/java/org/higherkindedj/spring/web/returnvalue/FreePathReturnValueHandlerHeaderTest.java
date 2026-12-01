@@ -31,9 +31,9 @@ import org.springframework.web.method.support.ModelAndViewContainer;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Targeted coverage test for the {@link HttpHeaderCarrier} integration line added to {@link
- * FreePathReturnValueHandler#writeFailureResponse}. The handler has no general unit-test suite, so
- * this file focuses narrowly on the failure path.
+ * Targeted coverage for what {@link FreePathReturnValueHandler#writeFailureResponse} reads off a
+ * failure: the headers of an {@link HttpHeaderCarrier} and a status the failure declares. The
+ * handler's other tests are in {@link FreePathReturnValueHandlerTest}.
  *
  * <p>The simplest way to reach {@code writeFailureResponse} without standing up a real {@link
  * EffectBoundary} interpreter is to make {@link ApplicationContext#getBean(Class)} throw — the
@@ -95,6 +95,16 @@ class FreePathReturnValueHandlerHeaderTest {
     handler.handleReturnValue(freePath, returnType, mavContainer, webRequest);
 
     verify(response, never()).addHeader("Retry-After", "45");
+  }
+
+  @Test
+  @DisplayName("Failure whose type carries @ErrorStatus replaces the failure status")
+  void annotatedFailureDeclaresStatus() throws Exception {
+    when(applicationContext.getBean(EffectBoundary.class)).thenThrow(new UnavailableFailure());
+
+    handler.handleReturnValue(freePath, returnType, mavContainer, webRequest);
+
+    verify(response).setStatus(503);
   }
 
   /** Lookup failure that doubles as a Retry-After header carrier. */

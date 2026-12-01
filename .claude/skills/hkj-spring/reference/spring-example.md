@@ -16,8 +16,6 @@ hkj-spring/example/
     model/
       User.java                 # Domain record
       DomainError.java          # Sealed error hierarchy
-    config/
-      ErrorStatusMapping.java   # Domain error -> HTTP status mapping
 ```
 
 ---
@@ -31,7 +29,7 @@ public record User(String id, String name, String email) {}
 public sealed interface DomainError {
     record UserNotFound(String id) implements DomainError {}
     record ValidationFailed(List<String> errors) implements DomainError {}
-    record DuplicateEmail(String email) implements DomainError {}
+    @ErrorStatus(409) record DuplicateEmail(String email) implements DomainError {}
 }
 ```
 
@@ -125,7 +123,8 @@ record CreateUserRequest(String name, String email) {}
 
 ## Error Status Mapping
 
-The starter uses the `ErrorStatusCodeMapper` utility, which applies class-name heuristics (no user interface to implement). Design your error class names to trigger the right status codes:
+A variant's status comes from `@ErrorStatus` on its type when it declares one, and otherwise from
+the class-name heuristics (the full order is in SKILL.md's "HTTP Status Code Mapping"):
 
 | Error class name contains... | HTTP status |
 |------------------------------|-------------|
@@ -133,13 +132,13 @@ The starter uses the `ErrorStatusCodeMapper` utility, which applies class-name h
 | `Validation` or `Invalid` | 400 |
 | `Authorization` or `Forbidden` | 403 |
 | `Authentication` or `Unauthorized` | 401 |
-| (default) | configured default (500) |
+| (default) | configured default (500 here) |
 
-In the example above the `DomainError` record names match by design:
+In the example above:
 
 - `UserNotFound` -> 404 (matches `NotFound`)
 - `ValidationFailed` -> 400 (matches `Validation`)
-- `DuplicateEmail` -> 500 (no heuristic match, uses default)
+- `DuplicateEmail` -> 409 (`@ErrorStatus(409)` on the type, so no name has to be bent to fit)
 
 Configure the default status in `application.yml`:
 
@@ -257,5 +256,5 @@ class UserControllerTest {
 1. **Service layer returns functional types** (Either, Validated): explicit error contracts
 2. **Controller is a thin shell**: just delegates to service and returns the result
 3. **Auto-configuration handles conversion**: no manual ResponseEntity construction
-4. **Error status mapping is centralised**: one switch expression, not scattered `@ExceptionHandler` methods
+4. **Error status sits on the error type**: `@ErrorStatus` beside each variant, not scattered `@ExceptionHandler` methods
 5. **Testing is straightforward**: mock the service, assert on status codes and JSON

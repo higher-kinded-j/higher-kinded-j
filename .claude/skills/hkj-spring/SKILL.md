@@ -1,6 +1,6 @@
 ---
 name: hkj-spring
-description: "Higher-Kinded-J Spring Boot integration (hkj-spring-boot-starter). Use PROACTIVELY whenever the working file or task involves: (1) a Spring controller method (@RestController / @GetMapping / @PostMapping / @PutMapping / @PatchMapping / @DeleteMapping) that returns Either, Validated, EitherOrBoth, EitherOrBothPath, EitherPath, MaybePath, ValidationPath, TryPath, IOPath, CompletableFuturePath, VTaskPath, VStreamPath, or FreePath, including a sparse PATCH via @GenerateMapping on an UpdateSpec (updateFrom returning Edits.Accumulated); (2) a sealed interface or sealed hierarchy named DomainError / *Error / *Failure used as the Left of an Either; (3) Jackson 3.x / tools.jackson serialisation of HKJ types, including EitherOrBoth, NonEmptyList and a nested Unit; (4) any application.yml / application.properties key under hkj.web.* (including hkj.web.either-or-both-path-enabled and hkj.web.validation-field-error-status), hkj.json.*, hkj.validation.*, hkj.async.*, hkj.virtual-threads.*, hkj.actuator.*, hkj.security.*, or hkj.effect-boundary.*; (5) mapping a domain error to an HTTP status code, including 4xx/5xx codes outside the heuristic table (409 Conflict, 422 Unprocessable Content, 429 Too Many Requests, 503 Service Unavailable); (6) ErrorStatusCodeStrategy, ErrorStatusCodeMapper, DefaultErrorStatusCodeStrategy, or HttpHeaderCarrier (Retry-After, WWW-Authenticate, Location); (7) @WebMvcTest slices that need HkjAutoConfiguration / HkjJacksonAutoConfiguration / HkjWebMvcAutoConfiguration imported; (8) EffectBoundary, @Interpreter, @EnableEffectBoundary, @EffectTest, or returning FreePath from a controller; (9) auto-configuration questions about the starter; (10) calling another service over HTTP and keeping the typed error: @HkjHttpClient on a @HttpExchange interface whose methods return EitherPath / VTaskPath<Either> / MaybePath; spring.http.serviceclient.* configuration (base-url, timeouts) for the client; hkj.client.status-error-mappings; @OnStatus(value=, error=); ResponseErrorDecoder / ResponseErrorDecoderFactory / HkjClientExchange / ClientErrorResponse.retryAfter; decoding the {\"success\":false,\"error\":…} envelope back into a typed error; or a generated <Name>HttpExchange / <Name>Client / <Name>ClientConfiguration."
+description: "Higher-Kinded-J Spring Boot integration (hkj-spring-boot-starter). Use PROACTIVELY whenever the working file or task involves: (1) a Spring controller method (@RestController / @GetMapping / @PostMapping / @PutMapping / @PatchMapping / @DeleteMapping) that returns Either, Validated, EitherOrBoth, EitherOrBothPath, EitherPath, MaybePath, ValidationPath, TryPath, IOPath, CompletableFuturePath, VTaskPath, VStreamPath, or FreePath, including a sparse PATCH via @GenerateMapping on an UpdateSpec (updateFrom returning Edits.Accumulated); (2) a sealed interface or sealed hierarchy named DomainError / *Error / *Failure used as the Left of an Either; (3) Jackson 3.x / tools.jackson serialisation of HKJ types, including EitherOrBoth, NonEmptyList and a nested Unit; (4) any application.yml / application.properties key under hkj.web.* (including hkj.web.either-or-both-path-enabled and hkj.web.validation-field-error-status), hkj.json.*, hkj.validation.*, hkj.async.*, hkj.virtual-threads.*, hkj.actuator.*, hkj.security.*, or hkj.effect-boundary.*; (5) mapping a domain error to an HTTP status code, including 4xx/5xx codes outside the heuristic table (409 Conflict, 422 Unprocessable Content, 429 Too Many Requests, 503 Service Unavailable); (6) @ErrorStatus, HttpStatusCarrier, ErrorStatusResolver, ErrorStatusCodeStrategy, ErrorStatusCodeMapper, DefaultErrorStatusCodeStrategy, or HttpHeaderCarrier (Retry-After, WWW-Authenticate, Location); (7) @WebMvcTest slices that need HkjAutoConfiguration / HkjJacksonAutoConfiguration / HkjWebMvcAutoConfiguration imported; (8) EffectBoundary, @Interpreter, @EnableEffectBoundary, @EffectTest, or returning FreePath from a controller; (9) auto-configuration questions about the starter; (10) calling another service over HTTP and keeping the typed error: @HkjHttpClient on a @HttpExchange interface whose methods return EitherPath / VTaskPath<Either> / MaybePath; spring.http.serviceclient.* configuration (base-url, timeouts) for the client; hkj.client.status-error-mappings; @OnStatus(value=, error=); ResponseErrorDecoder / ResponseErrorDecoderFactory / HkjClientExchange / ClientErrorResponse.retryAfter; decoding the {\"success\":false,\"error\":…} envelope back into a typed error; or a generated <Name>HttpExchange / <Name>Client / <Name>ClientConfiguration."
 ---
 
 # Higher-Kinded-J Spring Boot Integration
@@ -87,11 +87,20 @@ The starter auto-configures everything: response conversion, JSON serialisation,
 
 ## HTTP Status Code Mapping
 
-The starter resolves the status for a `Left` error value in this order:
+The starter resolves the status for a `Left` error value in this order; the first answer wins:
 
-1. **Explicit mapping** by simple (or fully-qualified) class name from `hkj.web.error-status-mappings`
-2. **Token heuristic** on the simple class name (CamelCase split, lower-cased, whole-token match)
-3. **Configured default** (`hkj.web.either.default-error-status`, alias `hkj.web.default-error-status`)
+1. **`HttpStatusCarrier.httpStatus()`** on the value
+2. **`@ErrorStatus`** on the value's class, else its interfaces, else its superclass (as Spring finds
+   `@ResponseStatus` on an exception)
+3. For a **collection `Left`** (`NonEmptyList`, `List`, array), the status every element declares
+   by rule 1 or 2, when they all declare the same one
+4. **`ErrorStatusResolver` beans**, in `@Order`
+5. **Explicit mapping** by simple (or fully-qualified) class name from `hkj.web.error-status-mappings`
+6. **Token heuristic** on the simple class name (CamelCase split, lower-cased, whole-token match)
+7. **Configured default** (`hkj.web.either.default-error-status`, alias `hkj.web.default-error-status`)
+
+Rules 1 to 3 are final: no resolver, mapping or heuristic overrides a declared status. Rules 5 to 7
+are the default `ErrorStatusCodeStrategy`.
 
 | Token(s) present in the simple class name | HTTP status |
 |-------------------------------------------|-------------|
@@ -101,14 +110,70 @@ The starter resolves the status for a `Left` error value in this order:
 | `authentication` or `unauthorized`        | 401 |
 | (no match)                                | configured default |
 
-Resolution is purely **by class name**. Nothing inspects the error's fields: a core
-`ErrorEnvelope` / `@GenerateErrorEnvelope` error (its `code`, its typed context) is **not** consulted
-by `DefaultErrorStatusCodeStrategy` / `ErrorStatusCodeMapper`; there is no Spring integration for it.
-To key a status off an envelope `code()`, write your own `ErrorStatusCodeStrategy` bean (below).
+Nothing reads a core `ErrorEnvelope` / `@GenerateErrorEnvelope` error's `code` or typed context.
+To key a status off an envelope `code()`, declare an `ErrorStatusResolver` bean (below).
 
-### Explicit Mappings (covers 409, 422, 429, 503, …)
+### Declared Status (covers 409, 422, 429, 503, …)
 
-For status codes the heuristics do not produce, add entries to `hkj.web.error-status-mappings`:
+For a status fixed per type, put `@ErrorStatus` on the variant. It sits where a reader looks, and
+survives a rename that a class-name mapping would not:
+
+<!-- verify -->
+```java
+public sealed interface AccountError {
+    @ErrorStatus(409) record MfaAlreadyEnrolled(String userId) implements AccountError {}
+    @ErrorStatus(422) record PaymentDeclined(String reason) implements AccountError {}
+    @ErrorStatus(503) record ScheduledMaintenance(String until) implements AccountError {}
+}
+```
+
+One `@ErrorStatus` on a sealed sub-interface covers every variant it permits; a variant's own
+annotation overrides it. When the status depends on the value, implement `HttpStatusCarrier`. A
+record with an `int httpStatus` component implements it with no body:
+
+<!-- verify -->
+```java
+public record Rejected(int httpStatus, String reason) implements HttpStatusCarrier {}
+```
+
+A declared status is honoured wherever `HttpHeaderCarrier` is: for a `TryPath`, `IOPath`,
+`CompletableFuturePath`, `VTaskPath` or `FreePath` failure, a `VStreamPath` that fails before its
+first element, and a `ValidationPath` `Invalid`, it replaces the handler's configured status. A
+status outside 100 to 999 fails the response. A declared status needs no test wiring.
+
+### Resolver Beans (configured thresholds, types you cannot annotate)
+
+An `ErrorStatusResolver` answers for the errors it recognises and passes on the rest, so it never
+has to rebuild the default. Resolver beans run in `@Order` before the strategy, default or custom:
+
+<!-- verify -->
+```java
+@Bean
+ErrorStatusResolver mfaThrottling(@Value("${mfa.escalate-after-seconds:60}") int escalateAfter) {
+    return ErrorStatusResolver.forType(
+        MfaThrottledError.class, t -> t.retryAfterSeconds() > escalateAfter ? 503 : 429);
+}
+```
+
+- Resolvers place `EitherPath` / `EitherOrBothPath` `Left` values only. Thrown failures and
+  `ValidationPath` `Invalid` take their declared status or the handler's configured status;
+  resolvers do not reach them, just as the table does not.
+- A resolver never sees a type that declares a status; leave `@ErrorStatus` off types it places.
+- A class token cannot see a type argument: `forType(NonEmptyList.class, 403)` hits every
+  `NonEmptyList` Left, accumulated validation errors included. For a `NonEmptyList<String>` of
+  warnings, give the warnings a type and annotate it: `@ErrorStatus(403) record AccessWarning(...)`.
+  That changes their JSON from strings to objects (body and `X-Hkj-Warnings`); to keep strings,
+  write the resolver by hand and test the elements:
+  `error instanceof NonEmptyList<?> l && l.head() instanceof String ? OptionalInt.of(403) : OptionalInt.empty()`.
+- A `Left` that is an `Iterable` but not a `Collection` reaches resolvers as a `List` copy; place
+  such a type with `@ErrorStatus` or `HttpStatusCarrier`, which are read from the original.
+- A hand-written resolver returns `OptionalInt.of(status)`, or `OptionalInt.empty()` to pass.
+- A `@WebMvcTest` slice does not scan configuration classes: `@Import` the one declaring resolvers.
+
+### Explicit Mappings
+
+For a type you cannot annotate, or a code a deployment chooses, add entries to
+`hkj.web.error-status-mappings`:
 
 ```yaml
 hkj:
@@ -116,35 +181,31 @@ hkj:
     either:
       default-error-status: 500
     error-status-mappings:
-      MfaAlreadyEnrolledError: 409   # Conflict
-      PaymentDeclinedError: 422      # Unprocessable Content
-      MfaThrottledError: 429         # Too Many Requests
-      ScheduledMaintenanceError: 503 # Service Unavailable
+      # Error types from a library, which you cannot annotate
+      CardDeclined: 422              # Unprocessable Content
+      QuotaExceeded: 429             # Too Many Requests
 ```
 
 Mapping by fully-qualified class name is also supported, useful when two error classes share a
 simple name across packages.
 
-### Custom Strategy Bean (field-dependent status)
+### Custom Strategy Bean (replace the table and heuristic)
 
-When the status depends on the error's field values, register an `ErrorStatusCodeStrategy`
-bean. It replaces the default via `@ConditionalOnMissingBean`:
+An `ErrorStatusCodeStrategy` bean replaces rules 5 to 7 as a whole, via `@ConditionalOnMissingBean`.
+To change one answer, declare a resolver instead:
 
 <!-- verify -->
 ```java
 @Bean
 ErrorStatusCodeStrategy errorStatusCodeStrategy() {
-    return (error, defaultStatus) -> switch (error) {
-        case MfaThrottledError t when t.retryAfter() > 60 -> 503;
-        case MfaThrottledError ignored -> 429;
-        default -> ErrorStatusCodeMapper.determineStatusCode(error, defaultStatus);
-    };
+    // Only a declared status or a resolver places a Left; a class name never does
+    return (error, defaultStatus) -> defaultStatus;
 }
 ```
 
 ### Designing Error Class Names
 
-If you can pick the names, choose ones that trip the heuristics so you avoid configuration:
+Name variants for the domain. A name that happens to trip a heuristic gets its status for free:
 
 <!-- verify -->
 ```java
@@ -157,9 +218,10 @@ public sealed interface DomainError {
 }
 ```
 
-If the desired status is 409, 422, 429, 503, or anything else outside the heuristics, prefer
-an explicit mapping over renaming the variant: names should describe the domain, not the HTTP
-table.
+If the desired status is 409, 422, 429, 503, or anything else outside the heuristics, or a natural
+name trips the wrong rule (a `CodeInvalidError` meant as 422), put `@ErrorStatus` on the variant
+rather than renaming it: `@ErrorStatus` wins over the heuristic, and names should describe the
+domain, not the HTTP table.
 
 ### Response Header Injection (Retry-After, WWW-Authenticate, …)
 
@@ -179,21 +241,25 @@ Honoured by `EitherPath`, `TryPath`, `ValidationPath`, `IOPath`, `CompletableFut
 like `WWW-Authenticate` and `Set-Cookie` accumulate as separate header lines, matching the
 HTTP grammar; upstream headers from filters or interceptors are preserved. For single-valued
 headers like `Retry-After`, the carrier should ensure the value appears at most once across
-all payload elements. **Not** honoured by `VStreamPath` (SSE: headers commit before the
-first event, set them via a filter / controller advice instead).
+all payload elements. `VStreamPath` honours them only when it fails before its first element
+(SSE: headers commit with the first event, so set headers a stream always needs via a filter /
+controller advice instead).
 
 ### Known Limits (so you don't fight the framework)
 
-- The strategy bean is process-wide. For per-request behaviour, inspect request context inside
-  the implementation.
-- `MaybePath`'s `Nothing` carries no payload, so it cannot implement `HttpHeaderCarrier`. Wrap
-  the result in `EitherPath<DomainError, T>` if you need headers or per-class status.
-- `@ResponseStatus` on the handler method governs success values only; error status always
-  comes from the strategy.
+- The strategy and resolver beans are process-wide. For per-request behaviour, inspect request
+  context inside the implementation.
+- `MaybePath`'s `Nothing` carries no payload, so it cannot implement `HttpHeaderCarrier` or
+  `HttpStatusCarrier`. Wrap the result in `EitherPath<DomainError, T>` if you need headers or
+  per-class status.
+- `@ResponseStatus` on the handler method governs success values only; an error's status comes
+  from the resolution order in this section. Spring's `@ResponseStatus` on an error type, and a
+  `ResponseStatusException` failure, are not read: use `@ErrorStatus`.
 
-For the canonical end-to-end fixture (one endpoint per heuristic + every override + a header
-case), see `hkj-spring/example/.../ErrorStatusFixtureController.java` and the matching
-`ErrorStatusFixtureSliceTest`.
+For the canonical end-to-end fixture (a declared, a carried and a collection status, a resolver,
+the table, every heuristic, and a header case), see
+`hkj-spring/example/.../ErrorStatusFixtureController.java`, its resolver in
+`ErrorStatusFixtureConfig`, and the matching `ErrorStatusFixtureSliceTest`, which `@Import`s it.
 
 ---
 
@@ -239,7 +305,7 @@ value). Both `EitherOrBothPath<W, T>` and a bare `EitherOrBoth<W, T>` are accept
 |--------|----------|
 | `Right(value)` | success status (200, or the method's `@ResponseStatus`) + value as the JSON body |
 | `Both(warnings, value)` | the **same success status** + value as the body, warnings JSON-encoded into the `X-Hkj-Warnings` response header |
-| `Left(error)` | the fatal case (no value): status from `ErrorStatusCodeStrategy`, body `{"success":false,"error":…}` (same shape as `EitherPath`) |
+| `Left(error)` | the fatal case (no value): status resolved as for `EitherPath` (see [HTTP Status Code Mapping](#http-status-code-mapping)), body `{"success":false,"error":…}` (same shape as `EitherPath`) |
 
 The `Both` case is the interesting one: a partial success still returns 200, but the caller is told
 what was degraded rather than the warnings being silently dropped.
@@ -252,7 +318,7 @@ public EitherOrBothPath<NonEmptyList<String>, Report> getReport(@PathVariable St
     // Right(report)                              -> 200, body = report
     // Both(["stale cache","partial index"], rep) -> 200, body = rep,
     //                                               X-Hkj-Warnings: ["stale cache","partial index"]
-    // Left(["report unavailable"])               -> status via ErrorStatusCodeStrategy
+    // Left(["report unavailable"])               -> status as for an EitherPath Left
 }
 ```
 
@@ -543,7 +609,9 @@ Once all endpoints are migrated, remove exception handlers.
 > `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`.
 > `@WebMvcTest` slices those out, so without explicit imports MockMvc sees a
 > raw serialised `Either` and no status mapping. Add the three auto-configs
-> below to restore production behaviour inside the slice.
+> below to restore production behaviour inside the slice. A slice does not scan
+> your own configuration either, so also `@Import` any class declaring
+> `ErrorStatusResolver` beans; `@ErrorStatus` and `HttpStatusCarrier` need nothing.
 
 ```java
 @WebMvcTest(UserController.class)
@@ -732,12 +800,11 @@ hkj:
     vstream-failure-status: 500             # VStreamPath failures → 500
     free-path-failure-status: 500           # FreePath interpretation failures → 500
 
-    # ---- Per-class overrides (this is the §1 fix; takes precedence over heuristics) ----
+    # ---- Per-class overrides for types you cannot annotate (over heuristics) ----
+    # A type you own takes @ErrorStatus instead, which wins over this table
     error-status-mappings:
-      MfaAlreadyEnrolledError: 409
-      PaymentDeclinedError: 422
-      MfaThrottledError: 429
-      ScheduledMaintenanceError: 503
+      CardDeclined: 422
+      QuotaExceeded: 429
 
     # ---- Handler toggles (all default true) ----
     either-path-enabled: true
@@ -781,9 +848,9 @@ spring:
         read-timeout: 2s
 ```
 
-For field-aware status decisions (e.g. `MfaThrottledError.retryAfter() > 60 → 503`),
-register an `ErrorStatusCodeStrategy` bean (see the [HTTP Status Code Mapping](#http-status-code-mapping)
-section above).
+For field-aware status decisions (e.g. `MfaThrottledError.retryAfterSeconds() > 60 → 503`), implement
+`HttpStatusCarrier` or declare an `ErrorStatusResolver` bean (see the
+[HTTP Status Code Mapping](#http-status-code-mapping) section).
 
 ---
 

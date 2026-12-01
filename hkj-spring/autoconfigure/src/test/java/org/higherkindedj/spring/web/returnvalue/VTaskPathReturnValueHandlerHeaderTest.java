@@ -27,9 +27,9 @@ import org.springframework.web.method.support.ModelAndViewContainer;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Targeted coverage test for the {@link HttpHeaderCarrier} integration line added to {@link
- * VTaskPathReturnValueHandler#writeFailureResponse}. The handler's other tests are in {@link
- * VTaskPathReturnValueHandlerTest}.
+ * Targeted coverage for what {@link VTaskPathReturnValueHandler#writeFailureResponse} reads off a
+ * failure: the headers of an {@link HttpHeaderCarrier} and a status the failure declares. The
+ * handler's other tests are in {@link VTaskPathReturnValueHandlerTest}.
  */
 @ExtendWith(MockitoExtension.class)
 @DisplayName("VTaskPathReturnValueHandler header-carrier coverage")
@@ -84,6 +84,19 @@ class VTaskPathReturnValueHandlerHeaderTest {
         .atMost(Duration.ofSeconds(2))
         .pollInterval(Duration.ofMillis(10))
         .untilAsserted(() -> assertThat(mockResponse.getHeader("Retry-After")).isNull());
+  }
+
+  @Test
+  @DisplayName("Failure whose type carries @ErrorStatus replaces the failure status")
+  void annotatedFailureDeclaresStatus() throws Exception {
+    VTaskPath<String> path = Path.vtaskFail(new UnavailableFailure());
+
+    handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+
+    await()
+        .atMost(Duration.ofSeconds(2))
+        .pollInterval(Duration.ofMillis(10))
+        .untilAsserted(() -> assertThat(mockResponse.getStatus()).isEqualTo(503));
   }
 
   /** Test exception that surfaces a Retry-After header via {@link HttpHeaderCarrier}. */

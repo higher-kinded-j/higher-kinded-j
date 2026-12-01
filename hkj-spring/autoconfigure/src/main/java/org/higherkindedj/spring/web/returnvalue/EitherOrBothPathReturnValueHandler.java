@@ -28,9 +28,10 @@ import tools.jackson.databind.json.JsonMapper;
  *   <li>{@code Both<W, A>} → the same success status with the value as the JSON body, and the
  *       warnings surfaced (never silently dropped) in the {@value #WARNINGS_HEADER} response header
  *       as JSON.
- *   <li>{@code Left<W>} → 4xx/5xx with the warnings as the JSON error body; the status is resolved
- *       by the supplied {@link ErrorStatusCodeStrategy}, matching {@link
- *       EitherPathReturnValueHandler}.
+ *   <li>{@code Left<W>} → 4xx/5xx with the warnings as the JSON error body; the status is the one
+ *       the warnings declare ({@link HttpStatusCarrier} or {@link ErrorStatus @ErrorStatus}, on the
+ *       value or agreed by every element), or else the one the supplied {@link
+ *       ErrorStatusCodeStrategy} resolves, matching {@link EitherPathReturnValueHandler}.
  * </ul>
  *
  * <p>If a {@code Left} value implements {@link HttpHeaderCarrier}, its headers are copied onto the
@@ -50,7 +51,8 @@ public class EitherOrBothPathReturnValueHandler implements HandlerMethodReturnVa
   private final ErrorStatusCodeStrategy errorStatusCodeStrategy;
 
   /**
-   * Backward-compatible constructor using heuristics-only error status resolution.
+   * Backward-compatible constructor: a {@code Left} takes the status it declares, or else the one
+   * the heuristics give.
    *
    * @param jsonMapper the Jackson 3.x JsonMapper for JSON serialisation
    * @param defaultErrorStatus the default HTTP status code for a {@code Left} when no rule matches
@@ -135,9 +137,12 @@ public class EitherOrBothPathReturnValueHandler implements HandlerMethodReturnVa
       // reach the body writer empty; materialise it once (single values and re-traversable
       // payloads pass through unchanged).
       Object materialised = JsonResponses.materialiseErrors(warnings);
-      int statusCode = errorStatusCodeStrategy.statusCodeFor(materialised, defaultErrorStatus);
+      int statusCode =
+          ErrorResponseStatus.declaredBy(warnings, materialised)
+              .orElseGet(
+                  () -> errorStatusCodeStrategy.statusCodeFor(materialised, defaultErrorStatus));
       response.setStatus(statusCode);
-      ErrorResponseHeaders.applyTo(materialised, response);
+      ErrorResponseHeaders.applyTo(warnings, materialised, response);
       JsonResponses.setJsonContentType(response);
 
       Map<String, Object> errorBody = Map.of("success", false, "error", materialised);

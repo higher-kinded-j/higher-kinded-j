@@ -143,7 +143,7 @@ When returned from a Spring controller, `EitherOrBothPath` maps to:
 - `Right` → `200 OK` with the value as the body.
 - `Both` → `200 OK` with the value as the body, and the warnings surfaced (never silently dropped) in
   the `X-Hkj-Warnings` response header.
-- `Left` → a 4xx/5xx response whose status is resolved by the configured `ErrorStatusCodeStrategy`.
+- `Left` → a 4xx/5xx response whose status is resolved [as for an `EitherPath` `Left`](../spring/spring_boot_integration.md#error-type-http-status-mapping), so warnings that all declare one status with `@ErrorStatus` are written with it.
 
 ---
 

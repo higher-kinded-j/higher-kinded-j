@@ -290,6 +290,36 @@ class ValidationPathReturnValueHandlerTest {
   }
 
   @Nested
+  @DisplayName("A status the Invalid payload declares for itself")
+  class DeclaredStatusTests {
+
+    @Test
+    @DisplayName("Errors that all declare one status replace the invalid status")
+    void agreedErrorsDeclareTheStatus() throws Exception {
+      ValidationPath<List<DuplicateViolation>, TestUser> path =
+          Path.invalid(
+              List.of(new DuplicateViolation("email"), new DuplicateViolation("handle")),
+              Semigroups.list());
+
+      handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+
+      verify(response).setStatus(409);
+    }
+
+    @Test
+    @DisplayName("Errors that declare nothing keep the configured invalid status")
+    void undeclaredErrorsKeepTheInvalidStatus() throws Exception {
+      ValidationPath<List<Object>, TestUser> path =
+          Path.invalid(
+              List.<Object>of(new DuplicateViolation("email"), "plain"), Semigroups.list());
+
+      handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+
+      verify(response).setStatus(HttpStatus.BAD_REQUEST.value());
+    }
+  }
+
+  @Nested
   @DisplayName("FieldError payloads - the 422 leg")
   class FieldErrorPayloadTests {
 
@@ -480,6 +510,10 @@ class ValidationPathReturnValueHandlerTest {
       return Map.of("WWW-Authenticate", scheme);
     }
   }
+
+  /** A violation that declares its own status on its type. */
+  @ErrorStatus(409)
+  record DuplicateViolation(String field) {}
 
   // Test DTOs
   record TestUser(String id, String email) {}

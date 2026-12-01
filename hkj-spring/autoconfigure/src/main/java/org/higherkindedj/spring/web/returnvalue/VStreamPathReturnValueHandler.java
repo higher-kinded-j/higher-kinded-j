@@ -391,15 +391,21 @@ public class VStreamPathReturnValueHandler implements AsyncHandlerMethodReturnVa
   }
 
   /**
-   * Writes the configured failure status with a JSON error body. Only valid while the response is
-   * uncommitted (i.e. the stream failed before its first element).
+   * Writes the failure's declared status, or else the configured failure status, with a JSON error
+   * body. Only valid while the response is uncommitted (i.e. the stream failed before its first
+   * element).
    */
   private void writeFailureResponse(HttpServletResponse response, Exception e) throws Exception {
     response.reset();
-    response.setStatus(failureStatus);
-    // Preserve any headers the failure carries (e.g. Retry-After, WWW-Authenticate), matching the
-    // other pre-commit failure writers.
-    ErrorResponseHeaders.applyTo(e, response);
+    // Honour the status and headers the failure declares (e.g. Retry-After, WWW-Authenticate),
+    // matching the other pre-commit failure writers. A checked failure arrives wrapped, as a
+    // failed VTask's does, so its declaration is read off the cause.
+    Throwable declaring =
+        e instanceof VTaskExecutionException wrapped && wrapped.getCause() != null
+            ? wrapped.getCause()
+            : e;
+    response.setStatus(ErrorResponseStatus.declaredBy(declaring).orElse(failureStatus));
+    ErrorResponseHeaders.applyTo(declaring, response);
     JsonResponses.setJsonContentType(response);
     Map<String, Object> errorBody;
     if (includeExceptionDetails) {

@@ -24,7 +24,9 @@ import tools.jackson.databind.json.JsonMapper;
  *
  * <p>This handler is the ninth return value handler in the hkj-spring family. It follows the same
  * pattern as {@link IOPathReturnValueHandler}: detect the return type, interpret, serialise the
- * result, and map errors to HTTP status codes.
+ * result, and map errors to HTTP status codes. An interpretation failure is written with {@code
+ * hkj.web.free-path-failure-status}, unless it declares its own status by implementing {@link
+ * HttpStatusCarrier} or through {@link ErrorStatus @ErrorStatus} on its type.
  *
  * <p>The handler looks up a single {@link EffectBoundary} bean from the application context. If no
  * bean is found, the handler is effectively a no-op (returns null for unsupported return values).
@@ -125,7 +127,7 @@ public class FreePathReturnValueHandler implements HandlerMethodReturnValueHandl
 
   private void writeFailureResponse(Throwable throwable, HttpServletResponse response) {
     try {
-      response.setStatus(failureStatus);
+      response.setStatus(ErrorResponseStatus.declaredBy(throwable).orElse(failureStatus));
       ErrorResponseHeaders.applyTo(throwable, response);
       JsonResponses.setJsonContentType(response);
 

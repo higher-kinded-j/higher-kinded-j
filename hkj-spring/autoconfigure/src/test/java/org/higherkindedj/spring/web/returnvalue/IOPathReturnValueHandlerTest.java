@@ -311,6 +311,23 @@ class IOPathReturnValueHandlerTest {
     }
   }
 
+  @Nested
+  @DisplayName("A status the failure declares for itself")
+  class DeclaredStatusTests {
+
+    @Test
+    @DisplayName("@ErrorStatus on the failure's type replaces the failure status")
+    void annotatedFailureDeclaresStatus() throws Exception {
+      IOPath<TestUser> path =
+          Path.io(
+              () -> {
+                throw new UnavailableFailure();
+              });
+      handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+      verify(response).setStatus(503);
+    }
+  }
+
   /** Test exception that surfaces a Retry-After header via {@link HttpHeaderCarrier}. */
   static class ThrottledFailure extends RuntimeException implements HttpHeaderCarrier {
     private final int seconds;

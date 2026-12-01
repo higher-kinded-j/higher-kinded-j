@@ -127,6 +127,37 @@ class VStreamPathReturnValueHandlerTest {
     }
 
     @Test
+    @DisplayName("Failure before the first element takes the status its type declares")
+    void preCommitFailureTakesDeclaredStatus() throws Exception {
+      VStreamPath<Integer> path =
+          Path.vstream(
+              VStream.<Integer>generate(
+                  () -> {
+                    throw new UnavailableFailure();
+                  }));
+
+      handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+
+      await()
+          .atMost(Duration.ofSeconds(2))
+          .pollInterval(Duration.ofMillis(10))
+          .untilAsserted(() -> assertThat(mockResponse.getStatus()).isEqualTo(503));
+    }
+
+    @Test
+    @DisplayName("A checked failure before the first element takes the status its type declares")
+    void preCommitCheckedFailureTakesDeclaredStatus() throws Exception {
+      VStreamPath<Integer> path = Path.vstream(VStream.<Integer>fail(new CheckedUnavailable()));
+
+      handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+
+      await()
+          .atMost(Duration.ofSeconds(2))
+          .pollInterval(Duration.ofMillis(10))
+          .untilAsserted(() -> assertThat(mockResponse.getStatus()).isEqualTo(503));
+    }
+
+    @Test
     @DisplayName("A failed first element gets the failure status, and the stream after it closes")
     void failedFirstElementYieldsFailureStatus() throws Exception {
       AtomicBoolean finalised = new AtomicBoolean(false);
@@ -311,6 +342,14 @@ class VStreamPathReturnValueHandlerTest {
         brokenWriter = new PrintWriter(failing, false);
       }
       return brokenWriter;
+    }
+  }
+
+  /** A checked failure that declares its own status, which a pull wraps on the way out. */
+  @ErrorStatus(503)
+  static class CheckedUnavailable extends Exception {
+    CheckedUnavailable() {
+      super("unavailable");
     }
   }
 }

@@ -96,8 +96,9 @@ Profile show(String id) {
 
    EitherPath<ApiError, UserDto>                       EitherPath<ApiError, UserDto>
         │                                                     ▲
-        │  ErrorStatusCodeStrategy                            │  ResponseErrorDecoder
-        │  + {"success":false,"error":…}                      │  reads the envelope
+        │  status: @ErrorStatus, resolvers,                   │  ResponseErrorDecoder
+        │  or ErrorStatusCodeStrategy                         │  reads the envelope
+        │  + {"success":false,"error":…}                      │
         ▼                                                     │
    404  {"success":false,"error":{…}}  ────── HTTP ─────▶  404  {"success":false,"error":{…}}
 ```
@@ -458,7 +459,7 @@ interface AnyErrorApi<E> extends CrudApi<E, UserDto, String> {}
 ~~~
 
 ~~~admonish tip title="See Also"
-- [Spring Boot Integration](spring_boot_integration.md) : the inbound side this mirrors, including the server's `ErrorStatusCodeStrategy` and `hkj.web.error-status-mappings`
+- [Spring Boot Integration](spring_boot_integration.md#error-status-mapping) : the inbound side this mirrors, including how the server picks a status
 - [The Effect Path API](../effect/effect_path_overview.md) : the railway model, `Either`, and `.run()`/`.fold(...)` that the client results plug into
 - [Resilience Patterns](../resilience/ch_intro.md) : `RetryPolicy`, `CircuitBreaker`, and `Bulkhead` used by the `VTaskPath` variant
 ~~~

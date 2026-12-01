@@ -332,6 +332,29 @@ class CompletableFuturePathReturnValueHandlerTest {
   }
 
   @Nested
+  @DisplayName("A status the failure declares for itself")
+  class DeclaredStatusTests {
+
+    @Test
+    @DisplayName("The cause's @ErrorStatus replaces the failure status, read through a wrapper")
+    void wrappedCauseDeclaresStatus() throws Exception {
+      CompletableFuturePath<TestUser> path =
+          Path.future(
+              CompletableFuture.supplyAsync(
+                  () -> {
+                    throw new UnavailableFailure();
+                  }));
+
+      handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+
+      await()
+          .atMost(Duration.ofSeconds(2))
+          .pollInterval(Duration.ofMillis(10))
+          .untilAsserted(() -> assertThat(mockResponse.getStatus()).isEqualTo(503));
+    }
+  }
+
+  @Nested
   @DisplayName("handleReturnValue - Timeout Tests")
   class TimeoutTests {
 

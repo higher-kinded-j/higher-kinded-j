@@ -36,6 +36,7 @@ import java.util.Map;
  * the handler iterates the collection and applies headers from every element that implements this
  * interface; values accumulate.
  *
+ * @see HttpStatusCarrier
  * @see ErrorResponseHeaders
  */
 public interface HttpHeaderCarrier {

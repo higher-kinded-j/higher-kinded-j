@@ -243,6 +243,9 @@ public sealed interface OrderError permits
     PaymentFailedError {
 }
 
+@ErrorStatus(402)
+record PaymentFailedError(String reason) implements OrderError {}
+
 @Service
 public class OrderService {
 
@@ -304,7 +307,7 @@ public class OrderController {
     // Framework maps error types to HTTP status:
     // - UserNotFoundError → 404
     // - OutOfStockError → 400
-    // - PaymentFailedError → 402
+    // - PaymentFailedError → 402, from @ErrorStatus(402) on its type
 }
 ```
 
@@ -597,7 +600,7 @@ public class OrderController {
 - ✅ Framework handles async processing (non-blocking request thread)
 
 ~~~admonish warning title="Failure mapping is coarse-grained"
-`CompletableFuturePath` (and `VTaskPath`) carry failures as **exceptions**, not typed `Left` values. A failed future maps to the configured `hkj.web.async-failure-status` (default 500); the per-error-class `ErrorStatusCodeStrategy` mapping does not apply, because by the time the handler sees the failure it is a `Throwable`. If an endpoint needs `Left(UserNotFoundError)` → 404 semantics, keep the typed `Either` at the boundary (a synchronous `Either` return, possibly computed off-thread inside the service) rather than folding the error into an exception. This mirrors `AsyncUserService` in the example module, where `UserNotFoundException` deliberately surfaces as the configured async failure status.
+`CompletableFuturePath` (and `VTaskPath`) carry failures as **exceptions**, not typed `Left` values. A failed future maps to the configured `hkj.web.async-failure-status` (default 500); the per-error-class `ErrorStatusCodeStrategy` mapping does not apply, because by the time the handler sees the failure it is a `Throwable`. An exception class that declares its own status with `@ErrorStatus` or `HttpStatusCarrier` is written with that status instead; resolver beans do not apply to it either. If an endpoint needs `Left(UserNotFoundError)` → 404 semantics, keep the typed `Either` at the boundary (a synchronous `Either` return, possibly computed off-thread inside the service) rather than folding the error into an exception. This mirrors `AsyncUserService` in the example module, where `UserNotFoundException` deliberately surfaces as the configured async failure status.
 ~~~
 
 ### Migration Steps

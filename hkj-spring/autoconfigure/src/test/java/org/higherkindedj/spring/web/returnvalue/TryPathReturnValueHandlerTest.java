@@ -259,6 +259,27 @@ class TryPathReturnValueHandlerTest {
     }
   }
 
+  @Nested
+  @DisplayName("A status the failure declares for itself")
+  class DeclaredStatusTests {
+
+    @Test
+    @DisplayName("@ErrorStatus on the failure's type replaces the failure status")
+    void annotatedFailureDeclaresStatus() throws Exception {
+      TryPath<TestUser> path = Path.failure(new UnavailableFailure());
+      handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+      verify(response).setStatus(503);
+    }
+
+    @Test
+    @DisplayName("An HttpStatusCarrier failure is written with the status it carries")
+    void carrierFailureDeclaresStatus() throws Exception {
+      TryPath<TestUser> path = Path.failure(new RejectedFailure(409));
+      handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+      verify(response).setStatus(409);
+    }
+  }
+
   /** Test exception that surfaces a Retry-After header via {@link HttpHeaderCarrier}. */
   static class ThrottledFailure extends RuntimeException implements HttpHeaderCarrier {
     private final int seconds;
@@ -271,6 +292,21 @@ class TryPathReturnValueHandlerTest {
     @Override
     public Map<String, String> headers() {
       return Map.of("Retry-After", Integer.toString(seconds));
+    }
+  }
+
+  /** A failure that carries a status decided per value. */
+  static class RejectedFailure extends RuntimeException implements HttpStatusCarrier {
+    private final int httpStatus;
+
+    RejectedFailure(int httpStatus) {
+      super("rejected");
+      this.httpStatus = httpStatus;
+    }
+
+    @Override
+    public int httpStatus() {
+      return httpStatus;
     }
   }
 

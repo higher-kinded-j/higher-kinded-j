@@ -39,9 +39,12 @@ import tools.jackson.databind.json.JsonMapper;
  *   <li>{@code Left<E>} → HTTP 4xx/5xx with error as JSON body
  * </ul>
  *
- * <p>Error status codes are determined by the supplied {@link ErrorStatusCodeStrategy}. By default
- * the auto-configuration installs {@link DefaultErrorStatusCodeStrategy}, which combines explicit
- * {@code hkj.web.error-status-mappings} entries with the heuristics in {@link
+ * <p>A {@code Left} that declares its own status, by implementing {@link HttpStatusCarrier} or
+ * through {@link ErrorStatus @ErrorStatus} on its type, is written with it; a collection {@code
+ * Left} takes the status every element declares, when they agree. Any other {@code Left} is placed
+ * by the supplied {@link ErrorStatusCodeStrategy}. By default the auto-configuration puts the
+ * {@link ErrorStatusResolver} beans in front of {@link DefaultErrorStatusCodeStrategy}, which
+ * combines explicit {@code hkj.web.error-status-mappings} entries with the heuristics in {@link
  * ErrorStatusCodeMapper}.
  *
  * <p>If the {@code Left} value implements {@link HttpHeaderCarrier}, its headers are copied onto
@@ -62,7 +65,8 @@ public class EitherPathReturnValueHandler implements HandlerMethodReturnValueHan
   /**
    * Backward-compatible constructor preserved for programmatic adopters who built the handler
    * directly without going through the auto-configuration. Equivalent to constructing with a {@link
-   * DefaultErrorStatusCodeStrategy} backed by an empty mapping table — i.e. heuristics only.
+   * DefaultErrorStatusCodeStrategy} backed by an empty mapping table: a status the error declares,
+   * then the heuristics.
    *
    * @param jsonMapper the Jackson 3.x JsonMapper for JSON serialisation
    * @param defaultErrorStatus the default HTTP status code for errors
@@ -155,9 +159,12 @@ public class EitherPathReturnValueHandler implements HandlerMethodReturnValueHan
       // reach the body writer empty; materialise it once (single errors and re-traversable
       // payloads pass through unchanged).
       Object materialised = JsonResponses.materialiseErrors(error);
-      int statusCode = errorStatusCodeStrategy.statusCodeFor(materialised, defaultErrorStatus);
+      int statusCode =
+          ErrorResponseStatus.declaredBy(error, materialised)
+              .orElseGet(
+                  () -> errorStatusCodeStrategy.statusCodeFor(materialised, defaultErrorStatus));
       response.setStatus(statusCode);
-      ErrorResponseHeaders.applyTo(materialised, response);
+      ErrorResponseHeaders.applyTo(error, materialised, response);
       JsonResponses.setJsonContentType(response);
 
       Map<String, Object> errorBody = Map.of("success", false, "error", materialised);

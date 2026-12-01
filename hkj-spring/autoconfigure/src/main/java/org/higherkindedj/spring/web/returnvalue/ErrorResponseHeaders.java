@@ -45,6 +45,23 @@ final class ErrorResponseHeaders {
    * @param response the servlet response
    */
   static void applyTo(@Nullable Object error, HttpServletResponse response) {
+    applyTo(error, error, response);
+  }
+
+  /**
+   * Applies the headers an error payload carries, reading its elements from a re-traversable copy.
+   *
+   * <p>A handler materialises a one-shot {@code Iterable} payload before it writes the body, and
+   * the copy is an {@code ArrayList} that has lost the payload's own type. The payload's own
+   * headers are therefore read from {@code error}, which needs no iteration, and only the elements
+   * are read from {@code elements}, as {@link ErrorResponseStatus} reads a declared status.
+   *
+   * @param error the error payload as the handler received it (may be {@code null})
+   * @param elements the same payload, materialised so its elements can be read again
+   * @param response the servlet response
+   */
+  static void applyTo(
+      @Nullable Object error, @Nullable Object elements, HttpServletResponse response) {
     if (error == null) {
       return;
     }
@@ -53,7 +70,7 @@ final class ErrorResponseHeaders {
       return;
     }
     // Iterable also covers NonEmptyList, which is Iterable but not a Collection
-    if (error instanceof Iterable<?> iterable) {
+    if (elements instanceof Iterable<?> iterable) {
       for (Object element : iterable) {
         if (element instanceof HttpHeaderCarrier carrier) {
           copy(carrier.headers(), response);
@@ -61,7 +78,7 @@ final class ErrorResponseHeaders {
       }
       return;
     }
-    if (error instanceof Object[] array) {
+    if (elements instanceof Object[] array) {
       for (Object element : array) {
         if (element instanceof HttpHeaderCarrier carrier) {
           copy(carrier.headers(), response);

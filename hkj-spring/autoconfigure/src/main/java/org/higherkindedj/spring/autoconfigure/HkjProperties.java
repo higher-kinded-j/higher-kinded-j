@@ -271,6 +271,10 @@ public class HkjProperties {
      * <p>Maps error class names (simple name) to HTTP status codes. For example:
      * UserNotFoundError=404, ValidationError=400
      *
+     * <p>A status the error declares itself, with {@code @ErrorStatus} on its type or by
+     * implementing {@code HttpStatusCarrier}, and an {@code ErrorStatusResolver} bean's answer come
+     * before this table. Prefer {@code @ErrorStatus} for an error type you own.
+     *
      * <p>Example in YAML:
      *
      * <pre>
@@ -821,9 +825,10 @@ public class HkjProperties {
      */
     public static class Either {
       /**
-       * Default HTTP status code for Left values when the error type's simple class name matches
-       * none of the {@code ErrorStatusCodeMapper} heuristics (NotFound, Validation/Invalid,
-       * Forbidden/{@code Authorization}, Authentication/Unauthorized). Default: 400 (Bad Request).
+       * Default HTTP status code for Left values when the error declares no status, no {@code
+       * ErrorStatusResolver} answers, and its simple class name matches no mapping and none of the
+       * {@code ErrorStatusCodeMapper} heuristics (NotFound, Validation/Invalid, Forbidden/{@code
+       * Authorization}, Authentication/Unauthorized). Default: 400 (Bad Request).
        */
       private int defaultErrorStatus = 400;
 

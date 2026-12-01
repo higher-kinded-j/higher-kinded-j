@@ -21,8 +21,10 @@ import org.springframework.stereotype.Service;
  * a {@code {"success": false, "error": ...}} body.
  *
  * <p><b>Known limitation:</b> because failures are {@code Throwable}s rather than typed {@code
- * Left} values, the per-error-class {@code ErrorStatusCodeStrategy} does not apply — {@link
- * UserNotFoundException} surfaces as the async failure status (500), not 404. Endpoints that need
+ * Left} values, the per-error-class {@code ErrorStatusCodeStrategy} and the {@code
+ * ErrorStatusResolver} beans do not apply. Only a status the exception declares on its own type,
+ * with {@code @ErrorStatus} or {@code HttpStatusCarrier}, does. {@link UserNotFoundException}
+ * declares none, so it surfaces as the async failure status (500), not 404. Endpoints that need
  * typed-error status mapping should return {@code Either} at the boundary (see {@link
  * UserService#findById}).
  *

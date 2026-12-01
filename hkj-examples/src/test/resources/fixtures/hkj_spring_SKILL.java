@@ -53,11 +53,15 @@ import org.higherkindedj.spring.autoconfigure.effect.EnableEffectBoundary;
 import org.higherkindedj.spring.autoconfigure.effect.Interpreter;
 import org.higherkindedj.spring.autoconfigure.test.EffectTest;
 import org.higherkindedj.spring.client.HkjHttpClient;
+import org.higherkindedj.spring.web.returnvalue.ErrorStatus;
 import org.higherkindedj.spring.web.returnvalue.ErrorStatusCodeMapper;
 import org.higherkindedj.spring.web.returnvalue.ErrorStatusCodeStrategy;
+import org.higherkindedj.spring.web.returnvalue.ErrorStatusResolver;
 import org.higherkindedj.spring.web.returnvalue.HttpHeaderCarrier;
+import org.higherkindedj.spring.web.returnvalue.HttpStatusCarrier;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -118,7 +122,7 @@ sealed interface DomainError {
 }
 
 /** Carries a field the status strategy switches on; a snippet declares its own richer version. */
-record MfaThrottledError(int retryAfter) implements DomainError {}
+record MfaThrottledError(int retryAfterSeconds) implements DomainError {}
 
 sealed interface ApiError {
   record NotFound(String what) implements ApiError {}

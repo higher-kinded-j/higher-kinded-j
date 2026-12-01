@@ -48,7 +48,10 @@ import tools.jackson.databind.json.JsonMapper;
  * </ul>
  *
  * <p>Both statuses are configurable: {@code hkj.web.validation-invalid-status} (default 400) and
- * {@code hkj.web.validation-field-error-status} (default 422).
+ * {@code hkj.web.validation-field-error-status} (default 422). An {@code Invalid} payload that
+ * declares its own status takes it instead: one value implementing {@link HttpStatusCarrier} or
+ * carrying {@link ErrorStatus @ErrorStatus} on its type, or a collection whose every element
+ * declares the same status.
  *
  * <p>The response format for validation errors:
  *
@@ -198,8 +201,10 @@ public class ValidationPathReturnValueHandler implements HandlerMethodReturnValu
       // unchanged so their JSON shape is preserved.
       Object materialised = JsonResponses.materialiseErrors(errors);
       List<FieldErrorItem> fieldErrorItems = fieldErrorItems(materialised);
-      response.setStatus(fieldErrorItems == null ? invalidStatus : fieldErrorStatus);
-      ErrorResponseHeaders.applyTo(materialised, response);
+      response.setStatus(
+          ErrorResponseStatus.declaredBy(errors, materialised)
+              .orElse(fieldErrorItems == null ? invalidStatus : fieldErrorStatus));
+      ErrorResponseHeaders.applyTo(errors, materialised, response);
       JsonResponses.setJsonContentType(response);
 
       Object renderedErrors = fieldErrorItems == null ? materialised : fieldErrorItems;
