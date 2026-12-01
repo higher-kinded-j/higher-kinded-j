@@ -13,7 +13,6 @@ import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.RecordComponentElement;
 import javax.lang.model.element.TypeElement;
-import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.ExecutableType;
 import javax.lang.model.type.TypeKind;
@@ -1337,8 +1336,12 @@ public class SpecInterfaceAnalyser {
       TypeElement specInterface,
       TypeMirror focusType) {
 
-    // Look up the field's type on the source type
-    TypeMirror fieldType = findFieldType(sourceType, fieldName);
+    // Look up the getter the spec's lens calls, or one spelt after the field where the spec
+    // declares no lens for it
+    LensMember named = declaredLens(specInterface, fieldName);
+    TypeMirror fieldType =
+        findFieldType(
+            sourceType, named == null ? fieldName : CopyStrategyChecks.getterOf(named.method()));
     if (fieldType == null) {
       error(
           "Cannot auto-detect traversal: field '"
@@ -1653,10 +1656,11 @@ public class SpecInterfaceAnalyser {
   }
 
   /**
-   * The type a named field has on the instantiated source type.
+   * The type a named field has on the instantiated source type: its record component, or the getter
+   * spelt after it, declared or inherited.
    *
    * @param sourceType the instantiated source type to search
-   * @param fieldName the field name to find
+   * @param fieldName the field, or the getter a spec's lens names, to find
    * @return the field's type under that instantiation, or null if not found
    */
   private TypeMirror findFieldType(TypeMirror sourceType, String fieldName) {
@@ -1675,38 +1679,18 @@ public class SpecInterfaceAnalyser {
       }
     }
 
-    // Look for an accessor under any of its spellings: players(), getPlayers() or isPlayers()
-    List<String> spellings = NamingConvention.ACCESSOR.of(fieldName);
-
-    for (var enclosed : typeElement.getEnclosedElements()) {
-      if (enclosed.getKind() != ElementKind.METHOD) {
-        continue;
-      }
-
-      ExecutableElement method = (ExecutableElement) enclosed;
-      String methodName = method.getSimpleName().toString();
-
-      if (spellings.contains(methodName)
-          && method.getParameters().isEmpty()
-          && method.getModifiers().contains(Modifier.PUBLIC)
-          && !method.getModifiers().contains(Modifier.STATIC)) {
-        return ProcessorUtils.memberTypeOf(typeUtils, declaredSource, method);
+    // Look for an accessor under any of its spellings, players(), getPlayers() or isPlayers(),
+    // declared or inherited, as the call binds it. Whether the generated class can call it is the
+    // lens's own check.
+    List<ExecutableElement> methods =
+        ElementFilter.methodsIn(elementUtils.getAllMembers(typeElement));
+    for (String spelling : NamingConvention.ACCESSOR.of(fieldName)) {
+      ExecutableElement accessor =
+          CallableMembers.accessorNamed(typeUtils, declaredSource, methods, spelling);
+      if (accessor != null) {
+        return ProcessorUtils.memberTypeOf(typeUtils, declaredSource, accessor);
       }
     }
-
-    // Look for public field directly
-    for (var enclosed : typeElement.getEnclosedElements()) {
-      if (enclosed.getKind() == ElementKind.FIELD) {
-        VariableElement field = (VariableElement) enclosed;
-        if (field.getSimpleName().contentEquals(fieldName)
-            && field.getModifiers().contains(Modifier.PUBLIC)) {
-          return ProcessorUtils.carriesInstantiation(declaredSource)
-              ? typeUtils.asMemberOf(declaredSource, field)
-              : field.asType();
-        }
-      }
-    }
-
     return null;
   }
 

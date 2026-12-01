@@ -1778,7 +1778,7 @@ class ThroughFieldAutoDetectTest {
     }
 
     @Test
-    @DisplayName("should find field via public field directly")
+    @DisplayName("should find a field through the getter its lens names, beside a public field")
     void shouldFindFieldViaPublicField() {
       var withPublicField =
           JavaFileObjects.forSourceString(
@@ -2805,6 +2805,170 @@ class ThroughFieldAutoDetectTest {
           .hadErrorContaining(
               "'tags()' reads the raw type 'Map', which reaches the lens's focus 'Map<K, V>' only"
                   + " through an unchecked conversion.");
+    }
+  }
+
+  @Nested
+  @DisplayName("A getter the source inherits, or one the lens names")
+  class InheritedAndNamedGetters {
+
+    /** A base class that declares the getters, which the source inherits. */
+    private static final JavaFileObject BASE =
+        JavaFileObjects.forSourceString(
+            "com.external.Base",
+            """
+            package com.external;
+            import java.util.List;
+            public class Base {
+                protected final List<String> members;
+                protected Base(List<String> members) { this.members = members; }
+                public List<String> members() { return members; }
+                public List<String> getRoster() { return members; }
+            }
+            """);
+
+    /** The source, which declares no getter of its own. */
+    private static final JavaFileObject TEAM =
+        JavaFileObjects.forSourceString(
+            "com.external.Team",
+            """
+            package com.external;
+            import java.util.List;
+            public final class Team extends Base {
+                public Team(List<String> members) { super(members); }
+                public Team withMembers(List<String> members) { return new Team(members); }
+            }
+            """);
+
+    private static JavaFileObject spec(String wither) {
+      return JavaFileObjects.forSourceString(
+          "com.test.TeamSpec",
+          """
+          package com.test;
+          import com.external.Team;
+          import java.util.List;
+          import org.higherkindedj.optics.Lens;
+          import org.higherkindedj.optics.Traversal;
+          import org.higherkindedj.optics.annotations.ImportOptics;
+          import org.higherkindedj.optics.annotations.OpticsSpec;
+          import org.higherkindedj.optics.annotations.ThroughField;
+          import org.higherkindedj.optics.annotations.Wither;
+
+          @ImportOptics
+          public interface TeamSpec extends OpticsSpec<Team> {
+              %s
+              Lens<Team, List<String>> members();
+
+              @ThroughField(field = "members")
+              Traversal<Team, String> eachMember();
+          }
+          """
+              .formatted(wither));
+    }
+
+    @Test
+    @DisplayName("should auto-detect a field whose getter the source inherits")
+    void shouldAutoDetectAnInheritedGetter() throws Exception {
+      var compiled = RuntimeCompilationHelper.compile(BASE, TEAM, spec("@Wither(\"withMembers\")"));
+
+      Object team =
+          compiled
+              .loadClass("com.external.Team")
+              .getConstructor(List.class)
+              .newInstance(List.of("ada"));
+      @SuppressWarnings("unchecked") // the generated method's type arguments erase to these
+      Traversal<Object, String> eachMember =
+          (Traversal<Object, String>) compiled.invokeStatic("com.test.Team", "eachMember");
+
+      Assertions.assertThat(Traversals.getAll(eachMember, team)).containsExactly("ada");
+    }
+
+    @Test
+    @DisplayName("should auto-detect through an inherited getter the lens names")
+    void shouldAutoDetectAnInheritedGetterTheLensNames() {
+      Compilation compilation =
+          compile(BASE, TEAM, spec("@Wither(value = \"withMembers\", getter = \"getRoster\")"));
+
+      assertThat(compilation).succeeded();
+      assertThat(compilation)
+          .generatedSourceFile("com.test.Team")
+          .contentsAsUtf8String()
+          .contains("return lens.andThen(org.higherkindedj.optics.util.Traversals.forList());");
+    }
+
+    @Test
+    @DisplayName(
+        "should auto-detect through a getter the lens names, spelt otherwise than the field")
+    void shouldAutoDetectAGetterTheLensNames() {
+      var roster =
+          JavaFileObjects.forSourceString(
+              "com.external.Roster",
+              """
+              package com.external;
+              import java.util.List;
+              public final class Roster {
+                  private final List<String> people;
+                  public Roster(List<String> people) { this.people = people; }
+                  public List<String> readPeople() { return people; }
+                  public Roster withPeople(List<String> people) { return new Roster(people); }
+              }
+              """);
+      var rosterSpec =
+          JavaFileObjects.forSourceString(
+              "com.test.RosterSpec",
+              """
+              package com.test;
+              import com.external.Roster;
+              import java.util.List;
+              import org.higherkindedj.optics.Lens;
+              import org.higherkindedj.optics.Traversal;
+              import org.higherkindedj.optics.annotations.ImportOptics;
+              import org.higherkindedj.optics.annotations.OpticsSpec;
+              import org.higherkindedj.optics.annotations.ThroughField;
+              import org.higherkindedj.optics.annotations.Wither;
+
+              @ImportOptics
+              public interface RosterSpec extends OpticsSpec<Roster> {
+                  @Wither(value = "withPeople", getter = "readPeople")
+                  Lens<Roster, List<String>> people();
+
+                  @ThroughField(field = "people")
+                  Traversal<Roster, String> eachPerson();
+              }
+              """);
+
+      assertThat(compile(roster, rosterSpec)).succeeded();
+    }
+
+    @Test
+    @DisplayName("should auto-detect a field whose getter is an interface's default method")
+    void shouldAutoDetectADefaultGetter() {
+      var hasMembers =
+          JavaFileObjects.forSourceString(
+              "com.external.HasMembers",
+              """
+              package com.external;
+              import java.util.List;
+              public interface HasMembers {
+                  List<String> raw();
+                  default List<String> members() { return raw(); }
+              }
+              """);
+      var club =
+          JavaFileObjects.forSourceString(
+              "com.external.Team",
+              """
+              package com.external;
+              import java.util.List;
+              public final class Team implements HasMembers {
+                  private final List<String> members;
+                  public Team(List<String> members) { this.members = members; }
+                  @Override public List<String> raw() { return members; }
+                  public Team withMembers(List<String> members) { return new Team(members); }
+              }
+              """);
+
+      assertThat(compile(hasMembers, club, spec("@Wither(\"withMembers\")"))).succeeded();
     }
   }
 }
