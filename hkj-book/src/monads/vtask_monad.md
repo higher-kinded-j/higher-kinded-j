@@ -176,6 +176,7 @@ The factories and functions of every lazy type follow the same rule: `IO`, `VStr
 | `run()`, `runSafe()` | Run the task on the calling thread, throwing its failure or holding it in a `Try` |
 | `runAsync()` | Starts the task on a new virtual thread, and returns a `CompletableFuture` |
 | `Par.map2`, `zip`, `all`, `traverse`, `race` | Run tasks at the same time, each on a virtual thread |
+| `memoize()` | Gives a task that makes a cache, and from it a task that runs this one once; see [Shared State](vtask_shared_state.md#running-a-task-once-with-memoize) |
 | `Path.vtask(callable)`, `Path.vresultDefer(supplier)` | Put work on a `VTaskPath`, or on a `VResultPath` |
 | `VTASK.widen(task)`, `VTASK.narrow(kind)`, `VTASK.run(kind)` | Move a task in and out of `Kind`, or run one |
 
@@ -211,6 +212,7 @@ The instance's `ap`, and `map2` to `map5`, run their tasks one after another, so
 | A refusal the caller expects, as a typed `Left` rather than an exception | `VResultPath` |
 | Tasks that start and end together, joined the way you choose | [Structured Concurrency](vtask_scope.md) |
 | A resource released however the work ends | [Resource Management](vtask_resource.md) |
+| State that tasks running at the same time share, or a value one hands another | [Shared State](vtask_shared_state.md) |
 | A side effect with no checked exception, never run alongside other work | [IO](io_monad.md) |
 | Work already started, from an API that gives you a future | [CompletableFuture](cf_monad.md) |
 | Many values, produced one at a time | [VStream](vstream.md) |

@@ -30,6 +30,7 @@ import org.higherkindedj.optics.focus.FocusPath;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 /**
  * Comprehensive test suite for VTaskPath.
@@ -825,6 +826,50 @@ class VTaskPathTest {
       assertThatNullPointerException()
           .isThrownBy(() -> path.timeout(null))
           .withMessageContaining("duration must not be null");
+    }
+  }
+
+  @Nested
+  @DisplayName("Memoisation")
+  // A wait that never ends fails the test rather than hanging the build
+  @Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+  class MemoisationTests {
+
+    @Test
+    @DisplayName(
+        "memoize() shares one run among the memoised path's runs, with a new cache per run")
+    void memoizeSharesOneRun() {
+      AtomicInteger runs = new AtomicInteger();
+      VTaskPath<Integer> program =
+          Path.vtaskPath(VTask.delay(runs::incrementAndGet))
+              .memoize()
+              .via(token -> token.zipWith(token, Integer::sum));
+
+      assertThatVTaskPath(program).succeeds().hasValue(2);
+      assertThat(runs).hasValue(1);
+      assertThatVTaskPath(program).succeeds().hasValue(4);
+      assertThat(runs).hasValue(2);
+    }
+
+    @Test
+    @DisplayName("withRetry() around a memoised path retries, as a failure is not cached")
+    void withRetryRetriesAMemoisedPath() {
+      AtomicInteger runs = new AtomicInteger();
+      VTask<String> flaky =
+          () -> {
+            if (runs.incrementAndGet() < 3) {
+              throw new IOException("connection reset");
+            }
+            return "value";
+          };
+
+      VTaskPath<String> retried =
+          Path.vtaskPath(flaky)
+              .memoize()
+              .via(token -> token.withRetry(RetryPolicy.fixed(3, Duration.ofMillis(1))));
+
+      assertThatVTaskPath(retried).succeeds().hasValue("value");
+      assertThat(runs).hasValue(3);
     }
   }
 

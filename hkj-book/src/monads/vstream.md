@@ -281,5 +281,5 @@ Practise `VStream` in [TutorialVStream](https://github.com/higher-kinded-j/highe
 
 ---
 
-**Previous:** [Resource Management](vtask_resource.md)
+**Previous:** [Shared State](vtask_shared_state.md)
 **Next:** [HKT and Type Classes](vstream_hkt.md)

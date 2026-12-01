@@ -33,7 +33,7 @@ Read a page when a task needs its type, and skip the group until then. [Choosing
   - [Lazy](lazy_monad.md): A value worked out when first asked for, then kept
   - [CompletableFuture](cf_monad.md): Java's asynchronous result, already running
 - **Virtual threads**
-  - [VTask](vtask_monad.md): A deferred task, which `runAsync`, `Par` and `Scope` run on virtual threads, with [Structured Concurrency](vtask_scope.md) and [Resource Management](vtask_resource.md)
+  - [VTask](vtask_monad.md): A deferred task, which `runAsync`, `Par` and `Scope` run on virtual threads, with [Structured Concurrency](vtask_scope.md), [Resource Management](vtask_resource.md) and [Shared State](vtask_shared_state.md)
   - [VStream](vstream.md): A stream that produces each element when pulled, with [HKT and Type Classes](vstream_hkt.md), [Parallel Operations](vstream_parallel.md), [Performance](vstream_performance.md), [Resource-Safe Streaming](vstream_resources.md) and [Advanced Features](vstream_advanced.md)
 - **Environment and state**
   - [Reader](reader_monad.md): A value worked out from settings

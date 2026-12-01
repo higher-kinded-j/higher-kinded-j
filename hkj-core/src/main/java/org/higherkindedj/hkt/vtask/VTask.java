@@ -548,6 +548,80 @@ public interface VTask<A> extends VTaskKind<A> {
     };
   }
 
+  // ===== MEMOISATION =====
+
+  /**
+   * Returns a task that gives a memoised form of this task: one whose runs share a single result,
+   * so this task runs once, and every run after that gives the value it gave.
+   *
+   * <p>Making the cache is itself an effect, as creating a {@link Ref} is. The outer task makes the
+   * cache, and the inner one, the memoised task, reads it. Each run of the outer task makes a new
+   * cache, so a program built once and run many times, such as once for each request, computes the
+   * value afresh on each run, and never gives one run a value that another computed.
+   *
+   * <pre>{@code
+   * VTask<Report> report =
+   *     fetchToken.memoize().flatMap(token ->
+   *         Par.map2(
+   *             token.flatMap(orders::recent),
+   *             token.flatMap(orders::pending),
+   *             Report::new));
+   * }</pre>
+   *
+   * <p>The token is fetched once, however many branches read it. Share the memoised task, {@code
+   * token} here, between the branches: flattening it at once, as {@code memoize().flatMap(t -> t)},
+   * makes a new cache on every run and caches nothing.
+   *
+   * <p>For a value that lasts as long as a service does, make the cache at the boundary, in a
+   * {@code final} field: {@code final VTask<Config> config = loadConfig.memoize().run();}. That
+   * {@code run()} makes the cache, not the value: the first run of {@code config} loads it. A
+   * memoised value never expires, so keep one that does, such as a token, in a {@link Ref} beside
+   * its expiry instead.
+   *
+   * <p>The first run of the memoised task runs this task. Runs that start while it is running wait
+   * for it, parking their threads, and each run after it gives the cached value. Every run gives
+   * the same object, so make it an immutable one. A task that runs its own memoised form, on its
+   * own thread or another, waits for itself, and waits until it is interrupted.
+   *
+   * <p><b>A failure is not cached.</b> If the run fails, the runs waiting on it fail with the same
+   * exception, and the next run tries again. An effect may fail only for a moment, as on a network
+   * error, and a cached failure would outlast it, so a retry around a memoised task would never
+   * succeed. To keep a failure as well, as for a lookup that fails the same way every time, memoise
+   * a task that gives it as a value, and let a cancellation through, so that a cancelled run is
+   * still handed over: an {@code InterruptedException}, one the task wrapped in an exception of its
+   * own, or any failure while the thread is interrupted. A task that wraps its interrupt more than
+   * once needs its causes followed further.
+   *
+   * <pre>{@code
+   * VTask<VTask<Try<Product>>> product =
+   *     lookUpProduct
+   *         .map(Try::success)
+   *         .recoverWith(e -> e instanceof InterruptedException
+   *                 || e.getCause() instanceof InterruptedException
+   *                 || Thread.currentThread().isInterrupted()
+   *             ? VTask.fail(e)
+   *             : VTask.succeed(Try.failure(e)))
+   *         .memoize();
+   * }</pre>
+   *
+   * <p>A {@link org.higherkindedj.hkt.lazy.Lazy} does cache a failure, as its computation is pure,
+   * so running it again would fail again.
+   *
+   * <p><b>Cancellation.</b> A run that is waiting and is interrupted stops waiting and fails with
+   * an {@link InterruptedException}, and the run it waited on carries on. If the run computing the
+   * value is cancelled, a run waiting on it takes the work over, so no run fails with an interrupt
+   * that was not its own. A run that fails counts as cancelled when its thread is interrupted, or
+   * when the failure is an {@code InterruptedException} or is caused by one. A failure caused by
+   * one counts even when nothing interrupted the run, so then each waiting run tries in turn.
+   *
+   * @return a task that gives a memoised form of this task. Never null.
+   * @see Ref
+   * @see Promise
+   */
+  default VTask<VTask<A>> memoize() {
+    return Memo.of(this);
+  }
+
   // ===== ERROR HANDLING =====
 
   /**

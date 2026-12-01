@@ -214,4 +214,4 @@ Practise `Resource` in [TutorialResource](https://github.com/higher-kinded-j/hig
 ---
 
 **Previous:** [Structured Concurrency](vtask_scope.md)
-**Next:** [VStream](vstream.md)
+**Next:** [Shared State](vtask_shared_state.md)
