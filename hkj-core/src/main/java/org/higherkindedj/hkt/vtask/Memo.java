@@ -19,9 +19,6 @@ final class Memo<A> {
   private static final String NULL_RESULT =
       "the task returned null, and a VTask always gives a value";
 
-  /** How far {@link #cancelled} follows a chain of causes, which may loop back on itself. */
-  private static final int MAX_CAUSES = 32;
-
   /** Where the cache stands: empty, being computed, or holding the value. */
   private sealed interface Phase<A> permits Empty, Computing, Cached {}
 
@@ -122,17 +119,32 @@ final class Memo<A> {
 
   /**
    * Whether a run failed because it was cancelled: its thread is interrupted, or an {@link
-   * InterruptedException} is the failure or one of its causes, as when the task wraps it in an
-   * exception of its own. That interrupt is not the waiting runs' own, so one of them computes the
-   * value instead of failing with it.
+   * InterruptedException} is the failure or one of its causes, at any depth, as when the task wraps
+   * it in an exception of its own. That interrupt is not the waiting runs' own, so one of them
+   * computes the value instead of failing with it.
    */
   private static boolean cancelled(Throwable failure) {
+    // Brent's cycle finding, as a chain of causes may loop back on itself: the mark jumps to the
+    // current cause at each power of two, so a loop brings the walk back to the mark once every
+    // cause in it has been checked. It allocates nothing, so a failure near the stack's limit
+    // still settles.
+    Throwable mark = failure;
+    int sinceMark = 0;
+    int window = 1;
     Throwable cause = failure;
-    for (int depth = 0; cause != null && depth < MAX_CAUSES; depth++) {
+    while (cause != null) {
       if (cause instanceof InterruptedException) {
         return true;
       }
       cause = cause.getCause();
+      if (cause == mark) {
+        break;
+      }
+      if (++sinceMark == window) {
+        mark = cause;
+        sinceMark = 0;
+        window *= 2;
+      }
     }
     return Thread.currentThread().isInterrupted();
   }

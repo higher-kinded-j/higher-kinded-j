@@ -126,7 +126,7 @@ import org.higherkindedj.hkt.trymonad.Try;
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/sharedstate/SharedStateBook.java:failure}}
 ```
 
-To keep a failure as well, as for a lookup that fails the same way every time, memoise a task that gives it as a value. Let a cancellation through, so that a cancelled run is still handed over rather than kept: an `InterruptedException`, or any failure while the thread is interrupted. If the task wraps its interrupt in an exception of its own, test that exception's cause too:
+To keep a failure as well, as for a lookup that fails the same way every time, memoise a task that gives it as a value. Let a cancellation through, so that a cancelled run is still handed over rather than kept. A cancellation shows as an `InterruptedException`, one the task wrapped in an exception of its own, or any failure while the thread is interrupted:
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/sharedstate/SharedStateBook.java:keep_failure}}

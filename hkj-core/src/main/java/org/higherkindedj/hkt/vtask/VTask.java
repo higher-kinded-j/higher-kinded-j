@@ -588,15 +588,16 @@ public interface VTask<A> extends VTaskKind<A> {
    * error, and a cached failure would outlast it, so a retry around a memoised task would never
    * succeed. To keep a failure as well, as for a lookup that fails the same way every time, memoise
    * a task that gives it as a value, and let a cancellation through, so that a cancelled run is
-   * still handed over: an {@code InterruptedException}, or any failure while the thread is
-   * interrupted. If the task wraps its interrupt in an exception of its own, test that exception's
-   * cause too.
+   * still handed over: an {@code InterruptedException}, one the task wrapped in an exception of its
+   * own, or any failure while the thread is interrupted. A task that wraps its interrupt more than
+   * once needs its causes followed further.
    *
    * <pre>{@code
    * VTask<VTask<Try<Product>>> product =
    *     lookUpProduct
    *         .map(Try::success)
    *         .recoverWith(e -> e instanceof InterruptedException
+   *                 || e.getCause() instanceof InterruptedException
    *                 || Thread.currentThread().isInterrupted()
    *             ? VTask.fail(e)
    *             : VTask.succeed(Try.failure(e)))

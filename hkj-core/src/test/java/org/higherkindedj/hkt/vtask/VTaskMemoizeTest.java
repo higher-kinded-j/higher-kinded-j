@@ -226,7 +226,9 @@ class VTaskMemoizeTest {
     return task.map(Try::success)
         .recoverWith(
             e ->
-                e instanceof InterruptedException || Thread.currentThread().isInterrupted()
+                e instanceof InterruptedException
+                        || e.getCause() instanceof InterruptedException
+                        || Thread.currentThread().isInterrupted()
                     ? VTask.fail(e)
                     : VTask.succeed(Try.failure(e)));
   }
@@ -398,6 +400,68 @@ class VTaskMemoizeTest {
       assertThatTry(first.await()).isFailure().hasExceptionOfType(IOException.class);
       assertThatTry(waiting.await()).hasValue(Try.success("value"));
       assertThat(runs).hasValue(2);
+    }
+
+    @Test
+    @DisplayName("under the Try recipe, a run whose interrupt the task wrapped is handed over")
+    void keepingFailureHandsOverAWrappedInterrupt() throws InterruptedException {
+      AtomicInteger runs = new AtomicInteger();
+      CountDownLatch firstStarted = new CountDownLatch(1);
+      VTask<String> sleepy =
+          () -> {
+            if (runs.incrementAndGet() == 1) {
+              firstStarted.countDown();
+              Thread.sleep(10_000); // interrupted by the test, which clears the status
+            }
+            return "value";
+          };
+      VTask<Try<String>> memoised =
+          keepingFailure(sleepy.mapError(e -> new IllegalStateException("the lookup failed", e)))
+              .memoize()
+              .run();
+      Run<Try<String>> first = Run.start(memoised);
+      assertThat(firstStarted.await(5, TimeUnit.SECONDS)).isTrue();
+      Run<Try<String>> waiting = Run.start(memoised);
+      awaitParked(waiting.thread());
+
+      first.thread().interrupt();
+
+      assertThatTry(first.await()).isFailure().hasExceptionOfType(IllegalStateException.class);
+      assertThatTry(waiting.await()).hasValue(Try.success("value"));
+      assertThat(runs).hasValue(2);
+    }
+
+    @Test
+    @DisplayName("an interrupt wrapped many times over still counts as a cancellation")
+    void deeplyWrappedInterruptHandsOver() throws InterruptedException {
+      Throwable wrapped = new InterruptedException("cancelled");
+      for (int depth = 0; depth < 100; depth++) {
+        wrapped = new IllegalStateException("wrapper " + depth, wrapped);
+      }
+      Throwable failure = wrapped;
+      AtomicInteger attempts = new AtomicInteger();
+      Gated gated = new Gated();
+      VTask<String> memoised =
+          gated
+              .task(
+                  () -> {
+                    if (attempts.incrementAndGet() == 1) {
+                      throw failure;
+                    }
+                    return "value";
+                  })
+              .memoize()
+              .run();
+      Run<String> first = Run.start(memoised);
+      assertThat(gated.started.await(5, TimeUnit.SECONDS)).isTrue();
+      Run<String> waiting = Run.start(memoised);
+      awaitParked(waiting.thread());
+
+      gated.released.countDown();
+
+      assertThatTry(first.await()).hasExceptionSatisfying(e -> assertThat(e).isSameAs(failure));
+      assertThatTry(waiting.await()).hasValue("value");
+      assertThat(gated.runs).hasValue(2);
     }
 
     @Test
