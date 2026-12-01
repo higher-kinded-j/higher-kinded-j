@@ -122,6 +122,15 @@ public class ErrorEnvelopeProcessor extends AbstractProcessor {
           "Add the 'sealed' modifier and make every permitted variant a record.");
       return;
     }
+    if (Diagnostics.refusesBelow(
+        processingEnv.getMessager(),
+        processingEnv.getSourceVersion(),
+        SourceVersion.RELEASE_21,
+        iface,
+        TAG,
+        "the companion of an error hierarchy dispatches over its variants with a pattern switch")) {
+      return;
+    }
     if (!iface.getTypeParameters().isEmpty()) {
       Diagnostics.error(
           processingEnv.getMessager(),
