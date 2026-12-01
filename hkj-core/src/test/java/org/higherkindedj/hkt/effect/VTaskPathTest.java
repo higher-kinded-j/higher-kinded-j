@@ -30,6 +30,7 @@ import org.higherkindedj.optics.focus.FocusPath;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 /**
  * Comprehensive test suite for VTaskPath.
@@ -830,6 +831,8 @@ class VTaskPathTest {
 
   @Nested
   @DisplayName("Memoisation")
+  // A wait that never ends fails the test rather than hanging the build
+  @Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
   class MemoisationTests {
 
     @Test

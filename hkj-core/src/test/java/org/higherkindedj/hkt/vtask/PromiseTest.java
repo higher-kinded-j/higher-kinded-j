@@ -20,8 +20,11 @@ import org.higherkindedj.hkt.trymonad.Try;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 @DisplayName("Promise<A> Test Suite")
+// A wait that never ends fails the test rather than hanging the build
+@Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 class PromiseTest {
 
   /** Waits until {@code thread} parks, which a reader does only once it waits for a value. */

@@ -18,8 +18,11 @@ import org.higherkindedj.hkt.trymonad.Try;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 @DisplayName("VTask.memoize() Test Suite")
+// A wait that never ends fails the test rather than hanging the build
+@Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 class VTaskMemoizeTest {
 
   /** A run of a memoised task on a virtual thread of its own, which the test can interrupt. */

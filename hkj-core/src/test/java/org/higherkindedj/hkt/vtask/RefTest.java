@@ -17,10 +17,13 @@ import org.higherkindedj.hkt.effect.Path;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
 @DisplayName("Ref<A> Test Suite")
+// A wait that never ends fails the test rather than hanging the build
+@Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
 class RefTest {
 
   /** An operation of a {@code Ref} that takes a function, named for the display name. */
