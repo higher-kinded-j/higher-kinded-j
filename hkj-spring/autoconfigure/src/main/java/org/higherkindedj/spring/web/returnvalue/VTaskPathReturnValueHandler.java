@@ -224,9 +224,13 @@ public class VTaskPathReturnValueHandler implements AsyncHandlerMethodReturnValu
     try {
       Throwable cause = JsonResponses.unwrapAsyncException(throwable);
 
-      response.setStatus(ErrorResponseStatus.declaredBy(cause).orElse(failureStatus));
-      JsonResponses.setJsonContentType(response);
+      int status = ErrorResponseStatus.declaredBy(cause).orElse(failureStatus);
+      response.setStatus(status);
       ErrorResponseHeaders.applyTo(cause, response);
+      if (JsonResponses.isBodilessStatus(status)) {
+        return;
+      }
+      JsonResponses.setJsonContentType(response);
 
       Map<String, Object> errorBody;
       if (includeExceptionDetails) {

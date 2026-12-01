@@ -107,6 +107,18 @@ class FreePathReturnValueHandlerHeaderTest {
     verify(response).setStatus(503);
   }
 
+  @Test
+  @DisplayName("A declared status that forbids a body is written with its headers and no body")
+  void bodilessStatusWritesNoBody() throws Exception {
+    when(applicationContext.getBean(EffectBoundary.class)).thenThrow(new NotModifiedFailure());
+
+    handler.handleReturnValue(freePath, returnType, mavContainer, webRequest);
+
+    verify(response).setStatus(304);
+    verify(response).addHeader("ETag", NotModifiedFailure.ETAG);
+    verify(response, never()).getWriter();
+  }
+
   /** Lookup failure that doubles as a Retry-After header carrier. */
   static class ThrottledLookupFailure extends RuntimeException implements HttpHeaderCarrier {
     private final int seconds;

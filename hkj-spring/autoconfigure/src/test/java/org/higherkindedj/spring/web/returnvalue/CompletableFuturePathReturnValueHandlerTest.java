@@ -352,6 +352,22 @@ class CompletableFuturePathReturnValueHandlerTest {
           .pollInterval(Duration.ofMillis(10))
           .untilAsserted(() -> assertThat(mockResponse.getStatus()).isEqualTo(503));
     }
+
+    @Test
+    @DisplayName("A declared status that forbids a body is written with its headers and no body")
+    void bodilessStatusWritesNoBody() throws Exception {
+      CompletableFuturePath<TestUser> path =
+          Path.future(CompletableFuture.failedFuture(new NotModifiedFailure()));
+
+      handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+
+      await()
+          .atMost(Duration.ofSeconds(2))
+          .pollInterval(Duration.ofMillis(10))
+          .untilAsserted(() -> assertThat(mockResponse.getStatus()).isEqualTo(304));
+      assertThat(mockResponse.getHeader("ETag")).isEqualTo(NotModifiedFailure.ETAG);
+      assertThat(mockResponse.getContentAsString()).isEmpty();
+    }
   }
 
   @Nested

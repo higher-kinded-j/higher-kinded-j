@@ -121,8 +121,12 @@ public class IOPathReturnValueHandler implements HandlerMethodReturnValueHandler
    */
   private void writeFailureResponse(Throwable throwable, HttpServletResponse response) {
     try {
-      response.setStatus(ErrorResponseStatus.declaredBy(throwable).orElse(failureStatus));
+      int status = ErrorResponseStatus.declaredBy(throwable).orElse(failureStatus);
+      response.setStatus(status);
       ErrorResponseHeaders.applyTo(throwable, response);
+      if (JsonResponses.isBodilessStatus(status)) {
+        return;
+      }
       JsonResponses.setJsonContentType(response);
 
       Map<String, Object> errorBody;

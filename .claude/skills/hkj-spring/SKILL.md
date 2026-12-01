@@ -139,7 +139,8 @@ public record Rejected(int httpStatus, String reason) implements HttpStatusCarri
 A declared status is honoured wherever `HttpHeaderCarrier` is: for a `TryPath`, `IOPath`,
 `CompletableFuturePath`, `VTaskPath` or `FreePath` failure, a `VStreamPath` that fails before its
 first element, and a `ValidationPath` `Invalid`, it replaces the handler's configured status. A
-status outside 100 to 999 fails the response. A declared status needs no test wiring.
+status outside 100 to 999 fails the response; one of 204, 205 or 304 is written with its headers
+and no body. A declared status needs no test wiring.
 
 ### Resolver Beans (configured thresholds, types you cannot annotate)
 
@@ -165,8 +166,8 @@ ErrorStatusResolver mfaThrottling(@Value("${mfa.escalate-after-seconds:60}") int
   That changes their JSON from strings to objects (body and `X-Hkj-Warnings`); to keep strings,
   write the resolver by hand and test the elements:
   `error instanceof NonEmptyList<?> l && l.head() instanceof String ? OptionalInt.of(403) : OptionalInt.empty()`.
-- A `Left` that is an `Iterable` but not a `Collection` reaches resolvers as a `List` copy; place
-  such a type with `@ErrorStatus` or `HttpStatusCarrier`, which are read from the original.
+- A `Left` that is an `Iterable` but neither a `Collection` nor a `NonEmptyList` reaches resolvers
+  as a `List` copy; place such a type with `@ErrorStatus` or `HttpStatusCarrier`, which are read from the original.
 - A hand-written resolver returns `OptionalInt.of(status)`, or `OptionalInt.empty()` to pass.
 - A `@WebMvcTest` slice does not scan configuration classes: `@Import` the one declaring resolvers.
 

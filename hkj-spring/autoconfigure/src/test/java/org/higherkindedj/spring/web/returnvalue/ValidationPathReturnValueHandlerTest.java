@@ -307,6 +307,19 @@ class ValidationPathReturnValueHandlerTest {
     }
 
     @Test
+    @DisplayName("A declared status that forbids a body is written with its headers and no body")
+    void bodilessStatusWritesNoBody() throws Exception {
+      ValidationPath<List<NotModifiedFailure>, TestUser> path =
+          Path.invalid(List.of(new NotModifiedFailure()), Semigroups.list());
+
+      handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+
+      verify(response).setStatus(304);
+      verify(response).addHeader("ETag", NotModifiedFailure.ETAG);
+      verify(response, never()).getWriter();
+    }
+
+    @Test
     @DisplayName("Errors that declare nothing keep the configured invalid status")
     void undeclaredErrorsKeepTheInvalidStatus() throws Exception {
       ValidationPath<List<Object>, TestUser> path =

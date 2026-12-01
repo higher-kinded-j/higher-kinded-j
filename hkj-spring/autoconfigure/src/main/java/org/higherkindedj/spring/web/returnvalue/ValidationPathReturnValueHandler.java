@@ -201,10 +201,14 @@ public class ValidationPathReturnValueHandler implements HandlerMethodReturnValu
       // unchanged so their JSON shape is preserved.
       Object materialised = JsonResponses.materialiseErrors(errors);
       List<FieldErrorItem> fieldErrorItems = fieldErrorItems(materialised);
-      response.setStatus(
+      int status =
           ErrorResponseStatus.declaredBy(errors, materialised)
-              .orElse(fieldErrorItems == null ? invalidStatus : fieldErrorStatus));
+              .orElse(fieldErrorItems == null ? invalidStatus : fieldErrorStatus);
+      response.setStatus(status);
       ErrorResponseHeaders.applyTo(errors, materialised, response);
+      if (JsonResponses.isBodilessStatus(status)) {
+        return;
+      }
       JsonResponses.setJsonContentType(response);
 
       Object renderedErrors = fieldErrorItems == null ? materialised : fieldErrorItems;

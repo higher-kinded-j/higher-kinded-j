@@ -326,6 +326,20 @@ class IOPathReturnValueHandlerTest {
       handler.handleReturnValue(path, returnType, mavContainer, webRequest);
       verify(response).setStatus(503);
     }
+
+    @Test
+    @DisplayName("A declared status that forbids a body is written with its headers and no body")
+    void bodilessStatusWritesNoBody() throws Exception {
+      IOPath<TestUser> path =
+          Path.io(
+              () -> {
+                throw new NotModifiedFailure();
+              });
+      handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+      verify(response).setStatus(304);
+      verify(response).addHeader("ETag", NotModifiedFailure.ETAG);
+      verify(response, never()).getWriter();
+    }
   }
 
   /** Test exception that surfaces a Retry-After header via {@link HttpHeaderCarrier}. */

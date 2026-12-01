@@ -454,7 +454,7 @@ the `validation` rule).
 | (no match)                                | configured default |
 
 For a status fixed per type, prefer [`@ErrorStatus`](#declared-error-statuses) on the type. For
-a status that depends on a record's field (`MfaThrottledError.retryAfterSeconds() ≥ 60 → 503`), implement
+a status that depends on a record's field (`MfaThrottledError.retryAfterSeconds() > 60 → 503`), implement
 `HttpStatusCarrier` or register an [`ErrorStatusResolver` bean](#error-status-resolver-beans).
 
 ## JSON Serialisation Configuration
@@ -909,6 +909,7 @@ public sealed interface DomainError {
 - A collection payload takes the status every element declares, when they all declare the same
   one; otherwise it declares nothing.
 - A status outside 100 to 999 fails the response, and the `IllegalStateException` names the type.
+- An error written with 204, 205 or 304 gets its headers and no body, as HTTP requires.
 
 A declared status is honoured wherever `HttpHeaderCarrier` is. For an `EitherPath` or
 `EitherOrBothPath` `Left` it comes before the resolvers and the strategy. For a `TryPath`,
@@ -935,8 +936,8 @@ ErrorStatusResolver mfaThrottling(@Value("${mfa.escalate-after-seconds:60}") int
 - Resolvers apply to `EitherPath` and `EitherOrBothPath` `Left` values only. A thrown failure or a
   `ValidationPath` `Invalid` takes its declared status or its handler's configured status;
   resolvers do not reach it, just as the mapping table does not.
-- A `Left` that is an `Iterable` but not a `Collection` reaches a resolver as a `List` copy, so
-  place such a type with `@ErrorStatus` or `HttpStatusCarrier`, which are read from the original.
+- A `Left` that is an `Iterable` but neither a `Collection` nor a `NonEmptyList` reaches a
+  resolver as a `List` copy, so place such a type with `@ErrorStatus` or `HttpStatusCarrier`, which are read from the original.
 - A resolver never sees an error that declares its own status; leave `@ErrorStatus` off a type a
   resolver places.
 - A class token cannot see a type argument: `forType(NonEmptyList.class, 403)` answers for every

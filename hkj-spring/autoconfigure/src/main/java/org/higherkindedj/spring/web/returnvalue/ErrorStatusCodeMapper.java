@@ -24,7 +24,8 @@ import org.springframework.http.HttpStatus;
  * RevalidationError} no longer matches the {@code validation} rule, while {@code MfaNotFoundError}
  * still matches {@code NotFound}. To place an error the table and the heuristic cannot, give its
  * type {@link ErrorStatus @ErrorStatus}, implement {@link HttpStatusCarrier}, or declare an {@link
- * ErrorStatusResolver} bean; all three are read before this mapper.
+ * ErrorStatusResolver} bean. The handlers read all three before they consult this mapper; a direct
+ * call to {@code determineStatusCode} reads only the table and the heuristic.
  *
  * @see ErrorStatusCodeStrategy
  * @see DefaultErrorStatusCodeStrategy

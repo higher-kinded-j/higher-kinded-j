@@ -205,6 +205,18 @@ class EitherOrBothPathReturnValueHandlerTest {
 
       verify(response).setStatus(403);
     }
+
+    @Test
+    @DisplayName("A declared status that forbids a body is written with its headers and no body")
+    void bodilessStatusWritesNoBody() throws Exception {
+      EitherOrBothPath<NonEmptyList<NotModifiedFailure>, User> path =
+          Path.left(NonEmptyList.of(new NotModifiedFailure()), NonEmptyList.semigroup());
+      handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+
+      verify(response).setStatus(304);
+      verify(response).addHeader("ETag", NotModifiedFailure.ETAG);
+      verify(response, never()).getWriter();
+    }
   }
 
   @Nested

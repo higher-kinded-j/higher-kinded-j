@@ -404,8 +404,12 @@ public class VStreamPathReturnValueHandler implements AsyncHandlerMethodReturnVa
         e instanceof VTaskExecutionException wrapped && wrapped.getCause() != null
             ? wrapped.getCause()
             : e;
-    response.setStatus(ErrorResponseStatus.declaredBy(declaring).orElse(failureStatus));
+    int status = ErrorResponseStatus.declaredBy(declaring).orElse(failureStatus);
+    response.setStatus(status);
     ErrorResponseHeaders.applyTo(declaring, response);
+    if (JsonResponses.isBodilessStatus(status)) {
+      return;
+    }
     JsonResponses.setJsonContentType(response);
     Map<String, Object> errorBody;
     if (includeExceptionDetails) {

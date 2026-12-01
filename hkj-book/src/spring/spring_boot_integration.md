@@ -822,7 +822,7 @@ These rules keep a resolver predictable:
 - **A resolver never sees a type that declares a status.** Leave `@ErrorStatus` off a type a resolver places.
 - **A class token cannot see a type argument.** `forType(NonEmptyList.class, 403)` answers for every `NonEmptyList`, accumulated validation errors included, so give the elements a type of their own instead.
 - **A `@WebMvcTest` slice does not scan your configuration.** `@Import` the class that declares the resolvers, as the example module's slice test imports [`ErrorStatusFixtureConfig`](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-spring/example/src/main/java/org/higherkindedj/spring/example/config/ErrorStatusFixtureConfig.java).
-- **A `Left` that is an `Iterable` but not a `Collection` reaches a resolver as a `List` copy.** Place such a type with `@ErrorStatus` or `HttpStatusCarrier`, which are read from the original.
+- **A `Left` that is an `Iterable` but neither a `Collection` nor a `NonEmptyList` reaches a resolver as a `List` copy.** Place such a type with `@ErrorStatus` or `HttpStatusCarrier`, which are read from the original.
 
 #### Property-driven mappings {#property-driven-mappings}
 
@@ -876,7 +876,7 @@ public record MfaThrottledError(int retryAfterSeconds)
 }
 ```
 
-The headers are applied by the `EitherPath`, `EitherOrBothPath`, `TryPath`, `ValidationPath`, `IOPath`, `CompletableFuturePath`, `VTaskPath`, and `FreePath` return-value handlers before the JSON body is written. Internally the headers are added (not set), so multi-valued headers such as `WWW-Authenticate`, `Set-Cookie`, and `Link` accumulate as separate header lines, matching the HTTP grammar; upstream headers set by filters or interceptors are also preserved. For collection-typed payloads (such as `ValidationPath` `Invalid` values), every element that implements `HttpHeaderCarrier` contributes; values accumulate. For single-valued headers like `Retry-After`, the carrier should ensure the value appears at most once across all payload elements.
+Every handler that honours a declared status applies the headers too, before it writes the JSON body. The headers are added (not set), so multi-valued headers such as `WWW-Authenticate`, `Set-Cookie`, and `Link` accumulate as separate header lines; upstream headers set by filters or interceptors are also preserved. For collection-typed payloads (such as `ValidationPath` `Invalid` values), every element that implements `HttpHeaderCarrier` contributes; values accumulate. For single-valued headers like `Retry-After`, the carrier should ensure the value appears at most once across all payload elements.
 
 A `VStreamPath` honours `HttpHeaderCarrier` and a declared status only when it fails before its first element. Once the first SSE event is sent, the status and headers are committed, and a later failure can only send an error event. Set headers a stream always needs with a servlet filter or controller advice before it begins.
 
@@ -889,6 +889,7 @@ The example module contains a [`ErrorStatusFixtureController`](https://github.co
 - `MaybePath` `Nothing` carries no payload, so it cannot implement `HttpHeaderCarrier` or `HttpStatusCarrier`. Wrap the result in `EitherPath<DomainError, T>` if you need headers or per-class status.
 - `@ResponseStatus` on the handler method governs success values only. An error's status comes from the rules in [Error Type to HTTP Status Mapping](#error-type-http-status-mapping).
 - A declared or answered status outside 100 to 999 fails the response, naming the error type.
+- An error written with 204, 205 or 304 has its headers and no body, as HTTP requires.
 - Spring's own `@ResponseStatus` on an error type, and a `ResponseStatusException` failure, are not read. Put `@ErrorStatus` on the type instead.
 - A thrown failure keeps its handler's generic body, whatever its status, unless exception details are enabled.
 ~~~

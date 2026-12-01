@@ -165,6 +165,9 @@ public class EitherPathReturnValueHandler implements HandlerMethodReturnValueHan
                   () -> errorStatusCodeStrategy.statusCodeFor(materialised, defaultErrorStatus));
       response.setStatus(statusCode);
       ErrorResponseHeaders.applyTo(error, materialised, response);
+      if (JsonResponses.isBodilessStatus(statusCode)) {
+        return;
+      }
       JsonResponses.setJsonContentType(response);
 
       Map<String, Object> errorBody = Map.of("success", false, "error", materialised);

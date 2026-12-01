@@ -45,11 +45,11 @@ import org.springframework.core.annotation.Order;
  * every {@code NonEmptyList}, accumulated validation errors included. Give such elements a type of
  * their own and annotate it, so a collection whose elements agree takes their status, or write the
  * rule by hand and test the elements, as in {@code error instanceof NonEmptyList<?> list &&
- * list.head() instanceof String}. A {@code Left} that is an {@code Iterable} but not a {@code
- * Collection} reaches the resolvers as a {@code List} copy of its elements, so place such a type
- * with {@link ErrorStatus @ErrorStatus} or {@link HttpStatusCarrier}, which are read from the
- * original. In a {@code @WebMvcTest} slice, {@code @Import} the configuration that declares the
- * resolvers, since a slice does not scan it.
+ * list.head() instanceof String}. A {@code Left} that is an {@code Iterable} but neither a {@code
+ * Collection} nor a {@code NonEmptyList} reaches the resolvers as a {@code List} copy of its
+ * elements, so place such a type with {@link ErrorStatus @ErrorStatus} or {@link
+ * HttpStatusCarrier}, which are read from the original. In a {@code @WebMvcTest} slice,
+ * {@code @Import} the configuration that declares the resolvers, since a slice does not scan it.
  *
  * <p>Resolvers run on the thread that writes the response and should be thread-safe and free of
  * side effects. An answer must be a three-digit code from 100 to 999; any other value fails the

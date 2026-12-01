@@ -456,6 +456,18 @@ class EitherPathReturnValueHandlerTest {
     }
 
     @Test
+    @DisplayName("A declared status that forbids a body is written with its headers and no body")
+    void bodilessStatusWritesNoBody() throws Exception {
+      teapotHandler()
+          .handleReturnValue(
+              Path.left(new NotModifiedFailure()), returnType, mavContainer, webRequest);
+
+      verify(response).setStatus(304);
+      verify(response).addHeader("ETag", NotModifiedFailure.ETAG);
+      verify(response, never()).getWriter();
+    }
+
+    @Test
     @DisplayName("@ErrorStatus wins over a mapping-table entry for the same class")
     void annotationWinsOverMappingTable() throws Exception {
       EitherPathReturnValueHandler mappedHandler =

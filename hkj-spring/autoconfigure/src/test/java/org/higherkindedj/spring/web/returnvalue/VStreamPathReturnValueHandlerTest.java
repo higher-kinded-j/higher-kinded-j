@@ -158,6 +158,21 @@ class VStreamPathReturnValueHandlerTest {
     }
 
     @Test
+    @DisplayName("A declared status that forbids a body is written with its headers and no body")
+    void bodilessStatusWritesNoBody() throws Exception {
+      VStreamPath<Integer> path = Path.vstream(VStream.<Integer>fail(new NotModifiedFailure()));
+
+      handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+
+      await()
+          .atMost(Duration.ofSeconds(2))
+          .pollInterval(Duration.ofMillis(10))
+          .untilAsserted(() -> assertThat(mockResponse.getStatus()).isEqualTo(304));
+      assertThat(mockResponse.getHeader("ETag")).isEqualTo(NotModifiedFailure.ETAG);
+      assertThat(mockResponse.getContentAsString()).isEmpty();
+    }
+
+    @Test
     @DisplayName("A failed first element gets the failure status, and the stream after it closes")
     void failedFirstElementYieldsFailureStatus() throws Exception {
       AtomicBoolean finalised = new AtomicBoolean(false);

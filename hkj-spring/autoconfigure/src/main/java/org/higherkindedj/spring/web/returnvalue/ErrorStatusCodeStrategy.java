@@ -25,8 +25,9 @@ package org.higherkindedj.spring.web.returnvalue;
  * when one exists. A status the value declares for itself, through {@link HttpStatusCarrier} or
  * {@link ErrorStatus @ErrorStatus}, is final and never reaches a strategy.
  *
- * <p>Implementations are invoked once per error response on the request thread, so they should be
- * thread-safe and side-effect-free.
+ * <p>A handler invokes the strategy at most once per error response, on the request thread, and
+ * only when no earlier rule answers. Implementations should therefore be thread-safe and
+ * side-effect-free.
  *
  * @see ErrorStatusResolver
  * @see HttpStatusCarrier
