@@ -890,6 +890,10 @@ public class HkjConfig {
 An error can declare its own status, on its type or on its value. A declared status is final: no
 resolver, mapping or heuristic overrides it.
 
+`@ErrorStatus`, `HttpStatusCarrier` and `HttpHeaderCarrier` are in `org.higherkindedj.spring.http`,
+from `io.github.higher-kinded-j:hkj-spring-boot-http`. The starter brings it. It depends on nothing
+from Spring, so a shared API module holding a service's error types can depend on it alone.
+
 ```java
 public sealed interface DomainError {
 

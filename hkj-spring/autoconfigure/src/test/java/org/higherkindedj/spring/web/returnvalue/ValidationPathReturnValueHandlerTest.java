@@ -16,6 +16,8 @@ import org.higherkindedj.hkt.effect.ValidationPath;
 import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
 import org.higherkindedj.hkt.validated.FieldError;
 import org.higherkindedj.hkt.validated.Validated;
+import org.higherkindedj.spring.http.ErrorStatus;
+import org.higherkindedj.spring.http.HttpHeaderCarrier;
 import org.higherkindedj.spring.web.returnvalue.ValidationPathReturnValueHandler.FieldErrorItem;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;

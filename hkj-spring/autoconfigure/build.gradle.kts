@@ -7,6 +7,8 @@ dependencies {
   // Higher-Kinded-J core dependencies
   api(project(":hkj-core"))
   api(project(":hkj-api"))
+  // @ErrorStatus, HttpStatusCarrier and HttpHeaderCarrier, which error types implement
+  api(project(":hkj-spring:http"))
 
   // Spring Boot auto-configuration
   implementation(platform(libs.spring.boot.bom))

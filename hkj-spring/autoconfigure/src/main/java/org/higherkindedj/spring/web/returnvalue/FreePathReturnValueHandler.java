@@ -6,6 +6,8 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.util.Map;
 import org.higherkindedj.hkt.effect.FreePath;
 import org.higherkindedj.hkt.effect.boundary.EffectBoundary;
+import org.higherkindedj.spring.http.ErrorStatus;
+import org.higherkindedj.spring.http.HttpStatusCarrier;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

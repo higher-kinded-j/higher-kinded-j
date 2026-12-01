@@ -1,6 +1,6 @@
 // Copyright (c) 2025 - 2026 Magnus Smith
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
-package org.higherkindedj.spring.web.returnvalue;
+package org.higherkindedj.spring.http;
 
 import org.jspecify.annotations.NullMarked;
 
@@ -27,7 +27,7 @@ import org.jspecify.annotations.NullMarked;
  * that honour {@link HttpHeaderCarrier}: an {@code EitherPath} or {@code EitherOrBothPath} {@code
  * Left}, a {@code ValidationPath} {@code Invalid}, a {@code TryPath}, {@code IOPath}, {@code
  * CompletableFuturePath}, {@code VTaskPath} or {@code FreePath} failure, and a {@code VStreamPath}
- * that fails before its first element. A declared status is final: it is read before any {@link
+ * that fails before its first element. A declared status is final: it is read before any {@code
  * ErrorStatusResolver}, the {@code hkj.web.error-status-mappings} table, the class-name heuristic
  * and the handler's configured status. For a collection payload (an {@code Iterable}, including
  * {@code NonEmptyList}, or an array), the elements' status is used when every element declares the
@@ -37,8 +37,6 @@ import org.jspecify.annotations.NullMarked;
  * would decide, and the {@link IllegalStateException} names the error type.
  *
  * @see ErrorStatus
- * @see ErrorStatusResolver
- * @see ErrorStatusCodeStrategy
  * @see HttpHeaderCarrier
  */
 @NullMarked

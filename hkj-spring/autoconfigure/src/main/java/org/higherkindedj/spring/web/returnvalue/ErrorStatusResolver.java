@@ -6,6 +6,8 @@ import java.util.List;
 import java.util.Objects;
 import java.util.OptionalInt;
 import java.util.function.ToIntFunction;
+import org.higherkindedj.spring.http.ErrorStatus;
+import org.higherkindedj.spring.http.HttpStatusCarrier;
 import org.jspecify.annotations.NullMarked;
 import org.springframework.core.annotation.Order;
 

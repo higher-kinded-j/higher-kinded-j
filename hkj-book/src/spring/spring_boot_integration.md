@@ -778,6 +778,8 @@ record StaleEdit(long expectedVersion) implements ConflictError {} // 412
 
 `@ErrorStatus` also works as a meta-annotation, so a composed `@Conflict` annotated `@ErrorStatus(409)` carries the same status.
 
+`@ErrorStatus`, `HttpStatusCarrier` and `HttpHeaderCarrier` are in `org.higherkindedj.spring.http`, from `hkj-spring-boot-http`. The starter brings it, and it depends on nothing from Spring. A shared API module, holding the error types that a service returns and its callers decode, can therefore depend on it alone.
+
 #### Read off the value {#read-off-the-value}
 
 When the status depends on the value rather than its type, implement `HttpStatusCarrier`. A record whose `int httpStatus` component holds the code implements it with no body:

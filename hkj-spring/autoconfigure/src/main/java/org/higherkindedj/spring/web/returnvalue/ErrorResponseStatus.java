@@ -4,6 +4,9 @@ package org.higherkindedj.spring.web.returnvalue;
 
 import java.util.Arrays;
 import java.util.OptionalInt;
+import org.higherkindedj.spring.http.ErrorStatus;
+import org.higherkindedj.spring.http.HttpHeaderCarrier;
+import org.higherkindedj.spring.http.HttpStatusCarrier;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 import org.springframework.core.annotation.AnnotatedElementUtils;

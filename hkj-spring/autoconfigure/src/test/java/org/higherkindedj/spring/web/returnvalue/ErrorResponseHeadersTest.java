@@ -16,6 +16,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
+import org.higherkindedj.spring.http.HttpHeaderCarrier;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -69,6 +70,24 @@ class ErrorResponseHeadersTest {
     public Map<String, String> headers() {
       return Map.of("Retry-After", "30");
     }
+  }
+
+  /** An error written against the deprecated type, as a 0.5.x application has it. */
+  @SuppressWarnings("removal") // the deprecated type is what this test exercises
+  record LegacyThrottledError(int seconds)
+      implements org.higherkindedj.spring.web.returnvalue.HttpHeaderCarrier {
+    @Override
+    public Map<String, String> headers() {
+      return Map.of("Retry-After", Integer.toString(seconds));
+    }
+  }
+
+  @Test
+  @DisplayName("Applies the headers of an error that implements the deprecated HttpHeaderCarrier")
+  void deprecatedCarrierStillApplies() {
+    ErrorResponseHeaders.applyTo(new LegacyThrottledError(15), response);
+
+    verify(response).addHeader("Retry-After", "15");
   }
 
   @Test

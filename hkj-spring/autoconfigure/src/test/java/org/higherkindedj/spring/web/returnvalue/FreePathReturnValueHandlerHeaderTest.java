@@ -17,6 +17,7 @@ import org.higherkindedj.hkt.effect.FreePath;
 import org.higherkindedj.hkt.effect.boundary.EffectBoundary;
 import org.higherkindedj.hkt.instances.Instances;
 import org.higherkindedj.hkt.maybe.MaybeKind;
+import org.higherkindedj.spring.http.HttpHeaderCarrier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

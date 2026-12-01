@@ -3,6 +3,8 @@
 package org.higherkindedj.spring.web.returnvalue;
 
 import java.util.Map;
+import org.higherkindedj.spring.http.ErrorStatus;
+import org.higherkindedj.spring.http.HttpStatusCarrier;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatus;
 

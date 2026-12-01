@@ -307,8 +307,12 @@ write the `Natural` signature.
 log. `RenameWriterPathListenToTell` renames each call and method reference, and leaves `listen()`,
 which pairs the value with the log, alone.
 
+Each use of the Spring integration's `org.higherkindedj.spring.web.returnvalue.HttpHeaderCarrier`
+becomes `org.higherkindedj.spring.http.HttpHeaderCarrier`, which it extends. The new type is in
+`hkj-spring-boot-http`, which depends on nothing from Spring.
+
 Run the group with `hkj-openrewrite` 0.6.x while the project is on 0.6.x, before it moves to
-0.7.0, which removes the methods and the type it matches.
+0.7.0, which removes the methods and the types it matches.
 
 | Recipe | Change |
 |--------|--------|
@@ -317,6 +321,7 @@ Run the group with `hkj-openrewrite` 0.6.x while the project is on 0.6.x, before
 | `org.higherkindedj.openrewrite.RenameTryFoldFailureFirst` | `Try.foldFailureFirst(failureMapper, successMapper)` and `TryPath.foldFailureFirst(..)` → `fold(failureMapper, successMapper)`, a pure rename; a method reference such as `t::foldFailureFirst` becomes `t::fold` |
 | `org.higherkindedj.openrewrite.ReplaceNaturalTransformationWithNatural` | `org.higherkindedj.hkt.effect.NaturalTransformation` → `org.higherkindedj.hkt.Natural`; `FreePath.foldMapWith` → `foldMap`, `FreeApPath.foldMapWith` → `foldMapKind` |
 | `org.higherkindedj.openrewrite.RenameWriterPathListenToTell` | `WriterPath.listen(log)` → `tell(log)`, a pure rename; a method reference such as `path::listen` becomes `path::tell` |
+| `org.higherkindedj.openrewrite.MoveHttpHeaderCarrierToHttpPackage` | `org.higherkindedj.spring.web.returnvalue.HttpHeaderCarrier` → `org.higherkindedj.spring.http.HttpHeaderCarrier` |
 
 ```kotlin
 rewrite {

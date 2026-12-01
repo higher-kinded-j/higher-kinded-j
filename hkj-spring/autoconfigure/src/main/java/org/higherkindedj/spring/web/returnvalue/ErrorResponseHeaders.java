@@ -5,6 +5,7 @@ package org.higherkindedj.spring.web.returnvalue;
 import jakarta.servlet.http.HttpServletResponse;
 import java.util.Collection;
 import java.util.Map;
+import org.higherkindedj.spring.http.HttpHeaderCarrier;
 import org.jspecify.annotations.Nullable;
 
 /**

@@ -265,6 +265,10 @@ Full reference: [HTTP Client Reference](HTTP_CLIENT.md). Narrative guide:
 
 ```
 hkj-spring/
+├── http/              # Spring-free vocabulary an error type declares its response with
+│   ├── ErrorStatus                     # Annotation: an error type's own HTTP status
+│   ├── HttpStatusCarrier               # Mix-in: an error value's own HTTP status
+│   └── HttpHeaderCarrier               # Mix-in for Retry-After / WWW-Authenticate / etc.
 ├── autoconfigure/     # Auto-configuration classes
 │   ├── HkjAutoConfiguration
 │   ├── HkjWebMvcAutoConfiguration
@@ -279,13 +283,11 @@ hkj-spring/
 │   │   ├── VTaskPathReturnValueHandler     # Virtual thread async
 │   │   ├── VStreamPathReturnValueHandler   # Virtual thread SSE streaming
 │   │   ├── FreePathReturnValueHandler      # Effect boundary interpretation
-│   │   ├── ErrorStatus                     # Annotation: an error type's own HTTP status
-│   │   ├── HttpStatusCarrier               # Mix-in: an error value's own HTTP status
 │   │   ├── ErrorStatusResolver             # Partial rule bean: places the errors it knows
 │   │   ├── ErrorStatusCodeStrategy         # Pluggable error -> HTTP status fallback
 │   │   ├── DefaultErrorStatusCodeStrategy  # Mappings + heuristics, registered as default bean
 │   │   ├── ErrorStatusCodeMapper           # Token-aware heuristic helper
-│   │   ├── HttpHeaderCarrier               # Mix-in for Retry-After / WWW-Authenticate / etc.
+│   │   ├── HttpHeaderCarrier               # Deprecated: extends http/HttpHeaderCarrier
 │   │   ├── ErrorResponseStatus             # Internal helper that reads a declared status
 │   │   └── ErrorResponseHeaders            # Internal helper that copies carrier headers
 │   ├── effect/

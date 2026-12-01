@@ -1,6 +1,6 @@
 // Copyright (c) 2025 - 2026 Magnus Smith
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
-package org.higherkindedj.spring.web.returnvalue;
+package org.higherkindedj.spring.http;
 
 import java.lang.annotation.Documented;
 import java.lang.annotation.ElementType;
@@ -36,17 +36,21 @@ import org.jspecify.annotations.NullMarked;
  * <p>When the status depends on the value rather than its type, implement {@link
  * HttpStatusCarrier}; a carrier's status wins over an annotation on the same type. Both are
  * honoured wherever an Effect Path handler writes an error value, and both are read before any
- * {@link ErrorStatusResolver}, the {@code hkj.web.error-status-mappings} table, the class-name
+ * {@code ErrorStatusResolver}, the {@code hkj.web.error-status-mappings} table, the class-name
  * heuristic and the handler's configured status. {@link HttpStatusCarrier} lists the handlers and
- * how a collection payload takes its elements' status; {@link ErrorStatusCodeStrategy} gives the
+ * how a collection payload takes its elements' status; {@code ErrorStatusCodeStrategy} gives the
  * whole order for a {@code Left}.
+ *
+ * <p>This annotation, {@link HttpStatusCarrier} and {@link HttpHeaderCarrier} are in {@code
+ * hkj-spring-boot-http}, which depends on nothing from Spring. A shared API module, holding the
+ * error types that a service returns and its callers decode, can therefore declare their statuses
+ * without the server's auto-configuration, which reads them.
  *
  * <p>The value must be a three-digit code from 100 to 999. Any other value fails the response it
  * would decide, and the {@link IllegalStateException} names the error type.
  *
  * @see HttpStatusCarrier
- * @see ErrorStatusResolver
- * @see ErrorStatusCodeStrategy
+ * @see HttpHeaderCarrier
  */
 @NullMarked
 @Documented

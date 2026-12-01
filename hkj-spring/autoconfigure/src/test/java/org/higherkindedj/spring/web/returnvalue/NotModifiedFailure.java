@@ -3,6 +3,8 @@
 package org.higherkindedj.spring.web.returnvalue;
 
 import java.util.Map;
+import org.higherkindedj.spring.http.ErrorStatus;
+import org.higherkindedj.spring.http.HttpHeaderCarrier;
 
 /**
  * A failure that declares 304, a status that forbids a body, and the ETag header that goes with it,

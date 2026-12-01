@@ -2,49 +2,14 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.spring.web.returnvalue;
 
-import java.util.Map;
-
 /**
- * Mix-in implemented by error values that wish to add HTTP headers to the response written by an
- * Effect Path return-value handler.
+ * Mix-in implemented by error values that add HTTP headers to the response an Effect Path handler
+ * writes.
  *
- * <p>The canonical use case is rate-limit / throttling errors that need to surface a {@code
- * Retry-After} header alongside their JSON body:
- *
- * <pre>{@code
- * public record MfaThrottledError(int retryAfterSeconds) implements DomainError, HttpHeaderCarrier {
- *     @Override
- *     public Map<String, String> headers() {
- *         return Map.of("Retry-After", Integer.toString(retryAfterSeconds));
- *     }
- * }
- * }</pre>
- *
- * <p>The handler invokes {@link #headers()} after resolving the status code and before writing the
- * JSON body. Returning {@code null} or an empty map is safe and is treated as "no headers to add".
- * Header names and values are passed through to {@link
- * jakarta.servlet.http.HttpServletResponse#addHeader(String, String)}, so callers are responsible
- * for value escaping where the underlying header grammar requires it.
- *
- * <p>Because headers are added rather than set, multi-valued headers such as {@code
- * WWW-Authenticate}, {@code Set-Cookie}, and {@code Link} accumulate as separate header lines on
- * the response, matching their HTTP grammar. For single-valued headers such as {@code Retry-After},
- * the carrier should ensure the value appears at most once across all payload elements; emitting
- * two distinct values for a single-valued header is undefined behaviour.
- *
- * <p>For collection-typed error payloads (such as {@code ValidationPath} {@code Invalid} values),
- * the handler iterates the collection and applies headers from every element that implements this
- * interface; values accumulate.
- *
- * @see HttpStatusCarrier
- * @see ErrorResponseHeaders
+ * @deprecated Implement {@link org.higherkindedj.spring.http.HttpHeaderCarrier} instead, which this
+ *     type extends. It is in {@code hkj-spring-boot-http}, which depends on nothing from Spring, so
+ *     a shared API module can implement it. A type that implements this one is honoured until it is
+ *     removed in 0.7.0. The {@code MigrateDeprecationsTo0_7_0} recipe changes the import.
  */
-public interface HttpHeaderCarrier {
-
-  /**
-   * Returns the headers to copy onto the response. May return {@code null} or an empty map.
-   *
-   * @return the headers to apply
-   */
-  Map<String, String> headers();
-}
+@Deprecated(since = "0.6.0", forRemoval = true)
+public interface HttpHeaderCarrier extends org.higherkindedj.spring.http.HttpHeaderCarrier {}

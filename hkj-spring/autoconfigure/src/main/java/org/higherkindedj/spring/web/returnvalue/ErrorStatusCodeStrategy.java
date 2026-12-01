@@ -2,6 +2,9 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.spring.web.returnvalue;
 
+import org.higherkindedj.spring.http.ErrorStatus;
+import org.higherkindedj.spring.http.HttpStatusCarrier;
+
 /**
  * Strategy for resolving the HTTP status code of an {@code EitherPath} or {@code EitherOrBothPath}
  * {@code Left} that nothing more specific has placed.

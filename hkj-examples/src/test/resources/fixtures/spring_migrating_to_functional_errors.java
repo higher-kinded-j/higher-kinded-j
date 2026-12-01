@@ -39,7 +39,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
-import org.higherkindedj.spring.web.returnvalue.ErrorStatus;
+import org.higherkindedj.spring.http.ErrorStatus;
 
 record User(String id, String email, String name) {}
 

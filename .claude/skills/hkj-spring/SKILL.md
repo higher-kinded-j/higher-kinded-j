@@ -127,6 +127,11 @@ public sealed interface AccountError {
 }
 ```
 
+`@ErrorStatus`, `HttpStatusCarrier` and `HttpHeaderCarrier` are in `org.higherkindedj.spring.http`,
+from `hkj-spring-boot-http`. The starter brings it, and it depends on nothing from Spring, so a
+shared API module holding a service's error types can depend on it alone. The
+`org.higherkindedj.spring.web.returnvalue.HttpHeaderCarrier` is deprecated: import the `http` one.
+
 One `@ErrorStatus` on a sealed sub-interface covers every variant it permits; a variant's own
 annotation overrides it. When the status depends on the value, implement `HttpStatusCarrier`. A
 record with an `int httpStatus` component implements it with no body:
