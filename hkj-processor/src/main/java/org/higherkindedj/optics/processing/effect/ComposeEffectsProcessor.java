@@ -237,6 +237,19 @@ public class ComposeEffectsProcessor extends AbstractProcessor {
           component);
       return false;
     }
+    if (WaitingEffects.inSource(processingEnv.getElementUtils(), algebra)
+        && processingEnv.getSourceVersion().compareTo(SourceVersion.RELEASE_21) < 0) {
+      error(
+          "@ComposeEffects field '"
+              + component.getSimpleName()
+              + "' names "
+              + algebra.getQualifiedName()
+              + ", which @EffectAlgebra rejects because this compilation is below Java 21, where"
+              + " its interpreter's pattern switch compiles, so its Kind and Ops are not"
+              + " generated.",
+          component);
+      return false;
+    }
     if (stale) {
       error(
           "@ComposeEffects field '"

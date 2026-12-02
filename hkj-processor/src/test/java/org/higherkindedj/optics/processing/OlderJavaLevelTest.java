@@ -15,6 +15,8 @@ import java.nio.file.Path;
 import java.util.List;
 import javax.annotation.processing.Processor;
 import javax.tools.JavaFileObject;
+import org.higherkindedj.optics.processing.effect.ComposeEffectsProcessor;
+import org.higherkindedj.optics.processing.effect.EffectAlgebraProcessor;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -161,6 +163,18 @@ class OlderJavaLevelTest {
           }
           """);
 
+  private static final JavaFileObject APP_EFFECTS =
+      JavaFileObjects.forSourceString(
+          "com.example.AppEffects",
+          """
+          package com.example;
+
+          import org.higherkindedj.hkt.effect.annotation.ComposeEffects;
+
+          @ComposeEffects
+          public record AppEffects(Class<ConsoleOp<?>> console, Class<DbOp<?>> db) {}
+          """);
+
   @TempDir static Path classes;
 
   private static List<File> classpath;
@@ -175,6 +189,32 @@ class OlderJavaLevelTest {
   private static JavaFileObject source(String name, String declaration) {
     String pkg = name.substring(0, name.lastIndexOf('.'));
     return JavaFileObjects.forSourceString(name, "package " + pkg + "; " + declaration);
+  }
+
+  /** An effect algebra named {@code name}, with one operation. */
+  private static JavaFileObject algebra(String name) {
+    return JavaFileObjects.forSourceString(
+        "com.example." + name,
+        """
+        package com.example;
+
+        import java.util.function.Function;
+        import org.higherkindedj.hkt.Unit;
+        import org.higherkindedj.hkt.effect.annotation.EffectAlgebra;
+
+        @EffectAlgebra
+        public sealed interface %1$s<A> permits %1$s.Say {
+          <B> %1$s<B> mapK(Function<? super A, ? extends B> f);
+
+          record Say<A>(String text, Function<Unit, A> k) implements %1$s<A> {
+            @Override
+            public <B> %1$s<B> mapK(Function<? super A, ? extends B> f) {
+              return new Say<>(text, k.andThen(f));
+            }
+          }
+        }
+        """
+            .formatted(name));
   }
 
   private static JavaFileObject importer(String type) {
@@ -205,10 +245,16 @@ class OlderJavaLevelTest {
   /** {@code sources} at {@code release}, reading the upstream types from their class files. */
   private static Compilation compiledAt(
       int release, Processor processor, JavaFileObject... sources) {
+    return compiledAt(release, List.of(processor), classpath, sources);
+  }
+
+  /** {@code sources} at {@code release} under {@code processors}, against {@code against}. */
+  private static Compilation compiledAt(
+      int release, List<Processor> processors, List<File> against, JavaFileObject... sources) {
     // -Xlint:-options keeps javac's warnings about an old -source out of the output.
     return javac()
-        .withProcessors(processor)
-        .withClasspath(classpath)
+        .withProcessors(processors)
+        .withClasspath(against)
         .withOptions(
             "-source",
             Integer.toString(release),
@@ -587,6 +633,100 @@ class OlderJavaLevelTest {
 
       assertThat(compilation).succeeded();
       assertThat(compilation).generatedSourceFile("com.example.PaymentErrors");
+    }
+  }
+
+  @Nested
+  @DisplayName(
+      "An effect algebra's interpreter, which dispatches with a pattern switch, needs Java 21")
+  class EffectDispatch {
+
+    /** Fresh processors for each compilation, as each keeps the round's state. */
+    private static List<Processor> both() {
+      return List.of(new EffectAlgebraProcessor(), new ComposeEffectsProcessor());
+    }
+
+    @Test
+    @DisplayName("@EffectAlgebra refuses an algebra at Java 17, saying which release to compile at")
+    void effectAlgebraRefusesAnAlgebraAtJava17() {
+      JavaFileObject console = algebra("ConsoleOp");
+
+      Compilation compilation = compiledAt(17, new EffectAlgebraProcessor(), console);
+
+      assertThat(compilation).failed();
+      assertThat(compilation).hadErrorCount(1);
+      assertThat(compilation)
+          .hadErrorContaining(
+              "@EffectAlgebra: this compilation is at Java 17, and the interpreter of an effect"
+                  + " algebra dispatches over its operations with a pattern switch. javac accepts"
+                  + " that code from Java 21. Compile "
+                  + AT_RELEASE_25)
+          .inFile(console)
+          .onLine(8);
+    }
+
+    @Test
+    @DisplayName("@EffectAlgebra refuses an algebra at Java 20")
+    void effectAlgebraRefusesAnAlgebraAtJava20() {
+      JavaFileObject console = algebra("ConsoleOp");
+
+      Compilation compilation = compiledAt(20, new EffectAlgebraProcessor(), console);
+
+      assertThat(compilation).failed();
+      assertThat(compilation).hadErrorCount(1);
+      assertThat(compilation)
+          .hadErrorContaining("@EffectAlgebra: this compilation is at Java 20")
+          .inFile(console)
+          .onLine(8);
+    }
+
+    @Test
+    @DisplayName(
+        "@ComposeEffects names each refused algebra once, in place of compiling against its"
+            + " missing Kind and Ops")
+    void composeEffectsNamesEachRefusedAlgebra() {
+      Compilation compilation =
+          compiledAt(17, both(), classpath, algebra("ConsoleOp"), algebra("DbOp"), APP_EFFECTS);
+
+      assertThat(compilation).failed();
+      assertThat(compilation).hadErrorCount(4);
+      assertThat(compilation)
+          .hadErrorContaining(
+              "@ComposeEffects field 'console' names com.example.ConsoleOp, which @EffectAlgebra"
+                  + " rejects because this compilation is below Java 21, where its interpreter's"
+                  + " pattern switch compiles, so its Kind and Ops are not generated.")
+          .inFile(APP_EFFECTS)
+          .onLine(6);
+      assertThat(compilation)
+          .hadErrorContaining("@ComposeEffects field 'db' names com.example.DbOp")
+          .inFile(APP_EFFECTS)
+          .onLine(6);
+    }
+
+    @Test
+    @DisplayName("@ComposeEffects composes algebras from a jar at Java 17")
+    void composeEffectsComposesAlgebrasFromAJarAtJava17(@TempDir Path jar) throws IOException {
+      Compilation algebras =
+          javac()
+              .withProcessors(new EffectAlgebraProcessor())
+              .compile(algebra("ConsoleOp"), algebra("DbOp"));
+      assertThat(algebras).succeeded();
+
+      Compilation compilation =
+          compiledAt(
+              17, both(), classpathWith(classes, classDirectory(algebras, jar)), APP_EFFECTS);
+
+      assertThat(compilation).succeeded();
+      assertThat(compilation).generatedSourceFile("com.example.AppEffectsSupport");
+    }
+
+    @Test
+    @DisplayName("@EffectAlgebra writes the interpreter at Java 21")
+    void effectAlgebraWritesTheInterpreterAtJava21() {
+      Compilation compilation = compiledAt(21, new EffectAlgebraProcessor(), algebra("ConsoleOp"));
+
+      assertThat(compilation).succeeded();
+      assertThat(compilation).generatedSourceFile("com.example.ConsoleOpInterpreter");
     }
   }
 }

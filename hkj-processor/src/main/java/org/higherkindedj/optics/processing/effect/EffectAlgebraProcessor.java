@@ -106,6 +106,16 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
             element);
         continue;
       }
+      if (Diagnostics.refusesBelow(
+          processingEnv.getMessager(),
+          processingEnv.getSourceVersion(),
+          SourceVersion.RELEASE_21,
+          typeElement,
+          "@EffectAlgebra",
+          "the interpreter of an effect algebra dispatches over its operations with a pattern"
+              + " switch")) {
+        continue;
+      }
       if (waiting.stale(typeElement.asType())) {
         refuseStale(typeElement);
         continue;
