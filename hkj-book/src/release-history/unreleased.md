@@ -252,6 +252,7 @@ Long `Free`, `State`, `Coyoneda` and `FreeAp` programs run without overflowing t
 - **`@GenerateMapping` and `@GenerateMerge` refuse a build at Java 15 or earlier** ([#1586](https://github.com/higher-kinded-j/higher-kinded-j/issues/1586)). javac reads a jar's records only from Java 16, so they said a record was not one, and at Java 8 crashed. Now they say to compile at release 25. A shape refusal at Java 16 or earlier says how javac read the type. See [Rules and Limits](../mapping/rules.md#java-level).
 - **A mapping whose records hold a list, a set or a map compiles at `--release` 16 to 20** ([#1620](https://github.com/higher-kinded-j/higher-kinded-j/issues/1620)). Its `Impl` called `List.getFirst()` and `LinkedHashMap.newLinkedHashMap`, from Java 21 and Java 19, which an older release hides. It now calls methods that Java 16 has.
 - **`@GenerateMapping` refuses a sealed pair at Java 17 to 20** ([#1621](https://github.com/higher-kinded-j/higher-kinded-j/issues/1621)). Its `Impl` dispatches with a pattern `switch`, which javac accepts from Java 21, so javac refused the generated file. The spec now gets one error that says to compile at release 25.
+- **`@EffectAlgebra` refuses an algebra at Java 17 to 20** ([#1657](https://github.com/higher-kinded-j/higher-kinded-j/issues/1657)). Its interpreter dispatches with a pattern `switch`, which javac accepts from Java 21, so javac refused the generated file. The algebra now gets one error that says to compile at release 25, and a `@ComposeEffects` field naming it says why its Kind and Ops are missing.
 
 ---
 

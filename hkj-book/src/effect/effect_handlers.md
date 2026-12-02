@@ -87,6 +87,8 @@ The `@EffectAlgebra` processor generates:
 | `ConsoleOpOps` | Smart constructors + `Bound` class |
 | `ConsoleOpInterpreter` | Abstract interpreter skeleton |
 
+The interpreter dispatches with a pattern `switch`, which javac accepts from Java 21, so `@EffectAlgebra` refuses an algebra compiled at Java 17 to 20, and `@ComposeEffects` a field naming one. Compile at release 25, as [Manual Setup](../tooling/manual_setup.md#maven-manual-setup) sets it.
+
 ## Composing Effects
 
 For programs using multiple effects, `@ComposeEffects` generates composition infrastructure —
