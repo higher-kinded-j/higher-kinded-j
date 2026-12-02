@@ -141,6 +141,28 @@ class OlderJavaLevelTest {
           interface SquareMapping extends MappingSpec<Square, SquareDto> {}
           """);
 
+  private static final JavaFileObject PAYMENT_ERROR =
+      JavaFileObjects.forSourceString(
+          "com.example.PaymentError",
+          """
+          package com.example;
+
+          import org.higherkindedj.hkt.error.ErrorEnvelope;
+          import org.higherkindedj.optics.annotations.GenerateErrorEnvelope;
+
+          record PaymentContext(String orderId) {}
+
+          @GenerateErrorEnvelope
+          sealed interface PaymentError {
+            ErrorEnvelope<PaymentContext> envelope();
+
+            record Declined(String reason, ErrorEnvelope<PaymentContext> envelope)
+                implements PaymentError {}
+
+            record Halted(ErrorEnvelope<PaymentContext> envelope) implements PaymentError {}
+          }
+          """);
+
   private static final JavaFileObject APP_EFFECTS =
       JavaFileObjects.forSourceString(
           "com.example.AppEffects",
@@ -565,6 +587,52 @@ class OlderJavaLevelTest {
 
       assertThat(compilation).succeeded();
       assertThat(compilation).generatedSourceFile("com.example.ShapeMappingImpl");
+    }
+  }
+
+  @Nested
+  @DisplayName(
+      "An error envelope's companion, which dispatches with a pattern switch, needs Java 21")
+  class EnvelopeDispatch {
+
+    @Test
+    @DisplayName(
+        "@GenerateErrorEnvelope refuses a hierarchy at Java 17, saying which release to compile at")
+    void generateErrorEnvelopeRefusesAHierarchyAtJava17() {
+      Compilation compilation = compiledAt(17, new ErrorEnvelopeProcessor(), PAYMENT_ERROR);
+
+      assertThat(compilation).failed();
+      assertThat(compilation).hadErrorCount(1);
+      assertThat(compilation)
+          .hadErrorContaining(
+              "@GenerateErrorEnvelope: this compilation is at Java 17, and the companion of an"
+                  + " error hierarchy dispatches over its variants with a pattern switch. javac"
+                  + " accepts that code from Java 21. Compile "
+                  + AT_RELEASE_25)
+          .inFile(PAYMENT_ERROR)
+          .onLine(9);
+    }
+
+    @Test
+    @DisplayName("@GenerateErrorEnvelope refuses a hierarchy at Java 20")
+    void generateErrorEnvelopeRefusesAHierarchyAtJava20() {
+      Compilation compilation = compiledAt(20, new ErrorEnvelopeProcessor(), PAYMENT_ERROR);
+
+      assertThat(compilation).failed();
+      assertThat(compilation).hadErrorCount(1);
+      assertThat(compilation)
+          .hadErrorContaining("@GenerateErrorEnvelope: this compilation is at Java 20")
+          .inFile(PAYMENT_ERROR)
+          .onLine(9);
+    }
+
+    @Test
+    @DisplayName("@GenerateErrorEnvelope writes the companion at Java 21")
+    void generateErrorEnvelopeWritesTheCompanionAtJava21() {
+      Compilation compilation = compiledAt(21, new ErrorEnvelopeProcessor(), PAYMENT_ERROR);
+
+      assertThat(compilation).succeeded();
+      assertThat(compilation).generatedSourceFile("com.example.PaymentErrors");
     }
   }
 

@@ -118,6 +118,7 @@ Each question links to its rule. *By design* means the behaviour or the refusal 
 | [Can a merge fill a component through an element-mapped spec?](#how-a-merge-fills) | No: a leaf over the whole pair builds it with `of(...)`. | not supported yet |
 | [Does an incremental build need `-parameters` for a merge?](../tooling/manual_setup.md#incremental-compilation) | Yes: a merge's null checks name its sources, so the processor refuses a spec whose class file records no parameter names. | by design |
 | [Can an error envelope hierarchy be generic?](#error-envelope-rules) | No: the hierarchy, its variants and the context are non-generic. | by design |
+| [Can an error envelope hierarchy compile at Java 17 to 20?](#java-level) | No: its companion dispatches with a pattern `switch`, which javac accepts from Java 21, so the processor refuses the hierarchy. | by design |
 | [Does an error envelope over a deprecated type compile under `-Werror`?](../optics/production_readiness.md#build-time-impact) | No: the generated envelope names the type, and nothing there suppresses the warning. | not supported yet |
 
 ## Find your symptom {#find-your-symptom}
@@ -596,7 +597,7 @@ None of these index caveats apply to a vocabulary itself: it is found by ordinar
 
 The Java level a build compiles at is set separately from the JDK that runs it, and javac reads every type as that level would. At Java 15 or earlier javac reads a record's class file as a plain class, and up to Java 16 a sealed interface's class file as an open interface. So `@GenerateMapping` and `@GenerateMerge` refuse every spec in a compilation at Java 15 or earlier, `this compilation is at Java 8, where javac reads a record as a plain class`, and generate nothing.
 
-Later levels still fall short of a sealed pair. At Java 16 a spec mapping a sealed pair from a jar is refused, with a sentence saying how javac read it, and a jar's spec for a nested sealed pair is passed over. From Java 17 to 20 a sealed pair's spec is refused, since its `Impl` dispatches with a pattern `switch`, which javac accepts from Java 21: `the Impl of a sealed pair dispatches over its subtypes with a pattern switch`.
+Later levels still fall short of a sealed pair. At Java 16 a spec mapping a sealed pair from a jar is refused, with a sentence saying how javac read it, and a jar's spec for a nested sealed pair is passed over. From Java 17 to 20 a sealed pair's spec is refused, since its `Impl` dispatches with a pattern `switch`, which javac accepts from Java 21: `the Impl of a sealed pair dispatches over its subtypes with a pattern switch`. An `@GenerateErrorEnvelope` hierarchy is refused there too, as its companion's `editContext` dispatches the same way: `the companion of an error hierarchy dispatches over its variants with a pattern switch`.
 
 Compile at the release the library is built on, Java 25 today: javac's `--release 25`, or Maven's `maven.compiler.release` as [Manual Setup](../tooling/manual_setup.md#maven-manual-setup) sets it. A Maven build that sets neither a release nor a source compiles at Java 8, the default of maven-compiler-plugin 3.11 and later.
 
