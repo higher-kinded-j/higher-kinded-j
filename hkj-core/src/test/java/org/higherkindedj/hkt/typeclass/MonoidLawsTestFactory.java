@@ -5,8 +5,10 @@ package org.higherkindedj.hkt.typeclass;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.math.BigDecimal;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Stream;
 import org.higherkindedj.hkt.Monoid;
 import org.higherkindedj.hkt.Monoids;
@@ -100,7 +102,40 @@ class MonoidLawsTestFactory {
             Optional.of(5),
             Optional.of(10),
             Optional.of(3),
-            Optional.of(3)));
+            Optional.of(3)),
+        MonoidTestData.of(
+            "list",
+            Monoids.list(),
+            List.of("a"),
+            List.of("b"),
+            List.of("c"),
+            List.of("a", "b", "c")),
+        MonoidTestData.of(
+            "set",
+            Monoids.set(),
+            Set.of("a", "b"),
+            Set.of("b", "c"),
+            Set.of("c", "d"),
+            Set.of("a", "b", "c", "d")),
+        MonoidTestData.of("string", Monoids.string(), "a", "b", "c", "abc"),
+        MonoidTestData.of("integerAddition", Monoids.integerAddition(), 10, 20, 30, 60),
+        MonoidTestData.of("integerMultiplication", Monoids.integerMultiplication(), 2, 3, 4, 24),
+        MonoidTestData.of("booleanAnd", Monoids.booleanAnd(), true, false, true, false),
+        MonoidTestData.of("booleanOr", Monoids.booleanOr(), false, true, false, true),
+        MonoidTestData.of(
+            "maximumByLength",
+            Monoids.maximum(Comparator.comparing(String::length)),
+            Optional.of("bb"),
+            Optional.of("aaa"),
+            Optional.of("z"),
+            Optional.of("aaa")),
+        MonoidTestData.of(
+            "minimumByLength",
+            Monoids.minimum(Comparator.comparing(String::length)),
+            Optional.of("bb"),
+            Optional.of("aaa"),
+            Optional.of("z"),
+            Optional.of("z")));
   }
 
   /**
@@ -240,15 +275,20 @@ class MonoidLawsTestFactory {
    * property.
    */
   @TestFactory
-  @DisplayName("Idempotent monoids: combine(x, x) = x for max/min/first/last")
+  @DisplayName("Idempotent monoids: combine(x, x) = x")
   Stream<DynamicTest> idempotenceProperty() {
     return allMonoids()
         .filter(
             data ->
                 data.name().equals("maximum")
                     || data.name().equals("minimum")
+                    || data.name().equals("maximumByLength")
+                    || data.name().equals("minimumByLength")
                     || data.name().equals("firstOptional")
-                    || data.name().equals("lastOptional"))
+                    || data.name().equals("lastOptional")
+                    || data.name().equals("set")
+                    || data.name().equals("booleanAnd")
+                    || data.name().equals("booleanOr"))
         .map(
             data ->
                 DynamicTest.dynamicTest(
