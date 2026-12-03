@@ -89,6 +89,26 @@ class LazyBookTest {
     }
 
     @Test
+    @DisplayName(
+        "running out of memory or stack is not kept, and the next force tries the work again")
+    void runningOutOfStackIsNotKept() throws Throwable {
+      AtomicInteger attempts = new AtomicInteger();
+      Lazy<BigDecimal> deep =
+          Lazy.defer(
+              () -> {
+                if (attempts.incrementAndGet() == 1) {
+                  throw new StackOverflowError();
+                }
+                return new BigDecimal("7.99");
+              });
+
+      assertThatThrownBy(deep::force).isInstanceOf(StackOverflowError.class);
+      assertThat(deep.isEvaluated()).isFalse();
+      assertThat(deep.force()).isEqualByComparingTo("7.99");
+      assertThat(attempts).hasValue(2);
+    }
+
+    @Test
     @DisplayName("forces from many threads at once still work the value out once")
     void concurrentForcesWorkItOutOnce() throws Exception {
       AtomicInteger runs = new AtomicInteger();

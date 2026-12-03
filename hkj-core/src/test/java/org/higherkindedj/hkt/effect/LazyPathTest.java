@@ -204,6 +204,26 @@ class LazyPathTest {
           .isInstanceOf(RuntimeException.class)
           .hasMessageContaining("LazyPath computation failed");
     }
+
+    @Test
+    @DisplayName(
+        "get() rethrows an OutOfMemoryError or a StackOverflowError, and runs the supplier again")
+    void getKeepsNoOutOfMemoryOrStack() {
+      AtomicInteger calls = new AtomicInteger(0);
+      LazyPath<String> path =
+          Path.lazyDefer(
+              () -> {
+                if (calls.incrementAndGet() == 1) {
+                  throw new StackOverflowError();
+                }
+                return TEST_VALUE;
+              });
+
+      assertThatThrownBy(path::get).isInstanceOf(StackOverflowError.class);
+      assertThat(path.isEvaluated()).isFalse();
+      assertThat(path.get()).isEqualTo(TEST_VALUE);
+      assertThat(calls).hasValue(2);
+    }
   }
 
   @Nested

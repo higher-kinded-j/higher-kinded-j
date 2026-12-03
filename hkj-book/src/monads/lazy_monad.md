@@ -70,6 +70,8 @@ Building the view does no work. The first `force()` works the quote out, and the
 
 `Lazy` keeps a failure as it keeps a value: if the work throws on the first `force()`, every later `force()` throws the same exception, without trying the work again. Forced from many threads at once, a `Lazy` still does its work once, and every thread gets the same result.
 
+The one failure it does not keep is running out of memory or stack, an `OutOfMemoryError` or a `StackOverflowError`, since the same work may succeed another time. `force()` throws it, and the next `force()` tries the work again. A thread already waiting does not get the error: it tries the work itself, usually at once, though it may take up to ten seconds to notice.
+
 ## On a `LazyPath` {#on-a-lazypath}
 
 Application code can hold the same deferred work on a `LazyPath`. `Path.lazyDefer` takes a `Supplier`, `map` changes the value without working it out, and `get()` works it out once and returns it, rethrowing an exception the work threw. These are the extra imports:
@@ -102,7 +104,7 @@ import org.higherkindedj.hkt.effect.Path;
 | `Lazy.now(value)` | Holds a value already worked out |
 | `force()` | Works the value out the first time, then returns it or rethrows its failure; declared `throws Throwable` |
 | `map(f)`, `flatMap(f)` | Build a new `Lazy`, working nothing out |
-| `isEvaluated()`, `hasFailed()` | Say whether a value is held, as it is from `Lazy.now`, and whether the work failed |
+| `isEvaluated()`, `hasFailed()` | Say whether a value or a failure is held, as a value is from `Lazy.now`, and whether it is a failure |
 | `Path.lazyDefer(supplier)`, `Path.lazyNow(value)` | Build a `LazyPath` |
 | `get()` on a `LazyPath` | Works the value out once and returns it; rethrows an unchecked failure as it is, and wraps a checked one in a `RuntimeException` |
 | `force()` on a `LazyPath` | The same, rethrowing any failure unchanged |
