@@ -33,14 +33,14 @@ import org.higherkindedj.hkt.TypeArity;
 import org.higherkindedj.hkt.WitnessArity;
 import org.higherkindedj.optics.Traversal;
 import org.higherkindedj.optics.annotations.GenerateTraversals;
+import org.higherkindedj.optics.processing.internal.Diagnostics;
+import org.higherkindedj.optics.processing.internal.GeneratedNames;
+import org.higherkindedj.optics.processing.internal.NestedOptic;
+import org.higherkindedj.optics.processing.internal.NestedTypeNames;
+import org.higherkindedj.optics.processing.internal.Reachability;
 import org.higherkindedj.optics.processing.spi.GenerationContext;
 import org.higherkindedj.optics.processing.spi.TraversableGenerator;
-import org.higherkindedj.optics.processing.util.Diagnostics;
-import org.higherkindedj.optics.processing.util.GeneratedNames;
-import org.higherkindedj.optics.processing.util.NestedOptic;
-import org.higherkindedj.optics.processing.util.NestedTypeNames;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
-import org.higherkindedj.optics.processing.util.Reachability;
 
 /**
  * Annotation processor that generates Traversal optics for record types.

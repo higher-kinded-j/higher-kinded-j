@@ -26,9 +26,9 @@ import javax.lang.model.element.RecordComponentElement;
 import javax.lang.model.element.TypeElement;
 import javax.tools.Diagnostic;
 import org.higherkindedj.optics.annotations.GenerateAssembly;
-import org.higherkindedj.optics.processing.util.GeneratedNames;
+import org.higherkindedj.optics.processing.internal.GeneratedNames;
+import org.higherkindedj.optics.processing.internal.Reachability;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
-import org.higherkindedj.optics.processing.util.Reachability;
 
 /**
  * Annotation processor that generates per-record validated-assembly companions (issue #586).

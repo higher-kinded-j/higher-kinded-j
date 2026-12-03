@@ -29,12 +29,12 @@ import org.higherkindedj.optics.processing.external.SetterChecks.Receiver;
 import org.higherkindedj.optics.processing.external.SetterChecks.SetterCall;
 import org.higherkindedj.optics.processing.external.SpecAnalysis.CopyStrategyInfo;
 import org.higherkindedj.optics.processing.external.SpecAnalysis.CopyStrategyKind;
-import org.higherkindedj.optics.processing.util.Diagnostics;
-import org.higherkindedj.optics.processing.util.NamingConvention;
+import org.higherkindedj.optics.processing.internal.Diagnostics;
+import org.higherkindedj.optics.processing.internal.NamingConvention;
+import org.higherkindedj.optics.processing.internal.ProtobufCollection;
+import org.higherkindedj.optics.processing.internal.Reachability;
+import org.higherkindedj.optics.processing.internal.Reachability.Crossing;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
-import org.higherkindedj.optics.processing.util.ProtobufCollection;
-import org.higherkindedj.optics.processing.util.Reachability;
-import org.higherkindedj.optics.processing.util.Reachability.Crossing;
 
 /**
  * What a spec's lens method rebuilds its source type through, and whether it can.

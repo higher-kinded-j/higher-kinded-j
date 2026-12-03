@@ -6,6 +6,7 @@ import static com.google.testing.compile.CompilationSubject.assertThat;
 import static com.google.testing.compile.Compiler.javac;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.higherkindedj.optics.processing.GeneratorTestHelper.stub;
 
 import com.google.testing.compile.Compilation;
 import com.google.testing.compile.JavaFileObjects;
@@ -56,6 +57,7 @@ import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
 import javax.tools.JavaFileObject;
 import javax.tools.SimpleJavaFileObject;
+import org.higherkindedj.optics.processing.GeneratorTestHelper.Answer;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -2163,21 +2165,19 @@ class ProcessorUtilsTest {
   class OfThisSourceSet {
 
     private Name name(String value) {
-      return GeneratedNamesTest.stub(
-          Name.class, (method, args) -> "toString".equals(method) ? value : null);
+      return stub(Name.class, (method, args) -> "toString".equals(method) ? value : null);
     }
 
     /**
      * An environment in which javac read {@code com.example.Address} from {@code classFile}, and
      * the Filer answers for the class output as {@code resource} does.
      */
-    private ProcessingEnvironment environment(URI classFile, GeneratedNamesTest.Answer resource) {
+    private ProcessingEnvironment environment(URI classFile, Answer resource) {
       return environment(classFile, JavaFileObject.Kind.CLASS, resource);
     }
 
-    /** {@link #environment(URI, GeneratedNamesTest.Answer)}, with javac reading a file of kind. */
-    private ProcessingEnvironment environment(
-        URI file, JavaFileObject.Kind kind, GeneratedNamesTest.Answer resource) {
+    /** {@link #environment(URI, Answer)}, with javac reading a file of kind. */
+    private ProcessingEnvironment environment(URI file, JavaFileObject.Kind kind, Answer resource) {
       // javac's file object for a jar's entry answers an opaque jar: URI, which
       // SimpleJavaFileObject's constructor refuses, so the URI is answered by toUri alone.
       JavaFileObject read =
@@ -2188,11 +2188,11 @@ class ProcessorUtilsTest {
             }
           };
       PackageElement pkg =
-          GeneratedNamesTest.stub(
+          stub(
               PackageElement.class,
               (method, args) -> "getQualifiedName".equals(method) ? name("com.example") : null);
       Elements elements =
-          GeneratedNamesTest.stub(
+          stub(
               Elements.class,
               (method, args) ->
                   switch (method) {
@@ -2201,8 +2201,8 @@ class ProcessorUtilsTest {
                     case "getBinaryName" -> name("com.example.Address");
                     default -> null;
                   });
-      Filer filer = GeneratedNamesTest.stub(Filer.class, resource);
-      return GeneratedNamesTest.stub(
+      Filer filer = stub(Filer.class, resource);
+      return stub(
           ProcessingEnvironment.class,
           (method, args) ->
               switch (method) {
@@ -2214,8 +2214,7 @@ class ProcessorUtilsTest {
 
     private static final URI ELSEWHERE = URI.create("file:///deps/com/example/Address.class");
 
-    private static final TypeElement ADDRESS =
-        GeneratedNamesTest.stub(TypeElement.class, (method, args) -> null);
+    private static final TypeElement ADDRESS = stub(TypeElement.class, (method, args) -> null);
 
     @ParameterizedTest(name = "the Filer throwing {0}")
     @ValueSource(classes = {IOException.class, IllegalArgumentException.class})

@@ -76,14 +76,14 @@ import org.higherkindedj.optics.annotations.Unmapped;
 import org.higherkindedj.optics.processing.NullnessReading.NonNullSite;
 import org.higherkindedj.optics.processing.NullnessReading.NullableLevel;
 import org.higherkindedj.optics.processing.NullnessReading.Written;
-import org.higherkindedj.optics.processing.util.Diagnostics;
-import org.higherkindedj.optics.processing.util.GeneratedNames;
+import org.higherkindedj.optics.processing.internal.Diagnostics;
+import org.higherkindedj.optics.processing.internal.GeneratedNames;
+import org.higherkindedj.optics.processing.internal.NamingConvention;
+import org.higherkindedj.optics.processing.internal.Reachability;
+import org.higherkindedj.optics.processing.internal.Reachability.Crossing;
+import org.higherkindedj.optics.processing.internal.TypeKey;
 import org.higherkindedj.optics.processing.util.Lint;
-import org.higherkindedj.optics.processing.util.NamingConvention;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
-import org.higherkindedj.optics.processing.util.Reachability;
-import org.higherkindedj.optics.processing.util.Reachability.Crossing;
-import org.higherkindedj.optics.processing.util.TypeKey;
 
 /**
  * Annotation processor for {@code @GenerateMapping}: the bidirectional record↔DTO mapper.

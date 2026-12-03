@@ -1,12 +1,13 @@
 // Copyright (c) 2025 - 2026 Magnus Smith
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
-package org.higherkindedj.optics.processing.util;
+package org.higherkindedj.optics.processing.internal;
 
 import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.stream.Stream;
+import org.higherkindedj.optics.processing.util.ProcessorUtils;
 
 /**
  * A naming convention for a method that reads or sets one value: its bare name, {@code name}, or

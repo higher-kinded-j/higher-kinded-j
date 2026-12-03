@@ -11,8 +11,8 @@ import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
 import javax.lang.model.util.Elements;
 import org.higherkindedj.optics.Prism;
-import org.higherkindedj.optics.processing.util.GeneratedNames;
-import org.higherkindedj.optics.processing.util.SubtypePrismGenerator;
+import org.higherkindedj.optics.processing.internal.GeneratedNames;
+import org.higherkindedj.optics.processing.internal.SubtypePrismGenerator;
 
 /**
  * Generates prism classes for external types (sealed interfaces and enums).

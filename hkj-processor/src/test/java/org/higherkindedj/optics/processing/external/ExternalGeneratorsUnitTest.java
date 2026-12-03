@@ -21,10 +21,10 @@ import javax.lang.model.element.RecordComponentElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
+import org.higherkindedj.optics.processing.internal.NestedOptic;
+import org.higherkindedj.optics.processing.internal.NestedTypeNames;
 import org.higherkindedj.optics.processing.spi.GenerationContext;
 import org.higherkindedj.optics.processing.spi.TraversableGenerator;
-import org.higherkindedj.optics.processing.util.NestedOptic;
-import org.higherkindedj.optics.processing.util.NestedTypeNames;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 

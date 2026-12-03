@@ -221,6 +221,33 @@ public final class GeneratorTestHelper {
     }
   }
 
+  /** How a {@link #stub} answers a call, which may throw what the stubbed method declares. */
+  @FunctionalInterface
+  public interface Answer {
+    Object answer(String method, Object[] args) throws Throwable;
+  }
+
+  /**
+   * A stub of {@code type} answering as {@code answer} does, with identity equality.
+   *
+   * @param type the interface to stub
+   * @param answer how the stub answers every call but {@code equals} and {@code hashCode}
+   * @param <T> the stubbed type
+   * @return the stub
+   */
+  public static <T> T stub(final Class<T> type, final Answer answer) {
+    return type.cast(
+        Proxy.newProxyInstance(
+            GeneratorTestHelper.class.getClassLoader(),
+            new Class<?>[] {type},
+            (proxy, method, args) ->
+                switch (method.getName()) {
+                  case "equals" -> proxy == args[0];
+                  case "hashCode" -> System.identityHashCode(proxy);
+                  default -> answer.answer(method.getName(), args);
+                }));
+  }
+
   /**
    * The directory or jar a class was loaded from.
    *

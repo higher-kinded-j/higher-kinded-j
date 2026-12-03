@@ -27,8 +27,8 @@ import org.higherkindedj.optics.annotations.GenerateFocus;
 import org.higherkindedj.optics.processing.NavigatorClassGenerator.RenameFirst;
 import org.higherkindedj.optics.processing.WideningAnalysis.StepKind;
 import org.higherkindedj.optics.processing.WideningAnalysis.Widening;
-import org.higherkindedj.optics.processing.util.Diagnostics;
-import org.higherkindedj.optics.processing.util.NamingConvention;
+import org.higherkindedj.optics.processing.internal.Diagnostics;
+import org.higherkindedj.optics.processing.internal.NamingConvention;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
 
 /**

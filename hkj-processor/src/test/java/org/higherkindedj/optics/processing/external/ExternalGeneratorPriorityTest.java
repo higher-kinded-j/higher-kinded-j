@@ -18,6 +18,8 @@ import javax.lang.model.SourceVersion;
 import javax.lang.model.element.RecordComponentElement;
 import javax.lang.model.element.TypeElement;
 import org.higherkindedj.optics.processing.GeneratorRegistry;
+import org.higherkindedj.optics.processing.internal.NestedOptic;
+import org.higherkindedj.optics.processing.internal.NestedTypeNames;
 import org.higherkindedj.optics.processing.spi.TraversableGenerator;
 import org.higherkindedj.optics.processing.testspi.TestMarkerGenerators.DupGeneratorAlpha;
 import org.higherkindedj.optics.processing.testspi.TestMarkerGenerators.DupGeneratorBeta;
@@ -25,8 +27,6 @@ import org.higherkindedj.optics.processing.testspi.TestMarkerGenerators.FbDefaul
 import org.higherkindedj.optics.processing.testspi.TestMarkerGenerators.FbFallbackGenerator;
 import org.higherkindedj.optics.processing.testspi.TestMarkerGenerators.PriDefaultGenerator;
 import org.higherkindedj.optics.processing.testspi.TestMarkerGenerators.PriOverrideGenerator;
-import org.higherkindedj.optics.processing.util.NestedOptic;
-import org.higherkindedj.optics.processing.util.NestedTypeNames;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 

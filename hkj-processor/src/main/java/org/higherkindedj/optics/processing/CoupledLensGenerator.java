@@ -4,7 +4,7 @@ package org.higherkindedj.optics.processing;
 
 import com.palantir.javapoet.ClassName;
 import java.util.List;
-import org.higherkindedj.optics.processing.util.GeneratedNames;
+import org.higherkindedj.optics.processing.internal.GeneratedNames;
 
 /**
  * Generates {@code CoupledLenses}, a utility class holding {@code coupled3} ... {@code coupledN}
