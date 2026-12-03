@@ -10,6 +10,9 @@ import com.google.testing.compile.Compilation;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.module.ModuleDescriptor;
+import java.lang.module.ModuleFinder;
+import java.lang.module.ModuleReference;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
@@ -260,6 +263,19 @@ public final class GeneratorTestHelper {
     } catch (URISyntaxException e) {
       throw new IllegalStateException(e);
     }
+  }
+
+  /**
+   * This module's descriptor, read from the {@code module-info} its build compiled, as javac reads
+   * it from a module path. The tests run on the class path, where the module is unnamed.
+   *
+   * @return hkj-processor's module descriptor
+   */
+  public static ModuleDescriptor processorModule() {
+    return ModuleFinder.of(locationOf(LensProcessor.class))
+        .find("org.higherkindedj.processor")
+        .map(ModuleReference::descriptor)
+        .orElseThrow();
   }
 
   /**
