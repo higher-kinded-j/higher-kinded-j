@@ -94,7 +94,7 @@ class RecipeCatalogTest {
             "org.higherkindedj.openrewrite.ReplaceUntypedPathShortcutsRecipe",
             "org.higherkindedj.openrewrite.ReplaceParCollectWithToListRecipe",
             "org.higherkindedj.openrewrite.FindDeprecatedFoldFailureFirstRecipe",
-            "org.higherkindedj.openrewrite.DropPathSourceMonadArgumentRecipe");
+            "org.higherkindedj.openrewrite.RemovePathSourceMonadArgumentRecipe");
   }
 
   @Test

@@ -15,7 +15,7 @@ import org.openrewrite.test.RewriteTest;
  * and hkj-api. {@link ReplaceParCollectWithToListRecipeTest} covers its {@code parCollect} recipe,
  * {@link ReplaceNaturalTransformationWithNaturalTest} its {@code Natural} recipe and {@link
  * RenameWriterPathListenToTellTest} its {@code WriterPath.listen} recipe, and {@link
- * DropPathSourceMonadArgumentRecipeTest} its {@code @PathSource} factory recipe.
+ * RemovePathSourceMonadArgumentRecipeTest} its {@code @PathSource} factory recipe.
  */
 @DisplayName("MigrateDeprecationsTo0_7_0")
 class MigrateDeprecationsTo0_7_0Test implements RewriteTest {
@@ -292,7 +292,7 @@ class MigrateDeprecationsTo0_7_0Test implements RewriteTest {
                 return null;
               }
 
-              @Deprecated(since = "0.6.0", forRemoval = true)
+              @Deprecated(forRemoval = true)
               public static <A> OptPath<A> of(
                   Kind<MaybeKind.Witness, A> kind,
                   Monad<MaybeKind.Witness> monad,

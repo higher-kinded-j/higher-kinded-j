@@ -33,7 +33,7 @@ import java.lang.annotation.Target;
  * {@code MonadError<ApiResultKind.Witness, ApiError>} in place of the {@code Monad}, since a {@code
  * MonadError} is a {@code Monad}, and which has {@code recover}, {@code recoverWith} and {@code
  * mapError} beside the chaining methods. The forms that take a {@code Monad} and a {@code
- * MonadError} are deprecated for removal.
+ * MonadError} are deprecated for removal in 0.7.0.
  *
  * <p>The annotated type gives the Path its name, and the generated Javadoc links to it. The
  * processor reads none of its methods, such as the {@code map} and {@code flatMap} in the example,

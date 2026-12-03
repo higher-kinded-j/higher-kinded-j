@@ -605,21 +605,54 @@ class PathSourceAttributesTest {
   @DisplayName("Generated methods")
   class GeneratedMethods {
 
+    /** A CHAINABLE Path over IO, which defers its effect. */
+    private static final JavaFileObject LAZY =
+        JavaFileObjects.forSourceString(
+            "com.example.Lazy",
+            """
+            package com.example;
+
+            import org.higherkindedj.hkt.effect.annotation.PathSource;
+            import org.higherkindedj.hkt.io.IOKind;
+
+            @PathSource(witness = IOKind.Witness.class)
+            public interface Lazy<A> {}
+            """);
+
     @Test
-    @DisplayName("peek runs its action when a lazy effect runs, each time it runs")
-    void peekRunsWithTheEffect() throws ReflectiveOperationException {
-      final JavaFileObject lazy =
+    @DisplayName("pure names a null Monad, as of does")
+    void pureNamesANullMonad() throws ReflectiveOperationException {
+      final JavaFileObject harness =
           JavaFileObjects.forSourceString(
-              "com.example.Lazy",
+              "com.example.NullMonad",
               """
               package com.example;
 
-              import org.higherkindedj.hkt.effect.annotation.PathSource;
-              import org.higherkindedj.hkt.io.IOKind;
-
-              @PathSource(witness = IOKind.Witness.class)
-              public interface Lazy<A> {}
+              public final class NullMonad {
+                /** The message pure's null Monad gives. */
+                public static String run() {
+                  try {
+                    LazyPath.pure(1, null);
+                    return "no exception";
+                  } catch (NullPointerException e) {
+                    return e.getMessage();
+                  }
+                }
+              }
               """);
+
+      final Object message =
+          RuntimeCompilationHelper.compileWith(new PathSourceProcessor(), LAZY, harness)
+              .loadClass("com.example.NullMonad")
+              .getMethod("run")
+              .invoke(null);
+
+      assertThat(message).isEqualTo("monad must not be null");
+    }
+
+    @Test
+    @DisplayName("peek runs its action when a lazy effect runs, each time it runs")
+    void peekRunsWithTheEffect() throws ReflectiveOperationException {
       final JavaFileObject harness =
           JavaFileObjects.forSourceString(
               "com.example.PeekRuns",
@@ -651,7 +684,7 @@ class PathSourceAttributesTest {
               """);
 
       final Object seen =
-          RuntimeCompilationHelper.compileWith(new PathSourceProcessor(), lazy, harness)
+          RuntimeCompilationHelper.compileWith(new PathSourceProcessor(), LAZY, harness)
               .loadClass("com.example.PeekRuns")
               .getMethod("run")
               .invoke(null);
@@ -713,16 +746,51 @@ class PathSourceAttributesTest {
                   + " monadError) {",
               "@param monadError the MonadError instance, which composes the Path as its Monad"
                   + " and recovers from its errors; must not be null",
-              "@deprecated since 0.6.0, scheduled for removal in 0.7.0. A {@code MonadError} is a"
-                  + " {@code Monad}, so pass it alone to {@link #of(Kind, MonadError)}. */"
-                  + " @Deprecated( since = \"0.6.0\", forRemoval = true ) public static <A>"
-                  + " BoxPath<A> of(Kind<BoxKind.Witness, A> kind, Monad<BoxKind.Witness> monad,"
-                  + " MonadError<BoxKind.Witness, Err> monadError) {",
-              "@deprecated since 0.6.0, scheduled for removal in 0.7.0. A {@code MonadError} is a"
-                  + " {@code Monad}, so pass it alone to {@link #pure(Object, MonadError)}. */"
-                  + " @Deprecated( since = \"0.6.0\", forRemoval = true ) public static <A>"
-                  + " BoxPath<A> pure(A value, Monad<BoxKind.Witness> monad,"
-                  + " MonadError<BoxKind.Witness, Err> monadError) {");
+              "@deprecated Higher-Kinded-J generates this form deprecated from 0.6.0, and no"
+                  + " longer from 0.7.0. A {@code MonadError} is a {@code Monad}, so pass it alone"
+                  + " to {@link #of(Kind, MonadError)}, which composes the Path with it as well. */"
+                  + " @Deprecated( forRemoval = true ) public static <A> BoxPath<A>"
+                  + " of(Kind<BoxKind.Witness, A> kind,"
+                  + " Monad<BoxKind.Witness> monad, MonadError<BoxKind.Witness, Err> monadError)"
+                  + " {",
+              "@deprecated Higher-Kinded-J generates this form deprecated from 0.6.0, and no"
+                  + " longer from 0.7.0. A {@code MonadError} is a {@code Monad}, so pass it alone"
+                  + " to {@link #pure(Object, MonadError)}, which composes the Path with it as"
+                  + " well. */ @Deprecated( forRemoval = true ) public static <A> BoxPath<A> pure(A"
+                  + " value, Monad<BoxKind.Witness> monad,"
+                  + " MonadError<BoxKind.Witness, Err> monadError) {")
+          .doesNotContain("since =");
+    }
+
+    @Test
+    @DisplayName("a call to a deprecated form draws javac's [removal] warning")
+    void aCallToADeprecatedFormWarns() {
+      final JavaFileObject caller =
+          JavaFileObjects.forSourceString(
+              "com.example.Caller",
+              """
+              package com.example;
+
+              import org.higherkindedj.hkt.Kind;
+              import org.higherkindedj.hkt.MonadError;
+
+              class Caller {
+                static <A> BoxPath<A> wrap(
+                    Kind<BoxKind.Witness, A> kind, MonadError<BoxKind.Witness, Err> monadError) {
+                  return BoxPath.of(kind, monadError, monadError);
+                }
+              }
+              """);
+
+      final Compilation compilation =
+          compile(
+              box("errorType = Err.class", "capability = PathSource.Capability.RECOVERABLE"),
+              caller);
+
+      assertThat(compilation)
+          .hadWarningContaining("has been deprecated and marked for removal")
+          .inFile(caller)
+          .onLineContaining("BoxPath.of(");
     }
 
     @Test
@@ -739,7 +807,8 @@ class PathSourceAttributesTest {
     }
 
     @Test
-    @DisplayName("one MonadError composes the Path and recovers it, and a null one is named")
+    @DisplayName(
+        "one MonadError composes the Path and recovers it, and each null is named in order")
     void oneInstanceComposesAndRecovers() throws ReflectiveOperationException {
       final JavaFileObject harness =
           JavaFileObjects.forSourceString(
@@ -753,7 +822,7 @@ class PathSourceAttributesTest {
               import org.higherkindedj.hkt.maybe.MaybeMonad;
 
               public final class OneInstance {
-                /** A recovered Nothing, a mapped pure, and the messages for a null MonadError. */
+                /** A recovered Nothing, a mapped pure, and the messages for each null, kind first. */
                 public static Object[] run() {
                   Maybe<Integer> recovered =
                       MAYBE.narrow(
@@ -766,8 +835,15 @@ class PathSourceAttributesTest {
                     recovered,
                     mapped,
                     messageOf(() -> OptPath.of(MAYBE.widen(Maybe.just(1)), null)),
-                    messageOf(() -> OptPath.pure(1, null))
+                    messageOf(() -> OptPath.pure(1, null)),
+                    messageOf(() -> OptPath.of(null, null)),
+                    messageOf(() -> deprecatedPure())
                   };
+                }
+
+                @SuppressWarnings("removal") // the deprecated pure names a null Monad too
+                private static void deprecatedPure() {
+                  OptPath.pure(1, null, MaybeMonad.INSTANCE);
                 }
 
                 private static String messageOf(Runnable call) {
@@ -790,7 +866,12 @@ class PathSourceAttributesTest {
       assertThat((Object[]) result)
           .extracting(Object::toString)
           .containsExactly(
-              "Just(7)", "Just(42)", "monadError must not be null", "monadError must not be null");
+              "Just(7)",
+              "Just(42)",
+              "monadError must not be null",
+              "monadError must not be null",
+              "kind must not be null",
+              "monad must not be null");
     }
 
     @Test
@@ -1199,8 +1280,9 @@ class PathSourceAttributesTest {
                   + " capability, CHAINABLE, generates no recovery methods; recover, recoverWith"
                   + " and mapError are generated only for RECOVERABLE. For them, set capability ="
                   + " PathSource.Capability.RECOVERABLE: of and pure then take a"
-                  + " MonadError<BoxKind.Witness, Err> in place of the Monad, so existing calls"
-                  + " must pass one. Otherwise remove errorType.")
+                  + " MonadError<BoxKind.Witness, Err> in place of the Monad, so a call passing a"
+                  + " Monad that is not also a MonadError must change. Otherwise remove"
+                  + " errorType.")
           .inFile(box)
           .onLineContaining("errorType");
       assertThat(generated(compilation, "BoxPath")).doesNotContain("recover");
