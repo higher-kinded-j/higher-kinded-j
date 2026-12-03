@@ -4,6 +4,7 @@ package org.higherkindedj.optics.processing.util;
 
 import static org.junit.jupiter.api.Assertions.*;
 
+import com.palantir.javapoet.ClassName;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
@@ -11,8 +12,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 /**
- * Tests for {@link OpticExpressionResolver} covering the sorting lambda and multi-import
- * resolution.
+ * Tests for {@link OpticExpressionResolver} covering multi-import resolution, a class named more
+ * than once, and the order of the arguments.
  */
 @DisplayName("OpticExpressionResolver")
 class OpticExpressionResolverTest {
@@ -84,5 +85,81 @@ class OpticExpressionResolverTest {
 
     assertEquals("$T.foo($T.bar())", resolved);
     assertEquals(2, args.size());
+  }
+
+  @Test
+  @DisplayName(
+      "should give each occurrence of a class named twice its own placeholder and argument")
+  void shouldResolveEveryOccurrenceOfARepeatedName() {
+    String expr = "TreePSet.from(TreePSet.fromSortedSet(source).comparator(), list)";
+    Set<String> imports = Set.of("org.pcollections.TreePSet");
+    List<Object> args = new ArrayList<>();
+
+    String resolved = OpticExpressionResolver.resolve(expr, imports, args);
+
+    assertEquals("$T.from($T.fromSortedSet(source).comparator(), list)", resolved);
+    ClassName treePSet = ClassName.get("org.pcollections", "TreePSet");
+    assertEquals(List.of(treePSet, treePSet), args);
+  }
+
+  @Test
+  @DisplayName("should interleave the arguments of several classes, one for each occurrence")
+  void shouldInterleaveArgumentsOfSeveralClasses() {
+    String expr = "Alpha.foo(Beta.bar(), Alpha.baz())";
+    Set<String> imports = Set.of("com.pkg.Alpha", "com.pkg.Beta");
+    List<Object> args = new ArrayList<>();
+
+    String resolved = OpticExpressionResolver.resolve(expr, imports, args);
+
+    assertEquals("$T.foo($T.bar(), $T.baz())", resolved);
+    assertEquals(
+        List.of(
+            ClassName.get("com.pkg", "Alpha"),
+            ClassName.get("com.pkg", "Beta"),
+            ClassName.get("com.pkg", "Alpha")),
+        args);
+  }
+
+  @Test
+  @DisplayName(
+      "should keep arguments in order when a name first appears inside a longer identifier")
+  void shouldKeepArgumentsInOrderWhenANameFirstAppearsInsideALongerIdentifier() {
+    // "Alpha" first turns up inside "XAlpha", ahead of the "Beta" that is really there.
+    String expr = "XAlpha.f(Beta.g(), Alpha.h())";
+    Set<String> imports = Set.of("com.pkg.Alpha", "com.pkg.Beta");
+    List<Object> args = new ArrayList<>();
+
+    String resolved = OpticExpressionResolver.resolve(expr, imports, args);
+
+    assertEquals("XAlpha.f($T.g(), $T.h())", resolved);
+    assertEquals(
+        List.of(ClassName.get("com.pkg", "Beta"), ClassName.get("com.pkg", "Alpha")), args);
+  }
+
+  @Test
+  @DisplayName("should tell apart two names where one is a prefix of the other")
+  void shouldTellApartNamesSharingAPrefix() {
+    String expr = "TreePSet.of(Tree.x(), TreePSet.y())";
+    Set<String> imports = Set.of("com.pkg.Tree", "org.pcollections.TreePSet");
+    List<Object> args = new ArrayList<>();
+
+    String resolved = OpticExpressionResolver.resolve(expr, imports, args);
+
+    assertEquals("$T.of($T.x(), $T.y())", resolved);
+    ClassName treePSet = ClassName.get("org.pcollections", "TreePSet");
+    assertEquals(List.of(treePSet, ClassName.get("com.pkg", "Tree"), treePSet), args);
+  }
+
+  @Test
+  @DisplayName("should add no argument for an import whose name the expression does not use")
+  void shouldAddNoArgumentForAnUnusedImport() {
+    String expr = "Alpha.foo()";
+    Set<String> imports = Set.of("com.pkg.Alpha", "com.pkg.Beta");
+    List<Object> args = new ArrayList<>();
+
+    String resolved = OpticExpressionResolver.resolve(expr, imports, args);
+
+    assertEquals("$T.foo()", resolved);
+    assertEquals(List.of(ClassName.get("com.pkg", "Alpha")), args);
   }
 }
