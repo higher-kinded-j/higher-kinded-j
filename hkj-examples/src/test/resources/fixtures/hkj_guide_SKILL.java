@@ -20,6 +20,10 @@ import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
 import org.higherkindedj.hkt.validated.FieldError;
 import org.higherkindedj.hkt.validated.Validated;
 import org.higherkindedj.hkt.effect.ValidationPath;
+import org.higherkindedj.hkt.vtask.Par;
+import org.higherkindedj.hkt.vtask.Promise;
+import org.higherkindedj.hkt.vtask.Ref;
+import org.higherkindedj.hkt.vtask.VTask;
 
 /** The reader's own domain. */
 record Address(String line1) {}
@@ -155,6 +159,20 @@ class Fixture {
 
   static VResultPath<OrderError, Receipt> retryOnce(OrderRequest request) {
     return Path.vresultRight(new Receipt("r-1"));
+  }
+
+  // ----- the shared-state example: Ref, Promise and memoize() -----
+
+  static VTask<String> bookCourier() {
+    return VTask.succeed("TRK-1000");
+  }
+
+  static VTask<String> fetchToken() {
+    return VTask.succeed("token-1");
+  }
+
+  static VTask<String> quote(String courier, String token) {
+    return VTask.succeed(courier + " quote with " + token);
   }
 
   // ----- the unlabelled accumulate() validators -----

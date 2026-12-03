@@ -158,18 +158,29 @@ Free program (tree):               foldMap walks it:
 - `Monad<M>` = monad instance for sequencing in the target
 - Stack-safe into `IO`, `Id`, `Either`, `State` or `WriterT<Id, ...>`; see Note: What Deepens the Stack
 
+`Natural`'s `apply` is a generic method, `<A> Kind<G, A> apply(Kind<F, A> fa)`, so a lambda cannot
+implement it: javac reports `invalid functional descriptor`. Write an anonymous class, or extend the
+`ConsoleOpInterpreter` that `@EffectAlgebra` generates. The examples below interpret the CPS
+`ConsoleOp` from Step 1: each instruction's continuation `k` turns the answer into the next value,
+so every case gives the same type the instruction carries, with no casts.
+
 ### IO Interpreter Example
 
+<!-- verify -->
 ```java
 public <A> A run(Free<ConsoleOpKind.Witness, A> program) {
-  Natural<ConsoleOpKind.Witness, IOKind.Witness> transform = kind -> {
-    ConsoleOp<?> op = ConsoleOpKindHelper.CONSOLE.narrow(kind);
-    return switch (op) {
-      case ConsoleOp.PrintLine p -> IOKindHelper.IO_OP.widen(
-          IO.delay(() -> { System.out.println(p.text()); return Unit.INSTANCE; }));
-      case ConsoleOp.ReadLine r  -> IOKindHelper.IO_OP.widen(
-          IO.delay(() -> scanner.nextLine()));
-    };
+  Natural<ConsoleOpKind.Witness, IOKind.Witness> transform = new Natural<>() {
+    @Override
+    public <T> Kind<IOKind.Witness, T> apply(Kind<ConsoleOpKind.Witness, T> kind) {
+      IO<T> io = switch (ConsoleOpKindHelper.CONSOLE_OP.narrow(kind)) {
+        case ConsoleOp.PrintLine<T> p -> IO.delay(() -> {
+          System.out.println(p.message());
+          return p.k().apply(Unit.INSTANCE);
+        });
+        case ConsoleOp.ReadLine<T> r -> IO.delay(() -> r.k().apply(scanner.nextLine()));
+      };
+      return IOKindHelper.IO_OP.widen(io);
+    }
   };
   IO<A> io = IOKindHelper.IO_OP.narrow(program.foldMap(transform, IOMonad.INSTANCE));
   return io.unsafeRunSync();
@@ -178,22 +189,36 @@ public <A> A run(Free<ConsoleOpKind.Witness, A> program) {
 
 ### Test Interpreter Example
 
+<!-- verify -->
 ```java
 public class TestInterpreter {
   private final List<String> input;
   private final List<String> output = new ArrayList<>();
   private int inputIndex = 0;
 
+  public TestInterpreter(List<String> input) {
+    this.input = List.copyOf(input);
+  }
+
   public <A> A run(Free<ConsoleOpKind.Witness, A> program) {
-    Natural<ConsoleOpKind.Witness, IdKind.Witness> transform = kind -> {
-      ConsoleOp<?> op = ConsoleOpKindHelper.CONSOLE.narrow(kind);
-      return switch (op) {
-        case ConsoleOp.PrintLine p -> { output.add(p.text()); yield new Id<>(Unit.INSTANCE); }
-        case ConsoleOp.ReadLine r  -> new Id<>(input.get(inputIndex++));
-      };
+    Natural<ConsoleOpKind.Witness, IdKind.Witness> transform = new Natural<>() {
+      @Override
+      public <T> Kind<IdKind.Witness, T> apply(Kind<ConsoleOpKind.Witness, T> kind) {
+        T next = switch (ConsoleOpKindHelper.CONSOLE_OP.narrow(kind)) {
+          case ConsoleOp.PrintLine<T> p -> {
+            output.add(p.message());
+            yield p.k().apply(Unit.INSTANCE);
+          }
+          case ConsoleOp.ReadLine<T> r -> r.k().apply(input.get(inputIndex++));
+        };
+        return Id.of(next);
+      }
     };
-    return IdKindHelper.ID.<A>narrow(
-        program.foldMap(transform, IdMonad.instance())).value();
+    return IdKindHelper.ID.<A>narrow(program.foldMap(transform, IdMonad.instance())).value();
+  }
+
+  public List<String> output() {
+    return List.copyOf(output);
   }
 }
 ```

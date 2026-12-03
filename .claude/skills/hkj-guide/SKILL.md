@@ -1,6 +1,6 @@
 ---
 name: hkj-guide
-description: "Help with Higher-Kinded-J (HKJ) Java library: choose Path types (MaybePath, EitherPath, TryPath, ValidationPath, IOPath, VTaskPath, VResultPath, EitherOrBothPath), set up Gradle/Maven, migrate imperative Java code to Effect Paths, fix compiler errors, understand the railway model. Also: NonEmptyList, EitherOrBoth (inclusive-or, success with warnings), open-arity accumulating assembly (fields()/accumulate()), path-native resilience (withRetry/withTimeout/withCircuitBreaker/withBulkhead), TimeSource"
+description: "Help with Higher-Kinded-J (HKJ) Java library: choose Path types (MaybePath, EitherPath, TryPath, ValidationPath, IOPath, VTaskPath, VResultPath, EitherOrBothPath), set up Gradle/Maven, migrate imperative Java code to Effect Paths, fix compiler errors, understand the railway model. Also: NonEmptyList, EitherOrBoth (inclusive-or, success with warnings), open-arity accumulating assembly (fields()/accumulate()), path-native resilience (withRetry/withTimeout/withCircuitBreaker/withBulkhead), shared state between virtual-thread tasks (Ref, Promise, memoize()), TimeSource"
 ---
 
 # Higher-Kinded-J Guide
@@ -85,7 +85,7 @@ Additional considerations:
 | `ValidationPath<E, A>` | Accumulating errors | `Path.valid(v, sg)`, `Path.invalid(e, sg)` | `.run()` -> `Validated<E, A>` |
 | `IOPath<A>` | Deferred side effects | `Path.io(() -> ...)`, `Path.ioPure(v)` | `.unsafeRun()` -> `A` |
 | `VTaskPath<A>` | Virtual threads | `Path.vtask(() -> ...)`, `Path.vtaskPure(v)` | `.unsafeRun()` -> `A` |
-| `VResultPath<E, A>` | Virtual threads + typed error | `Path.vresultRight(v)`, `Path.vresultLeft(e)`, `Path.vresultDefer(() -> either)` | `.toEitherPath()` -> `EitherPath<E, A>` |
+| `VResultPath<E, A>` | Virtual threads + typed error | `Path.vresultRight(v)`, `Path.vresultLeft(e)`, `Path.vresultDefer(() -> either)` | `.unsafeRun()` -> `Either<E, A>` |
 | `EitherOrBothPath<L, A>` | Success that may carry warnings | `Path.rightNel(v)`, `Path.leftNel(e)`, `Path.bothNel(warn, v)` | `.run()` -> `EitherOrBoth<L, A>` |
 | `ReaderPath<R, A>` | Dependency injection | `Path.reader(r)`, `Path.ask()`, `Path.asks(fn)` | `.run(env)` -> `A` |
 | `WriterPath<W, A>` | Logging, audit | `Path.writer(w, m)`, `Path.tell(log, m)` | `.run()` -> `Writer<W, A>` |
@@ -133,15 +133,28 @@ Additional considerations:
 | `.recover(fn)` | Error -> success value | MaybePath, EitherPath, TryPath, ValidationPath |
 | `.recoverWith(fn)` | Error -> new path | MaybePath, EitherPath, TryPath, ValidationPath |
 | `.orElse(supplier)` | Try an alternative path | MaybePath, EitherPath, TryPath, ValidationPath |
-| `.mapError(fn)` | Transform the error type | EitherPath, TryPath, ValidationPath |
+| `.mapError(fn)` | Transform the error type | EitherPath, ValidationPath, VResultPath, EitherOrBothPath; MaybePath and TryPath give an EitherPath, CompletableFuturePath a VResultPath |
 | `.ensure(test, onFail)` | Keep a success only if it passes `test`, otherwise fail with `onFail(value)` | EitherPath |
+
+`mapError` on a `MaybePath` or `TryPath` moves the chain onto an `EitherPath`, so the steps after
+it return an `EitherPath`: a step that returns a `MaybePath` or `TryPath` there does not compile.
+On a `CompletableFuturePath` it moves the chain onto a `VResultPath` the same way.
+
+### Logging
+| Operator | What It Does | Available On |
+|----------|-------------|--------------|
+| `.tell(log)` | Append `log` to the log, keeping the value | WriterPath |
+| `.listen()` | Pair the value with the log so far, leaving the log as it is | WriterPath |
+
+`listen(log)` with an argument is deprecated for removal in 0.7.0: it appends, as `tell(log)` does.
 
 ### Extraction
 | Operator | What It Does | Available On |
 |----------|-------------|--------------|
 | `.run()` | Extract the underlying value | All paths |
-| `.unsafeRun()` | Execute deferred effect (may throw) | IOPath, VTaskPath |
+| `.unsafeRun()` | Execute deferred effect (may throw) | IOPath, VTaskPath, VResultPath (gives the `Either`) |
 | `.runSafe()` | Execute safely, returning `Try` | IOPath, VTaskPath |
+| `.runAsync()` | Start on a virtual thread, returning a `CompletableFuture` | VTaskPath, VResultPath (completes with the `Either`) |
 | `.fold(onErr, onOk)` | Handle both tracks | EitherPath, TryPath, ValidationPath, MaybePath, OptionalPath |
 | `.getOrElse(default)` | Extract or use default | MaybePath, EitherPath, TryPath, ValidationPath |
 
@@ -203,12 +216,61 @@ VResultPath<OrderError, Receipt> receipt =
 Create: `Path.vresultRight(v)`, `Path.vresultLeft(e)`, `Path.vresultEither(either)`,
 `Path.vresult(vtaskOfEither)`, `Path.vresultDefer(() -> either)` (a supplier of an `Either`, not of
 a bare value).
-Leave: `.toEitherPath()` (runs it), `.toVTaskPath(errorToException)`.
+Leave: `.unsafeRun()` runs it on this thread and gives the `Either<E, A>`; `.runAsync()` starts it
+on a virtual thread and gives a `CompletableFuture<Either<E, A>>`. A `Left` is a value either way:
+only an exception the task itself throws escapes. `.run()` gives the lazy `VTask<Either<E, A>>`,
+`.toEitherPath()` runs it into an `EitherPath`, and `.toVTaskPath(errorToException)` moves a `Left`
+onto the exception channel.
 
 **Resilience is now on the path itself**: `.withRetry(...)`, `.withTimeout(...)`,
 `.withCircuitBreaker(...)`, `.withBulkhead(...)`. On `VResultPath` it is railway-aware: a `Left`
 is never retried and never trips the breaker, because a business rejection is not an outage. Load
 `reference/resilience.md` for the full story.
+
+---
+
+## Shared state between tasks: `Ref`, `Promise` and `memoize`
+
+For tasks that run at the same time, `org.higherkindedj.hkt.vtask` has three tools. Each operation
+returns a `VTask`, so nothing happens until the program runs, and making the cell is part of the
+program too.
+
+| Need | Use | Plain Java it replaces |
+|------|-----|------------------------|
+| A cell many tasks read and change | `Ref.of(initial)`, then `get`, `set`, `update`, `updateAndGet`, `modify` | `AtomicReference` |
+| A value one task hands to others | `Promise.create()`, then `complete(value)` once; `get()` waits for it | A `CompletableFuture` completed by hand |
+| A task run once, its result shared | `task.memoize()`, a `VTask<VTask<A>>`: the outer task makes the cache | A field filled under a lock |
+
+<!-- verify -->
+```java
+VTask<Integer> packed =
+    Ref.of(0).flatMap(count ->
+        Par.map2(count.update(n -> n + 2), count.update(n -> n + 1), (a, b) -> a)
+            .flatMap(done -> count.get()));
+
+VTask<String> slip =
+    Promise.<String>create().flatMap(tracking ->
+        Par.map2(
+            bookCourier().flatMap(tracking::complete),
+            tracking.get().map(number -> "Slip for " + number),
+            (booked, text) -> text));
+
+VTask<List<String>> quotes =
+    fetchToken().memoize().flatMap(token ->
+        Par.map2(
+            token.flatMap(t -> quote("fast", t)),
+            token.flatMap(t -> quote("cheap", t)),
+            (fast, cheap) -> List.of(fast, cheap)));
+```
+
+- **An update's function may run more than once** when tasks write at the same time, so keep it
+  pure, and hold an immutable value in the `Ref`.
+- **Share the inner memoised task** (`token` above) between the branches. `memoize().flatMap(t -> t)`
+  makes a new cache on every run and caches nothing.
+- **`memoize` does not cache a failure**: the next run tries again. A completed `Promise` ignores a
+  second `complete`, which gives `false`.
+- **On a Path**: `Path.vtaskPath(task)` lifts any of these onto a `VTaskPath`, which has `memoize()`
+  too.
 
 ---
 

@@ -13,6 +13,9 @@
 // NOTE: the imports below look unused *here*. They are for the snippet this file is spliced into.
 // That is why spotless excludes src/test/resources/fixtures (see build.gradle.kts).
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Scanner;
 import java.util.function.Function;
 import org.higherkindedj.hkt.Kind;
 import org.higherkindedj.hkt.Natural;
@@ -51,6 +54,9 @@ sealed interface ConsoleOp<A> permits ConsoleOp.ReadLine, ConsoleOp.PrintLine {
 }
 
 class Fixture {
+
+  /** The console the IO interpreter reads a line from. */
+  static final Scanner scanner = new Scanner(System.in);
 
   /** Step 3's smart constructors, over the generated Ops: identity gives the natural result type. */
   static Free<ConsoleOpKind.Witness, Unit> printLine(String text) {

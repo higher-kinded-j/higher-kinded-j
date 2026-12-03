@@ -113,7 +113,8 @@ If you are not using either build plugin, copy skills directly from the reposito
 ```bash
 # Pin to your release: `main` tracks the unreleased snapshot, whose skills describe
 # APIs your version does not have. The build plugins always install the matching set.
-git clone --depth 1 --branch v0.4.10 https://github.com/higher-kinded-j/higher-kinded-j.git /tmp/hkj-skills
+HKJ_VERSION=0.5.0   # the Higher-Kinded-J release your build depends on
+git clone --depth 1 --branch "v$HKJ_VERSION" https://github.com/higher-kinded-j/higher-kinded-j.git /tmp/hkj-skills
 cp -r /tmp/hkj-skills/.claude/skills/hkj-* .claude/skills/
 rm -rf /tmp/hkj-skills
 ```
