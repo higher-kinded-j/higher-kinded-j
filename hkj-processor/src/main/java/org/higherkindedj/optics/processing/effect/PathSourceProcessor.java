@@ -91,6 +91,12 @@ public class PathSourceProcessor extends AbstractProcessor {
   private static final ClassName RECOVERABLE =
       ClassName.get("org.higherkindedj.hkt.effect.capability", "Recoverable");
 
+  // Public interfaces to name in place of a virtual Path's implementation class
+  private static final ClassName VTASK_PATH =
+      ClassName.get("org.higherkindedj.hkt.effect", "VTaskPath");
+  private static final ClassName VSTREAM_PATH =
+      ClassName.get("org.higherkindedj.hkt.effect", "VStreamPath");
+
   // HKT types
   private static final ClassName KIND = ClassName.get("org.higherkindedj.hkt", "Kind");
   private static final ClassName MONAD = ClassName.get("org.higherkindedj.hkt", "Monad");
@@ -343,6 +349,8 @@ public class PathSourceProcessor extends AbstractProcessor {
     if (isCombinable(capability)) {
       classBuilder.addMethod(
           buildZipWithMethod(pathClassName, witnessType, typeA, includeMonadError));
+      classBuilder.addMethod(buildZipWithMismatchMethod(pathClassName));
+      classBuilder.addMethod(buildPathTypeNameMethod());
     }
 
     // Add Recoverable methods if applicable: recover, recoverWith, mapError
@@ -1147,10 +1155,7 @@ public class PathSourceProcessor extends AbstractProcessor {
         .addCode(
             CodeBlock.builder()
                 .beginControlFlow("if (!(other instanceof $L<?> otherPath))", pathClassName)
-                .addStatement(
-                    "throw new $T($S + other.getClass())",
-                    IllegalArgumentException.class,
-                    "Cannot zipWith non-" + pathClassName + ": ")
+                .addStatement("throw zipWithMismatch(other)")
                 .endControlFlow()
                 .add("@SuppressWarnings(\"unchecked\")\n")
                 .addStatement(
@@ -1166,6 +1171,53 @@ public class PathSourceProcessor extends AbstractProcessor {
             witnessType,
             typeC)
         .addStatement(constructorArgs, pathClassName)
+        .build();
+  }
+
+  /**
+   * Generates the same diagnostic as the built-in Paths' package-private PathTypeMismatch helper
+   * for use in the generated Path's package.
+   */
+  private MethodSpec buildZipWithMismatchMethod(String pathClassName) {
+    return MethodSpec.methodBuilder("zipWithMismatch")
+        .addModifiers(Modifier.PRIVATE, Modifier.STATIC)
+        .returns(IllegalArgumentException.class)
+        .addParameter(Object.class, "other")
+        .addStatement("$T<?> expectedType = $L.class", Class.class, pathClassName)
+        .addStatement("$T<?> actualType = other.getClass()", Class.class)
+        .addStatement("$T expectedName = pathTypeName(expectedType)", String.class)
+        .addStatement("$T actualName = pathTypeName(actualType)", String.class)
+        .beginControlFlow("if (expectedName.equals(actualName))")
+        .addStatement("expectedName = expectedType.getName()")
+        .addStatement("actualName = actualType.getName()")
+        .endControlFlow()
+        .addStatement(
+            "return new $T($S + expectedName + $S + actualName + $S)",
+            IllegalArgumentException.class,
+            "Type mismatch in zipWith(): expected ",
+            " but other was ",
+            ". Each Path type can only combine with the same type. Use conversion methods"
+                + " (toEitherPath, toMaybePath, etc.) or a Path factory to change types.")
+        .build();
+  }
+
+  /** Generates the built-in Paths' naming rules for a type-mismatch message. */
+  private MethodSpec buildPathTypeNameMethod() {
+    return MethodSpec.methodBuilder("pathTypeName")
+        .addModifiers(Modifier.PRIVATE, Modifier.STATIC)
+        .returns(String.class)
+        .addParameter(
+            ParameterizedTypeName.get(
+                ClassName.get(Class.class), WildcardTypeName.subtypeOf(Object.class)),
+            "type")
+        .beginControlFlow("if ($T.class.isAssignableFrom(type))", VTASK_PATH)
+        .addStatement("return $T.class.getSimpleName()", VTASK_PATH)
+        .endControlFlow()
+        .beginControlFlow("if ($T.class.isAssignableFrom(type))", VSTREAM_PATH)
+        .addStatement("return $T.class.getSimpleName()", VSTREAM_PATH)
+        .endControlFlow()
+        .addStatement("$T simpleName = type.getSimpleName()", String.class)
+        .addStatement("return simpleName.isEmpty() ? type.getName() : simpleName")
         .build();
   }
 

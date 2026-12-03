@@ -11,9 +11,13 @@ import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.BiFunction;
+import java.util.function.Consumer;
+import java.util.function.Function;
 import org.higherkindedj.hkt.effect.Path;
 import org.higherkindedj.hkt.effect.capability.Chainable;
 import org.higherkindedj.hkt.effect.capability.Combinable;
+import org.higherkindedj.hkt.effect.capability.Composable;
 import org.higherkindedj.hkt.exception.KindUnwrapException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -44,7 +48,53 @@ class PathSourceBookTest {
           (Combinable<TracedPath<?>, Integer>) (Combinable<?, Integer>) Path.just(350);
       assertThatThrownBy(() -> priced().zipWith(other, Integer::sum))
           .isInstanceOf(IllegalArgumentException.class)
-          .hasMessageStartingWith("Cannot zipWith non-TracedPath");
+          .hasMessage(
+              "Type mismatch in zipWith(): expected TracedPath but other was MaybePath. Each Path"
+                  + " type can only combine with the same type. Use conversion methods"
+                  + " (toEitherPath, toMaybePath, etc.) or a Path factory to change types.");
+    }
+
+    @Test
+    @DisplayName("zipWith names a VTaskPath by its interface")
+    void zipWithNamesAVTaskPathByItsInterface() {
+      @SuppressWarnings("unchecked") // widened to reach the run-time check
+      Combinable<TracedPath<?>, Integer> other =
+          (Combinable<TracedPath<?>, Integer>) (Combinable<?, Integer>) Path.vtaskPure(350);
+      assertThatThrownBy(() -> priced().zipWith(other, Integer::sum))
+          .isInstanceOf(IllegalArgumentException.class)
+          .hasMessageStartingWith(
+              "Type mismatch in zipWith(): expected TracedPath but other was VTaskPath.");
+    }
+
+    @Test
+    @DisplayName("zipWith names an anonymous Combinable by its binary name")
+    void zipWithNamesAnAnonymousCombinableByItsBinaryName() {
+      Combinable<TracedPath<?>, Integer> other =
+          new Combinable<>() {
+            @Override
+            public <B, C> Combinable<TracedPath<?>, C> zipWith(
+                Combinable<? extends TracedPath<?>, B> that,
+                BiFunction<? super Integer, ? super B, ? extends C> combiner) {
+              throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public <B> Composable<B> map(Function<? super Integer, ? extends B> mapper) {
+              throw new UnsupportedOperationException();
+            }
+
+            @Override
+            public Composable<Integer> peek(Consumer<? super Integer> consumer) {
+              throw new UnsupportedOperationException();
+            }
+          };
+
+      assertThatThrownBy(() -> priced().zipWith(other, Integer::sum))
+          .isInstanceOf(IllegalArgumentException.class)
+          .hasMessageStartingWith(
+              "Type mismatch in zipWith(): expected TracedPath but other was "
+                  + other.getClass().getName()
+                  + ".");
     }
 
     @Test
