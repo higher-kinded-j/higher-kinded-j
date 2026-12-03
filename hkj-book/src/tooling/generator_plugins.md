@@ -423,6 +423,7 @@ The `TraversalProcessor` will now discover your `NonEmptyListGenerator` via `Ser
 
 ### Implementation Tips
 
+- **Compile against hkj-processor's exported packages only**: `spi`, `generator` and `util`, which holds `ProcessorUtils` and the `Lint` constants its suppression methods take. Its other packages are hkj's own: a plugin on the module path cannot name them, and they can change in any release.
 - **Extend `BaseTraversableGenerator`** to inherit `getTypeArgumentName` and `generateConstructorArgs()`. Read every type argument through `getTypeArgumentName(component, index, context)`, which resolves a wildcard to the type it stands for, since a wildcard written into generated source does not compile. The forms that take no context are deprecated for removal in 0.7.0.
 - **Construct the record through `recordTypeName(component, recordClassName)`**, not the class name you were handed: a generic record's traversal is generated in a method carrying its type variables, and naming the record without them constructs a raw instance.
 - **Name the effect through `effectVariable(component)`** wherever the body you emit writes a `Kind<F, …>`: a record is free to declare a type parameter called `F`, and the generated method then declares the effect under another name.
