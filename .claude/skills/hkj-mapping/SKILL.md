@@ -587,7 +587,7 @@ matter: it maps build-only whatever its width, derived fields included.
   same way. It also refuses `@Nullable` elements a copy hands to a site whose elements are
   non-null (`List<@Nullable String>` into `List<String>`, a map's values or keys, what a key that
   is a container holds, an array's elements, every level a copy reaches), for `build` and a plain
-  merge: give both sides one nullness. A type argument declared `@Nullable` (`One<@Nullable String>`) is refused where a
+  merge: give both sides one nullness. A merge reads a source's elements at the component and at its accessor, `build` at the accessor alone. A type argument declared `@Nullable` (`One<@Nullable String>`) is refused where a
   nested spec takes it non-null (over `One<String>`, a use annotated `@NonNull`, a type variable
   whose bound rules it out, or one its leaf converts), or builds it `@Nullable` into a wire site
   declared non-null.

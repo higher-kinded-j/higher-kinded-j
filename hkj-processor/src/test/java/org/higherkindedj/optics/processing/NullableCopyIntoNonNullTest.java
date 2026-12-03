@@ -248,6 +248,21 @@ class NullableCopyIntoNonNullTest {
                   public interface DraftedAssembly {
                     Drafted merge(Names names, Draft draft);
                   }
+
+                  // Only the component says the elements may be absent, and the accessor says none
+                  // are, though it hands back the list the component holds.
+                  public record Keywords(List<@Nullable String> words) {
+                    public List<String> words() {
+                      return words;
+                    }
+                  }
+
+                  public record Indexed(List<String> names, List<String> words) {}
+
+                  @GenerateMerge
+                  public interface IndexedAssembly {
+                    Indexed merge(Names names, Keywords keywords);
+                  }
                 }
                 """));
 
@@ -335,7 +350,18 @@ class NullableCopyIntoNonNullTest {
         .hadErrorContaining(
             "As 'Account.id' may be absent, mark the parameter of setId(String) @Nullable; or"
                 + " declare 'Account.id' non-null");
-    Assertions.assertThat(compilation.errors()).hasSize(13);
+    // The component declares the elements, though the accessor says there are none.
+    assertThat(compilation)
+        .hadErrorContaining(
+            "source component 'Keywords.words' declares its elements @Nullable, and the merge copies"
+                + " them to the record component 'Indexed.words'. A plain merge copies each source"
+                + " value as it is, null elements included, and the element type String in"
+                + " 'Indexed.words' carries no @Nullable inside @NullMarked package 'com.marked', so"
+                + " the merge would hand the target a null its type says it cannot hold. Give the"
+                + " two one nullness: mark the element type String in 'Indexed.words' @Nullable; or"
+                + " declare the elements of 'Keywords.words' non-null, if the merge never meets a null"
+                + " one.");
+    Assertions.assertThat(compilation.errors()).hasSize(14);
   }
 
   @Test
