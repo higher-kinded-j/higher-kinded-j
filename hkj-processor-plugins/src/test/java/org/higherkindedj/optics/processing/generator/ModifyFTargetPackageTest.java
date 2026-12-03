@@ -9,10 +9,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import com.google.testing.compile.JavaFileObjects;
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
+import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.ServiceLoader;
 import java.util.Set;
 import javax.annotation.processing.AbstractProcessor;
 import javax.annotation.processing.RoundEnvironment;
@@ -22,6 +24,7 @@ import javax.lang.model.element.TypeElement;
 import javax.lang.model.util.ElementFilter;
 import javax.tools.JavaFileObject;
 import org.higherkindedj.optics.processing.generator.basejdk.ArrayGenerator;
+import org.higherkindedj.optics.processing.generator.basejdk.ListGenerator;
 import org.higherkindedj.optics.processing.generator.basejdk.OptionalGenerator;
 import org.higherkindedj.optics.processing.generator.hkj.EitherGenerator;
 import org.higherkindedj.optics.processing.generator.hkj.MaybeGenerator;
@@ -137,12 +140,16 @@ class ModifyFTargetPackageTest {
   }
 
   @Test
-  @DisplayName("a built-in that names types makes its forms with no context final")
-  void aBuiltInMakesItsFormsWithNoContextFinal() throws NoSuchMethodException {
-    // A subclass's override of either would be passed over, as hkj's processors call the context
-    // form, so it is refused at compile time instead.
-    for (TraversableGenerator generator : GENERATORS.values()) {
-      Class<?> type = generator.getClass();
+  @DisplayName("every built-in implements the context form, and makes its other forms final")
+  void everyBuiltInMakesItsFormsWithNoContextFinal() throws NoSuchMethodException {
+    // A subclass's override of an older form would be passed over, as hkj's processors call the
+    // context form, so it is refused at compile time instead.
+    final List<Class<? extends TraversableGenerator>> builtIns =
+        ServiceLoader.load(TraversableGenerator.class).stream()
+            .<Class<? extends TraversableGenerator>>map(ServiceLoader.Provider::type)
+            .toList();
+    assertThat(builtIns).contains(ListGenerator.class, OptionalGenerator.class);
+    for (Class<?> type : builtIns) {
       assertThat(
               type.getMethod(
                       "generateModifyF", RecordComponentElement.class, ClassName.class, List.class)
@@ -159,16 +166,19 @@ class ModifyFTargetPackageTest {
                   .getModifiers())
           .as(type.getSimpleName())
           .matches(Modifier::isFinal);
-      assertThat(
-              type.getMethod(
-                      "generateModifyF",
-                      RecordComponentElement.class,
-                      ClassName.class,
-                      List.class,
-                      GenerationContext.class)
-                  .getModifiers())
+      final Method contextForm =
+          type.getMethod(
+              "generateModifyF",
+              RecordComponentElement.class,
+              ClassName.class,
+              List.class,
+              GenerationContext.class);
+      assertThat(contextForm.getModifiers())
           .as(type.getSimpleName())
           .matches(modifiers -> !Modifier.isFinal(modifiers));
+      assertThat(contextForm.getDeclaringClass())
+          .as(type.getSimpleName())
+          .isNotEqualTo(TraversableGenerator.class);
     }
   }
 

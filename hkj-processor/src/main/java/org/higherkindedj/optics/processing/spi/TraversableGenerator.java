@@ -18,7 +18,10 @@ import org.higherkindedj.optics.processing.util.ProcessorUtils;
 
 /**
  * A Service Provider Interface (SPI) for generating Traversal implementations. Implement this
- * interface to add support for new traversable container types to the TraversalProcessor.
+ * interface to add support for new traversable container types to the TraversalProcessor: {@link
+ * #supports} says which types the generator handles, and {@link
+ * #generateModifyF(RecordComponentElement, ClassName, List, GenerationContext)} writes the body of
+ * the traversal for one of them.
  *
  * <p>Implementations may also override the default methods {@link #getCardinality()}, {@link
  * #generateOpticExpression()}, and {@link #getRequiredImports()} to participate in Focus DSL path
@@ -204,7 +207,8 @@ public interface TraversableGenerator {
    * type argument never writes.
    *
    * @param component the record component the traversal is generated for
-   * @param recordClassName the record's class name, as handed to {@link #generateModifyF}
+   * @param recordClassName the record's class name, as handed to {@link
+   *     #generateModifyF(RecordComponentElement, ClassName, List, GenerationContext)}
    * @return the record's type name, carrying its type variables where it declares any
    * @since 0.4.10
    */
@@ -241,37 +245,37 @@ public interface TraversableGenerator {
   }
 
   /**
-   * Generates the body of the `modifyF` method for a Traversal.
+   * The body of the {@code modifyF} method, written with nothing to say where the file lands.
    *
-   * <p>The body is written against the method's parameters: {@code source}, the record; {@code f},
-   * a {@code Function<A, Kind<F, A>>} at the traversal's focus type {@code A}, with the effect
-   * named as {@link #effectVariable} gives it; and {@code applicative}, an {@code Applicative<F>}.
-   * It returns a {@code Kind<F, S>} holding the rebuilt record. {@code f} already answers at the
-   * focus type, so its result is mapped over as it is: a cast to {@code Kind<F, A>} names the type
-   * it already has, which javac reports under {@code -Xlint:cast} in every build that compiles the
-   * generated source.
+   * <p>This form cannot name a type well. It is handed neither the package the file is written into
+   * nor the round's element utilities, so a type-use annotation the author wrote, {@code @Nullable}
+   * included, is either lost or copied where the file cannot write it. hkj's processors call the
+   * {@link GenerationContext} form, whose default reaches this one through {@link
+   * #generateModifyF(RecordComponentElement, ClassName, List, String)}, so a generator written for
+   * an earlier release that implements only this form runs as it did.
    *
-   * <p>A component the record declares nullable reaches the body non-null. hkj's processors write a
-   * null check before the body, which hands the record back as it is, so a null container has no
-   * elements, as it has for the Focus path. That holds for the six {@code @Nullable} annotations
-   * they recognise: JSpecify's, JSR-305's, Jakarta's, JetBrains', AndroidX's and SpotBugs'. A
-   * component declared nullable any other way, such as with Spring's or the Checker Framework's
-   * {@code @Nullable}, reaches the body as it is.
-   *
-   * <p>hkj's processors call the {@link GenerationContext} form, {@link
-   * #generateModifyF(RecordComponentElement, ClassName, List, GenerationContext)}, whose default
-   * reaches this one. A generator whose body names a type overrides that form too, and names each
-   * type there with {@link GenerationContext#typeNameOf}.
+   * <p>The default throws, as a generator implements one of the forms, and hkj's processors refuse
+   * to load one that implements none.
    *
    * @param component The record component being processed (e.g., the 'items' field).
    * @param recordClassName The ClassName of the record containing the component.
    * @param allComponents A list of all components in the record, for reconstruction.
    * @return A CodeBlock from Javapoet representing the implementation of the traversal.
+   * @throws UnsupportedOperationException where the generator does not override this form
+   * @deprecated since 0.6.0, scheduled for removal in 0.7.0. Implement {@link
+   *     #generateModifyF(RecordComponentElement, ClassName, List, GenerationContext)}, the form
+   *     hkj's processors call, and name each type with {@link GenerationContext#typeNameOf}.
    */
-  CodeBlock generateModifyF(
+  @Deprecated(since = "0.6.0", forRemoval = true)
+  default CodeBlock generateModifyF(
       RecordComponentElement component,
       ClassName recordClassName,
-      List<? extends RecordComponentElement> allComponents);
+      List<? extends RecordComponentElement> allComponents) {
+    throw new UnsupportedOperationException(
+        getClass().getName()
+            + " implements no form of generateModifyF. Implement generateModifyF(RecordComponentElement,"
+            + " ClassName, List, GenerationContext).");
+  }
 
   /**
    * {@link #generateModifyF(RecordComponentElement, ClassName, List)} for a body written into
@@ -295,7 +299,7 @@ public interface TraversableGenerator {
    * @param targetPackage the package the generated file is written into
    * @return A CodeBlock from Javapoet representing the implementation of the traversal.
    * @since 0.4.11
-   * @deprecated since 0.6.0, scheduled for removal in 0.7.0. Override {@link
+   * @deprecated since 0.6.0, scheduled for removal in 0.7.0. Implement {@link
    *     #generateModifyF(RecordComponentElement, ClassName, List, GenerationContext)}, the form
    *     hkj's processors call, and name each type with {@link GenerationContext#typeNameOf}. Its
    *     {@link GenerationContext#targetPackage} is the package this form is handed.
@@ -310,24 +314,36 @@ public interface TraversableGenerator {
   }
 
   /**
-   * The body of the {@code modifyF} method for a file written where {@code context} says: the form
-   * hkj's processors call.
+   * The body of the {@code modifyF} method for a Traversal, for a file written where {@code
+   * context} says: the form a generator implements, and the one hkj's processors call.
    *
-   * <p>Override this one when the body names a type, and name each type it writes out with {@link
-   * GenerationContext#typeNameOf}. That keeps each type-use annotation the author wrote where the
-   * file can write it cleanly, and leaves off one the file cannot name or one that is deprecated,
-   * by {@code @Deprecated} or by a javadoc {@code @deprecated} tag alone, since it would draw a
-   * warning in the generated file that no one can suppress.
+   * <p>The body is written against the method's parameters: {@code source}, the record; {@code f},
+   * a {@code Function<A, Kind<F, A>>} at the traversal's focus type {@code A}, with the effect
+   * named as {@link #effectVariable} gives it; and {@code applicative}, an {@code Applicative<F>}.
+   * It returns a {@code Kind<F, S>} holding the rebuilt record. {@code f} already answers at the
+   * focus type, so its result is mapped over as it is: a cast to {@code Kind<F, A>} names the type
+   * it already has, which javac reports under {@code -Xlint:cast} in every build that compiles the
+   * generated source.
    *
-   * <p>A component declared {@code @Nullable} reaches this body non-null, as {@link
-   * #generateModifyF(RecordComponentElement, ClassName, List)} says.
+   * <p>Name each type the body writes out with {@link GenerationContext#typeNameOf}. That keeps
+   * each type-use annotation the author wrote where the file can write it cleanly, and leaves off
+   * one the file cannot name or one that is deprecated, by {@code @Deprecated} or by a javadoc
+   * {@code @deprecated} tag alone, since it would draw a warning in the generated file that no one
+   * can suppress.
+   *
+   * <p>A component the record declares nullable reaches the body non-null. hkj's processors write a
+   * null check before the body, which hands the record back as it is, so a null container has no
+   * elements, as it has for the Focus path. That holds for the six {@code @Nullable} annotations
+   * they recognise: JSpecify's, JSR-305's, Jakarta's, JetBrains', AndroidX's and SpotBugs'. A
+   * component declared nullable any other way, such as with Spring's or the Checker Framework's
+   * {@code @Nullable}, reaches the body as it is.
    *
    * <p>The default calls {@link #generateModifyF(RecordComponentElement, ClassName, List, String)}
-   * with the context's package, so a generator written for an earlier release, and one that writes
-   * no type of its own, needs nothing. A generator extending a built-in one that names types
-   * overrides this form, as the built-in's other forms are final.
+   * with the context's package, so a generator written for an earlier release that implements one
+   * of the older forms runs as it did. A generator extending a built-in one overrides this form, as
+   * the built-in's other forms are final.
    *
-   * @param component The record component being processed.
+   * @param component The record component being processed (e.g., the 'items' field).
    * @param recordClassName The ClassName of the record containing the component.
    * @param allComponents A list of all components in the record, for reconstruction.
    * @param context where the generated file is written, and the round's element utilities

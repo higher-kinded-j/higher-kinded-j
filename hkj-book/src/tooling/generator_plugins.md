@@ -257,17 +257,22 @@ public interface TraversableGenerator {
     }
 
     /**
-     * Generate the body of the modifyF method.
-     * Returns a Palantir JavaPoet CodeBlock.
+     * Generate the body of the modifyF method, for a file written where the context
+     * says: the form a generator implements, and the one hkj's processors call.
+     * Returns a Palantir JavaPoet CodeBlock. The default calls the older form below,
+     * so a generator written for an earlier release runs as it did.
      */
-    CodeBlock generateModifyF(
+    default CodeBlock generateModifyF(
         RecordComponentElement component,
         ClassName recordClassName,
-        List<? extends RecordComponentElement> allComponents);
+        List<? extends RecordComponentElement> allComponents,
+        GenerationContext context) {
+        return generateModifyF(component, recordClassName, allComponents, context.targetPackage());
+    }
 
     /**
      * The same, for a body written into targetPackage. The default calls the form
-     * above. Deprecated for removal in 0.7.0: override the context form instead.
+     * below. Deprecated for removal in 0.7.0: implement the context form instead.
      */
     @Deprecated(since = "0.6.0", forRemoval = true)
     default CodeBlock generateModifyF(
@@ -279,54 +284,33 @@ public interface TraversableGenerator {
     }
 
     /**
-     * The same, for a body written where the context says: the form hkj's
-     * processors call. Override this one when the body names a component's type.
-     * The default calls the form above with the context's package.
+     * The same, with nothing to say where the file lands. The default throws, as a
+     * generator implements one form. Deprecated for removal in 0.7.0: implement the
+     * context form instead.
      */
+    @Deprecated(since = "0.6.0", forRemoval = true)
     default CodeBlock generateModifyF(
         RecordComponentElement component,
         ClassName recordClassName,
-        List<? extends RecordComponentElement> allComponents,
-        GenerationContext context) {
-        return generateModifyF(component, recordClassName, allComponents, context.targetPackage());
+        List<? extends RecordComponentElement> allComponents) {
+        throw new UnsupportedOperationException(
+            getClass().getName() + " implements no form of generateModifyF. ...");
     }
 }
 ```
 
 ~~~admonish note title="Naming a type in the body"
-A body that writes out a component's type, such as a local it declares, is not always written into that type's package: a companion generated under a `targetPackage`, or the optics generated for a type reached with `@ImportOptics`, land elsewhere. Override the `GenerationContext` form of `generateModifyF` and name such a type with `context.typeNameOf(type)`. A type-use annotation the file cannot write cleanly is then left off rather than copied: one package-private to the component's own package, and one deprecated, by `@Deprecated` or by a javadoc `@deprecated` tag alone, which would draw a warning in the generated file that no one can suppress. `BaseTraversableGenerator.getTypeArgumentName(component, index, context)` does the same for a type argument. A generator that names no type of its own needs neither. The built-in generators' bodies read and rebuild the record only through its accessors and canonical constructor. A body that does the same needs nothing for a deprecated record, accessor or constructor, since the class it lands in suppresses it.
+A body that writes out a component's type, such as a local it declares, is not always written into that type's package: a companion generated under a `targetPackage`, or the optics generated for a type reached with `@ImportOptics`, land elsewhere. Name such a type with `context.typeNameOf(type)`. A type-use annotation the file cannot write cleanly is then left off rather than copied: one package-private to the component's own package, and one deprecated, by `@Deprecated` or by a javadoc `@deprecated` tag alone, which would draw a warning in the generated file that no one can suppress. `BaseTraversableGenerator.getTypeArgumentName(component, index, context)` does the same for a type argument. A generator that names no type of its own needs neither. The built-in generators' bodies read and rebuild the record only through its accessors and canonical constructor. A body that does the same needs nothing for a deprecated record, accessor or constructor, since the class it lands in suppresses it.
+~~~
 
-The three-argument form has no default, so a generator that overrides the context form still writes a body there, which a caller of that form reaches. hkj's processors call the context form, and a generator written for an earlier release, which overrides only the older forms, runs unchanged through its default, naming types as it did. The exception is one that extends a built-in generator and overrides a form the built-in declares final. It no longer compiles, and a jar built before [cannot be loaded](../optics/compiler_errors.md#traversablegenerator-plugin-cannot-be-loaded). The form that takes a `String` package is deprecated for removal in 0.7.0, with the naming helpers that take no `Elements`. Move such a body to the context form, and stop the three-argument form from delegating to the `String` one, whose default calls it straight back.
+~~~admonish note title="Which form to implement"
+A generator implements the context form alone. The two older forms are deprecated for removal in 0.7.0, with the naming helpers that take no `Elements`. Neither can name a type well. The form that takes no package is handed nothing to say where the file lands, so a type it writes loses its type-use annotations, `@Nullable` included. A generator written for an earlier release, which implements only an older form, runs unchanged through the defaults, naming types as it did, and its build reports a `[removal]` warning at each override. Move its body to the context form. A generator that implements no form compiles, since each form has a default, but hkj's processors [leave it out and report it](../optics/compiler_errors.md#traversablegenerator-plugin-implements-no-form-of-generatemodifyf). The other exception is a generator that extends a built-in one and overrides a form the built-in declares final. It no longer compiles, and a jar built before [cannot be loaded](../optics/compiler_errors.md#traversablegenerator-plugin-cannot-be-loaded).
 
-A generator that names types can share one body between its two forms, handing each the naming to use. The context form hands it `context::typeNameOf`. The three-argument form has no context to decide which annotations the file can write, so it hands it `TypeName::get`, which leaves every type-use annotation off, `@Nullable` included. hkj's processors never call that form, so only a caller of your own sees the difference. The body names a type argument with `getTypeArgumentName(component, index, naming)`, which resolves a wildcard and reads a missing argument as `Object`, so the shared body needs no context of its own.
-
-```java
-@Override
-public CodeBlock generateModifyF(
-    RecordComponentElement component,
-    ClassName recordClassName,
-    List<? extends RecordComponentElement> allComponents) {
-  return modifyF(component, recordClassName, allComponents, TypeName::get);
-}
-
-@Override
-public CodeBlock generateModifyF(
-    RecordComponentElement component,
-    ClassName recordClassName,
-    List<? extends RecordComponentElement> allComponents,
-    GenerationContext context) {
-  return modifyF(component, recordClassName, allComponents, context::typeNameOf);
-}
-
-private CodeBlock modifyF(
-    RecordComponentElement component,
-    ClassName recordClassName,
-    List<? extends RecordComponentElement> allComponents,
-    Function<TypeMirror, TypeName> naming) {
-  // the body, naming each type it writes out with naming.apply(type), and each type
-  // argument with getTypeArgumentName(component, index, naming)
-}
-```
+| Form of `generateModifyF` | Status | Its default |
+|---|---|---|
+| `(component, recordClassName, allComponents, context)` | The one a generator implements, and the one hkj's processors call | Calls the form below with `context.targetPackage()` |
+| `(component, recordClassName, allComponents, targetPackage)` | Deprecated for removal in 0.7.0 | Calls the form below |
+| `(component, recordClassName, allComponents)` | Deprecated for removal in 0.7.0 | Throws, as a generator implements one form |
 ~~~
 
 ~~~admonish note title="Cardinality, the optic expression and @GenerateFocus"
@@ -334,7 +318,7 @@ Only `@GenerateFocus` reads `getCardinality()` and `generateOpticExpression()`; 
 ~~~
 
 ~~~admonish tip title="Replacing a Built-in Generator"
-To take over a type a built-in generator already claims, implement `supports()` for that type and return `PRIORITY_OVERRIDE` from `priority()`. Registration order does not matter: the higher priority wins on every route that chooses a generator, so no fork of the built-in plugin is needed. Name an optic expression too, or extend the built-in generator to inherit its one: an override with none takes the type out of `@GenerateFocus` widening. A built-in generator that names types, such as `OptionalGenerator`, makes its forms of `generateModifyF` with no context final, so a generator extending it overrides the `GenerationContext` form, the one hkj's processors call.
+To take over a type a built-in generator already claims, implement `supports()` for that type and return `PRIORITY_OVERRIDE` from `priority()`. Registration order does not matter: the higher priority wins on every route that chooses a generator, so no fork of the built-in plugin is needed. Name an optic expression too, or extend the built-in generator to inherit its one: an override with none takes the type out of `@GenerateFocus` widening. Each built-in generator implements the `GenerationContext` form of `generateModifyF` and makes its older forms final, so a generator extending one overrides the context form, the one hkj's processors call.
 
 `@GenerateFocus` asks no generator about `Optional`, `Maybe`, `List`, `Set` or `Collection`: it recognises them by name and widens them itself, so a build without the plugins widens them too. An override for one of those changes what `@GenerateTraversals` and `@ImportOptics` generate, not its Focus path.
 ~~~
@@ -358,6 +342,7 @@ import javax.lang.model.element.RecordComponentElement;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeMirror;
 import org.higherkindedj.optics.processing.generator.BaseTraversableGenerator;
+import org.higherkindedj.optics.processing.spi.GenerationContext;
 import org.higherkindedj.optics.processing.spi.TraversableGenerator;
 
 @ServiceProvider(TraversableGenerator.class)
@@ -377,7 +362,8 @@ public class NonEmptyListGenerator extends BaseTraversableGenerator {
     public CodeBlock generateModifyF(
             final RecordComponentElement component,
             final ClassName recordClassName,
-            final List<? extends RecordComponentElement> allComponents) {
+            final List<? extends RecordComponentElement> allComponents,
+            final GenerationContext context) {
 
         final String componentName = component.getSimpleName().toString();
         final String constructorArgs =
@@ -436,7 +422,7 @@ The `TraversalProcessor` will now discover your `NonEmptyListGenerator` via `Ser
 
 ### Implementation Tips
 
-- **Extend `BaseTraversableGenerator`** to inherit `getTypeArgumentName` and `generateConstructorArgs()`. Read every type argument through `getTypeArgumentName(component, index, context)` in the context form, or `getTypeArgumentName(component, index, naming)` in a shared body. Each resolves a wildcard to the type it stands for, since a wildcard written into generated source does not compile. The forms that take neither are deprecated for removal in 0.7.0.
+- **Extend `BaseTraversableGenerator`** to inherit `getTypeArgumentName` and `generateConstructorArgs()`. Read every type argument through `getTypeArgumentName(component, index, context)`, which resolves a wildcard to the type it stands for, since a wildcard written into generated source does not compile. The forms that take no context are deprecated for removal in 0.7.0.
 - **Construct the record through `recordTypeName(component, recordClassName)`**, not the class name you were handed: a generic record's traversal is generated in a method carrying its type variables, and naming the record without them constructs a raw instance.
 - **Name the effect through `effectVariable(component)`** wherever the body you emit writes a `Kind<F, …>`: a record is free to declare a type parameter called `F`, and the generated method then declares the effect under another name.
 - **Map over what `f` returns as it is.** The body is written against `source`, `f` and `applicative`, and `f` is a `Function<A, Kind<F, A>>` at the focus type, so its result needs no cast. A cast to `Kind<F, A>` names the type it already has, and javac reports it under `-Xlint:cast` in every build that compiles your generated source.

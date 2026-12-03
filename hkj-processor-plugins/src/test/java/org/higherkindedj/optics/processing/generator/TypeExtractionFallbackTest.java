@@ -139,6 +139,7 @@ class TypeExtractionFallbackTest {
 
     @Test
     @DisplayName("generateModifyF falls back to Object for non-ArrayType component")
+    @SuppressWarnings("removal") // exercises the deprecated method until its removal
     void fallsBackToObjectForNonArrayType() {
       var gen = new ArrayGenerator();
       var component = componentOf("items", nonDeclaredType());

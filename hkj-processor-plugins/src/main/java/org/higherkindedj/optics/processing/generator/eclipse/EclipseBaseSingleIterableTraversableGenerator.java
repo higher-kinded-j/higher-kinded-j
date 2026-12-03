@@ -12,6 +12,7 @@ import javax.lang.model.element.RecordComponentElement;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeMirror;
 import org.higherkindedj.optics.processing.generator.BaseTraversableGenerator;
+import org.higherkindedj.optics.processing.spi.GenerationContext;
 import org.higherkindedj.optics.util.Traversals;
 
 /// Base of Traversable Generators for Eclipse Collections that are both:
@@ -108,8 +109,52 @@ public abstract class EclipseBaseSingleIterableTraversableGenerator
     return element.toString().equals(supportedElement.canonicalName());
   }
 
+  /**
+   * The body the {@link GenerationContext} form writes, which names no type the package it is
+   * written into changes. Final, as hkj's processors call that form.
+   *
+   * @deprecated since 0.6.0, scheduled for removal in 0.7.0. Call {@link
+   *     #generateModifyF(RecordComponentElement, ClassName, List, GenerationContext)}.
+   */
+  @Deprecated(since = "0.6.0", forRemoval = true)
+  @SuppressWarnings("removal") // implements the deprecated method until its removal
+  @Override
+  public final CodeBlock generateModifyF(
+      final RecordComponentElement component,
+      final ClassName recordClassName,
+      final List<? extends RecordComponentElement> allComponents) {
+    return modifyF(component, recordClassName, allComponents);
+  }
+
+  /**
+   * The body the {@link GenerationContext} form writes, which names no type the package it is
+   * written into changes. Final, as hkj's processors call that form.
+   *
+   * @deprecated since 0.6.0, scheduled for removal in 0.7.0. Call {@link
+   *     #generateModifyF(RecordComponentElement, ClassName, List, GenerationContext)}.
+   */
+  @Deprecated(since = "0.6.0", forRemoval = true)
+  @SuppressWarnings("removal") // implements the deprecated method until its removal
+  @Override
+  public final CodeBlock generateModifyF(
+      final RecordComponentElement component,
+      final ClassName recordClassName,
+      final List<? extends RecordComponentElement> allComponents,
+      final String targetPackage) {
+    return modifyF(component, recordClassName, allComponents);
+  }
+
   @Override
   public CodeBlock generateModifyF(
+      final RecordComponentElement component,
+      final ClassName recordClassName,
+      final List<? extends RecordComponentElement> allComponents,
+      final GenerationContext context) {
+    return modifyF(component, recordClassName, allComponents);
+  }
+
+  /** The body each form writes. */
+  private CodeBlock modifyF(
       final RecordComponentElement component,
       final ClassName recordClassName,
       final List<? extends RecordComponentElement> allComponents) {

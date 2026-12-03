@@ -66,7 +66,8 @@ class BaseTraversableGeneratorTest {
         public CodeBlock generateModifyF(
             final RecordComponentElement component,
             final ClassName recordClassName,
-            final List<? extends RecordComponentElement> allComponents) {
+            final List<? extends RecordComponentElement> allComponents,
+            final GenerationContext context) {
           return CodeBlock.builder().build();
         }
       };

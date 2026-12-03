@@ -17,13 +17,14 @@ import org.higherkindedj.optics.processing.util.ProcessorUtils;
 
 /**
  * A starting point for a {@link TraversableGenerator}, built-in or a plugin's. It implements none
- * of the SPI's methods: a subclass still implements {@code supports} and {@code generateModifyF}.
- * It adds helpers for the body {@code generateModifyF} writes: {@link
- * #getTypeArgumentName(RecordComponentElement, int, GenerationContext)} names one of a component's
- * type arguments, resolving a wildcard so that the generated source compiles, and {@link
- * #getTypeArgumentName(RecordComponentElement, int, Function)} does the same with a naming of the
- * caller's, for a body shared between forms. {@link #generateConstructorArgs} writes the arguments
- * that rebuild the record with one component replaced.
+ * of the SPI's methods: a subclass still implements {@code supports} and the {@code
+ * generateModifyF} form that takes a {@link GenerationContext}. It adds helpers for the body {@code
+ * generateModifyF} writes: {@link #getTypeArgumentName(RecordComponentElement, int,
+ * GenerationContext)} names one of a component's type arguments, resolving a wildcard so that the
+ * generated source compiles, and {@link #getTypeArgumentName(RecordComponentElement, int,
+ * Function)} does the same with a naming of the caller's, for a body shared between forms. {@link
+ * #generateConstructorArgs} writes the arguments that rebuild the record with one component
+ * replaced.
  */
 public abstract class BaseTraversableGenerator implements TraversableGenerator {
 

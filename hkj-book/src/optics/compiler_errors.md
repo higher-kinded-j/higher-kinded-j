@@ -48,6 +48,7 @@ Rows below and headings on the page say which, wherever it is not an error.
 | [`no traversal was generated for component`](#generatetraversals-no-traversal-was-generated-for-component-xy-of-type-dequet-a-note) | **Note.** `@GenerateTraversals` found no generator for a container |
 | [`Multiple TraversableGenerator SPI providers with equal priority`](#multiple-traversablegenerator-spi-providers-with-equal-priority-n-support-type-x-a-warning) | **Warning.** Two generators claim one type and neither outranks the other |
 | [`A TraversableGenerator plugin on the annotation processor path cannot be loaded`](#traversablegenerator-plugin-cannot-be-loaded) | A plugin on the annotation processor path is missing a class or was built for an earlier hkj-processor, or a jar there cannot be read |
+| [`implements no form of generateModifyF`](#traversablegenerator-plugin-implements-no-form-of-generatemodifyf) | A plugin on the annotation processor path has no traversal body to write |
 | [`the annotation on record component 'X.y' is not applied`](#traversefield-the-annotation-on-record-component-xy-is-not-applied-a-note) | **Note.** `@TraverseField` is on something that is not a `Kind` with a declared witness |
 | [`names a witness the processor does not recognise`](#generatefocus-record-component-xy-names-a-witness-the-processor-does-not-recognise-a-note) | **Note.** A `Kind` field's witness has no registered `Traverse`, so nothing widens it |
 
@@ -943,6 +944,20 @@ error: A TraversableGenerator plugin on the annotation processor path cannot be 
 ```
 
 The plugins are loaded once per compilation, so each failure is reported once, however many of the hkj processors load them. Two plugins that fail alike, as two that need the same missing class do, share one error.
+~~~
+
+### "A TraversableGenerator plugin on the annotation processor path, X, implements no form of generateModifyF" {#traversablegenerator-plugin-implements-no-form-of-generatemodifyf}
+
+A plugin a `META-INF/services` entry names implements none of the forms of `generateModifyF`, so it has no traversal body to write. hkj's processors leave it out, the other generators still load, and the build fails on the error.
+
+```
+error: A TraversableGenerator plugin on the annotation processor path, com.example.generator.NonEmptyListGenerator, implements no form of generateModifyF, so it has no traversal body to write and is not loaded. Implement generateModifyF(RecordComponentElement, ClassName, List, GenerationContext) in it, or remove it from the annotation processor path.
+```
+
+**Fix.** The plugin's author implements the form that takes a `GenerationContext`, as [The TraversableGenerator Interface](../tooling/generator_plugins.md#the-traversablegenerator-interface) shows, and rebuilds it. A user of the plugin removes it from the annotation processor path until a release of it implements that form.
+
+~~~admonish note title="Why" collapsible=true
+Each form of `generateModifyF` has a default, so javac compiles a plugin that implements none. The defaults call one another, oldest last, and the oldest has no body to write. Without this check the plugin would fail only once a record asked it for a traversal, as an exception that stops javac with a stack trace.
 ~~~
 
 ### "@TraverseField: the annotation on record component 'X.y' is not applied" (a note)
