@@ -6510,8 +6510,10 @@ public class MappingProcessor extends AbstractProcessor {
             .endControlFlow()
             .endControlFlow();
     for (Correspondence c : edited) {
+      // The parser reads the wire by name, so its parameter goes unused. It is named, not '_',
+      // which javac accepts from Java 22, so the Impl compiles from Java 16 as the others do.
       body.addStatement(
-          "edits.add($T.parseIfPresent($L, $L ? wire : null, _ -> $L).at($S))",
+          "edits.add($T.parseIfPresent($L, $L ? wire : null, hkj$$ignored -> $L).at($S))",
           EDIT,
           // A message holds no array and no IdentityHashMap, so no copy a leg makes from one can
           // be written into, and every source the update is applied to can share it.

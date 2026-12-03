@@ -397,6 +397,31 @@ class OlderJavaLevelTest {
     }
 
     @Test
+    @DisplayName("@GenerateMapping writes a FieldMask update at --release 16")
+    void generateMappingWritesAFieldMaskUpdateAtRelease16() {
+      JavaFileObject spec =
+          JavaFileObjects.forSourceString(
+              "com.example.NotePatch",
+              """
+              package com.example;
+
+              import com.google.protobuf.StringValue;
+              import org.higherkindedj.optics.annotations.GenerateMapping;
+              import org.higherkindedj.optics.annotations.UpdateSpec;
+
+              record Note(String value) {}
+
+              @GenerateMapping
+              interface NotePatch extends UpdateSpec<Note, StringValue> {}
+              """);
+
+      Compilation compilation = compiledAtRelease(16, new MappingProcessor(), spec);
+
+      assertThat(compilation).succeeded();
+      assertThat(compilation).generatedSourceFile("com.example.NotePatchImpl");
+    }
+
+    @Test
     @DisplayName("@GenerateMapping maps records at Java 16")
     void generateMappingMapsRecordsAtJava16() {
       Compilation compilation = compiledAt(16, new MappingProcessor(), CUSTOMER_MAPPING);
