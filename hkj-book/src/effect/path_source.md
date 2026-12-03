@@ -196,9 +196,9 @@ error: method zipWith in class TracedPath<A> cannot be applied to given types;
     (argument mismatch; no instance(s) of type variable(s) A exist so that MaybePath<A> conforms to Combinable<? extends TracedPath<?>,B>)
 ```
 
-Code that reaches `zipWith` through a raw type, or was compiled against an older release, gets
-the run-time check instead: an `IllegalArgumentException` with a message beginning
-`Cannot zipWith non-TracedPath`.
+Code that reaches `zipWith` through a raw type or was compiled against an older release gets
+an `IllegalArgumentException` from the run-time check. The message uses the built-in Paths'
+wording and begins `Type mismatch in zipWith(): expected TracedPath`.
 ~~~
 
 `peek` maps its action over the value, so the action runs when the effect produces the value. For

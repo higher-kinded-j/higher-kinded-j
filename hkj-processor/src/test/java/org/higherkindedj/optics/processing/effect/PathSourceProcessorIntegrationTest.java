@@ -510,6 +510,39 @@ class PathSourceProcessorIntegrationTest {
     @Test
     @DisplayName("generates path class with COMBINABLE capability including zipWith")
     void shouldGenerateCombinablePathClass() {
+      var compilation = compileCombinablePairPath();
+
+      assertThat(compilation).succeeded();
+
+      final String generatedClassName = "com.example.PairPath";
+      assertGeneratedCodeContains(
+          compilation, generatedClassName, "implements Combinable<PairPath<?>, A>");
+      assertGeneratedCodeContains(
+          compilation, generatedClassName, "public <B, C> PairPath<C> zipWith(");
+      // COMBINABLE should NOT have via/flatMap
+      assertGeneratedCodeDoesNotContain(
+          compilation, generatedClassName, "public <B> PairPath<B> via(");
+    }
+
+    @Test
+    @DisplayName("zipWith words its type-mismatch check as the built-in Paths do")
+    void zipWithWordsItsMismatchAsTheBuiltInPathsDo() {
+      var compilation = compileCombinablePairPath();
+
+      assertThat(compilation).succeeded();
+
+      final String generatedClassName = "com.example.PairPath";
+      assertGeneratedCodeContains(compilation, generatedClassName, "throw zipWithMismatch(other);");
+      assertGeneratedCodeContains(
+          compilation, generatedClassName, "\"Type mismatch in zipWith(): expected \"");
+      assertGeneratedCodeContains(
+          compilation, generatedClassName, "VTaskPath.class.isAssignableFrom(type)");
+      assertGeneratedCodeContains(
+          compilation, generatedClassName, "VStreamPath.class.isAssignableFrom(type)");
+      assertGeneratedCodeDoesNotContain(compilation, generatedClassName, "Cannot zipWith non-");
+    }
+
+    private static Compilation compileCombinablePairPath() {
       final var witnessSource =
           JavaFileObjects.forSourceString(
               "com.example.PairKind",
@@ -540,19 +573,7 @@ class PathSourceProcessorIntegrationTest {
               public interface Pair<A> {}
               """);
 
-      var compilation =
-          javac().withProcessors(new PathSourceProcessor()).compile(witnessSource, sourceFile);
-
-      assertThat(compilation).succeeded();
-
-      final String generatedClassName = "com.example.PairPath";
-      assertGeneratedCodeContains(
-          compilation, generatedClassName, "implements Combinable<PairPath<?>, A>");
-      assertGeneratedCodeContains(
-          compilation, generatedClassName, "public <B, C> PairPath<C> zipWith(");
-      // COMBINABLE should NOT have via/flatMap
-      assertGeneratedCodeDoesNotContain(
-          compilation, generatedClassName, "public <B> PairPath<B> via(");
+      return javac().withProcessors(new PathSourceProcessor()).compile(witnessSource, sourceFile);
     }
 
     @Test
