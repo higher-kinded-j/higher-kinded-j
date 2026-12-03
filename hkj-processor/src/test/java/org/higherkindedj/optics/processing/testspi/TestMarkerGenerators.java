@@ -15,6 +15,7 @@ import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.tools.JavaFileObject;
 import org.higherkindedj.optics.processing.spi.Cardinality;
+import org.higherkindedj.optics.processing.spi.GenerationContext;
 import org.higherkindedj.optics.processing.spi.TraversableGenerator;
 
 /**
@@ -87,7 +88,8 @@ public final class TestMarkerGenerators {
     public CodeBlock generateModifyF(
         RecordComponentElement component,
         ClassName recordClassName,
-        List<? extends RecordComponentElement> allComponents) {
+        List<? extends RecordComponentElement> allComponents,
+        GenerationContext context) {
       // Compiles in any modifyF and names the winning generator in the generated source.
       return CodeBlock.of(
           "throw new $T($S);", UnsupportedOperationException.class, getClass().getSimpleName());
@@ -334,7 +336,8 @@ public final class TestMarkerGenerators {
     public CodeBlock generateModifyF(
         RecordComponentElement component,
         ClassName recordClassName,
-        List<? extends RecordComponentElement> allComponents) {
+        List<? extends RecordComponentElement> allComponents,
+        GenerationContext context) {
       return CodeBlock.of("");
     }
   }

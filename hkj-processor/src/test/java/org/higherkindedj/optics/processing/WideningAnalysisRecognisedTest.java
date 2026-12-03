@@ -25,6 +25,7 @@ import javax.tools.JavaFileObject;
 import org.higherkindedj.optics.processing.WideningAnalysis.Step;
 import org.higherkindedj.optics.processing.WideningAnalysis.StepKind;
 import org.higherkindedj.optics.processing.WideningAnalysis.Widening;
+import org.higherkindedj.optics.processing.spi.GenerationContext;
 import org.higherkindedj.optics.processing.spi.TraversableGenerator;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
 import org.junit.jupiter.api.BeforeAll;
@@ -125,7 +126,8 @@ class WideningAnalysisRecognisedTest {
         public CodeBlock generateModifyF(
             RecordComponentElement component,
             ClassName recordClassName,
-            List<? extends RecordComponentElement> allComponents) {
+            List<? extends RecordComponentElement> allComponents,
+            GenerationContext context) {
           throw new UnsupportedOperationException("never asked to generate a traversal here");
         }
       };

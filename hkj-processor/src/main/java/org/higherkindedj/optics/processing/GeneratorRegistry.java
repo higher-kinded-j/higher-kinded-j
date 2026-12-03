@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.optics.processing;
 
+import com.palantir.javapoet.ClassName;
 import java.io.IOException;
 import java.lang.ref.Reference;
 import java.lang.ref.WeakReference;
@@ -24,11 +25,13 @@ import java.util.Set;
 import java.util.WeakHashMap;
 import javax.annotation.processing.Messager;
 import javax.lang.model.element.Element;
+import javax.lang.model.element.RecordComponentElement;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.Elements;
 import javax.tools.Diagnostic;
+import org.higherkindedj.optics.processing.spi.GenerationContext;
 import org.higherkindedj.optics.processing.spi.TraversableGenerator;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
 
@@ -90,12 +93,13 @@ public final class GeneratorRegistry {
    * JVM's report does, and the rest are loaded. Without that, one broken plugin on the processor
    * path stops every compilation with an uncaught exception, whatever it compiles. The likeliest is
    * a plugin built against an earlier release that extends a built-in generator and overrides a
-   * form of {@code generateModifyF} the built-in declares final, which the JVM refuses to link.
-   * {@link ServiceLoader} moves past a provider that failed, whatever the failure, and past a
-   * service file it cannot read, but not past a loader that cannot list the service files, which
-   * fails the same way on every call. So a run of {@value #READ_FAILURES_IN_A_ROW} failures to read
-   * the service files, with nothing else between them, ends the loading, and only the first of a
-   * run is reported.
+   * form of {@code generateModifyF} the built-in declares final, which the JVM refuses to link. A
+   * provider that implements no form of {@code generateModifyF} is reported, and left out, too, as
+   * it has no body to write. {@link ServiceLoader} moves past a provider that failed, whatever the
+   * failure, and past a service file it cannot read, but not past a loader that cannot list the
+   * service files, which fails the same way on every call. So a run of {@value
+   * #READ_FAILURES_IN_A_ROW} failures to read the service files, with nothing else between them,
+   * ends the loading, and only the first of a run is reported.
    *
    * @param elements the compilation's element utilities, which key what it has loaded
    * @param classLoader the loader to discover {@link TraversableGenerator} services with
@@ -170,12 +174,46 @@ public final class GeneratorRegistry {
       }
       readFailuresInARow = 0;
       try {
-        loaded.add(provider.get());
+        // ServiceLoader hands each provider class on once, so each is reported once.
+        if (implementsGenerateModifyF(provider.type())) {
+          loaded.add(provider.get());
+        } else {
+          messager.printMessage(Diagnostic.Kind.ERROR, implementsNoForm(provider.type()));
+        }
       } catch (ServiceConfigurationError | LinkageError failure) {
         report(failure, false, reported, messager);
       }
     }
     return List.copyOf(loaded);
+  }
+
+  /** The parameters of each form of {@code generateModifyF}, oldest first. */
+  private static final List<List<Class<?>>> GENERATE_MODIFY_F_FORMS =
+      List.of(
+          List.of(RecordComponentElement.class, ClassName.class, List.class),
+          List.of(RecordComponentElement.class, ClassName.class, List.class, String.class),
+          List.of(
+              RecordComponentElement.class, ClassName.class, List.class, GenerationContext.class));
+
+  /**
+   * Whether {@code type} implements a form of {@code generateModifyF}, so that it has a body to
+   * write. Each form has a default, and the defaults reach one another, ending in one that throws,
+   * so a plugin that implements none compiles, and fails only once a record asks it for a body.
+   */
+  private static boolean implementsGenerateModifyF(Class<?> type) {
+    return Arrays.stream(type.getMethods())
+        .filter(method -> method.getName().equals("generateModifyF"))
+        .filter(method -> method.getDeclaringClass() != TraversableGenerator.class)
+        .anyMatch(method -> GENERATE_MODIFY_F_FORMS.contains(List.of(method.getParameterTypes())));
+  }
+
+  /** The error for a plugin that implements no form of {@code generateModifyF}. */
+  private static String implementsNoForm(Class<?> type) {
+    return "A TraversableGenerator plugin on the annotation processor path, "
+        + type.getName()
+        + ", implements no form of generateModifyF, so it has no traversal body to write and is"
+        + " not loaded. Implement generateModifyF(RecordComponentElement, ClassName, List,"
+        + " GenerationContext) in it, or remove it from the annotation processor path.";
   }
 
   /** Reports a plugin that cannot be loaded, unless an earlier failure was reported alike. */

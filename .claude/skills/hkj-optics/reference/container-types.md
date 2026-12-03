@@ -206,13 +206,15 @@ public class ResultGenerator extends BaseTraversableGenerator {
         return Set.of("com.example.optics.ResultAffines");
     }
 
-    // With supports, the one method you must implement: the others above have defaults. It emits
-    // the body of the effectful modify, so this is where the container is actually traversed.
+    // With supports, the method you implement: the others above have defaults. It emits the body
+    // of the effectful modify, so this is where the container is actually traversed. Name each
+    // type the body writes out with context.typeNameOf(type); its older forms are deprecated.
     @Override
     public CodeBlock generateModifyF(
             RecordComponentElement component,
             ClassName recordClassName,
-            List<? extends RecordComponentElement> allComponents) {
+            List<? extends RecordComponentElement> allComponents,
+            GenerationContext context) {
         String name = component.getSimpleName().toString();
         return CodeBlock.builder()
             .addStatement("final var result = source.$L()", name)

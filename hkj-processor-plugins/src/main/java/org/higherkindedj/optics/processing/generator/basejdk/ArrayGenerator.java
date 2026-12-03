@@ -51,10 +51,16 @@ public class ArrayGenerator extends BaseTraversableGenerator {
   }
 
   /**
-   * Generates the body of the {@code modifyF} method for a traversal over an array. Final, as hkj's
-   * processors call the {@link GenerationContext} form. It names types as the {@code String} form
-   * does, for the record's own package.
+   * The body of the {@code modifyF} method for a traversal over an array, for a file written into
+   * the record's own package, with each type named as the {@code String} form names it. Final, as
+   * hkj's processors call the {@link GenerationContext} form.
+   *
+   * @deprecated since 0.6.0, scheduled for removal in 0.7.0. Call {@link
+   *     #generateModifyF(RecordComponentElement, ClassName, List, GenerationContext)}, which names
+   *     each type for the package the file is written into.
    */
+  @Deprecated(since = "0.6.0", forRemoval = true)
+  @SuppressWarnings("removal") // implements the deprecated method until its removal
   @Override
   public final CodeBlock generateModifyF(
       final RecordComponentElement component,

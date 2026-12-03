@@ -476,4 +476,74 @@ class GeneratorRegistryLoadTest {
         .contains("Error locating configuration files")
         .contains("caused by java.io.IOException: the disk went away");
   }
+
+  /** The descriptor of the form of {@code generateModifyF} that takes no package or context. */
+  private static final MethodTypeDesc FORM_WITH_NO_CONTEXT =
+      MethodTypeDesc.of(
+          ClassDesc.of("com.palantir.javapoet.CodeBlock"),
+          ClassDesc.of("javax.lang.model.element.RecordComponentElement"),
+          ClassDesc.of("com.palantir.javapoet.ClassName"),
+          ConstantDescs.CD_List);
+
+  /**
+   * A class file for {@code name}, implementing {@link TraversableGenerator} itself, with a public
+   * constructor and a {@code generateModifyF} for each of {@code forms}. A plugin built against an
+   * earlier release implements one form; javac compiles a plugin that implements none, as each form
+   * has a default.
+   */
+  private static byte[] implementing(String name, MethodTypeDesc... forms) {
+    ClassDesc object = ConstantDescs.CD_Object;
+    return ClassFile.of()
+        .build(
+            ClassDesc.of(name),
+            type -> {
+              type.withSuperclass(object)
+                  .withInterfaceSymbols(ClassDesc.of(TraversableGenerator.class.getName()))
+                  .withFlags(ClassFile.ACC_PUBLIC)
+                  .withMethodBody(
+                      ConstantDescs.INIT_NAME,
+                      ConstantDescs.MTD_void,
+                      ClassFile.ACC_PUBLIC,
+                      code ->
+                          code.aload(0)
+                              .invokespecial(
+                                  object, ConstantDescs.INIT_NAME, ConstantDescs.MTD_void)
+                              .return_());
+              for (MethodTypeDesc form : forms) {
+                type.withMethodBody(
+                    "generateModifyF",
+                    form,
+                    ClassFile.ACC_PUBLIC,
+                    code -> code.aconst_null().areturn());
+              }
+            });
+  }
+
+  @Test
+  @DisplayName(
+      "reports a plugin that implements no form of generateModifyF, and loads an older one")
+  void reportsAPluginThatImplementsNoForm(@TempDir Path dir) throws IOException {
+    Map<String, byte[]> classes = new LinkedHashMap<>();
+    classes.put("plugin.Bodiless", implementing("plugin.Bodiless"));
+    classes.put(
+        "plugin.OlderGenerator", implementing("plugin.OlderGenerator", FORM_WITH_NO_CONTEXT));
+    RecordingMessager messager = new RecordingMessager();
+
+    List<TraversableGenerator> loaded;
+    try (URLClassLoader loader = plugins(dir, classes)) {
+      loaded = GeneratorRegistry.load(compilation(), loader, messager);
+    }
+
+    assertThat(messager.errors)
+        .containsExactly(
+            "A TraversableGenerator plugin on the annotation processor path, plugin.Bodiless,"
+                + " implements no form of generateModifyF, so it has no traversal body to write"
+                + " and is not loaded. Implement generateModifyF(RecordComponentElement,"
+                + " ClassName, List, GenerationContext) in it, or remove it from the annotation"
+                + " processor path.");
+    assertThat(loaded)
+        .extracting(generator -> generator.getClass().getName())
+        .contains("plugin.OlderGenerator")
+        .doesNotContain("plugin.Bodiless");
+  }
 }

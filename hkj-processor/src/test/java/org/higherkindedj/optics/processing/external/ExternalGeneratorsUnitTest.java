@@ -21,6 +21,7 @@ import javax.lang.model.element.RecordComponentElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
+import org.higherkindedj.optics.processing.spi.GenerationContext;
 import org.higherkindedj.optics.processing.spi.TraversableGenerator;
 import org.higherkindedj.optics.processing.util.NestedOptic;
 import org.higherkindedj.optics.processing.util.NestedTypeNames;
@@ -75,7 +76,8 @@ class ExternalGeneratorsUnitTest {
     public CodeBlock generateModifyF(
         RecordComponentElement component,
         ClassName recordClassName,
-        List<? extends RecordComponentElement> allComponents) {
+        List<? extends RecordComponentElement> allComponents,
+        GenerationContext context) {
       return CodeBlock.of("");
     }
   }

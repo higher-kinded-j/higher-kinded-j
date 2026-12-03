@@ -10,6 +10,7 @@ import com.google.testing.compile.JavaFileObjects;
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
 import com.palantir.javapoet.TypeVariableName;
+import java.lang.reflect.Proxy;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -21,7 +22,9 @@ import javax.lang.model.element.RecordComponentElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.ElementFilter;
+import javax.lang.model.util.Elements;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 /** Tests for {@link TraversableGenerator} default methods. */
@@ -40,7 +43,8 @@ class TraversableGeneratorTest {
         public CodeBlock generateModifyF(
             RecordComponentElement component,
             ClassName recordClassName,
-            List<? extends RecordComponentElement> allComponents) {
+            List<? extends RecordComponentElement> allComponents,
+            GenerationContext context) {
           return CodeBlock.builder().build();
         }
       };
@@ -145,5 +149,100 @@ class TraversableGeneratorTest {
     assertEquals(
         Map.of("Plain", TypeVariableName.get("F"), "Shadowing", TypeVariableName.get("F1")),
         effects);
+  }
+
+  /** A compiler object the forms only hand on: reading it fails the test. */
+  private static <T> T unread(final Class<T> type) {
+    return type.cast(
+        Proxy.newProxyInstance(
+            type.getClassLoader(),
+            new Class<?>[] {type},
+            (proxy, method, args) -> {
+              throw new AssertionError("the forms read no " + type.getSimpleName());
+            }));
+  }
+
+  @Nested
+  @DisplayName("generateModifyF, through the GenerationContext form hkj's processors call")
+  class GenerateModifyFForms {
+
+    private final RecordComponentElement component = unread(RecordComponentElement.class);
+    private final ClassName holder = ClassName.get("com.example", "Holder");
+    private final GenerationContext context =
+        new GenerationContext("com.away", unread(Elements.class));
+
+    @Test
+    @DisplayName("reaches a generator that implements only the form with no context")
+    @SuppressWarnings("removal") // implements the deprecated form, as a generator for 0.5.0 does
+    void reachesTheFormWithNoContext() {
+      final TraversableGenerator older =
+          new TraversableGenerator() {
+            @Override
+            public boolean supports(TypeMirror type) {
+              return false;
+            }
+
+            @Override
+            public CodeBlock generateModifyF(
+                RecordComponentElement component,
+                ClassName recordClassName,
+                List<? extends RecordComponentElement> allComponents) {
+              return CodeBlock.of("return applicative.of(source)");
+            }
+          };
+
+      assertEquals(
+          "return applicative.of(source)",
+          older.generateModifyF(component, holder, List.of(), context).toString());
+    }
+
+    @Test
+    @DisplayName(
+        "hands the context's package to a generator that implements only the form taking one")
+    @SuppressWarnings("removal") // implements the deprecated form, as a generator for 0.4.11 does
+    void handsOnTheContextsPackage() {
+      final TraversableGenerator older =
+          new TraversableGenerator() {
+            @Override
+            public boolean supports(TypeMirror type) {
+              return false;
+            }
+
+            @Override
+            public CodeBlock generateModifyF(
+                RecordComponentElement component,
+                ClassName recordClassName,
+                List<? extends RecordComponentElement> allComponents,
+                String targetPackage) {
+              return CodeBlock.of("$L", targetPackage);
+            }
+          };
+
+      assertEquals(
+          "com.away", older.generateModifyF(component, holder, List.of(), context).toString());
+    }
+
+    @Test
+    @DisplayName(
+        "fails for a generator that implements no form, naming it and the form to implement")
+    void failsForAGeneratorThatImplementsNoForm() {
+      final TraversableGenerator bodiless =
+          new TraversableGenerator() {
+            @Override
+            public boolean supports(TypeMirror type) {
+              return false;
+            }
+          };
+
+      final UnsupportedOperationException failure =
+          assertThrows(
+              UnsupportedOperationException.class,
+              () -> bodiless.generateModifyF(component, holder, List.of(), context));
+      assertEquals(
+          bodiless.getClass().getName()
+              + " implements no form of generateModifyF. Implement"
+              + " generateModifyF(RecordComponentElement, ClassName, List, GenerationContext).",
+          failure.getMessage());
+    }
   }
 }
