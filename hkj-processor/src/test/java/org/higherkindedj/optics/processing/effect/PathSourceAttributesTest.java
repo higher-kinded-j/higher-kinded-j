@@ -43,8 +43,8 @@ import org.junit.jupiter.params.provider.ValueSource;
 /**
  * What each {@code @PathSource} attribute does to the generated Path: the class name its suffix
  * gives, the attributes refused at the annotation, the kinds of type it applies to, the methods it
- * generates, the attributes that wait for a later round, the note for a witness an effect algebra
- * generates, and the notes for recovery asked for by halves.
+ * generates, the factories at RECOVERABLE, the attributes that wait for a later round, the note for
+ * a witness an effect algebra generates, and the notes for recovery asked for by halves.
  */
 @DisplayName("@PathSource attributes")
 class PathSourceAttributesTest {
@@ -671,6 +671,186 @@ class PathSourceAttributesTest {
   }
 
   @Nested
+  @DisplayName("Factories at RECOVERABLE")
+  class RecoverableFactories {
+
+    /** A RECOVERABLE Path over Maybe, whose MaybeMonad is a MonadError over Unit. */
+    private static final JavaFileObject OPT =
+        JavaFileObjects.forSourceString(
+            "com.example.Opt",
+            """
+            package com.example;
+
+            import org.higherkindedj.hkt.Unit;
+            import org.higherkindedj.hkt.effect.annotation.PathSource;
+            import org.higherkindedj.hkt.maybe.MaybeKind;
+
+            @PathSource(
+                witness = MaybeKind.Witness.class,
+                errorType = Unit.class,
+                capability = PathSource.Capability.RECOVERABLE)
+            public interface Opt<A> {}
+            """);
+
+    /** Javadoc and code with each line break and javadoc margin read as one space. */
+    private static String flattened(String code) {
+      return code.replaceAll("\\s*\\n\\s*(\\*(?!/)\\s?)?", " ");
+    }
+
+    @Test
+    @DisplayName(
+        "of and pure take the MonadError alone, and the forms beside a Monad are deprecated")
+    void ofAndPureTakeTheMonadErrorAlone() throws IOException {
+      final Compilation compilation =
+          compile(box("errorType = Err.class", "capability = PathSource.Capability.RECOVERABLE"));
+
+      assertThat(compilation).succeededWithoutWarnings();
+      assertThat(flattened(generated(compilation, "BoxPath")))
+          .contains(
+              "public static <A> BoxPath<A> of(Kind<BoxKind.Witness, A> kind,"
+                  + " MonadError<BoxKind.Witness, Err> monadError) {",
+              "public static <A> BoxPath<A> pure(A value, MonadError<BoxKind.Witness, Err>"
+                  + " monadError) {",
+              "@param monadError the MonadError instance, which composes the Path as its Monad"
+                  + " and recovers from its errors; must not be null",
+              "@deprecated since 0.6.0, scheduled for removal in 0.7.0. A {@code MonadError} is a"
+                  + " {@code Monad}, so pass it alone to {@link #of(Kind, MonadError)}. */"
+                  + " @Deprecated( since = \"0.6.0\", forRemoval = true ) public static <A>"
+                  + " BoxPath<A> of(Kind<BoxKind.Witness, A> kind, Monad<BoxKind.Witness> monad,"
+                  + " MonadError<BoxKind.Witness, Err> monadError) {",
+              "@deprecated since 0.6.0, scheduled for removal in 0.7.0. A {@code MonadError} is a"
+                  + " {@code Monad}, so pass it alone to {@link #pure(Object, MonadError)}. */"
+                  + " @Deprecated( since = \"0.6.0\", forRemoval = true ) public static <A>"
+                  + " BoxPath<A> pure(A value, Monad<BoxKind.Witness> monad,"
+                  + " MonadError<BoxKind.Witness, Err> monadError) {");
+    }
+
+    @Test
+    @DisplayName("below RECOVERABLE, of and pure take the Monad, and nothing is deprecated")
+    void belowRecoverableNothingIsDeprecated() throws IOException {
+      final String code = flattened(generated(compile(box()), "BoxPath"));
+
+      assertThat(code)
+          .contains(
+              "public static <A> BoxPath<A> of(Kind<BoxKind.Witness, A> kind,"
+                  + " Monad<BoxKind.Witness> monad) {",
+              "public static <A> BoxPath<A> pure(A value, Monad<BoxKind.Witness> monad) {")
+          .doesNotContain("Deprecated", "MonadError");
+    }
+
+    @Test
+    @DisplayName("one MonadError composes the Path and recovers it, and a null one is named")
+    void oneInstanceComposesAndRecovers() throws ReflectiveOperationException {
+      final JavaFileObject harness =
+          JavaFileObjects.forSourceString(
+              "com.example.OneInstance",
+              """
+              package com.example;
+
+              import static org.higherkindedj.hkt.maybe.MaybeKindHelper.MAYBE;
+
+              import org.higherkindedj.hkt.maybe.Maybe;
+              import org.higherkindedj.hkt.maybe.MaybeMonad;
+
+              public final class OneInstance {
+                /** A recovered Nothing, a mapped pure, and the messages for a null MonadError. */
+                public static Object[] run() {
+                  Maybe<Integer> recovered =
+                      MAYBE.narrow(
+                          OptPath.<Integer>of(MAYBE.widen(Maybe.nothing()), MaybeMonad.INSTANCE)
+                              .recover(unit -> 7)
+                              .run());
+                  Maybe<Integer> mapped =
+                      MAYBE.narrow(OptPath.pure(41, MaybeMonad.INSTANCE).map(a -> a + 1).run());
+                  return new Object[] {
+                    recovered,
+                    mapped,
+                    messageOf(() -> OptPath.of(MAYBE.widen(Maybe.just(1)), null)),
+                    messageOf(() -> OptPath.pure(1, null))
+                  };
+                }
+
+                private static String messageOf(Runnable call) {
+                  try {
+                    call.run();
+                    return "no exception";
+                  } catch (NullPointerException e) {
+                    return e.getMessage();
+                  }
+                }
+              }
+              """);
+
+      final Object result =
+          RuntimeCompilationHelper.compileWith(new PathSourceProcessor(), OPT, harness)
+              .loadClass("com.example.OneInstance")
+              .getMethod("run")
+              .invoke(null);
+
+      assertThat((Object[]) result)
+          .extracting(Object::toString)
+          .containsExactly(
+              "Just(7)", "Just(42)", "monadError must not be null", "monadError must not be null");
+    }
+
+    @Test
+    @DisplayName("the deprecated forms still compose with the Monad they are given")
+    void deprecatedFormsComposeWithTheirMonad() throws ReflectiveOperationException {
+      final JavaFileObject harness =
+          JavaFileObjects.forSourceString(
+              "com.example.TwoInstances",
+              """
+              package com.example;
+
+              import static org.higherkindedj.hkt.maybe.MaybeKindHelper.MAYBE;
+
+              import java.util.concurrent.atomic.AtomicInteger;
+              import java.util.function.Function;
+              import org.higherkindedj.hkt.Kind;
+              import org.higherkindedj.hkt.maybe.Maybe;
+              import org.higherkindedj.hkt.maybe.MaybeKind;
+              import org.higherkindedj.hkt.maybe.MaybeMonad;
+
+              public final class TwoInstances {
+                /** The results through each deprecated form, and the maps the Monad saw. */
+                @SuppressWarnings("removal") // the deprecated forms are what this runs
+                public static Object[] run() {
+                  AtomicInteger maps = new AtomicInteger();
+                  MaybeMonad counting =
+                      new MaybeMonad() {
+                        @Override
+                        public <A, B> Kind<MaybeKind.Witness, B> map(
+                            Function<? super A, ? extends B> f, Kind<MaybeKind.Witness, A> fa) {
+                          maps.incrementAndGet();
+                          return super.map(f, fa);
+                        }
+                      };
+                  Maybe<Integer> viaOf =
+                      MAYBE.narrow(
+                          OptPath.of(MAYBE.widen(Maybe.just(1)), counting, MaybeMonad.INSTANCE)
+                              .map(a -> a + 1)
+                              .run());
+                  Maybe<Integer> viaPure =
+                      MAYBE.narrow(
+                          OptPath.pure(2, counting, MaybeMonad.INSTANCE).map(a -> a + 1).run());
+                  return new Object[] {viaOf, viaPure, maps.get()};
+                }
+              }
+              """);
+
+      final Object result =
+          RuntimeCompilationHelper.compileWith(new PathSourceProcessor(), OPT, harness)
+              .loadClass("com.example.TwoInstances")
+              .getMethod("run")
+              .invoke(null);
+
+      assertThat((Object[]) result)
+          .extracting(Object::toString)
+          .containsExactly("Just(2)", "Just(3)", "2");
+    }
+  }
+
+  @Nested
   @DisplayName("Unresolved attributes")
   class Unresolved {
 
@@ -1019,8 +1199,8 @@ class PathSourceAttributesTest {
                   + " capability, CHAINABLE, generates no recovery methods; recover, recoverWith"
                   + " and mapError are generated only for RECOVERABLE. For them, set capability ="
                   + " PathSource.Capability.RECOVERABLE: of and pure then take a"
-                  + " MonadError<BoxKind.Witness, Err>, so existing calls must pass one. Otherwise"
-                  + " remove errorType.")
+                  + " MonadError<BoxKind.Witness, Err> in place of the Monad, so existing calls"
+                  + " must pass one. Otherwise remove errorType.")
           .inFile(box)
           .onLineContaining("errorType");
       assertThat(generated(compilation, "BoxPath")).doesNotContain("recover");

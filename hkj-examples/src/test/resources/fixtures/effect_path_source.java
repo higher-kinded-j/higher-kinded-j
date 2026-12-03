@@ -32,5 +32,5 @@ class Fixture {
 
   static final org.higherkindedj.example.book.effect.pathsource.OutcomePath<String> reservation =
       org.higherkindedj.example.book.effect.pathsource.OutcomePath.of(
-          PathSourceBook.reserve("SKU-42"), OutcomeMonad.INSTANCE, OutcomeMonad.INSTANCE);
+          PathSourceBook.reserve("SKU-42"), OutcomeMonad.INSTANCE);
 }

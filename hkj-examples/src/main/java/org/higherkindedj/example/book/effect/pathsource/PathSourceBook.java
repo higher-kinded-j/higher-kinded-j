@@ -60,8 +60,7 @@ public final class PathSourceBook {
     System.out.println(withDelivery);
 
     // ANCHOR: recover
-    OutcomePath<String> reservation =
-        OutcomePath.of(reserve("SKU-42"), OutcomeMonad.INSTANCE, OutcomeMonad.INSTANCE);
+    OutcomePath<String> reservation = OutcomePath.of(reserve("SKU-42"), OutcomeMonad.INSTANCE);
 
     Outcome<String> backOrdered =
         OUTCOME.narrow(reservation.recover(problem -> "back-ordered: " + problem.reason()).run());

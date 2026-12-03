@@ -85,8 +85,8 @@ import java.lang.annotation.Target;
  * method that overrides an annotated one hides it unless it carries the annotation too.
  *
  * <p>An interface with no {@code @PathVia} method anywhere draws a warning; the bridge is still
- * written, with a constructor and nothing else. A processor warning is not suppressible, so a build
- * running {@code -Werror} treats it as an error.
+ * written, with a constructor and nothing else. {@code @SuppressWarnings} does not quiet this
+ * warning, so a build running {@code -Werror} treats it as an error.
  *
  * <h2>What the Bridge Refuses</h2>
  *

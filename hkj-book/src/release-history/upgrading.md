@@ -20,6 +20,7 @@ Each of these compiles with javac's `[removal]` warning, which fails a `-Werror`
 | `FreePath.foldMapWith(interpreter, monad)` | 0.6.0 | `foldMap(interpreter, monad)` | `ReplaceNaturalTransformationWithNatural` |
 | `FreeApPath.foldMapWith(interpreter, applicative)` | 0.6.0 | `foldMapKind(interpreter, applicative)` | `ReplaceNaturalTransformationWithNatural` |
 | `WriterPath.listen(log)` | 0.6.0 | `tell(log)`, which appends the same log. `listen()` reads the log, as `MonadWriter.listen` does | `RenameWriterPathListenToTell` |
+| A `RECOVERABLE` `@PathSource` Path's `of(kind, monad, monadError)` and `pure(value, monad, monadError)` | 0.6.0 | `of(kind, monadError)` and `pure(value, monadError)`: a `MonadError` is a `Monad`, so pass it once | `DropPathSourceMonadArgumentRecipe` |
 | `HttpHeaderCarrier`, in `org.higherkindedj.spring.web.returnvalue` | 0.6.0 | `HttpHeaderCarrier`, in `org.higherkindedj.spring.http`, which it extends | `MoveHttpHeaderCarrierToHttpPackage` |
 | `ProcessorUtils.typeNameOf`, `resolvedTypeNameOf` and `typeVariableOf(parameter, targetPackage)`, in their forms that take no `Elements` | 0.6.0 | The same call with the round's `Elements` first, from `context.elements()` in a generator. In a generator, `context.typeNameOf(type)` replaces `typeNameOf(type, targetPackage)` | By hand |
 | `ProcessorUtils.typeVariableOf(parameter)` | 0.6.0 | `typeVariableOf(elements, parameter, targetPackage)` | By hand |
