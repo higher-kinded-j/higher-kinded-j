@@ -17,6 +17,7 @@ import java.util.function.Function;
 import org.higherkindedj.hkt.Unit;
 import org.higherkindedj.hkt.trymonad.Try;
 import org.higherkindedj.hkt.util.validation.Validation;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Represents a lazy computation that evaluates a {@code ThrowableSupplier<A>} the first time it is
@@ -32,8 +33,9 @@ import org.higherkindedj.hkt.util.validation.Validation;
  *       even when several threads force it at once, unless running out of memory or stack stops it,
  *       as below. A thread forcing a Lazy that another thread is working out waits for that
  *       thread's value, and this holds for a flatMap step that a chain reaches as well. A thread
- *       interrupted while it waits keeps waiting, and is interrupted again when {@code force()}
- *       returns or throws; work it takes over runs without the interrupt.
+ *       interrupted while it waits keeps waiting, and is interrupted again once it has the value it
+ *       waited for, so a later step of its own chain runs interrupted. Work it takes over from a
+ *       thread that ran out of memory or stack runs without the interrupt.
  *   <li><b>Exception Handling:</b> If the computation throws an exception, it is cached and
  *       re-thrown on each {@code force()} call. Running out of memory or stack, an {@link
  *       OutOfMemoryError} or a {@link StackOverflowError}, is thrown but not cached: each Lazy the
@@ -198,20 +200,19 @@ public final class Lazy<A> {
 
   /**
    * Waits until {@code running} is settled or its run stops, and returns whether the thread was
-   * interrupted meanwhile. What it leaves on the run's {@code stopping} future, which holds the
-   * thread, is kept until that run ends, and may later unpark the thread once, as park allows.
+   * interrupted meanwhile. What the wait leaves on the two futures is kept until each completes,
+   * which for the run's {@code stopping} may be the end of the run, but holds no thread.
    */
   private static boolean await(Evaluation.Running<?> running) {
-    Thread thread = Thread.currentThread();
-    running.settled().thenRun(() -> LockSupport.unpark(thread));
-    running.run().stopping.thenRun(() -> LockSupport.unpark(thread));
     Waiter waiter = new Waiter(running);
+    running.settled().thenRun(waiter::wake);
+    running.run().stopping.thenRun(waiter::wake);
     try {
       ForkJoinPool.managedBlock(waiter);
     } catch (InterruptedException | RejectedExecutionException _) {
       waiter.block(); // the pool has stopped, or has no thread to spare: wait without one
     }
-    return waiter.interrupted;
+    return waiter.end();
   }
 
   /**
@@ -223,8 +224,28 @@ public final class Lazy<A> {
     private final Evaluation.Running<?> running;
     private boolean interrupted;
 
+    /** The waiting thread, until the wait ends, so that a wake after that unparks nothing. */
+    private volatile @Nullable Thread thread = Thread.currentThread();
+
     private Waiter(Evaluation.Running<?> running) {
       this.running = running;
+    }
+
+    private void wake() {
+      Thread waiting = thread;
+      if (waiting != null) {
+        LockSupport.unpark(waiting);
+      }
+    }
+
+    /**
+     * Ends the wait, noting an interrupt that came after the last check, so that work the thread
+     * takes over runs without it, and returns whether the thread was interrupted.
+     */
+    private boolean end() {
+      interrupted |= Thread.interrupted();
+      thread = null;
+      return interrupted;
     }
 
     @Override
