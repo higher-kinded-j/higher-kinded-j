@@ -165,6 +165,20 @@ class SemigroupsTest {
 
       assertThat(result).isEqualTo("Step1 -> Step2");
     }
+
+    @Test
+    @DisplayName("should satisfy associativity law")
+    void shouldSatisfyAssociativity() {
+      Semigroup<String> delimitedSemigroup = Semigroups.string(", ");
+      String a = "a";
+      String b = "b";
+      String c = "c";
+
+      String leftAssoc = delimitedSemigroup.combine(delimitedSemigroup.combine(a, b), c);
+      String rightAssoc = delimitedSemigroup.combine(a, delimitedSemigroup.combine(b, c));
+
+      assertThat(leftAssoc).isEqualTo(rightAssoc).isEqualTo("a, b, c");
+    }
   }
 
   @Nested
