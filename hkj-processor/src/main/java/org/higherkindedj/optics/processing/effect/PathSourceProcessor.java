@@ -102,12 +102,13 @@ public class PathSourceProcessor extends AbstractProcessor {
   private static final ClassName MONAD = ClassName.get("org.higherkindedj.hkt", "Monad");
   private static final ClassName MONAD_ERROR = ClassName.get("org.higherkindedj.hkt", "MonadError");
 
-  /** The mark on the RECOVERABLE of and pure that take a Monad beside the MonadError. */
+  /**
+   * The mark on the RECOVERABLE of and pure that take a Monad beside the MonadError. It names no
+   * since, as the Path belongs to the user's API, whose versions are not Higher-Kinded-J's; the
+   * javadoc names the releases.
+   */
   private static final AnnotationSpec DEPRECATED_FOR_REMOVAL =
-      AnnotationSpec.builder(Deprecated.class)
-          .addMember("since", "$S", "0.6.0")
-          .addMember("forRemoval", "true")
-          .build();
+      AnnotationSpec.builder(Deprecated.class).addMember("forRemoval", "true").build();
 
   /** The types waiting for a value a later round brings (see {@link WaitingEffects}). */
   private final WaitingEffects waiting = new WaitingEffects(PathSource.class);
@@ -313,34 +314,34 @@ public class PathSourceProcessor extends AbstractProcessor {
     classBuilder.addField(
         FieldSpec.builder(monadType, "monad", Modifier.PRIVATE, Modifier.FINAL).build());
 
-    // Add monadError field if recoverable
-    if (recovers) {
-      ParameterizedTypeName monadErrorType =
-          ParameterizedTypeName.get(MONAD_ERROR, witnessType, errorType);
-      classBuilder.addField(
-          FieldSpec.builder(monadErrorType, "monadError", Modifier.PRIVATE, Modifier.FINAL)
-              .build());
-    }
+    // Add monadError field if recoverable. Only then is the error type one a MonadError can take:
+    // a primitive one draws a note, and generates no recovery.
+    Optional<ParameterizedTypeName> monadErrorType =
+        recovers
+            ? Optional.of(ParameterizedTypeName.get(MONAD_ERROR, witnessType, errorType))
+            : Optional.empty();
+    monadErrorType.ifPresent(
+        type ->
+            classBuilder.addField(
+                FieldSpec.builder(type, "monadError", Modifier.PRIVATE, Modifier.FINAL).build()));
 
     // Add constructor
-    classBuilder.addMethod(buildConstructor(kindType, monadType, recovers, witnessType, errorType));
+    classBuilder.addMethod(buildConstructor(kindType, monadType, monadErrorType));
 
     // Add factory methods. A MonadError is a Monad, so at RECOVERABLE of and pure take it alone,
     // and the forms that take a Monad beside it are deprecated.
-    if (recovers) {
-      ParameterizedTypeName monadErrorType =
-          ParameterizedTypeName.get(MONAD_ERROR, witnessType, errorType);
-      classBuilder.addMethod(
-          buildRecoverableOfFactory(pathClassName, kindType, monadErrorType, typeA));
-      classBuilder.addMethod(
-          buildDeprecatedOfFactory(pathClassName, kindType, monadType, monadErrorType, typeA));
-      classBuilder.addMethod(buildRecoverablePureFactory(pathClassName, monadErrorType, typeA));
-      classBuilder.addMethod(
-          buildDeprecatedPureFactory(pathClassName, monadType, monadErrorType, typeA));
-    } else {
-      classBuilder.addMethod(buildOfFactory(pathClassName, kindType, monadType, typeA));
-      classBuilder.addMethod(buildPureFactory(pathClassName, monadType, typeA));
-    }
+    monadErrorType.ifPresentOrElse(
+        type -> {
+          classBuilder.addMethod(buildRecoverableOfFactory(pathClassName, kindType, type, typeA));
+          classBuilder.addMethod(
+              buildDeprecatedOfFactory(pathClassName, kindType, monadType, type, typeA));
+          classBuilder.addMethod(buildRecoverablePureFactory(pathClassName, type, typeA));
+          classBuilder.addMethod(buildDeprecatedPureFactory(pathClassName, monadType, type, typeA));
+        },
+        () -> {
+          classBuilder.addMethod(buildOfFactory(pathClassName, kindType, monadType, typeA));
+          classBuilder.addMethod(buildPureFactory(pathClassName, monadType, typeA));
+        });
 
     // Add run() method
     classBuilder.addMethod(buildRunMethod(kindType));
@@ -714,8 +715,8 @@ public class PathSourceProcessor extends AbstractProcessor {
                   + ProcessorUtils.simpleTypeName(witness)
                   + ", "
                   + errorName
-                  + "> in place of the Monad, so existing calls must pass one. Otherwise"
-                  + " remove errorType."
+                  + "> in place of the Monad, so a call passing a Monad that is not also a"
+                  + " MonadError must change. Otherwise remove errorType."
               : "Remove errorType; RECOVERABLE would refuse it, since "
                   + errorTypeProblem(errorType)
                   + ".");
@@ -845,9 +846,7 @@ public class PathSourceProcessor extends AbstractProcessor {
   private MethodSpec buildConstructor(
       ParameterizedTypeName kindType,
       ParameterizedTypeName monadType,
-      boolean recovers,
-      TypeName witnessType,
-      TypeName errorType) {
+      Optional<ParameterizedTypeName> monadErrorType) {
     MethodSpec.Builder builder =
         MethodSpec.constructorBuilder()
             .addModifiers(Modifier.PRIVATE)
@@ -857,17 +856,14 @@ public class PathSourceProcessor extends AbstractProcessor {
                 "this.kind = $T.requireNonNull(kind, $S)", OBJECTS, "kind must not be null")
             .addStatement(
                 "this.monad = $T.requireNonNull(monad, $S)", OBJECTS, "monad must not be null");
-
-    if (recovers) {
-      ParameterizedTypeName monadErrorType =
-          ParameterizedTypeName.get(MONAD_ERROR, witnessType, errorType);
-      builder.addParameter(monadErrorType, "monadError");
-      builder.addStatement(
-          "this.monadError = $T.requireNonNull(monadError, $S)",
-          OBJECTS,
-          "monadError must not be null");
-    }
-
+    monadErrorType.ifPresent(
+        type ->
+            builder
+                .addParameter(type, "monadError")
+                .addStatement(
+                    "this.monadError = $T.requireNonNull(monadError, $S)",
+                    OBJECTS,
+                    "monadError must not be null"));
     return builder.build();
   }
 
@@ -912,6 +908,7 @@ public class PathSourceProcessor extends AbstractProcessor {
                 + "@return a new $L\n",
             pathClassName,
             pathClassName)
+        .addStatement("$T.requireNonNull(monad, $S)", OBJECTS, "monad must not be null")
         .addStatement("return new $L<>(monad.of(value), monad)", pathClassName)
         .build();
   }
@@ -934,6 +931,7 @@ public class PathSourceProcessor extends AbstractProcessor {
                 + "@return a new $L\n",
             pathClassName,
             pathClassName)
+        .addStatement("$T.requireNonNull(kind, $S)", OBJECTS, "kind must not be null")
         .addStatement("$T.requireNonNull(monadError, $S)", OBJECTS, "monadError must not be null")
         .addStatement("return new $L<>(kind, monadError, monadError)", pathClassName)
         .build();
@@ -983,8 +981,9 @@ public class PathSourceProcessor extends AbstractProcessor {
                 + "@param monadError the MonadError instance; must not be null\n"
                 + "@param <A> the value type\n"
                 + "@return a new $L\n"
-                + "@deprecated since 0.6.0, scheduled for removal in 0.7.0. A {@code MonadError} is a"
-                + " {@code Monad}, so pass it alone to {@link #of($T, $T)}.\n",
+                + "@deprecated Higher-Kinded-J generates this form deprecated from 0.6.0, and no"
+                + " longer from 0.7.0. A {@code MonadError} is a {@code Monad}, so pass it alone to"
+                + " {@link #of($T, $T)}, which composes the Path with it as well.\n",
             pathClassName,
             pathClassName,
             KIND,
@@ -1014,11 +1013,13 @@ public class PathSourceProcessor extends AbstractProcessor {
                 + "@param monadError the MonadError instance; must not be null\n"
                 + "@param <A> the value type\n"
                 + "@return a new $L\n"
-                + "@deprecated since 0.6.0, scheduled for removal in 0.7.0. A {@code MonadError} is a"
-                + " {@code Monad}, so pass it alone to {@link #pure(Object, $T)}.\n",
+                + "@deprecated Higher-Kinded-J generates this form deprecated from 0.6.0, and no"
+                + " longer from 0.7.0. A {@code MonadError} is a {@code Monad}, so pass it alone to"
+                + " {@link #pure(Object, $T)}, which composes the Path with it as well.\n",
             pathClassName,
             pathClassName,
             MONAD_ERROR)
+        .addStatement("$T.requireNonNull(monad, $S)", OBJECTS, "monad must not be null")
         .addStatement("return new $L<>(monad.of(value), monad, monadError)", pathClassName)
         .build();
   }

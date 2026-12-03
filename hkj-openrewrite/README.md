@@ -314,10 +314,10 @@ becomes `org.higherkindedj.spring.http.HttpHeaderCarrier`, which it extends. The
 A Path that `@PathSource` generates at `RECOVERABLE` takes its `MonadError` once, since a
 `MonadError` is a `Monad`: `of(kind, monad, monadError)` becomes `of(kind, monadError)`, and
 `pure(value, monad, monadError)` becomes `pure(value, monadError)`.
-`DropPathSourceMonadArgumentRecipe` drops the `Monad` where the call passes one instance twice, as
+`RemovePathSourceMonadArgumentRecipe` drops the `Monad` where the call passes one instance twice, as
 a variable or a field, and marks a call whose two instances are written differently or computed,
-and a method reference to the three-argument form. Build the project before the run, so that it
-reads each generated Path from the build.
+and a method reference to the three-argument form. Build the project before the run: the recipe
+reads each generated Path from the build, and without one finds nothing to change.
 
 Run the group with `hkj-openrewrite` 0.6.x while the project is on 0.6.x, before it moves to
 0.7.0, which removes the methods and the types it matches.
@@ -330,7 +330,7 @@ Run the group with `hkj-openrewrite` 0.6.x while the project is on 0.6.x, before
 | `org.higherkindedj.openrewrite.ReplaceNaturalTransformationWithNatural` | `org.higherkindedj.hkt.effect.NaturalTransformation` → `org.higherkindedj.hkt.Natural`; `FreePath.foldMapWith` → `foldMap`, `FreeApPath.foldMapWith` → `foldMapKind` |
 | `org.higherkindedj.openrewrite.RenameWriterPathListenToTell` | `WriterPath.listen(log)` → `tell(log)`, a pure rename; a method reference such as `path::listen` becomes `path::tell` |
 | `org.higherkindedj.openrewrite.MoveHttpHeaderCarrierToHttpPackage` | `org.higherkindedj.spring.web.returnvalue.HttpHeaderCarrier` → `org.higherkindedj.spring.http.HttpHeaderCarrier` |
-| `org.higherkindedj.openrewrite.DropPathSourceMonadArgumentRecipe` | A `RECOVERABLE` `@PathSource` Path's `of(kind, monad, monadError)` → `of(kind, monadError)` and `pure(value, monad, monadError)` → `pure(value, monadError)`, where the call passes one instance twice |
+| `org.higherkindedj.openrewrite.RemovePathSourceMonadArgumentRecipe` | A `RECOVERABLE` `@PathSource` Path's `of(kind, monad, monadError)` → `of(kind, monadError)` and `pure(value, monad, monadError)` → `pure(value, monadError)`, where the call passes one instance twice |
 
 ```kotlin
 rewrite {

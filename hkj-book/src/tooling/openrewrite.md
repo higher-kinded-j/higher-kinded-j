@@ -307,7 +307,7 @@ Two shapes are left to you:
 
 Rewrites call sites of APIs deprecated in 0.6.0 for removal in 0.7.0 to their replacements. `parCollect` gives the list `toList()` gives: a stream is read one pull at a time, so it runs nothing in parallel, and [Parallel Operations](../monads/vstream_parallel.md) shows where parallel work goes instead. `foldFailureFirst` on `Try` and `TryPath` becomes `fold`, which from 0.6.0 takes the same two functions in the same order. Each use of the effect package's `NaturalTransformation` becomes `Natural`, which it extends, and which `GenericPath.mapK`, `foldMap` and `foldMapKind` take. `WriterPath.listen(log)`, which appends to the log, becomes `tell(log)`, which appends the same log. The Spring integration's `HttpHeaderCarrier` moves from `org.higherkindedj.spring.web.returnvalue` to `org.higherkindedj.spring.http`, whose type the old one extends. A [`@PathSource`](../effect/path_source.md#recovery-with-errortype) Path generated at `RECOVERABLE` takes its `MonadError` once: `of(kind, monad, monadError)` becomes `of(kind, monadError)`, and `pure` likewise.
 
-Run it while your build is on 0.6.x, with `hkj-openrewrite` 0.6.x on the rewrite classpath, since 0.7.0 removes the methods and the types it matches. `toList()` compiles against 0.4.x and later, so the rewritten code builds on the release you are on. `RenameTryFoldFailureFirst` renames each call and method reference, only in a file whose `foldFailureFirst` is deprecated, as it is from 0.6.0. Before that, `fold` is missing (0.5.x) or takes the success function first (0.4.x), so it changes nothing there. The rewritten `Natural` code builds on 0.6.x, where `mapK` takes a `Natural` and `VStreamTransformations` returns one, and the rewritten `tell(log)` builds there too. So does the one-instance `of` or `pure` of a `@PathSource` Path: build the project before the run, so that OpenRewrite reads each generated Path from the build.
+Run it while your build is on 0.6.x, with `hkj-openrewrite` 0.6.x on the rewrite classpath, since 0.7.0 removes the methods and the types it matches. `toList()` compiles against 0.4.x and later, so the rewritten code builds on the release you are on. `RenameTryFoldFailureFirst` renames each call and method reference, only in a file whose `foldFailureFirst` is deprecated, as it is from 0.6.0. Before that, `fold` is missing (0.5.x) or takes the success function first (0.4.x), so it changes nothing there. The rewritten `Natural` code builds on 0.6.x, where `mapK` takes a `Natural` and `VStreamTransformations` returns one, and the rewritten `tell(log)` builds there too, as does the one-instance `of` or `pure` of a `@PathSource` Path. Build the project before the run: OpenRewrite reads each generated Path from the build, and without one the recipe finds nothing to change.
 
 | Recipe | Change |
 |--------|--------|
@@ -317,7 +317,7 @@ Run it while your build is on 0.6.x, with `hkj-openrewrite` 0.6.x on the rewrite
 | `org.higherkindedj.openrewrite.ReplaceNaturalTransformationWithNatural` | Each use of `org.higherkindedj.hkt.effect.NaturalTransformation` becomes `org.higherkindedj.hkt.Natural`; `FreePath.foldMapWith` becomes `foldMap`, and `FreeApPath.foldMapWith` becomes `foldMapKind` |
 | `org.higherkindedj.openrewrite.RenameWriterPathListenToTell` | `WriterPath.listen(log)` becomes `tell(log)`. A method reference such as `path::listen` becomes `path::tell`. `listen()`, with no argument, is left alone |
 | `org.higherkindedj.openrewrite.MoveHttpHeaderCarrierToHttpPackage` | Each use of `org.higherkindedj.spring.web.returnvalue.HttpHeaderCarrier` becomes `org.higherkindedj.spring.http.HttpHeaderCarrier` |
-| `org.higherkindedj.openrewrite.DropPathSourceMonadArgumentRecipe` | A `RECOVERABLE` `@PathSource` Path's `of(kind, monad, monadError)` becomes `of(kind, monadError)`, and `pure(value, monad, monadError)` becomes `pure(value, monadError)`, where the call passes one instance twice, as a variable or a field such as `OutcomeMonad.INSTANCE` |
+| `org.higherkindedj.openrewrite.RemovePathSourceMonadArgumentRecipe` | A `RECOVERABLE` `@PathSource` Path's `of(kind, monad, monadError)` becomes `of(kind, monadError)`, and `pure(value, monad, monadError)` becomes `pure(value, monadError)`, where the call passes one instance twice, as a variable or a field such as `OutcomeMonad.INSTANCE` |
 
 The type change leaves one shape to you: a class that implements `NaturalTransformation` and overrides its `andThen` or `compose`, or a method overloaded for both types. The rewrite gives a clash that does not compile, since `Natural`'s methods bound the witness by `WitnessArity<?>`. Drop the override, or write the `Natural` signature, `<H extends WitnessArity<?>> Natural<F, H> andThen(Natural<G, H> after)`.
 
@@ -338,11 +338,11 @@ rewrite {
 
 `toList()` stops at an interrupt too, so a timeout stops the rewritten call on an endless stream as it stops `parCollect`. See [Running a stream](../monads/vstream.md#running-a-stream).
 
-`DropPathSourceMonadArgumentRecipe` marks two shapes the same way:
+`RemovePathSourceMonadArgumentRecipe` marks two shapes the same way:
 
 | Marked | What to do |
 |---|---|
-| A call whose `Monad` and `MonadError` are written differently, or computed, such as `of(kind, monad, monadError)` with two variables, or `pure(value, instance(), instance())` | Check that the two are one instance, then drop the `Monad`: the one-instance form composes the Path with the `MonadError` as well |
+| A call whose `Monad` and `MonadError` are written differently, or computed, such as `of(kind, monad, monadError)` with two variables, or `pure(value, instance(), instance())` | The one-instance form uses the `MonadError` for both. If the two are the same instance, drop the `Monad`; if not, pass a `MonadError` that also does what the `Monad` did |
 | A method reference to the three-argument form | Call the one-instance form in a lambda |
 
 ---

@@ -132,7 +132,7 @@
  *   <li>{@code org.higherkindedj.openrewrite.MoveHttpHeaderCarrierToHttpPackage} - The Spring
  *       integration's {@code web.returnvalue.HttpHeaderCarrier} to {@code http.HttpHeaderCarrier},
  *       which it extends
- *   <li>{@code org.higherkindedj.openrewrite.DropPathSourceMonadArgumentRecipe} - A {@code
+ *   <li>{@code org.higherkindedj.openrewrite.RemovePathSourceMonadArgumentRecipe} - A {@code
  *       RECOVERABLE @PathSource} Path's {@code of(kind, monad, monadError)} and {@code pure(value,
  *       monad, monadError)} to {@code of(kind, monadError)} and {@code pure(value, monadError)},
  *       where the call passes one instance twice

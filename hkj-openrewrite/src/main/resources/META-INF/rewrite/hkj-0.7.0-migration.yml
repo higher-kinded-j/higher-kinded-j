@@ -20,7 +20,8 @@
 # on 0.6.x, where WriterPath first has it, the new HttpHeaderCarrier on
 # 0.6.x, where hkj-spring-boot-http first has it, and the one-instance of and
 # pure on 0.6.x, where @PathSource first generates them. Build the project
-# before the run, so that it reads each generated Path from the build.
+# before the run: the @PathSource recipe reads each generated Path from the
+# build, and without one finds nothing to change.
 #
 # Usage:
 #   rewrite {
@@ -48,8 +49,8 @@ description: >-
   http.HttpHeaderCarrier, which it extends. A RECOVERABLE @PathSource Path's
   of(kind, monad, monadError) and pure(value, monad, monadError) become
   of(kind, monadError) and pure(value, monadError), since a MonadError is a
-  Monad; a call that passes two different instances is marked rather than
-  rewritten.
+  Monad; a call whose two instances are written differently or computed, and
+  a method reference to a deprecated form, are marked rather than rewritten.
 tags:
   - higher-kinded-j
   - migration
@@ -60,7 +61,7 @@ recipeList:
   - org.higherkindedj.openrewrite.ReplaceNaturalTransformationWithNatural
   - org.higherkindedj.openrewrite.RenameWriterPathListenToTell
   - org.higherkindedj.openrewrite.MoveHttpHeaderCarrierToHttpPackage
-  - org.higherkindedj.openrewrite.DropPathSourceMonadArgumentRecipe
+  - org.higherkindedj.openrewrite.RemovePathSourceMonadArgumentRecipe
 
 ---
 type: specs.openrewrite.org/v1beta/recipe
