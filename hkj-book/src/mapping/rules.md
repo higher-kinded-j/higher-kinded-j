@@ -276,7 +276,7 @@ The processor answers that `Album.tracks` `declares its elements @Nullable, and 
 - **A type variable's bound counts.** `ShelfDto<L extends List<String>>`, in a `@NullMarked` record, holds non-null strings whatever the spec's argument says.
 - **A bean's inherited setter is read as its superclass declares it.** What a subclass gives its type variable cannot be read there, so such a variable rules a `null` out only by its own bound.
 - **A protobuf-java repeated or map field is refused a nullable element or key**, whatever it declares, since protoc's builder throws on one.
-- **The processor refuses a plain `@GenerateMerge` the same way.** A fallible one scans what it copies, reporting a `null` element as a located error, and a `null` key as an error under the map.
+- **A plain `@GenerateMerge` is refused alike, at component or accessor.** A fallible one scans what it copies, reporting a `null` element as a located error, and a `null` key as an error under the map.
 - **`parse` still refuses a `null` element**, as [the null contract](#the-null-contract-precisely) says, so a value holding one survives `build` but not a round trip.
 - **The wire-to-domain direction is [Where a `@Nullable` record component lands](#where-a-nullable-record-component-lands).** There a nullable wire element withholds `asIso()` and `asLens()`.
 

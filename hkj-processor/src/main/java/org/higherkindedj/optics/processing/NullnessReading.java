@@ -300,7 +300,8 @@ final class NullnessReading {
    * <p>It reads wider than {@link #readsNullable}, which {@code build} reads the domain with, and
    * where an accessor the record declares itself decides alone: a check that refuses a merge or
    * withholds an optic gives a {@code null} declared on the value the benefit of the doubt. Inside
-   * the value a merge reads the accessor alone ({@link #nullableElement}), as {@code build} does.
+   * the value a merge reads the component and the accessor too ({@link #nullableElement}), where
+   * {@code build} reads the accessor alone.
    *
    * @param component the source component a copy reads
    * @return whether the copy may hand on a {@code null}
@@ -948,8 +949,10 @@ final class NullnessReading {
    * to} nullable, where {@code to}, or the canonical constructor's parameter that writes it, rules
    * a null out, at a level {@code scan} reaches ({@link #copiedInto}): the parts reached, as a
    * refusal names them, and the site of that element. Empty where there is none. {@code from} is
-   * read at its accessor, which the merge calls, as {@link #readsNullable} reads a component. A
-   * merge's records are never generic.
+   * read as its value is ({@link #copiesNullable}): at the component, where the record declares its
+   * elements, and at the accessor, which the merge calls and may declare them where the component
+   * does not. The element is nullable where either says so, as a mapping's {@code asIso()} reads a
+   * wire's, and the component decides first. A merge's records are never generic.
    */
   static Optional<NullableElement> nullableElement(
       RecordComponentElement from,
@@ -960,33 +963,52 @@ final class NullnessReading {
     TypeElement record = (TypeElement) to.getEnclosingElement();
     String spelt = "'" + record.getSimpleName() + "." + to.getSimpleName() + "'";
     Optional<VariableElement> parameter = canonicalParameter(types, record, to);
+    Optional<Copied> found =
+        copiedFrom(from, from.asType(), to, parameter, scan, types, elements)
+            .or(
+                () ->
+                    copiedFrom(
+                        from,
+                        from.getAccessor().getReturnType(),
+                        to,
+                        parameter,
+                        scan,
+                        types,
+                        elements));
+    return found.map(
+        copied ->
+            new NullableElement(
+                parts(copied.level().path()),
+                parts(List.of(copied.level().path().getLast())),
+                copied.level().key(),
+                rulingSites(
+                        copied.level(),
+                        "the record component " + spelt,
+                        copied.toParameter()
+                            ? parameterNamed(record, parameter.orElseThrow())
+                            : spelt,
+                        record,
+                        record)
+                    .getFirst()));
+  }
+
+  /** The first level a merge's copy of {@code from}, typed {@code read}, hands on a null. */
+  private static Optional<Copied> copiedFrom(
+      RecordComponentElement from,
+      TypeMirror read,
+      RecordComponentElement to,
+      Optional<VariableElement> parameter,
+      NullScan scan,
+      Types types,
+      Elements elements) {
     return copiedInto(
-            new Written(
-                from.getAccessor().getReturnType(),
-                from.getAccessor().getReturnType(),
-                List.of(from),
-                List.of()),
-            new Written(to.asType(), to.asType(), List.of(to), List.of()),
-            parameter.map(
-                taken -> new Written(taken.asType(), taken.asType(), List.of(taken), List.of())),
-            scan,
-            types,
-            elements)
-        .map(
-            copied ->
-                new NullableElement(
-                    parts(copied.level().path()),
-                    parts(List.of(copied.level().path().getLast())),
-                    copied.level().key(),
-                    rulingSites(
-                            copied.level(),
-                            "the record component " + spelt,
-                            copied.toParameter()
-                                ? parameterNamed(record, parameter.orElseThrow())
-                                : spelt,
-                            record,
-                            record)
-                        .getFirst()));
+        new Written(read, read, List.of(from), List.of()),
+        new Written(to.asType(), to.asType(), List.of(to), List.of()),
+        parameter.map(
+            taken -> new Written(taken.asType(), taken.asType(), List.of(taken), List.of())),
+        scan,
+        types,
+        elements);
   }
 
   /**

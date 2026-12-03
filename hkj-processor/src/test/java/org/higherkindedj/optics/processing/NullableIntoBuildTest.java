@@ -3105,7 +3105,8 @@ class NullableIntoBuildTest {
                 }
               }
 
-              // build calls the accessor, which leaves the component's gaps out.
+              // build calls the accessor, which leaves the component's gaps out. A plain merge reads
+              // the component too, and refuses it: NullableCopyIntoNonNullTest holds that case.
               public record Quiet(List<@Nullable String> tags) {
                 @Override
                 public List<String> tags() {
@@ -3117,13 +3118,6 @@ class NullableIntoBuildTest {
 
               @GenerateMapping
               public interface QuietMapping extends MappingSpec<Quiet, QuietDto> {}
-
-              public record Hushed(List<String> tags, String label) {}
-
-              @GenerateMerge
-              public interface HushedAssembly {
-                Hushed merge(Quiet quiet, Labels labels);
-              }
 
               public record Box(String item) {}
 
