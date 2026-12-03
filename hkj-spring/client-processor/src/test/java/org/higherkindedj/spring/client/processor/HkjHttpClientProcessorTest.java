@@ -2837,7 +2837,7 @@ class HkjHttpClientProcessorTest {
       assertThat(compilation)
           .generatedSourceFile("com.example.UserApiHttpExchange")
           .contentsAsUtf8String()
-          .contains("@SuppressWarnings(\"removal\") @Doomed String id");
+          .containsMatch("@Doomed\\s+@SuppressWarnings\\(\"removal\"\\)\\s+String id");
     }
   }
 

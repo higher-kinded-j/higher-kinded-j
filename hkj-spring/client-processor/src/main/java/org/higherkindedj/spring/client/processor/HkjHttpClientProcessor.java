@@ -846,7 +846,9 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
    * name-binding annotation ({@code @PathVariable}, {@code @RequestParam}, …) without an explicit
    * name gets one injected from the source parameter — the processor knows the name even when the
    * consuming build does not compile with {@code -parameters}. An empty name it was written with
-   * gives way to the injected one, so the copy carries one name.
+   * gives way to the injected one, so the copy carries one name. A parameter's
+   * {@code @SuppressWarnings} is not copied, as a method's is not: the native method suppresses
+   * what it draws, and a base read from a jar has lost the annotation.
    */
   private ParameterSpec copyParameter(ClientMethod.Parameter parameter, String packageName) {
     String parameterName = parameter.name();
@@ -854,7 +856,9 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
             parameter.typeName(packageName, processingEnv.getElementUtils()), parameterName)
         .addAnnotations(
             AnnotationSpecs.copiesOf(
-                parameter.element().getAnnotationMirrors(),
+                parameter.element().getAnnotationMirrors().stream()
+                    .filter(mirror -> !isSuppressWarnings(mirror))
+                    .toList(),
                 packageName,
                 processingEnv.getElementUtils(),
                 mirror ->
@@ -1510,8 +1514,9 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
    * method's own type variables count by position, so {@code <X> X get()} and {@code <Y> Y get()},
    * one method to javac, are alike. Whether the last parameter is varargs is no part: the generated
    * methods take varargs where any declaration does, as {@link ClientMethods#takesVarargs} says,
-   * and that accepts a call written for either. A {@code @SuppressWarnings} is no part, as an
-   * {@code @Override} is none: each generated declaration suppresses what it draws.
+   * and that accepts a call written for either. A {@code @SuppressWarnings} on the method or a
+   * parameter is no part, as an {@code @Override} is none: each generated declaration suppresses
+   * what it draws.
    */
   private Map<String, String> writtenParts(ClientMethod method, String packageName) {
     Map<String, String> parts = new TreeMap<>();
@@ -1555,6 +1560,7 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
           label + "type", positional(parameter.typeName(packageName, elements), ownVariables));
       List<? extends AnnotationMirror> parameterAnnotations =
           parameter.element().getAnnotationMirrors().stream()
+              .filter(mirror -> !isSuppressWarnings(mirror))
               .filter(mirror -> isCopied(mirror, method.element(), packageName))
               .toList();
       for (AnnotationMirror mirror : parameterAnnotations) {

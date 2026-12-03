@@ -249,7 +249,8 @@ final class VarargsAndRawSignatures {
 
           @SuppressWarnings("rawtypes")
           @GetExchange("/plain")
-          EitherPath<ApiErr, String> plain(@RequestParam("id") String id);
+          EitherPath<ApiErr, String> plain(
+              @SuppressWarnings("rawtypes") @RequestParam("id") String id);
         """,
         """
         package com.downstream;
@@ -273,11 +274,40 @@ final class VarargsAndRawSignatures {
         Expected.in(EXCHANGE, "find\\(@RequestParam\\(\"id\"\\) String\\.\\.\\. ids\\)"),
         Expected.in(FACADE, "@Override\\s+public EitherPath<ApiErr, String> plain\\("),
         Expected.in(EXCHANGE, "@GetExchange\\(\"/plain\"\\)\\s+ResponseEntity<String> plain\\("),
+        Expected.in(EXCHANGE, "plain\\(@RequestParam\\(\"id\"\\) String id\\)"),
         Expected.in(
             FACADE,
             "@Generated\\s+@SuppressWarnings\\(\"overrides\"\\)\\s+"
                 + "public final class ChildApiClient implements ChildApi"),
         Expected.notIn(FACADE, "@Override\\s+@SuppressWarnings"),
+        Expected.notIn(EXCHANGE, "SuppressWarnings")),
+
+    VARARGS_DIAMOND_PARAMETER_SUPPRESSED(
+        "a method two bases declare, which only one suppresses a warning on a parameter of",
+        "",
+        """
+          @GetExchange("/find")
+          EitherPath<ApiErr, String> find(
+              @SuppressWarnings("unchecked") @RequestParam("id") String... ids);
+        """,
+        """
+        package com.downstream;
+
+        import com.upstream.BaseApi;
+        import com.upstream.TakesArrayApi;
+        import org.higherkindedj.spring.client.HkjHttpClient;
+        import org.springframework.web.service.annotation.HttpExchange;
+
+        @HttpExchange("/users")
+        @HkjHttpClient
+        public interface ChildApi extends BaseApi, TakesArrayApi {}
+        """,
+        // As with a method's, a parameter's suppression is source-retention, so a base from a jar
+        // has lost it and it takes no part in what the client writes. Neither generated
+        // declaration copies it.
+        Expected.in(
+            FACADE, "@Override\\s+public EitherPath<ApiErr, String> find\\(String\\.\\.\\. ids\\)"),
+        Expected.in(EXCHANGE, "find\\(@RequestParam\\(\"id\"\\) String\\.\\.\\. ids\\)"),
         Expected.notIn(EXCHANGE, "SuppressWarnings")),
 
     RAW_TYPES(
