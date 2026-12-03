@@ -85,6 +85,14 @@ public final class Lazy<A> {
     record Done<A>(Try<A> outcome) implements Evaluation<A> {}
   }
 
+  /** The state of every Lazy not yet worked out, which holds nothing, so one serves them all. */
+  private static final Evaluation.Unevaluated<?> UNEVALUATED = new Evaluation.Unevaluated<>();
+
+  @SuppressWarnings("unchecked") // Unevaluated holds nothing of type A, so one serves every Lazy
+  private static <A> Evaluation<A> unevaluated() {
+    return (Evaluation<A>) UNEVALUATED;
+  }
+
   /**
    * One thread's work on a Lazy, and on each step of its flatMap chain that the thread claims. Each
    * claim is made inside the {@code try} in {@link #outcome()} whose {@code catch} stops the run.
@@ -111,7 +119,7 @@ public final class Lazy<A> {
    */
   public static <A> Lazy<A> defer(ThrowableSupplier<? extends A> computation) {
     Validation.function().require(computation, "computation", DEFER);
-    return new Lazy<>(computation, new Evaluation.Unevaluated<>());
+    return new Lazy<>(computation, unevaluated());
   }
 
   /**
@@ -389,7 +397,7 @@ public final class Lazy<A> {
    */
   public <B> Lazy<B> flatMap(Function<? super A, ? extends Lazy<? extends B>> f) {
     Validation.function().require(f, "f", FLAT_MAP);
-    return new Lazy<>(new FlatMapComputation<>(this, f), new Evaluation.Unevaluated<>());
+    return new Lazy<>(new FlatMapComputation<>(this, f), unevaluated());
   }
 
   /** Internal marker computation for flatMap chains, enabling iterative evaluation in force(). */
