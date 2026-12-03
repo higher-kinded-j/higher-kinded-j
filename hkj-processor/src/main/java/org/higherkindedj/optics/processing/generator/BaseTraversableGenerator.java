@@ -21,10 +21,8 @@ import org.higherkindedj.optics.processing.util.ProcessorUtils;
  * generateModifyF} form that takes a {@link GenerationContext}. It adds helpers for the body {@code
  * generateModifyF} writes: {@link #getTypeArgumentName(RecordComponentElement, int,
  * GenerationContext)} names one of a component's type arguments, resolving a wildcard so that the
- * generated source compiles, and {@link #getTypeArgumentName(RecordComponentElement, int,
- * Function)} does the same with a naming of the caller's, for a body shared between forms. {@link
- * #generateConstructorArgs} writes the arguments that rebuild the record with one component
- * replaced.
+ * generated source compiles, and {@link #generateConstructorArgs} writes the arguments that rebuild
+ * the record with one component replaced.
  */
 public abstract class BaseTraversableGenerator implements TraversableGenerator {
 
@@ -49,10 +47,10 @@ public abstract class BaseTraversableGenerator implements TraversableGenerator {
   }
 
   /**
-   * {@link #getTypeArgumentName(RecordComponentElement, int, Function)}, with each type named as
-   * {@link ProcessorUtils#typeNameOf(Elements, TypeMirror)} names it, but with a deprecation read
-   * from {@code @Deprecated} alone. A package-private annotation is kept, which is right only where
-   * the file lands in the type's own package.
+   * {@link #getTypeArgumentName(RecordComponentElement, int, GenerationContext)}, but with each
+   * type named as {@link ProcessorUtils#typeNameOf(Elements, TypeMirror)} names it, with a
+   * deprecation read from {@code @Deprecated} alone. A package-private annotation is kept, which is
+   * right only where the file lands in the type's own package.
    *
    * @param component The record component to inspect.
    * @param index The type argument to read.
@@ -67,7 +65,7 @@ public abstract class BaseTraversableGenerator implements TraversableGenerator {
   @Deprecated(since = "0.6.0", forRemoval = true)
   @SuppressWarnings("removal") // delegates to the deprecated method until its removal
   protected TypeName getTypeArgumentName(final RecordComponentElement component, final int index) {
-    return getTypeArgumentName(component, index, ProcessorUtils::typeNameOf);
+    return typeArgumentName(component, index, ProcessorUtils::typeNameOf);
   }
 
   /**
@@ -89,17 +87,24 @@ public abstract class BaseTraversableGenerator implements TraversableGenerator {
   @SuppressWarnings("removal") // delegates to the deprecated method until its removal
   protected TypeName getTypeArgumentName(
       final RecordComponentElement component, final int index, final String targetPackage) {
-    return getTypeArgumentName(
+    return typeArgumentName(
         component, index, type -> ProcessorUtils.typeNameOf(type, targetPackage));
   }
 
   /**
-   * {@link #getTypeArgumentName(RecordComponentElement, int, Function)} for a file written where
-   * {@code context} says, each type named as {@link GenerationContext#typeNameOf} names it. A
-   * type-use annotation the file cannot write cleanly is left off: one its package cannot name, and
-   * one deprecated, by {@code @Deprecated} or by a javadoc {@code @deprecated} tag alone. A body
-   * written in {@link #generateModifyF(RecordComponentElement, ClassName, List, GenerationContext)}
-   * names its type arguments with this.
+   * One type argument of a container-like record component, named for a file written where {@code
+   * context} says, as {@link GenerationContext#typeNameOf} names it. A type-use annotation the file
+   * cannot write cleanly is left off: one its package cannot name, and one deprecated, by
+   * {@code @Deprecated} or by a javadoc {@code @deprecated} tag alone. A body written in {@link
+   * #generateModifyF(RecordComponentElement, ClassName, List, GenerationContext)} names its type
+   * arguments with this.
+   *
+   * <p>A wildcard argument is resolved to the type it stands for: {@code ? extends T} is named as
+   * {@code T} is, and {@code ?} or {@code ? super T} is named {@code Object}. A wildcard is not
+   * denotable on its own, so naming it verbatim would emit source that does not compile; the type
+   * it resolves to is both denotable and the one {@code @GenerateFocus} reads for the same
+   * component. A component with no argument at {@code index}, such as a raw one, is read as {@code
+   * Object} too, and the name is boxed.
    *
    * @param component The record component to inspect.
    * @param index The type argument to read.
@@ -110,31 +115,15 @@ public abstract class BaseTraversableGenerator implements TraversableGenerator {
    */
   protected TypeName getTypeArgumentName(
       final RecordComponentElement component, final int index, final GenerationContext context) {
-    return getTypeArgumentName(component, index, context::typeNameOf);
+    return typeArgumentName(component, index, context::typeNameOf);
   }
 
   /**
-   * One type argument of a container-like record component, named by {@code naming} so that it can
-   * be written into generated source.
-   *
-   * <p>A wildcard argument is resolved to the type it stands for: {@code ? extends T} is named as
-   * {@code naming} names {@code T}, and {@code ?} or {@code ? super T} is named {@code Object}. A
-   * wildcard is not denotable on its own, so naming it verbatim would emit source that does not
-   * compile; the type it resolves to is both denotable and the one {@code @GenerateFocus} reads for
-   * the same component. A component with no argument at {@code index}, such as a raw one, is read
-   * as {@code Object} too, and the name is boxed.
-   *
-   * <p>A body shared between the forms of {@code generateModifyF} reads its type arguments through
-   * this, with the naming each form hands it.
-   *
-   * @param component The record component to inspect.
-   * @param index The type argument to read.
-   * @param naming Names the type the argument stands for.
-   * @return The {@link TypeName} of that argument, or {@code Object} when the component has no such
-   *     argument.
-   * @since 0.6.0
+   * The type argument at {@code index}, resolved as {@link
+   * #getTypeArgumentName(RecordComponentElement, int, GenerationContext)} says, and named by {@code
+   * naming}.
    */
-  protected TypeName getTypeArgumentName(
+  private TypeName typeArgumentName(
       final RecordComponentElement component,
       final int index,
       final Function<? super TypeMirror, ? extends TypeName> naming) {

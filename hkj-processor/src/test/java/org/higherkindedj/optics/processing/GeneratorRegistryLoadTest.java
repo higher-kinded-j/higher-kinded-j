@@ -487,11 +487,12 @@ class GeneratorRegistryLoadTest {
 
   /**
    * A class file for {@code name}, implementing {@link TraversableGenerator} itself, with a public
-   * constructor and a {@code generateModifyF} for each of {@code forms}. A plugin built against an
-   * earlier release implements one form; javac compiles a plugin that implements none, as each form
-   * has a default.
+   * constructor, a {@code generateModifyF} for each of {@code forms} and a {@code helper} for each
+   * of {@code helpers}. A plugin built against an earlier release implements one form; javac
+   * compiles a plugin that implements none, as each form has a default.
    */
-  private static byte[] implementing(String name, MethodTypeDesc... forms) {
+  private static byte[] implementing(
+      String name, List<MethodTypeDesc> forms, List<MethodTypeDesc> helpers) {
     ClassDesc object = ConstantDescs.CD_Object;
     return ClassFile.of()
         .build(
@@ -516,17 +517,27 @@ class GeneratorRegistryLoadTest {
                     ClassFile.ACC_PUBLIC,
                     code -> code.aconst_null().areturn());
               }
+              for (MethodTypeDesc helper : helpers) {
+                type.withMethodBody("helper", helper, ClassFile.ACC_PUBLIC, code -> code.return_());
+              }
             });
   }
 
   @Test
-  @DisplayName(
-      "reports a plugin that implements no form of generateModifyF, and loads an older one")
+  @DisplayName("reports a plugin that implements no form of generateModifyF, and loads the others")
   void reportsAPluginThatImplementsNoForm(@TempDir Path dir) throws IOException {
     Map<String, byte[]> classes = new LinkedHashMap<>();
-    classes.put("plugin.Bodiless", implementing("plugin.Bodiless"));
+    classes.put("plugin.Bodiless", implementing("plugin.Bodiless", List.of(), List.of()));
     classes.put(
-        "plugin.OlderGenerator", implementing("plugin.OlderGenerator", FORM_WITH_NO_CONTEXT));
+        "plugin.OlderGenerator",
+        implementing("plugin.OlderGenerator", List.of(FORM_WITH_NO_CONTEXT), List.of()));
+    // Its methods cannot be read, as one names a class the path lacks, but loading it reads none.
+    classes.put(
+        "plugin.NamesAMissingClass",
+        implementing(
+            "plugin.NamesAMissingClass",
+            List.of(FORM_WITH_NO_CONTEXT),
+            List.of(MethodTypeDesc.of(ConstantDescs.CD_void, ClassDesc.of("com.lib.Missing")))));
     RecordingMessager messager = new RecordingMessager();
 
     List<TraversableGenerator> loaded;
@@ -543,7 +554,7 @@ class GeneratorRegistryLoadTest {
                 + " processor path.");
     assertThat(loaded)
         .extracting(generator -> generator.getClass().getName())
-        .contains("plugin.OlderGenerator")
+        .contains("plugin.OlderGenerator", "plugin.NamesAMissingClass")
         .doesNotContain("plugin.Bodiless");
   }
 }

@@ -180,7 +180,7 @@ ServiceLoader.load(TraversableGenerator.class)
     └── ... 28 more generators
 ```
 
-A plugin that cannot be loaded is reported as an error, once, and every other generator still loads. See [the message it prints](../optics/compiler_errors.md#traversablegenerator-plugin-cannot-be-loaded).
+A plugin that cannot be loaded is reported as an error, once, and every other generator still loads. See [the message it prints](../optics/compiler_errors.md#traversablegenerator-plugin-cannot-be-loaded). So is a plugin that implements no form of `generateModifyF`, which has no traversal body to write: see [its message](../optics/compiler_errors.md#traversablegenerator-plugin-implements-no-form-of-generatemodifyf).
 
 For each record component, the processor asks every loaded generator `supports(TypeMirror)`, and the highest-priority generator that answers `true` handles code generation for that field, wherever its registration entry lands. Generators rank themselves through `priority()`: `PRIORITY_OVERRIDE` (100) beats `PRIORITY_DEFAULT` (0) beats `PRIORITY_FALLBACK` (-100). Two generators claiming the same type at the same priority draw a compile-time warning naming both, and the first registered wins. The same resolution serves `@GenerateTraversals`, the Focus DSL's widening and `@ImportOptics`, so the three annotations always agree about which generator claims a type. The exceptions are the five types `@GenerateFocus` recognises by name, which it widens without asking a generator, and a primitive array, which it never widens.
 
@@ -284,8 +284,8 @@ public interface TraversableGenerator {
     }
 
     /**
-     * The same, with nothing to say where the file lands. The default throws, as a
-     * generator implements one form. Deprecated for removal in 0.7.0: implement the
+     * The same, with nothing to say where the file lands. The default throws, naming
+     * the context form to use instead. Deprecated for removal in 0.7.0: implement the
      * context form instead.
      */
     @Deprecated(since = "0.6.0", forRemoval = true)
@@ -294,7 +294,8 @@ public interface TraversableGenerator {
         ClassName recordClassName,
         List<? extends RecordComponentElement> allComponents) {
         throw new UnsupportedOperationException(
-            getClass().getName() + " implements no form of generateModifyF. ...");
+            getClass().getName() + " does not implement generateModifyF(...). Use the"
+                + " GenerationContext form, the form a generator implements.");
     }
 }
 ```
@@ -304,13 +305,13 @@ A body that writes out a component's type, such as a local it declares, is not a
 ~~~
 
 ~~~admonish note title="Which form to implement"
-A generator implements the context form alone. The two older forms are deprecated for removal in 0.7.0, with the naming helpers that take no `Elements`. Neither can name a type well. The form that takes no package is handed nothing to say where the file lands, so a type it writes loses its type-use annotations, `@Nullable` included. A generator written for an earlier release, which implements only an older form, runs unchanged through the defaults, naming types as it did, and its build reports a `[removal]` warning at each override. Move its body to the context form. A generator that implements no form compiles, since each form has a default, but hkj's processors [leave it out and report it](../optics/compiler_errors.md#traversablegenerator-plugin-implements-no-form-of-generatemodifyf). The other exception is a generator that extends a built-in one and overrides a form the built-in declares final. It no longer compiles, and a jar built before [cannot be loaded](../optics/compiler_errors.md#traversablegenerator-plugin-cannot-be-loaded).
+A generator implements the context form alone. The two older forms are deprecated for removal in 0.7.0, with the naming helpers that take no `Elements`. Neither can name a type well. The form that takes no package is handed nothing to say where the file lands, so a type it writes either loses its type-use annotations, `@Nullable` included, or keeps one the file cannot name. A generator written for an earlier release, which implements only an older form, runs unchanged through the defaults, naming types as it did, and its build reports a `[removal]` warning at each override. Move its body to the context form. A generator that implements no form compiles, since each form has a default, but hkj's processors [leave it out and report it](../optics/compiler_errors.md#traversablegenerator-plugin-implements-no-form-of-generatemodifyf). The other exception is a generator that extends a built-in one and overrides a form the built-in declares final. It no longer compiles, and a jar built before [cannot be loaded](../optics/compiler_errors.md#traversablegenerator-plugin-cannot-be-loaded).
 
 | Form of `generateModifyF` | Status | Its default |
 |---|---|---|
 | `(component, recordClassName, allComponents, context)` | The one a generator implements, and the one hkj's processors call | Calls the form below with `context.targetPackage()` |
 | `(component, recordClassName, allComponents, targetPackage)` | Deprecated for removal in 0.7.0 | Calls the form below |
-| `(component, recordClassName, allComponents)` | Deprecated for removal in 0.7.0 | Throws, as a generator implements one form |
+| `(component, recordClassName, allComponents)` | Deprecated for removal in 0.7.0 | Throws, naming the context form to use instead |
 ~~~
 
 ~~~admonish note title="Cardinality, the optic expression and @GenerateFocus"

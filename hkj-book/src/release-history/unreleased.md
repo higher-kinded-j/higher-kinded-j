@@ -368,7 +368,7 @@ Long `Free`, `State`, `Coyoneda` and `FreeAp` programs run without overflowing t
 | `ProcessorUtils.typeNameOf`, `resolvedTypeNameOf` and `typeVariableOf(parameter, targetPackage)`, in their forms that take no `Elements` | The same call with the round's `Elements` first, from `context.elements()` in a generator. In a generator, `context.typeNameOf(type)` replaces `typeNameOf(type, targetPackage)` | By hand |
 | `ProcessorUtils.typeVariableOf(parameter)` | `typeVariableOf(elements, parameter, targetPackage)` | By hand |
 | `TraversableGenerator.generateModifyF(component, recordClassName, allComponents)` and `generateModifyF(component, recordClassName, allComponents, targetPackage)`, with the built-in generators' final forms of them | The `GenerationContext` form, the one a generator implements, naming each type with `context.typeNameOf(type)`; `context.targetPackage()` is the package the `String` form is handed | By hand |
-| `BaseTraversableGenerator.getTypeArgumentName(component, index)` and `getTypeArgumentName(component, index, targetPackage)` | `getTypeArgumentName(component, index, context)`, or `getTypeArgumentName(component, index, naming)` in a body shared with the three-argument form | By hand |
+| `BaseTraversableGenerator.getTypeArgumentName(component, index)` and `getTypeArgumentName(component, index, targetPackage)` | `getTypeArgumentName(component, index, context)` | By hand |
 | `BaseTraversableGenerator.getGenericTypeName(component)`, with `ValidatedGenerator`'s | `getTypeArgumentName(component, 0, context)`, or index 1 for a `Validated` | By hand |
 
 ---
