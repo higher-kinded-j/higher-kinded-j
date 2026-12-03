@@ -102,6 +102,13 @@ public class PathSourceProcessor extends AbstractProcessor {
   private static final ClassName MONAD = ClassName.get("org.higherkindedj.hkt", "Monad");
   private static final ClassName MONAD_ERROR = ClassName.get("org.higherkindedj.hkt", "MonadError");
 
+  /** The mark on the RECOVERABLE of and pure that take a Monad beside the MonadError. */
+  private static final AnnotationSpec DEPRECATED_FOR_REMOVAL =
+      AnnotationSpec.builder(Deprecated.class)
+          .addMember("since", "$S", "0.6.0")
+          .addMember("forRemoval", "true")
+          .build();
+
   /** The types waiting for a value a later round brings (see {@link WaitingEffects}). */
   private final WaitingEffects waiting = new WaitingEffects(PathSource.class);
 
@@ -318,12 +325,22 @@ public class PathSourceProcessor extends AbstractProcessor {
     // Add constructor
     classBuilder.addMethod(buildConstructor(kindType, monadType, recovers, witnessType, errorType));
 
-    // Add factory methods
-    classBuilder.addMethod(
-        buildOfFactory(
-            pathClassName, kindType, monadType, recovers, witnessType, errorType, typeA));
-    classBuilder.addMethod(
-        buildPureFactory(pathClassName, monadType, recovers, witnessType, errorType, typeA));
+    // Add factory methods. A MonadError is a Monad, so at RECOVERABLE of and pure take it alone,
+    // and the forms that take a Monad beside it are deprecated.
+    if (recovers) {
+      ParameterizedTypeName monadErrorType =
+          ParameterizedTypeName.get(MONAD_ERROR, witnessType, errorType);
+      classBuilder.addMethod(
+          buildRecoverableOfFactory(pathClassName, kindType, monadErrorType, typeA));
+      classBuilder.addMethod(
+          buildDeprecatedOfFactory(pathClassName, kindType, monadType, monadErrorType, typeA));
+      classBuilder.addMethod(buildRecoverablePureFactory(pathClassName, monadErrorType, typeA));
+      classBuilder.addMethod(
+          buildDeprecatedPureFactory(pathClassName, monadType, monadErrorType, typeA));
+    } else {
+      classBuilder.addMethod(buildOfFactory(pathClassName, kindType, monadType, typeA));
+      classBuilder.addMethod(buildPureFactory(pathClassName, monadType, typeA));
+    }
 
     // Add run() method
     classBuilder.addMethod(buildRunMethod(kindType));
@@ -697,7 +714,8 @@ public class PathSourceProcessor extends AbstractProcessor {
                   + ProcessorUtils.simpleTypeName(witness)
                   + ", "
                   + errorName
-                  + ">, so existing calls must pass one. Otherwise remove errorType."
+                  + "> in place of the Monad, so existing calls must pass one. Otherwise"
+                  + " remove errorType."
               : "Remove errorType; RECOVERABLE would refuse it, since "
                   + errorTypeProblem(errorType)
                   + ".");
@@ -853,81 +871,156 @@ public class PathSourceProcessor extends AbstractProcessor {
     return builder.build();
   }
 
+  private static MethodSpec.Builder factory(
+      String name, String pathClassName, TypeVariableName typeA) {
+    return MethodSpec.methodBuilder(name)
+        .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+        .addTypeVariable(typeA)
+        .returns(ParameterizedTypeName.get(ClassName.get("", pathClassName), typeA));
+  }
+
   private MethodSpec buildOfFactory(
       String pathClassName,
       ParameterizedTypeName kindType,
       ParameterizedTypeName monadType,
-      boolean recovers,
-      TypeName witnessType,
-      TypeName errorType,
       TypeVariableName typeA) {
-    ClassName pathClass = ClassName.get("", pathClassName);
-
-    MethodSpec.Builder builder =
-        MethodSpec.methodBuilder("of")
-            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
-            .addTypeVariable(typeA)
-            .returns(ParameterizedTypeName.get(pathClass, typeA))
-            .addParameter(kindType, "kind")
-            .addParameter(monadType, "monad")
-            .addJavadoc(
-                "Creates a new $L wrapping the given Kind value.\n\n"
-                    + "@param kind the Kind value to wrap; must not be null\n"
-                    + "@param monad the Monad instance; must not be null\n"
-                    + "@param <A> the value type\n"
-                    + "@return a new $L\n",
-                pathClassName,
-                pathClassName);
-
-    if (recovers) {
-      ParameterizedTypeName monadErrorType =
-          ParameterizedTypeName.get(MONAD_ERROR, witnessType, errorType);
-      builder.addParameter(monadErrorType, "monadError");
-      builder.addJavadoc("@param monadError the MonadError instance; must not be null\n");
-      builder.addStatement("return new $L<>(kind, monad, monadError)", pathClassName);
-    } else {
-      builder.addStatement("return new $L<>(kind, monad)", pathClassName);
-    }
-
-    return builder.build();
+    return factory("of", pathClassName, typeA)
+        .addParameter(kindType, "kind")
+        .addParameter(monadType, "monad")
+        .addJavadoc(
+            "Creates a new $L wrapping the given Kind value.\n\n"
+                + "@param kind the Kind value to wrap; must not be null\n"
+                + "@param monad the Monad instance; must not be null\n"
+                + "@param <A> the value type\n"
+                + "@return a new $L\n",
+            pathClassName,
+            pathClassName)
+        .addStatement("return new $L<>(kind, monad)", pathClassName)
+        .build();
   }
 
   private MethodSpec buildPureFactory(
+      String pathClassName, ParameterizedTypeName monadType, TypeVariableName typeA) {
+    return factory("pure", pathClassName, typeA)
+        .addParameter(typeA, "value")
+        .addParameter(monadType, "monad")
+        .addJavadoc(
+            "Creates a new $L containing the given value.\n\n"
+                + "@param value the value to wrap\n"
+                + "@param monad the Monad instance; must not be null\n"
+                + "@param <A> the value type\n"
+                + "@return a new $L\n",
+            pathClassName,
+            pathClassName)
+        .addStatement("return new $L<>(monad.of(value), monad)", pathClassName)
+        .build();
+  }
+
+  /** At RECOVERABLE, of takes the MonadError alone, which composes the Path as its Monad too. */
+  private MethodSpec buildRecoverableOfFactory(
+      String pathClassName,
+      ParameterizedTypeName kindType,
+      ParameterizedTypeName monadErrorType,
+      TypeVariableName typeA) {
+    return factory("of", pathClassName, typeA)
+        .addParameter(kindType, "kind")
+        .addParameter(monadErrorType, "monadError")
+        .addJavadoc(
+            "Creates a new $L wrapping the given Kind value.\n\n"
+                + "@param kind the Kind value to wrap; must not be null\n"
+                + "@param monadError the MonadError instance, which composes the Path as its Monad"
+                + " and recovers from its errors; must not be null\n"
+                + "@param <A> the value type\n"
+                + "@return a new $L\n",
+            pathClassName,
+            pathClassName)
+        .addStatement("$T.requireNonNull(monadError, $S)", OBJECTS, "monadError must not be null")
+        .addStatement("return new $L<>(kind, monadError, monadError)", pathClassName)
+        .build();
+  }
+
+  /** At RECOVERABLE, pure takes the MonadError alone, which composes the Path as its Monad too. */
+  private MethodSpec buildRecoverablePureFactory(
+      String pathClassName, ParameterizedTypeName monadErrorType, TypeVariableName typeA) {
+    return factory("pure", pathClassName, typeA)
+        .addParameter(typeA, "value")
+        .addParameter(monadErrorType, "monadError")
+        .addJavadoc(
+            "Creates a new $L containing the given value.\n\n"
+                + "@param value the value to wrap\n"
+                + "@param monadError the MonadError instance, which composes the Path as its Monad"
+                + " and recovers from its errors; must not be null\n"
+                + "@param <A> the value type\n"
+                + "@return a new $L\n",
+            pathClassName,
+            pathClassName)
+        .addStatement("$T.requireNonNull(monadError, $S)", OBJECTS, "monadError must not be null")
+        .addStatement(
+            "return new $L<>(monadError.of(value), monadError, monadError)", pathClassName)
+        .build();
+  }
+
+  /**
+   * The form of of that RECOVERABLE generated before 0.6.0, deprecated for removal. It keeps its
+   * body, so a caller that passes two instances still composes with the one and recovers with the
+   * other until it moves to the one-instance form.
+   */
+  private MethodSpec buildDeprecatedOfFactory(
+      String pathClassName,
+      ParameterizedTypeName kindType,
+      ParameterizedTypeName monadType,
+      ParameterizedTypeName monadErrorType,
+      TypeVariableName typeA) {
+    return factory("of", pathClassName, typeA)
+        .addAnnotation(DEPRECATED_FOR_REMOVAL)
+        .addParameter(kindType, "kind")
+        .addParameter(monadType, "monad")
+        .addParameter(monadErrorType, "monadError")
+        .addJavadoc(
+            "Creates a new $L wrapping the given Kind value.\n\n"
+                + "@param kind the Kind value to wrap; must not be null\n"
+                + "@param monad the Monad instance; must not be null\n"
+                + "@param monadError the MonadError instance; must not be null\n"
+                + "@param <A> the value type\n"
+                + "@return a new $L\n"
+                + "@deprecated since 0.6.0, scheduled for removal in 0.7.0. A {@code MonadError} is a"
+                + " {@code Monad}, so pass it alone to {@link #of($T, $T)}.\n",
+            pathClassName,
+            pathClassName,
+            KIND,
+            MONAD_ERROR)
+        .addStatement("return new $L<>(kind, monad, monadError)", pathClassName)
+        .build();
+  }
+
+  /**
+   * The form of pure that RECOVERABLE generated before 0.6.0, deprecated for removal. It keeps its
+   * body, as {@link #buildDeprecatedOfFactory} does.
+   */
+  private MethodSpec buildDeprecatedPureFactory(
       String pathClassName,
       ParameterizedTypeName monadType,
-      boolean recovers,
-      TypeName witnessType,
-      TypeName errorType,
+      ParameterizedTypeName monadErrorType,
       TypeVariableName typeA) {
-    ClassName pathClass = ClassName.get("", pathClassName);
-
-    MethodSpec.Builder builder =
-        MethodSpec.methodBuilder("pure")
-            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
-            .addTypeVariable(typeA)
-            .returns(ParameterizedTypeName.get(pathClass, typeA))
-            .addParameter(typeA, "value")
-            .addParameter(monadType, "monad")
-            .addJavadoc(
-                "Creates a new $L containing the given value.\n\n"
-                    + "@param value the value to wrap\n"
-                    + "@param monad the Monad instance; must not be null\n"
-                    + "@param <A> the value type\n"
-                    + "@return a new $L\n",
-                pathClassName,
-                pathClassName);
-
-    if (recovers) {
-      ParameterizedTypeName monadErrorType =
-          ParameterizedTypeName.get(MONAD_ERROR, witnessType, errorType);
-      builder.addParameter(monadErrorType, "monadError");
-      builder.addJavadoc("@param monadError the MonadError instance; must not be null\n");
-      builder.addStatement("return new $L<>(monad.of(value), monad, monadError)", pathClassName);
-    } else {
-      builder.addStatement("return new $L<>(monad.of(value), monad)", pathClassName);
-    }
-
-    return builder.build();
+    return factory("pure", pathClassName, typeA)
+        .addAnnotation(DEPRECATED_FOR_REMOVAL)
+        .addParameter(typeA, "value")
+        .addParameter(monadType, "monad")
+        .addParameter(monadErrorType, "monadError")
+        .addJavadoc(
+            "Creates a new $L containing the given value.\n\n"
+                + "@param value the value to wrap\n"
+                + "@param monad the Monad instance; must not be null\n"
+                + "@param monadError the MonadError instance; must not be null\n"
+                + "@param <A> the value type\n"
+                + "@return a new $L\n"
+                + "@deprecated since 0.6.0, scheduled for removal in 0.7.0. A {@code MonadError} is a"
+                + " {@code Monad}, so pass it alone to {@link #pure(Object, $T)}.\n",
+            pathClassName,
+            pathClassName,
+            MONAD_ERROR)
+        .addStatement("return new $L<>(monad.of(value), monad, monadError)", pathClassName)
+        .build();
   }
 
   private MethodSpec buildRunMethod(ParameterizedTypeName kindType) {

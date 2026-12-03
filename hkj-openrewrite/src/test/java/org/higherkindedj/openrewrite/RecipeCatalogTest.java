@@ -93,7 +93,8 @@ class RecipeCatalogTest {
             "org.higherkindedj.openrewrite.AddWidenFieldsForNavigatedContainersRecipe",
             "org.higherkindedj.openrewrite.ReplaceUntypedPathShortcutsRecipe",
             "org.higherkindedj.openrewrite.ReplaceParCollectWithToListRecipe",
-            "org.higherkindedj.openrewrite.FindDeprecatedFoldFailureFirstRecipe");
+            "org.higherkindedj.openrewrite.FindDeprecatedFoldFailureFirstRecipe",
+            "org.higherkindedj.openrewrite.DropPathSourceMonadArgumentRecipe");
   }
 
   @Test

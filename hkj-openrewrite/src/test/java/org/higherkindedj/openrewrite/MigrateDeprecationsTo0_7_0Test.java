@@ -14,7 +14,8 @@ import org.openrewrite.test.RewriteTest;
  * Tests for the declarative {@code MigrateDeprecationsTo0_7_0} recipe, against the real hkj-core
  * and hkj-api. {@link ReplaceParCollectWithToListRecipeTest} covers its {@code parCollect} recipe,
  * {@link ReplaceNaturalTransformationWithNaturalTest} its {@code Natural} recipe and {@link
- * RenameWriterPathListenToTellTest} its {@code WriterPath.listen} recipe.
+ * RenameWriterPathListenToTellTest} its {@code WriterPath.listen} recipe, and {@link
+ * DropPathSourceMonadArgumentRecipeTest} its {@code @PathSource} factory recipe.
  */
 @DisplayName("MigrateDeprecationsTo0_7_0")
 class MigrateDeprecationsTo0_7_0Test implements RewriteTest {
@@ -266,6 +267,66 @@ class MigrateDeprecationsTo0_7_0Test implements RewriteTest {
             class Usage {
                 WriterPath<List<String>, Integer> ship(WriterPath<List<String>, Integer> paid) {
                     return paid.tell(List.of("shipped"));
+                }
+            }
+            """));
+  }
+
+  @Test
+  @DisplayName("A RECOVERABLE @PathSource Path's of drops the Monad when the group runs")
+  void dropsThePathSourceMonadArgument() {
+    rewriteRun(
+        java(
+            """
+            package com.example;
+
+            import org.higherkindedj.hkt.Kind;
+            import org.higherkindedj.hkt.Monad;
+            import org.higherkindedj.hkt.MonadError;
+            import org.higherkindedj.hkt.Unit;
+            import org.higherkindedj.hkt.maybe.MaybeKind;
+
+            public final class OptPath<A> {
+              public static <A> OptPath<A> of(
+                  Kind<MaybeKind.Witness, A> kind, MonadError<MaybeKind.Witness, Unit> monadError) {
+                return null;
+              }
+
+              @Deprecated(since = "0.6.0", forRemoval = true)
+              public static <A> OptPath<A> of(
+                  Kind<MaybeKind.Witness, A> kind,
+                  Monad<MaybeKind.Witness> monad,
+                  MonadError<MaybeKind.Witness, Unit> monadError) {
+                return null;
+              }
+            }
+            """),
+        java(
+            """
+            package com.example;
+
+            import static org.higherkindedj.hkt.maybe.MaybeKindHelper.MAYBE;
+
+            import org.higherkindedj.hkt.maybe.Maybe;
+            import org.higherkindedj.hkt.maybe.MaybeMonad;
+
+            class Usage {
+                OptPath<String> reserved() {
+                    return OptPath.of(MAYBE.widen(Maybe.just("SKU-42")), MaybeMonad.INSTANCE, MaybeMonad.INSTANCE);
+                }
+            }
+            """,
+            """
+            package com.example;
+
+            import static org.higherkindedj.hkt.maybe.MaybeKindHelper.MAYBE;
+
+            import org.higherkindedj.hkt.maybe.Maybe;
+            import org.higherkindedj.hkt.maybe.MaybeMonad;
+
+            class Usage {
+                OptPath<String> reserved() {
+                    return OptPath.of(MAYBE.widen(Maybe.just("SKU-42")), MaybeMonad.INSTANCE);
                 }
             }
             """));

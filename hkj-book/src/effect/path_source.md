@@ -128,8 +128,8 @@ TracedPath<Integer> discounted = priced.via(pence -> Path.just(pence - 200));
 ~~~admonish tip title="You can ship now"
 You can give your library's effect a Path of its own: annotate the type, build, and compose with
 `map`, `via` and `run`. If your effect can fail, read [Recovery with `errorType`](#recovery-with-errortype)
-before you ship: `RECOVERABLE` changes what `of` and `pure` take, and a factory of your own keeps
-your callers clear of that. The rest of the page is for when you need more.
+before you ship. At `RECOVERABLE`, `of` and `pure` take a `MonadError` in place of the `Monad`,
+and a factory of your own keeps your callers clear of that. The rest of the page is for when you need more.
 ~~~
 
 ---
@@ -215,15 +215,19 @@ to `RECOVERABLE`. The example's `Outcome` holds either a value or a `Problem`:
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/pathsource/Outcome.java:outcome}}
 ```
 
-**At `RECOVERABLE`, `of` and `pure` take a `MonadError` as well as the `Monad`.** `MonadError`
-extends `Monad`, so one instance serves both: `OutcomeMonad` implements
-`MonadError<OutcomeKind.Witness, Problem>`, and the example passes it as each. `recover`,
+**At `RECOVERABLE`, `of` and `pure` take a `MonadError` in place of the `Monad`.** `MonadError`
+extends `Monad`, so the one instance composes the Path and recovers it: `OutcomeMonad` implements
+`MonadError<OutcomeKind.Witness, Problem>`, and the example passes it once. `recover`,
 `recoverWith` and `mapError` then take functions of a `Problem`, so javac checks what each does
 with it:
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/pathsource/PathSourceBook.java:recover}}
 ```
+
+Code written before 0.6.0 passes the instance twice, to forms of `of` and `pure` that are now
+deprecated. The [0.7.0 deprecation migration](../tooling/openrewrite.md#070-deprecation-migration)
+drops the extra argument.
 
 A function written for another error type does not compile. The error reads
 `Function<String,String> cannot be converted to Function<? super Problem,? extends String>`:
@@ -265,8 +269,8 @@ public sealed interface Outcome<A> extends OutcomeKind<A> {
 Note: @PathSource: errorType 'Problem' has no effect on the generated 'OutcomePath'. The default
 capability, CHAINABLE, generates no recovery methods; recover, recoverWith and mapError are
 generated only for RECOVERABLE. For them, set capability = PathSource.Capability.RECOVERABLE: of
-and pure then take a MonadError<OutcomeKind.Witness, Problem>, so existing calls must pass one.
-Otherwise remove errorType.
+and pure then take a MonadError<OutcomeKind.Witness, Problem> in place of the Monad, so existing
+calls must pass one. Otherwise remove errorType.
 ```
 
 The other half, `RECOVERABLE` with no `errorType`, draws a note that opens
@@ -466,7 +470,7 @@ Path.free(program, ConsoleOpFunctor.instance()), then remove @PathSource.
 ~~~admonish info title="Key Takeaways"
 * **Only `GenericPath` goes into `ForPath`**, or comes from `Path.from` and a `PathProvider`; `Path.generic` takes a generated Path's `Kind` back to one
 * **A generated Path is a named type**, `TracedPath<A>`, whose `via` javac holds to itself
-* **`of` and `pure` take your `Monad`**, at every level, and the `MonadError` too at `RECOVERABLE`
+* **`of` and `pure` take your `Monad`**, at every level, or at `RECOVERABLE` your `MonadError`, which is one
 * **Recovery needs both `errorType` and `RECOVERABLE`**; either alone draws a note and no recovery
 * **The annotated type names the Path**: the witness is what it wraps, and the `Monad` what composes it
 ~~~

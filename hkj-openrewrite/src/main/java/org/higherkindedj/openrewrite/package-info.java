@@ -127,6 +127,15 @@
  *       package's {@code NaturalTransformation} to {@code Natural}, which it extends, and {@code
  *       FreePath.foldMapWith} and {@code FreeApPath.foldMapWith} to {@code foldMap} and {@code
  *       foldMapKind}
+ *   <li>{@code org.higherkindedj.openrewrite.RenameWriterPathListenToTell} - {@code
+ *       WriterPath.listen(log)} to {@code tell(log)}, which appends the same log
+ *   <li>{@code org.higherkindedj.openrewrite.MoveHttpHeaderCarrierToHttpPackage} - The Spring
+ *       integration's {@code web.returnvalue.HttpHeaderCarrier} to {@code http.HttpHeaderCarrier},
+ *       which it extends
+ *   <li>{@code org.higherkindedj.openrewrite.DropPathSourceMonadArgumentRecipe} - A {@code
+ *       RECOVERABLE @PathSource} Path's {@code of(kind, monad, monadError)} and {@code pure(value,
+ *       monad, monadError)} to {@code of(kind, monadError)} and {@code pure(value, monadError)},
+ *       where the call passes one instance twice
  * </ul>
  *
  * <h2>Usage</h2>

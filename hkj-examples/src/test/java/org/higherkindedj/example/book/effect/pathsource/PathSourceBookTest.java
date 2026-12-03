@@ -160,8 +160,7 @@ class PathSourceBookTest {
   class OutcomePathTest {
 
     private static OutcomePath<String> reservation() {
-      return OutcomePath.of(
-          PathSourceBook.reserve("SKU-42"), OutcomeMonad.INSTANCE, OutcomeMonad.INSTANCE);
+      return OutcomePath.of(PathSourceBook.reserve("SKU-42"), OutcomeMonad.INSTANCE);
     }
 
     @Test
@@ -172,10 +171,7 @@ class PathSourceBookTest {
               reservation()
                   .recoverWith(
                       problem ->
-                          OutcomePath.of(
-                              PathSourceBook.reserve("SKU-7"),
-                              OutcomeMonad.INSTANCE,
-                              OutcomeMonad.INSTANCE))
+                          OutcomePath.of(PathSourceBook.reserve("SKU-7"), OutcomeMonad.INSTANCE))
                   .run());
 
       assertThat(result).isEqualTo(new Outcome.Ok<>("reserved SKU-7"));
@@ -186,14 +182,10 @@ class PathSourceBookTest {
     void failureStopsViaAndRecoverLeavesSuccess() {
       Outcome<String> stopped =
           OUTCOME.narrow(
-              reservation()
-                  .via(
-                      reserved ->
-                          OutcomePath.pure("paid", OutcomeMonad.INSTANCE, OutcomeMonad.INSTANCE))
-                  .run());
+              reservation().via(reserved -> OutcomePath.pure("paid", OutcomeMonad.INSTANCE)).run());
       Outcome<String> kept =
           OUTCOME.narrow(
-              OutcomePath.pure("reserved SKU-7", OutcomeMonad.INSTANCE, OutcomeMonad.INSTANCE)
+              OutcomePath.pure("reserved SKU-7", OutcomeMonad.INSTANCE)
                   .recover(problem -> "unused")
                   .run());
 

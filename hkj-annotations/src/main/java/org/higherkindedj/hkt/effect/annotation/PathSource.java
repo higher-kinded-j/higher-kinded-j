@@ -30,8 +30,10 @@ import java.lang.annotation.Target;
  * }</pre>
  *
  * <p>This generates {@code ApiResultPath<A>}, whose {@code of} and {@code pure} factories take a
- * {@code MonadError<ApiResultKind.Witness, ApiError>} as well as the {@code Monad}, and which has
- * {@code recover}, {@code recoverWith} and {@code mapError} beside the chaining methods.
+ * {@code MonadError<ApiResultKind.Witness, ApiError>} in place of the {@code Monad}, since a {@code
+ * MonadError} is a {@code Monad}, and which has {@code recover}, {@code recoverWith} and {@code
+ * mapError} beside the chaining methods. The forms that take a {@code Monad} and a {@code
+ * MonadError} are deprecated for removal.
  *
  * <p>The annotated type gives the Path its name, and the generated Javadoc links to it. The
  * processor reads none of its methods, such as the {@code map} and {@code flatMap} in the example,
@@ -85,10 +87,10 @@ public @interface PathSource {
    *
    * <p>Recovery methods are generated only when this is given and {@link #capability()} is {@link
    * Capability#RECOVERABLE}: the generated {@code of} and {@code pure} then take a {@code
-   * MonadError} over it, so it must be a reference type, and one a class literal names fully: a
-   * class literal can name only a generic type's raw type, and no {@code MonadError} over a
-   * parameterised type could be passed for the raw one. With any other capability it is not used,
-   * and the processor reports a note saying so.
+   * MonadError} over it in place of the {@code Monad}, so it must be a reference type, and one a
+   * class literal names fully: a class literal can name only a generic type's raw type, and no
+   * {@code MonadError} over a parameterised type could be passed for the raw one. With any other
+   * capability it is not used, and the processor reports a note saying so.
    *
    * <p>Use {@link Void} to indicate no error type (the default).
    *
