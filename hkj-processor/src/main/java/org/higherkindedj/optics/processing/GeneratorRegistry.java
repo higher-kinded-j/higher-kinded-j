@@ -6,6 +6,7 @@ import com.palantir.javapoet.ClassName;
 import java.io.IOException;
 import java.lang.ref.Reference;
 import java.lang.ref.WeakReference;
+import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -174,11 +175,13 @@ public final class GeneratorRegistry {
       }
       readFailuresInARow = 0;
       try {
-        // ServiceLoader hands each provider class on once, so each is reported once.
-        if (implementsGenerateModifyF(provider.type())) {
-          loaded.add(provider.get());
+        // The instance's class, not provider.type(), which names a provider() factory's declared
+        // return type. ServiceLoader hands each provider on once, so each is reported once.
+        TraversableGenerator generator = provider.get();
+        if (implementsGenerateModifyF(generator.getClass())) {
+          loaded.add(generator);
         } else {
-          messager.printMessage(Diagnostic.Kind.ERROR, implementsNoForm(provider.type()));
+          messager.printMessage(Diagnostic.Kind.ERROR, implementsNoForm(generator.getClass()));
         }
       } catch (ServiceConfigurationError | LinkageError failure) {
         report(failure, false, reported, messager);
@@ -199,9 +202,19 @@ public final class GeneratorRegistry {
    * Whether {@code type} implements a form of {@code generateModifyF}, so that it has a body to
    * write. Each form has a default, and the defaults reach one another, ending in one that throws,
    * so a plugin that implements none compiles, and fails only once a record asks it for a body.
+   *
+   * <p>Reading a class's methods loads every type each of them names, which loading the plugin does
+   * not, so a plugin whose other methods name a class the processor path lacks cannot be read. It
+   * is loaded unchecked, as it was before the check.
    */
   private static boolean implementsGenerateModifyF(Class<?> type) {
-    return Arrays.stream(type.getMethods())
+    final Method[] methods;
+    try {
+      methods = type.getMethods();
+    } catch (LinkageError unreadable) {
+      return true;
+    }
+    return Arrays.stream(methods)
         .filter(method -> method.getName().equals("generateModifyF"))
         .filter(method -> method.getDeclaringClass() != TraversableGenerator.class)
         .anyMatch(method -> GENERATE_MODIFY_F_FORMS.contains(List.of(method.getParameterTypes())));

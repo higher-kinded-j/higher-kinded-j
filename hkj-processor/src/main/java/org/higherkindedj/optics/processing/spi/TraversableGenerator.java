@@ -21,7 +21,8 @@ import org.higherkindedj.optics.processing.util.ProcessorUtils;
  * interface to add support for new traversable container types to the TraversalProcessor: {@link
  * #supports} says which types the generator handles, and {@link
  * #generateModifyF(RecordComponentElement, ClassName, List, GenerationContext)} writes the body of
- * the traversal for one of them.
+ * the traversal for one of them. Only {@code supports} has no default, but this is not a functional
+ * interface: a lambda implements no form of {@code generateModifyF}, so it has no body to write.
  *
  * <p>Implementations may also override the default methods {@link #getCardinality()}, {@link
  * #generateOpticExpression()}, and {@link #getRequiredImports()} to participate in Focus DSL path
@@ -254,8 +255,9 @@ public interface TraversableGenerator {
    * #generateModifyF(RecordComponentElement, ClassName, List, String)}, so a generator written for
    * an earlier release that implements only this form runs as it did.
    *
-   * <p>The default throws, as a generator implements one of the forms, and hkj's processors refuse
-   * to load one that implements none.
+   * <p>The default throws. A caller uses the {@link GenerationContext} form, which a generator
+   * implements, and hkj's processors refuse to load a generator that implements no form, so they
+   * never reach this default.
    *
    * @param component The record component being processed (e.g., the 'items' field).
    * @param recordClassName The ClassName of the record containing the component.
@@ -273,8 +275,10 @@ public interface TraversableGenerator {
       List<? extends RecordComponentElement> allComponents) {
     throw new UnsupportedOperationException(
         getClass().getName()
-            + " implements no form of generateModifyF. Implement generateModifyF(RecordComponentElement,"
-            + " ClassName, List, GenerationContext).");
+            + " does not implement generateModifyF(RecordComponentElement, ClassName, List), which"
+            + " is deprecated for removal in 0.7.0. Use generateModifyF(RecordComponentElement,"
+            + " ClassName, List, GenerationContext), the form a generator implements and hkj's"
+            + " processors call.");
   }
 
   /**

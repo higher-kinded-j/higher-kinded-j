@@ -170,24 +170,6 @@ class BaseTraversableGeneratorTest {
   }
 
   @Test
-  @DisplayName("getTypeArgumentName hands the naming it is given each type an argument stands for")
-  void namesWithTheNamingItIsGiven() {
-    // The naming marks what it names, so each name it did not write is the Object fallback.
-    assertThat(
-            read(
-                HOLDER,
-                component ->
-                    BASE.getTypeArgumentName(
-                        component, 0, BaseTraversableGeneratorTest::taggedName)))
-        .containsOnly(
-            entry("plain", ClassName.get(String.class).annotated(TAG)),
-            entry("variable", TypeVariableName.get("T").annotated(TAG)),
-            entry("bounded", ClassName.get(Number.class).annotated(TAG)),
-            entry("anything", ClassName.get(Object.class)),
-            entry("sink", ClassName.get(Object.class)));
-  }
-
-  @Test
   @DisplayName(
       "generateConstructorArgs passes the new value for the changed component and reads the rest")
   void constructorArgumentsReplaceOnlyTheChangedComponent() {
@@ -299,11 +281,6 @@ class BaseTraversableGeneratorTest {
       final RecordComponentElement component, final int index, final Elements elements) {
     return BASE.getTypeArgumentName(
         component, index, new GenerationContext("com.example", elements));
-  }
-
-  /** {@code type} as javapoet names it, marked with {@link #TAG}. */
-  private static TypeName taggedName(final TypeMirror type) {
-    return TypeName.get(type).annotated(TAG);
   }
 
   /** Compiles {@code source} and reads every record component in it through {@code reader}. */

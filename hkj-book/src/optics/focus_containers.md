@@ -311,7 +311,7 @@ public final class ResultGenerator extends BaseTraversableGenerator {
 }
 ```
 
-`supports` is the only member without a default, so a generator that omits it will not compile. `generateModifyF` has older forms, deprecated, whose defaults keep a generator written for an earlier release running. A generator that implements no form of it compiles, but the processors leave it out and report it. `BaseTraversableGenerator` supplies the type-argument and constructor-argument helpers, not these.
+`supports` is the only member without a default, so a generator that omits it will not compile. `generateModifyF` has older forms, deprecated, whose defaults keep a generator written for an earlier release running. A generator that implements no form of it compiles, but the processors [leave it out and report it](compiler_errors.md#traversablegenerator-plugin-implements-no-form-of-generatemodifyf). `BaseTraversableGenerator` supplies the type-argument and constructor-argument helpers, not `supports` or `generateModifyF`.
 
 `@ServiceProvider` (from Avaje) writes the `META-INF/services` entry and checks the `module-info.java` `provides` clause for you. Once the generator is on the annotation processor path, any `@GenerateFocus` record with a `Result<E, A>` field generates an `AffinePath` that calls `.some(ResultAffines.success())`.
 

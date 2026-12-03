@@ -15,6 +15,7 @@ import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
+import javax.lang.model.util.Elements;
 import org.higherkindedj.optics.processing.generator.basejdk.ArrayGenerator;
 import org.higherkindedj.optics.processing.generator.hkj.EitherGenerator;
 import org.higherkindedj.optics.processing.generator.pcollections.PBagGenerator;
@@ -24,6 +25,7 @@ import org.higherkindedj.optics.processing.generator.pcollections.PSortedMapValu
 import org.higherkindedj.optics.processing.generator.pcollections.PSortedSetGenerator;
 import org.higherkindedj.optics.processing.generator.pcollections.PStackGenerator;
 import org.higherkindedj.optics.processing.generator.pcollections.PVectorGenerator;
+import org.higherkindedj.optics.processing.spi.GenerationContext;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -139,11 +141,22 @@ class TypeExtractionFallbackTest {
 
     @Test
     @DisplayName("generateModifyF falls back to Object for non-ArrayType component")
-    @SuppressWarnings("removal") // exercises the deprecated method until its removal
     void fallsBackToObjectForNonArrayType() {
       var gen = new ArrayGenerator();
       var component = componentOf("items", nonDeclaredType());
-      var code = gen.generateModifyF(component, DUMMY_CLASS, List.of(component));
+      // The fallback names no type, so the context's element utilities are never read.
+      var unread =
+          proxy(
+              Elements.class,
+              (proxy, method, args) -> {
+                throw new UnsupportedOperationException(method.getName());
+              });
+      var code =
+          gen.generateModifyF(
+              component,
+              DUMMY_CLASS,
+              List.of(component),
+              new GenerationContext("com.example", unread));
       assertNotNull(code);
       assertTrue(code.toString().contains("Object"));
     }

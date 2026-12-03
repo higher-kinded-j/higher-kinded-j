@@ -240,8 +240,10 @@ class TraversableGeneratorTest {
               () -> bodiless.generateModifyF(component, holder, List.of(), context));
       assertEquals(
           bodiless.getClass().getName()
-              + " implements no form of generateModifyF. Implement"
-              + " generateModifyF(RecordComponentElement, ClassName, List, GenerationContext).",
+              + " does not implement generateModifyF(RecordComponentElement, ClassName, List),"
+              + " which is deprecated for removal in 0.7.0. Use"
+              + " generateModifyF(RecordComponentElement, ClassName, List, GenerationContext), the"
+              + " form a generator implements and hkj's processors call.",
           failure.getMessage());
     }
   }
