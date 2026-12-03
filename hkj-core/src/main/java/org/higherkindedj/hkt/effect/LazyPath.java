@@ -20,8 +20,8 @@ import org.higherkindedj.hkt.trymonad.Try;
 /**
  * A fluent path wrapper for {@link Lazy} computations.
  *
- * <p>{@code LazyPath} represents deferred computations that are evaluated at most once. Once
- * evaluated, the result is cached and reused on subsequent accesses.
+ * <p>{@code LazyPath} represents deferred computations, worked out on first access. Once evaluated,
+ * the result is cached and reused on subsequent accesses.
  *
  * <h2>Use Cases</h2>
  *
@@ -113,8 +113,9 @@ public final class LazyPath<A> implements Chainable<LazyPath<?>, A>, Deferred<A>
   /**
    * Creates a LazyPath that defers computation until first access.
    *
-   * <p>The supplier will be called at most once when the value is first requested. A supplier that
-   * returns null fails the path with a {@link NullPointerException} when it is forced.
+   * <p>The supplier is called when the value is first requested, and not again unless that call
+   * runs out of memory or stack, which is not kept. A supplier that returns null fails the path
+   * with a {@link NullPointerException} when it is forced.
    *
    * @param supplier the supplier for the value; must not be null, and must not return null
    * @param <A> the value type
@@ -130,8 +131,9 @@ public final class LazyPath<A> implements Chainable<LazyPath<?>, A>, Deferred<A>
   /**
    * Creates a LazyPath that defers computation which may throw.
    *
-   * <p>The supplier will be called at most once when the value is first requested. A supplier that
-   * returns null fails the path with a {@link NullPointerException} when it is forced.
+   * <p>The supplier is called when the value is first requested, and not again unless that call
+   * runs out of memory or stack, which is not kept. A supplier that returns null fails the path
+   * with a {@link NullPointerException} when it is forced.
    *
    * @param supplier the supplier for the value; must not be null, and must not return null
    * @param <A> the value type
@@ -150,10 +152,12 @@ public final class LazyPath<A> implements Chainable<LazyPath<?>, A>, Deferred<A>
    * Forces evaluation and returns the result.
    *
    * <p>Subsequent calls return the cached value without recomputation. If the computation throws an
-   * exception, it will be cached and re-thrown on subsequent calls.
+   * exception, it will be cached and re-thrown on subsequent calls, except an {@link
+   * OutOfMemoryError} or a {@link StackOverflowError}, which is thrown but not cached.
    *
    * @return the computed value
-   * @throws RuntimeException wrapping any exception thrown by the computation
+   * @throws RuntimeException wrapping a checked exception the computation throws; an unchecked
+   *     exception or an {@link Error} is thrown as it is
    */
   public A get() {
     try {

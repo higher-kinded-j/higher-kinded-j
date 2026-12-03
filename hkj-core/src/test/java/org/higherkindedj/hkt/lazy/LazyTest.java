@@ -4,25 +4,32 @@ package org.higherkindedj.hkt.lazy;
 
 import static org.assertj.core.api.Assertions.*;
 import static org.higherkindedj.hkt.assertions.LazyAssert.assertThatLazy;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ForkJoinPool;
 import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.locks.LockSupport;
+import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import org.higherkindedj.hkt.exception.KindUnwrapException;
 import org.higherkindedj.hkt.test.api.KindHelperTests;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -527,14 +534,68 @@ class LazyTest extends LazyTestBase {
     @Test
     @DisplayName("A Lazy that needs its own value fails with an IllegalStateException")
     void lazyNeedingItsOwnValueFails() {
-      AtomicReference<Lazy<Integer>> self = new AtomicReference<>();
-      Lazy<Integer> lazy = Lazy.now(1).flatMap(n -> Lazy.defer(() -> self.get().force() + n));
+      AtomicReference<@Nullable Lazy<Integer>> self = new AtomicReference<>();
+      Lazy<Integer> lazy =
+          Lazy.now(1)
+              .flatMap(n -> Lazy.defer(() -> Objects.requireNonNull(self.get()).force() + n));
       self.set(lazy);
 
       assertThatThrownBy(lazy::force)
           .isInstanceOf(IllegalStateException.class)
           .hasMessage("A Lazy needs its own value to work it out");
       assertThat(lazy.hasFailed()).isTrue();
+    }
+
+    @Test
+    @DisplayName(
+        "A Lazy keeps no OutOfMemoryError or StackOverflowError, and tries again when forced again")
+    void lazyKeepsNoOutOfMemoryOrStack() throws Throwable {
+      AtomicInteger computedRuns = new AtomicInteger(0);
+      AtomicInteger chainedRuns = new AtomicInteger(0);
+      Lazy<Integer> computed =
+          Lazy.defer(
+              () -> {
+                if (computedRuns.incrementAndGet() == 1) {
+                  throw new StackOverflowError();
+                }
+                return 1;
+              });
+      Lazy<Integer> chained =
+          Lazy.now(1)
+              .flatMap(
+                  n -> {
+                    if (chainedRuns.incrementAndGet() == 1) {
+                      throw new OutOfMemoryError();
+                    }
+                    return Lazy.now(n + 1);
+                  });
+
+      assertThatThrownBy(computed::force).isInstanceOf(StackOverflowError.class);
+      assertThat(computed.isEvaluated()).isFalse();
+      assertThat(computed.hasFailed()).isFalse();
+      assertThat(computed.force()).isEqualTo(1);
+      assertThatThrownBy(chained::force).isInstanceOf(OutOfMemoryError.class);
+      assertThat(chained.isEvaluated()).isFalse();
+      assertThat(chained.force()).isEqualTo(2);
+      assertThat(computedRuns.get()).isEqualTo(2);
+      assertThat(chainedRuns.get()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("A Lazy keeps any other error, such as an InternalError, and does not run again")
+    void lazyKeepsOtherErrors() {
+      AtomicInteger runs = new AtomicInteger(0);
+      Lazy<Integer> lazy =
+          Lazy.defer(
+              () -> {
+                runs.incrementAndGet();
+                throw new InternalError("no such method");
+              });
+
+      assertThatThrownBy(lazy::force).isInstanceOf(InternalError.class);
+      assertThatThrownBy(lazy::force).isInstanceOf(InternalError.class);
+      assertThat(lazy.hasFailed()).isTrue();
+      assertThat(runs.get()).isEqualTo(1);
     }
 
     @Test
@@ -642,10 +703,13 @@ class LazyTest extends LazyTestBase {
       CompletableFuture<Integer> chain = forceAsync(next);
 
       chainInStep.await();
-      AtomicReference<Integer> direct = new AtomicReference<>();
+      AtomicReference<@Nullable Integer> direct = new AtomicReference<>();
       Thread forcer = Thread.ofPlatform().start(() -> direct.set(forceUnchecked(step)));
-      awaitWaiting(forcer);
-      release.countDown();
+      try {
+        awaitWaiting(forcer);
+      } finally {
+        release.countDown();
+      }
       forcer.join();
 
       assertThat(chain.get()).isEqualTo(10);
@@ -674,10 +738,13 @@ class LazyTest extends LazyTestBase {
       stepRunning.await();
       assertThat(step.isEvaluated()).isFalse();
       assertThat(step).hasToString("Lazy[unevaluated...]");
-      AtomicReference<Integer> chained = new AtomicReference<>();
+      AtomicReference<@Nullable Integer> chained = new AtomicReference<>();
       Thread chain = Thread.ofPlatform().start(() -> chained.set(forceUnchecked(next)));
-      awaitWaiting(chain);
-      release.countDown();
+      try {
+        awaitWaiting(chain);
+      } finally {
+        release.countDown();
+      }
       chain.join();
 
       assertThat(direct.get()).isEqualTo(1);
@@ -702,7 +769,7 @@ class LazyTest extends LazyTestBase {
       CompletableFuture<Integer> runner = forceAsync(step);
 
       stepRunning.await();
-      AtomicReference<Integer> value = new AtomicReference<>();
+      AtomicReference<@Nullable Integer> value = new AtomicReference<>();
       AtomicBoolean interrupted = new AtomicBoolean(false);
       Thread waiter =
           Thread.ofPlatform()
@@ -711,14 +778,179 @@ class LazyTest extends LazyTestBase {
                     value.set(forceUnchecked(step));
                     interrupted.set(Thread.currentThread().isInterrupted());
                   });
-      awaitWaiting(waiter);
-      waiter.interrupt();
-      release.countDown();
+      try {
+        awaitWaiting(waiter);
+        waiter.interrupt();
+        spinUntil(() -> !waiter.isInterrupted(), () -> "the wait never took the interrupt");
+      } finally {
+        release.countDown();
+      }
       waiter.join();
 
       assertThat(runner.get()).isEqualTo(2);
       assertThat(value.get()).isEqualTo(2);
       assertThat(interrupted.get()).isTrue();
+    }
+
+    @Test
+    @DisplayName("A thread waiting for a step works it out itself when the step is let go")
+    void waiterWorksStepOutWhenLetGo() throws Throwable {
+      CountDownLatch stepRunning = new CountDownLatch(1);
+      CountDownLatch release = new CountDownLatch(1);
+      AtomicInteger runs = new AtomicInteger(0);
+      Lazy<Integer> step =
+          Lazy.now(0)
+              .flatMap(
+                  n -> {
+                    int run = runs.incrementAndGet();
+                    stepRunning.countDown();
+                    await(release);
+                    if (run == 1) {
+                      throw new StackOverflowError();
+                    }
+                    return Lazy.now(run);
+                  });
+      CompletableFuture<Integer> first = forceAsync(step);
+
+      stepRunning.await();
+      AtomicReference<@Nullable Integer> waited = new AtomicReference<>();
+      Thread waiter = Thread.ofPlatform().start(() -> waited.set(forceUnchecked(step)));
+      try {
+        awaitWaiting(waiter);
+      } finally {
+        release.countDown();
+      }
+      waiter.join();
+
+      assertThatThrownBy(first::join).hasCauseInstanceOf(StackOverflowError.class);
+      assertThat(waited.get()).isEqualTo(2);
+      assertThat(runs.get()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName(
+        "An interrupted waiter that takes the work over runs it uninterrupted, and stays interrupted")
+    void interruptedWaiterTakingWorkOverRunsItUninterrupted() throws Throwable {
+      CountDownLatch stepRunning = new CountDownLatch(1);
+      CountDownLatch release = new CountDownLatch(1);
+      AtomicInteger runs = new AtomicInteger(0);
+      Lazy<Integer> step =
+          Lazy.defer(
+              () -> {
+                if (runs.incrementAndGet() == 1) {
+                  stepRunning.countDown();
+                  await(release);
+                  throw new StackOverflowError();
+                }
+                Thread.sleep(1); // fails at once if the thread is interrupted
+                return 2;
+              });
+      CompletableFuture<Integer> first = forceAsync(step);
+
+      stepRunning.await();
+      AtomicReference<@Nullable Integer> value = new AtomicReference<>();
+      AtomicBoolean interrupted = new AtomicBoolean(false);
+      Thread waiter =
+          Thread.ofPlatform()
+              .start(
+                  () -> {
+                    value.set(forceUnchecked(step));
+                    interrupted.set(Thread.currentThread().isInterrupted());
+                  });
+      try {
+        awaitWaiting(waiter);
+        waiter.interrupt();
+        spinUntil(() -> !waiter.isInterrupted(), () -> "the wait never took the interrupt");
+      } finally {
+        release.countDown();
+      }
+      waiter.join();
+
+      assertThatThrownBy(first::join).hasCauseInstanceOf(StackOverflowError.class);
+      assertThat(value.get()).isEqualTo(2);
+      assertThat(interrupted.get()).isTrue();
+      assertThat(step.hasFailed()).isFalse();
+    }
+
+    @Test
+    @DisplayName(
+        "A pool thread that waits for a Lazy after its pool has stopped still gets its value")
+    void poolThreadWaitingAfterPoolStopsGetsValue() throws Throwable {
+      CountDownLatch lazyRunning = new CountDownLatch(1);
+      CountDownLatch release = new CountDownLatch(1);
+      AtomicBoolean poolStopped = new AtomicBoolean(false);
+      AtomicReference<@Nullable Thread> worker = new AtomicReference<>();
+      Lazy<Integer> lazy =
+          Lazy.defer(
+              () -> {
+                lazyRunning.countDown();
+                await(release);
+                return 42;
+              });
+      CompletableFuture<Integer> runner = forceAsync(lazy);
+      lazyRunning.await();
+      CompletableFuture<Integer> waited = new CompletableFuture<>();
+      ForkJoinPool pool = new ForkJoinPool(1);
+      pool.execute(
+          () -> {
+            worker.set(Thread.currentThread());
+            while (!poolStopped.get()) {
+              Thread.onSpinWait();
+            }
+            try {
+              waited.complete(lazy.force());
+            } catch (Throwable t) {
+              waited.completeExceptionally(t);
+            }
+          });
+      try {
+        spinUntil(() -> worker.get() != null, () -> "the pool never ran the task");
+        pool.shutdownNow();
+        poolStopped.set(true);
+        // Parked, where a pool that has stopped could make it spin
+        awaitWaiting(Objects.requireNonNull(worker.get()));
+      } finally {
+        poolStopped.set(true);
+        release.countDown();
+      }
+
+      assertThat(waited.get()).isEqualTo(42);
+      assertThat(runner.get()).isEqualTo(42);
+    }
+
+    @Test
+    @DisplayName("A pool thread waiting for a Lazy lets its pool run the work the Lazy needs")
+    void waitingPoolThreadLetsPoolRunOthers() throws Throwable {
+      CountDownLatch lazyRunning = new CountDownLatch(1);
+      CountDownLatch release = new CountDownLatch(1);
+      AtomicReference<@Nullable Thread> worker = new AtomicReference<>();
+      try (ForkJoinPool pool = new ForkJoinPool(1)) {
+        Lazy<Integer> lazy =
+            Lazy.defer(
+                () -> {
+                  lazyRunning.countDown();
+                  await(release);
+                  return pool.submit(() -> 42).get();
+                });
+        CompletableFuture<Integer> runner = forceAsync(lazy);
+
+        lazyRunning.await();
+        Future<Integer> waited =
+            pool.submit(
+                () -> {
+                  worker.set(Thread.currentThread());
+                  return forceUnchecked(lazy);
+                });
+        try {
+          spinUntil(() -> worker.get() != null, () -> "the pool never ran the task");
+          awaitWaiting(Objects.requireNonNull(worker.get()));
+        } finally {
+          release.countDown();
+        }
+
+        assertThat(waited.get()).isEqualTo(42);
+        assertThat(runner.get()).isEqualTo(42);
+      }
     }
 
     @Test
@@ -880,27 +1112,22 @@ class LazyTest extends LazyTestBase {
       return CompletableFuture.supplyAsync(() -> forceUnchecked(lazy));
     }
 
-    /** Forces each Lazy on its own thread, with the threads let go at the same moment. */
+    /** Forces each Lazy on its own thread, the threads letting themselves go once all are ready. */
     private static <T> List<T> forceAtOnce(ExecutorService executor, List<Lazy<T>> lazies)
         throws Exception {
       AtomicInteger ready = new AtomicInteger(0);
-      AtomicBoolean go = new AtomicBoolean(false);
       List<Future<T>> futures = new ArrayList<>();
       for (Lazy<T> lazy : lazies) {
         futures.add(
             executor.submit(
                 () -> {
                   ready.incrementAndGet();
-                  while (!go.get()) {
+                  while (ready.get() < lazies.size()) {
                     Thread.onSpinWait();
                   }
                   return forceUnchecked(lazy);
                 }));
       }
-      while (ready.get() < lazies.size()) {
-        Thread.onSpinWait();
-      }
-      go.set(true);
       List<T> values = new ArrayList<>();
       for (Future<T> future : futures) {
         values.add(future.get());
@@ -917,9 +1144,20 @@ class LazyTest extends LazyTestBase {
       }
     }
 
-    /** Waits until {@code thread} is parked, such as waiting for another thread's value. */
+    /** Waits until {@code thread} is waiting for another thread's value. */
     private static void awaitWaiting(Thread thread) {
-      while (thread.getState() != Thread.State.WAITING) {
+      spinUntil(
+          () -> thread.getState() == Thread.State.TIMED_WAITING,
+          () -> thread.getName() + " never waited: it is " + thread.getState());
+    }
+
+    /** Spins until {@code condition} holds, failing with {@code failure} after five seconds. */
+    private static void spinUntil(BooleanSupplier condition, Supplier<String> failure) {
+      long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+      while (!condition.getAsBoolean()) {
+        if (System.nanoTime() - deadline > 0) {
+          throw new AssertionError(failure.get());
+        }
         Thread.onSpinWait();
       }
     }
@@ -957,21 +1195,38 @@ class LazyTest extends LazyTestBase {
     }
 
     @Test
-    @DisplayName("An error in the chain's own work still reaches every step the chain claimed")
-    void chainErrorReachesEveryClaimedStep() throws Exception {
-      Lazy<Integer> broken = Lazy.defer(() -> 1);
-      // With no state, the chain's own work throws when it reaches this Lazy
-      Field field = Lazy.class.getDeclaredField("state");
-      field.setAccessible(true);
-      ((AtomicReference<?>) field.get(broken)).set(null);
-      Lazy<Integer> step = Lazy.now(0).flatMap(n -> broken);
+    @DisplayName("An error in the chain's own work lets go of every step the chain claimed")
+    void chainErrorLetsGoOfEveryClaimedStep() throws Throwable {
+      // One of these is the source of a chain, the other is reached through a function
+      Lazy<Integer> source = Lazy.defer(() -> 1);
+      Lazy<Integer> reached = Lazy.defer(() -> 2);
+      Lazy<Integer> top = source.flatMap(n -> Lazy.now(n + 1));
+      Lazy<Integer> step = Lazy.now(0).flatMap(n -> reached);
       Lazy<Integer> middle = step.flatMap(n -> Lazy.now(n + 1));
       Lazy<Integer> next = middle.flatMap(n -> Lazy.now(n * 10));
+      List<Lazy<Integer>> claimed = List.of(top, step, middle, next);
 
+      // With no state, the chain's own work throws when it reaches either
+      @Nullable Object sourceState = state(source).getAndSet(null);
+      @Nullable Object reachedState = state(reached).getAndSet(null);
+      assertThatThrownBy(top::force).isInstanceOf(NullPointerException.class);
       assertThatThrownBy(next::force).isInstanceOf(NullPointerException.class);
-      assertThat(step.hasFailed()).isTrue();
-      assertThat(middle.hasFailed()).isTrue();
-      assertThat(next.hasFailed()).isTrue();
+      assertThat(claimed).noneMatch(Lazy::isEvaluated);
+      state(source).set(sourceState);
+      state(reached).set(reachedState);
+
+      // Let go, each is worked out again, where one still claimed would need its own value
+      assertThat(top.force()).isEqualTo(2);
+      assertThat(step.force()).isEqualTo(2);
+      assertThat(middle.force()).isEqualTo(3);
+      assertThat(next.force()).isEqualTo(30);
+    }
+
+    @SuppressWarnings("unchecked") // written back only with null or the state read from it
+    private static AtomicReference<@Nullable Object> state(Lazy<?> lazy) throws Exception {
+      Field field = Lazy.class.getDeclaredField("state");
+      field.setAccessible(true);
+      return (AtomicReference<@Nullable Object>) field.get(lazy);
     }
   }
 
@@ -993,6 +1248,47 @@ class LazyTest extends LazyTestBase {
       final Lazy<Integer> finalLazy = lazy;
       // This will StackOverflow with the current implementation
       assertThat(finalLazy.force()).isEqualTo(20_000);
+    }
+
+    @Test
+    @DisplayName("Running out of stack leaves no Lazy claimed, however little stack was left")
+    @Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void stackOverflowLeavesNoLazyClaimed() throws Throwable {
+      for (int i = 0; i < 20_000; i++) {
+        mapChain(3).getLast().force(); // so the overflow strikes compiled frames too
+      }
+      int overflows = 0;
+      for (int i = 0; i < 50; i++) {
+        List<Lazy<Integer>> chain = mapChain(20_000);
+        AtomicReference<@Nullable Throwable> thrown = new AtomicReference<>();
+        Thread overflowing =
+            Thread.ofPlatform()
+                .name("overflowing")
+                .stackSize(200_000 + i * 4_096L) // a different size each time ends elsewhere
+                .start(() -> thrown.set(catchThrowable(chain.getLast()::force)));
+        overflowing.join();
+
+        // A JVM may give the thread more stack than it asked for, and then nothing overflows
+        if (thrown.get() != null) {
+          assertThat(thrown.get()).isInstanceOf(StackOverflowError.class);
+          overflows++;
+        }
+        // From the bottom up, so that forcing each takes one step
+        for (int value = 0; value < chain.size(); value++) {
+          assertThat(chain.get(value).force()).isEqualTo(value);
+        }
+      }
+      assumeTrue(overflows > 0, "no stack was small enough to overflow");
+    }
+
+    /** A Lazy holding 0, and {@code length} more, each adding 1 to the one before it. */
+    private static List<Lazy<Integer>> mapChain(int length) {
+      List<Lazy<Integer>> chain = new ArrayList<>();
+      chain.add(Lazy.defer(() -> 0));
+      for (int i = 0; i < length; i++) {
+        chain.add(chain.getLast().map(n -> n + 1));
+      }
+      return chain;
     }
   }
 }

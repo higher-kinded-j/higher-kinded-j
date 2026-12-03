@@ -8,14 +8,20 @@ import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ForkJoinPool;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.concurrent.locks.LockSupport;
 import java.util.function.Function;
+import org.higherkindedj.hkt.Unit;
 import org.higherkindedj.hkt.trymonad.Try;
 import org.higherkindedj.hkt.util.validation.Validation;
+import org.jspecify.annotations.Nullable;
 
 /**
- * Represents a lazy computation that evaluates a {@code ThrowableSupplier<A>} only once and caches
- * the result or exception.
+ * Represents a lazy computation that evaluates a {@code ThrowableSupplier<A>} the first time it is
+ * forced, and caches the result or exception.
  *
  * <p>Key characteristics:
  *
@@ -24,11 +30,18 @@ import org.higherkindedj.hkt.util.validation.Validation;
  *   <li><b>Memoisation:</b> Once evaluated, the result (or exception) is cached for subsequent
  *       calls.
  *   <li><b>Thread-Safe:</b> The computation, and the function of each flatMap step, runs only once,
- *       even when several threads force it at once. A thread forcing a Lazy that another thread is
- *       working out waits for that thread's value, and this holds for a flatMap step that a chain
- *       reaches as well.
+ *       even when several threads force it at once, unless running out of memory or stack stops it,
+ *       as below. A thread forcing a Lazy that another thread is working out waits for that
+ *       thread's value, and this holds for a flatMap step that a chain reaches as well. A thread
+ *       interrupted while it waits keeps waiting, and is interrupted again once it has the value it
+ *       waited for, so a later step of its own chain runs interrupted. Work it takes over from a
+ *       thread that ran out of memory or stack runs without the interrupt.
  *   <li><b>Exception Handling:</b> If the computation throws an exception, it is cached and
- *       re-thrown on each {@code force()} call.
+ *       re-thrown on each {@code force()} call. Running out of memory or stack, an {@link
+ *       OutOfMemoryError} or a {@link StackOverflowError}, is thrown but not cached: each Lazy the
+ *       thread was working out is left unevaluated, and the next {@code force()} runs its work
+ *       again. A thread already waiting for one runs the work itself rather than getting the error,
+ *       though it may take up to ten seconds to notice.
  *   <li><b>Always a Value:</b> A Lazy never holds {@code null}. A computation or function that
  *       returns {@code null} fails with a {@link NullPointerException} naming it, cached like any
  *       other exception.
@@ -39,6 +52,12 @@ import org.higherkindedj.hkt.util.validation.Validation;
 public final class Lazy<A> {
 
   private static final Class<Lazy> LAZY_CLASS = Lazy.class;
+
+  /** Taken when Lazy is initialised, so that letting go never initialises a class it needs. */
+  private static final Unit DONE = Unit.INSTANCE;
+
+  /** How often a thread waiting for a Lazy checks whether the run working it out has stopped. */
+  private static final long CHECK_NANOS = TimeUnit.SECONDS.toNanos(10);
 
   private final AtomicReference<Evaluation<A>> state;
   private final ThrowableSupplier<? extends A> computation;
@@ -54,11 +73,41 @@ public final class Lazy<A> {
     /** Not yet started. */
     record Unevaluated<A>() implements Evaluation<A> {}
 
-    /** Being worked out by {@code runner}; {@code outcome} completes when it is done. */
-    record Running<A>(Thread runner, CompletableFuture<Try<A>> outcome) implements Evaluation<A> {}
+    /**
+     * Being worked out by {@code run}, or let go if that run has stopped. {@code settled} completes
+     * when it is done, or once a thread finds its run stopped.
+     */
+    record Running<A>(Run run, CompletableFuture<Unit> settled) implements Evaluation<A> {
+      Running(Run run) {
+        this(run, new CompletableFuture<>());
+      }
+    }
 
     /** Worked out, as a value or a failure. */
     record Done<A>(Try<A> outcome) implements Evaluation<A> {}
+  }
+
+  /** The state of every Lazy not yet worked out, which holds nothing, so one serves them all. */
+  private static final Evaluation.Unevaluated<?> UNEVALUATED = new Evaluation.Unevaluated<>();
+
+  @SuppressWarnings("unchecked") // Unevaluated holds nothing of type A, so one serves every Lazy
+  private static <A> Evaluation<A> unevaluated() {
+    return (Evaluation<A>) UNEVALUATED;
+  }
+
+  /**
+   * One thread's work on a Lazy, and on each step of its flatMap chain that the thread claims. Each
+   * claim is made inside the {@code try} in {@link #outcome()} whose {@code catch} stops the run.
+   */
+  private static final class Run {
+    /** An id, so that a Lazy let go does not keep the thread it was worked out on. */
+    private final long threadId = Thread.currentThread().threadId();
+
+    /** Set when an error cuts the run short, which lets go of every Lazy it has not settled. */
+    private volatile boolean stopped;
+
+    /** Completed after {@code stopped} is set, if it can be, to wake every thread waiting. */
+    private final CompletableFuture<Unit> stopping = new CompletableFuture<>();
   }
 
   /**
@@ -72,7 +121,7 @@ public final class Lazy<A> {
    */
   public static <A> Lazy<A> defer(ThrowableSupplier<? extends A> computation) {
     Validation.function().require(computation, "computation", DEFER);
-    return new Lazy<>(computation, new Evaluation.Unevaluated<>());
+    return new Lazy<>(computation, unevaluated());
   }
 
   /**
@@ -94,9 +143,10 @@ public final class Lazy<A> {
   }
 
   /**
-   * Forces the evaluation of the computation if not already evaluated, and returns the result. This
-   * evaluation happens only once. If the computation fails, the exception is cached and re-thrown
-   * on subsequent calls.
+   * Forces the evaluation of the computation if not already evaluated, and returns the result. Once
+   * evaluated, it is not evaluated again. If the computation fails, the exception is cached and
+   * re-thrown on subsequent calls, except an {@link OutOfMemoryError} or a {@link
+   * StackOverflowError}, which is thrown but leaves the Lazy unevaluated.
    *
    * @return The computed value. Never null.
    * @throws Throwable if the lazy computation fails, including a {@link NullPointerException} when
@@ -106,82 +156,183 @@ public final class Lazy<A> {
     return outcome().get();
   }
 
-  /** The outcome of this Lazy, working it out, or waiting for the thread working it out. */
+  /**
+   * The outcome of this Lazy, working it out, or waiting for the thread working it out. If an error
+   * cuts the run short, such as running out of memory or stack, the run lets go of every Lazy it
+   * has not settled, so that no thread waits for one for ever. Letting go is one write to a field,
+   * as a call could need the memory or stack that has run out.
+   */
   private Try<A> outcome() {
-    Evaluation<A> current = state.get();
-    return switch (current) {
-      case Evaluation.Done<A>(Try<A> outcome) -> outcome;
-      case Evaluation.Running<A>(Thread runner, CompletableFuture<Try<A>> outcome) ->
-          runner == Thread.currentThread()
-              ? Try.failure(new IllegalStateException("A Lazy needs its own value to work it out"))
-              : outcome.join();
-      case Evaluation.Unevaluated<A> unevaluated -> {
-        Evaluation.Running<A> running =
-            new Evaluation.Running<>(Thread.currentThread(), new CompletableFuture<>());
-        yield state.compareAndSet(unevaluated, running) ? workOut(running) : outcome();
+    boolean interrupted = false;
+    try {
+      while (true) {
+        Evaluation<A> current = state.get();
+        if (current instanceof Evaluation.Done<A> done) {
+          return done.outcome();
+        }
+        if (current instanceof Evaluation.Running<A> running && !running.run().stopped) {
+          if (running.run().threadId == Thread.currentThread().threadId()) {
+            return Try.failure(
+                new IllegalStateException("A Lazy needs its own value to work it out"));
+          }
+          interrupted |= await(running); // then look again: done, or let go to work out here
+        } else {
+          Run run = new Run();
+          try {
+            Evaluation.Running<A> own = new Evaluation.Running<>(run);
+            if (claim(own)) {
+              return settle(own, compute(run));
+            }
+          } catch (Throwable t) { // out of memory or stack, or a failure in the run's own steps
+            run.stopped = true;
+            run.stopping.complete(DONE); // wakes the threads waiting now, if it can
+            throw t;
+          }
+        }
       }
+    } finally {
+      if (interrupted) {
+        // Only now, so that work this call takes over does not fail with, and keep, an interrupt
+        Thread.currentThread().interrupt();
+      }
+    }
+  }
+
+  /**
+   * Waits until {@code running} is settled or its run stops, and returns whether the thread was
+   * interrupted meanwhile. What the wait leaves on the two futures is kept until each completes,
+   * which for the run's {@code stopping} may be the end of the run, but holds no thread.
+   */
+  private static boolean await(Evaluation.Running<?> running) {
+    Waiter waiter = new Waiter(running);
+    running.settled().thenRun(waiter::wake);
+    running.run().stopping.thenRun(waiter::wake);
+    try {
+      ForkJoinPool.managedBlock(waiter);
+    } catch (InterruptedException | RejectedExecutionException _) {
+      waiter.block(); // the pool has stopped, or has no thread to spare: wait without one
+    }
+    return waiter.end();
+  }
+
+  /**
+   * A thread waiting for a Lazy that another thread is working out. It waits as a pool thread waits
+   * for a future, so that its pool can run other work meanwhile. A run that stops may have no
+   * memory or stack left to wake it with, so it also checks now and then.
+   */
+  private static final class Waiter implements ForkJoinPool.ManagedBlocker {
+    private final Evaluation.Running<?> running;
+    private boolean interrupted;
+
+    /** The waiting thread, until the wait ends, so that a wake after that unparks nothing. */
+    private volatile @Nullable Thread thread = Thread.currentThread();
+
+    private Waiter(Evaluation.Running<?> running) {
+      this.running = running;
+    }
+
+    private void wake() {
+      Thread waiting = thread;
+      if (waiting != null) {
+        LockSupport.unpark(waiting);
+      }
+    }
+
+    /**
+     * Ends the wait, noting an interrupt that came after the last check, so that work the thread
+     * takes over runs without it, and returns whether the thread was interrupted.
+     */
+    private boolean end() {
+      interrupted |= Thread.interrupted();
+      thread = null;
+      return interrupted;
+    }
+
+    @Override
+    public boolean isReleasable() {
+      return running.settled().isDone() || running.run().stopped;
+    }
+
+    /**
+     * Parks until releasable, noting an interrupt rather than throwing it, as a pool that stops
+     * would otherwise fail each wait at once.
+     */
+    @Override
+    public boolean block() {
+      while (!isReleasable()) {
+        LockSupport.parkNanos(this, CHECK_NANOS);
+        interrupted |= Thread.interrupted();
+      }
+      return true;
+    }
+  }
+
+  /**
+   * Claims this Lazy with {@code running}, unless it is done or another run is working it out. A
+   * Lazy let go by a run that stopped is claimed again, and any thread still waiting for it woken.
+   */
+  private boolean claim(Evaluation.Running<A> running) {
+    return switch (state.get()) {
+      case Evaluation.Unevaluated<A> current -> state.compareAndSet(current, running);
+      case Evaluation.Running<A> current when current.run().stopped -> {
+        current.settled().complete(DONE); // wakes the threads still waiting for it
+        yield state.compareAndSet(current, running);
+      }
+      case Evaluation.Running<A> _ -> false;
+      case Evaluation.Done<A> _ -> false;
     };
   }
 
-  /** Works out the value of this Lazy, which the calling thread has claimed. */
-  @SuppressWarnings("unchecked") // a chain gives this Lazy the value of its own last step
-  private Try<A> workOut(Evaluation.Running<A> running) {
-    Try<?> outcome =
-        computation instanceof FlatMapComputation<?, ?> chain
-            ? settleChain(chain)
-            : attempt(
-                () ->
-                    Objects.requireNonNull(computation.get(), "computation must not return null"));
-    return complete(running, (Try<A>) outcome);
+  /** Works out the value of this Lazy, which {@code run} has claimed. */
+  private Try<?> compute(Run run) {
+    return computation instanceof FlatMapComputation<?, ?> chain
+        ? settleChain(chain, run)
+        : attempt(
+            () -> Objects.requireNonNull(computation.get(), "computation must not return null"));
   }
 
-  /** Stores the outcome the claiming thread worked out, and hands it to any thread waiting. */
-  private Try<A> complete(Evaluation.Running<A> running, Try<A> outcome) {
-    state.set(new Evaluation.Done<>(outcome));
-    running.outcome().complete(outcome);
-    return outcome;
+  /** Stores the outcome the run worked out, and wakes any thread waiting for it. */
+  private Try<A> settle(Evaluation.Running<?> running, Try<?> outcome) {
+    @SuppressWarnings("unchecked") // a run gives each Lazy the outcome of its own last step
+    Try<A> own = (Try<A>) outcome;
+    state.set(new Evaluation.Done<>(own));
+    running.settled().complete(DONE);
+    return own;
   }
 
-  @SuppressWarnings("unchecked") // the chain gives each Lazy the value of its own last step
-  private static void settle(Lazy<?> owner, Evaluation.Running<?> running, Try<?> outcome) {
-    ((Lazy<Object>) owner).complete((Evaluation.Running<Object>) running, (Try<Object>) outcome);
-  }
-
-  /** Runs {@code work}, turning anything it throws into a failure. */
+  /**
+   * Runs {@code work}, turning anything it throws into a failure, except running out of memory or
+   * stack, which would not be a lasting failure of the work, and so is not kept.
+   */
   private static <T> Try<T> attempt(ThrowableSupplier<T> work) {
     try {
       return Try.success(work.get());
+    } catch (OutOfMemoryError | StackOverflowError e) {
+      throw e;
     } catch (Throwable t) {
       return Try.failure(t);
     }
   }
 
   /**
-   * Works out a chain of flatMap steps iteratively, to avoid stack overflow. Each step the chain
+   * Works out a chain of flatMap steps iteratively, to avoid stack overflow. Each step {@code run}
    * claims is settled with the outcome that reaches it, a value or a failure alike.
    */
-  private Try<?> settleChain(FlatMapComputation<?, ?> chain) {
+  private static Try<?> settleChain(FlatMapComputation<?, ?> chain, Run run) {
     Deque<ChainStep> steps = new ArrayDeque<>();
     steps.push(new ChainStep.Apply(function(chain)));
-    Try<?> outcome = unwind(chain.source(), steps).outcome();
+    Try<?> outcome = unwind(chain.source(), steps, run).outcome();
     while (!steps.isEmpty()) {
-      ChainStep step = steps.pop();
-      try {
-        outcome =
-            switch (step) {
-              case ChainStep.Apply(Function<Object, Lazy<?>> function) ->
-                  switch (outcome.flatMap(value -> next(function, value))) {
-                    case Try.Success<Lazy<?>>(Lazy<?> next) -> unwind(next, steps).outcome();
-                    case Try.Failure<Lazy<?>>(Throwable cause) -> Try.failure(cause);
-                  };
-              case ChainStep.Settle(Lazy<?> owner, Evaluation.Running<?> running) -> {
-                settle(owner, running, outcome);
-                yield outcome;
-              }
-            };
-      } catch (Throwable t) { // the chain's own work failing, such as running out of memory
-        outcome = Try.failure(t);
-      }
+      outcome =
+          switch (steps.pop()) {
+            case ChainStep.Apply(Function<Object, Lazy<?>> function) ->
+                switch (outcome.flatMap(value -> next(function, value))) {
+                  case Try.Success<Lazy<?>>(Lazy<?> next) -> unwind(next, steps, run).outcome();
+                  case Try.Failure<Lazy<?>>(Throwable cause) -> Try.failure(cause);
+                };
+            case ChainStep.Settle(Lazy<?> owner, Evaluation.Running<?> running) ->
+                owner.settle(running, outcome);
+          };
     }
     return outcome;
   }
@@ -204,31 +355,27 @@ public final class Lazy<A> {
   }
 
   /**
-   * Claims each unevaluated flatMap Lazy from {@code lazy} down, pushing a step to settle it and
-   * one to apply its function, and returns the first Lazy it cannot claim.
+   * Claims each flatMap Lazy from {@code lazy} down for {@code run}, pushing a step to settle it
+   * and one to apply its function, and returns the first Lazy it cannot claim.
    */
-  private static Lazy<?> unwind(Lazy<?> lazy, Deque<ChainStep> steps) {
+  private static Lazy<?> unwind(Lazy<?> lazy, Deque<ChainStep> steps, Run run) {
     Lazy<?> current = lazy;
-    while (current.computation instanceof FlatMapComputation<?, ?> chain && claim(current, steps)) {
+    while (current.computation instanceof FlatMapComputation<?, ?> chain
+        && claimStep(current, steps, run)) {
       steps.push(new ChainStep.Apply(function(chain)));
       current = chain.source();
     }
     return current;
   }
 
-  /**
-   * Claims {@code lazy} for the calling thread if it is unevaluated, pushing the step to settle it.
-   */
-  private static <T> boolean claim(Lazy<T> lazy, Deque<ChainStep> steps) {
-    if (lazy.state.get() instanceof Evaluation.Unevaluated<T> unevaluated) {
-      Evaluation.Running<T> running =
-          new Evaluation.Running<>(Thread.currentThread(), new CompletableFuture<>());
-      if (lazy.state.compareAndSet(unevaluated, running)) {
-        steps.push(new ChainStep.Settle(lazy, running));
-        return true;
-      }
+  /** Claims {@code lazy} for {@code run} if it is open to claim, pushing the step to settle it. */
+  private static <T> boolean claimStep(Lazy<T> lazy, Deque<ChainStep> steps, Run run) {
+    Evaluation.Running<T> running = new Evaluation.Running<>(run);
+    boolean claimed = lazy.claim(running);
+    if (claimed) {
+      steps.push(new ChainStep.Settle(lazy, running));
     }
-    return false;
+    return claimed;
   }
 
   /** A step of a flatMap chain that {@link #settleChain} has still to run. */
@@ -271,7 +418,7 @@ public final class Lazy<A> {
    */
   public <B> Lazy<B> flatMap(Function<? super A, ? extends Lazy<? extends B>> f) {
     Validation.function().require(f, "f", FLAT_MAP);
-    return new Lazy<>(new FlatMapComputation<>(this, f), new Evaluation.Unevaluated<>());
+    return new Lazy<>(new FlatMapComputation<>(this, f), unevaluated());
   }
 
   /** Internal marker computation for flatMap chains, enabling iterative evaluation in force(). */
@@ -290,8 +437,9 @@ public final class Lazy<A> {
   /**
    * Returns whether this Lazy computation has been evaluated.
    *
-   * <p>A Lazy is considered evaluated after {@link #force()} has been called at least once,
-   * regardless of whether the computation succeeded or threw an exception.
+   * <p>A Lazy is considered evaluated once it holds a value or an exception. An {@link
+   * OutOfMemoryError} or a {@link StackOverflowError} is not cached, so it leaves the Lazy
+   * unevaluated.
    *
    * @return {@code true} if the computation has been evaluated, {@code false} otherwise.
    */
@@ -303,7 +451,8 @@ public final class Lazy<A> {
    * Returns whether this Lazy computation has been evaluated and threw an exception.
    *
    * <p>A Lazy is considered failed only after evaluation has occurred and the underlying
-   * computation produced a {@link Throwable}. An unevaluated Lazy is not considered failed.
+   * computation produced a {@link Throwable} other than an {@link OutOfMemoryError} or a {@link
+   * StackOverflowError}, which is not cached. An unevaluated Lazy is not considered failed.
    *
    * @return {@code true} if the computation has been evaluated and resulted in an exception; {@code
    *     false} otherwise (unevaluated, or evaluated successfully).

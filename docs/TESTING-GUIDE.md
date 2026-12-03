@@ -969,17 +969,17 @@ void computationIsDeferred() {
   LazyPath<Integer> path = LazyPath.defer(() -> counter.incrementAndGet());
 
   assertThat(counter.get()).isEqualTo(0); // Not yet evaluated
-  path.run(); // Force evaluation
+  path.get(); // Force evaluation
   assertThat(counter.get()).isEqualTo(1);
 }
 
 @Test
-void resultIsMemoized() {
+void resultIsMemoised() {
   AtomicInteger counter = new AtomicInteger(0);
   LazyPath<Integer> path = LazyPath.defer(() -> counter.incrementAndGet());
 
-  path.run();
-  path.run();
+  path.get();
+  path.get();
   assertThat(counter.get()).isEqualTo(1); // Only evaluated once
 }
 ```
