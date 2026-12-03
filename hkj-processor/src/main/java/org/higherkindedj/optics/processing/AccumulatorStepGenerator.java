@@ -8,7 +8,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
-import org.higherkindedj.optics.processing.util.GeneratedNames;
+import org.higherkindedj.optics.processing.internal.GeneratedNames;
 
 /**
  * Generates the staged accumulating-assembly builder classes (issue #581).

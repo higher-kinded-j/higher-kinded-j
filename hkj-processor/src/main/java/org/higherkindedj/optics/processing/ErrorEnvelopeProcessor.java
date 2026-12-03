@@ -32,11 +32,11 @@ import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.PrimitiveType;
 import javax.lang.model.type.TypeMirror;
 import org.higherkindedj.optics.annotations.GenerateErrorEnvelope;
-import org.higherkindedj.optics.processing.util.Diagnostics;
-import org.higherkindedj.optics.processing.util.GeneratedNames;
+import org.higherkindedj.optics.processing.internal.Diagnostics;
+import org.higherkindedj.optics.processing.internal.GeneratedNames;
+import org.higherkindedj.optics.processing.internal.Reachability;
+import org.higherkindedj.optics.processing.internal.Reachability.Crossing;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
-import org.higherkindedj.optics.processing.util.Reachability;
-import org.higherkindedj.optics.processing.util.Reachability.Crossing;
 
 /**
  * Annotation processor for {@code @GenerateErrorEnvelope} (issue #610): generates the {@code

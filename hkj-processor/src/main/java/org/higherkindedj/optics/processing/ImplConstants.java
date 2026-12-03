@@ -12,7 +12,7 @@ import javax.lang.model.type.ArrayType;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.ElementFilter;
-import org.higherkindedj.optics.processing.util.Diagnostics;
+import org.higherkindedj.optics.processing.internal.Diagnostics;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
 
 /**

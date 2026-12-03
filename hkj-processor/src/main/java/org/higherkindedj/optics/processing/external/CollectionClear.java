@@ -16,9 +16,9 @@ import javax.lang.model.type.TypeMirror;
 import javax.lang.model.type.WildcardType;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
+import org.higherkindedj.optics.processing.internal.ProtobufCollection;
 import org.higherkindedj.optics.processing.util.Lint;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
-import org.higherkindedj.optics.processing.util.ProtobufCollection;
 
 /**
  * The clear method a {@code @ViaBuilder} lens calls before its setter, where the setter adds to a

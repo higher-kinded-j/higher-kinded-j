@@ -1,9 +1,10 @@
 // Copyright (c) 2025 - 2026 Magnus Smith
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
-package org.higherkindedj.optics.processing.util;
+package org.higherkindedj.optics.processing.internal;
 
 import java.util.HashSet;
 import java.util.Set;
+import org.higherkindedj.optics.processing.util.ProcessorUtils;
 
 /**
  * Names the nested classes one generated holder declares, each distinct from the rest.

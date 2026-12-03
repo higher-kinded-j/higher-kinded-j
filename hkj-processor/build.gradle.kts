@@ -225,9 +225,9 @@ tasks.jacocoTestCoverageVerification {
                 "org.higherkindedj.optics.processing.external.CollectionClear*",
                 "org.higherkindedj.optics.processing.external.CopyStrategyCodeGenerator*",
                 "org.higherkindedj.optics.processing.util.ProcessorUtils*",
-                "org.higherkindedj.optics.processing.util.NamingConvention*",
-                "org.higherkindedj.optics.processing.util.Reachability*",
-                "org.higherkindedj.optics.processing.util.AccessorFunction*",
+                "org.higherkindedj.optics.processing.internal.NamingConvention*",
+                "org.higherkindedj.optics.processing.internal.Reachability*",
+                "org.higherkindedj.optics.processing.internal.AccessorFunction*",
             )
             limit {
                 counter = "LINE"

@@ -1,6 +1,6 @@
 // Copyright (c) 2025 - 2026 Magnus Smith
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
-package org.higherkindedj.optics.processing.util;
+package org.higherkindedj.optics.processing.internal;
 
 import java.util.List;
 import java.util.Objects;
@@ -15,6 +15,7 @@ import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.util.Elements;
 import javax.tools.Diagnostic;
+import org.higherkindedj.optics.processing.util.ProcessorUtils;
 
 /**
  * The shared what/why/fix diagnostic format for HKJ annotation processors.

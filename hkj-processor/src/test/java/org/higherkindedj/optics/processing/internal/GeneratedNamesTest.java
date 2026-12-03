@@ -1,15 +1,15 @@
 // Copyright (c) 2025 - 2026 Magnus Smith
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
-package org.higherkindedj.optics.processing.util;
+package org.higherkindedj.optics.processing.internal;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.higherkindedj.optics.processing.GeneratorTestHelper.stub;
 
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.JavaFile;
 import com.palantir.javapoet.TypeSpec;
 import java.io.IOException;
-import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -21,6 +21,7 @@ import javax.annotation.processing.ProcessingEnvironment;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.util.Elements;
+import org.higherkindedj.optics.processing.GeneratorTestHelper.Answer;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -68,26 +69,6 @@ class GeneratedNamesTest {
               case "getElementUtils" -> elements;
               default -> null;
             });
-  }
-
-  /** How a stub answers a call, which may throw what the stubbed method declares. */
-  @FunctionalInterface
-  interface Answer {
-    Object answer(String method, Object[] args) throws Throwable;
-  }
-
-  /** A stub of {@code type} answering as {@code answer} does, with identity equality. */
-  static <T> T stub(Class<T> type, Answer answer) {
-    return type.cast(
-        Proxy.newProxyInstance(
-            GeneratedNamesTest.class.getClassLoader(),
-            new Class<?>[] {type},
-            (proxy, method, args) ->
-                switch (method.getName()) {
-                  case "equals" -> proxy == args[0];
-                  case "hashCode" -> System.identityHashCode(proxy);
-                  default -> answer.answer(method.getName(), args);
-                }));
   }
 
   private static final Element AT = stub(Element.class, (name, args) -> null);

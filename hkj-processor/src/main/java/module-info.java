@@ -43,13 +43,13 @@ module org.higherkindedj.processor {
       org.higherkindedj.optics.processing.effect.PathProcessor,
       org.higherkindedj.optics.processing.effect.PathSourceProcessor;
 
-  // It exports what a generator plugin compiles against: the SPI it implements, the base class it
-  // may extend, and the shared processor helpers, so that a plugin names a type the same way the
-  // generators that call it do.
+  // It exports only what a generator plugin compiles against: the SPI it implements, the base
+  // class it may extend, and in util the helpers that name a type the way the built-in generators
+  // do, ProcessorUtils and the Lint constants its suppression methods take. What only hkj's own
+  // processors call is in internal, which is not exported, and nor are the processors' packages:
+  // the service loader reaches a processor through provides above. An architecture rule holds the
+  // exports to this list.
   exports org.higherkindedj.optics.processing.spi;
   exports org.higherkindedj.optics.processing.util;
   exports org.higherkindedj.optics.processing.generator;
-
-  // Export Effect Path processor package
-  exports org.higherkindedj.optics.processing.effect;
 }

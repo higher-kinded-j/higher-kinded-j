@@ -27,8 +27,8 @@ import javax.lang.model.util.ElementFilter;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
 import org.higherkindedj.optics.processing.external.SpecInterfaceAnalyser;
+import org.higherkindedj.optics.processing.internal.TypeKey;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
-import org.higherkindedj.optics.processing.util.TypeKey;
 
 /**
  * Which {@code @ImportOptics} importers wait for a later round.
