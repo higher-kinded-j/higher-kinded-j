@@ -147,6 +147,7 @@ class RefTest {
 
     @Test
     @DisplayName("an operation does nothing until its task runs, and acts again on each run")
+    @SuppressWarnings("discarded-effect") // the unrun task is the behaviour under test
     void operationsActOnlyWhenRun() {
       Ref<Integer> ref = Ref.unsafeCreate(0);
 

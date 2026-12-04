@@ -32,21 +32,24 @@ import javax.tools.Diagnostic;
  *
  * <p>Eager paths are deliberately out of scope. {@code Path.just(x).map(f)} discards its result
  * too, but {@code f} has already run, so the statement is not a no-op and the diagnostic's advice
- * ("nothing happened") would be false. {@code Deferred} draws that line as a type-level fact, so
- * this check needs no list of its own and a newly added path type has to choose a side.
+ * ("nothing happened") would be false. {@code Deferred} draws that line as a type-level fact, so a
+ * newly added path type has to choose a side.
+ *
+ * <p>The check also recognises {@code VTask} by name. Methods such as {@code Ref.set} and {@code
+ * Promise.complete} build a task whose work waits until it runs.
  *
  * <h2>Rule</h2>
  *
  * <p>An {@link ExpressionStatementTree} whose expression is a <em>result-producing</em> call (a
  * {@link MethodInvocationTree} or {@link NewClassTree}) and whose attributed type is
- * erase-assignable to {@code org.higherkindedj.hkt.effect.capability.Deferred}.
+ * erase-assignable to {@code org.higherkindedj.hkt.effect.capability.Deferred} or {@code
+ * org.higherkindedj.hkt.vtask.VTask}.
  *
  * <p>Two consequences keep this false-positive-free:
  *
  * <ul>
- *   <li><b>Run effects exclude themselves.</b> Terminal operations ({@code unsafeRun()}, an
- *       interpreter {@code run}) return the contained value {@code A}, not a {@code Deferred}, so a
- *       statement that actually runs the effect is not flagged.
+ *   <li><b>Running a task uses it.</b> Terminal calls usually return the contained value. A call to
+ *       {@code VTask.run()} counts as use even when the returned value is another task.
  *   <li><b>Only genuine discards are considered.</b> Assignments, compound assignments and {@code
  *       i++} are expression statements too, but the value is consumed; restricting to
  *       invocation/constructor expressions excludes them. Returned/passed effects are not
@@ -100,7 +103,7 @@ public final class DiscardedEffectChecker implements CheckVisitor {
   @Override
   public void onExpressionStatement(ExpressionStatementTree node, TreePath path) {
     ExpressionTree built = constructedExpression(node.getExpression(), path);
-    if (built != null && isDeferred(built, path)) {
+    if (built != null && isUnrun(built, path)) {
       trees.printMessage(
           severity,
           DiagnosticMessages.discardedEffect(simpleName(built, path)),
@@ -169,10 +172,11 @@ public final class DiscardedEffectChecker implements CheckVisitor {
     return null;
   }
 
-  private boolean isDeferred(ExpressionTree expr, TreePath path) {
+  private boolean isUnrun(ExpressionTree expr, TreePath path) {
+    TreePath expressionPath = new TreePath(path, expr);
     TypeMirror t;
     try {
-      t = trees.getTypeMirror(new TreePath(path, expr));
+      t = trees.getTypeMirror(expressionPath);
     } catch (RuntimeException e) {
       return false; // cannot resolve: skip silently (no false positives)
     }
@@ -183,11 +187,22 @@ public final class DiscardedEffectChecker implements CheckVisitor {
         || t.getKind().isPrimitive()) {
       return false;
     }
-    TypeElement deferred = elements.getTypeElement(PathTypeRegistry.DEFERRED_FQN);
-    if (deferred == null) {
-      return false; // the effect API is not on this compilation's classpath
-    }
-    return types.isAssignable(types.erasure(t), types.erasure(deferred.asType()));
+    TypeMirror erased = types.erasure(t);
+    return isAssignableTo(erased, PathTypeRegistry.DEFERRED_FQN)
+        || (isAssignableTo(erased, PathTypeRegistry.VTASK_FQN) && !invokesVTaskRun(expressionPath));
+  }
+
+  private boolean isAssignableTo(TypeMirror erased, String qualifiedName) {
+    TypeElement target = elements.getTypeElement(qualifiedName);
+    return target != null && types.isAssignable(erased, types.erasure(target.asType()));
+  }
+
+  private boolean invokesVTaskRun(TreePath expressionPath) {
+    return trees.getElement(expressionPath) instanceof ExecutableElement method
+        && method.getSimpleName().contentEquals("run")
+        && method.getParameters().isEmpty()
+        && isAssignableTo(
+            types.erasure(method.getEnclosingElement().asType()), PathTypeRegistry.VTASK_FQN);
   }
 
   private String simpleName(ExpressionTree expr, TreePath path) {

@@ -67,7 +67,7 @@ error javac reports, so its severity only labels the line.
 | `effect-composition` | `Interpreters.combine()` called with an unsupported arity | error | Companion |
 | `transformer-missing-monad` | Zero-arg construction of `EitherT`/`OptionalT`/`MaybeT`/`ReaderT`/`StateT`/`WriterTMonad` (the outer `Monad<F>`, and `Monoid<W>` for WriterT, is required) | error | Companion |
 | `free-switch-exhaustive` | A `switch` over `Free` matching `Pure`/`Suspend`/`FlatMapped` but missing `HandleError`/`Ap` | error | Companion |
-| `discarded-effect` | A **deferred** path (`IOPath`/`VTaskPath`/`LazyPath`/`FreePath` — the `Deferred` capability) built then dropped as a bare statement, a silent no-op. Eager paths are out of scope: their work has already happened | error | No: sole signal |
+| `discarded-effect` | A **deferred** Path or a `VTask` built and dropped as a bare statement. Calls such as `ref.set(7)` build a task whose work waits until it runs | error | No: sole signal |
 | `error-type-mismatch` | A step of an `EitherPath`, `ValidationPath`, `VResultPath` or `EitherOrBothPath` chain that fails with an error the chain does not carry. It names the supertype to type the chain on and where, or says to map the step's error | **warn** | Companion |
 | `kind-value-narrow` | `.value()` on a bare `Kind` (it is on the concrete transformer; narrow first) | error | Companion |
 | `witness-arity` | A higher-kinded witness (type parameter or class) not `WitnessArity`-bounded, used as `Kind`/`Kind2`/`Monad`/`Functor`/`Applicative` | error | Companion |
@@ -82,8 +82,8 @@ compile-time signal (the code otherwise compiles), which is why the
 heuristic and advisory ones default to *warn*.
 
 ~~~admonish tip title="Eager and deferred paths"
-`discarded-effect` fires only on the `Deferred` capability, because only
-there is a dropped statement a no-op:
+`discarded-effect` flags a dropped `Deferred` Path or `VTask`.
+For example, `ref.set(7)` builds a task and `ref.set(7).run()` sets the value.
 
 ```java
 Path.just(1).peek(log);      // MaybePath: eager — log() has already run
