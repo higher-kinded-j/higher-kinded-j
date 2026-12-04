@@ -49,8 +49,9 @@ description: >-
   http.HttpHeaderCarrier, which it extends. A RECOVERABLE @PathSource Path's
   of(kind, monad, monadError) and pure(value, monad, monadError) become
   of(kind, monadError) and pure(value, monadError), since a MonadError is a
-  Monad; a call whose two instances are written differently or computed, and
-  a method reference to a deprecated form, are marked rather than rewritten.
+  Monad; a call whose two instances are written differently, computed or read
+  from a field that is not final, and a method reference to a deprecated
+  form, are marked rather than rewritten.
 tags:
   - higher-kinded-j
   - migration

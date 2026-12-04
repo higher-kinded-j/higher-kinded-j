@@ -431,6 +431,25 @@ class RemovePathSourceMonadArgumentRecipeTest implements RewriteTest {
                 return kind;
               }
             }
+
+            final class TwoDeprecatedOverloads {
+              @Deprecated(forRemoval = true)
+              static Kind<MaybeKind.Witness, Integer> pure(
+                  Integer value, Monad<MaybeKind.Witness> monad, MonadError<MaybeKind.Witness, Unit> monadError) {
+                return monad.of(value);
+              }
+
+              @Deprecated(forRemoval = true)
+              static Kind<MaybeKind.Witness, String> pure(
+                  String value, Monad<MaybeKind.Witness> monad, MonadError<MaybeKind.Witness, Unit> monadError) {
+                return monad.of(value);
+              }
+
+              static Kind<MaybeKind.Witness, String> pure(
+                  String value, MonadError<MaybeKind.Witness, Unit> monadError) {
+                return monadError.of(value);
+              }
+            }
             """),
         java(
             """
@@ -451,7 +470,68 @@ class RemovePathSourceMonadArgumentRecipeTest implements RewriteTest {
                     InstanceOneInstanceForm.of(kind, m, m);
                     OtherFirstParameter.of(kind, m, m);
                     OtherErrorType.of(kind, m, m);
+                    TwoDeprecatedOverloads.pure(1, m, m);
                 }
+            }
+            """));
+  }
+
+  @Test
+  @DisplayName("A final field read twice is one instance; one that is not final is marked")
+  void dropsAFinalFieldAndMarksOneThatIsNotFinal() {
+    rewriteRun(
+        java(OPT_PATH_0_6),
+        java(
+            """
+            package com.example;
+
+            import org.higherkindedj.hkt.Kind;
+            import org.higherkindedj.hkt.maybe.MaybeKind;
+            import org.higherkindedj.hkt.maybe.MaybeMonad;
+
+            class Usage {
+                final MaybeMonad fixed = MaybeMonad.INSTANCE;
+                MaybeMonad current = MaybeMonad.INSTANCE;
+
+                OptPath<String> throughFinal(Kind<MaybeKind.Witness, String> kind) {
+                    return OptPath.of(kind, this.fixed, this.fixed);
+                }
+
+                OptPath<String> throughNotFinal(Kind<MaybeKind.Witness, String> kind) {
+                    return OptPath.of(kind, current, current);
+                }
+
+                OptPath<String> throughNotFinalTarget(Kind<MaybeKind.Witness, String> kind) {
+                    return OptPath.of(kind, holder.fixed, holder.fixed);
+                }
+
+                Usage holder;
+            }
+            """,
+            """
+            package com.example;
+
+            import org.higherkindedj.hkt.Kind;
+            import org.higherkindedj.hkt.maybe.MaybeKind;
+            import org.higherkindedj.hkt.maybe.MaybeMonad;
+
+            class Usage {
+                final MaybeMonad fixed = MaybeMonad.INSTANCE;
+                MaybeMonad current = MaybeMonad.INSTANCE;
+
+                OptPath<String> throughFinal(Kind<MaybeKind.Witness, String> kind) {
+                    return OptPath.of(kind, this.fixed);
+                }
+
+                OptPath<String> throughNotFinal(Kind<MaybeKind.Witness, String> kind) {
+                    return /*~~(Not rewritten: the recipe cannot tell that the Monad and the MonadError are one instance, and the one-instance form uses the MonadError for both; if they are the same, drop the Monad, and if not, pass a MonadError that also does what the Monad did)~~>*/OptPath.of(kind, current, current);
+                }
+
+                OptPath<String> throughNotFinalTarget(Kind<MaybeKind.Witness, String> kind) {
+                    return /*~~(Not rewritten: the recipe cannot tell that the Monad and the MonadError are one instance, and the one-instance form uses the MonadError for both; if they are the same, drop the Monad, and if not, pass a MonadError that also does what the Monad did)~~>*/OptPath.of(kind, holder.fixed, holder.fixed);
+                }
+
+                Usage holder;
             }
             """));
   }

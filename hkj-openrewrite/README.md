@@ -315,8 +315,9 @@ A Path that `@PathSource` generates at `RECOVERABLE` takes its `MonadError` once
 `MonadError` is a `Monad`: `of(kind, monad, monadError)` becomes `of(kind, monadError)`, and
 `pure(value, monad, monadError)` becomes `pure(value, monadError)`.
 `RemovePathSourceMonadArgumentRecipe` drops the `Monad` where the call passes one instance twice, as
-a variable or a field, and marks a call whose two instances are written differently or computed,
-and a method reference to the three-argument form. Build the project before the run: the recipe
+a local variable, a parameter or a final field. It marks a call whose two instances are written
+differently, computed or read from a field that is not final, and a method reference to the
+three-argument form. Build the project before the run: the recipe
 reads each generated Path from the build, and without one finds nothing to change.
 
 Run the group with `hkj-openrewrite` 0.6.x while the project is on 0.6.x, before it moves to
