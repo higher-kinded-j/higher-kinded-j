@@ -2833,11 +2833,11 @@ class HkjHttpClientProcessorTest {
       assertThat(compilation)
           .generatedSourceFile("com.example.UserApiHttpExchange")
           .contentsAsUtf8String()
-          .containsMatch("@SuppressWarnings\\(\"deprecation\"\\)\\s+@Retired\\s+Response");
+          .containsMatch("@Retired\\s+@SuppressWarnings\\(\"deprecation\"\\)\\s+Response");
       assertThat(compilation)
           .generatedSourceFile("com.example.UserApiHttpExchange")
           .contentsAsUtf8String()
-          .contains("@SuppressWarnings(\"removal\") @Doomed String id");
+          .containsMatch("@Doomed\\s+@SuppressWarnings\\(\"removal\"\\)\\s+String id");
     }
   }
 

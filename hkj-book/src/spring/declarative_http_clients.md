@@ -396,14 +396,14 @@ The processor writes the generated `…HttpExchange` into the client's package. 
 | An annotation, read from a jar, written against another version of a type than the classpath has, where javac would not take it as written | Refuses the client, saying how the type `on this compilation's classpath` differs | Build against the version the base was compiled with, or redeclare as for one that is not public |
 | A deprecated annotation, such as Spring 7's `org.springframework.lang.Nullable` | Copies it, and suppresses `deprecation`, or `removal`, on the generated declaration | Nothing: javac reports the deprecation where the annotation is written |
 
-Each refusal is one error on the client interface, naming the base, the method, if any, and the annotation. In two cases the processor leaves an annotation off in place of refusing the client:
+Each refusal is one error on the client interface, naming the base, the method, if any, and the annotation. In two cases it leaves an annotation off instead of refusing the client:
 
 - **One Spring never reads is left off where it cannot be written.** That is one retained for the compiler alone.
 - **A type-use annotation is left off where it cannot be written cleanly.** That includes a deprecated one, on the types the client restates; jspecify's `@Nullable`, public and current, is kept.
 
-The processor refuses an annotation the client writes itself only where it names a type the generated interfaces cannot name, such as one nested privately beside the client.
+The processor refuses a client-written annotation only where it names a type the generated interfaces cannot name, such as one nested privately beside the client.
 
-At type level, a base can carry no `@HttpExchange` the processor can see, but a missing run-time annotation that a class file names, on the base or underneath an annotation it carries. Spring may read one through it, so the processor refuses the client, saying it `cannot tell whether` the client inherits one. Add the dependency that declares it, or declare `@HttpExchange` on the client; a bare one will do where the client needs nothing at type level. The processor copies the client's own annotations as they stand, so should Spring read an `@HttpExchange` through one of them beside a base's, it refuses the two at startup.
+At type level, a base can carry no `@HttpExchange` the processor can see, but a missing run-time annotation that a class file names, on the base or underneath an annotation it carries. Spring may read one through it, so the processor refuses the client, saying it `cannot tell whether` the client inherits one. Add the dependency that declares it, or declare `@HttpExchange` on the client; a bare one will do where the client needs nothing at type level. The client's own annotations are copied as they stand. If Spring would then read two `@HttpExchange` annotations, it still refuses them at startup.
 
 ~~~admonish info title="A client that names what another processor writes"
 A client waits for the round that brings a type another processor writes, wherever it names one, its `@HkjHttpClient` and each `@OnStatus` included. If no round does, the processor reports that it `generated nothing` for the client, and why, beside javac's error. Where another error ends the rounds first, the processor adds nothing to javac's error.
@@ -411,7 +411,9 @@ A client waits for the round that brings a type another processor writes, wherev
 
 Give each generic interface its type arguments where the client extends it. Named raw, as in `extends CrudApi`, a base's methods lose their types, and the processor refuses each one that needs them, saying it `reads this method through the raw type CrudApi`.
 
-The client implements a method once, however many declarations it inherits it from. Two bases can each declare `get(String)`, and type arguments can make two methods of one base the same. The processor refuses such a method when the generated client would write its declarations differently, as it could follow only one of them. A different path, binding, override, type or type parameter counts. A parameter's name counts only where it names the binding, as an unnamed `@PathVariable String id` binds `id`, and the order of attributes does not count. Here the processor reports `which the generated client would write differently: the method's @GetExchange differs`:
+The client implements a method once, even when it inherits several declarations. Two bases can each declare `get(String)`, and type arguments can make two methods of one base the same. The processor refuses a method whose declarations it would write differently, as it can follow only one. A different path, binding, override, type or type parameter counts. A `@SuppressWarnings` on the method or a parameter does not, as a base read from a jar has lost it.
+
+A parameter's name counts only where it names the binding: an unnamed `@PathVariable String id` binds `id`. Attribute order does not count. Here the processor reports `which the generated client would write differently: the method's @GetExchange differs`:
 
 <!-- verify:rejects "which the generated client would write differently" -->
 ```java
