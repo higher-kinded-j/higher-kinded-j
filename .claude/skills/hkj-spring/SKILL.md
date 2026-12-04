@@ -185,7 +185,7 @@ For a type you cannot annotate, or a code a deployment chooses, add entries to
 hkj:
   web:
     either:
-      default-error-status: 500
+      default-error-status: 500      # for an error nothing maps; the default is 400
     error-status-mappings:
       # Error types from a library, which you cannot annotate
       CardDeclined: 422              # Unprocessable Content
@@ -795,7 +795,7 @@ hkj:
   web:
     # ---- Status codes ----
     either:
-      default-error-status: 500             # alias: hkj.web.default-error-status
+      default-error-status: 400             # unmapped Left → 400; alias: hkj.web.default-error-status
     maybe-nothing-status: 404               # MaybePath Nothing → 404
     try-failure-status: 500                 # TryPath Failure → 500
     validation-invalid-status: 400          # ValidationPath Invalid → 400

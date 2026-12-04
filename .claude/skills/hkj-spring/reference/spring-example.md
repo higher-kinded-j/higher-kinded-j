@@ -140,7 +140,7 @@ In the example above:
 - `ValidationFailed` -> 400 (matches `Validation`)
 - `DuplicateEmail` -> 409 (`@ErrorStatus(409)` on the type, so no name has to be bent to fit)
 
-Configure the default status in `application.yml`:
+Configure the status for an error nothing maps in `application.yml` (the default is 400):
 
 ```yaml
 hkj:
