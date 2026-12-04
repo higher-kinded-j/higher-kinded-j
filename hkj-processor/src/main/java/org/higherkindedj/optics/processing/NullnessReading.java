@@ -290,6 +290,54 @@ final class NullnessReading {
   }
 
   /**
+   * Whether the elements, values or keys a refusal names as nullable are declared so only on an
+   * accessor the record declares itself, while the component's own type declares nothing inside it
+   * {@code @Nullable}. A {@code @Nullable} written inside a component's type reaches the accessor
+   * javac writes for it too, so only an accessor the record declares itself can say so alone.
+   */
+  private static boolean partsOnOwnAccessorAlone(RecordComponentElement component) {
+    return !NullableAnnotations.hasNullableTypeArgument(component.asType());
+  }
+
+  /**
+   * How a refusal says that the {@code parts} of a component {@code build} or a merge reads may
+   * hold {@code null}, after its name {@code spelt}: that the component declares them
+   * {@code @Nullable}, or, where only an accessor the record declares itself says so, that the
+   * component is read through that accessor.
+   *
+   * @param component the component read
+   * @param spelt the component as the refusal names it, {@code 'Record.name'}
+   * @param parts the parts the refusal names, such as {@code elements} or {@code keys}
+   * @return the clause that says how the parts may hold {@code null}
+   */
+  static String declaredNullableParts(
+      RecordComponentElement component, String spelt, String parts) {
+    return partsOnOwnAccessorAlone(component)
+        ? spelt
+            + " is read through its accessor "
+            + accessorSpelt(component)
+            + ", which declares its "
+            + parts
+            + " @Nullable"
+        : spelt + " declares its " + parts + " @Nullable";
+  }
+
+  /**
+   * The fix a refusal offers that rules null {@code parts} out: declaring them non-null on the
+   * component, or on its accessor, where only that says they may be.
+   *
+   * @param component the component read
+   * @param spelt the component as the refusal names it, {@code 'Record.name'}
+   * @param parts the parts the refusal names, such as {@code elements} or {@code keys}
+   * @return the fix, starting with {@code declare}
+   */
+  static String declarePartsNonNull(RecordComponentElement component, String spelt, String parts) {
+    return partsOnOwnAccessorAlone(component)
+        ? "declare the " + parts + " of the accessor " + accessorSpelt(component) + " non-null"
+        : "declare the " + parts + " of " + spelt + " non-null";
+  }
+
+  /**
    * Whether a component that a plain merge or a mapping's optic copies as it is may hand on a
    * {@code null}: its declaration says so, at the sites {@link
    * NullableAnnotations#declaresNullable(RecordComponentElement)} reads, the backing field

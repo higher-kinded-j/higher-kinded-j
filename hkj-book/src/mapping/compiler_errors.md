@@ -989,7 +989,7 @@ interface ReaderMapping extends MappingSpec<Reader, ReaderBean> {}
 
 A same-typed container is copied as it is, and so is a key a map passes through as it converts its values. So a `null` element or key the domain may hold, or one inside a key, would land where the wire's type rules it out.
 
-**Fix.** Mark the wire's element or key type `@Nullable`, or declare the domain's non-null.
+**Fix.** Mark the wire's element or key type `@Nullable`, or declare the domain's non-null. Where only the record's own accessor declares them `@Nullable`, the message names it, and that accessor is the one to declare them non-null on.
 
 ```
 @GenerateMapping: domain field 'Reader.tags' declares its elements @Nullable, and build copies
@@ -1051,7 +1051,7 @@ interface ReaderMapping extends MappingSpec<Reader, ReaderDto> {
 
 A map whose values a leaf or a spec converts is built entry by entry, and that build throws on a `null` key, whatever the wire declares. One whose keys a `@MapKey` leaf converts throws on a `null` value.
 
-**Fix.** Declare the keys, or the values, the message names non-null.
+**Fix.** Declare the keys, or the values, the message names non-null. Where only the record's own accessor declares them `@Nullable`, the message names it, and that accessor is the one to declare them non-null on.
 
 ```
 @GenerateMapping: domain field 'Reader.emails' declares its keys @Nullable, and build passes

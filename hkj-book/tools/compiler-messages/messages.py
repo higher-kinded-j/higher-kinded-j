@@ -460,7 +460,7 @@ interface ReaderMapping extends MappingSpec<Reader, ReaderBean> {}"""),
              heading="domain field 'X.y' declares its elements @Nullable, and build copies them to the record component 'XDto.y'",
              fragment="@Nullable, and build copies them to",
              meaning="A same-typed container is copied as it is, and so is a key a map passes through as it converts its values. So a `null` element or key the domain may hold, or one inside a key, would land where the wire's type rules it out.",
-             fix="Mark the wire's element or key type `@Nullable`, or declare the domain's non-null.",
+             fix="Mark the wire's element or key type `@Nullable`, or declare the domain's non-null. Where only the record's own accessor declares them `@Nullable`, the message names it, and that accessor is the one to declare them non-null on.",
              rule=("Nullable elements are not copied into ones declared non-null", "rules.md#nullable-elements-into-non-null"),
              code="""record Reader(String name, List<@Nullable String> tags) {}
 
@@ -489,7 +489,7 @@ interface ReaderMapping extends MappingSpec<Reader, ReaderDto> {
              heading="domain field 'X.y' declares its keys @Nullable, and build passes them through as it converts the values through the leaf 'y()'",
              fragment="and build passes them through",
              meaning="A map whose values a leaf or a spec converts is built entry by entry, and that build throws on a `null` key, whatever the wire declares. One whose keys a `@MapKey` leaf converts throws on a `null` value.",
-             fix="Declare the keys, or the values, the message names non-null.",
+             fix="Declare the keys, or the values, the message names non-null. Where only the record's own accessor declares them `@Nullable`, the message names it, and that accessor is the one to declare them non-null on.",
              rule=("A `@Nullable` component is not handed to what throws on it", "rules.md#nullable-where-build-throws"),
              code="""record Reader(String name, Map<@Nullable String, EmailAddress> emails) {}
 
