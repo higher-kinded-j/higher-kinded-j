@@ -23,7 +23,7 @@ This project and everyone participating in it is governed by the [Code of Conduc
 
 ### Your First Code Contribution
 
-Unsure where to begin contributing? You can start by looking through `good first issue` or `help wanted` issues (you can add these labels yourself to issues you think fit). Once you have a first change merged, `good second issue` marks the next step up: still one module and a clear model to copy, but with a judgement call or two to make along the way.
+Unsure where to begin contributing? You can start by looking through `good first issue` or `help wanted` issues (you can add these labels yourself to issues you think fit). Once you have a first change merged, `good second issue` marks the next step up: still one module and a clear model to copy, but with a judgement call or two to make along the way. After that, `good third issue` asks you to weigh a design. The issue names the options, what to judge them by and how to measure them. You post a short comparison and your recommendation on the issue, and build it once we agree.
 
 Working with an AI coding agent? [AGENTS.md](AGENTS.md) points it to what this file asks, and to the project's skills, and changes with this file.
 
