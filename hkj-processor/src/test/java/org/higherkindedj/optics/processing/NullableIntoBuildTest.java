@@ -853,6 +853,21 @@ class NullableIntoBuildTest {
               public interface HeardAssembly {
                 Heard merge(Loud loud, Shout shout);
               }
+
+              // build calls the accessor, which declares the codes it converts nullable.
+              public record Muffled(List<Code> codes) {
+                @Override
+                public List<@Nullable Code> codes() {
+                  return new ArrayList<>(codes);
+                }
+              }
+
+              public record MuffledDto(List<String> codes) {}
+
+              @GenerateMapping
+              public interface MuffledMapping extends MappingSpec<Muffled, MuffledDto> {
+                default ValidatedPrism<String, Code> codes() { return Codes.CODE; }
+              }
             }
             """);
     // The spec's package is not @NullMarked, so its argument says nothing of its own.
@@ -1052,19 +1067,44 @@ class NullableIntoBuildTest {
         .hadErrorContaining(
             "and the element type String at the elements' elements of the type argument the spec"
                 + " gives 'GridBox.rows' carries no @Nullable");
+    // Only the record's own accessor declares the elements, so each refusal names it.
     assertThat(compilation)
         .hadErrorContaining(
-            "domain field 'Loud.tags' declares its elements @Nullable, and build copies them to"
-                + " the record component 'LoudDto.tags'.")
+            "domain field 'Loud.tags' is read through its accessor 'Loud.tags()', which declares"
+                + " its elements @Nullable, and build copies them to the record component"
+                + " 'LoudDto.tags'.")
         .inFile(elements)
         .onLineContaining("interface LoudMapping");
     assertThat(compilation)
         .hadErrorContaining(
-            "source component 'Loud.tags' declares its elements @Nullable, and the merge copies"
-                + " them to the record component 'Heard.tags'.")
+            "; or declare the elements of the accessor 'Loud.tags()' non-null, if build never meets"
+                + " a null one.")
+        .inFile(elements)
+        .onLineContaining("interface LoudMapping");
+    assertThat(compilation)
+        .hadErrorContaining(
+            "source component 'Loud.tags' is read through its accessor 'Loud.tags()', which"
+                + " declares its elements @Nullable, and the merge copies them to the record"
+                + " component 'Heard.tags'.")
         .inFile(elements)
         .onLineContaining("Heard merge(Loud loud, Shout shout)");
-    Assertions.assertThat(compilation.errors()).hasSize(31);
+    assertThat(compilation)
+        .hadErrorContaining(
+            "; or declare the elements of the accessor 'Loud.tags()' non-null, if the merge never"
+                + " meets a null one.")
+        .inFile(elements)
+        .onLineContaining("Heard merge(Loud loud, Shout shout)");
+    assertThat(compilation)
+        .hadErrorContaining(
+            "domain field 'Muffled.codes' is read through its accessor 'Muffled.codes()', which"
+                + " declares its elements @Nullable, and build converts them through the leaf"
+                + " 'codes()'. A leaf's or a nested spec's build takes no null, so build would throw"
+                + " on a null one. parse never reads one either, since it refuses a null element."
+                + " Declare the elements of the accessor 'Muffled.codes()' non-null, if build never"
+                + " meets a null one.")
+        .inFile(elements)
+        .onLineContaining("interface MuffledMapping");
+    Assertions.assertThat(compilation.errors()).hasSize(32);
   }
 
   @Test
@@ -2756,6 +2796,17 @@ class NullableIntoBuildTest {
 
               @GenerateMapping
               public interface DocMapping extends MappingSpec<Doc, Struct> {}
+
+              // build calls the accessor, which declares the paths nullable.
+              public record Muted(List<String> paths) {
+                @Override
+                public List<@Nullable String> paths() {
+                  return paths;
+                }
+              }
+
+              @GenerateMapping
+              public interface MutedMapping extends MappingSpec<Muted, FieldMask> {}
             }
             """);
 
@@ -2831,7 +2882,17 @@ class NullableIntoBuildTest {
                 + " throws on a null key, so build would throw on one. parse never reads one either,"
                 + " since it refuses a null key. Declare the keys of 'Doc.fields' non-null, if build"
                 + " never meets a null one.");
-    Assertions.assertThat(compilation.errors()).hasSize(10);
+    assertThat(compilation)
+        .hadErrorContaining(
+            "domain field 'Muted.paths' is read through its accessor 'Muted.paths()', which"
+                + " declares its elements @Nullable, and build copies them to the field 'paths' of"
+                + " the protobuf-java message 'FieldMask'. A protobuf-java builder throws on a null"
+                + " element, so build would throw on one. parse never reads one either, since it"
+                + " refuses a null element. Declare the elements of the accessor 'Muted.paths()'"
+                + " non-null, if build never meets a null one.")
+        .inFile(messages)
+        .onLineContaining("interface MutedMapping");
+    Assertions.assertThat(compilation.errors()).hasSize(11);
   }
 
   @Test

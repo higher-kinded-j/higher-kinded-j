@@ -400,10 +400,8 @@ public class MergeProcessor extends AbstractProcessor {
         mergeMethod,
         TAG,
         "source component "
-            + spelt
-            + " declares its "
-            + element.parts()
-            + " @Nullable, and the merge copies them to "
+            + NullnessReading.declaredNullableParts(from, spelt, element.parts())
+            + ", and the merge copies them to "
             + element.site().member()
             + ".",
         "A plain merge copies each source value as it is, null "
@@ -415,11 +413,9 @@ public class MergeProcessor extends AbstractProcessor {
             + ", so the merge would hand the target a null its type says it cannot hold.",
         "Give the two one nullness: "
             + NullnessReading.nullableFix(processingEnv, element.site())
-            + "; or declare the "
-            + element.parts()
-            + " of "
-            + spelt
-            + " non-null, if the merge never meets a null one. Or give any fill a leaf and return"
+            + "; or "
+            + NullnessReading.declarePartsNonNull(from, spelt, element.parts())
+            + ", if the merge never meets a null one. Or give any fill a leaf and return"
             + " Validated<NonEmptyList<FieldError>, "
             + ((TypeElement) to.getEnclosingElement()).getSimpleName()
             + ">, so the merge, now fallible, reports a null "

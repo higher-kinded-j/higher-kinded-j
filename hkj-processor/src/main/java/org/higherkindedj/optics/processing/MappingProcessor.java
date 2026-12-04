@@ -12007,38 +12007,53 @@ public class MappingProcessor extends AbstractProcessor {
   private void reportNullableLiftedParts(
       Lifted lifted, String parts, String how, String why, boolean argument, String neverParsed) {
     MemberSite member = lifted.member();
+    RecordComponentElement component = componentNamed(member.domain(), member.name());
     String spelt = "'" + member.domain().getSimpleName() + "." + member.name() + "'";
     Diagnostics.error(
         processingEnv.getMessager(),
         member.spec(),
         TAG,
         "domain field "
-            + spelt
-            + " declares its "
-            + parts
-            + " @Nullable"
-            + (argument ? " through its type argument" : "")
+            + declaredNullableParts(component, spelt, parts, argument)
             + ", and build "
             + how
             + ".",
         why + neverParsed(member, neverParsed),
         ProcessorUtils.capitalise(
-                nonNullParts(member.spec(), lifted.arguments(), parts, spelt, argument))
+                nonNullParts(member.spec(), lifted.arguments(), component, parts, spelt, argument))
             + ", if build never meets a null one.");
   }
 
   /**
-   * The fix that rules null {@code parts} out: on the domain component, or, where its {@code
-   * argument} declares them nullable, in that type argument.
+   * How a refusal says that the domain {@code component} declares its {@code parts} nullable: on
+   * the component or its own accessor ({@link NullnessReading#declaredNullableParts}), or, where
+   * its {@code argument} declares them so, through that type argument.
+   */
+  private static String declaredNullableParts(
+      RecordComponentElement component, String spelt, String parts, boolean argument) {
+    return argument
+        ? spelt + " declares its " + parts + " @Nullable through its type argument"
+        : NullnessReading.declaredNullableParts(component, spelt, parts);
+  }
+
+  /**
+   * The fix that rules null {@code parts} out: on the domain component or its own accessor ({@link
+   * NullnessReading#declarePartsNonNull}), or, where its {@code argument} declares them nullable,
+   * in that type argument.
    */
   private static String nonNullParts(
-      TypeElement spec, Element arguments, String parts, String spelt, boolean argument) {
+      TypeElement spec,
+      Element arguments,
+      RecordComponentElement component,
+      String parts,
+      String spelt,
+      boolean argument) {
     return argument
         ? "declare them non-null in the type argument "
             + argumentsWhere(spec, arguments)
             + " gives "
             + spelt
-        : "declare the " + parts + " of " + spelt + " non-null";
+        : NullnessReading.declarePartsNonNull(component, spelt, parts);
   }
 
   /**
@@ -12070,15 +12085,14 @@ public class MappingProcessor extends AbstractProcessor {
         return false;
       }
       String parts = NullnessReading.parts(NullnessReading.append(through, levels.shape()), keys);
+      RecordComponentElement component = componentNamed(member.domain(), member.name());
       Diagnostics.error(
           processingEnv.getMessager(),
           member.spec(),
           TAG,
           "domain field "
-              + spelt
-              + " declares its "
-              + parts
-              + " @Nullable, and build copies them to the field '"
+              + NullnessReading.declaredNullableParts(component, spelt, parts)
+              + ", and build copies them to the field '"
               + member.wireName()
               + "' of the protobuf-java message '"
               + member.wire().element().getSimpleName()
@@ -12087,7 +12101,8 @@ public class MappingProcessor extends AbstractProcessor {
               + (keys ? "key" : "element")
               + ", so build would throw on one."
               + neverParsed(member, keys ? NULL_KEY_NEVER_PARSED : NULL_ELEMENT_NEVER_PARSED),
-          "Declare the " + parts + " of " + spelt + " non-null, if build never meets a null one.");
+          ProcessorUtils.capitalise(NullnessReading.declarePartsNonNull(component, spelt, parts))
+              + ", if build never meets a null one.");
       return true;
     }
     return reportedNullableCopiedLevel(
@@ -12138,16 +12153,13 @@ public class MappingProcessor extends AbstractProcessor {
             level, site.member(), site.declaration(), site.declaredBy(), member.spec());
     NonNullSite element = ruling.getFirst();
     boolean argument = level.from().fromArgument();
+    RecordComponentElement component = componentNamed(member.domain(), member.name());
     Diagnostics.error(
         processingEnv.getMessager(),
         member.spec(),
         TAG,
         "domain field "
-            + spelt
-            + " declares its "
-            + parts
-            + " @Nullable"
-            + (argument ? " through its type argument" : "")
+            + declaredNullableParts(component, spelt, parts, argument)
             + ", and build copies them to "
             + site.member()
             + ".",
@@ -12163,7 +12175,7 @@ public class MappingProcessor extends AbstractProcessor {
         "Give the two one nullness: "
             + ruling.stream().map(this::nullableFix).collect(Collectors.joining(", and "))
             + "; or "
-            + nonNullParts(member.spec(), arguments, parts, spelt, argument)
+            + nonNullParts(member.spec(), arguments, component, parts, spelt, argument)
             + ", if build never meets a null one.");
     return true;
   }
