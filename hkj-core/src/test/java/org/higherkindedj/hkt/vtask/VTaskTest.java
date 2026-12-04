@@ -543,6 +543,7 @@ class VTaskTest {
 
     @Test
     @DisplayName("map() is lazy")
+    @SuppressWarnings("discarded-effect") // the unrun task is the behaviour under test
     void mapIsLazy() {
       AtomicInteger counter = new AtomicInteger(0);
 
@@ -585,6 +586,7 @@ class VTaskTest {
 
     @Test
     @DisplayName("flatMap() is lazy")
+    @SuppressWarnings("discarded-effect") // the unrun task is the behaviour under test
     void flatMapIsLazy() {
       AtomicInteger counter = new AtomicInteger(0);
 
@@ -1233,6 +1235,7 @@ class VTaskTest {
 
     @Test
     @DisplayName("VTask creation does not execute")
+    @SuppressWarnings("discarded-effect") // the unrun task is the behaviour under test
     void vtaskCreationDoesNotExecute() {
       AtomicInteger counter = new AtomicInteger(0);
 

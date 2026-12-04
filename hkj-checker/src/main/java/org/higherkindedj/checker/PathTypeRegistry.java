@@ -26,6 +26,9 @@ public final class PathTypeRegistry {
    */
   public static final String DEFERRED_FQN = "org.higherkindedj.hkt.effect.capability.Deferred";
 
+  /** The lazy task that methods such as {@code Ref.set} and {@code Promise.complete} build. */
+  public static final String VTASK_FQN = "org.higherkindedj.hkt.vtask.VTask";
+
   /** Set of all registered Path type simple names. */
   private static final Set<String> PATH_SIMPLE_NAMES =
       Set.of(

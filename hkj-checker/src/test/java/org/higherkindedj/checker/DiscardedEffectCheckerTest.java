@@ -78,6 +78,51 @@ class DiscardedEffectCheckerTest {
       assertThat(c).failed();
       assertThat(c).hadErrorContaining("IOPath is built but never used");
     }
+
+    @Test
+    @DisplayName("bare Ref and Promise calls build discarded tasks")
+    void bareRefAndPromiseCalls() {
+      Compilation c =
+          compile(
+              src(
+                  "test.BareCells",
+                  """
+                  package test;
+                  import org.higherkindedj.hkt.vtask.Promise;
+                  import org.higherkindedj.hkt.vtask.Ref;
+                  public class BareCells {
+                      void m(Ref<Integer> ref, Promise<String> promise) {
+                          ref.set(7);
+                          ref.update(n -> n + 1);
+                          promise.complete("value");
+                      }
+                  }
+                  """));
+      assertThat(c).failed();
+      assertThat(c).hadErrorCount(3);
+      assertThat(c).hadErrorContaining("VTask is built but never used");
+      assertThat(c).hadErrorContaining("run(), unsafeRun() or an interpreter");
+    }
+
+    @Test
+    @DisplayName("bare VTask chain")
+    void bareVTaskChain() {
+      Compilation c =
+          compile(
+              src(
+                  "test.BareTask",
+                  """
+                  package test;
+                  import org.higherkindedj.hkt.vtask.VTask;
+                  public class BareTask {
+                      void m() {
+                          VTask.delay(() -> 1).map(x -> x + 1);
+                      }
+                  }
+                  """));
+      assertThat(c).failed();
+      assertThat(c).hadErrorContaining("VTask is built but never used");
+    }
   }
 
   @Nested
@@ -159,6 +204,30 @@ class DiscardedEffectCheckerTest {
                       @SuppressWarnings("unused")
                       void m() {
                           EitherPath<String, Integer> x = Path.<String, Integer>right(1);
+                      }
+                  }
+                  """));
+      assertThat(c).succeeded();
+    }
+
+    @Test
+    @DisplayName("VTask calls compile when the task is run or kept")
+    void runOrKeepVTask() {
+      Compilation c =
+          compile(
+              src(
+                  "test.RunTask",
+                  """
+                  package test;
+                  import org.higherkindedj.hkt.vtask.Ref;
+                  import org.higherkindedj.hkt.vtask.VTask;
+                  public class RunTask {
+                      VTask<Integer> m(Ref<Integer> ref, VTask<VTask<Integer>> outer) {
+                          ref.set(7).run();
+                          ref.get().runSafe();
+                          outer.run();
+                          VTask<Integer> kept = ref.get();
+                          return kept;
                       }
                   }
                   """));

@@ -124,10 +124,9 @@ public final class DiagnosticMessages {
    * Formats the diagnostic for a deferred effect built then discarded as a bare statement.
    *
    * <p>A {@code Deferred} path ({@code IOPath}, {@code VTaskPath}, {@code LazyPath}, {@code
-   * FreePath} and the rest of that capability's permits clause) describes a computation that has
-   * not run: composing one and not assigning, returning, or running it does nothing at all. There
-   * is no javac error here — the code type-checks — so without this check the no-op is entirely
-   * silent.
+   * FreePath} and the rest of that capability's permits clause) or a {@code VTask} describes work
+   * that waits until it is run. A bare statement that drops the effect compiles silently without
+   * this check.
    *
    * <p>Eager paths are outside the rule. {@code MaybePath} and friends hold a value that already
    * exists, so discarding one drops a result rather than skipping work, and this wording would not
@@ -141,7 +140,8 @@ public final class DiagnosticMessages {
         String.format(
             Locale.ROOT,
             "This %s is built but never used: it describes work that has not run. "
-                + "Assign it, return it, pass it on, or run it (e.g. unsafeRun()/an interpreter) — "
+                + "Assign it, return it, pass it on, or run it (e.g. run(), unsafeRun() or an "
+                + "interpreter) — "
                 + "as a bare statement it is a silent no-op.",
             typeName);
     return withDocLink(body, "effect/capabilities.html");
