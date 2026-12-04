@@ -168,22 +168,26 @@ so every case gives the same type the instruction carries, with no casts.
 
 <!-- verify -->
 ```java
-public <A> A run(Free<ConsoleOpKind.Witness, A> program) {
-  Natural<ConsoleOpKind.Witness, IOKind.Witness> transform = new Natural<>() {
-    @Override
-    public <T> Kind<IOKind.Witness, T> apply(Kind<ConsoleOpKind.Witness, T> kind) {
-      IO<T> io = switch (ConsoleOpKindHelper.CONSOLE_OP.narrow(kind)) {
-        case ConsoleOp.PrintLine<T> p -> IO.delay(() -> {
-          System.out.println(p.message());
-          return p.k().apply(Unit.INSTANCE);
-        });
-        case ConsoleOp.ReadLine<T> r -> IO.delay(() -> r.k().apply(scanner.nextLine()));
-      };
-      return IOKindHelper.IO_OP.widen(io);
-    }
-  };
-  IO<A> io = IOKindHelper.IO_OP.narrow(program.foldMap(transform, IOMonad.INSTANCE));
-  return io.unsafeRunSync();
+public class ConsoleInterpreter {
+  private final Scanner scanner = new Scanner(System.in);
+
+  public <A> A run(Free<ConsoleOpKind.Witness, A> program) {
+    Natural<ConsoleOpKind.Witness, IOKind.Witness> transform = new Natural<>() {
+      @Override
+      public <T> Kind<IOKind.Witness, T> apply(Kind<ConsoleOpKind.Witness, T> kind) {
+        IO<T> io = switch (ConsoleOpKindHelper.CONSOLE_OP.narrow(kind)) {
+          case ConsoleOp.PrintLine<T> p -> IO.delay(() -> {
+            System.out.println(p.message());
+            return p.k().apply(Unit.INSTANCE);
+          });
+          case ConsoleOp.ReadLine<T> r -> IO.delay(() -> r.k().apply(scanner.nextLine()));
+        };
+        return IOKindHelper.IO_OP.widen(io);
+      }
+    };
+    IO<A> io = IOKindHelper.IO_OP.narrow(program.foldMap(transform, IOMonad.INSTANCE));
+    return io.unsafeRunSync();
+  }
 }
 ```
 

@@ -55,9 +55,6 @@ sealed interface ConsoleOp<A> permits ConsoleOp.ReadLine, ConsoleOp.PrintLine {
 
 class Fixture {
 
-  /** The console the IO interpreter reads a line from. */
-  static final Scanner scanner = new Scanner(System.in);
-
   /** Step 3's smart constructors, over the generated Ops: identity gives the natural result type. */
   static Free<ConsoleOpKind.Witness, Unit> printLine(String text) {
     return ConsoleOpOps.printLine(text, Function.identity());

@@ -133,12 +133,17 @@ Additional considerations:
 | `.recover(fn)` | Error -> success value | MaybePath, EitherPath, TryPath, ValidationPath |
 | `.recoverWith(fn)` | Error -> new path | MaybePath, EitherPath, TryPath, ValidationPath |
 | `.orElse(supplier)` | Try an alternative path | MaybePath, EitherPath, TryPath, ValidationPath |
-| `.mapError(fn)` | Transform the error type | EitherPath, ValidationPath, VResultPath, EitherOrBothPath; MaybePath and TryPath give an EitherPath, CompletableFuturePath a VResultPath |
+| `.mapError(fn)` | Transform the error type | EitherPath, VResultPath; MaybePath and TryPath give an EitherPath, CompletableFuturePath a VResultPath |
+| `.mapErrorWith(fn, semigroup)` | Transform the error type, with a semigroup for the new type so errors still accumulate | ValidationPath, EitherOrBothPath |
 | `.ensure(test, onFail)` | Keep a success only if it passes `test`, otherwise fail with `onFail(value)` | EitherPath |
 
 `mapError` on a `MaybePath` or `TryPath` moves the chain onto an `EitherPath`, so the steps after
 it return an `EitherPath`: a step that returns a `MaybePath` or `TryPath` there does not compile.
 On a `CompletableFuturePath` it moves the chain onto a `VResultPath` the same way.
+
+On a `ValidationPath` or `EitherOrBothPath`, use `mapErrorWith`: their `mapError` has no semigroup
+for the new type, so it throws `UnsupportedOperationException` on an error or a warning, and a later
+accumulation throws even after a success.
 
 ### Logging
 | Operator | What It Does | Available On |
