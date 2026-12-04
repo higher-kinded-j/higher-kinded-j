@@ -32,11 +32,12 @@ import org.openrewrite.marker.SearchResult;
  * changes nothing there.
  *
  * <p>The {@code Monad} is dropped only where the call passes one instance twice, written the same
- * way as a variable or a field, such as {@code OutcomeMonad.INSTANCE}. Where the two arguments are
- * written differently, or are computed, the call is marked instead: the one-instance form composes
- * the Path with the {@code MonadError}, so check that the two are the same instance first. A method
- * reference to a deprecated form is marked too, since the one-instance form takes one argument
- * fewer: write a lambda.
+ * way as a local variable, a parameter or a final field, such as {@code OutcomeMonad.INSTANCE}.
+ * Where the two arguments are written differently, are computed, or read a field that is not final,
+ * which another thread could assign between the reads, the call is marked instead: the one-instance
+ * form composes the Path with the {@code MonadError}, so check that the two are the same instance
+ * first. A method reference to a deprecated form is marked too, since the one-instance form takes
+ * one argument fewer: write a lambda.
  */
 public class RemovePathSourceMonadArgumentRecipe extends Recipe {
 
@@ -69,8 +70,8 @@ public class RemovePathSourceMonadArgumentRecipe extends Recipe {
     return "Rewrites calls to the deprecated `of(kind, monad, monadError)` and "
         + "`pure(value, monad, monadError)` of a Path that `@PathSource` generates at RECOVERABLE "
         + "to `of(kind, monadError)` and `pure(value, monadError)`, since a MonadError is a Monad. "
-        + "A call whose two instances are written differently or computed, and a method reference "
-        + "to a deprecated form, are marked instead.";
+        + "A call whose two instances are written differently, computed or read from a field that "
+        + "is not final, and a method reference to a deprecated form, are marked instead.";
   }
 
   @Override
@@ -118,8 +119,10 @@ public class RemovePathSourceMonadArgumentRecipe extends Recipe {
   /**
    * The one-instance form beside a deprecated, static three-argument {@code of} or {@code pure}, as
    * a Path generated at {@code RECOVERABLE} from 0.6.0 declares it: static, not deprecated, of the
-   * same name, taking the three-argument form's first and last parameters. Empty for any other
-   * method, a 0.5.x Path's included.
+   * same name, taking the three-argument form's first and last parameters. The class declares one
+   * deprecated three-argument form of the name, so it is the one the call resolved to; a class with
+   * several is no generated Path, and is left alone. Empty for any other method, a 0.5.x Path's
+   * included.
    */
   private static Optional<JavaType.Method> oneInstanceForm(JavaType.Method method) {
     if (method == null
@@ -129,14 +132,19 @@ public class RemovePathSourceMonadArgumentRecipe extends Recipe {
       return Optional.empty();
     }
     List<JavaType.Method> declared = method.getDeclaringType().getMethods();
-    return declared.stream()
-        .filter(
-            three ->
-                three.getName().equals(method.getName())
-                    && three.getParameterTypes().size() == 3
-                    && isDeprecated(three))
-        .flatMap(three -> declared.stream().filter(two -> isOneInstanceFormOf(two, three)))
-        .findFirst();
+    List<JavaType.Method> threeArgumentForms =
+        declared.stream()
+            .filter(
+                three ->
+                    three.getName().equals(method.getName())
+                        && three.getParameterTypes().size() == 3
+                        && isDeprecated(three))
+            .toList();
+    if (threeArgumentForms.size() != 1) {
+      return Optional.empty();
+    }
+    JavaType.Method called = threeArgumentForms.getFirst();
+    return declared.stream().filter(two -> isOneInstanceFormOf(two, called)).findFirst();
   }
 
   private static boolean isOneInstanceFormOf(JavaType.Method two, JavaType.Method three) {
@@ -155,14 +163,32 @@ public class RemovePathSourceMonadArgumentRecipe extends Recipe {
   }
 
   /**
-   * An argument that reads a variable or a field, such as {@code monad} or {@code
-   * OutcomeMonad.INSTANCE}, so reading it twice reads one instance. A call could return a new
-   * instance each time.
+   * An argument whose two reads give one instance: a local variable or a parameter, which nothing
+   * between the reads can assign, or a final field, such as {@code OutcomeMonad.INSTANCE}, reached
+   * through a type or through such reads. A call could return a new instance each time, and another
+   * thread could assign a field that is not final between the reads.
    */
   private static boolean readsOnly(Expression argument) {
     return switch (argument) {
-      case J.Identifier _ -> true;
-      case J.FieldAccess access -> readsOnly(access.getTarget());
+      case J.Identifier name -> cannotChange(name.getFieldType());
+      case J.FieldAccess access ->
+          cannotChange(access.getName().getFieldType())
+              && (namesNoVariable(access.getTarget()) || readsOnly(access.getTarget()));
+      default -> false;
+    };
+  }
+
+  /** A local variable or a parameter, owned by its method, or a final field. */
+  private static boolean cannotChange(JavaType.Variable variable) {
+    return variable != null
+        && (variable.getOwner() instanceof JavaType.Method || variable.hasFlags(Flag.Final));
+  }
+
+  /** A type's name, or {@code this}, neither of which reads a variable. */
+  private static boolean namesNoVariable(Expression target) {
+    return switch (target) {
+      case J.Identifier name -> name.getFieldType() == null;
+      case J.FieldAccess access -> access.getName().getFieldType() == null;
       default -> false;
     };
   }

@@ -317,7 +317,7 @@ Run it while your build is on 0.6.x, with `hkj-openrewrite` 0.6.x on the rewrite
 | `org.higherkindedj.openrewrite.ReplaceNaturalTransformationWithNatural` | Each use of `org.higherkindedj.hkt.effect.NaturalTransformation` becomes `org.higherkindedj.hkt.Natural`; `FreePath.foldMapWith` becomes `foldMap`, and `FreeApPath.foldMapWith` becomes `foldMapKind` |
 | `org.higherkindedj.openrewrite.RenameWriterPathListenToTell` | `WriterPath.listen(log)` becomes `tell(log)`. A method reference such as `path::listen` becomes `path::tell`. `listen()`, with no argument, is left alone |
 | `org.higherkindedj.openrewrite.MoveHttpHeaderCarrierToHttpPackage` | Each use of `org.higherkindedj.spring.web.returnvalue.HttpHeaderCarrier` becomes `org.higherkindedj.spring.http.HttpHeaderCarrier` |
-| `org.higherkindedj.openrewrite.RemovePathSourceMonadArgumentRecipe` | A `RECOVERABLE` `@PathSource` Path's `of(kind, monad, monadError)` becomes `of(kind, monadError)`, and `pure(value, monad, monadError)` becomes `pure(value, monadError)`, where the call passes one instance twice, as a variable or a field such as `OutcomeMonad.INSTANCE` |
+| `org.higherkindedj.openrewrite.RemovePathSourceMonadArgumentRecipe` | A `RECOVERABLE` `@PathSource` Path's `of(kind, monad, monadError)` becomes `of(kind, monadError)`, and `pure(value, monad, monadError)` becomes `pure(value, monadError)`, where the call passes one instance twice, as a local variable, a parameter or a final field such as `OutcomeMonad.INSTANCE` |
 
 The type change leaves one shape to you: a class that implements `NaturalTransformation` and overrides its `andThen` or `compose`, or a method overloaded for both types. The rewrite gives a clash that does not compile, since `Natural`'s methods bound the witness by `WitnessArity<?>`. Drop the override, or write the `Natural` signature, `<H extends WitnessArity<?>> Natural<F, H> andThen(Natural<G, H> after)`.
 
@@ -342,7 +342,7 @@ rewrite {
 
 | Marked | What to do |
 |---|---|
-| A call whose `Monad` and `MonadError` are written differently, or computed, such as `of(kind, monad, monadError)` with two variables, or `pure(value, instance(), instance())` | The one-instance form uses the `MonadError` for both. If the two are the same instance, drop the `Monad`; if not, pass a `MonadError` that also does what the `Monad` did |
+| A call whose `Monad` and `MonadError` are written differently or computed, such as `of(kind, monad, monadError)` with two variables or `pure(value, instance(), instance())`, or read from a field that is not final, which another thread could assign between the reads | The one-instance form uses the `MonadError` for both. If the two are the same instance, drop the `Monad`; if not, pass a `MonadError` that also does what the `Monad` did |
 | A method reference to the three-argument form | Call the one-instance form in a lambda |
 
 ---
