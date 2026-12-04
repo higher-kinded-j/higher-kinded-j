@@ -411,7 +411,7 @@ A client waits for the round that brings a type another processor writes, wherev
 
 Give each generic interface its type arguments where the client extends it. Named raw, as in `extends CrudApi`, a base's methods lose their types, and the processor refuses each one that needs them, saying it `reads this method through the raw type CrudApi`.
 
-The client implements a method once, even when it inherits several declarations. Two bases can each declare `get(String)`, and type arguments can make two methods of one base the same. The processor refuses a method it would write differently, as it can follow only one declaration. A different path, binding, override, type or type parameter counts. A `@SuppressWarnings` on the method or a parameter does not, as a base read from a jar has lost it.
+The client implements a method once, even when it inherits several declarations. Two bases can each declare `get(String)`, and type arguments can make two methods of one base the same. The processor refuses a method whose declarations it would write differently, as it can follow only one. A different path, binding, override, type or type parameter counts. A `@SuppressWarnings` on the method or a parameter does not, as a base read from a jar has lost it.
 
 A parameter's name counts only where it names the binding: an unnamed `@PathVariable String id` binds `id`. Attribute order does not count. Here the processor reports `which the generated client would write differently: the method's @GetExchange differs`:
 
