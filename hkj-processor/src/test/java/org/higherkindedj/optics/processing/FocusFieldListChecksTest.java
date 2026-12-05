@@ -666,7 +666,7 @@ class FocusFieldListChecksTest {
   }
 
   /** A record with a field named like a method a TraversalPath has, and with that field renamed. */
-  private static final JavaFileObject NAME = focusRecord("Name", "String first, String last");
+  private static final JavaFileObject NAME = focusRecord("Name", "String first, String segments");
 
   private static final JavaFileObject RENAMED_NAME =
       focusRecord("Name", "String first, String surname");
@@ -912,8 +912,8 @@ class FocusFieldListChecksTest {
                                 + ": [byName]."
                                 + (renames
                                     ? " Widened, its navigator would be a TraversalPath, which"
-                                        + " has its own last(), so it could not navigate to"
-                                        + " 'Name.last'. Rename 'Name.last', then replace"
+                                        + " has its own segments(), so it could not navigate to"
+                                        + " 'Name.segments'. Rename 'Name.segments', then replace"
                                     : " Replace")
                                 + " \"byNam\" with \"byName\" in widenFields on "
                                 + record

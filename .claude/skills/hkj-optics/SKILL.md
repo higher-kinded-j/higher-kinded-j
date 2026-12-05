@@ -363,7 +363,7 @@ total `B -> S` build, so the result could not honour `build`. To validate siblin
 | `.filter(predicate)` | TraversalPath | TraversalPath | Keep only matching elements |
 | `AffinePath.instanceOf(Class)` | Static factory | AffinePath | Safe downcast; compose via `.via()` |
 
-The no-argument `each()`, `some()`, `head()`, `last()`, `tail()`, `init()`, `cons()`, `snoc()`, `headTail()` and `initLast()`, and `at(index)`, `atKey(key)` and `traverseOver(traverse)`, are deprecated for removal in 0.6.0: they compile on any focus and throw `ClassCastException` on the wrong one. Write the typed form above instead; a list step is `.via(FocusPaths.listHead())` and so on, and `traverseOver(t)` is `.each(EachInstances.fromTraverse(t))`. In existing code, the `org.higherkindedj.openrewrite.MigrateDeprecationsTo0_6_0` recipe rewrites them and marks the calls a typed form does not fit.
+0.6.0 removed the no-argument `each()`, `some()`, `head()`, `last()`, `tail()`, `init()`, `cons()`, `snoc()`, `headTail()` and `initLast()`, and `at(index)`, `atKey(key)` and `traverseOver(traverse)`: they compiled on any focus and threw `ClassCastException` on the wrong one. Write the typed form above; a list step is `.via(FocusPaths.listHead())` and so on, and `traverseOver(t)` is `.each(EachInstances.fromTraverse(t))`. To migrate code written for 0.5.x, run the `org.higherkindedj.openrewrite.MigrateDeprecationsTo0_6_0` recipe while the project is still on 0.5.x: it rewrites the calls, and marks those a typed form does not fit.
 
 ---
 

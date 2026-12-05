@@ -14,6 +14,7 @@ import org.higherkindedj.hkt.maybe.MaybeKind;
 import org.higherkindedj.hkt.maybe.MaybeKindHelper;
 import org.higherkindedj.hkt.maybe.MaybeTraverse;
 import org.higherkindedj.optics.Lens;
+import org.higherkindedj.optics.each.EachInstances;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -21,10 +22,10 @@ import org.junit.jupiter.api.Test;
 /**
  * Integration tests for Traverse type class support in Focus DSL.
  *
- * <p>Tests the {@code traverseOver()} method across FocusPath, AffinePath, and TraversalPath.
+ * <p>Tests the {@code each(EachInstances.fromTraverse(traverse))} step across FocusPath,
+ * AffinePath, and TraversalPath.
  */
 @DisplayName("Traverse Integration with Focus DSL")
-@SuppressWarnings("removal") // exercises the deprecated shortcuts until their removal
 class TraverseIntegrationTest {
 
   // Test domain types
@@ -76,8 +77,8 @@ class TraverseIntegrationTest {
   static final Lens<Inner, String> innerValueLens = Lens.of(Inner::value, (i, v) -> new Inner(v));
 
   @Nested
-  @DisplayName("FocusPath.traverseOver()")
-  class FocusPathTraverseOverTests {
+  @DisplayName("FocusPath.each(fromTraverse)")
+  class FocusPathFromTraverseTests {
 
     @Test
     @DisplayName("should traverse into Kind<ListKind.Witness, _> field")
@@ -91,7 +92,7 @@ class TraverseIntegrationTest {
       FocusPath<User, Kind<ListKind.Witness, Role>> rolesPath = FocusPath.of(userRolesLens);
 
       TraversalPath<User, Role> allRoles =
-          rolesPath.<ListKind.Witness, Role>traverseOver(ListTraverse.INSTANCE);
+          rolesPath.each(EachInstances.fromTraverse(ListTraverse.INSTANCE));
 
       List<Role> roles = allRoles.getAll(user);
 
@@ -100,8 +101,8 @@ class TraverseIntegrationTest {
     }
 
     @Test
-    @DisplayName("should modify all elements via traverseOver")
-    void shouldModifyAllViaTraverseOver() {
+    @DisplayName("should modify all elements via each(fromTraverse)")
+    void shouldModifyAllViaFromTraverse() {
       User user =
           new User(
               "Bob",
@@ -110,7 +111,7 @@ class TraverseIntegrationTest {
       FocusPath<User, Kind<ListKind.Witness, Role>> rolesPath = FocusPath.of(userRolesLens);
 
       TraversalPath<User, Role> allRoles =
-          rolesPath.<ListKind.Witness, Role>traverseOver(ListTraverse.INSTANCE);
+          rolesPath.each(EachInstances.fromTraverse(ListTraverse.INSTANCE));
 
       User updated = allRoles.modifyAll(r -> new Role(r.name().toUpperCase(), r.level()), user);
 
@@ -119,8 +120,8 @@ class TraverseIntegrationTest {
     }
 
     @Test
-    @DisplayName("should compose traverseOver with via for nested access")
-    void shouldComposeTraverseOverWithVia() {
+    @DisplayName("should compose each(fromTraverse) with via for nested access")
+    void shouldComposeFromTraverseWithVia() {
       User user =
           new User(
               "Charlie",
@@ -130,7 +131,7 @@ class TraverseIntegrationTest {
 
       // First get TraversalPath<User, Role>, then compose with roleLevelLens
       TraversalPath<User, Role> allRoles =
-          rolesPath.<ListKind.Witness, Role>traverseOver(ListTraverse.INSTANCE);
+          rolesPath.each(EachInstances.fromTraverse(ListTraverse.INSTANCE));
       TraversalPath<User, Integer> allLevels = allRoles.via(roleLevelLens);
 
       List<Integer> levels = allLevels.getAll(user);
@@ -139,14 +140,14 @@ class TraverseIntegrationTest {
     }
 
     @Test
-    @DisplayName("should handle empty container via traverseOver")
+    @DisplayName("should handle empty container via each(fromTraverse)")
     void shouldHandleEmptyContainer() {
       User user = new User("Empty", ListKindHelper.LIST.widen(List.of()));
 
       FocusPath<User, Kind<ListKind.Witness, Role>> rolesPath = FocusPath.of(userRolesLens);
 
       TraversalPath<User, Role> allRoles =
-          rolesPath.<ListKind.Witness, Role>traverseOver(ListTraverse.INSTANCE);
+          rolesPath.each(EachInstances.fromTraverse(ListTraverse.INSTANCE));
 
       List<Role> roles = allRoles.getAll(user);
 
@@ -155,8 +156,8 @@ class TraverseIntegrationTest {
   }
 
   @Nested
-  @DisplayName("AffinePath.traverseOver()")
-  class AffinePathTraverseOverTests {
+  @DisplayName("AffinePath.each(fromTraverse)")
+  class AffinePathFromTraverseTests {
 
     // Test domain for AffinePath-specific tests
     record Container(Kind<MaybeKind.Witness, Kind<ListKind.Witness, String>> data) {}
@@ -189,11 +190,10 @@ class TraverseIntegrationTest {
 
       // First traverse the Maybe, then traverse the List
       TraversalPath<Config, Kind<ListKind.Witness, Feature>> maybeTraversed =
-          focusPath.<MaybeKind.Witness, Kind<ListKind.Witness, Feature>>traverseOver(
-              MaybeTraverse.INSTANCE);
+          focusPath.each(EachInstances.fromTraverse(MaybeTraverse.INSTANCE));
 
       TraversalPath<Config, Feature> allFeatures =
-          maybeTraversed.<ListKind.Witness, Feature>traverseOver(ListTraverse.INSTANCE);
+          maybeTraversed.each(EachInstances.fromTraverse(ListTraverse.INSTANCE));
 
       List<Feature> features = allFeatures.getAll(config);
 
@@ -210,8 +210,7 @@ class TraverseIntegrationTest {
           FocusPath.of(configFeaturesLens);
 
       TraversalPath<Config, Kind<ListKind.Witness, Feature>> maybeTraversed =
-          focusPath.<MaybeKind.Witness, Kind<ListKind.Witness, Feature>>traverseOver(
-              MaybeTraverse.INSTANCE);
+          focusPath.each(EachInstances.fromTraverse(MaybeTraverse.INSTANCE));
 
       List<Kind<ListKind.Witness, Feature>> results = maybeTraversed.getAll(config);
 
@@ -233,8 +232,8 @@ class TraverseIntegrationTest {
     }
 
     @Test
-    @DisplayName("should modify all elements via AffinePath.traverseOver when focused")
-    void shouldModifyAllViaAffinePathTraverseOver() {
+    @DisplayName("should modify all elements via AffinePath.each(fromTraverse) when focused")
+    void shouldModifyAllViaAffinePathFromTraverse() {
       Container container =
           new Container(
               MaybeKindHelper.MAYBE.widen(
@@ -246,12 +245,11 @@ class TraverseIntegrationTest {
 
       // Traverse Maybe first
       TraversalPath<Container, Kind<ListKind.Witness, String>> maybeTraversed =
-          dataPath.<MaybeKind.Witness, Kind<ListKind.Witness, String>>traverseOver(
-              MaybeTraverse.INSTANCE);
+          dataPath.each(EachInstances.fromTraverse(MaybeTraverse.INSTANCE));
 
       // Then traverse the List
       TraversalPath<Container, String> allStrings =
-          maybeTraversed.<ListKind.Witness, String>traverseOver(ListTraverse.INSTANCE);
+          maybeTraversed.each(EachInstances.fromTraverse(ListTraverse.INSTANCE));
 
       // Modify all strings
       Container updated = allStrings.modifyAll(String::toUpperCase, container);
@@ -275,8 +273,7 @@ class TraverseIntegrationTest {
           FocusPath.of(containerDataLens);
 
       TraversalPath<Container, Kind<ListKind.Witness, String>> maybeTraversed =
-          dataPath.<MaybeKind.Witness, Kind<ListKind.Witness, String>>traverseOver(
-              MaybeTraverse.INSTANCE);
+          dataPath.each(EachInstances.fromTraverse(MaybeTraverse.INSTANCE));
 
       List<Kind<ListKind.Witness, String>> results = maybeTraversed.getAll(container);
 
@@ -284,7 +281,7 @@ class TraverseIntegrationTest {
     }
 
     @Test
-    @DisplayName("should count elements correctly via AffinePath.traverseOver")
+    @DisplayName("should count elements correctly via AffinePath.each(fromTraverse)")
     void shouldCountElementsCorrectly() {
       Container container =
           new Container(
@@ -295,16 +292,15 @@ class TraverseIntegrationTest {
           FocusPath.of(containerDataLens);
 
       TraversalPath<Container, Kind<ListKind.Witness, String>> maybeTraversed =
-          dataPath.<MaybeKind.Witness, Kind<ListKind.Witness, String>>traverseOver(
-              MaybeTraverse.INSTANCE);
+          dataPath.each(EachInstances.fromTraverse(MaybeTraverse.INSTANCE));
 
       TraversalPath<Container, String> allStrings =
-          maybeTraversed.<ListKind.Witness, String>traverseOver(ListTraverse.INSTANCE);
+          maybeTraversed.each(EachInstances.fromTraverse(ListTraverse.INSTANCE));
 
       assertThat(allStrings.count(container)).isEqualTo(4);
     }
 
-    // ===== Direct AffinePath.traverseOver() tests =====
+    // ===== Direct AffinePath.each(fromTraverse) tests =====
 
     // Domain type where AffinePath directly holds a Kind<F, E>
     record OptionalItems(Kind<MaybeKind.Witness, Kind<ListKind.Witness, Integer>> maybeItems) {}
@@ -323,8 +319,8 @@ class TraverseIntegrationTest {
         Lens.of(ItemList::items, (il, i) -> new ItemList(i));
 
     @Test
-    @DisplayName("should call traverseOver directly on AffinePath created via instanceOf")
-    void shouldCallTraverseOverDirectlyOnAffinePath() {
+    @DisplayName("should call each(fromTraverse) directly on AffinePath created via instanceOf")
+    void shouldCallFromTraverseDirectlyOnAffinePath() {
       // Create an ItemHolder that is an ItemList
       ItemHolder holder = new ItemList(ListKindHelper.LIST.widen(List.of("x", "y", "z")));
 
@@ -335,9 +331,9 @@ class TraverseIntegrationTest {
       AffinePath<ItemHolder, Kind<ListKind.Witness, String>> itemsKindPath =
           itemListPath.via(itemListItemsLens);
 
-      // Call traverseOver DIRECTLY on the AffinePath
+      // Call each(fromTraverse) DIRECTLY on the AffinePath
       TraversalPath<ItemHolder, String> allItemsPath =
-          itemsKindPath.<ListKind.Witness, String>traverseOver(ListTraverse.INSTANCE);
+          itemsKindPath.each(EachInstances.fromTraverse(ListTraverse.INSTANCE));
 
       // Verify getAll works
       List<String> items = allItemsPath.getAll(holder);
@@ -345,8 +341,9 @@ class TraverseIntegrationTest {
     }
 
     @Test
-    @DisplayName("should return empty when AffinePath.traverseOver has no focus (instanceOf fails)")
-    void shouldReturnEmptyWhenAffinePathHasNoFocusOnTraverseOver() {
+    @DisplayName(
+        "should return empty when AffinePath.each(fromTraverse) has no focus (instanceOf fails)")
+    void shouldReturnEmptyWhenAffinePathHasNoFocusOnFromTraverse() {
       // Create an ItemHolder that is a SingleItem (not an ItemList)
       ItemHolder holder = new SingleItem("solo");
 
@@ -357,9 +354,9 @@ class TraverseIntegrationTest {
       AffinePath<ItemHolder, Kind<ListKind.Witness, String>> itemsKindPath =
           itemListPath.via(itemListItemsLens);
 
-      // Call traverseOver on AffinePath - should handle no focus gracefully
+      // Call each(fromTraverse) on AffinePath - should handle no focus gracefully
       TraversalPath<ItemHolder, String> allItemsPath =
-          itemsKindPath.<ListKind.Witness, String>traverseOver(ListTraverse.INSTANCE);
+          itemsKindPath.each(EachInstances.fromTraverse(ListTraverse.INSTANCE));
 
       // Should return empty since instanceOf didn't match
       List<String> items = allItemsPath.getAll(holder);
@@ -367,17 +364,17 @@ class TraverseIntegrationTest {
     }
 
     @Test
-    @DisplayName("should modifyAll via AffinePath.traverseOver when focus exists")
-    void shouldModifyAllViaDirectAffinePathTraverseOver() {
+    @DisplayName("should modifyAll via AffinePath.each(fromTraverse) when focus exists")
+    void shouldModifyAllViaDirectAffinePathFromTraverse() {
       ItemHolder holder = new ItemList(ListKindHelper.LIST.widen(List.of("alpha", "beta")));
 
       AffinePath<ItemHolder, ItemList> itemListPath = AffinePath.instanceOf(ItemList.class);
       AffinePath<ItemHolder, Kind<ListKind.Witness, String>> itemsKindPath =
           itemListPath.via(itemListItemsLens);
 
-      // Call traverseOver directly on AffinePath
+      // Call each(fromTraverse) directly on AffinePath
       TraversalPath<ItemHolder, String> allItemsPath =
-          itemsKindPath.<ListKind.Witness, String>traverseOver(ListTraverse.INSTANCE);
+          itemsKindPath.each(EachInstances.fromTraverse(ListTraverse.INSTANCE));
 
       // Modify all items
       ItemHolder updated = allItemsPath.modifyAll(String::toUpperCase, holder);
@@ -391,7 +388,7 @@ class TraverseIntegrationTest {
 
     @Test
     @DisplayName(
-        "should leave source unchanged when modifyAll via AffinePath.traverseOver has no focus")
+        "should leave source unchanged when modifyAll via AffinePath.each(fromTraverse) has no focus")
     void shouldLeaveUnchangedWhenModifyAllHasNoFocus() {
       ItemHolder holder = new SingleItem("untouched");
 
@@ -400,7 +397,7 @@ class TraverseIntegrationTest {
           itemListPath.via(itemListItemsLens);
 
       TraversalPath<ItemHolder, String> allItemsPath =
-          itemsKindPath.<ListKind.Witness, String>traverseOver(ListTraverse.INSTANCE);
+          itemsKindPath.each(EachInstances.fromTraverse(ListTraverse.INSTANCE));
 
       // Modify should have no effect since AffinePath has no focus
       ItemHolder updated = allItemsPath.modifyAll(String::toUpperCase, holder);
@@ -411,7 +408,7 @@ class TraverseIntegrationTest {
     }
 
     @Test
-    @DisplayName("should handle empty container when AffinePath.traverseOver has focus")
+    @DisplayName("should handle empty container when AffinePath.each(fromTraverse) has focus")
     void shouldHandleEmptyContainerWhenAffinePathHasFocus() {
       ItemHolder holder = new ItemList(ListKindHelper.LIST.widen(List.of()));
 
@@ -420,7 +417,7 @@ class TraverseIntegrationTest {
           itemListPath.via(itemListItemsLens);
 
       TraversalPath<ItemHolder, String> allItemsPath =
-          itemsKindPath.<ListKind.Witness, String>traverseOver(ListTraverse.INSTANCE);
+          itemsKindPath.each(EachInstances.fromTraverse(ListTraverse.INSTANCE));
 
       // Focus exists but container is empty
       List<String> items = allItemsPath.getAll(holder);
@@ -451,8 +448,8 @@ class TraverseIntegrationTest {
         Lens.of(ChainItemsWrapper::holder, (w, h) -> new ChainItemsWrapper(h));
 
     @Test
-    @DisplayName("should chain via() after AffinePath.traverseOver")
-    void shouldChainViaAfterAffinePathTraverseOver() {
+    @DisplayName("should chain via() after AffinePath.each(fromTraverse)")
+    void shouldChainViaAfterAffinePathFromTraverse() {
       ChainItemsHolder holder =
           new ChainItemsHolder(
               ListKindHelper.LIST.widen(
@@ -463,13 +460,13 @@ class TraverseIntegrationTest {
       AffinePath<ChainWrapper, ChainItemsWrapper> wrapperPath =
           AffinePath.instanceOf(ChainItemsWrapper.class);
 
-      // Chain: AffinePath -> via(lens) -> via(lens) -> traverseOver -> via(lens)
+      // Chain: AffinePath -> via(lens) -> via(lens) -> each(fromTraverse) -> via(lens)
       AffinePath<ChainWrapper, ChainItemsHolder> holderPath =
           wrapperPath.via(chainItemsWrapperHolderLens);
       AffinePath<ChainWrapper, Kind<ListKind.Witness, ChainItem>> itemsPath =
           holderPath.via(chainItemsHolderLens);
       TraversalPath<ChainWrapper, ChainItem> allItems =
-          itemsPath.<ListKind.Witness, ChainItem>traverseOver(ListTraverse.INSTANCE);
+          itemsPath.each(EachInstances.fromTraverse(ListTraverse.INSTANCE));
       TraversalPath<ChainWrapper, String> allNames = allItems.via(chainItemNameLens);
 
       // Verify chain works
@@ -483,8 +480,8 @@ class TraverseIntegrationTest {
     }
 
     @Test
-    @DisplayName("should count correctly through AffinePath.traverseOver")
-    void shouldCountCorrectlyThroughAffinePathTraverseOver() {
+    @DisplayName("should count correctly through AffinePath.each(fromTraverse)")
+    void shouldCountCorrectlyThroughAffinePathFromTraverse() {
       ItemHolder holder = new ItemList(ListKindHelper.LIST.widen(List.of("a", "b", "c", "d", "e")));
 
       AffinePath<ItemHolder, ItemList> itemListPath = AffinePath.instanceOf(ItemList.class);
@@ -492,13 +489,13 @@ class TraverseIntegrationTest {
           itemListPath.via(itemListItemsLens);
 
       TraversalPath<ItemHolder, String> allItemsPath =
-          itemsKindPath.<ListKind.Witness, String>traverseOver(ListTraverse.INSTANCE);
+          itemsKindPath.each(EachInstances.fromTraverse(ListTraverse.INSTANCE));
 
       assertThat(allItemsPath.count(holder)).isEqualTo(5);
     }
 
     @Test
-    @DisplayName("should return 0 count when AffinePath.traverseOver has no focus")
+    @DisplayName("should return 0 count when AffinePath.each(fromTraverse) has no focus")
     void shouldReturnZeroCountWhenNoFocus() {
       ItemHolder holder = new SingleItem("alone");
 
@@ -507,15 +504,15 @@ class TraverseIntegrationTest {
           itemListPath.via(itemListItemsLens);
 
       TraversalPath<ItemHolder, String> allItemsPath =
-          itemsKindPath.<ListKind.Witness, String>traverseOver(ListTraverse.INSTANCE);
+          itemsKindPath.each(EachInstances.fromTraverse(ListTraverse.INSTANCE));
 
       assertThat(allItemsPath.count(holder)).isEqualTo(0);
     }
   }
 
   @Nested
-  @DisplayName("TraversalPath.traverseOver()")
-  class TraversalPathTraverseOverTests {
+  @DisplayName("TraversalPath.each(fromTraverse)")
+  class TraversalPathFromTraverseTests {
 
     @Test
     @DisplayName("should flatten nested traversals")
@@ -531,7 +528,8 @@ class TraverseIntegrationTest {
                   new User("Bob", ListKindHelper.LIST.widen(List.of(new Role("User", 1))))));
 
       // Start with TraversalPath over team members
-      TraversalPath<Team, User> membersPath = FocusPath.of(teamMembersLens).each();
+      TraversalPath<Team, User> membersPath =
+          FocusPath.of(teamMembersLens).each(EachInstances.listEach());
 
       // Navigate to each member's roles (which is a Kind<ListKind.Witness, Role>)
       TraversalPath<Team, Kind<ListKind.Witness, Role>> rolesKindPath =
@@ -539,7 +537,7 @@ class TraverseIntegrationTest {
 
       // Traverse into the list to get all roles
       TraversalPath<Team, Role> allRoles =
-          rolesKindPath.<ListKind.Witness, Role>traverseOver(ListTraverse.INSTANCE);
+          rolesKindPath.each(EachInstances.fromTraverse(ListTraverse.INSTANCE));
 
       List<Role> roles = allRoles.getAll(team);
 
@@ -557,21 +555,22 @@ class TraverseIntegrationTest {
                   new User("Alice", ListKindHelper.LIST.widen(List.of(new Role("Admin", 10)))),
                   new User("Bob", ListKindHelper.LIST.widen(List.of(new Role("User", 1))))));
 
-      TraversalPath<Team, User> membersPath = FocusPath.of(teamMembersLens).each();
+      TraversalPath<Team, User> membersPath =
+          FocusPath.of(teamMembersLens).each(EachInstances.listEach());
       TraversalPath<Team, Kind<ListKind.Witness, Role>> rolesKindPath =
           membersPath.via(userRolesLens);
       TraversalPath<Team, Role> allRoles =
-          rolesKindPath.<ListKind.Witness, Role>traverseOver(ListTraverse.INSTANCE);
+          rolesKindPath.each(EachInstances.fromTraverse(ListTraverse.INSTANCE));
 
       // Give everyone a promotion
       Team updated = allRoles.modifyAll(r -> new Role(r.name(), r.level() + 1), team);
 
       // Verify all levels were increased - build path step by step
       FocusPath<Team, List<User>> step1 = FocusPath.of(teamMembersLens);
-      TraversalPath<Team, User> step2 = step1.each();
+      TraversalPath<Team, User> step2 = step1.each(EachInstances.listEach());
       TraversalPath<Team, Kind<ListKind.Witness, Role>> step3 = step2.via(userRolesLens);
       TraversalPath<Team, Role> verifyPath =
-          step3.<ListKind.Witness, Role>traverseOver(ListTraverse.INSTANCE);
+          step3.each(EachInstances.fromTraverse(ListTraverse.INSTANCE));
       List<Role> updatedRoles = verifyPath.getAll(updated);
 
       assertThat(updatedRoles.stream().map(Role::level)).containsExactly(11, 2);
@@ -590,10 +589,10 @@ class TraverseIntegrationTest {
 
       // Build path step by step to avoid type inference issues
       FocusPath<Team, List<User>> pathStep1 = FocusPath.of(teamMembersLens);
-      TraversalPath<Team, User> pathStep2 = pathStep1.each();
+      TraversalPath<Team, User> pathStep2 = pathStep1.each(EachInstances.listEach());
       TraversalPath<Team, Kind<ListKind.Witness, Role>> pathStep3 = pathStep2.via(userRolesLens);
       TraversalPath<Team, Role> allRoles =
-          pathStep3.<ListKind.Witness, Role>traverseOver(ListTraverse.INSTANCE);
+          pathStep3.each(EachInstances.fromTraverse(ListTraverse.INSTANCE));
 
       List<Role> roles = allRoles.getAll(team);
 
@@ -602,8 +601,8 @@ class TraverseIntegrationTest {
     }
 
     @Test
-    @DisplayName("should compose multiple traverseOver calls")
-    void shouldComposeMultipleTraverseOverCalls() {
+    @DisplayName("should compose multiple each(fromTraverse) calls")
+    void shouldComposeMultipleFromTraverseCalls() {
       Outer data =
           new Outer(
               ListKindHelper.LIST.widen(
@@ -615,10 +614,10 @@ class TraverseIntegrationTest {
       // Build the path step by step with explicit types
       FocusPath<Outer, Kind<ListKind.Witness, Middle>> step1 = FocusPath.of(outerMiddlesLens);
       TraversalPath<Outer, Middle> step2 =
-          step1.<ListKind.Witness, Middle>traverseOver(ListTraverse.INSTANCE);
+          step1.each(EachInstances.fromTraverse(ListTraverse.INSTANCE));
       TraversalPath<Outer, Kind<ListKind.Witness, Inner>> step3 = step2.via(middleInnersLens);
       TraversalPath<Outer, Inner> step4 =
-          step3.<ListKind.Witness, Inner>traverseOver(ListTraverse.INSTANCE);
+          step3.each(EachInstances.fromTraverse(ListTraverse.INSTANCE));
       TraversalPath<Outer, String> allValues = step4.via(innerValueLens);
 
       List<String> values = allValues.getAll(data);

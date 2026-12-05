@@ -3,7 +3,6 @@
 package org.higherkindedj.optics.focus;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -619,8 +618,7 @@ class FocusPathsTest {
     }
 
     @Test
-    @SuppressWarnings("removal") // exercises the deprecated shortcuts until their removal
-    @DisplayName("a record rebuilt through each() or at() should hold an unmodifiable list")
+    @DisplayName("a record rebuilt through listEach() or listAt() should hold an unmodifiable list")
     void recordRebuiltThroughAListPathShouldHoldAnUnmodifiableList() {
       record Basket(List<Integer> items) {}
 
@@ -628,32 +626,28 @@ class FocusPathsTest {
           FocusPath.of(Lens.of(Basket::items, (basket, list) -> new Basket(list)));
       Basket basket = new Basket(new ArrayList<>(List.of(1, 2, 3)));
 
-      assertThat(items.<Integer>each().modifyAll(x -> x * 10, basket).items())
+      assertThat(items.each(EachInstances.listEach()).modifyAll(x -> x * 10, basket).items())
           .isUnmodifiable()
           .containsExactly(10, 20, 30);
-      assertThat(items.<Integer>at(1).set(0, basket).items())
+      assertThat(items.via(FocusPaths.listAt(1)).set(0, basket).items())
           .isUnmodifiable()
           .containsExactly(1, 0, 3);
     }
 
     @Test
-    @SuppressWarnings("removal") // exercises the deprecated shortcuts until their removal
-    @DisplayName("a path over a field declared as ArrayList should read, and write through an Each")
+    @DisplayName("a path over a field declared as ArrayList should read and write through an Each")
     void pathOverAnArrayListFieldShouldWriteThroughAnEachThatRebuildsIt() {
       record Shelf(ArrayList<Integer> items) {}
 
       FocusPath<Shelf, ArrayList<Integer>> items =
           FocusPath.of(Lens.of(Shelf::items, (shelf, list) -> new Shelf(list)));
       Shelf shelf = new Shelf(new ArrayList<>(List.of(1, 2, 3)));
+      TraversalPath<Shelf, Integer> each =
+          items.each(EachInstances.fromIterableCollecting(ArrayList::new));
 
-      assertThat(items.<Integer>each().getAll(shelf)).containsExactly(1, 2, 3);
-      assertThatThrownBy(() -> items.<Integer>each().modifyAll(x -> x * 10, shelf))
-          .isInstanceOf(ClassCastException.class);
-      assertThat(
-              items
-                  .each(EachInstances.fromIterableCollecting(ArrayList::new))
-                  .modifyAll(x -> x * 10, shelf)
-                  .items())
+      assertThat(each.getAll(shelf)).containsExactly(1, 2, 3);
+      assertThat(each.modifyAll(x -> x * 10, shelf).items())
+          .isInstanceOf(ArrayList.class)
           .containsExactly(10, 20, 30);
     }
   }

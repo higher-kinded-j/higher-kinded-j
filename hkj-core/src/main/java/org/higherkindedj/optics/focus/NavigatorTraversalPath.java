@@ -11,7 +11,6 @@ import java.util.function.Predicate;
 import org.higherkindedj.hkt.Applicative;
 import org.higherkindedj.hkt.Kind;
 import org.higherkindedj.hkt.Monoid;
-import org.higherkindedj.hkt.Traverse;
 import org.higherkindedj.hkt.TypeArity;
 import org.higherkindedj.hkt.WitnessArity;
 import org.higherkindedj.hkt.effect.ListPath;
@@ -27,7 +26,6 @@ import org.higherkindedj.optics.Iso;
 import org.higherkindedj.optics.Lens;
 import org.higherkindedj.optics.Prism;
 import org.higherkindedj.optics.Traversal;
-import org.higherkindedj.optics.indexed.Pair;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
@@ -238,172 +236,14 @@ public abstract non-sealed class NavigatorTraversalPath<
     return path.fold(monoid, source);
   }
 
-  /**
-   * @deprecated since 0.5.0, scheduled for removal in 0.6.0. Use {@code
-   *     each(EachInstances.listEach())}, which reads its element type from the path. The {@code
-   *     MigrateDeprecationsTo0_6_0} OpenRewrite recipe replaces it, or marks a call it cannot.
-   */
-  @Override
-  @Deprecated(since = "0.5.0", forRemoval = true)
-  @SuppressWarnings("removal") // implements the deprecated method until its removal
-  public final <E extends @Nullable Object> TraversalPath<S, E> each() {
-    return path.each();
-  }
-
   @Override
   public final <E extends @Nullable Object> TraversalPath<S, E> each(Each<A, E> eachInstance) {
     return path.each(eachInstance);
   }
 
-  /**
-   * @deprecated since 0.5.0, scheduled for removal in 0.6.0. Use {@code
-   *     via(FocusPaths.listAt(index))}, which reads its element type from the path. The {@code
-   *     MigrateDeprecationsTo0_6_0} OpenRewrite recipe replaces it, or marks a call it cannot.
-   */
-  @Override
-  @Deprecated(since = "0.5.0", forRemoval = true)
-  @SuppressWarnings("removal") // implements the deprecated method until its removal
-  public final <E extends @Nullable Object> TraversalPath<S, E> at(int index) {
-    return path.at(index);
-  }
-
-  /**
-   * @deprecated since 0.5.0, scheduled for removal in 0.6.0. Use {@code
-   *     via(FocusPaths.mapAt(key))}, which reads its element type from the path. The {@code
-   *     MigrateDeprecationsTo0_6_0} OpenRewrite recipe replaces it, or marks a call it cannot.
-   */
-  @Override
-  @Deprecated(since = "0.5.0", forRemoval = true)
-  @SuppressWarnings("removal") // implements the deprecated method until its removal
-  public final <K, V extends @Nullable Object> TraversalPath<S, V> atKey(K key) {
-    return path.atKey(key);
-  }
-
-  /**
-   * @deprecated since 0.5.0, scheduled for removal in 0.6.0. Use {@code
-   *     some(FocusPaths.optionalSome())}, which reads its element type from the path. The {@code
-   *     MigrateDeprecationsTo0_6_0} OpenRewrite recipe replaces it, or marks a call it cannot.
-   */
-  @Override
-  @Deprecated(since = "0.5.0", forRemoval = true)
-  @SuppressWarnings("removal") // implements the deprecated method until its removal
-  public final <E> TraversalPath<S, E> some() {
-    return path.some();
-  }
-
   @Override
   public final <B extends @Nullable Object> TraversalPath<S, B> some(Affine<A, B> affine) {
     return path.some(affine);
-  }
-
-  /**
-   * @deprecated since 0.5.0, scheduled for removal in 0.6.0. Use {@code
-   *     each(EachInstances.fromTraverse(traverse))}, which reads its element type from the path.
-   *     The {@code MigrateDeprecationsTo0_6_0} OpenRewrite recipe replaces it, or marks a call it
-   *     cannot.
-   */
-  @Override
-  @Deprecated(since = "0.5.0", forRemoval = true)
-  @SuppressWarnings("removal") // implements the deprecated method until its removal
-  public final <F extends WitnessArity<TypeArity.Unary>, E> TraversalPath<S, E> traverseOver(
-      Traverse<F> traverse) {
-    return path.traverseOver(traverse);
-  }
-
-  /**
-   * @deprecated since 0.5.0, scheduled for removal in 0.6.0. Use {@code
-   *     via(FocusPaths.listCons())}, which reads its element type from the path. The {@code
-   *     MigrateDeprecationsTo0_6_0} OpenRewrite recipe replaces it, or marks a call it cannot.
-   */
-  @Override
-  @Deprecated(since = "0.5.0", forRemoval = true)
-  @SuppressWarnings("removal") // implements the deprecated method until its removal
-  public final <E extends @Nullable Object> TraversalPath<S, Pair<E, List<E>>> cons() {
-    return path.cons();
-  }
-
-  /**
-   * @deprecated since 0.5.0, scheduled for removal in 0.6.0. Use {@code
-   *     via(FocusPaths.listHeadTail())}, which reads its element type from the path. The {@code
-   *     MigrateDeprecationsTo0_6_0} OpenRewrite recipe replaces it, or marks a call it cannot.
-   */
-  @Override
-  @Deprecated(since = "0.5.0", forRemoval = true)
-  @SuppressWarnings("removal") // implements the deprecated method until its removal
-  public final <E extends @Nullable Object> TraversalPath<S, Pair<E, List<E>>> headTail() {
-    return path.headTail();
-  }
-
-  /**
-   * @deprecated since 0.5.0, scheduled for removal in 0.6.0. Use {@code
-   *     via(FocusPaths.listSnoc())}, which reads its element type from the path. The {@code
-   *     MigrateDeprecationsTo0_6_0} OpenRewrite recipe replaces it, or marks a call it cannot.
-   */
-  @Override
-  @Deprecated(since = "0.5.0", forRemoval = true)
-  @SuppressWarnings("removal") // implements the deprecated method until its removal
-  public final <E extends @Nullable Object> TraversalPath<S, Pair<List<E>, E>> snoc() {
-    return path.snoc();
-  }
-
-  /**
-   * @deprecated since 0.5.0, scheduled for removal in 0.6.0. Use {@code
-   *     via(FocusPaths.listInitLast())}, which reads its element type from the path. The {@code
-   *     MigrateDeprecationsTo0_6_0} OpenRewrite recipe replaces it, or marks a call it cannot.
-   */
-  @Override
-  @Deprecated(since = "0.5.0", forRemoval = true)
-  @SuppressWarnings("removal") // implements the deprecated method until its removal
-  public final <E extends @Nullable Object> TraversalPath<S, Pair<List<E>, E>> initLast() {
-    return path.initLast();
-  }
-
-  /**
-   * @deprecated since 0.5.0, scheduled for removal in 0.6.0. Use {@code
-   *     via(FocusPaths.listHead())}, which reads its element type from the path. The {@code
-   *     MigrateDeprecationsTo0_6_0} OpenRewrite recipe replaces it, or marks a call it cannot.
-   */
-  @Override
-  @Deprecated(since = "0.5.0", forRemoval = true)
-  @SuppressWarnings("removal") // implements the deprecated method until its removal
-  public final <E extends @Nullable Object> TraversalPath<S, E> head() {
-    return path.head();
-  }
-
-  /**
-   * @deprecated since 0.5.0, scheduled for removal in 0.6.0. Use {@code
-   *     via(FocusPaths.listLast())}, which reads its element type from the path. The {@code
-   *     MigrateDeprecationsTo0_6_0} OpenRewrite recipe replaces it, or marks a call it cannot.
-   */
-  @Override
-  @Deprecated(since = "0.5.0", forRemoval = true)
-  @SuppressWarnings("removal") // implements the deprecated method until its removal
-  public final <E extends @Nullable Object> TraversalPath<S, E> last() {
-    return path.last();
-  }
-
-  /**
-   * @deprecated since 0.5.0, scheduled for removal in 0.6.0. Use {@code
-   *     via(FocusPaths.listTail())}, which reads its element type from the path. The {@code
-   *     MigrateDeprecationsTo0_6_0} OpenRewrite recipe replaces it, or marks a call it cannot.
-   */
-  @Override
-  @Deprecated(since = "0.5.0", forRemoval = true)
-  @SuppressWarnings("removal") // implements the deprecated method until its removal
-  public final <E extends @Nullable Object> TraversalPath<S, List<E>> tail() {
-    return path.tail();
-  }
-
-  /**
-   * @deprecated since 0.5.0, scheduled for removal in 0.6.0. Use {@code
-   *     via(FocusPaths.listInit())}, which reads its element type from the path. The {@code
-   *     MigrateDeprecationsTo0_6_0} OpenRewrite recipe replaces it, or marks a call it cannot.
-   */
-  @Override
-  @Deprecated(since = "0.5.0", forRemoval = true)
-  @SuppressWarnings("removal") // implements the deprecated method until its removal
-  public final <E extends @Nullable Object> TraversalPath<S, List<E>> init() {
-    return path.init();
   }
 
   @Override

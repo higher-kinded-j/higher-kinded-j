@@ -5,7 +5,6 @@ package org.higherkindedj.optics.focus;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import static org.higherkindedj.hkt.id.IdKindHelper.ID;
-import static org.higherkindedj.hkt.list.ListKindHelper.LIST;
 
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
@@ -19,7 +18,6 @@ import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
-import org.higherkindedj.hkt.Kind;
 import org.higherkindedj.hkt.Monoids;
 import org.higherkindedj.hkt.effect.EitherPath;
 import org.higherkindedj.hkt.effect.IdPath;
@@ -34,8 +32,6 @@ import org.higherkindedj.hkt.effect.VStreamPath;
 import org.higherkindedj.hkt.effect.VTaskPath;
 import org.higherkindedj.hkt.id.Id;
 import org.higherkindedj.hkt.id.IdMonad;
-import org.higherkindedj.hkt.list.ListKind;
-import org.higherkindedj.hkt.list.ListTraverse;
 import org.higherkindedj.hkt.trymonad.Try;
 import org.higherkindedj.optics.Affine;
 import org.higherkindedj.optics.Fold;
@@ -59,7 +55,6 @@ import org.junit.jupiter.params.provider.MethodSource;
  * path method gives what the wrapped path's own does, and none can be overridden.
  */
 @DisplayName("Navigator path bases")
-@SuppressWarnings("removal") // exercises the deprecated shortcuts until their removal
 class NavigatorPathTest {
 
   record Basket(
@@ -67,8 +62,7 @@ class NavigatorPathTest {
       List<String> items,
       Optional<String> note,
       Map<String, Integer> stock,
-      @Nullable String nick,
-      Kind<ListKind.Witness, String> kinds) {}
+      @Nullable String nick) {}
 
   private static final Basket BASKET =
       new Basket(
@@ -76,12 +70,10 @@ class NavigatorPathTest {
           List.of("apple", "pear", "fig"),
           Optional.of("fragile"),
           Map.of("apple", 3),
-          "b",
-          LIST.widen(List.of("x", "y")));
+          "b");
 
   /** A basket where every focus a case reads is absent, empty or null. */
-  private static final Basket EMPTY =
-      new Basket("", List.of(), Optional.empty(), Map.of(), null, LIST.widen(List.of()));
+  private static final Basket EMPTY = new Basket("", List.of(), Optional.empty(), Map.of(), null);
 
   /** A navigator of each tier, as {@code @GenerateFocus} generates them, without its methods. */
   static final class FocusNavigator<S, A> extends NavigatorFocusPath<S, A> {
@@ -124,40 +116,24 @@ class NavigatorPathTest {
 
   private static final FocusPath<Basket, String> NAME =
       FocusPath.of(
-          Lens.of(
-              Basket::name,
-              (b, v) -> new Basket(v, b.items(), b.note(), b.stock(), b.nick(), b.kinds())),
+          Lens.of(Basket::name, (b, v) -> new Basket(v, b.items(), b.note(), b.stock(), b.nick())),
           "name");
   private static final FocusPath<Basket, List<String>> ITEMS =
       FocusPath.of(
-          Lens.of(
-              Basket::items,
-              (b, v) -> new Basket(b.name(), v, b.note(), b.stock(), b.nick(), b.kinds())),
+          Lens.of(Basket::items, (b, v) -> new Basket(b.name(), v, b.note(), b.stock(), b.nick())),
           "items");
   private static final FocusPath<Basket, Optional<String>> NOTE =
       FocusPath.of(
-          Lens.of(
-              Basket::note,
-              (b, v) -> new Basket(b.name(), b.items(), v, b.stock(), b.nick(), b.kinds())),
+          Lens.of(Basket::note, (b, v) -> new Basket(b.name(), b.items(), v, b.stock(), b.nick())),
           "note");
   private static final FocusPath<Basket, Map<String, Integer>> STOCK =
       FocusPath.of(
-          Lens.of(
-              Basket::stock,
-              (b, v) -> new Basket(b.name(), b.items(), b.note(), v, b.nick(), b.kinds())),
+          Lens.of(Basket::stock, (b, v) -> new Basket(b.name(), b.items(), b.note(), v, b.nick())),
           "stock");
   private static final FocusPath<Basket, @Nullable String> NICK =
       FocusPath.of(
-          Lens.of(
-              Basket::nick,
-              (b, v) -> new Basket(b.name(), b.items(), b.note(), b.stock(), v, b.kinds())),
+          Lens.of(Basket::nick, (b, v) -> new Basket(b.name(), b.items(), b.note(), b.stock(), v)),
           "nick");
-  private static final FocusPath<Basket, Kind<ListKind.Witness, String>> KINDS =
-      FocusPath.of(
-          Lens.of(
-              Basket::kinds,
-              (b, v) -> new Basket(b.name(), b.items(), b.note(), b.stock(), b.nick(), v)),
-          "kinds");
 
   /** One set of paths over {@link Basket}, either as they are or wrapped in navigators. */
   record Paths(
@@ -166,19 +142,16 @@ class NavigatorPathTest {
       FocusPath<Basket, Optional<String>> note,
       FocusPath<Basket, Map<String, Integer>> stock,
       FocusPath<Basket, @Nullable String> nick,
-      FocusPath<Basket, Kind<ListKind.Witness, String>> kinds,
       AffinePath<Basket, String> someNote,
       AffinePath<Basket, List<String>> maybeItems,
       AffinePath<Basket, Optional<String>> maybeNote,
       AffinePath<Basket, Map<String, Integer>> maybeStock,
       AffinePath<Basket, @Nullable String> maybeNick,
-      AffinePath<Basket, Kind<ListKind.Witness, String>> maybeKinds,
       TraversalPath<Basket, String> eachItem,
       TraversalPath<Basket, List<String>> allItems,
       TraversalPath<Basket, Optional<String>> allNotes,
       TraversalPath<Basket, Map<String, Integer>> allStock,
-      TraversalPath<Basket, Integer> eachCount,
-      TraversalPath<Basket, Kind<ListKind.Witness, String>> allKinds) {
+      TraversalPath<Basket, Integer> eachCount) {
 
     static Paths plain() {
       return new Paths(
@@ -187,19 +160,16 @@ class NavigatorPathTest {
           NOTE,
           STOCK,
           NICK,
-          KINDS,
-          NOTE.some(),
+          NOTE.some(FocusPaths.optionalSome()),
           ITEMS.asAffine(),
           NOTE.asAffine(),
           STOCK.asAffine(),
           NICK.asAffine(),
-          KINDS.asAffine(),
-          ITEMS.each(),
+          ITEMS.each(EachInstances.listEach()),
           ITEMS.asTraversal(),
           NOTE.asTraversal(),
           STOCK.asTraversal(),
-          STOCK.each(EachInstances.mapValuesEach()),
-          KINDS.asTraversal());
+          STOCK.each(EachInstances.mapValuesEach()));
     }
 
     /** The same paths, each wrapped in a navigator of its tier. */
@@ -210,19 +180,16 @@ class NavigatorPathTest {
           new FocusNavigator<>(note),
           new FocusNavigator<>(stock),
           new FocusNavigator<>(nick),
-          new FocusNavigator<>(kinds),
           new AffineNavigator<>(someNote),
           new AffineNavigator<>(maybeItems),
           new AffineNavigator<>(maybeNote),
           new AffineNavigator<>(maybeStock),
           new AffineNavigator<>(maybeNick),
-          new AffineNavigator<>(maybeKinds),
           new TraversalNavigator<>(eachItem),
           new TraversalNavigator<>(allItems),
           new TraversalNavigator<>(allNotes),
           new TraversalNavigator<>(allStock),
-          new TraversalNavigator<>(eachCount),
-          new TraversalNavigator<>(allKinds));
+          new TraversalNavigator<>(eachCount));
     }
   }
 
@@ -287,22 +254,9 @@ class NavigatorPathTest {
         call("then(AffinePath)", (p, b) -> p.name().then(AFFINE_PATH)),
         call("then(Traversal)", (p, b) -> p.name().then(TRAVERSAL)),
         call("then(TraversalPath)", (p, b) -> p.name().then(TRAVERSAL_PATH)),
-        call("each()", (p, b) -> p.items().each()),
-        call("each(Each)", (p, b) -> p.items().each(EachInstances.listEach())),
-        call("at", (p, b) -> p.items().at(1)),
-        call("atKey", (p, b) -> p.stock().atKey("apple")),
-        call("some()", (p, b) -> p.note().some()),
-        call("some(Affine)", (p, b) -> p.note().some(Affines.some())),
+        call("each", (p, b) -> p.items().each(EachInstances.listEach())),
+        call("some", (p, b) -> p.note().some(Affines.some())),
         call("nullable", (p, b) -> p.nick().nullable()),
-        call("traverseOver", (p, b) -> p.kinds().traverseOver(ListTraverse.INSTANCE)),
-        call("cons", (p, b) -> p.items().cons()),
-        call("headTail", (p, b) -> p.items().headTail()),
-        call("snoc", (p, b) -> p.items().snoc()),
-        call("initLast", (p, b) -> p.items().initLast()),
-        call("head", (p, b) -> p.items().head()),
-        call("last", (p, b) -> p.items().last()),
-        call("tail", (p, b) -> p.items().tail()),
-        call("init", (p, b) -> p.items().init()),
         call("toLens", (p, b) -> p.name().toLens()),
         call("asAffine", (p, b) -> p.name().asAffine()),
         call("asTraversal", (p, b) -> p.name().asTraversal()),
@@ -352,22 +306,9 @@ class NavigatorPathTest {
         call("then(Iso)", (p, b) -> p.someNote().then(ISO)),
         call("then(Traversal)", (p, b) -> p.someNote().then(TRAVERSAL)),
         call("then(TraversalPath)", (p, b) -> p.someNote().then(TRAVERSAL_PATH)),
-        call("each()", (p, b) -> p.maybeItems().each()),
-        call("each(Each)", (p, b) -> p.maybeItems().each(EachInstances.listEach())),
-        call("at", (p, b) -> p.maybeItems().at(1)),
-        call("atKey", (p, b) -> p.maybeStock().atKey("apple")),
-        call("some()", (p, b) -> p.maybeNote().some()),
-        call("some(Affine)", (p, b) -> p.maybeNote().some(Affines.some())),
+        call("each", (p, b) -> p.maybeItems().each(EachInstances.listEach())),
+        call("some", (p, b) -> p.maybeNote().some(Affines.some())),
         call("nullable", (p, b) -> p.maybeNick().nullable()),
-        call("traverseOver", (p, b) -> p.maybeKinds().traverseOver(ListTraverse.INSTANCE)),
-        call("cons", (p, b) -> p.maybeItems().cons()),
-        call("headTail", (p, b) -> p.maybeItems().headTail()),
-        call("snoc", (p, b) -> p.maybeItems().snoc()),
-        call("initLast", (p, b) -> p.maybeItems().initLast()),
-        call("head", (p, b) -> p.maybeItems().head()),
-        call("last", (p, b) -> p.maybeItems().last()),
-        call("tail", (p, b) -> p.maybeItems().tail()),
-        call("init", (p, b) -> p.maybeItems().init()),
         call("toAffine", (p, b) -> p.someNote().toAffine()),
         call("asTraversal", (p, b) -> p.someNote().asTraversal()),
         call("asFold", (p, b) -> p.someNote().asFold()),
@@ -427,21 +368,8 @@ class NavigatorPathTest {
                     .value()),
         call("foldMap", (p, b) -> p.eachItem().foldMap(Monoids.string(), s -> s, b)),
         call("fold", (p, b) -> p.eachCount().fold(Monoids.integerAddition(), b)),
-        call("each()", (p, b) -> p.allItems().each()),
-        call("each(Each)", (p, b) -> p.allItems().each(EachInstances.listEach())),
-        call("at", (p, b) -> p.allItems().at(1)),
-        call("atKey", (p, b) -> p.allStock().atKey("apple")),
-        call("some()", (p, b) -> p.allNotes().some()),
-        call("some(Affine)", (p, b) -> p.allNotes().some(Affines.some())),
-        call("traverseOver", (p, b) -> p.allKinds().traverseOver(ListTraverse.INSTANCE)),
-        call("cons", (p, b) -> p.allItems().cons()),
-        call("headTail", (p, b) -> p.allItems().headTail()),
-        call("snoc", (p, b) -> p.allItems().snoc()),
-        call("initLast", (p, b) -> p.allItems().initLast()),
-        call("head", (p, b) -> p.allItems().head()),
-        call("last", (p, b) -> p.allItems().last()),
-        call("tail", (p, b) -> p.allItems().tail()),
-        call("init", (p, b) -> p.allItems().init()),
+        call("each", (p, b) -> p.allItems().each(EachInstances.listEach())),
+        call("some", (p, b) -> p.allNotes().some(Affines.some())),
         call("headOption", (p, b) -> p.eachItem().headOption()),
         call("toTraversal", (p, b) -> p.eachItem().toTraversal()),
         call("asFold", (p, b) -> p.eachItem().asFold()),
@@ -572,22 +500,7 @@ class NavigatorPathTest {
   }
 
   private static Stream<Arguments> noArgumentNames() {
-    Set<String> shared =
-        Set.of(
-            "segments",
-            "pathString",
-            "each",
-            "some",
-            "cons",
-            "headTail",
-            "snoc",
-            "initLast",
-            "head",
-            "last",
-            "tail",
-            "init",
-            "asFold",
-            "toPath");
+    Set<String> shared = Set.of("segments", "pathString", "asFold", "toPath");
     return Stream.of(
         Arguments.of(
             NavigatorFocusPath.class,

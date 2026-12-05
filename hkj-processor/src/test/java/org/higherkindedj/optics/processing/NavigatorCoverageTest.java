@@ -497,7 +497,20 @@ class NavigatorCoverageTest {
       "toLens, affine, AffinePath",
       "nullable, traversal, TraversalPath",
       "matches, optional, AffinePath",
-      "count, list, TraversalPath"
+      "count, list, TraversalPath",
+      "each, focus, FocusPath",
+      "some, affine, AffinePath",
+      "at, list, TraversalPath",
+      "atKey, optional, AffinePath",
+      "traverseOver, traversal, TraversalPath",
+      "head, focus, FocusPath",
+      "last, focus, FocusPath",
+      "tail, affine, AffinePath",
+      "init, optional, AffinePath",
+      "cons, traversal, TraversalPath",
+      "headTail, list, TraversalPath",
+      "snoc, focus, FocusPath",
+      "initLast, affine, AffinePath"
     })
     @DisplayName(
         "a field named like a path method that takes arguments, or that the tier lacks,"
@@ -517,15 +530,15 @@ class NavigatorCoverageTest {
     @CsvSource({
       "toLens, focus, FocusPath",
       "toPath, focus, FocusPath",
-      "last, focus, FocusPath",
+      "asAffine, focus, FocusPath",
       "segments, focus, FocusPath",
       "toAffine, affine, AffinePath",
       "nullable, affine, AffinePath",
       "headOption, traversal, TraversalPath",
       "toTraversal, traversal, TraversalPath",
-      "head, traversal, TraversalPath",
+      "asFold, traversal, TraversalPath",
       "toAffine, optional, AffinePath",
-      "head, list, TraversalPath"
+      "pathString, list, TraversalPath"
     })
     @DisplayName("a field named like a no-argument path method is refused at the navigating field")
     void aFieldNamedLikeANoArgumentMethodIsRefused(String field, String shape, String path) {

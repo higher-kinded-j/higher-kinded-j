@@ -33,7 +33,7 @@ class NavigatorRulesTest {
           package com.example;
           import org.higherkindedj.optics.annotations.GenerateFocus;
           @GenerateFocus
-          public record Name(String first, String last) {}
+          public record Name(String first, String segments) {}
           """);
 
   /** A navigable record whose field names clash with nothing. */
@@ -85,7 +85,7 @@ class NavigatorRulesTest {
       assertThat(refused).failed();
       assertThat(refused).hadErrorCount(1);
       assertThat(refused)
-          .hadErrorContaining("Rename 'Name.last', or " + fix + " to keep 'name' a plain path.")
+          .hadErrorContaining("Rename 'Name.segments', or " + fix + " to keep 'name' a plain path.")
           .inFile(person(annotation))
           .onLineContaining("Name name");
 
@@ -107,8 +107,8 @@ class NavigatorRulesTest {
       assertThat(noted)
           .hadNoteContaining(
               "record component 'Person.name' has no navigator into Name. A navigator is a"
-                  + " FocusPath, which has its own last(), so it cannot navigate to 'Name.last',"
-                  + " and PersonFocus.name() keeps the path it has without one. Rename 'Name.last'"
+                  + " FocusPath, which has its own segments(), so it cannot navigate to 'Name.segments',"
+                  + " and PersonFocus.name() keeps the path it has without one. Rename 'Name.segments'"
                   + " to navigate into Name, or add excludeFields = \"name\" to @GenerateFocus on"
                   + " Person to keep the path without this note.")
           .inFile(person)
@@ -146,7 +146,7 @@ class NavigatorRulesTest {
       assertThat(noted).succeededWithoutWarnings();
       assertThat(noted)
           .hadNoteContaining(
-              "Rename 'Name.last' to navigate into Name, or "
+              "Rename 'Name.segments' to navigate into Name, or "
                   + fix
                   + " to keep the path without this note.")
           .inFile(person(annotation))
@@ -160,8 +160,8 @@ class NavigatorRulesTest {
     }
 
     @Test
-    @DisplayName("lets a self-referencing record named like a list compile on the default")
-    void aSelfReferencingRecordCompiles() {
+    @DisplayName("lets a self-referencing record named like a list navigate into itself")
+    void aSelfReferencingRecordNavigatesIntoItself() {
       JavaFileObject cons =
           record(
               "Cons",
@@ -172,13 +172,16 @@ class NavigatorRulesTest {
 
       Compilation compilation = javac().withProcessors(new FocusProcessor()).compile(cons);
 
+      // No path has a head() or a tail() that takes no argument, so the navigator takes both.
       assertThat(compilation).succeededWithoutWarnings();
-      assertThat(compilation)
-          .hadNoteContaining(
-              "A navigator is an AffinePath, which has its own head() and tail(), so it cannot"
-                  + " navigate to 'Cons.head' and 'Cons.tail'");
+      Assertions.assertThat(compilation.notes())
+          .noneMatch(note -> note.getMessage(null).contains("has no navigator into"));
       assertGeneratedCodeContains(
-          compilation, "com.example.ConsFocus", "public static AffinePath<Cons, Cons> tail()");
+          compilation, "com.example.ConsFocus", "public static TailNavigator<Cons> tail()");
+      assertGeneratedCodeContains(
+          compilation, "com.example.ConsFocus", "public AffinePath<S, Integer> head()");
+      assertGeneratedCodeContains(
+          compilation, "com.example.ConsFocus", "public TailNavigator<S> tail()");
     }
 
     /** A second navigable field, so that a list naming another field is not empty. */
@@ -518,9 +521,9 @@ class NavigatorRulesTest {
         quoteCharacter = '"',
         textBlock =
             """
-            Map<String, Name> | String first, String last | String first, String surname | 'Name.last' | last()
-            List<Map<String, Name>> | String first, String last | String first, String surname | 'Name.last' | last()
-            Map<String, Name> | String head, String last | String top, String surname | 'Name.head' and 'Name.last' | head() and last()
+            Map<String, Name> | String first, String segments | String first, String surname | 'Name.segments' | segments()
+            List<Map<String, Name>> | String first, String segments | String first, String surname | 'Name.segments' | segments()
+            Map<String, Name> | String pathString, String segments | String top, String surname | 'Name.pathString' and 'Name.segments' | pathString() and segments()
             Map<String, Name> | String first, String headOption | String first, String firstOption | 'Name.headOption' | headOption()
             """)
     @DisplayName(
@@ -577,7 +580,7 @@ class NavigatorRulesTest {
           javac()
               .withProcessors(new FocusProcessor())
               .compile(
-                  name("String first, String last"),
+                  name("String first, String segments"),
                   roster(
                       "@GenerateFocus(generateNavigators = true, excludeFields = \"groups\")",
                       "Map<String, Name>"));

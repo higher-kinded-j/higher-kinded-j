@@ -752,11 +752,10 @@ class ReplaceUntypedPathShortcutsRecipeTest implements RewriteTest {
   }
 
   @Test
-  @DisplayName("against the real hkj-core and hkj-api, a chain with witnesses is rewritten")
+  @DisplayName("against the published 0.5.0 library, a chain with witnesses is rewritten")
   void rewritesAgainstTheRealLibrary() {
     rewriteRun(
-        spec ->
-            spec.parser(JavaParser.fromJavaVersion().classpath("hkj-core", "hkj-api", "jspecify")),
+        spec -> spec.parser(JavaParser.fromJavaVersion().classpath(Hkj050.classpath())),
         java(
             """
             package com.example;
@@ -800,11 +799,10 @@ class ReplaceUntypedPathShortcutsRecipeTest implements RewriteTest {
 
   @Test
   @DisplayName(
-      "against the real hkj-core and hkj-api, a shortcut chain is rewritten, a wider one marked")
+      "against the published 0.5.0 library, a shortcut chain is rewritten, a wider one marked")
   void judgesResultsAgainstTheRealLibrary() {
     rewriteRun(
-        spec ->
-            spec.parser(JavaParser.fromJavaVersion().classpath("hkj-core", "hkj-api", "jspecify")),
+        spec -> spec.parser(JavaParser.fromJavaVersion().classpath(Hkj050.classpath())),
         java(
             """
             package com.example;

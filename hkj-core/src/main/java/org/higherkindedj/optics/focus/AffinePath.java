@@ -11,7 +11,6 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 import org.higherkindedj.hkt.Applicative;
 import org.higherkindedj.hkt.Kind;
-import org.higherkindedj.hkt.Traverse;
 import org.higherkindedj.hkt.TypeArity;
 import org.higherkindedj.hkt.WitnessArity;
 import org.higherkindedj.hkt.effect.EitherPath;
@@ -27,8 +26,6 @@ import org.higherkindedj.optics.Iso;
 import org.higherkindedj.optics.Lens;
 import org.higherkindedj.optics.Prism;
 import org.higherkindedj.optics.Traversal;
-import org.higherkindedj.optics.indexed.Pair;
-import org.higherkindedj.optics.util.TraverseTraversals;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
@@ -404,35 +401,6 @@ public sealed interface AffinePath<S extends @Nullable Object, A extends @Nullab
   // ===== Collection Navigation =====
 
   /**
-   * When the focused type is {@code List<E>}, traverses all elements.
-   *
-   * <p>The traversal it carries is a {@code List} one, so any other container needs {@link
-   * #each(Each)} and the {@code Each} that rebuilds it.
-   *
-   * <p>A modification rebuilds the list once, into a new unmodifiable {@code List}. A focused type
-   * declared as a subtype such as {@code ArrayList} therefore reads, but cannot take the rebuilt
-   * list back when the path writes: declare it as {@code List}, or traverse it with {@code
-   * each(EachInstances.fromIterableCollecting(ArrayList::new))}.
-   *
-   * @param <E> the element type of the list
-   * @return a TraversalPath over list elements
-   * @throws ClassCastException when the returned path is run, if the focused type {@code A} is not
-   *     a {@code List}, or, when the path writes, if it is a {@code List} subtype such as {@code
-   *     ArrayList}
-   * @see #each(Each)
-   * @deprecated since 0.5.0, scheduled for removal in 0.6.0. Its element type is not read from the
-   *     focus, so it compiles on any focus, and the path fails when it runs on one that is not a
-   *     {@code List}. Use {@code each(EachInstances.listEach())}, which does not compile on another
-   *     focus. The {@code MigrateDeprecationsTo0_6_0} OpenRewrite recipe replaces it, or marks a
-   *     call it cannot.
-   */
-  @Deprecated(since = "0.5.0", forRemoval = true)
-  @SuppressWarnings("unchecked")
-  default <E extends @Nullable Object> TraversalPath<S, E> each() {
-    return via((Traversal<A, E>) FocusPaths.listElements());
-  }
-
-  /**
    * Traverses all elements using the provided {@link org.higherkindedj.optics.Each} instance.
    *
    * <p>This method provides type-safe traversal for any container type that has an Each instance.
@@ -445,66 +413,6 @@ public sealed interface AffinePath<S extends @Nullable Object, A extends @Nullab
    */
   default <E extends @Nullable Object> TraversalPath<S, E> each(Each<A, E> eachInstance) {
     return via(eachInstance.each());
-  }
-
-  /**
-   * When the focused type is {@code List<E>}, focuses on the element at the specified index.
-   *
-   * <p>Setting builds a new unmodifiable {@code List}. A focused type declared as a subtype such as
-   * {@code ArrayList} therefore reads, but cannot take the rebuilt list back when the path writes;
-   * declare it as {@code List}.
-   *
-   * @param index the index to focus on
-   * @param <E> the element type of the list
-   * @return an AffinePath that may be empty if the index is out of bounds
-   * @throws ClassCastException if the focused type {@code A} is not a {@code List}, or, when the
-   *     path writes, if it is a {@code List} subtype such as {@code ArrayList}
-   * @deprecated since 0.5.0, scheduled for removal in 0.6.0. Its element type is not read from the
-   *     focus, so it compiles on any focus, and the path fails when it runs on one that is not a
-   *     {@code List}. Use {@code via(FocusPaths.listAt(index))}, which does not compile on another
-   *     focus. The {@code MigrateDeprecationsTo0_6_0} OpenRewrite recipe replaces it, or marks a
-   *     call it cannot.
-   */
-  @Deprecated(since = "0.5.0", forRemoval = true)
-  @SuppressWarnings("unchecked")
-  default <E extends @Nullable Object> AffinePath<S, E> at(int index) {
-    return via((Affine<A, E>) FocusPaths.listAt(index));
-  }
-
-  /**
-   * When the focused type is {@code Map<K, V>}, focuses on the value for the specified key.
-   *
-   * @param key the key to focus on
-   * @param <K> the key type of the map
-   * @param <V> the value type of the map
-   * @return an AffinePath that may be empty if the key is not present
-   * @deprecated since 0.5.0, scheduled for removal in 0.6.0. Its element type is not read from the
-   *     focus, so it compiles on any focus, and the path fails when it runs on one that is not a
-   *     {@code Map}. Use {@code via(FocusPaths.mapAt(key))}, which does not compile on another
-   *     focus. The {@code MigrateDeprecationsTo0_6_0} OpenRewrite recipe replaces it, or marks a
-   *     call it cannot.
-   */
-  @Deprecated(since = "0.5.0", forRemoval = true)
-  @SuppressWarnings("unchecked")
-  default <K, V extends @Nullable Object> AffinePath<S, V> atKey(K key) {
-    return via((Affine<A, V>) FocusPaths.mapAt(key));
-  }
-
-  /**
-   * When the focused type is {@code Optional<E>}, unwraps to the inner value.
-   *
-   * @param <E> the inner type of the Optional
-   * @return an AffinePath that may be empty
-   * @deprecated since 0.5.0, scheduled for removal in 0.6.0. Its element type is not read from the
-   *     focus, so it compiles on any focus, and the path fails when it runs on one that is not an
-   *     {@code Optional}. Use {@code some(FocusPaths.optionalSome())}, which does not compile on
-   *     another focus. The {@code MigrateDeprecationsTo0_6_0} OpenRewrite recipe replaces it, or
-   *     marks a call it cannot.
-   */
-  @Deprecated(since = "0.5.0", forRemoval = true)
-  @SuppressWarnings("unchecked")
-  default <E> AffinePath<S, E> some() {
-    return via((Affine<A, E>) FocusPaths.optionalSome());
   }
 
   /**
@@ -552,212 +460,7 @@ public sealed interface AffinePath<S extends @Nullable Object, A extends @Nullab
     return via(FocusPaths.<@NonNull A>nullable());
   }
 
-  /**
-   * When the optionally-focused value is a traversable container {@code Kind<F, E>}, creates a
-   * TraversalPath that focuses on all elements within it.
-   *
-   * <p>This enables generic traversal over any type with a {@link org.higherkindedj.hkt.Traverse}
-   * instance, not just {@code List}. For example, {@code Set}, {@code Tree}, or custom collections.
-   *
-   * <h2>Example Usage</h2>
-   *
-   * <pre>{@code
-   * // Given: Config with optional Kind<ListKind.Witness, Feature> features field
-   * AffinePath<Config, Kind<ListKind.Witness, Feature>> featuresPath = ConfigFocus.features();
-   *
-   * // Traverse into the List elements when present
-   * TraversalPath<Config, Feature> allFeatures = featuresPath.traverseOver(
-   *     ListTraverse.INSTANCE
-   * );
-   *
-   * // Now can operate on all features (if present)
-   * List<Feature> features = allFeatures.getAll(config);
-   * Config updated = allFeatures.modifyAll(Feature::enable, config);
-   * }</pre>
-   *
-   * @param <F> the witness type of the traversable container
-   * @param <E> the element type within the container
-   * @param traverse the Traverse instance for the container type
-   * @return a TraversalPath focusing on all elements within the container
-   * @see org.higherkindedj.optics.util.TraverseTraversals
-   * @deprecated since 0.5.0, scheduled for removal in 0.6.0. Its element type is not read from the
-   *     focus, so it compiles on any focus, and the path fails when it runs on one that is not a
-   *     {@code Kind} of the {@code Traverse}'s witness. Use {@code
-   *     each(EachInstances.fromTraverse(traverse))}, which does not compile on another focus. The
-   *     {@code MigrateDeprecationsTo0_6_0} OpenRewrite recipe replaces it, or marks a call it
-   *     cannot.
-   */
-  @Deprecated(since = "0.5.0", forRemoval = true)
-  @SuppressWarnings("unchecked")
-  default <F extends WitnessArity<TypeArity.Unary>, E> TraversalPath<S, E> traverseOver(
-      Traverse<F> traverse) {
-    Traversal<Kind<F, E>, E> traversal = TraverseTraversals.forTraverse(traverse);
-    return via((Traversal<A, E>) traversal);
-  }
-
   // ===== List Decomposition Methods =====
-
-  /**
-   * When the focused type is {@code List<E>}, decomposes into head and tail.
-   *
-   * <p>This method returns an AffinePath because either this path may have no focus, or the list
-   * may be empty.
-   *
-   * @param <E> the element type of the list
-   * @return an AffinePath to a (head, tail) pair
-   * @throws ClassCastException if the focused type {@code A} is not a {@code List}, or, when the
-   *     path writes, if it is a {@code List} subtype such as {@code ArrayList}
-   * @see #headTail() for Java-familiar alias
-   * @deprecated since 0.5.0, scheduled for removal in 0.6.0. Its element type is not read from the
-   *     focus, so it compiles on any focus, and the path fails when it runs on one that is not a
-   *     {@code List}. Use {@code via(FocusPaths.listCons())}, which does not compile on another
-   *     focus. The {@code MigrateDeprecationsTo0_6_0} OpenRewrite recipe replaces it, or marks a
-   *     call it cannot.
-   */
-  @Deprecated(since = "0.5.0", forRemoval = true)
-  @SuppressWarnings("unchecked")
-  default <E extends @Nullable Object> AffinePath<S, Pair<E, List<E>>> cons() {
-    return via((Prism<A, Pair<E, List<E>>>) (Prism<?, ?>) FocusPaths.<E>listCons());
-  }
-
-  /**
-   * Alias for {@link #cons()} using Java-familiar naming.
-   *
-   * @param <E> the element type of the list
-   * @return an AffinePath to a (head, tail) pair
-   * @deprecated since 0.5.0, scheduled for removal in 0.6.0. Its element type is not read from the
-   *     focus, so it compiles on any focus, and the path fails when it runs on one that is not a
-   *     {@code List}. Use {@code via(FocusPaths.listHeadTail())}, which does not compile on another
-   *     focus. The {@code MigrateDeprecationsTo0_6_0} OpenRewrite recipe replaces it, or marks a
-   *     call it cannot.
-   */
-  @Deprecated(since = "0.5.0", forRemoval = true)
-  default <E extends @Nullable Object> AffinePath<S, Pair<E, List<E>>> headTail() {
-    return cons();
-  }
-
-  /**
-   * When the focused type is {@code List<E>}, decomposes into init and last.
-   *
-   * <p>This method returns an AffinePath because either this path may have no focus, or the list
-   * may be empty.
-   *
-   * @param <E> the element type of the list
-   * @return an AffinePath to an (init, last) pair
-   * @throws ClassCastException if the focused type {@code A} is not a {@code List}, or, when the
-   *     path writes, if it is a {@code List} subtype such as {@code ArrayList}
-   * @see #initLast() for Java-familiar alias
-   * @deprecated since 0.5.0, scheduled for removal in 0.6.0. Its element type is not read from the
-   *     focus, so it compiles on any focus, and the path fails when it runs on one that is not a
-   *     {@code List}. Use {@code via(FocusPaths.listSnoc())}, which does not compile on another
-   *     focus. The {@code MigrateDeprecationsTo0_6_0} OpenRewrite recipe replaces it, or marks a
-   *     call it cannot.
-   */
-  @Deprecated(since = "0.5.0", forRemoval = true)
-  @SuppressWarnings("unchecked")
-  default <E extends @Nullable Object> AffinePath<S, Pair<List<E>, E>> snoc() {
-    return via((Prism<A, Pair<List<E>, E>>) (Prism<?, ?>) FocusPaths.<E>listSnoc());
-  }
-
-  /**
-   * Alias for {@link #snoc()} using Java-familiar naming.
-   *
-   * @param <E> the element type of the list
-   * @return an AffinePath to an (init, last) pair
-   * @deprecated since 0.5.0, scheduled for removal in 0.6.0. Its element type is not read from the
-   *     focus, so it compiles on any focus, and the path fails when it runs on one that is not a
-   *     {@code List}. Use {@code via(FocusPaths.listInitLast())}, which does not compile on another
-   *     focus. The {@code MigrateDeprecationsTo0_6_0} OpenRewrite recipe replaces it, or marks a
-   *     call it cannot.
-   */
-  @Deprecated(since = "0.5.0", forRemoval = true)
-  default <E extends @Nullable Object> AffinePath<S, Pair<List<E>, E>> initLast() {
-    return snoc();
-  }
-
-  /**
-   * When the focused type is {@code List<E>}, focuses on the head (first element).
-   *
-   * <p>Setting builds a new unmodifiable {@code List}. A focused type declared as a subtype such as
-   * {@code ArrayList} therefore reads, but cannot take the rebuilt list back when the path writes;
-   * declare it as {@code List}.
-   *
-   * @param <E> the element type of the list
-   * @return an AffinePath to the head element
-   * @throws ClassCastException if the focused type {@code A} is not a {@code List}, or, when the
-   *     path writes, if it is a {@code List} subtype such as {@code ArrayList}
-   * @deprecated since 0.5.0, scheduled for removal in 0.6.0. Its element type is not read from the
-   *     focus, so it compiles on any focus, and the path fails when it runs on one that is not a
-   *     {@code List}. Use {@code via(FocusPaths.listHead())}, which does not compile on another
-   *     focus. The {@code MigrateDeprecationsTo0_6_0} OpenRewrite recipe replaces it, or marks a
-   *     call it cannot.
-   */
-  @Deprecated(since = "0.5.0", forRemoval = true)
-  @SuppressWarnings("unchecked")
-  default <E extends @Nullable Object> AffinePath<S, E> head() {
-    return via((Affine<A, E>) (Affine<?, ?>) FocusPaths.<E>listHead());
-  }
-
-  /**
-   * When the focused type is {@code List<E>}, focuses on the last element.
-   *
-   * <p>Setting builds a new unmodifiable {@code List}. A focused type declared as a subtype such as
-   * {@code ArrayList} therefore reads, but cannot take the rebuilt list back when the path writes;
-   * declare it as {@code List}.
-   *
-   * @param <E> the element type of the list
-   * @return an AffinePath to the last element
-   * @throws ClassCastException if the focused type {@code A} is not a {@code List}, or, when the
-   *     path writes, if it is a {@code List} subtype such as {@code ArrayList}
-   * @deprecated since 0.5.0, scheduled for removal in 0.6.0. Its element type is not read from the
-   *     focus, so it compiles on any focus, and the path fails when it runs on one that is not a
-   *     {@code List}. Use {@code via(FocusPaths.listLast())}, which does not compile on another
-   *     focus. The {@code MigrateDeprecationsTo0_6_0} OpenRewrite recipe replaces it, or marks a
-   *     call it cannot.
-   */
-  @Deprecated(since = "0.5.0", forRemoval = true)
-  @SuppressWarnings("unchecked")
-  default <E extends @Nullable Object> AffinePath<S, E> last() {
-    return via((Affine<A, E>) (Affine<?, ?>) FocusPaths.<E>listLast());
-  }
-
-  /**
-   * When the focused type is {@code List<E>}, focuses on the tail (all elements except first).
-   *
-   * @param <E> the element type of the list
-   * @return an AffinePath to the tail
-   * @throws ClassCastException if the focused type {@code A} is not a {@code List}, or, when the
-   *     path writes, if it is a {@code List} subtype such as {@code ArrayList}
-   * @deprecated since 0.5.0, scheduled for removal in 0.6.0. Its element type is not read from the
-   *     focus, so it compiles on any focus, and the path fails when it runs on one that is not a
-   *     {@code List}. Use {@code via(FocusPaths.listTail())}, which does not compile on another
-   *     focus. The {@code MigrateDeprecationsTo0_6_0} OpenRewrite recipe replaces it, or marks a
-   *     call it cannot.
-   */
-  @Deprecated(since = "0.5.0", forRemoval = true)
-  @SuppressWarnings("unchecked")
-  default <E extends @Nullable Object> AffinePath<S, List<E>> tail() {
-    return via((Affine<A, List<E>>) (Affine<?, ?>) FocusPaths.<E>listTail());
-  }
-
-  /**
-   * When the focused type is {@code List<E>}, focuses on the init (all elements except last).
-   *
-   * @param <E> the element type of the list
-   * @return an AffinePath to the init
-   * @throws ClassCastException if the focused type {@code A} is not a {@code List}, or, when the
-   *     path writes, if it is a {@code List} subtype such as {@code ArrayList}
-   * @deprecated since 0.5.0, scheduled for removal in 0.6.0. Its element type is not read from the
-   *     focus, so it compiles on any focus, and the path fails when it runs on one that is not a
-   *     {@code List}. Use {@code via(FocusPaths.listInit())}, which does not compile on another
-   *     focus. The {@code MigrateDeprecationsTo0_6_0} OpenRewrite recipe replaces it, or marks a
-   *     call it cannot.
-   */
-  @Deprecated(since = "0.5.0", forRemoval = true)
-  @SuppressWarnings("unchecked")
-  default <E extends @Nullable Object> AffinePath<S, List<E>> init() {
-    return via((Affine<A, List<E>>) (Affine<?, ?>) FocusPaths.<E>listInit());
-  }
 
   // ===== Conversion Methods =====
 

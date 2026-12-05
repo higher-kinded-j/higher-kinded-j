@@ -188,24 +188,6 @@ List<OrgMember> all = OrgUnitFocus.members().getAll(unit);            // Travers
 
 ## Troubleshooting
 
-### `Object` turns up after `traverseOver` {#object-turns-up-after-traverseover}
-
-Java takes the witness from the `Traverse` argument, but the element type only from where the result goes. In a chain such as `.traverseOver(...).getAll(user)`, nothing pins the element type, so it falls back to `Object`, and javac reports `incompatible types: List<Object> cannot be converted to List<Role>`:
-
-<!-- verify:rejects "cannot be converted to" -->
-```java
-List<Role> roles = rolesPath.traverseOver(ListTraverse.INSTANCE).getAll(user);
-```
-
-Widen through `each(EachInstances.fromTraverse(...))` instead. It takes the element type from the `Kind` the path focuses on, so it holds in a chain:
-
-<!-- verify -->
-```java
-List<Role> roles = rolesPath.each(EachInstances.fromTraverse(ListTraverse.INSTANCE)).getAll(user);
-```
-
-`traverseOver` is deprecated for removal in 0.6.0. The same inference gap holds for any generic call whose result nothing pins, such as `Instances.validated(Semigroups.<String>list())` at the head of a chain. [Common Compiler Errors](compiler_errors.md#traverseover-and-the-higher-kinded-witness-type) has the entry for the message.
-
 ### "Incompatible types" on a long chain
 
 Break the chain into intermediate variables with declared types. The first line that will not compile is the step that widened differently from your expectation, and naming the types makes it obvious which one.
@@ -233,7 +215,7 @@ Check, in order: whether an `AffinePath` in the chain actually matches (`matches
 | `List<T>` | `each(EachInstances.listEach())`, already applied by the generated method |
 | `Set<T>`, `Collection<T>` | `each(EachInstances.setEach())` / `each(EachInstances.collectionEach())`, already applied by the generated method |
 | `Kind<F, T>` on a `@GenerateFocus` record | nothing: the processor generates the traversal |
-| `Kind<F, T>` behind a hand-written lens | `each(EachInstances.fromTraverse(SomeTraverse.INSTANCE))`; `traverseOver` is deprecated |
+| `Kind<F, T>` behind a hand-written lens | `each(EachInstances.fromTraverse(SomeTraverse.INSTANCE))` |
 
 ### Why pass `Instances.monadError(maybe())` to `modifyF()` rather than an Applicative?
 
