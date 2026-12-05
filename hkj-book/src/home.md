@@ -201,7 +201,7 @@ Each capability has a chapter that opens with the problem it solves and closes w
 
 ### [Effect Path API](effect/ch_intro.md)
 
-A railway model for computation: `map`, `via` and `recover` work identically whether you are handling optional values, typed errors, accumulated validations, exceptions or deferred side effects. `ForPath` comprehensions sequence steps by name, `VTaskPath` and `VStreamPath` put structured concurrency on virtual threads behind the same vocabulary, and the lazy carriers chain **[path-native resilience](resilience/ch_intro.md)** that treats a business `Left` as a value, never as a failure to retry.
+A railway model for computation: `map`, `via` and `recover` work identically whether you are handling optional values, typed errors, accumulated validations, exceptions or deferred side effects. javac [rejects a step](effect/capabilities.md#the-family-parameter) of another kind of Path, or one with an error the chain does not carry. `ForPath` comprehensions sequence steps by name, `VTaskPath` and `VStreamPath` put structured concurrency on virtual threads behind the same vocabulary, [`Ref`, `Promise` and `memoize()`](monads/vtask_shared_state.md) share state between tasks, and the lazy carriers chain **[path-native resilience](resilience/ch_intro.md)** that treats a business `Left` as a value, never as a failure to retry.
 
 ~~~admonish example title="Quick example" collapsible=true
 <!-- verify -->
@@ -302,7 +302,7 @@ public sealed interface PaymentGatewayOp<A>
 
 ### [Spring Boot Integration](spring/spring_boot_integration.md)
 
-The `hkj-spring-boot-starter` lets controllers return `Either`, `Validated`, `EitherPath`, `VTaskPath` and the rest directly, and an `Invalid` of located field errors renders as **one 422 listing every bad field by path**, with no exception handler and no hand-rolled error DTO. `@HkjHttpClient` keeps the error channel intact when one service calls another.
+The `hkj-spring-boot-starter` lets controllers return `Either`, `Validated`, `EitherPath`, `VTaskPath` and the rest directly, and an `Invalid` of located field errors renders as **one 422 listing every bad field by path**, with no exception handler and no hand-rolled error DTO. An error type [states its own HTTP status](spring/spring_boot_integration.md#error-status-mapping) with `@ErrorStatus(409)`, from the Spring-free `hkj-spring-boot-http`, so a shared API module can declare it. `@HkjHttpClient` keeps the error channel intact when one service calls another.
 
 ~~~admonish example title="Quick example" collapsible=true
 ```java
