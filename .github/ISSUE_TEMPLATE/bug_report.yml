@@ -59,7 +59,7 @@ body:
     id: version
     attributes:
       label: Higher-Kinded-J version
-      placeholder: 0.5.0, or 0.6.0-SNAPSHOT and the date you fetched it
+      placeholder: 0.6.0, or 0.7.0-SNAPSHOT and the date you fetched it
     validations:
       required: true
 

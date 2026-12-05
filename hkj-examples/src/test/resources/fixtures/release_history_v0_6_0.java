@@ -1,8 +1,7 @@
-// Fixture for hkj-book/src/release-history/unreleased.md
+// Fixture for hkj-book/src/release-history/v0_6_0.md
 //
-// The page opens with the same "Coming in" band as the home page, whose lead card is a Path chain
-// javac rejects. Only the names that snippet uses are declared here. At a release, the page is
-// renamed to the version's, and this fixture is renamed with it.
+// The page opens with the same "New in 0.6.0" band as the home page, whose lead card is a Path
+// chain javac rejects. Only the names that snippet uses are declared here.
 
 import org.higherkindedj.hkt.effect.Path;
 import org.higherkindedj.hkt.maybe.Maybe;

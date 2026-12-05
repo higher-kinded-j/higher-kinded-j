@@ -1,6 +1,6 @@
 # Upgrading
 
-Sections run newest first: start at the top and read down to the section for the release after the one you are on. Each lists what the release notes flag as able to stop a build that compiled, or to change what a program does. [Removals in 0.7.0](#removals-in-070) and [Removals in 0.6.0](#removals-in-060) list the APIs due to go in those releases, with the recipe that migrates each, and [Removals in 0.5.0](#removals-in-050) those 0.5.0 removed.
+Sections run newest first: start at the top and read down to the section for the release after the one you are on. Each lists what the release notes flag as able to stop a build that compiled, or to change what a program does. [Removals in 0.7.0](#removals-in-070) lists the APIs due to go in that release, with the recipe that migrates each, and [Removals in 0.6.0](#removals-in-060) and [Removals in 0.5.0](#removals-in-050) those 0.6.0 and 0.5.0 removed.
 
 ---
 
@@ -32,7 +32,7 @@ Each of these compiles with javac's `[removal]` warning, which fails a `-Werror`
 
 ## Removals in 0.6.0 {#removals-in-060}
 
-Each of these compiles with javac's `[removal]` warning, which fails a `-Werror` build. A Focus path shortcut's replacement is its typed form: the same verb, given an instance that reads the element type from the path. So a typed form fits only a path that focuses on its container exactly. The `org.higherkindedj.openrewrite.MigrateDeprecationsTo0_6_0` recipe runs every recipe the table names, and marks each call a typed form does not fit rather than rewriting it. [0.6.0 deprecation migration](../tooling/openrewrite.md#060-deprecation-migration) gives each such call its replacement.
+0.6.0 removed each of these. A Focus path shortcut's replacement is its typed form: the same verb, given an instance that reads the element type from the path. So a typed form fits only a path that focuses on its container exactly. The `org.higherkindedj.openrewrite.MigrateDeprecationsTo0_6_0` recipe runs every recipe the table names, and marks each call a typed form does not fit rather than rewriting it. It finds each removed API only while the project is on 0.5.x, so run it before you move. [0.6.0 deprecation migration](../tooling/openrewrite.md#060-deprecation-migration) gives each such call its replacement.
 
 | Deprecated | Since | Use instead | Recipe |
 |---|---|---|---|
@@ -70,9 +70,15 @@ Each of these compiles with javac's `[removal]` warning, which fails a `-Werror`
 
 ---
 
+## To 0.7.0 {#to-070}
+
+This release is not out yet. [Upgrading from 0.6.0](unreleased.md#upgrading) collects what it changes so far, and [Removals in 0.7.0](#removals-in-070) lists the APIs it is due to remove, with the recipe that migrates each.
+
+---
+
 ## To 0.6.0 {#to-060}
 
-This release is not out yet. [Upgrading from 0.5.0](unreleased.md#upgrading) collects what it changes so far, and [Removals in 0.6.0](#removals-in-060) lists the APIs it is due to remove, with the recipe that migrates each.
+The 0.6.0 notes give the details in [Upgrading from 0.5.0](v0_6_0.md#upgrading). Run `MigrateDeprecationsTo0_6_0` first, while the project is still on 0.5.x, since its recipes find the APIs in [Removals in 0.6.0](#removals-in-060) only there. [Before you upgrade](v0_6_0.md#before-you-upgrade) lists that step and the others to take first. Then read [What a running program can notice](v0_6_0.md#runtime-changes), since the compiler cannot point at those changes. Each entry in [What stops a build that compiled](v0_6_0.md#build-changes) fails at a line the message names, with its fix.
 
 0.6.0 brings back `fold` on `Try` and `TryPath`, failure first, so a success-first `fold` left over from 0.4.x compiles again wherever both its functions accept either argument, and runs the two the wrong way round. On a `Try<String>`, `t.fold(v -> true, e -> false)` gave `true` for a success on 0.4.x, and gives `true` for a failure on 0.6.0. A constant, `Object::toString` or `String::valueOf` in either place does the same. Nothing warns you, so a project on 0.4.x takes these steps in order, with `hkj-openrewrite` 0.6.x for each run:
 
@@ -175,4 +181,4 @@ Besides the deprecations in [Removals in 0.5.0](#removals-in-050), the notes for
 ---
 
 **Previous:** [Release History](../release-history.md)
-**Next:** [Unreleased: 0.6.0](unreleased.md)
+**Next:** [Unreleased: 0.7.0](unreleased.md)
