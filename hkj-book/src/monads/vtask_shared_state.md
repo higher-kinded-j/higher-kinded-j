@@ -150,6 +150,8 @@ import org.higherkindedj.hkt.effect.VTaskPath;
 
 `served` is made once, with `unsafeCreate`, which [the next section](#state-that-lives-as-long-as-a-service) explains, so both runs of `serve` count in it. `zipWith` runs its two branches at the same time, and both read the one token.
 
+`VResultPath` and `VTaskContext` also have `memoize()`. Each run of the outer path or context makes a fresh cache. A `VResultPath` keeps a `Left` just as it keeps a `Right`. If a run throws, the next run tries again. To retry a transient `Left`, put the retry before `memoize()`, as in `fetchRates.withRetry(SystemError::isTransient, policy).memoize()`. The cache then keeps the result of the retries.
+
 ## State that lives as long as a service {#state-that-lives-as-long-as-a-service}
 
 `Ref.of`, `Promise.create` and `memoize` make their cell when a task runs, so each run of a program has its own. A service built before any program runs, as a Spring bean is, keeps its state in `final` fields instead. `Ref.unsafeCreate` and `Promise.unsafeCreate` make the cell at once. Calling `memoize().run()` in the constructor makes the cache for the life of the service, not the value: the first dispatch looks the depot up. Like `run()`, the `unsafe` names mark where describing work turns into doing it. This is the extra import:
@@ -180,7 +182,7 @@ import org.higherkindedj.hkt.Unit;
 | `ref.modify(f)` | Apply `f`, which gives a `Pair` of the new value and a result, and give the result |
 | `promise.complete(value)` | Set the value if nothing has, and give whether this call did |
 | `promise.get()`, `tryGet()` | Wait for the value, or give it as a `Maybe` without waiting |
-| `task.memoize()`, `path.memoize()` | Give a task or a path that makes a cache and gives the memoised task or path |
+| `task.memoize()`, `path.memoize()`, `context.memoize()` | Give a task, path or context that makes a cache and gives the memoised one |
 
 ## When to use which {#when-to-use-which}
 
