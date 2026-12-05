@@ -132,11 +132,8 @@ Rows below and headings on the page say which, wherever it is not an error.
 
 | The message says | What it means |
 |------------------|---------------|
-| [`List<Object> cannot be converted to`, after `traverseOver`](#traverseover-and-the-higher-kinded-witness-type) | `traverseOver`'s element type is not pinned; `each(EachInstances.fromTraverse(...))` pins it |
-| [`Incompatible types`, after `.each().via()`](#incompatible-types-when-chaining-eachvia) | Usually one `.each()` too many |
-| [`Cannot infer type argument(s)`](#cannot-infer-type-arguments-on-an-intermediate-each) | Only the final untyped `each()` in a chain can infer its element type |
-| [`no suitable method found for each(...)`, or for `some` or `via`](#no-suitable-method-found-for-each) | The path does not focus on the container the typed step names |
-| [`each() in org.higherkindedj.optics.focus.FocusPath has been deprecated and marked for removal`](#untyped-shortcut-marked-for-removal) | **Warning.** A no-argument shortcut, due to go in 0.6.0, has a typed form |
+| [`cannot be applied to given types` on `each(...)` or `some(...)`, or `no suitable method found for via`](#no-suitable-method-found-for-each) | The path does not focus on the container the typed step names |
+| [`cannot find symbol`, or `cannot be applied to given types` with `found: no arguments`, on a path's `each()`, `head()` or another shortcut](#untyped-shortcut-removed) | A no-argument shortcut 0.6.0 removed; its typed form takes its place |
 | [`::new` rejected as a `BiFunction`](#method-reference-new-doesnt-work-with-single-field-records-as-bifunction) | A single-component record has no two-argument constructor |
 | [`Sealed or non-sealed local classes are not allowed`](#sealed-or-non-sealed-local-classes-are-not-allowed) | A sealed interface is declared inside a method body |
 | [`Cannot resolve method 'flatMap(...)'`](#cannot-resolve-method-flatmapfunction) | Two `Free` witness types are being mixed |
@@ -492,26 +489,26 @@ record Bag<T>(Either<String, ? extends T> item) {}
 
 ### "@GenerateFocus: the navigator for 'X.y' cannot navigate to 'T.z'" {#generatefocus-navigator-cannot-navigate}
 
-`X` writes `generateNavigators = true`, its field `y` holds another `@GenerateFocus` record, `T`, and `T` has a field named like one of the path's own methods that take no arguments. On a `FocusPath` those are `last`, `head`, `tail`, `init`, `each`, `some`, `nullable`, `cons`, `snoc`, `headTail`, `initLast`, `segments`, `pathString`, `toLens`, `asAffine`, `asTraversal`, `asFold` and `toPath`. An `AffinePath` and a `TraversalPath` differ a little, and the processor reads each list from the class the navigator extends.
+`X` writes `generateNavigators = true`, its field `y` holds another `@GenerateFocus` record, `T`, and `T` has a field named like one of the path's own methods that take no arguments. On a `FocusPath` those are `nullable`, `segments`, `pathString`, `toLens`, `asAffine`, `asTraversal`, `asFold` and `toPath`. An `AffinePath` and a `TraversalPath` differ a little, and the processor reads each list from the class the navigator extends.
 
 **Fix.** Rename the field, or keep `y` a plain path, as the message says. It names the change that does that on `X`: add `y` to `excludeFields`, remove it from `includeFields`, or, where `includeFields` names only `y`, remove `includeFields` and set `generateNavigators = false`. A plain path still reaches the clashing field through `.via(TFocus.z())`.
 
 ~~~admonish note title="Why" collapsible=true
-A navigator is a path, so it already has each of those methods. A navigation method of the same name would clash with it, and leaving the field out would let `name().last()` compile against the path's own `last()`. That method reads the last element of a list, so on a record it throws `ClassCastException` when the path runs. It is deprecated, and a deprecated method clashes all the same while the path has it. A record that asks for navigators in so many words is refused; one that leaves the default draws [a note](#generatefocus-no-navigator-into) instead. A name that takes arguments, such as `get` or `count`, does not clash, because `get()` and `get(source)` are two methods.
+A navigator is a path, so it already has each of those methods. A navigation method of the same name would clash with it, and leaving the field out would let `route().segments()` compile against the path's own `segments()`, which gives the path's segments, not the field. A record that asks for navigators in so many words is refused; one that leaves the default draws [a note](#generatefocus-no-navigator-into) instead. A name that takes arguments, such as `get` or `count`, does not clash, because `get()` and `get(source)` are two methods.
 ~~~
 
 ~~~admonish example title="A declaration that produces it" collapsible=true
-<!-- verify:rejects "cannot navigate to 'FullName.last'" -->
+<!-- verify:rejects "cannot navigate to 'Route.segments'" -->
 ```java
 @GenerateFocus
-record FullName(String first, String last) {}
+record Route(String host, List<String> segments) {}
 
 @GenerateFocus(generateNavigators = true)
-record Signatory(FullName name) {}
+record Link(Route route) {}
 ```
 
 ```
-error: @GenerateFocus: the navigator for 'Signatory.name' cannot navigate to 'FullName.last'. A navigator is a FocusPath, which has its own last(), so SignatoryFocus.name().last() would call that method instead of navigating to the field. Rename 'FullName.last', or add excludeFields = "name" to @GenerateFocus on Signatory to keep 'name' a plain path.
+error: @GenerateFocus: the navigator for 'Link.route' cannot navigate to 'Route.segments'. A navigator is a FocusPath, which has its own segments(), so LinkFocus.route().segments() would call that method instead of navigating to the field. Rename 'Route.segments', or add excludeFields = "route" to @GenerateFocus on Link to keep 'route' a plain path.
 ```
 ~~~
 
@@ -526,17 +523,17 @@ A record that leaves the default asked for no navigator in particular, so the fi
 ~~~
 
 ~~~admonish example title="A declaration that draws it" collapsible=true
-<!-- verify:reports "record component 'Signatory.name' has no navigator into FullName" -->
+<!-- verify:reports "record component 'Link.route' has no navigator into Route" -->
 ```java
 @GenerateFocus
-record FullName(String first, String last) {}
+record Route(String host, List<String> segments) {}
 
 @GenerateFocus
-record Signatory(FullName name) {}
+record Link(Route route) {}
 ```
 
 ```
-Note: @GenerateFocus: record component 'Signatory.name' has no navigator into FullName. A navigator is a FocusPath, which has its own last(), so it cannot navigate to 'FullName.last', and SignatoryFocus.name() keeps the path it has without one. Rename 'FullName.last' to navigate into FullName, or add excludeFields = "name" to @GenerateFocus on Signatory to keep the path without this note.
+Note: @GenerateFocus: record component 'Link.route' has no navigator into Route. A navigator is a FocusPath, which has its own segments(), so it cannot navigate to 'Route.segments', and LinkFocus.route() keeps the path it has without one. Rename 'Route.segments' to navigate into Route, or add excludeFields = "route" to @GenerateFocus on Link to keep the path without this note.
 ```
 ~~~
 
@@ -618,17 +615,17 @@ Note: @GenerateFocus: record component 'Hamper.bottles' has no navigator over it
 ~~~
 
 ~~~admonish example title="A declaration that draws it with a field to rename" collapsible=true
-<!-- verify:reports "Rename 'Quote.last', then add widenFields" -->
+<!-- verify:reports "Rename 'Route.segments', then add widenFields" -->
 ```java
 @GenerateFocus
-record Quote(String ticker, double last) {}
+record Route(String origin, List<String> segments) {}
 
 @GenerateFocus(generateNavigators = true)
-record Book(Map<String, Quote> byTicker) {}
+record Timetable(Map<String, Route> byCode) {}
 ```
 
 ```
-Note: @GenerateFocus: record component 'Book.byTicker' has no navigator over its Quote elements. A navigator steps into a container only where the record widens it, and Book does not widen 'byTicker'. Widened, its navigator would be a TraversalPath, which has its own last(), so it could not navigate to 'Quote.last'. Rename 'Quote.last', then add widenFields = "byTicker" to @GenerateFocus on Book to navigate into its elements, or add excludeFields = "byTicker" to @GenerateFocus on Book to go without this note.
+Note: @GenerateFocus: record component 'Timetable.byCode' has no navigator over its Route elements. A navigator steps into a container only where the record widens it, and Timetable does not widen 'byCode'. Widened, its navigator would be a TraversalPath, which has its own segments(), so it could not navigate to 'Route.segments'. Rename 'Route.segments', then add widenFields = "byCode" to @GenerateFocus on Timetable to navigate into its elements, or add excludeFields = "byCode" to @GenerateFocus on Timetable to go without this note.
 ```
 ~~~
 
@@ -2754,48 +2751,27 @@ interface Orders {
 
 ## Focus DSL chains
 
-### `traverseOver` and the higher-kinded witness type
+### "method each in … cannot be applied to given types" on a typed step {#no-suitable-method-found-for-each}
 
-`traverseOver` takes its witness type from the `Traverse` argument, but its element type only from where the result goes. In a chain such as `.traverseOver(...).getAll(user)`, the element type falls back to `Object`, and javac reports `incompatible types: List<Object> cannot be converted to List<Role>`.
+The path does not focus on the container the step names: `EachInstances.listEach()` takes a path that focuses on a `List`, and `FocusPaths.optionalSome()` one that focuses on an `Optional`. A `some` step draws the same message, and a `via` step draws `no suitable method found for via`, since `via` has several forms.
 
-**Fix.** Widen through `each(EachInstances.fromTraverse(...))`, which takes the element type from the `Kind` the path focuses on, so it holds in a chain too:
+**Fix.** Give the step the instance for what the path does focus on. A generated collection path already focuses on each element, so it needs no step of its own, and a `Set`, a `Map` or another container takes its own `Each`. A path over a `List<? extends T>` takes an `Iso` to `List<T>` first, and one over a `Kind<F, ? extends T>` an `Iso` to `Kind<F, T>`, as [0.6.0 deprecation migration](../tooling/openrewrite.md#060-deprecation-migration) shows.
 
-<!-- verify -->
+<!-- verify:rejects "cannot be applied to given types" -->
 ```java
-TraversalPath<Operator, Role> allRoles =
-    rolesPath.each(EachInstances.fromTraverse(ListTraverse.INSTANCE));
+// Rejected: the generated path already focuses on each OrgUnit, not on a List
+TraversalPath<OrgChart, OrgUnit> units = OrgChartFocus.units().each(EachInstances.listEach());
 ```
 
 ~~~admonish note title="Why" collapsible=true
-`traverseOver`'s element type appears only in its return type, so Java can infer it only from a target type, such as the variable the result is assigned to. The phantom error type in [Effect §1](../effect/compiler_errors.md#1-the-phantom-error-type-e-on-pathright) is inferred the same way. The receiver of a further method call is not a target, so the element type takes its bound, `Object`. `fromTraverse` returns an `Each` typed from the `Kind` it reads, as every `Each` is, so the path's own focus fixes the element. `traverseOver` is deprecated for removal in 0.6.0. [Focus DSL Reference](focus_reference.md#object-turns-up-after-traverseover) shows the failing chain beside the fix.
+`listEach()` is an `Each<List<A>, A>`, and `each` takes an `Each` whose first type is the path's focus, so javac looks for an `A` that makes `List<A>` an `OrgUnit` and finds none. The no-argument `each()` that 0.6.0 removed compiled here, because it did not read its element type from the focus, and failed with `ClassCastException` when it ran.
 ~~~
 
-### "Incompatible types when chaining .each().via()"
+### "cannot find symbol", or "cannot be applied to given types", on a Focus path shortcut {#untyped-shortcut-removed}
 
-Usually one `.each()` too many.
+0.6.0 removed a Focus path's no-argument `each()`, `some()`, `head()`, `last()`, `tail()`, `init()`, `cons()`, `snoc()`, `headTail()` and `initLast()`, and its `at(index)`, `atKey(key)` and `traverseOver(traverse)`, from every path type and navigator. For `each()` and `some()`, whose typed forms keep the name, javac reports `method each in interface FocusPath<S,A> cannot be applied to given types`, with `found: no arguments`. For the others it reports `cannot find symbol`.
 
-**Fix.** Drop the extra `.each()`, and break long chains into intermediate variables so each carries a concrete type:
-
-<!-- verify -->
-```java
-TraversalPath<OrgChart, OrgUnit>   units    = OrgChartFocus.units();
-TraversalPath<OrgChart, OrgMember> members  = units.via(OrgUnitFocus.members());
-TraversalPath<OrgChart, Integer>   salaries = members.via(OrgMemberFocus.salary());
-```
-
-~~~admonish note title="Why" collapsible=true
-A generated accessor for a collection component is *already* element-level, so `OrgChartFocus.units()` is a `TraversalPath<OrgChart, OrgUnit>` and adding `.each()` steps into an `OrgUnit` as though it were a list. Long chains can also overflow Java's inference budget.
-~~~
-
-~~~admonish warning title="The extra `.each()` compiles"
-The untyped `each()` is `<E> TraversalPath<S, E>` and infers `E` from the assignment target, so a surplus hop type-checks and then fails at runtime when the list traversal is applied to something that is not a list. It is deprecated for removal in 0.6.0. Its typed form, `each(EachInstances.listEach())`, does not compile on a focus that is not a `List`.
-~~~
-
-### "Cannot infer type argument(s)" on an intermediate `.each()`
-
-Only the *final* untyped `each()` in a chain can infer its element type from the target type. An intermediate one has nothing to infer from.
-
-**Fix.** Use the typed form at each hop. It takes the element type from the `List` the path focuses on, so no hop needs it spelled out:
+**Fix.** Write its typed form: the same verb, given an instance that names the container, such as `each(EachInstances.listEach())`, `some(FocusPaths.optionalSome())`, `via(FocusPaths.listHead())` or `each(EachInstances.fromTraverse(traverse))`. [Removals in 0.6.0](../release-history/upgrading.md#removals-in-060) gives each one. A typed form reads its element type from the path, so no hop in a chain needs it spelled out:
 
 <!-- verify -->
 ```java
@@ -2807,36 +2783,22 @@ TraversalPath<OrgChart, Integer> allSalaries =
         .via(OrgMemberLenses.salary());
 ```
 
-### "No suitable method found for each(...)" on a typed step {#no-suitable-method-found-for-each}
+To have the calls rewritten, run the `MigrateDeprecationsTo0_6_0` recipe while the project is still on 0.5.x, since it finds a shortcut only where the method exists. [0.6.0 deprecation migration](../tooling/openrewrite.md#060-deprecation-migration) says how.
 
-The path does not focus on the container the step names: `EachInstances.listEach()` takes a path that focuses on a `List`, and `FocusPaths.optionalSome()` one that focuses on an `Optional`.
-
-**Fix.** Give the step the instance for what the path does focus on. A generated collection path already focuses on each element, so it needs no step of its own, and a `Set`, a `Map` or another container takes its own `Each`. A path over a `List<? extends T>` takes an `Iso` to `List<T>` first, and one over a `Kind<F, ? extends T>` an `Iso` to `Kind<F, T>`, as [0.6.0 deprecation migration](../tooling/openrewrite.md#060-deprecation-migration) shows.
-
-<!-- verify:rejects "no suitable method found for each" -->
+<!-- verify:rejects "cannot be applied to given types" -->
 ```java
-// Rejected: the generated path already focuses on each OrgUnit, not on a List
-TraversalPath<OrgChart, OrgUnit> units = OrgChartFocus.units().each(EachInstances.listEach());
-```
-
-~~~admonish note title="Why" collapsible=true
-`listEach()` is an `Each<List<A>, A>`, and `each` takes an `Each` whose first type is the path's focus, so javac looks for an `A` that makes `List<A>` an `OrgUnit` and finds none. The deprecated no-argument `each()` compiled here, because it does not read its element type from the focus, and failed with `ClassCastException` when it ran. `some(FocusPaths.optionalSome())` on a focus that is not an `Optional`, and `via(FocusPaths.listAt(0))` on one that is not a `List`, give the same message, naming `some` or `via`.
-~~~
-
-### "each() in org.higherkindedj.optics.focus.FocusPath has been deprecated and marked for removal" (a warning) {#untyped-shortcut-marked-for-removal}
-
-A Focus path's no-argument `each()`, `some()`, `head()`, `last()`, `tail()`, `init()`, `cons()`, `snoc()`, `headTail()` or `initLast()` is deprecated for removal in 0.6.0, and so are its `at(index)`, `atKey(key)` and `traverseOver(traverse)`. The warning names the method and the path type, a navigator included.
-
-**Fix.** Write its typed form: the same verb, given an instance that names the container, such as `each(EachInstances.listEach())` or `some(FocusPaths.optionalSome())`. [Removals in 0.6.0](../release-history/upgrading.md#removals-in-060) gives each one. The `MigrateDeprecationsTo0_6_0` recipe rewrites the calls it can and marks the rest, as [0.6.0 deprecation migration](../tooling/openrewrite.md#060-deprecation-migration) says.
-
-<!-- verify:reports "each() in org.higherkindedj.optics.focus.FocusPath has been deprecated and marked for removal" -->
-```java
-// Warned: each() takes its element type from the assignment, not from the path
+// Rejected: each() takes an Each that names the container
 TraversalPath<OrgChart, OrgUnit> units = FocusPath.of(OrgChartLenses.units()).each();
 ```
 
+<!-- verify:rejects "cannot find symbol" -->
+```java
+// Rejected: a list step is via(FocusPaths.listHead())
+AffinePath<OrgChart, OrgUnit> first = FocusPath.of(OrgChartLenses.units()).head();
+```
+
 ~~~admonish note title="Why" collapsible=true
-The shortcut does not read its element type from the path's focus. So it compiles on any focus, and fails with `ClassCastException` when it runs on one that is not its container. The typed form reads the element from the focus, so on the wrong focus it does not compile, with [No suitable method found for each(...)](#no-suitable-method-found-for-each). The warning fails a build only under `-Werror`.
+A shortcut did not read its element type from the path's focus. It compiled on any focus, a surplus `.each()` in a chain included, and failed with `ClassCastException` when it ran on one that was not its container. `traverseOver` took its element type only from where the result went, so in a chain such as `.traverseOver(...).getAll(user)` the element type fell back to `Object`. A typed form reads the element from the focus, so on the wrong focus it does not compile, with [cannot be applied to given types on a typed step](#no-suitable-method-found-for-each).
 ~~~
 
 ### "Method reference ::new doesn't work with single-field records as BiFunction"

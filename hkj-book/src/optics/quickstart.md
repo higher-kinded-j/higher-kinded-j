@@ -76,7 +76,7 @@ Collection fields and sealed interfaces use the same annotation-driven pattern. 
 `OrderFocus.lines()` already walks every element of the `List<LineItem>`: the generated accessor ends in `.each(EachInstances.listEach())` for you, so it hands back a path focused on a `LineItem`, not on the list. It is a navigator, as `customer()` is in section 1, so `.price()` zooms each element down to the price field. `modifyAll` applies the function in one pass to return a new `Order`. The introduction's discount left the lines at 36.000 and 2.250; rounding gives 36.00 and 2.25.
 
 ~~~admonish warning title="Do not add your own `each`"
-`OrderFocus.lines().each(EachInstances.listEach())` does not compile: the path already focuses a `LineItem`, and a `LineItem` is not a `List`. The deprecated no-argument `.each()` does compile, because its element type is inferred from whatever you assign it to, and then fails at run time with a `ClassCastException`.
+`OrderFocus.lines().each(EachInstances.listEach())` does not compile: the path already focuses a `LineItem`, and a `LineItem` is not a `List`.
 ~~~
 
 **Match a variant, and move to another.** A consignment's state is a sealed interface, and `@GeneratePrisms` writes one prism per variant:

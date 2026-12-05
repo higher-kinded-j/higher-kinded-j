@@ -16,7 +16,6 @@ import org.higherkindedj.optics.Lens;
 import org.higherkindedj.optics.Prism;
 import org.higherkindedj.optics.Traversal;
 import org.higherkindedj.optics.each.EachInstances;
-import org.higherkindedj.optics.indexed.Pair;
 import org.higherkindedj.optics.util.Traversals;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -260,22 +259,7 @@ class AffinePathTest {
 
   @Nested
   @DisplayName("Collection Navigation")
-  @SuppressWarnings("removal") // exercises the deprecated shortcuts until their removal
   class CollectionNavigation {
-
-    @Test
-    @DisplayName("each() should traverse optional list elements")
-    void eachShouldTraverseOptionalListElements() {
-      AffinePath<Optional<List<String>>, List<String>> listPath =
-          AffinePath.of(FocusPaths.optionalSome());
-      TraversalPath<Optional<List<String>>, String> elementsPath = listPath.each();
-
-      Optional<List<String>> present = Optional.of(List.of("a", "b"));
-      Optional<List<String>> empty = Optional.empty();
-
-      assertThat(elementsPath.getAll(present)).containsExactly("a", "b");
-      assertThat(elementsPath.getAll(empty)).isEmpty();
-    }
 
     @Test
     @DisplayName("each(Each) should traverse using provided Each instance")
@@ -291,55 +275,6 @@ class AffinePathTest {
 
       assertThat(valuesPath.getAll(present)).containsExactlyInAnyOrder(1, 2);
       assertThat(valuesPath.getAll(empty)).isEmpty();
-    }
-
-    @Test
-    @DisplayName("at(index) should focus on element in optional list")
-    void atShouldFocusOnElementInOptionalList() {
-      AffinePath<Optional<List<String>>, List<String>> listPath =
-          AffinePath.of(FocusPaths.optionalSome());
-      AffinePath<Optional<List<String>>, String> firstPath = listPath.at(0);
-
-      Optional<List<String>> present = Optional.of(List.of("a", "b"));
-      Optional<List<String>> emptyList = Optional.of(List.of());
-      Optional<List<String>> absent = Optional.empty();
-
-      assertThat(firstPath.getOptional(present)).contains("a");
-      assertThat(firstPath.getOptional(emptyList)).isEmpty();
-      assertThat(firstPath.getOptional(absent)).isEmpty();
-    }
-
-    @Test
-    @DisplayName("some() should unwrap nested Optional")
-    void someShouldUnwrapNestedOptional() {
-      AffinePath<Optional<Optional<String>>, Optional<String>> outerPath =
-          AffinePath.of(FocusPaths.optionalSome());
-      AffinePath<Optional<Optional<String>>, String> innerPath = outerPath.some();
-
-      Optional<Optional<String>> full = Optional.of(Optional.of("value"));
-      Optional<Optional<String>> innerEmpty = Optional.of(Optional.empty());
-      Optional<Optional<String>> outerEmpty = Optional.empty();
-
-      assertThat(innerPath.getOptional(full)).contains("value");
-      assertThat(innerPath.getOptional(innerEmpty)).isEmpty();
-      assertThat(innerPath.getOptional(outerEmpty)).isEmpty();
-    }
-
-    @Test
-    @DisplayName("atKey() should focus on map value by key")
-    void atKeyShouldFocusOnMapValue() {
-      AffinePath<Optional<Map<String, String>>, Map<String, String>> mapPath =
-          AffinePath.of(FocusPaths.optionalSome());
-      AffinePath<Optional<Map<String, String>>, String> themePath = mapPath.atKey("theme");
-
-      Optional<Map<String, String>> present =
-          Optional.of(Map.of("theme", "dark", "language", "en"));
-      Optional<Map<String, String>> missingKey = Optional.of(Map.of("language", "en"));
-      Optional<Map<String, String>> absent = Optional.empty();
-
-      assertThat(themePath.getOptional(present)).contains("dark");
-      assertThat(themePath.getOptional(missingKey)).isEmpty();
-      assertThat(themePath.getOptional(absent)).isEmpty();
     }
   }
 
@@ -780,133 +715,6 @@ class AffinePathTest {
 
       assertThat(safeValuePath.mapOptional(String::length, withValue)).contains(5);
       assertThat(safeValuePath.mapOptional(String::length, withNullValue)).isEmpty();
-    }
-  }
-
-  @Nested
-  @DisplayName("List Decomposition Navigation")
-  @SuppressWarnings("removal") // exercises the deprecated shortcuts until their removal
-  class ListDecompositionNavigation {
-
-    @Test
-    @DisplayName("cons() should decompose list into head and tail")
-    void consShouldDecomposeList() {
-      AffinePath<Optional<List<String>>, List<String>> listPath =
-          AffinePath.of(FocusPaths.optionalSome());
-      AffinePath<Optional<List<String>>, Pair<String, List<String>>> consPath = listPath.cons();
-
-      Optional<List<String>> present = Optional.of(List.of("a", "b", "c"));
-      Optional<List<String>> empty = Optional.empty();
-
-      Optional<Pair<String, List<String>>> result = consPath.getOptional(present);
-      assertThat(result).isPresent();
-      assertThat(result.get().first()).isEqualTo("a");
-      assertThat(result.get().second()).containsExactly("b", "c");
-
-      assertThat(consPath.getOptional(empty)).isEmpty();
-    }
-
-    @Test
-    @DisplayName("headTail() should be alias for cons()")
-    void headTailShouldBeAliasForCons() {
-      AffinePath<Optional<List<String>>, List<String>> listPath =
-          AffinePath.of(FocusPaths.optionalSome());
-      AffinePath<Optional<List<String>>, Pair<String, List<String>>> headTailPath =
-          listPath.headTail();
-
-      Optional<List<String>> present = Optional.of(List.of("a", "b", "c"));
-
-      Optional<Pair<String, List<String>>> result = headTailPath.getOptional(present);
-      assertThat(result).isPresent();
-      assertThat(result.get().first()).isEqualTo("a");
-    }
-
-    @Test
-    @DisplayName("snoc() should decompose list into init and last")
-    void snocShouldDecomposeList() {
-      AffinePath<Optional<List<String>>, List<String>> listPath =
-          AffinePath.of(FocusPaths.optionalSome());
-      AffinePath<Optional<List<String>>, Pair<List<String>, String>> snocPath = listPath.snoc();
-
-      Optional<List<String>> present = Optional.of(List.of("a", "b", "c"));
-
-      Optional<Pair<List<String>, String>> result = snocPath.getOptional(present);
-      assertThat(result).isPresent();
-      assertThat(result.get().first()).containsExactly("a", "b");
-      assertThat(result.get().second()).isEqualTo("c");
-    }
-
-    @Test
-    @DisplayName("initLast() should be alias for snoc()")
-    void initLastShouldBeAliasForSnoc() {
-      AffinePath<Optional<List<String>>, List<String>> listPath =
-          AffinePath.of(FocusPaths.optionalSome());
-      AffinePath<Optional<List<String>>, Pair<List<String>, String>> initLastPath =
-          listPath.initLast();
-
-      Optional<List<String>> present = Optional.of(List.of("a", "b", "c"));
-
-      Optional<Pair<List<String>, String>> result = initLastPath.getOptional(present);
-      assertThat(result).isPresent();
-      assertThat(result.get().second()).isEqualTo("c");
-    }
-
-    @Test
-    @DisplayName("head() should focus on first element")
-    void headShouldFocusOnFirstElement() {
-      AffinePath<Optional<List<String>>, List<String>> listPath =
-          AffinePath.of(FocusPaths.optionalSome());
-      AffinePath<Optional<List<String>>, String> headPath = listPath.head();
-
-      Optional<List<String>> present = Optional.of(List.of("a", "b", "c"));
-      Optional<List<String>> emptyList = Optional.of(List.of());
-      Optional<List<String>> absent = Optional.empty();
-
-      assertThat(headPath.getOptional(present)).contains("a");
-      assertThat(headPath.getOptional(emptyList)).isEmpty();
-      assertThat(headPath.getOptional(absent)).isEmpty();
-    }
-
-    @Test
-    @DisplayName("last() should focus on last element")
-    void lastShouldFocusOnLastElement() {
-      AffinePath<Optional<List<String>>, List<String>> listPath =
-          AffinePath.of(FocusPaths.optionalSome());
-      AffinePath<Optional<List<String>>, String> lastPath = listPath.last();
-
-      Optional<List<String>> present = Optional.of(List.of("a", "b", "c"));
-      Optional<List<String>> emptyList = Optional.of(List.of());
-
-      assertThat(lastPath.getOptional(present)).contains("c");
-      assertThat(lastPath.getOptional(emptyList)).isEmpty();
-    }
-
-    @Test
-    @DisplayName("tail() should focus on tail of list")
-    void tailShouldFocusOnTail() {
-      AffinePath<Optional<List<String>>, List<String>> listPath =
-          AffinePath.of(FocusPaths.optionalSome());
-      AffinePath<Optional<List<String>>, List<String>> tailPath = listPath.tail();
-
-      Optional<List<String>> present = Optional.of(List.of("a", "b", "c"));
-      Optional<List<String>> emptyList = Optional.of(List.of());
-
-      assertThat(tailPath.getOptional(present)).contains(List.of("b", "c"));
-      assertThat(tailPath.getOptional(emptyList)).isEmpty();
-    }
-
-    @Test
-    @DisplayName("init() should focus on init of list")
-    void initShouldFocusOnInit() {
-      AffinePath<Optional<List<String>>, List<String>> listPath =
-          AffinePath.of(FocusPaths.optionalSome());
-      AffinePath<Optional<List<String>>, List<String>> initPath = listPath.init();
-
-      Optional<List<String>> present = Optional.of(List.of("a", "b", "c"));
-      Optional<List<String>> emptyList = Optional.of(List.of());
-
-      assertThat(initPath.getOptional(present)).contains(List.of("a", "b"));
-      assertThat(initPath.getOptional(emptyList)).isEmpty();
     }
   }
 

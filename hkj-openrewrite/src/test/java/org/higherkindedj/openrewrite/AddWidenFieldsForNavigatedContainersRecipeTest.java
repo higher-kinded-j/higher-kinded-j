@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.java.Assertions.java;
 
 import com.sun.source.util.JavacTask;
+import java.io.File;
 import java.io.IOException;
 import java.net.URI;
 import java.nio.file.Path;
@@ -1154,8 +1155,9 @@ class AddWidenFieldsForNavigatedContainersRecipeTest implements RewriteTest {
 
   @Test
   void pathMethodsAreThoseATraversalNavigatorInherits() throws IOException {
-    // Read as the processor reads them: each member of NavigatorTraversalPath taking no arguments,
-    // apart from those named as Object's are, which JLS 8.10.1 forbids a record component to be.
+    // Read as the processor reads them: each member of 0.5.0's NavigatorTraversalPath taking no
+    // arguments, apart from those named as Object's are, which JLS 8.10.1 forbids a record
+    // component to be. The recipe runs while a project is on 0.4.x, before it moves to 0.5.0.
     JavacTask javac =
         (JavacTask)
             ToolProvider.getSystemJavaCompiler()
@@ -1169,7 +1171,9 @@ class AddWidenFieldsForNavigatedContainersRecipeTest implements RewriteTest {
                         "--enable-preview",
                         "-proc:none",
                         "-cp",
-                        System.getProperty("java.class.path")),
+                        Hkj050.classpath().stream()
+                            .map(Path::toString)
+                            .collect(Collectors.joining(File.pathSeparator))),
                     null,
                     List.of(new Source("Probe", "class Probe {}")));
     javac.analyze();

@@ -52,20 +52,20 @@ class SharedNavigatorNameFixLineTest {
   private static final JavaFileObject ITEM = source("Item", "@GenerateFocus", "String sku");
   private static final JavaFileObject BOX =
       source("Box<T>", "@GenerateFocus", "T value", "String label");
-  private static final JavaFileObject OTHER = source("Other", "@GenerateFocus", "String head");
+  private static final JavaFileObject OTHER = source("Other", "@GenerateFocus", "String segments");
   private static final JavaFileObject STALL = source("Stall", "", "String town");
 
   // Records with a field named like a path method, and the same records with that field renamed.
   private static final JavaFileObject NAME =
-      source("Name", "@GenerateFocus", "String first", "String last");
+      source("Name", "@GenerateFocus", "String first", "String segments");
   private static final JavaFileObject RENAMED_NAME =
       source("Name", "@GenerateFocus", "String first", "String surname");
   private static final JavaFileObject TAB =
-      source("Tab<T>", "@GenerateFocus", "T value", "String last");
+      source("Tab<T>", "@GenerateFocus", "T value", "String segments");
   private static final JavaFileObject RENAMED_TAB =
       source("Tab<T>", "@GenerateFocus", "T value", "String surname");
   private static final JavaFileObject WIDE =
-      source("Wide", "@GenerateFocus", "String first", "String last", "String headOption");
+      source("Wide", "@GenerateFocus", "String first", "String segments", "String headOption");
   private static final JavaFileObject RENAMED_WIDE =
       source("Wide", "@GenerateFocus", "String first", "String surname", "String headOption");
 
@@ -80,7 +80,7 @@ class SharedNavigatorNameFixLineTest {
   private static final JavaFileObject INNER =
       library("Inner", "@GenerateFocus public", "Secret secret", "String code");
   private static final JavaFileObject VAULT =
-      library("Vault", "@GenerateFocus public", "Secret secret", "String last");
+      library("Vault", "@GenerateFocus public", "Secret secret", "String segments");
   private static final JavaFileObject RENAMED_VAULT =
       library("Vault", "@GenerateFocus public", "Secret secret", "String surname");
 
@@ -256,9 +256,9 @@ class SharedNavigatorNameFixLineTest {
               List.of(
                   says(
                       "Map<String, Name> names",
-                      "so it could not navigate to 'Name.last'. "
+                      "so it could not navigate to 'Name.segments'. "
                           + shares("names", "Ledger", "Names")
-                          + " Rename 'Name.last' and either 'Ledger.names' or 'Ledger.Names', then"
+                          + " Rename 'Name.segments' and either 'Ledger.names' or 'Ledger.Names', then"
                           + " add widenFields = \"names\", or its new name, to @GenerateFocus on"
                           + " Ledger to navigate into its elements, or add excludeFields ="
                           + " \"names\" to @GenerateFocus on Ledger to go without this note.")),
@@ -334,14 +334,14 @@ class SharedNavigatorNameFixLineTest {
               List.of(
                   says(
                       "Name Names",
-                      "keeps the path it has without one. Rename 'Name.last' to navigate into"
+                      "keeps the path it has without one. Rename 'Name.segments' to navigate into"
                           + " Name, or remove \"Names\" from includeFields on Register to keep the"
                           + " path without this note."),
                   says(
                       "includeFields",
-                      "so it could not navigate to 'Name.last'. "
+                      "so it could not navigate to 'Name.segments'. "
                           + gains("names", "Register", "Names")
-                          + " Rename 'Name.last' and either 'Register.names' or 'Register.Names',"
+                          + " Rename 'Name.segments' and either 'Register.names' or 'Register.Names',"
                           + " then add widenFields = \"names\", or its new name, to @GenerateFocus"
                           + " on Register, or remove \"names\" from includeFields on Register to"
                           + " keep its plain path.")),
@@ -503,8 +503,8 @@ class SharedNavigatorNameFixLineTest {
                   says(
                       "Tab<?> tab",
                       "through .via(). A navigator into one instantiation of Tab would be a"
-                          + " FocusPath, which has its own last(), so it could not navigate to"
-                          + " 'Tab.last'. Rename 'Tab.last', then write Tab<Object>, or another"
+                          + " FocusPath, which has its own segments(), so it could not navigate to"
+                          + " 'Tab.segments'. Rename 'Tab.segments', then write Tab<Object>, or another"
                           + " concrete instantiation, in place of Tab<?> to get a navigator.")),
               "@GenerateFocus",
               List.of("Tab<Object> tab"),
@@ -516,14 +516,14 @@ class SharedNavigatorNameFixLineTest {
               List.of(
                   says(
                       "Tab<String> Tab",
-                      "keeps the path it has without one. Rename 'Tab.last' to navigate into Tab,"
+                      "keeps the path it has without one. Rename 'Tab.segments' to navigate into Tab,"
                           + " or add excludeFields = \"Tab\" to @GenerateFocus on Docket to keep"
                           + " the path without this note."),
                   says(
                       "Tab<?> tab",
-                      "so it could not navigate to 'Tab.last'. "
+                      "so it could not navigate to 'Tab.segments'. "
                           + gains("tab", "Docket", "Tab")
-                          + " Rename 'Tab.last' and either 'Docket.tab' or 'Docket.Tab', then"
+                          + " Rename 'Tab.segments' and either 'Docket.tab' or 'Docket.Tab', then"
                           + " write Tab<Object>, or another concrete instantiation, in place of"
                           + " Tab<?> to get a navigator.")),
               "@GenerateFocus",
@@ -584,8 +584,8 @@ class SharedNavigatorNameFixLineTest {
                       "com.lib.Vault vault",
                       "Make 'Secret' public. Until then AlmanacFocus.vault() returns"
                           + " FocusPath<Almanac, Vault>. A navigator into Vault would be a"
-                          + " FocusPath, which has its own last(), so it could not navigate to"
-                          + " 'Vault.last'. Rename 'Vault.last' as well.")),
+                          + " FocusPath, which has its own segments(), so it could not navigate to"
+                          + " 'Vault.segments'. Rename 'Vault.segments' as well.")),
               "@GenerateFocus",
               List.of("com.lib.Vault vault"),
               "VaultNavigator<Almanac> vault()"));
@@ -607,14 +607,14 @@ class SharedNavigatorNameFixLineTest {
               List.of(
                   says(
                       "Name name",
-                      "keeps the path it has without one. Rename 'Name.last' to navigate into"
+                      "keeps the path it has without one. Rename 'Name.segments' to navigate into"
                           + " Name, or add excludeFields = \"name\" to @GenerateFocus on Couple to"
                           + " keep the path without this note."),
                   says(
                       "Name Name",
                       "keeps the path it has without one. "
                           + gains("Name", "Couple", "name")
-                          + " Rename 'Name.last' and either 'Couple.Name' or 'Couple.name' to"
+                          + " Rename 'Name.segments' and either 'Couple.Name' or 'Couple.name' to"
                           + " navigate into Name, or add excludeFields = \"Name\" to @GenerateFocus"
                           + " on Couple to keep the path without this note.")),
               "@GenerateFocus",
@@ -630,7 +630,7 @@ class SharedNavigatorNameFixLineTest {
                       "Name name",
                       "keeps the path it has without one. "
                           + shares("name", "Badge", "Name")
-                          + " Rename 'Name.last' and either 'Badge.name' or 'Badge.Name' to"
+                          + " Rename 'Name.segments' and either 'Badge.name' or 'Badge.Name' to"
                           + " navigate into Name, or add excludeFields = \"name\" to @GenerateFocus"
                           + " on Badge to keep the path without this note.")),
               "@GenerateFocus",
@@ -644,7 +644,7 @@ class SharedNavigatorNameFixLineTest {
               List.of(
                   says(
                       "Name Name",
-                      "keeps the path it has without one. Rename 'Name.last' to navigate into"
+                      "keeps the path it has without one. Rename 'Name.segments' to navigate into"
                           + " Name, or add excludeFields = \"Name\" to @GenerateFocus on Label to"
                           + " keep the path without this note.")),
               "@GenerateFocus",
@@ -657,7 +657,7 @@ class SharedNavigatorNameFixLineTest {
               List.of(
                   says(
                       "Name Name",
-                      "keeps the path it has without one. Rename 'Name.last' to navigate into"
+                      "keeps the path it has without one. Rename 'Name.segments' to navigate into"
                           + " Name, or add excludeFields = \"Name\" to @GenerateFocus on Signer to"
                           + " keep the path without this note.")),
               "@GenerateFocus(excludeFields = \"name\")",
@@ -670,7 +670,7 @@ class SharedNavigatorNameFixLineTest {
               List.of(
                   says(
                       "Wide Wide",
-                      "keeps the path it has without one. Rename 'Wide.last' to navigate into"
+                      "keeps the path it has without one. Rename 'Wide.segments' to navigate into"
                           + " Wide, or add excludeFields = \"Wide\" to @GenerateFocus on Census to"
                           + " keep the path without this note.")),
               "@GenerateFocus(excludeFields = \"wide\")",
@@ -805,8 +805,8 @@ class SharedNavigatorNameFixLineTest {
     assertThat(refused)
         .hadErrorContaining(
             "with the first letter in upper case. A navigator for 'name' would be a FocusPath,"
-                + " which has its own last(), so it could not navigate to 'Name.last'. Rename"
-                + " 'Name.last' and either 'Pairing.name' or 'Pairing.Name', or add excludeFields"
+                + " which has its own segments(), so it could not navigate to 'Name.segments'. Rename"
+                + " 'Name.segments' and either 'Pairing.name' or 'Pairing.Name', or add excludeFields"
                 + " = \"name\" to @GenerateFocus on Pairing to keep 'name' a plain path.")
         .inFile(pairing)
         .onLineContaining("Name name");

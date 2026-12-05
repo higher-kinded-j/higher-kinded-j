@@ -339,7 +339,7 @@ public class NavigatorClassGenerator {
             + " to go without this note.");
   }
 
-  /** Calls to no-argument methods as a message names them: {@code head() and last()}. */
+  /** Calls to no-argument methods as a message names them: {@code pathString() and segments()}. */
   private static String noArgumentCalls(List<String> methods) {
     return methods.stream().map(method -> method + "()").collect(Collectors.joining(" and "));
   }
@@ -1417,8 +1417,8 @@ public class NavigatorClassGenerator {
 
   /**
    * Refuses a navigator whose target has a field named like a no-argument method every path of its
-   * tier has. Skipping the field would leave a call such as {@code name().last()} compiling against
-   * the path's own {@code last()}, which reads a different focus or fails when the path runs.
+   * tier has. Skipping the field would leave a call such as {@code name().segments()} compiling
+   * against the path's own {@code segments()}, which gives the path's segments, not the field.
    */
   private void reportInheritedName(
       RecordComponentElement owner, TypeElement targetRecord, String fieldName, Tier tier) {
@@ -2208,10 +2208,10 @@ public class NavigatorClassGenerator {
    * <p>Where the element has a field named like a method of the widened path, widening alone would
    * lead straight to the refusal of a navigator that cannot navigate to it, so the note asks for
    * the field to be renamed first. A call written for the navigator, such as {@code
-   * byTicker().last()}, may still compile against the whole container's path and fail when the path
-   * runs, so the field is not left without a word. Where another field's navigator would share the
-   * widened one's class name, the note asks for one of the two to be renamed first, for the same
-   * reason.
+   * byTicker().segments()}, may still compile against the whole container's path and give that
+   * path's segments, so the field is not left without a word. Where another field's navigator would
+   * share the widened one's class name, the note asks for one of the two to be renamed first, for
+   * the same reason.
    */
   private void noteUnwidenedContainer(TypeElement record, RecordComponentElement component) {
     // Only a container left whole stops the method short of a record that widening would reach:

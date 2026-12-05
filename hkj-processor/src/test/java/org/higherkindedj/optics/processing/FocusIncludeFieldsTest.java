@@ -42,7 +42,7 @@ class FocusIncludeFieldsTest {
       source("Address", "@GenerateFocus", "String street");
   private static final JavaFileObject PLAIN = source("Plain", "", "String street");
   private static final JavaFileObject GENERIC = source("Box<T>", "@GenerateFocus", "T value");
-  private static final JavaFileObject CLASH = source("Clash", "@GenerateFocus", "String last");
+  private static final JavaFileObject CLASH = source("Clash", "@GenerateFocus", "String segments");
 
   // A record without @GenerateFocus as written, which gains it where a fix line offers that.
   private static final JavaFileObject STALL = source("Stall", "", "String street");
@@ -50,9 +50,9 @@ class FocusIncludeFieldsTest {
       source("Stall", "@GenerateFocus", "String street");
 
   // Records without @GenerateFocus that the annotation alone would not let navigate: a wildcard
-  // instantiation has no navigator, and a field named last clashes with a path method.
+  // instantiation has no navigator, and a field named segments clashes with a path method.
   private static final JavaFileObject POUCH = source("Pouch<T>", "", "T value");
-  private static final JavaFileObject DIARY = source("Diary", "", "String last");
+  private static final JavaFileObject DIARY = source("Diary", "", "String segments");
 
   /** An SPI container whose key bound depends on itself, so no concrete alternative is invented. */
   private static final JavaFileObject KEYED_BOX =
@@ -1096,7 +1096,7 @@ class FocusIncludeFieldsTest {
     assertThat(warningsIn(written)).hasSize(3);
     warns(
         written,
-        "Rename 'Clash.last', then add widenFields = \"sites\" to @GenerateFocus on Dossier, or"
+        "Rename 'Clash.segments', then add widenFields = \"sites\" to @GenerateFocus on Dossier, or"
             + " remove \"sites\" from includeFields on Dossier to keep its plain path.");
     warns(
         written,
@@ -1290,8 +1290,8 @@ class FocusIncludeFieldsTest {
     assertThat(warningsIn(CLASHING.written())).hasSize(1);
     warns(
         CLASHING.written(),
-        "Widened, its navigator would be a TraversalPath, which has its own last(), so it could not"
-            + " navigate to 'Clash.last'. Rename 'Clash.last', then add widenFields = \"sites\" to"
+        "Widened, its navigator would be a TraversalPath, which has its own segments(), so it could not"
+            + " navigate to 'Clash.segments'. Rename 'Clash.segments', then add widenFields = \"sites\" to"
             + " @GenerateFocus on Contest, or remove includeFields and replace generateNavigators ="
             + " true with generateNavigators = false on Contest to keep its plain path.");
     followedCleanly(CLASHING.followed().source());
