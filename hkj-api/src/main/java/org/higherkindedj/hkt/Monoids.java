@@ -370,8 +370,10 @@ public interface Monoids {
    * @param <A> The type contained in the optional.
    * @param comparator The comparator to use for determining the maximum value.
    * @return A non-null {@code Monoid} for maximum optional combination.
+   * @throws NullPointerException if {@code comparator} is null.
    */
   static <A> Monoid<Optional<A>> maximum(final Comparator<A> comparator) {
+    Objects.requireNonNull(comparator, "comparator must not be null");
     return new Monoid<Optional<A>>() {
       @Override
       public Optional<A> empty() {
@@ -412,8 +414,10 @@ public interface Monoids {
    * @param <A> The type contained in the optional.
    * @param comparator The comparator to use for determining the minimum value.
    * @return A non-null {@code Monoid} for minimum optional combination.
+   * @throws NullPointerException if {@code comparator} is null.
    */
   static <A> Monoid<Optional<A>> minimum(final Comparator<A> comparator) {
+    Objects.requireNonNull(comparator, "comparator must not be null");
     return new Monoid<Optional<A>>() {
       @Override
       public Optional<A> empty() {

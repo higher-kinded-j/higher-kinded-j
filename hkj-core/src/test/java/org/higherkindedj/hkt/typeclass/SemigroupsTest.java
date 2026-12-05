@@ -3,6 +3,7 @@
 package org.higherkindedj.hkt.typeclass;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
 import java.util.HashSet;
 import java.util.List;
@@ -178,6 +179,14 @@ class SemigroupsTest {
       String rightAssoc = delimitedSemigroup.combine(a, delimitedSemigroup.combine(b, c));
 
       assertThat(leftAssoc).isEqualTo(rightAssoc).isEqualTo("a, b, c");
+    }
+
+    @Test
+    @DisplayName("should refuse a null delimiter")
+    void shouldRefuseANullDelimiter() {
+      assertThatNullPointerException()
+          .isThrownBy(() -> Semigroups.string(null))
+          .withMessage("delimiter must not be null");
     }
   }
 
