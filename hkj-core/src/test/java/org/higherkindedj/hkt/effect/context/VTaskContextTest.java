@@ -15,11 +15,13 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.higherkindedj.hkt.Unit;
 import org.higherkindedj.hkt.effect.Path;
 import org.higherkindedj.hkt.effect.VTaskPath;
+import org.higherkindedj.hkt.resilience.RetryPolicy;
 import org.higherkindedj.hkt.test.fixtures.HeldTask;
 import org.higherkindedj.hkt.vtask.VTask;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 /**
  * Comprehensive test suite for VTaskContext.
@@ -575,6 +577,50 @@ class VTaskContextTest {
 
       assertThat(context.toString()).contains("VTaskContext");
       assertThat(context.toString()).contains("deferred");
+    }
+  }
+
+  @Nested
+  @DisplayName("Memoisation")
+  // Bound the wait so a memoisation regression cannot hang the build.
+  @Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+  class MemoisationTests {
+
+    @Test
+    @DisplayName(
+        "memoize() shares one run among the memoised context's runs, with a new cache per run")
+    void memoizeSharesOneRun() {
+      AtomicInteger runs = new AtomicInteger();
+      VTaskContext<Integer> program =
+          VTaskContext.of(runs::incrementAndGet)
+              .memoize()
+              .via(token -> token.via(first -> token.map(second -> first + second)));
+
+      assertThatVTaskContext(program).succeeds().hasValue(2);
+      assertThat(runs).hasValue(1);
+      assertThatVTaskContext(program).succeeds().hasValue(4);
+      assertThat(runs).hasValue(2);
+    }
+
+    @Test
+    @DisplayName("withRetry() around a memoised context retries a thrown failure")
+    void withRetryRetriesAMemoisedContext() {
+      AtomicInteger runs = new AtomicInteger();
+      VTask<String> flaky =
+          () -> {
+            if (runs.incrementAndGet() < 3) {
+              throw new IOException("connection reset");
+            }
+            return "value";
+          };
+
+      VTaskContext<String> retried =
+          VTaskContext.fromVTask(flaky)
+              .memoize()
+              .via(token -> token.withRetry(RetryPolicy.fixed(3, Duration.ofMillis(1))));
+
+      assertThatVTaskContext(retried).succeeds().hasValue("value");
+      assertThat(runs).hasValue(3);
     }
   }
 }

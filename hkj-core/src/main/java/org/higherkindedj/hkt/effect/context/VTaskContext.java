@@ -369,6 +369,30 @@ public final class VTaskContext<A> {
     return new VTaskContext<>(path.withBulkhead(bulkhead));
   }
 
+  // ===== Memoisation =====
+
+  /**
+   * Returns a context that gives a memoised form of this one, whose runs share one result, as
+   * {@link VTask#memoize()} describes. Each run of the outer context gives a fresh memoised context
+   * with its own empty cache.
+   *
+   * <pre>{@code
+   * VTaskContext<Report> report =
+   *     fetchToken.memoize().via(token ->
+   *         token.via(orders::recent).via(recent ->
+   *             token.via(orders::pending).map(pending -> new Report(recent, pending))));
+   * }</pre>
+   *
+   * <p>Share the memoised context, {@code token} here, between the steps that need it. Flattening
+   * it at once makes a new cache on every run. If a run throws, the next run can try again, so
+   * {@code withRetry} around a memoised context runs it again on each attempt.
+   *
+   * @return a context that gives a memoised form of this one
+   */
+  public VTaskContext<VTaskContext<A>> memoize() {
+    return new VTaskContext<>(path.memoize().map(VTaskContext::new));
+  }
+
   // ===== Execution Methods =====
 
   /**

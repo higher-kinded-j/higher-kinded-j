@@ -5,6 +5,7 @@ package org.higherkindedj.hkt.effect;
 import static org.assertj.core.api.Assertions.*;
 import static org.higherkindedj.hkt.assertions.EitherAssert.assertThatEither;
 
+import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -34,6 +35,7 @@ import org.higherkindedj.hkt.vtask.VTaskExecutionException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 /**
  * Comprehensive test suite for VResultPath.
@@ -2641,6 +2643,92 @@ class VResultPathTest {
       assertThatNullPointerException()
           .isThrownBy(() -> path.withBulkhead(Bulkhead.withMaxConcurrent(1), null))
           .withMessage("onFull must not be null");
+    }
+  }
+
+  @Nested
+  @DisplayName("Memoisation")
+  // Bound the wait so a memoisation regression cannot hang the build.
+  @Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+  class MemoisationTests {
+
+    @Test
+    @DisplayName(
+        "memoize() shares one run among the memoised path's runs, with a new cache per run")
+    void memoizeSharesOneRun() {
+      AtomicInteger runs = new AtomicInteger();
+      VResultPath<String, Integer> program =
+          VResultPath.<String, Integer>defer(() -> Either.right(runs.incrementAndGet()))
+              .memoize()
+              .via(token -> token.zipWith(token, Integer::sum));
+
+      assertThatEither(execute(program)).hasRight(2);
+      assertThat(runs).hasValue(1);
+      assertThatEither(execute(program)).hasRight(4);
+      assertThat(runs).hasValue(2);
+    }
+
+    @Test
+    @DisplayName("memoize() keeps a Left, as a Left is a computed value")
+    void memoizeKeepsALeft() {
+      AtomicInteger runs = new AtomicInteger();
+      VResultPath<String, Integer> lookup =
+          VResultPath.defer(
+              () -> {
+                runs.incrementAndGet();
+                return Either.left("no such SKU: LAMP-9");
+              });
+
+      VResultPath<String, Integer> memoised = execute(lookup.memoize()).getRight();
+
+      assertThatEither(execute(memoised)).hasLeft("no such SKU: LAMP-9");
+      assertThatEither(execute(memoised)).hasLeft("no such SKU: LAMP-9");
+      assertThat(runs).hasValue(1);
+    }
+
+    @Test
+    @DisplayName("withRetry() around a memoised path retries a thrown failure")
+    void withRetryRetriesAMemoisedPath() {
+      AtomicInteger runs = new AtomicInteger();
+      VTask<Either<String, String>> flaky =
+          () -> {
+            if (runs.incrementAndGet() < 3) {
+              throw new IOException("connection reset");
+            }
+            return Either.right("value");
+          };
+
+      VResultPath<String, String> retried =
+          VResultPath.fromVTask(flaky)
+              .memoize()
+              .via(token -> token.withRetry(RetryPolicy.fixed(3, Duration.ofMillis(1))));
+
+      assertThatEither(execute(retried)).hasRight("value");
+      assertThat(runs).hasValue(3);
+    }
+
+    @Test
+    @DisplayName("a retry of a transient Left inside the memoised path is cached as its outcome")
+    void retryInsideIsCachedAsItsOutcome() {
+      AtomicInteger runs = new AtomicInteger();
+      VResultPath<String, String> rates =
+          VResultPath.defer(
+              () ->
+                  runs.incrementAndGet() < 3
+                      ? Either.left("rates service busy")
+                      : Either.right("1.17"));
+      VResultPath<String, String> memoised =
+          execute(
+                  rates
+                      .withRetry(
+                          error -> error.endsWith("busy"),
+                          RetryPolicy.fixed(3, Duration.ofMillis(1)))
+                      .memoize())
+              .getRight();
+
+      assertThatEither(execute(memoised)).hasRight("1.17");
+      assertThatEither(execute(memoised)).hasRight("1.17");
+      assertThat(runs).hasValue(3);
     }
   }
 }
