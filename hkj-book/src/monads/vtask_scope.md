@@ -173,8 +173,6 @@ A `ScopeJoiner` holds its configuration, not a scope's state. Each call to `join
 
 `ScopeJoiner.firstSuccessEither()` races tasks that each give an `Either`. The first `Right` wins and cancels the rest. A `Left` does not end the race; if every task gives one, the join gives a `Left` of all their errors, in fork order. A task that throws is not collected: with no `Right`, the join fails with its exception. [`VResultPath.firstSuccess`](../effect/path_vresult.md#outcome-aware-structured-concurrency) races typed paths through it.
 
-`ScopeJoiner.resultEither()` is deprecated, and scheduled for removal in 0.6.0. Use `Scope.joinEither()` instead, or, with a scope you open yourself, the value its `join()` returns, or the cause of the `FailedException` it throws.
-
 ## Methods {#methods}
 
 | Method | What it does |
