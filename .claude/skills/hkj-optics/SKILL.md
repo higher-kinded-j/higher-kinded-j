@@ -130,8 +130,8 @@ report the same path type: `ShopperFocus.address().postcode()` is whatever `Addr
 is, one source type further out. Here that is a `FocusPath`; it would be an `AffinePath` for an
 `Optional` field and a `TraversalPath` for a `List`.
 
-A nested record's field named like one of the path's no-argument methods, such as `last`, `head`,
-`each` or `segments`, cannot be navigated to, since the call would reach the path's own method. On
+A nested record's field named like one of the path's no-argument methods, such as `segments` or
+`pathString`, cannot be navigated to, since the call would reach the path's own method. On
 a record that leaves navigators to the default, the field that reaches it keeps its plain path,
 with a note; on one that writes `generateNavigators = true`, the processor refuses it. Rename the
 field, or keep the navigating field a plain path with `excludeFields`. An unwidened `Map` or other

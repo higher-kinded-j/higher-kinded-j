@@ -724,8 +724,10 @@ class NullableFocusNullnessTest {
 
                       // The Focus DSL's list navigation.
                       FocusPath<Config, List<@Nullable String>> tags = FocusPath.of(TAGS);
-                      TraversalPath<Config, @Nullable String> eachTag = tags.each();
-                      AffinePath<Config, @Nullable String> firstTag = tags.head();
+                      TraversalPath<Config, @Nullable String> eachTag =
+                          tags.each(EachInstances.<@Nullable String>listEach());
+                      AffinePath<Config, @Nullable String> firstTag =
+                          tags.via(FocusPaths.<@Nullable String>listHead());
                       AffinePath<Config, String> apiKey =
                           AffinePath.ofNullable(
                               Config::apiKey, (c, k) -> new Config(k, c.tags()));
