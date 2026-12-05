@@ -9,7 +9,6 @@ import java.util.Objects;
 import java.util.concurrent.StructuredTaskScope;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
-import java.util.function.Supplier;
 import java.util.stream.Stream;
 import org.higherkindedj.hkt.either.Either;
 import org.higherkindedj.hkt.validated.Validated;
@@ -47,9 +46,7 @@ import org.jspecify.annotations.Nullable;
  * #accumulating(Function)}, and no scope's state. {@link #joiner()} builds a new {@code Joiner},
  * with state of its own, each time it is called, because a {@code StructuredTaskScope} needs a
  * {@code Joiner} that no other scope has used. So one {@code ScopeJoiner}, and a {@link Scope}
- * built with it, can join any number of scopes, one after another or at the same time. Until the
- * deprecated {@link #resultEither()} is removed, it also keeps the {@code Joiner} it handed out
- * last, and with it that scope's results.
+ * built with it, can join any number of scopes, one after another or at the same time.
  *
  * <h2>Preview API Notice</h2>
  *
@@ -80,23 +77,6 @@ public sealed interface ScopeJoiner<T, R>
    * @return a new Java 25 Joiner; never null
    */
   StructuredTaskScope.Joiner<T, R> joiner();
-
-  /**
-   * Returns the result of the {@code Joiner} that {@link #joiner()} returned most recently, wrapped
-   * in an {@link Either}, capturing any exceptions.
-   *
-   * <p>Exceptions are captured in the Left side of the Either. Before {@code joiner()} is first
-   * called, this reads a {@code Joiner} that no scope has used.
-   *
-   * @return {@code Either.right(result)} on success, {@code Either.left(exception)} on failure
-   * @deprecated since 0.5.0, scheduled for removal in 0.6.0. {@link #joiner()} returns a new {@code
-   *     Joiner} on each call, so this reads whichever one was handed out last, which another scope
-   *     or another thread may have replaced. Use {@link Scope#joinEither()} in place of {@link
-   *     Scope#join()}. With a {@code StructuredTaskScope} you open yourself, use the value its
-   *     {@code join()} returns, or the cause of the {@code FailedException} it throws.
-   */
-  @Deprecated(since = "0.5.0", forRemoval = true)
-  Either<Throwable, R> resultEither();
 
   // ==================== Factory Methods ====================
 
@@ -191,46 +171,6 @@ public sealed interface ScopeJoiner<T, R>
 // ==================== Implementation Classes ====================
 
 /**
- * Builds a new {@link StructuredTaskScope.Joiner} each time one is asked for, and remembers the
- * latest for the deprecated {@link ScopeJoiner#resultEither()}.
- *
- * <p>It starts with one built in advance, so {@code resultEither()} reads a {@code Joiner} that no
- * scope has used until the first is handed out. The latest {@code Joiner} keeps its scope's
- * subtasks, with their results or exceptions, reachable for as long as the {@code ScopeJoiner} is.
- *
- * @param <T> the type of values produced by subtasks
- * @param <R> the type of the final result after joining
- */
-@SuppressWarnings("preview")
-final class JoinerSource<T, R> {
-
-  private final Supplier<StructuredTaskScope.Joiner<T, R>> build;
-  private final AtomicReference<StructuredTaskScope.Joiner<T, R>> latest;
-
-  JoinerSource(Supplier<StructuredTaskScope.Joiner<T, R>> build) {
-    this.build = build;
-    this.latest = new AtomicReference<>(build.get());
-  }
-
-  StructuredTaskScope.Joiner<T, R> next() {
-    StructuredTaskScope.Joiner<T, R> joiner = build.get();
-    latest.set(joiner);
-    return joiner;
-  }
-
-  Either<Throwable, R> latestResult() {
-    try {
-      return Either.right(
-          Objects.requireNonNull(
-              latest.get().result(),
-              "the scope's result is null, and a Right always holds a value"));
-    } catch (Throwable t) {
-      return Either.left(t);
-    }
-  }
-}
-
-/**
  * Joiner where the first {@code Right} wins and cancels the rest (outranking even defects raised by
  * other subtasks); {@code Left}s are collected and only surface (in fork order) when no subtask
  * ever produces a {@code Right}. With no winner, a thrown exception is a defect and is rethrown
@@ -243,19 +183,9 @@ final class JoinerSource<T, R> {
 final class FirstSuccessEitherJoiner<E, T>
     implements ScopeJoiner<Either<E, T>, Either<List<E>, T>> {
 
-  private final JoinerSource<Either<E, T>, Either<List<E>, T>> joiners =
-      new JoinerSource<>(FirstSuccessEitherJoiner::newJoiner);
-
   @Override
   public StructuredTaskScope.Joiner<Either<E, T>, Either<List<E>, T>> joiner() {
-    return joiners.next();
-  }
-
-  @Override
-  @Deprecated(since = "0.5.0", forRemoval = true)
-  @SuppressWarnings("removal") // implements the deprecated method until its removal
-  public Either<Throwable, Either<List<E>, T>> resultEither() {
-    return joiners.latestResult();
+    return newJoiner();
   }
 
   private static <E, T> StructuredTaskScope.Joiner<Either<E, T>, Either<List<E>, T>> newJoiner() {
@@ -322,18 +252,9 @@ final class AllSucceedJoiner<T> implements ScopeJoiner<T, List<T>> {
   private static final String NULL_TASK_RESULT =
       "the task returned null, and a VTask always gives a value";
 
-  private final JoinerSource<T, List<T>> joiners = new JoinerSource<>(AllSucceedJoiner::newJoiner);
-
   @Override
   public StructuredTaskScope.Joiner<T, List<T>> joiner() {
-    return joiners.next();
-  }
-
-  @Override
-  @Deprecated(since = "0.5.0", forRemoval = true)
-  @SuppressWarnings("removal") // implements the deprecated method until its removal
-  public Either<Throwable, List<T>> resultEither() {
-    return joiners.latestResult();
+    return newJoiner();
   }
 
   private static <T> StructuredTaskScope.Joiner<T, List<T>> newJoiner() {
@@ -372,19 +293,9 @@ final class AllSucceedJoiner<T> implements ScopeJoiner<T, List<T>> {
 @SuppressWarnings("preview")
 final class AnySucceedJoiner<T> implements ScopeJoiner<T, T> {
 
-  private final JoinerSource<T, T> joiners =
-      new JoinerSource<>(StructuredTaskScope.Joiner::anySuccessfulResultOrThrow);
-
   @Override
   public StructuredTaskScope.Joiner<T, T> joiner() {
-    return joiners.next();
-  }
-
-  @Override
-  @Deprecated(since = "0.5.0", forRemoval = true)
-  @SuppressWarnings("removal") // implements the deprecated method until its removal
-  public Either<Throwable, T> resultEither() {
-    return joiners.latestResult();
+    return StructuredTaskScope.Joiner.anySuccessfulResultOrThrow();
   }
 }
 
@@ -398,18 +309,9 @@ final class AnySucceedJoiner<T> implements ScopeJoiner<T, T> {
 @SuppressWarnings("preview")
 final class FirstCompleteJoiner<T> implements ScopeJoiner<T, T> {
 
-  private final JoinerSource<T, T> joiners = new JoinerSource<>(FirstCompleteJoiner::newJoiner);
-
   @Override
   public StructuredTaskScope.Joiner<T, T> joiner() {
-    return joiners.next();
-  }
-
-  @Override
-  @Deprecated(since = "0.5.0", forRemoval = true)
-  @SuppressWarnings("removal") // implements the deprecated method until its removal
-  public Either<Throwable, T> resultEither() {
-    return joiners.latestResult();
+    return newJoiner();
   }
 
   private static <T> StructuredTaskScope.Joiner<T, T> newJoiner() {
@@ -455,22 +357,15 @@ final class AccumulatingJoiner<E, T> implements ScopeJoiner<T, Validated<List<E>
   private static final String NULL_TASK_RESULT =
       "the task returned null, and a VTask always gives a value";
 
-  private final JoinerSource<T, Validated<List<E>, List<T>>> joiners;
+  private final Function<Throwable, E> errorMapper;
 
   AccumulatingJoiner(Function<Throwable, E> errorMapper) {
-    this.joiners = new JoinerSource<>(() -> newJoiner(errorMapper));
+    this.errorMapper = errorMapper;
   }
 
   @Override
   public StructuredTaskScope.Joiner<T, Validated<List<E>, List<T>>> joiner() {
-    return joiners.next();
-  }
-
-  @Override
-  @Deprecated(since = "0.5.0", forRemoval = true)
-  @SuppressWarnings("removal") // implements the deprecated method until its removal
-  public Either<Throwable, Validated<List<E>, List<T>>> resultEither() {
-    return joiners.latestResult();
+    return newJoiner(errorMapper);
   }
 
   private static <E, T> StructuredTaskScope.Joiner<T, Validated<List<E>, List<T>>> newJoiner(

@@ -5,7 +5,6 @@ package org.higherkindedj.hkt.vtask;
 import static org.assertj.core.api.Assertions.*;
 
 import java.util.List;
-import java.util.NoSuchElementException;
 import java.util.concurrent.StructuredTaskScope;
 import org.higherkindedj.hkt.either.Either;
 import org.higherkindedj.hkt.validated.Validated;
@@ -512,106 +511,6 @@ class ScopeJoinerTest {
       Validated<List<String>, List<String>> result = joiner.result();
       assertThat(result.isInvalid()).isTrue();
       assertThat(result.getError()).containsExactly("error");
-    }
-  }
-
-  @Nested
-  @DisplayName("ResultEither Method")
-  @SuppressWarnings("removal") // exercises the deprecated method until its removal
-  class ResultEitherTests {
-
-    @Test
-    @DisplayName("returns Right on success")
-    @SuppressWarnings("preview")
-    void returnsRightOnSuccess() throws Throwable {
-      ScopeJoiner<String, List<String>> joiner = ScopeJoiner.allSucceed();
-
-      try (var scope = StructuredTaskScope.open(joiner.joiner())) {
-        scope.fork(() -> "test");
-        scope.join();
-      }
-
-      Either<Throwable, List<String>> result = joiner.resultEither();
-
-      assertThat(result.isRight()).isTrue();
-    }
-
-    @Test
-    @DisplayName("returns Left on failure")
-    @SuppressWarnings("preview")
-    void returnsLeftOnFailure() {
-      ScopeJoiner<String, List<String>> joiner = ScopeJoiner.allSucceed();
-
-      try (var scope = StructuredTaskScope.open(joiner.joiner())) {
-        scope.fork(
-            () -> {
-              throw new RuntimeException("task error");
-            });
-        try {
-          scope.join();
-        } catch (Exception e) {
-          // Expected
-        }
-      }
-
-      Either<Throwable, List<String>> result = joiner.resultEither();
-
-      assertThat(result.isLeft()).isTrue();
-    }
-
-    @Test
-    @DisplayName("accumulating joiner resultEither returns Right with valid")
-    @SuppressWarnings({"preview", "DataFlowIssue"}) // non-null in this fixture
-    void accumulatingResultEitherReturnsRightOnSuccess() throws Throwable {
-      ScopeJoiner<String, Validated<List<String>, List<String>>> joiner =
-          ScopeJoiner.accumulating(Throwable::getMessage);
-
-      try (var scope = StructuredTaskScope.open(joiner.joiner())) {
-        scope.fork(() -> "test");
-        scope.join();
-      }
-
-      Either<Throwable, Validated<List<String>, List<String>>> result = joiner.resultEither();
-
-      assertThat(result.isRight()).isTrue();
-      assertThat(result.getRight().isValid()).isTrue();
-    }
-
-    @Test
-    @DisplayName("reads the Joiner handed out most recently")
-    @SuppressWarnings("preview")
-    void readsTheJoinerHandedOutMostRecently() throws InterruptedException {
-      ScopeJoiner<String, List<String>> joiner = ScopeJoiner.allSucceed();
-
-      try (var scope = StructuredTaskScope.open(joiner.joiner())) {
-        scope.fork(() -> "earlier");
-        scope.join();
-      }
-      try (var scope = StructuredTaskScope.open(joiner.joiner())) {
-        scope.fork(() -> "latest");
-        scope.join();
-      }
-
-      assertThat(joiner.resultEither().getRight()).containsExactly("latest");
-    }
-
-    @Test
-    @DisplayName("reads an unused Joiner before joiner() is called")
-    @SuppressWarnings("DataFlowIssue") // non-null in this fixture
-    void readsAnUnusedJoinerBeforeJoinerIsCalled() {
-      assertThat(ScopeJoiner.<String>allSucceed().resultEither().getRight()).isEmpty();
-      assertThat(
-              ScopeJoiner.<String, String>accumulating(Throwable::getMessage)
-                  .resultEither()
-                  .getRight())
-          .isEqualTo(Validated.valid(List.of()));
-      assertThat(ScopeJoiner.<String, String>firstSuccessEither().resultEither().getRight())
-          .isEqualTo(Either.left(List.of()));
-      assertThat(ScopeJoiner.<String>anySucceed().resultEither().getLeft())
-          .isInstanceOf(NoSuchElementException.class);
-      assertThat(ScopeJoiner.<String>firstComplete().resultEither().getLeft())
-          .isInstanceOf(IllegalStateException.class)
-          .hasMessage("No subtask completed");
     }
   }
 
