@@ -185,6 +185,31 @@ class PathTypeMismatchCheckerTest {
     }
 
     @Test
+    @DisplayName("names the interface a DefaultVStreamPath step implements")
+    void mismatch_defaultVStreamPathStep_namesItsInterface() {
+      JavaFileObject source =
+          JavaFileObjects.forSourceString(
+              "test.MismatchImplementation",
+              """
+              package test;
+
+              import org.higherkindedj.hkt.effect.DefaultVStreamPath;
+              import org.higherkindedj.hkt.effect.Path;
+              import org.higherkindedj.hkt.vstream.VStream;
+
+              public class MismatchImplementation {
+                  public void mismatched() {
+                      Path.just(1).via(a -> new DefaultVStreamPath<>(VStream.of(a)));
+                  }
+              }
+              """);
+
+      Compilation compilation = compileWithChecker(source);
+      assertThat(compilation).failed();
+      assertThat(compilation).hadErrorContaining("expected MaybePath but received VStreamPath");
+    }
+
+    @Test
     @DisplayName("reports error when zipWith argument is a different Path type")
     void mismatch_inZipWith_reportsError() {
       JavaFileObject source =
@@ -509,6 +534,56 @@ class PathTypeMismatchCheckerTest {
               public class GenericReceiver {
                   public <P, A> void genericReceiver(Chainable<P, A> path, Chainable<P, A> next) {
                       path.via(_ -> next);
+                  }
+              }
+              """);
+
+      Compilation compilation = compileWithChecker(source);
+      assertThat(compilation).succeeded();
+    }
+
+    @Test
+    @DisplayName(
+        "a DefaultVStreamPath step in a VStreamPath chain is the VStreamPath it implements")
+    void noFalsePositive_defaultVStreamPathStep_compiles() {
+      JavaFileObject source =
+          JavaFileObjects.forSourceString(
+              "test.ImplementationStep",
+              """
+              package test;
+
+              import org.higherkindedj.hkt.effect.DefaultVStreamPath;
+              import org.higherkindedj.hkt.effect.Path;
+              import org.higherkindedj.hkt.effect.VStreamPath;
+              import org.higherkindedj.hkt.vstream.VStream;
+
+              public class ImplementationStep {
+                  public VStreamPath<Integer> step() {
+                      return Path.vstreamOf(1, 2).via(a -> new DefaultVStreamPath<>(VStream.of(a)));
+                  }
+              }
+              """);
+
+      Compilation compilation = compileWithChecker(source);
+      assertThat(compilation).succeeded();
+    }
+
+    @Test
+    @DisplayName("a DefaultVStreamPath receiver takes a VStreamPath step")
+    void noFalsePositive_defaultVStreamPathReceiver_compiles() {
+      JavaFileObject source =
+          JavaFileObjects.forSourceString(
+              "test.ImplementationReceiver",
+              """
+              package test;
+
+              import org.higherkindedj.hkt.effect.DefaultVStreamPath;
+              import org.higherkindedj.hkt.effect.Path;
+              import org.higherkindedj.hkt.effect.VStreamPath;
+
+              public class ImplementationReceiver {
+                  public VStreamPath<Integer> receiver(DefaultVStreamPath<Integer> path) {
+                      return path.via(a -> Path.vstreamOf(a, a));
                   }
               }
               """);

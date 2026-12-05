@@ -11,13 +11,17 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 @DisplayName("PathTypeRegistry")
 class PathTypeRegistryTest {
 
-  /** All registered Path types with their fully qualified names. */
+  /**
+   * All registered Path types with their fully qualified names, each with the category it is read
+   * as: its simple name, or for an implementation of a Path interface, the interface's.
+   */
   static Stream<Arguments> allPathTypes() {
     return Stream.of(
         Arguments.of("org.higherkindedj.hkt.effect.MaybePath", "MaybePath"),
@@ -25,7 +29,7 @@ class PathTypeRegistryTest {
         Arguments.of("org.higherkindedj.hkt.effect.TryPath", "TryPath"),
         Arguments.of("org.higherkindedj.hkt.effect.IOPath", "IOPath"),
         Arguments.of("org.higherkindedj.hkt.effect.VTaskPath", "VTaskPath"),
-        Arguments.of("org.higherkindedj.hkt.effect.DefaultVTaskPath", "DefaultVTaskPath"),
+        Arguments.of("org.higherkindedj.hkt.effect.DefaultVTaskPath", "VTaskPath"),
         Arguments.of("org.higherkindedj.hkt.effect.ValidationPath", "ValidationPath"),
         Arguments.of("org.higherkindedj.hkt.effect.EitherOrBothPath", "EitherOrBothPath"),
         Arguments.of("org.higherkindedj.hkt.effect.VResultPath", "VResultPath"),
@@ -38,7 +42,7 @@ class PathTypeRegistryTest {
         Arguments.of("org.higherkindedj.hkt.effect.ListPath", "ListPath"),
         Arguments.of("org.higherkindedj.hkt.effect.StreamPath", "StreamPath"),
         Arguments.of("org.higherkindedj.hkt.effect.VStreamPath", "VStreamPath"),
-        Arguments.of("org.higherkindedj.hkt.effect.DefaultVStreamPath", "DefaultVStreamPath"),
+        Arguments.of("org.higherkindedj.hkt.effect.DefaultVStreamPath", "VStreamPath"),
         Arguments.of("org.higherkindedj.hkt.effect.NonDetPath", "NonDetPath"),
         Arguments.of("org.higherkindedj.hkt.effect.ReaderPath", "ReaderPath"),
         Arguments.of("org.higherkindedj.hkt.effect.WithStatePath", "WithStatePath"),
@@ -139,6 +143,28 @@ class PathTypeRegistryTest {
           .isTrue();
     }
 
+    @ParameterizedTest(name = "{0} is read as {1}")
+    @CsvSource({
+      "org.higherkindedj.hkt.effect.DefaultVStreamPath, org.higherkindedj.hkt.effect.VStreamPath",
+      "org.higherkindedj.hkt.effect.DefaultVTaskPath, org.higherkindedj.hkt.effect.VTaskPath"
+    })
+    @DisplayName("an implementation of a Path interface is the same family as the interface")
+    void areSamePathFamily_implementationAndInterface_returnsTrue(
+        String implementation, String pathInterface) {
+      assertThat(PathTypeRegistry.areSamePathFamily(implementation, pathInterface)).isTrue();
+      assertThat(PathTypeRegistry.areSamePathFamily(pathInterface, implementation)).isTrue();
+    }
+
+    @Test
+    @DisplayName("an implementation is not the same family as another Path type")
+    void areSamePathFamily_implementationAndOtherPath_returnsFalse() {
+      assertThat(
+              PathTypeRegistry.areSamePathFamily(
+                  "org.higherkindedj.hkt.effect.DefaultVStreamPath",
+                  "org.higherkindedj.hkt.effect.MaybePath"))
+          .isFalse();
+    }
+
     @Test
     @DisplayName("returns false for different Path types")
     void areSamePathFamily_differentTypes_returnsFalse() {
@@ -218,9 +244,12 @@ class PathTypeRegistryTest {
     }
 
     @Test
-    @DisplayName("has same size as registeredTypeCount")
-    void allSimpleNames_sameSize() {
-      assertThat(PathTypeRegistry.allSimpleNames()).hasSize(PathTypeRegistry.registeredTypeCount());
+    @DisplayName("names no implementation, which is read as its interface")
+    void allSimpleNames_omitsImplementations() {
+      assertThat(PathTypeRegistry.allSimpleNames())
+          .containsExactlyInAnyOrderElementsOf(
+              allPathTypes().map(arguments -> (String) arguments.get()[1]).distinct().toList())
+          .doesNotContain("DefaultVStreamPath", "DefaultVTaskPath");
     }
   }
 }
