@@ -22,7 +22,7 @@ public interface Monoids {
 
   /**
    * Returns a {@code Monoid} for {@link List}, where the combination is list concatenation and the
-   * identity element is an empty list.
+   * identity element is an empty list. Neither the empty list nor a combined one can be changed.
    *
    * @param <A> the element type of the list
    * @return a Monoid for list concatenation
@@ -38,7 +38,7 @@ public interface Monoids {
       public List<A> combine(List<A> list1, List<A> list2) {
         List<A> combined = new ArrayList<>(list1);
         combined.addAll(list2);
-        return combined;
+        return Collections.unmodifiableList(combined);
       }
 
       @Override
@@ -47,14 +47,14 @@ public interface Monoids {
         for (List<A> element : elements) {
           combined.addAll(element);
         }
-        return combined;
+        return Collections.unmodifiableList(combined);
       }
     };
   }
 
   /**
    * Returns a {@code Monoid} for {@link Set}, where the combination is set union and the identity
-   * element is an empty set.
+   * element is an empty set. Neither the empty set nor a combined one can be changed.
    *
    * @param <A> the element type of the set
    * @return a Monoid for set union
@@ -70,7 +70,7 @@ public interface Monoids {
       public Set<A> combine(Set<A> set1, Set<A> set2) {
         Set<A> combined = new HashSet<>(set1);
         combined.addAll(set2);
-        return combined;
+        return Collections.unmodifiableSet(combined);
       }
 
       @Override
@@ -79,7 +79,7 @@ public interface Monoids {
         for (Set<A> element : elements) {
           combined.addAll(element);
         }
-        return combined;
+        return Collections.unmodifiableSet(combined);
       }
     };
   }

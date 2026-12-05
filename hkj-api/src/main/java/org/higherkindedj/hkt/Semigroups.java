@@ -3,6 +3,7 @@
 package org.higherkindedj.hkt;
 
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Objects;
@@ -17,7 +18,8 @@ import java.util.Set;
 public interface Semigroups {
 
   /**
-   * Returns a {@code Semigroup} for {@link List} that concatenates two lists into a new list.
+   * Returns a {@code Semigroup} for {@link List} that concatenates two lists into a new list, which
+   * cannot be changed.
    *
    * @param <A> The element type of the lists.
    * @return A non-null {@code Semigroup} for list concatenation.
@@ -26,12 +28,13 @@ public interface Semigroups {
     return (list1, list2) -> {
       List<A> combined = new ArrayList<>(list1);
       combined.addAll(list2);
-      return combined;
+      return Collections.unmodifiableList(combined);
     };
   }
 
   /**
-   * Returns a {@code Semigroup} for {@link Set} that computes the union of two sets.
+   * Returns a {@code Semigroup} for {@link Set} that computes the union of two sets, as a new set
+   * that cannot be changed.
    *
    * @param <A> The element type of the sets.
    * @return A non-null {@code Semigroup} for set union.
@@ -40,7 +43,7 @@ public interface Semigroups {
     return (set1, set2) -> {
       Set<A> combined = new HashSet<>(set1);
       combined.addAll(set2);
-      return combined;
+      return Collections.unmodifiableSet(combined);
     };
   }
 

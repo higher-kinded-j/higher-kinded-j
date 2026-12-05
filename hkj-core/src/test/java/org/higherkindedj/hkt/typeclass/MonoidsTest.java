@@ -3,6 +3,7 @@
 package org.higherkindedj.hkt.typeclass;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
 import java.math.BigDecimal;
@@ -91,6 +92,30 @@ class MonoidsTest {
 
       assertThat(result).isEmpty();
     }
+
+    @Test
+    @DisplayName("the combined list cannot be changed")
+    void combinedListCannotBeChanged() {
+      List<String> result = Monoids.<String>list().combine(List.of("a"), List.of("b"));
+
+      assertThatExceptionOfType(UnsupportedOperationException.class)
+          .isThrownBy(() -> result.add("c"));
+      assertThatExceptionOfType(UnsupportedOperationException.class)
+          .isThrownBy(() -> result.remove("a"));
+    }
+
+    @Test
+    @DisplayName("the list from combineAll cannot be changed, even from no lists")
+    void combineAllListCannotBeChanged() {
+      Monoid<List<String>> monoid = Monoids.list();
+      List<String> combined = monoid.combineAll(List.of(List.of("a"), List.of("b")));
+      List<String> none = monoid.combineAll(List.of());
+
+      assertThatExceptionOfType(UnsupportedOperationException.class)
+          .isThrownBy(() -> combined.add("c"));
+      assertThatExceptionOfType(UnsupportedOperationException.class)
+          .isThrownBy(() -> none.add("c"));
+    }
   }
 
   @Nested
@@ -174,6 +199,30 @@ class MonoidsTest {
 
       // A fold copies the union so far at every step, hashing about half a million times
       assertThat(hashed.get()).isLessThan(10_000);
+    }
+
+    @Test
+    @DisplayName("the combined set cannot be changed")
+    void combinedSetCannotBeChanged() {
+      Set<String> result = Monoids.<String>set().combine(Set.of("a"), Set.of("b"));
+
+      assertThatExceptionOfType(UnsupportedOperationException.class)
+          .isThrownBy(() -> result.add("c"));
+      assertThatExceptionOfType(UnsupportedOperationException.class)
+          .isThrownBy(() -> result.remove("a"));
+    }
+
+    @Test
+    @DisplayName("the set from combineAll cannot be changed, even from no sets")
+    void combineAllSetCannotBeChanged() {
+      Monoid<Set<String>> monoid = Monoids.set();
+      Set<String> combined = monoid.combineAll(List.of(Set.of("a"), Set.of("b")));
+      Set<String> none = monoid.combineAll(List.of());
+
+      assertThatExceptionOfType(UnsupportedOperationException.class)
+          .isThrownBy(() -> combined.add("c"));
+      assertThatExceptionOfType(UnsupportedOperationException.class)
+          .isThrownBy(() -> none.add("c"));
     }
   }
 
