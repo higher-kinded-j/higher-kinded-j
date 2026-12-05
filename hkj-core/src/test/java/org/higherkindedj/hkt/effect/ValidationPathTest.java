@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.higherkindedj.hkt.Semigroup;
+import org.higherkindedj.hkt.Semigroups;
 import org.higherkindedj.hkt.validated.Validated;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -568,6 +569,19 @@ class ValidationPathTest {
 
       assertThat(result.run().isInvalid()).isTrue();
       assertThat(result.run().getError()).containsExactly("error1", "error2", "error3");
+    }
+
+    @Test
+    @DisplayName("zipWithAccum() with Semigroups.list() accumulates errors that cannot be changed")
+    void zipWithAccumWithSemigroupsListGivesErrorsThatCannotBeChanged() {
+      ValidationPath<List<String>, Integer> first = Path.invalid(List.of("e1"), Semigroups.list());
+      ValidationPath<List<String>, Integer> second = Path.invalid(List.of("e2"), Semigroups.list());
+
+      List<String> errors = first.zipWithAccum(second, Integer::sum).run().getError();
+
+      assertThat(errors).containsExactly("e1", "e2");
+      assertThatExceptionOfType(UnsupportedOperationException.class)
+          .isThrownBy(() -> errors.add("e3"));
     }
 
     @Test

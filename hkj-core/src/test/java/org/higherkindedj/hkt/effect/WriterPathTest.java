@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.stream.Stream;
 import org.higherkindedj.hkt.Monoid;
+import org.higherkindedj.hkt.Monoids;
 import org.higherkindedj.hkt.Pair;
 import org.higherkindedj.hkt.Unit;
 import org.higherkindedj.hkt.writer.Writer;
@@ -240,6 +241,20 @@ class WriterPathTest {
 
       assertThat(result.value()).isEqualTo("value=5");
       assertThat(result.written()).isEqualTo("step1|step2|");
+    }
+
+    @Test
+    @DisplayName("via() joins a log that cannot be changed, so a path mapped from it keeps its log")
+    void viaJoinsALogThatCannotBeChanged() {
+      Monoid<List<String>> log = Monoids.list();
+      WriterPath<List<String>, Integer> paid =
+          WriterPath.writer(1, List.of("paid"), log)
+              .via(n -> WriterPath.writer(n, List.of("shipped"), log));
+      WriterPath<List<String>, String> described = paid.map(n -> "order " + n);
+
+      assertThatExceptionOfType(UnsupportedOperationException.class)
+          .isThrownBy(() -> paid.written().add("refunded"));
+      assertThat(described.written()).containsExactly("paid", "shipped");
     }
 
     @Test

@@ -3,6 +3,7 @@
 package org.higherkindedj.hkt.typeclass;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
 import java.util.HashSet;
@@ -54,6 +55,17 @@ class SemigroupsTest {
 
       assertThat(leftAssoc).isEqualTo(rightAssoc).containsExactly(1, 2, 3);
     }
+
+    @Test
+    @DisplayName("the combined list cannot be changed")
+    void combinedListCannotBeChanged() {
+      List<String> result = Semigroups.<String>list().combine(List.of("a"), List.of("b"));
+
+      assertThatExceptionOfType(UnsupportedOperationException.class)
+          .isThrownBy(() -> result.add("c"));
+      assertThatExceptionOfType(UnsupportedOperationException.class)
+          .isThrownBy(() -> result.remove("a"));
+    }
   }
 
   @Nested
@@ -92,6 +104,17 @@ class SemigroupsTest {
       Set<Integer> rightAssoc = setSemigroup.combine(a, setSemigroup.combine(b, c));
 
       assertThat(leftAssoc).isEqualTo(rightAssoc);
+    }
+
+    @Test
+    @DisplayName("the combined set cannot be changed")
+    void combinedSetCannotBeChanged() {
+      Set<String> result = Semigroups.<String>set().combine(Set.of("a"), Set.of("b"));
+
+      assertThatExceptionOfType(UnsupportedOperationException.class)
+          .isThrownBy(() -> result.add("c"));
+      assertThatExceptionOfType(UnsupportedOperationException.class)
+          .isThrownBy(() -> result.remove("a"));
     }
   }
 
