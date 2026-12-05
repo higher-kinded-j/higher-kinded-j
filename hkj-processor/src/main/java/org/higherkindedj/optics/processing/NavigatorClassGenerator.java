@@ -34,9 +34,9 @@ import org.higherkindedj.optics.processing.WideningAnalysis.SpiLookup;
 import org.higherkindedj.optics.processing.WideningAnalysis.Step;
 import org.higherkindedj.optics.processing.WideningAnalysis.Tier;
 import org.higherkindedj.optics.processing.WideningAnalysis.Widening;
-import org.higherkindedj.optics.processing.util.Diagnostics;
+import org.higherkindedj.optics.processing.internal.Diagnostics;
+import org.higherkindedj.optics.processing.internal.Reachability;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
-import org.higherkindedj.optics.processing.util.Reachability;
 
 /**
  * Generates the navigators {@code @GenerateFocus} adds to a Focus companion for fluent cross-type

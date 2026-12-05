@@ -26,13 +26,13 @@ import org.higherkindedj.optics.Lens;
 import org.higherkindedj.optics.Traversal;
 import org.higherkindedj.optics.processing.GeneratorRegistry;
 import org.higherkindedj.optics.processing.TraversalBodies;
+import org.higherkindedj.optics.processing.internal.AccessorFunction;
+import org.higherkindedj.optics.processing.internal.Diagnostics;
+import org.higherkindedj.optics.processing.internal.GeneratedNames;
+import org.higherkindedj.optics.processing.internal.NestedOptic;
+import org.higherkindedj.optics.processing.internal.NestedTypeNames;
 import org.higherkindedj.optics.processing.spi.GenerationContext;
 import org.higherkindedj.optics.processing.spi.TraversableGenerator;
-import org.higherkindedj.optics.processing.util.AccessorFunction;
-import org.higherkindedj.optics.processing.util.Diagnostics;
-import org.higherkindedj.optics.processing.util.GeneratedNames;
-import org.higherkindedj.optics.processing.util.NestedOptic;
-import org.higherkindedj.optics.processing.util.NestedTypeNames;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
 
 /**

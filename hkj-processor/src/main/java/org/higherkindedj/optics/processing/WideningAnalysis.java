@@ -23,13 +23,13 @@ import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
 import org.higherkindedj.optics.Lens;
+import org.higherkindedj.optics.processing.internal.AccessorFunction;
+import org.higherkindedj.optics.processing.internal.OpticExpressionResolver;
 import org.higherkindedj.optics.processing.kind.KindFieldAnalyser;
 import org.higherkindedj.optics.processing.kind.KindFieldInfo;
 import org.higherkindedj.optics.processing.spi.Cardinality;
 import org.higherkindedj.optics.processing.spi.TraversableGenerator;
-import org.higherkindedj.optics.processing.util.AccessorFunction;
 import org.higherkindedj.optics.processing.util.Lint;
-import org.higherkindedj.optics.processing.util.OpticExpressionResolver;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
 
 /**

@@ -25,11 +25,11 @@ import javax.lang.model.util.Types;
 import javax.tools.Diagnostic;
 import org.higherkindedj.optics.Fold;
 import org.higherkindedj.optics.annotations.GenerateFolds;
-import org.higherkindedj.optics.processing.util.GeneratedNames;
-import org.higherkindedj.optics.processing.util.NestedOptic;
-import org.higherkindedj.optics.processing.util.NestedTypeNames;
+import org.higherkindedj.optics.processing.internal.GeneratedNames;
+import org.higherkindedj.optics.processing.internal.NestedOptic;
+import org.higherkindedj.optics.processing.internal.NestedTypeNames;
+import org.higherkindedj.optics.processing.internal.Reachability;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
-import org.higherkindedj.optics.processing.util.Reachability;
 
 /** Annotation processor that generates Fold optics for record types. */
 @AutoService(Processor.class)

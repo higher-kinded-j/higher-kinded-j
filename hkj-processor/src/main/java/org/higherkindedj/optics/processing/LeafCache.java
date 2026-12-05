@@ -20,9 +20,9 @@ import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.util.Elements;
+import org.higherkindedj.optics.processing.internal.Reachability;
+import org.higherkindedj.optics.processing.internal.TypeKey;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
-import org.higherkindedj.optics.processing.util.Reachability;
-import org.higherkindedj.optics.processing.util.TypeKey;
 
 /**
  * Makes a generated Impl read each {@code default} leaf it calls once, on first use, and keep it.

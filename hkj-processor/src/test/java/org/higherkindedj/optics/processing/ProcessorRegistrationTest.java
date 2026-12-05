@@ -6,6 +6,7 @@ import static java.lang.annotation.RetentionPolicy.SOURCE;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.higherkindedj.optics.processing.GeneratorTestHelper.gradleRegistrations;
 import static org.higherkindedj.optics.processing.GeneratorTestHelper.locationOf;
+import static org.higherkindedj.optics.processing.GeneratorTestHelper.processorModule;
 import static org.higherkindedj.optics.processing.GeneratorTestHelper.registeredProcessors;
 
 import com.palantir.javapoet.JavaFile;
@@ -55,12 +56,7 @@ class ProcessorRegistrationTest {
         registeredProcessors().map(processor -> processor.getClass().getName()).toList();
 
     assertThat(registered).isNotEmpty();
-    assertThat(
-            ModuleFinder.of(locationOf(LensProcessor.class))
-                .find("org.higherkindedj.processor")
-                .map(ModuleReference::descriptor)
-                .orElseThrow()
-                .provides())
+    assertThat(processorModule().provides())
         .filteredOn(provides -> provides.service().equals(Processor.class.getName()))
         .flatExtracting(ModuleDescriptor.Provides::providers)
         .as(

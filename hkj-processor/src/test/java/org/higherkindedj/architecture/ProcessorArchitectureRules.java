@@ -5,13 +5,18 @@ package org.higherkindedj.architecture;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.classes;
 import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.higherkindedj.optics.processing.GeneratorTestHelper.processorModule;
 
 import com.google.auto.service.AutoService;
 import com.palantir.javapoet.JavaFile;
 import com.tngtech.archunit.core.domain.JavaAccess;
 import com.tngtech.archunit.core.domain.JavaClass;
 import com.tngtech.archunit.core.domain.JavaClasses;
+import com.tngtech.archunit.core.domain.JavaCodeUnit;
+import com.tngtech.archunit.core.domain.JavaField;
+import com.tngtech.archunit.core.domain.JavaMember;
 import com.tngtech.archunit.core.domain.JavaModifier;
+import com.tngtech.archunit.core.domain.JavaType;
 import com.tngtech.archunit.core.domain.Source;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
@@ -39,6 +44,7 @@ import java.lang.classfile.instruction.LocalVariable;
 import java.lang.classfile.instruction.TypeCheckInstruction;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.ConstantDescs;
+import java.lang.module.ModuleDescriptor;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -196,6 +202,87 @@ class ProcessorArchitectureRules {
         .resideInAPackage("..spi..")
         .allowEmptyShould(true)
         .check(classes);
+  }
+
+  /**
+   * The module exports only what a generator plugin compiles against.
+   *
+   * <p>A public type in an exported package is released API: a plugin may name it, so every change
+   * to it is a question for the upgrade notes. The module exports the SPI a plugin implements, the
+   * base class it may extend, and the helpers that name a type the way the built-in generators do.
+   * A helper only hkj's own processors call belongs in {@code internal}, which the module does not
+   * export, and the service loader reaches a processor through {@code provides}, which needs no
+   * export. Every type an exported package declares is listed, a package-private one too, so that
+   * none can carry a member a plugin reaches by inheritance. Comparing the exports and their types
+   * with these lists, rather than forbidding the rest, also fails the rule if one it names is
+   * renamed.
+   */
+  @Test
+  @DisplayName("The module should export only what a generator plugin compiles against")
+  void the_module_should_export_only_what_a_generator_plugin_compiles_against() {
+    Map<String, Set<String>> declared =
+        StreamSupport.stream(classes.spliterator(), false)
+            .filter(javaClass -> PLUGIN_API.containsKey(javaClass.getPackageName()))
+            .filter(JavaClass::isTopLevelClass)
+            .collect(
+                Collectors.groupingBy(
+                    JavaClass::getPackageName,
+                    Collectors.mapping(JavaClass::getSimpleName, Collectors.toSet())));
+
+    assertThat(exportedPackages(processorModule()))
+        .as(
+            "export a package only for what a generator plugin compiles against, and list it in"
+                + " PLUGIN_API")
+        .isEqualTo(PLUGIN_API.keySet());
+    assertThat(declared)
+        .as(
+            "declare a type only hkj's own processors use in "
+                + PROCESSING
+                + "internal, which the module does not export; list a type a generator plugin"
+                + " compiles against in PLUGIN_API")
+        .isEqualTo(PLUGIN_API);
+  }
+
+  /**
+   * What the module exports names only types it exports.
+   *
+   * <p>A plugin can call a method whose signature names a type from a package the module does not
+   * export, but cannot write that type: the method is half usable, and the type half released.
+   * javac's {@code -Xlint:exports} reports such a type, but under the same key it reports each
+   * javapoet type the SPI names, since javapoet is an automatic module the module cannot require
+   * transitively. Collecting the module's own types the exports name, rather than forbidding the
+   * rest, also fails the rule if it stops seeing the ones a member names.
+   */
+  @Test
+  @DisplayName("What the module exports should name only types it exports")
+  void what_the_module_exports_should_name_only_types_it_exports() {
+    ModuleDescriptor module = processorModule();
+    Set<String> exported = exportedPackages(module);
+    List<Named> named =
+        StreamSupport.stream(classes.spliterator(), false)
+            .filter(javaClass -> exported.contains(javaClass.getPackageName()))
+            .filter(ProcessorArchitectureRules::isVisibleOutsideItsPackage)
+            .flatMap(ProcessorArchitectureRules::typesNamedBySignaturesOf)
+            .filter(name -> module.packages().contains(name.type().getPackageName()))
+            .toList();
+
+    assertThat(named)
+        .as("the rule reads members' signatures: ProcessorUtils' suppression methods take Lint")
+        .anyMatch(
+            name ->
+                name.where().startsWith(PROCESSING + "util.ProcessorUtils.")
+                    && name.type().getName().equals(PROCESSING + "util.Lint"));
+    assertThat(
+            named.stream()
+                .filter(name -> !exported.contains(name.type().getPackageName()))
+                .map(name -> name.where() + " names " + name.type().getName())
+                .distinct()
+                .sorted())
+        .as(
+            "a plugin cannot write a type from a package the module does not export; make the"
+                + " member non-public, or move the type to an exported package and list it in"
+                + " PLUGIN_API")
+        .isEmpty();
   }
 
   /**
@@ -979,6 +1066,16 @@ class ProcessorArchitectureRules {
   /** The package the processors and the classes they share live in. */
   private static final String PROCESSING = "org.higherkindedj.optics.processing.";
 
+  /** Each package the module exports, with the types it declares for generator plugins. */
+  private static final Map<String, Set<String>> PLUGIN_API =
+      Map.of(
+          PROCESSING + "spi",
+          Set.of("Cardinality", "GenerationContext", "TraversableGenerator"),
+          PROCESSING + "generator",
+          Set.of("BaseTraversableGenerator"),
+          PROCESSING + "util",
+          Set.of("Lint", "ProcessorUtils"));
+
   /** The copy-strategy checks, which a class they share may not ask. */
   private static final Set<String> COPY_STRATEGY_CHECKS =
       Set.of("CopyStrategyChecks", "SetterChecks", "BuilderChainChecks", "ConstructorOrderChecks");
@@ -1052,6 +1149,73 @@ class ProcessorArchitectureRules {
     String name = javaClass.getName();
     int nested = name.indexOf('$');
     return nested < 0 ? name : name.substring(0, nested);
+  }
+
+  /** The packages {@code module} exports. */
+  private static Set<String> exportedPackages(ModuleDescriptor module) {
+    return module.exports().stream()
+        .map(ModuleDescriptor.Exports::source)
+        .collect(Collectors.toSet());
+  }
+
+  /** Whether code in another package may name {@code javaClass}, as a plugin's may. */
+  private static boolean isVisibleOutsideItsPackage(JavaClass javaClass) {
+    Set<JavaModifier> modifiers = javaClass.getModifiers();
+    boolean visible =
+        modifiers.contains(JavaModifier.PUBLIC) || modifiers.contains(JavaModifier.PROTECTED);
+    return visible
+        && javaClass
+            .getEnclosingClass()
+            .map(ProcessorArchitectureRules::isVisibleOutsideItsPackage)
+            .orElse(true);
+  }
+
+  /** A type a declaration's signature names, and the declaration that names it. */
+  private record Named(String where, JavaClass type) {}
+
+  /**
+   * The types the signatures of {@code javaClass} and of its members a plugin may use name: the
+   * class's supertypes, type parameters' bounds and permitted subclasses, and each public or
+   * protected member's type, parameters, type parameters' bounds and thrown exceptions, type
+   * arguments included.
+   */
+  private static Stream<Named> typesNamedBySignaturesOf(JavaClass javaClass) {
+    Stream<Named> header =
+        Stream.<Stream<? extends JavaType>>of(
+                javaClass.getSuperclass().stream(),
+                javaClass.getInterfaces().stream(),
+                javaClass.getTypeParameters().stream(),
+                javaClass.getPermittedSubclasses().stream().flatMap(Set::stream))
+            .<JavaType>flatMap(types -> types)
+            .flatMap(type -> type.getAllInvolvedRawTypes().stream())
+            .map(type -> new Named(javaClass.getName(), type));
+    Stream<Named> members =
+        javaClass.getMembers().stream()
+            .filter(
+                member ->
+                    member.getModifiers().contains(JavaModifier.PUBLIC)
+                        || member.getModifiers().contains(JavaModifier.PROTECTED))
+            .flatMap(
+                member ->
+                    typesInSignatureOf(member)
+                        .flatMap(type -> type.getAllInvolvedRawTypes().stream())
+                        .map(type -> new Named(member.getFullName(), type)));
+    return Stream.concat(header, members);
+  }
+
+  /** The types a member's signature writes, as declared, generics included. */
+  private static Stream<JavaType> typesInSignatureOf(JavaMember member) {
+    return switch (member) {
+      case JavaField field -> Stream.of(field.getType());
+      case JavaCodeUnit codeUnit ->
+          Stream.<Stream<? extends JavaType>>of(
+                  Stream.of(codeUnit.getReturnType()),
+                  codeUnit.getParameterTypes().stream(),
+                  codeUnit.getTypeParameters().stream(),
+                  codeUnit.getThrowsClause().getTypes().stream())
+              .flatMap(types -> types);
+      default -> throw new IllegalStateException("a member of no kind the rule reads: " + member);
+    };
   }
 
   /** Method calls and method references from {@code javaClass}, which decide targets alike. */

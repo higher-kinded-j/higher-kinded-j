@@ -6,7 +6,7 @@ import com.palantir.javapoet.ClassName;
 import java.util.List;
 import java.util.Locale;
 import java.util.stream.IntStream;
-import org.higherkindedj.optics.processing.util.GeneratedNames;
+import org.higherkindedj.optics.processing.internal.GeneratedNames;
 
 /**
  * Generates {@code TupleN} record classes for extended arities.

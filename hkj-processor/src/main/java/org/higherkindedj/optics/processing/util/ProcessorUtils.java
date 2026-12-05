@@ -66,7 +66,8 @@ import javax.tools.JavaFileObject;
 import javax.tools.StandardLocation;
 
 /**
- * Shared utility methods for annotation processors in the optics module.
+ * Shared utility methods for the annotation processors in the optics module, and for generator
+ * plugins.
  *
  * <p>The helpers here read the type model and derive names. They live together so that a subtlety
  * settled for one processor is settled for all of them.
@@ -3049,9 +3050,8 @@ public final class ProcessorUtils {
 
   /**
    * The candidate nearest {@code name}, when it is few enough edits away to be offered as what was
-   * meant. Of candidates equally near, the first is kept. For the name of a method that reads or
-   * sets one value, {@link NamingConvention#nearest} offers the same value in another convention
-   * first.
+   * meant. Of candidates equally near, the first is kept. It compares spellings alone, so {@code
+   * getName} is too many edits from {@code name} to be offered for it.
    *
    * @param name the name as written; must not be null
    * @param candidates the names it could have meant, in the order to prefer them; must not be null

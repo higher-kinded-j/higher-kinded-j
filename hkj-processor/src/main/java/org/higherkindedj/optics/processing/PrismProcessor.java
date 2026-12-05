@@ -21,9 +21,9 @@ import javax.lang.model.element.VariableElement;
 import javax.tools.Diagnostic;
 import org.higherkindedj.optics.Prism;
 import org.higherkindedj.optics.annotations.GeneratePrisms;
-import org.higherkindedj.optics.processing.util.GeneratedNames;
-import org.higherkindedj.optics.processing.util.Reachability;
-import org.higherkindedj.optics.processing.util.SubtypePrismGenerator;
+import org.higherkindedj.optics.processing.internal.GeneratedNames;
+import org.higherkindedj.optics.processing.internal.Reachability;
+import org.higherkindedj.optics.processing.internal.SubtypePrismGenerator;
 
 /**
  * An annotation processor that generates a companion 'Prisms' class for any sealed interface or

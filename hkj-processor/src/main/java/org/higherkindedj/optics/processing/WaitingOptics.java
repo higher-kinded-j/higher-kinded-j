@@ -40,9 +40,9 @@ import org.higherkindedj.optics.annotations.GeneratePrisms;
 import org.higherkindedj.optics.annotations.GenerateSetters;
 import org.higherkindedj.optics.annotations.GenerateTraversals;
 import org.higherkindedj.optics.annotations.ImportOptics;
-import org.higherkindedj.optics.processing.util.Diagnostics;
+import org.higherkindedj.optics.processing.internal.Diagnostics;
+import org.higherkindedj.optics.processing.internal.TypeKey;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
-import org.higherkindedj.optics.processing.util.TypeKey;
 
 /**
  * The elements one optics processor holds for a later annotation-processing round, shared by the
