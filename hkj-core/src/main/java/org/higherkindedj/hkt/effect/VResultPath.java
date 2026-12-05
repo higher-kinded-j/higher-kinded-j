@@ -858,6 +858,30 @@ public final class VResultPath<E, A>
   }
 
   /**
+   * Returns a path that gives a memoised form of this one, whose runs share one result, as {@link
+   * VTask#memoize()} describes. Each run of the outer path gives a {@code Right} holding a fresh
+   * memoised path with its own empty cache.
+   *
+   * <p>The cache keeps both a {@code Left} and a {@code Right} as computed values. If a run throws,
+   * the next run can try again. To retry a transient {@code Left}, put the retry inside the
+   * memoised path so the cache keeps the result of the retries.
+   *
+   * <pre>{@code
+   * VResultPath<SystemError, VResultPath<SystemError, Rates>> rates =
+   *     fetchRates.withRetry(SystemError::isTransient, policy).memoize();
+   * }</pre>
+   *
+   * <p>Share the memoised path between the branches that need it. Flattening it at once makes a new
+   * cache on every run.
+   *
+   * @return a path that gives a memoised form of this one (non-null)
+   */
+  public VResultPath<E, VResultPath<E, A>> memoize() {
+    return fromVTask(
+        task.memoize().map(memoised -> Either.<E, VResultPath<E, A>>right(fromVTask(memoised))));
+  }
+
+  /**
    * Returns a path that retries this computation on <em>thrown exceptions only</em>, per the
    * policy's predicate. A {@code Left} is a business decision, not a fault - it completes the path
    * as-is and is never retried; this overload is the pure railway default. To also retry selected

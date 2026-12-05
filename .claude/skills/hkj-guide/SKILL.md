@@ -272,10 +272,12 @@ VTask<List<String>> quotes =
   pure, and hold an immutable value in the `Ref`.
 - **Share the inner memoised task** (`token` above) between the branches. `memoize().flatMap(t -> t)`
   makes a new cache on every run and caches nothing.
-- **`memoize` does not cache a failure**: the next run tries again. A completed `Promise` ignores a
-  second `complete`, which gives `false`.
-- **On a Path**: `Path.vtaskPath(task)` lifts any of these onto a `VTaskPath`, which has `memoize()`
-  too.
+- **After a thrown failure, the next run tries again.** A completed `Promise` ignores a second
+  `complete`, which gives `false`.
+- **Memoise a path or context.** `Path.vtaskPath(task)` lifts any of these tasks onto a `VTaskPath`.
+  `VTaskPath`, `VResultPath` and `VTaskContext` all have `memoize()`. The outer effect creates a
+  fresh cache on each run. A `VResultPath` caches a `Left` as a computed value. To retry a transient
+  `Left`, apply `withRetry` before `memoize()`.
 
 ---
 
