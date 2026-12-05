@@ -227,7 +227,7 @@ Long `Free`, `State`, `Coyoneda` and `FreeAp` programs run without overflowing t
 
 ## Thank you {#thank-you}
 
-Twenty-three people contributed pull requests to this release. Thank you to each of them:
+Twenty-four people contributed pull requests to this release. Thank you to each of them:
 
 - [@aklinedev](https://github.com/aklinedev): glossary entries for `TryPath` and `ValidationPath`, and a `ConfigContext.contramap` that takes functions with wider bounds.
 - [@AmishaNATH2003](https://github.com/AmishaNATH2003): `Maybe.fromEither`, and tests for `NonDetPath.foldLeft` given a null function.
@@ -243,6 +243,7 @@ Twenty-three people contributed pull requests to this release. Thank you to each
 - [@dtsiaves](https://github.com/dtsiaves): `VTask.asCallable` throwing a task's own `Throwable` unchanged.
 - [@EnesKartal](https://github.com/EnesKartal): `fold` on `Maybe`, `MaybePath` and `OptionalPath`, the reader, state and writer type classes in the glossary, and guidance on when to lift an `Either` to an `EitherPath`.
 - [@Imcharan17](https://github.com/Imcharan17): `Monoids.list()`, `set()` and `string()` that combine many values in linear time.
+- [@KTH1007](https://github.com/KTH1007): `Semigroups.string`, `Monoids.maximum` and `Monoids.minimum` that refuse a null argument when built.
 - [@loveyadav8478-blip](https://github.com/loveyadav8478-blip): an injected `TimeSource` in the audit-log example.
 - [@ManosHatzi5](https://github.com/ManosHatzi5): the `HashMultiSet` traversal generator.
 - [@Max-WX-Chen](https://github.com/Max-WX-Chen): the `discarded-effect` check for a dropped `VTask`, `memoize()` on `VResultPath` and `VTaskContext`, and clearer messages for a missing handler and a mismatched `zipWith`.
