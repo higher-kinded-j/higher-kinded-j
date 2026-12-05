@@ -40,6 +40,15 @@ public interface Monoids {
         combined.addAll(list2);
         return combined;
       }
+
+      @Override
+      public List<A> combineAll(Iterable<List<A>> elements) {
+        List<A> combined = new ArrayList<>();
+        for (List<A> element : elements) {
+          combined.addAll(element);
+        }
+        return combined;
+      }
     };
   }
 
@@ -63,6 +72,15 @@ public interface Monoids {
         combined.addAll(set2);
         return combined;
       }
+
+      @Override
+      public Set<A> combineAll(Iterable<Set<A>> elements) {
+        Set<A> combined = new HashSet<>();
+        for (Set<A> element : elements) {
+          combined.addAll(element);
+        }
+        return combined;
+      }
     };
   }
 
@@ -82,6 +100,15 @@ public interface Monoids {
       @Override
       public String combine(String s1, String s2) {
         return s1 + s2;
+      }
+
+      @Override
+      public String combineAll(Iterable<String> elements) {
+        StringBuilder sb = new StringBuilder();
+        for (String element : elements) {
+          sb.append(element);
+        }
+        return sb.toString();
       }
     };
   }

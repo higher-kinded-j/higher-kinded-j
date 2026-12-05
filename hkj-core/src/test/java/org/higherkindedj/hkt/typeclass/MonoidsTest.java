@@ -13,6 +13,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 import org.assertj.core.api.Assertions;
 import org.higherkindedj.hkt.Monoid;
@@ -69,6 +70,27 @@ class MonoidsTest {
       assertThat(listMonoid.combine(listMonoid.empty(), value)).isEqualTo(value);
       assertThat(listMonoid.combine(value, listMonoid.empty())).isEqualTo(value);
     }
+
+    @Test
+    @DisplayName("should combine lists in order via combineAll")
+    void shouldCombineAllInOrder() {
+      Monoid<List<String>> listMonoid = Monoids.list();
+
+      List<String> result =
+          listMonoid.combineAll(List.of(List.of("a", "b"), List.of(), List.of("c"), List.of("d")));
+
+      assertThat(result).containsExactly("a", "b", "c", "d");
+    }
+
+    @Test
+    @DisplayName("should return empty list when combineAll receives empty iterable")
+    void shouldReturnEmptyListForEmptyCombineAll() {
+      Monoid<List<String>> listMonoid = Monoids.list();
+
+      List<String> result = listMonoid.combineAll(List.of());
+
+      assertThat(result).isEmpty();
+    }
   }
 
   @Nested
@@ -112,6 +134,47 @@ class MonoidsTest {
       assertThat(setMonoid.combine(setMonoid.empty(), value)).isEqualTo(value);
       assertThat(setMonoid.combine(value, setMonoid.empty())).isEqualTo(value);
     }
+
+    @Test
+    @DisplayName("should combine sets by union via combineAll")
+    void shouldCombineAllByUnion() {
+      Monoid<Set<String>> setMonoid = Monoids.set();
+
+      Set<String> result =
+          setMonoid.combineAll(List.of(Set.of("a", "b"), Set.of(), Set.of("b", "c")));
+
+      assertThat(result).containsExactlyInAnyOrder("a", "b", "c");
+    }
+
+    @Test
+    @DisplayName("should return empty set when combineAll receives empty iterable")
+    void shouldReturnEmptySetForEmptyCombineAll() {
+      Monoid<Set<String>> setMonoid = Monoids.set();
+
+      Set<String> result = setMonoid.combineAll(List.of());
+
+      assertThat(result).isEmpty();
+    }
+
+    @Test
+    @DisplayName("combineAll should hash each element a bounded number of times")
+    void combineAllHashesEachElementABoundedNumberOfTimes() {
+      AtomicInteger hashed = new AtomicInteger();
+      class Counted {
+        @Override
+        public int hashCode() {
+          hashed.incrementAndGet();
+          return super.hashCode();
+        }
+      }
+      List<Set<Counted>> sets = Stream.generate(() -> Set.of(new Counted())).limit(1_000).toList();
+      hashed.set(0);
+
+      assertThat(Monoids.<Counted>set().combineAll(sets)).hasSize(1_000);
+
+      // A fold copies the union so far at every step, hashing about half a million times
+      assertThat(hashed.get()).isLessThan(10_000);
+    }
   }
 
   @Nested
@@ -144,6 +207,26 @@ class MonoidsTest {
 
       assertThat(stringMonoid.combine(stringMonoid.empty(), value)).isEqualTo(value);
       assertThat(stringMonoid.combine(value, stringMonoid.empty())).isEqualTo(value);
+    }
+
+    @Test
+    @DisplayName("should concatenate strings in order via combineAll")
+    void shouldCombineAllInOrder() {
+      Monoid<String> stringMonoid = Monoids.string();
+
+      String result = stringMonoid.combineAll(Arrays.asList("Hello", ", ", null, "!"));
+
+      assertThat(result).isEqualTo("Hello, null!");
+    }
+
+    @Test
+    @DisplayName("should return empty string when combineAll receives empty iterable")
+    void shouldReturnEmptyStringForEmptyCombineAll() {
+      Monoid<String> stringMonoid = Monoids.string();
+
+      String result = stringMonoid.combineAll(List.of());
+
+      assertThat(result).isEmpty();
     }
   }
 
