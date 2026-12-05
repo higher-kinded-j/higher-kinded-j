@@ -172,7 +172,7 @@ Effects and structure, composition and navigation, one vocabulary. **[Discover O
 
 ## What's in the Library
 
-* **[Effect Path API](https://higher-kinded-j.github.io/latest/effect/ch_intro.html)**: one railway vocabulary across absence, typed errors, exceptions, accumulating validation, deferred I/O and virtual-thread concurrency; `ForPath` comprehensions; and [path-native resilience](https://higher-kinded-j.github.io/latest/resilience/ch_intro.html) (`withRetry` / `withTimeout` / `withCircuitBreaker` / `withBulkhead`) that treats a business `Left` as a value, never as a failure to retry. See the [path types at a glance](https://higher-kinded-j.github.io/latest/home.html#path-types-at-a-glance).
+* **[Effect Path API](https://higher-kinded-j.github.io/latest/effect/ch_intro.html)**: one railway vocabulary across absence, typed errors, exceptions, accumulating validation, deferred I/O and virtual-thread concurrency, where javac [rejects a step](https://higher-kinded-j.github.io/latest/effect/capabilities.html#the-family-parameter) of another kind of Path, or one with an error the chain does not carry; `ForPath` comprehensions; [`Ref`, `Promise` and `memoize()`](https://higher-kinded-j.github.io/latest/monads/vtask_shared_state.html) for state that tasks share; and [path-native resilience](https://higher-kinded-j.github.io/latest/resilience/ch_intro.html) (`withRetry` / `withTimeout` / `withCircuitBreaker` / `withBulkhead`) that treats a business `Left` as a value, never as a failure to retry. See the [path types at a glance](https://higher-kinded-j.github.io/latest/home.html#path-types-at-a-glance).
 * **[Optics](https://higher-kinded-j.github.io/latest/optics/ch_intro.html)**: the most comprehensive optics implementation available for Java. Write a record, add `@GenerateLenses` and `@GenerateFocus`, and the processor writes a typed path builder: `UserFocus.address().street().name().set("New Street", user)`. Each step is itself a path, and the lists and optionals that hold records chain the same way. Lenses, prisms, isos, affines, traversals, folds and setters; sealed types, collections and [types you don't own](https://higher-kinded-j.github.io/latest/optics/importing_optics.html) (Jackson, JOOQ, Immutables, Lombok, AutoValue, Protocol Buffers); filtered and indexed traversals; and [33 container types](https://higher-kinded-j.github.io/latest/optics/focus_containers.html) widening to the right path type automatically. Every optic type takes a `@Nullable` focus, so optics over nullable fields pass a nullness checker.
 * **[Mapping at the Boundary](https://higher-kinded-j.github.io/latest/mapping/ch_intro.html)**: `@GenerateMapping` generates both directions for records, beans and generic wires (a total `build`, and an accumulating `parse` that locates every bad field) and the PATCH write-backs. It maps [protobuf-java messages](https://higher-kinded-j.github.io/latest/mapping/beans.html#protobuf-java-messages), and the openapi-generator models and Lombok builders in the [generated-client checklist](https://higher-kinded-j.github.io/latest/mapping/beans.html#generated-client-checklist). A [stock codec vocabulary](https://higher-kinded-j.github.io/latest/mapping/codecs.html#standard-codecs) means a typical boundary needs no hand-written conversions, and specs nest [across modules](https://higher-kinded-j.github.io/latest/mapping/structure.html#across-modules). [Mapper at a Glance](https://higher-kinded-j.github.io/latest/mapping/at_a_glance.html) sets it against MapStruct and Bean Validation.
 * **[Effect Handlers](https://higher-kinded-j.github.io/latest/effect/effect_handlers_intro.html)**: define domain operations as data with `@EffectAlgebra`, compose them with `@ComposeEffects`, and interpret the same program for production, testing, dry-run or audit. Mock-free testing via `Id` interpreters; `ProgramAnalyser` inspects a program before any side effect runs.
@@ -211,6 +211,8 @@ public class UserController {
     }
 }
 ```
+
+An error type can [state its own status](https://higher-kinded-j.github.io/latest/spring/spring_boot_integration.html#error-status-mapping) with `@ErrorStatus(409)` or `HttpStatusCarrier`, from `hkj-spring-boot-http`, which depends on nothing from Spring, so a shared API module can declare it. A type that states none can still be read by its name, so `UserNotFoundError` gives 404.
 
 When one service calls another, `@HkjHttpClient` generates a declarative client that returns Effect Paths and decodes the response back into a typed error, so the error channel survives the network hop:
 
@@ -279,6 +281,7 @@ graph TD;
     plugins --> hkj_gradle_plugin["hkj-gradle-plugin"];
     plugins --> hkj_maven_plugin["hkj-maven-plugin"];
     root --> hkj_spring["hkj-spring"];
+    hkj_spring --> hkj_spring_http["http"];
     hkj_spring --> hkj_spring_autoconfigure["autoconfigure"];
     hkj_spring --> hkj_spring_starter["starter"];
     hkj_spring --> hkj_spring_client["client"];
@@ -300,7 +303,7 @@ graph TD;
 * **hkj-bom**: Bill of Materials that aligns the versions of the library modules: `hkj-api`, `hkj-core`, the annotations and processors, `hkj-checker`, `hkj-test`, the Spring modules and `hkj-openrewrite`
 * **hkj-gradle-plugin**: Gradle plugin for one-line project setup
 * **hkj-maven-plugin**: Maven plugin for automated build configuration
-* **hkj-spring**: Spring Boot integration (autoconfigure, starter, the `@HkjHttpClient` client and its processor, and example applications)
+* **hkj-spring**: Spring Boot integration (autoconfigure, starter, `http`, whose annotations let an error type state its HTTP status, the `@HkjHttpClient` client and its processor, and example applications)
 * **hkj-test**: AssertJ assertion helpers for HKJ types (test-scope dependency)
 * **hkj-openrewrite**: OpenRewrite recipes for automated migrations
 * **hkj-benchmarks**: JMH benchmarks for performance testing
