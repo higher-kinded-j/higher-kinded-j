@@ -1001,6 +1001,14 @@ class MonoidsTest {
 
         assertThat(result).isEqualTo(value);
       }
+
+      @Test
+      @DisplayName("should refuse a null comparator")
+      void shouldRefuseANullComparator() {
+        assertThatNullPointerException()
+            .isThrownBy(() -> Monoids.<Integer>maximum(null))
+            .withMessage("comparator must not be null");
+      }
     }
 
     @Nested
@@ -1095,6 +1103,14 @@ class MonoidsTest {
         Optional<Integer> result = minimum.combine(value, minimum.empty());
 
         assertThat(result).isEqualTo(value);
+      }
+
+      @Test
+      @DisplayName("should refuse a null comparator")
+      void shouldRefuseANullComparator() {
+        assertThatNullPointerException()
+            .isThrownBy(() -> Monoids.<Integer>minimum(null))
+            .withMessage("comparator must not be null");
       }
     }
   }

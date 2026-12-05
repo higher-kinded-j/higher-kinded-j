@@ -5,6 +5,7 @@ package org.higherkindedj.hkt;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -58,8 +59,10 @@ public interface Semigroups {
    *
    * @param delimiter The string to place between the two concatenated strings.
    * @return A non-null {@code Semigroup} for delimited string concatenation.
+   * @throws NullPointerException if {@code delimiter} is null.
    */
   static Semigroup<String> string(final String delimiter) {
+    Objects.requireNonNull(delimiter, "delimiter must not be null");
     return (s1, s2) -> s1 + delimiter + s2;
   }
 
