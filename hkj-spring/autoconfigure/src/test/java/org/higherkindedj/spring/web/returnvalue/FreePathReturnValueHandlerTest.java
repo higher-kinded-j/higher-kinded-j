@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.higherkindedj.hkt.io.IOKindHelper.IO_OP;
 import static org.mockito.Mockito.*;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.spi.ILoggingEvent;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.PrintWriter;
 import java.io.StringWriter;
@@ -18,6 +20,7 @@ import org.higherkindedj.hkt.io.IOKind;
 import org.higherkindedj.hkt.io.IOMonad;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -105,5 +108,53 @@ class FreePathReturnValueHandlerTest {
     verify(response).setStatus(HttpStatus.INTERNAL_SERVER_ERROR.value());
     printWriter.flush();
     assertThat(stringWriter.toString()).contains("\"success\":false");
+  }
+
+  @Nested
+  @DisplayName("Logging a failure by the status it is written with")
+  class FailureLoggingTests {
+
+    @Test
+    @DisplayName("a declared 4xx failure is logged as one WARN line, without a stack trace")
+    void declared4xxFailureLogsOneWarnLine() throws Exception {
+      FreePath<IOKind.Witness, String> failing =
+          program(
+              () -> {
+                throw new ConflictFailure();
+              });
+
+      try (CapturedLog log = CapturedLog.of(FreePathReturnValueHandler.class)) {
+        handler.handleReturnValue(failing, returnType, mavContainer, webRequest);
+
+        assertThat(log.events()).hasSize(1);
+        ILoggingEvent event = log.events().get(0);
+        assertThat(event.getLevel()).isEqualTo(Level.WARN);
+        assertThat(event.getFormattedMessage())
+            .contains(ConflictFailure.class.getName())
+            .contains("409")
+            .contains("conflict");
+        assertThat(event.getThrowableProxy()).isNull();
+      }
+    }
+
+    @Test
+    @DisplayName("a 5xx failure is still logged at ERROR with its stack trace")
+    void serverErrorFailureStaysAtError() throws Exception {
+      FreePath<IOKind.Witness, String> failing =
+          program(
+              () -> {
+                throw new UnavailableFailure();
+              });
+
+      try (CapturedLog log = CapturedLog.of(FreePathReturnValueHandler.class)) {
+        handler.handleReturnValue(failing, returnType, mavContainer, webRequest);
+
+        assertThat(log.events()).hasSize(1);
+        ILoggingEvent event = log.events().get(0);
+        assertThat(event.getLevel()).isEqualTo(Level.ERROR);
+        assertThat(event.getThrowableProxy().getClassName())
+            .isEqualTo(UnavailableFailure.class.getName());
+      }
+    }
   }
 }

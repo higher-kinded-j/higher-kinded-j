@@ -862,6 +862,12 @@ Resolver beans answer before a custom strategy too, and a declared status wins o
 You do not need a strategy that changes one answer and delegates the rest to a `new DefaultErrorStatusCodeStrategy(mappings)`. If it read a status off a `Rejected` value, implement `HttpStatusCarrier` on `Rejected` instead, with `httpStatus()` returning that status. If it placed a `NonEmptyList<String>` Left, give the elements a type, as [Read off the value](#read-off-the-value) shows. Otherwise declare a resolver. Then delete the bean. Move each `error-status-mappings` entry for a type you own onto the type as `@ErrorStatus`. An entry left behind for an annotated type is dead configuration, and so is its copy in a test `application.yml`.
 ~~~
 
+#### Logging a failure
+
+Each handler logs a failure once, at a level that matches the status it writes. A failure written with a 4xx status is one line at WARN, naming the failure's type, its message and the status, with no stack trace. Such a failure is an expected client error, as a `Left` is, and these handlers never log a `Left`; an ERROR with a stack trace would alert whoever watches the error log and bury the real server failures among them. The rule reads the status written on the response, so a handler configured below 500, such as `hkj.web.try-failure-status: 400`, logs the same way. Any other status, a 5xx in particular, stays at ERROR with its stack trace, and each failure is still counted in the metrics.
+
+A `VStreamPath` keeps ERROR and its stack trace for a failure after its first element: the status was sent with that first event, so the response can no longer change.
+
 #### Response header injection {#response-header-injection}
 
 Error payloads can surface response headers (`Retry-After`, `WWW-Authenticate`, and similar) by implementing `HttpHeaderCarrier`:

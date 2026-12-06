@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.Mockito.*;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.spi.ILoggingEvent;
 import jakarta.servlet.AsyncEvent;
 import java.time.Duration;
 import java.util.Map;
@@ -368,6 +370,48 @@ class CompletableFuturePathReturnValueHandlerTest {
           .untilAsserted(() -> assertThat(mockResponse.getStatus()).isEqualTo(304));
       assertThat(mockResponse.getHeader("ETag")).isEqualTo(NotModifiedFailure.ETAG);
       assertThat(mockResponse.getContentAsString()).isEmpty();
+    }
+  }
+
+  @Nested
+  @DisplayName("Logging a failure by the status it is written with")
+  class FailureLoggingTests {
+
+    @Test
+    @DisplayName("A declared 4xx is one WARN line, read through the failed future's wrapper")
+    void declared4xxLogsOneWarnLine() throws Exception {
+      try (CapturedLog log = CapturedLog.of(CompletableFuturePathReturnValueHandler.class)) {
+        handler.handleReturnValue(
+            Path.futureFailed(new ConflictFailure()), returnType, mavContainer, webRequest);
+
+        await()
+            .atMost(Duration.ofSeconds(2))
+            .untilAsserted(() -> assertThat(log.events()).hasSize(1));
+        ILoggingEvent event = log.events().get(0);
+        assertThat(event.getLevel()).isEqualTo(Level.WARN);
+        assertThat(event.getFormattedMessage())
+            .contains(ConflictFailure.class.getName())
+            .contains("409")
+            .contains("conflict");
+        assertThat(event.getThrowableProxy()).isNull();
+      }
+    }
+
+    @Test
+    @DisplayName("A 5xx is still an ERROR with its stack trace")
+    void serverErrorStaysAtError() throws Exception {
+      try (CapturedLog log = CapturedLog.of(CompletableFuturePathReturnValueHandler.class)) {
+        handler.handleReturnValue(
+            Path.futureFailed(new UnavailableFailure()), returnType, mavContainer, webRequest);
+
+        await()
+            .atMost(Duration.ofSeconds(2))
+            .untilAsserted(() -> assertThat(log.events()).hasSize(1));
+        ILoggingEvent event = log.events().get(0);
+        assertThat(event.getLevel()).isEqualTo(Level.ERROR);
+        assertThat(event.getThrowableProxy().getClassName())
+            .isEqualTo(UnavailableFailure.class.getName());
+      }
     }
   }
 
