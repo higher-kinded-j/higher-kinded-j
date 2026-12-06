@@ -276,7 +276,7 @@ RetryPolicy hinted = RetryPolicy.exponentialBackoffWithJitter(3, Duration.ofMill
 | A duration | That duration, with no jitter, capped at `maxDelay`. A negative one waits no time. |
 | `Optional.empty()` | As the backoff schedule says |
 
-The cap matters, because the server chose the hint. `maxDelay` is what stops a `Retry-After` of one day from holding the retry for a day. The fixed, exponential and linear factories cap at 5 minutes, or at a fixed policy's own delay when that is longer. The cap is per wait, so on a request path, put a timeout round the retry to bound the whole call, as [The Correct Order](combined.md#the-correct-order) shows. Whether to retry an open circuit's rejection at all is a separate choice, which [Combining with Retry](circuit_breaker.md#combining-with-retry) covers.
+The cap matters, because the server chose the hint. `maxDelay` is what stops a `Retry-After` of one day from holding the retry for a day. The fixed, exponential and linear factories cap at 5 minutes, or at a fixed policy's own delay when that is longer. A wait the cap cuts short retries before the server asked, and may be turned away again. The cap is per wait, so on a request path, put a timeout round the retry to bound the whole call, as [The Correct Order](combined.md#the-correct-order) shows. Whether to retry an open circuit's rejection at all is a separate choice, which [Combining with Retry](circuit_breaker.md#combining-with-retry) covers.
 
 ### A Wait the Typed Error Carries {#a-wait-the-typed-error-carries}
 
@@ -294,7 +294,7 @@ VResultPath<OrderError, Reservation> resilient =
             policy);
 ```
 
-`EitherPath.withRetry(step, retryOn, delayHint, policy)` is the eager form. The function reads only a `Left` the predicate selects. The policy's own `delayFrom` still reads a thrown exception.
+`EitherPath.withRetry(step, retryOn, delayHint, policy)` is the eager form. Only the function reads a selected `Left`, even when the policy has its own `delayFrom`, and an empty answer follows the backoff schedule. The policy's `delayFrom` reads only a thrown exception.
 
 An error type that implements `RetryAfterHint` needs no function:
 
@@ -313,7 +313,7 @@ sealed interface OrderError {
 }
 ```
 
-A policy given `delayFrom(RetryAfterHint::read)` then reads such a `Left` on the plain typed `withRetry`, as it reads a failure:
+A policy given `delayFrom(RetryAfterHint::read)` then reads such a `Left` on the plain typed `withRetry`, as it reads a failure. The `Left` reaches the policy's hint as an internal exception that implements `RetryAfterHint`, so a hint of your own should test with `instanceof` rather than cast:
 
 <!-- verify -->
 ```java

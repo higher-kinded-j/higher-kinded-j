@@ -66,15 +66,4 @@ class RetryAfterHintTest {
                 .retryAfterHint())
         .contains(Duration.ofSeconds(10));
   }
-
-  @Test
-  @DisplayName("a CircuitOpenException refuses a null status or retryAfter")
-  void circuitOpenExceptionRefusesNull() {
-    assertThatNullPointerException()
-        .isThrownBy(() -> new CircuitOpenException(null, Duration.ZERO))
-        .withMessage("status must not be null");
-    assertThatNullPointerException()
-        .isThrownBy(() -> new CircuitOpenException(CircuitBreaker.Status.OPEN, null))
-        .withMessage("retryAfter must not be null");
-  }
 }

@@ -23,6 +23,7 @@ import org.higherkindedj.hkt.vtask.VTask;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 /**
  * Test suite for {@link RailwayRetry}, the typed-error retry lowering shared by {@link EitherPath}
@@ -402,6 +403,10 @@ class RailwayRetryTest {
 
   @Nested
   @DisplayName("executeEither() and retryTaskEither() - typed delay hints")
+  @Timeout(
+      value = 10,
+      threadMode =
+          Timeout.ThreadMode.SEPARATE_THREAD) // a hint that is ignored waits out a long schedule
   class TypedDelayHintTests {
 
     /** A typed error that says how long to wait, as a decoded 503 would. */

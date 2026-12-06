@@ -186,7 +186,7 @@ Resource<Lock> lock = Resource.make(
 
 ## Retry
 
-**Definition:** A resilience pattern that runs a failed operation again after a short wait, on the belief that transient failures (a network blip, a database failover) will clear if given time. A `RetryPolicy` sets how many attempts to make, how long to wait between them (fixed, linear, or exponential backoff, optionally with jitter), and which failures are worth retrying. Applied as `withRetry` in the resilience vocabulary. On the typed-error carriers a business `Left` is a value, not a failure, so it is never retried.
+**Definition:** A resilience pattern that runs a failed operation again after a short wait, on the belief that transient failures (a network blip, a database failover) will clear if given time. A `RetryPolicy` sets how many attempts to make, how long to wait between them (fixed, linear, or exponential backoff, optionally with jitter), and which failures are worth retrying. The failure can name its own wait instead, such as a server's `Retry-After`. Applied as `withRetry` in the resilience vocabulary. On the typed-error carriers a business `Left` is a value, not a failure, so it is never retried.
 
 **Related:** [Retry](../resilience/retry.md), [Resilience Combinators](#resilience-combinators), [Circuit Breaker](#circuit-breaker)
 

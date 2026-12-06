@@ -656,8 +656,8 @@ public final class EitherPath<E, A> implements Recoverable<EitherPath<? extends 
    * Ordering note: the default policy predicate retries every exception, so a retry wrapped around
    * {@link #withCircuitBreaker(Supplier, CircuitBreaker)} will also retry {@link
    * CircuitOpenException} against an open circuit - exclude it via {@link RetryPolicy#retryIf},
-   * place the breaker outside the retry, or let each retry wait for the circuit with {@code
-   * delayFrom(RetryAfterHint::read)}.
+   * place the breaker outside the retry, or, where the caller can afford to wait (a batch job,
+   * say), let each retry wait for the circuit with {@code delayFrom(RetryAfterHint::read)}.
    *
    * @param step produces a fresh attempt each invocation; must not be null
    * @param policy the retry policy; must not be null
@@ -686,13 +686,14 @@ public final class EitherPath<E, A> implements Recoverable<EitherPath<? extends 
    * Ordering note: the default policy predicate retries every exception, so a retry wrapped around
    * {@link #withCircuitBreaker(Supplier, CircuitBreaker)} will also retry {@link
    * CircuitOpenException} against an open circuit - exclude it via {@link RetryPolicy#retryIf},
-   * place the breaker outside the retry, or let each retry wait for the circuit with {@code
-   * delayFrom(RetryAfterHint::read)}.
+   * place the breaker outside the retry, or, where the caller can afford to wait (a batch job,
+   * say), let each retry wait for the circuit with {@code delayFrom(RetryAfterHint::read)}.
    *
    * <p>A policy given {@code delayFrom(RetryAfterHint::read)} reads a selected {@code Left} that
-   * implements {@link RetryAfterHint} as it reads a failure. To read the wait from any typed error
-   * with a function of your own, use {@link #withRetry(Supplier, Predicate, Function,
-   * RetryPolicy)}.
+   * implements {@link RetryAfterHint} as it reads a failure; a hint of its own that answers every
+   * failure answers for a selected {@code Left} too, as {@link RetryPolicy#delayFrom} describes. To
+   * read the wait from any typed error with a function of your own, use {@link #withRetry(Supplier,
+   * Predicate, Function, RetryPolicy)}.
    *
    * @param step produces a fresh attempt each invocation; must not be null
    * @param retryOn selects which typed errors are transient enough to retry; must not be null

@@ -260,8 +260,7 @@ public final class Retry {
 
         // The failure's hint, where the policy reads one, else the backoff schedule
         Optional<Duration> hint = policy.hintedDelay(t);
-        Duration delay =
-            hint.isPresent() ? policy.cappedHint(hint.get()) : policy.delayForAttempt(attempts);
+        Duration delay = hint.isPresent() ? hint.get() : policy.delayForAttempt(attempts);
         @Nullable Consumer<RetryEvent> listener = policy.retryListener();
         if (listener != null) {
           listener.accept(

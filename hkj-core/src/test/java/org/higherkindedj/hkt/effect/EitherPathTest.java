@@ -24,6 +24,7 @@ import org.higherkindedj.hkt.resilience.RetryPolicy;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 /**
  * Comprehensive test suite for EitherPath.
@@ -1094,6 +1095,10 @@ class EitherPathTest {
     @Test
     @DisplayName(
         "withRetry(step, retryOn, delayHint, policy): a selected Left's hint sets the wait")
+    @Timeout(
+        value = 10,
+        threadMode =
+            Timeout.ThreadMode.SEPARATE_THREAD) // a hint that is ignored waits out a long schedule
     void selectedLeftHintSetsTheWait() {
       List<RetryEvent> events = new ArrayList<>();
       AtomicInteger attempts = new AtomicInteger();

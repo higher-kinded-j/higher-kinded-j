@@ -2499,6 +2499,10 @@ class VResultPathTest {
 
     @Test
     @DisplayName("withRetry(retryOn, delayHint, policy): a selected Left's hint sets the wait")
+    @Timeout(
+        value = 10,
+        threadMode =
+            Timeout.ThreadMode.SEPARATE_THREAD) // a hint that is ignored waits out a long schedule
     void selectedLeftHintSetsTheWait() {
       List<RetryEvent> events = new ArrayList<>();
       AtomicInteger attempts = new AtomicInteger();

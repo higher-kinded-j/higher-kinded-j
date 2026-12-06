@@ -157,8 +157,7 @@ Precedence: `@OnStatus` (per method) beats the global mapping beats the declared
 <!-- verify -->
 ```java
 Either<ApiError, UserDto> result =
-    users.create(body)
-        .withRetry(RetryPolicy.exponentialBackoffWithJitter(3, Duration.ofMillis(100)))
+    users.create(body)                  // a POST: breaker and timeout, but no retry
         .withCircuitBreaker(breaker)
         .timeout(Duration.ofSeconds(2))
         .unsafeRun();

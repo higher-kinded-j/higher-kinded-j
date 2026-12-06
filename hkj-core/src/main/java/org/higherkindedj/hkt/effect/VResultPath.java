@@ -893,7 +893,8 @@ public final class VResultPath<E, A>
    * Ordering note: the default policy predicate retries every exception, so chaining {@code
    * .withCircuitBreaker(cb).withRetry(policy)} will also retry {@link CircuitOpenException} against
    * an open circuit - exclude it via {@link RetryPolicy#retryIf}, chain the breaker after the
-   * retry, or let each retry wait for the circuit with {@code delayFrom(RetryAfterHint::read)}.
+   * retry, or, where the caller can afford to wait (a batch job, say), let each retry wait for the
+   * circuit with {@code delayFrom(RetryAfterHint::read)}.
    *
    * @param policy the retry policy; must not be null
    * @return a new path with retry behaviour (non-null)
@@ -917,12 +918,14 @@ public final class VResultPath<E, A>
    * Ordering note: the default policy predicate retries every exception, so chaining {@code
    * .withCircuitBreaker(cb).withRetry(retryOn, policy)} will also retry {@link
    * CircuitOpenException} against an open circuit - exclude it via {@link RetryPolicy#retryIf},
-   * chain the breaker after the retry, or let each retry wait for the circuit with {@code
-   * delayFrom(RetryAfterHint::read)}.
+   * chain the breaker after the retry, or, where the caller can afford to wait (a batch job, say),
+   * let each retry wait for the circuit with {@code delayFrom(RetryAfterHint::read)}.
    *
    * <p>A policy given {@code delayFrom(RetryAfterHint::read)} reads a selected {@code Left} that
-   * implements {@link RetryAfterHint} as it reads a failure. To read the wait from any typed error
-   * with a function of your own, use {@link #withRetry(Predicate, Function, RetryPolicy)}.
+   * implements {@link RetryAfterHint} as it reads a failure; a hint of its own that answers every
+   * failure answers for a selected {@code Left} too, as {@link RetryPolicy#delayFrom} describes. To
+   * read the wait from any typed error with a function of your own, use {@link
+   * #withRetry(Predicate, Function, RetryPolicy)}.
    *
    * @param retryOn selects which typed errors are transient enough to retry; must not be null
    * @param policy the retry policy; must not be null

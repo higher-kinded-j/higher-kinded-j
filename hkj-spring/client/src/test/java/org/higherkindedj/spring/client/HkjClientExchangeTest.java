@@ -28,6 +28,7 @@ import org.higherkindedj.hkt.resilience.RetryPolicy;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -158,6 +159,10 @@ class HkjClientExchangeTest {
 
     @Test
     @DisplayName("a 503 that is not an envelope is retried after its Retry-After")
+    @Timeout(
+        value = 10,
+        threadMode =
+            Timeout.ThreadMode.SEPARATE_THREAD) // a hint that is ignored waits out a long schedule
     void undecodable503RetriedAfterItsRetryAfter() {
       AtomicInteger calls = new AtomicInteger();
       Supplier<ResponseEntity<UserDto>> unavailableOnce =

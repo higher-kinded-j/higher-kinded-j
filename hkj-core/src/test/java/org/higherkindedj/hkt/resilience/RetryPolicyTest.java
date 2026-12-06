@@ -61,8 +61,11 @@ class RetryPolicyTest {
       assertThat(RetryPolicy.fixed(3, Duration.ofMinutes(10)).maxDelay())
           .isEqualTo(Duration.ofMinutes(10));
       // A server's 30 seconds is honoured by a fixed 100 ms policy
-      assertThat(RetryPolicy.fixed(3, Duration.ofMillis(100)).cappedHint(Duration.ofSeconds(30)))
-          .isEqualTo(Duration.ofSeconds(30));
+      assertThat(
+              RetryPolicy.fixed(3, Duration.ofMillis(100))
+                  .delayFrom(_ -> Optional.of(Duration.ofSeconds(30)))
+                  .hintedDelay(new IOException()))
+          .contains(Duration.ofSeconds(30));
       // The schedule itself is unchanged
       assertThat(RetryPolicy.fixed(3, Duration.ofMinutes(10)).delayForAttempt(2))
           .isEqualTo(Duration.ofMinutes(10));
@@ -615,12 +618,14 @@ class RetryPolicyTest {
       RetryPolicy policy =
           RetryPolicy.exponentialBackoff(3, Duration.ofMillis(100))
               .withMaxDelay(Duration.ofSeconds(30));
+      Function<Duration, Optional<Duration>> hinted =
+          wait -> policy.delayFrom(_ -> Optional.of(wait)).hintedDelay(new IOException());
 
-      assertThat(policy.cappedHint(Duration.ofSeconds(10))).isEqualTo(Duration.ofSeconds(10));
-      assertThat(policy.cappedHint(Duration.ofSeconds(30))).isEqualTo(Duration.ofSeconds(30));
-      assertThat(policy.cappedHint(Duration.ofHours(1))).isEqualTo(Duration.ofSeconds(30));
-      assertThat(policy.cappedHint(Duration.ZERO)).isEqualTo(Duration.ZERO);
-      assertThat(policy.cappedHint(Duration.ofSeconds(-3))).isEqualTo(Duration.ZERO);
+      assertThat(hinted.apply(Duration.ofSeconds(10))).contains(Duration.ofSeconds(10));
+      assertThat(hinted.apply(Duration.ofSeconds(30))).contains(Duration.ofSeconds(30));
+      assertThat(hinted.apply(Duration.ofHours(1))).contains(Duration.ofSeconds(30));
+      assertThat(hinted.apply(Duration.ZERO)).contains(Duration.ZERO);
+      assertThat(hinted.apply(Duration.ofSeconds(-3))).contains(Duration.ZERO);
     }
   }
 

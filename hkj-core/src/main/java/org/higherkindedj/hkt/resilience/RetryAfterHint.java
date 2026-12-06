@@ -22,8 +22,9 @@ import java.util.Optional;
  *
  * <p>{@link CircuitOpenException} carries one: the time before the circuit lets a call through. A
  * typed error can carry one too. A policy that reads hints with {@link #read} reads a {@code Left}
- * that {@code VResultPath.withRetry(retryOn, policy)} retries, as it reads a failure; the typed
- * overload {@code withRetry(retryOn, RetryAfterHint::read, policy)} reads it whatever the policy.
+ * that a railway-aware {@code withRetry(retryOn, policy)} on {@code VResultPath} or {@code
+ * EitherPath} retries, as it reads a failure; the typed overload {@code withRetry(retryOn,
+ * RetryAfterHint::read, policy)} reads it whatever the policy.
  *
  * @see RetryPolicy#delayFrom
  */

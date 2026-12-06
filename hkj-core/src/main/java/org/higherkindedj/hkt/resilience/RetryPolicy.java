@@ -392,8 +392,16 @@ public final class RetryPolicy {
    *     .withMaxDelay(Duration.ofMinutes(1));
    * }</pre>
    *
+   * <p>A railway-aware {@code withRetry(retryOn, policy)} asks the hint of each {@code Left} it
+   * retries too. The {@code Left} arrives as an internal exception that implements {@link
+   * RetryAfterHint} with the {@code Left}'s own hint, and that the policy's predicate never sees.
+   * So test with {@code instanceof} rather than cast, and expect a hint that answers every failure
+   * to answer for those {@code Left}s too. The typed {@code withRetry(retryOn, delayHint, policy)}
+   * keeps them from this hint.
+   *
    * <p>The {@link RetryEvent} for a retry says which of the two gave its delay. The cap is per
-   * wait: to bound the whole retry, put a timeout round it.
+   * wait: to bound the whole retry, put a timeout round it. A wait the cap cuts short retries
+   * before the server asked, and may be turned away again.
    *
    * @param hint reads the wait from a failure, or gives empty to follow the schedule; must not be
    *     null, and must not return null: a null result fails the retried computation with a {@link
@@ -474,7 +482,8 @@ public final class RetryPolicy {
 
   /**
    * Returns the wait this policy's {@linkplain #delayFrom hint} reads from the given failure, as
-   * the hint gives it, before {@link #maxDelay()} caps it. A policy given no hint reads none.
+   * {@link Retry} waits it: capped at {@link #maxDelay()}, and never negative. A policy given no
+   * hint reads none, and leaves the wait to {@link #delayForAttempt}.
    *
    * @param failure the failure to read; must not be null
    * @return the hinted wait, or empty when the backoff schedule decides
@@ -482,11 +491,12 @@ public final class RetryPolicy {
    */
   public Optional<Duration> hintedDelay(Throwable failure) {
     Objects.requireNonNull(failure, "failure must not be null");
-    return Objects.requireNonNull(delayHint.apply(failure), "delayFrom hint must not return null");
+    return Objects.requireNonNull(delayHint.apply(failure), "delayFrom hint must not return null")
+        .map(this::capped);
   }
 
-  /** A hinted wait as {@link Retry} waits it: capped at {@link #maxDelay()}, and never negative. */
-  Duration cappedHint(Duration hint) {
+  // A hinted wait capped at maxDelay, and never negative
+  private Duration capped(Duration hint) {
     Duration capped = hint.compareTo(maxDelay) > 0 ? maxDelay : hint;
     return capped.isNegative() ? Duration.ZERO : capped;
   }

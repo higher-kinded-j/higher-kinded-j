@@ -15,6 +15,7 @@ import org.higherkindedj.hkt.resilience.RetryEvent.DelaySource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 /**
  * Comprehensive test suite for Retry utility class.
@@ -546,6 +547,10 @@ class RetryTest {
 
   @Nested
   @DisplayName("Delay Hints")
+  @Timeout(
+      value = 10,
+      threadMode =
+          Timeout.ThreadMode.SEPARATE_THREAD) // a hint that is ignored waits out a long schedule
   class DelayHintTests {
 
     /** A failure that names its own wait, as a remote service's Retry-After does. */

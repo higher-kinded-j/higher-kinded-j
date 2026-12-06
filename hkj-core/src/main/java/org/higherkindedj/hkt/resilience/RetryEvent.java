@@ -25,9 +25,9 @@ import java.util.Objects;
  * }</pre>
  *
  * @param attemptNumber the 1-based attempt number that just failed
- * @param lastException the exception that triggered this retry
- * @param nextDelay the delay before the next attempt
- * @param timestamp when this event occurred
+ * @param lastException the exception that triggered this retry; must not be null
+ * @param nextDelay the delay before the next attempt; must not be null
+ * @param timestamp when this event occurred; must not be null
  * @param delaySource where {@code nextDelay} came from: the policy's backoff schedule, or the
  *     failure's hint; must not be null
  * @see RetryPolicy#onRetry(java.util.function.Consumer)
