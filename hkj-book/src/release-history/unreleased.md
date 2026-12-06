@@ -5,7 +5,8 @@ _Not released yet: these changes are on `main`, and the `latest` book describes 
 To try them, depend on `0.7.0-SNAPSHOT` from the snapshots repository, as [Gradle SNAPSHOT Configuration](../tooling/manual_setup.md#gradle-snapshot-configuration) shows.
 
 ~~~admonish info title="At a glance"
-- **Nothing has changed since 0.6.0 yet.** The [0.6.0 notes](v0_6_0.md) describe the latest release.
+- **A list or set that `Monoids` and `Semigroups` combine cannot be changed**, so a change to one no longer shows in every value that shares it.
+- **A configured HTTP status outside 100 to 999 stops the application at startup**, where it used to wait for the first response that needed it.
 ~~~
 
 ---
