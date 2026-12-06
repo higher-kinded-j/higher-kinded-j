@@ -21,7 +21,7 @@ To try them, depend on `0.7.0-SNAPSHOT` from the snapshots repository, as [Gradl
 
 ## Effect Paths {#effect-paths}
 
-- **A retry can wait as long as the failure asks** ([#800](https://github.com/higher-kinded-j/higher-kinded-j/issues/800)). `RetryPolicy.delayFrom(RetryAfterHint::of)` waits for a server's `Retry-After` or an open circuit's time left instead of the backoff delay, and `maxDelay` caps it. The HTTP client's undecodable 429 or 503 carries its header, and the typed `withRetry` overloads read a wait from a `Left`. See [Letting the Failure Choose the Delay](../resilience/retry.md#letting-the-failure-choose-the-delay).
+- **A retry can wait as long as the failure asks** ([#800](https://github.com/higher-kinded-j/higher-kinded-j/issues/800)). `RetryPolicy.delayFrom(RetryAfterHint::read)` waits for a server's `Retry-After` or an open circuit's time left instead of the backoff, capped at `maxDelay`. The HTTP client's undecodable error keeps the header, and a typed `withRetry` reads a wait from a `Left`. See [Letting the Failure Choose the Delay](../resilience/retry.md#letting-the-failure-choose-the-delay).
 
 ---
 
@@ -51,8 +51,8 @@ To try them, depend on `0.7.0-SNAPSHOT` from the snapshots repository, as [Gradl
 
 - **A list or set that `Monoids.list()`, `Monoids.set()`, `Semigroups.list()` or `Semigroups.set()` combines cannot be changed** ([#1700](https://github.com/higher-kinded-j/higher-kinded-j/issues/1700)). A change to one, such as `path.written().add(...)` after a `via`, showed in every value that shared it. It now throws `UnsupportedOperationException`, as does the set from `SelectiveAnalyzer.collectPossibleEffects`. Copy first, or append with `tell`.
 - **A configured status outside 100 to 999 stops the application at startup** ([#1659](https://github.com/higher-kinded-j/higher-kinded-j/issues/1659)). This covers every entry of `hkj.web.error-status-mappings`, `hkj.web.either.default-error-status` and its legacy alias, and each handler's own status: `hkj.web.maybe-nothing-status`, `hkj.web.try-failure-status`, `hkj.web.validation-invalid-status`, `hkj.web.validation-field-error-status`, `hkj.web.io-failure-status`, `hkj.web.async-failure-status`, `hkj.web.vtask-failure-status`, `hkj.web.vstream-failure-status` and `hkj.web.free-path-failure-status`, even a value no response ever reached. Correct the value, or take it out so the default applies.
-
-- **`RetryPolicy.fixed` caps a wait at 5 minutes, not at its own delay** ([#800](https://github.com/higher-kinded-j/higher-kinded-j/issues/800)). Its `maxDelay()` is now 5 minutes, or the delay when that is longer, so a hint can ask for more. A fixed policy's own waits are unchanged, unless it also sets a `withBackoffMultiplier` greater than 1, whose waits now grow to that cap.
+- **`RetryPolicy.fixed` caps a wait at 5 minutes, not at its own delay** ([#800](https://github.com/higher-kinded-j/higher-kinded-j/issues/800)). Its `maxDelay()` is now 5 minutes, or the delay when longer, so a hint can ask for more. Its own waits change only with a `withBackoffMultiplier` over 1 or a longer `withInitialDelay`, and now grow to the new cap. To keep the old cap, add `.withMaxDelay(delay)`.
+- **`CircuitOpenException` and `RetryEvent` refuse a null** ([#800](https://github.com/higher-kinded-j/higher-kinded-j/issues/800)). Building either with a null argument now throws `NullPointerException`, naming the argument. The library never passes one, so only code that builds them itself can notice.
 
 ### What stops a build that compiled {#build-changes}
 

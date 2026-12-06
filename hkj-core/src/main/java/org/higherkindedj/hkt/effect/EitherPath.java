@@ -655,8 +655,9 @@ public final class EitherPath<E, A> implements Recoverable<EitherPath<? extends 
    * <p>Do not wrap a non-idempotent step (e.g. a payment): retry re-invokes the whole supplier.
    * Ordering note: the default policy predicate retries every exception, so a retry wrapped around
    * {@link #withCircuitBreaker(Supplier, CircuitBreaker)} will also retry {@link
-   * CircuitOpenException} against an open circuit - exclude it via {@link RetryPolicy#retryIf} or
-   * place the breaker outside the retry.
+   * CircuitOpenException} against an open circuit - exclude it via {@link RetryPolicy#retryIf},
+   * place the breaker outside the retry, or let each retry wait for the circuit with {@code
+   * delayFrom(RetryAfterHint::read)}.
    *
    * @param step produces a fresh attempt each invocation; must not be null
    * @param policy the retry policy; must not be null
@@ -684,11 +685,14 @@ public final class EitherPath<E, A> implements Recoverable<EitherPath<? extends 
    * <p>Do not wrap a non-idempotent step (e.g. a payment): retry re-invokes the whole supplier.
    * Ordering note: the default policy predicate retries every exception, so a retry wrapped around
    * {@link #withCircuitBreaker(Supplier, CircuitBreaker)} will also retry {@link
-   * CircuitOpenException} against an open circuit - exclude it via {@link RetryPolicy#retryIf} or
-   * place the breaker outside the retry.
+   * CircuitOpenException} against an open circuit - exclude it via {@link RetryPolicy#retryIf},
+   * place the breaker outside the retry, or let each retry wait for the circuit with {@code
+   * delayFrom(RetryAfterHint::read)}.
    *
-   * <p>To let a selected {@code Left} say how long to wait, use {@link #withRetry(Supplier,
-   * Predicate, Function, RetryPolicy)}.
+   * <p>A policy given {@code delayFrom(RetryAfterHint::read)} reads a selected {@code Left} that
+   * implements {@link RetryAfterHint} as it reads a failure. To read the wait from any typed error
+   * with a function of your own, use {@link #withRetry(Supplier, Predicate, Function,
+   * RetryPolicy)}.
    *
    * @param step produces a fresh attempt each invocation; must not be null
    * @param retryOn selects which typed errors are transient enough to retry; must not be null
@@ -715,14 +719,21 @@ public final class EitherPath<E, A> implements Recoverable<EitherPath<? extends 
    *
    * <p>Before retrying a selected {@code Left}, the step's retry asks {@code delayHint}. A present
    * duration is the wait, capped at the policy's {@link RetryPolicy#maxDelay() maximum delay}; an
-   * empty one leaves the wait to the policy's backoff schedule. A thrown exception's wait is read
-   * by the policy's own {@link RetryPolicy#delayFrom hint}, if it has one. {@link
-   * RetryAfterHint#of} reads an error type that implements {@link RetryAfterHint}:
+   * empty one leaves the wait to the policy's backoff schedule. A {@code Left}'s wait is read by
+   * {@code delayHint} alone, and a thrown exception's by the policy's own {@link
+   * RetryPolicy#delayFrom hint}, if it has one. A hint that throws ends the retry with its
+   * exception. Any function from the error to its wait will do, such as one that reads a field the
+   * server sent:
    *
    * <pre>{@code
    * EitherPath<ApiError, Items> items = EitherPath.withRetry(
-   *     () -> searchItems(query), ApiError::isTransient, RetryAfterHint::of, policy);
+   *     () -> searchItems(query),
+   *     e -> e instanceof RateLimited,
+   *     e -> e instanceof RateLimited r ? Optional.of(r.retryAfter()) : Optional.empty(),
+   *     policy);
    * }</pre>
+   *
+   * <p>{@link RetryAfterHint#read} reads an error type that implements {@link RetryAfterHint}.
    *
    * <p>Do not wrap a non-idempotent step (e.g. a payment): retry re-invokes the whole supplier.
    *

@@ -53,10 +53,10 @@ public record ClientErrorResponse(
    *
    * <p>Both forms are understood: a delta-seconds value (e.g. {@code "30"}) and an HTTP-date (e.g.
    * {@code "Wed, 21 Oct 2026 07:28:00 GMT"}), the latter resolved against the current time and
-   * never negative. This is the hook a custom {@link ResponseErrorDecoder} (or an {@code
-   * eitherVTask} caller) can use to honour a server's back-off hint — e.g. seeding a {@code
-   * RetryPolicy} or {@code VTaskPath.withRetry} — typically emitted by an {@code HttpHeaderCarrier}
-   * error on a 429 or 503.
+   * never negative. The default decoder keeps it on the {@link ResponseErrorDecodeException} it
+   * raises for a body it cannot decode, which a {@code RetryPolicy} given {@code
+   * delayFrom(RetryAfterHint::read)} reads. A custom {@link ResponseErrorDecoder} can copy it into
+   * the typed error, for a railway-aware {@code withRetry} to read.
    *
    * @return the retry-after duration, or empty when the header is absent or unparseable
    */

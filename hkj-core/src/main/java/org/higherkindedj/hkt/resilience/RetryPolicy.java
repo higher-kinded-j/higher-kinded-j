@@ -22,8 +22,9 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>The wait before a retry comes from the backoff schedule, by attempt number, unless the policy
  * reads a hint from the failure: {@link #delayFrom} gives it a function that may name the wait,
- * such as {@link RetryAfterHint#of}, which reads a server's {@code Retry-After} or an open
- * circuit's time left. A hinted wait replaces the scheduled one, and {@link #maxDelay()} caps both.
+ * such as {@link RetryAfterHint#read}, which reads a server's {@code Retry-After} or an open
+ * circuit's time left. A hinted wait replaces the scheduled one, and {@link #maxDelay()} caps it,
+ * as it caps the schedule's growth.
  *
  * <h2>Built-in Policies</h2>
  *
@@ -350,7 +351,8 @@ public final class RetryPolicy {
    * Returns a copy of this policy with a retry event listener.
    *
    * <p>The listener is called before each retry attempt with a {@link RetryEvent} containing
-   * details about the failed attempt: attempt number, exception, and next delay.
+   * details about the failed attempt: attempt number, exception, next delay, and whether that delay
+   * came from the backoff schedule or the failure's {@linkplain #delayFrom hint}.
    *
    * @param listener the listener to notify on each retry; must not be null
    * @return a new RetryPolicy with the retry listener
@@ -376,19 +378,22 @@ public final class RetryPolicy {
    * lets a call through.
    *
    * <p>When a failure is to be retried, the policy asks {@code hint} first. A present duration is
-   * the wait, with no jitter, a negative one counting as none; an empty one leaves the wait to the
-   * backoff schedule. {@link #maxDelay()} caps both, so a hint cannot hold the retry for longer
-   * than the policy allows. A hint replaces any given before, and the policy asks it only of a
-   * failure it retries. {@link RetryAfterHint#of} reads every failure that implements {@link
-   * RetryAfterHint}:
+   * the wait, with no jitter, capped at {@link #maxDelay()}, so a server cannot hold the retry for
+   * longer than the policy allows; a negative one waits no time. An empty one leaves the wait to
+   * the backoff schedule. A hint replaces any given before, and the policy asks it only of a
+   * failure it retries. A hint that throws ends the retry with its exception. {@link
+   * RetryAfterHint#read} reads every failure that implements {@link RetryAfterHint}, and a typed
+   * {@code Left} that implements it when a railway-aware {@code withRetry(retryOn, policy)} retries
+   * it:
    *
    * <pre>{@code
    * RetryPolicy policy = RetryPolicy.exponentialBackoffWithJitter(3, Duration.ofMillis(100))
-   *     .delayFrom(RetryAfterHint::of)
+   *     .delayFrom(RetryAfterHint::read)
    *     .withMaxDelay(Duration.ofMinutes(1));
    * }</pre>
    *
-   * <p>The {@link RetryEvent} for a retry says which of the two gave its delay.
+   * <p>The {@link RetryEvent} for a retry says which of the two gave its delay. The cap is per
+   * wait: to bound the whole retry, put a timeout round it.
    *
    * @param hint reads the wait from a failure, or gives empty to follow the schedule; must not be
    *     null, and must not return null: a null result fails the retried computation with a {@link
@@ -475,7 +480,7 @@ public final class RetryPolicy {
    * @return the hinted wait, or empty when the backoff schedule decides
    * @throws NullPointerException if failure is null, or if the hint returns null
    */
-  public Optional<Duration> delayHint(Throwable failure) {
+  public Optional<Duration> hintedDelay(Throwable failure) {
     Objects.requireNonNull(failure, "failure must not be null");
     return Objects.requireNonNull(delayHint.apply(failure), "delayFrom hint must not return null");
   }

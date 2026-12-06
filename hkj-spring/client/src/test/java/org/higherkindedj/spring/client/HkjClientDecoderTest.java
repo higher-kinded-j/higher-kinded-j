@@ -235,7 +235,7 @@ class HkjClientDecoderTest {
       assertThat(ex.responseBody()).isEqualTo("down");
       assertThat(ex.getMessage()).contains("503");
       assertThat(ex.retryAfterHint()).contains(Duration.ofSeconds(30));
-      assertThat(RetryAfterHint.of(ex)).contains(Duration.ofSeconds(30));
+      assertThat(RetryAfterHint.read(ex)).contains(Duration.ofSeconds(30));
       assertThat(new ResponseErrorDecodeException(response("x"), null).retryAfterHint()).isEmpty();
     }
 

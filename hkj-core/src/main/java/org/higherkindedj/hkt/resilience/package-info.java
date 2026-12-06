@@ -14,6 +14,8 @@
  *   <li>{@link org.higherkindedj.hkt.resilience.Retry} - Utility for executing with retry
  *   <li>{@link org.higherkindedj.hkt.resilience.RetryExhaustedException} - Exception when retries
  *       are exhausted
+ *   <li>{@link org.higherkindedj.hkt.resilience.RetryAfterHint} - A failure that names its own wait
+ *       before a retry, such as a server's {@code Retry-After}
  * </ul>
  *
  * <h2>Example Usage</h2>

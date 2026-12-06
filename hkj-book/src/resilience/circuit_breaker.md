@@ -232,7 +232,21 @@ VTask<String> resilient = Retry.retryTask(
         .retryIf(ex -> !(ex instanceof CircuitOpenException)));
 ```
 
-Note the retry predicate: `CircuitOpenException` should *not* be retried, because the circuit breaker has already determined the service is unhealthy. A service may guard such a call again with the same breaker; the inner guard still counts each attempt, as [The State Machine](#the-state-machine) describes. [Combined Patterns](combined.md) introduces `ResilienceBuilder`, which applies this ordering for you without manual wiring.
+Note the retry predicate: on a request path, `CircuitOpenException` should *not* be retried, because the circuit breaker has already determined the service is unhealthy.
+
+A caller that can afford to wait, such as a batch job, may retry the rejection instead. Give the policy `delayFrom(RetryAfterHint::read)`, and each retry waits for the circuit's time left rather than for its backoff, so it does not arrive early only to be turned away again:
+
+<!-- verify -->
+```java
+// A batch job that can wait: each retry waits for the circuit to half-open
+VTask<String> patient = Retry.retryTask(
+    paymentBreaker.protect(VTask.of(() -> paymentService.get(url))),
+    RetryPolicy.fixed(5, Duration.ofSeconds(1))
+        .delayFrom(RetryAfterHint::read)
+        .withMaxDelay(Duration.ofMinutes(2)));
+```
+
+A service may guard such a call again with the same breaker; the inner guard still counts each attempt, as [The State Machine](#the-state-machine) describes. [Combined Patterns](combined.md) introduces `ResilienceBuilder`, which applies this ordering for you without manual wiring.
 
 ~~~admonish info title="Key Takeaways"
 * **Three states**: CLOSED counts consecutive failures and opens at `failureThreshold`; OPEN rejects instantly for `openDuration`

@@ -401,7 +401,7 @@ class RailwayRetryTest {
   }
 
   @Nested
-  @DisplayName("typed delay hints")
+  @DisplayName("executeEither() and retryTaskEither() - typed delay hints")
   class TypedDelayHintTests {
 
     /** A typed error that says how long to wait, as a decoded 503 would. */
@@ -426,7 +426,7 @@ class RailwayRetryTest {
           RailwayRetry.executeEither(
               policy,
               e -> e instanceof Unavailable,
-              RetryAfterHint::of,
+              RetryAfterHint::read,
               () ->
                   switch (attempts.incrementAndGet()) {
                     case 1 -> Either.left(new Unavailable(Duration.ofMillis(2)));
@@ -490,15 +490,51 @@ class RailwayRetryTest {
     }
 
     @Test
-    @DisplayName("the policy's own hint never reads the signal that carries a selected Left")
-    void policyHintNeverSeesTheSignal() {
+    @DisplayName("a policy that reads hints reads a selected Left that carries one")
+    void policyHintReadsAHintingLeft() {
+      List<RetryEvent> events = new ArrayList<>();
+      RetryPolicy policy =
+          RetryPolicy.fixed(3, Duration.ofMillis(1))
+              .delayFrom(RetryAfterHint::read)
+              .onRetry(events::add);
+      AtomicInteger attempts = new AtomicInteger();
+
+      Either<Object, Integer> result =
+          RailwayRetry.executeEither(
+              policy,
+              e -> true,
+              () ->
+                  switch (attempts.incrementAndGet()) {
+                    case 1 -> Either.left(new Unavailable(Duration.ofMillis(2)));
+                    case 2 -> Either.left("no hint here");
+                    default -> Either.right(6);
+                  });
+
+      assertThat(result.getRight()).isEqualTo(6);
+      assertThat(events)
+          .extracting(RetryEvent::nextDelay, RetryEvent::delaySource)
+          .containsExactly(
+              tuple(Duration.ofMillis(2), DelaySource.HINT),
+              tuple(Duration.ofMillis(1), DelaySource.BACKOFF));
+      // A listener reads the same hint from the event's internal signal
+      assertThat(RetryAfterHint.read(events.getFirst().lastException()))
+          .contains(Duration.ofMillis(2));
+    }
+
+    @Test
+    @DisplayName("a typed hint, not the policy's, reads a selected Left")
+    void typedHintAloneReadsALeft() {
       List<RetryEvent> events = new ArrayList<>();
       RetryPolicy policy =
           RetryPolicy.fixed(2, Duration.ofMillis(1))
               .delayFrom(t -> Optional.of(Duration.ofMinutes(1)))
               .onRetry(events::add);
 
-      RailwayRetry.executeEither(policy, e -> true, () -> Either.left("transient"));
+      RailwayRetry.executeEither(
+          policy,
+          e -> true,
+          e -> Optional.empty(),
+          () -> Either.left(new Unavailable(Duration.ofMinutes(1))));
 
       assertThat(events)
           .extracting(RetryEvent::nextDelay, RetryEvent::delaySource)
@@ -520,7 +556,7 @@ class RailwayRetryTest {
                           ? Either.left(new Unavailable(Duration.ofMillis(2)))
                           : Either.right(3)),
               e -> true,
-              RetryAfterHint::of,
+              RetryAfterHint::read,
               policy);
 
       assertThat(events).isEmpty();

@@ -222,21 +222,27 @@ userClientApi.create(body)              // VTaskPath<Either<ApiError, UserDto>>
 ```
 
 `ClientErrorResponse.retryAfter()` parses a server `Retry-After` header (delta-seconds or HTTP-date)
-into an `Optional<Duration>`. A retry can wait as long as it asks:
+into an `Optional<Duration>`. A retry can wait as long as a 429 or 503 asks. Retry only a call that
+is safe to repeat, such as a GET:
 
-- **An undecodable error body keeps the header.** The default decoder raises
+- **An error body that does not decode keeps the header.** The default decoder raises
   `ResponseErrorDecodeException`, a `RetryAfterHint` that carries it. Give the policy
-  `.delayFrom(RetryAfterHint::of)`, and cap the wait with `withMaxDelay`.
-- **A decoded error keeps it only if your decoder copies it.** Copy `retryAfter()` into an error
-  type that implements `RetryAfterHint`, then retry the `Left` with
-  `Path.vresult(client.call().run()).withRetry(retryOn, RetryAfterHint::of, policy)`.
+  `.delayFrom(RetryAfterHint::read)`, and cap the wait with `withMaxDelay`.
+- **An error body that decodes carries whatever the server sent.** An error such as
+  `MfaThrottledError(int retryAfterSeconds)` brings its wait back as a field. Read it with the typed
+  retry, `withRetry(retryOn, delayHint, policy)`: wrap an `EitherPath` method's call in
+  `EitherPath.withRetry(() -> call, retryOn, delayHint, policy)`, or turn a `VTaskPath<Either<E, T>>`
+  method's result into a `VResultPath` with `Path.vresult(path.run())` first.
+- **A body that leaves the wait out needs a custom decoder.** It copies `retryAfter()` into the
+  typed error.
 
 ```java
-userClientApi.create(body)
-    .withRetry(RetryPolicy.exponentialBackoffWithJitter(3, Duration.ofMillis(100))
-        .delayFrom(RetryAfterHint::of)              // as long as the 503 asks
-        .withMaxDelay(Duration.ofSeconds(30)))      // but never more than 30 seconds
-    .run();
+EitherPath<ApiError, UserDto> user =
+    EitherPath.withRetry(
+        () -> userClientApi.getUser("42"),
+        RetryPolicy.exponentialBackoffWithJitter(3, Duration.ofMillis(100))
+            .delayFrom(RetryAfterHint::read)          // as long as the 503 asks
+            .withMaxDelay(Duration.ofSeconds(30)));   // but never more than 30 seconds
 ```
 
 ## Streaming (SSE)

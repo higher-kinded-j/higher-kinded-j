@@ -61,7 +61,7 @@ A critical dependency usually needs several at once; [Combined Patterns](combine
 ---
 
 ~~~admonish info title="In This Chapter"
-- **Retry** – `RetryPolicy` configuration with fixed, exponential, and jittered backoff strategies. Selective retry based on exception type. Path-native `withRetry` on every carrier, including railway-aware typed retry on `EitherPath` and `VResultPath`.
+- **Retry** – `RetryPolicy` configuration with fixed, exponential, and jittered backoff strategies. Selective retry based on exception type. Path-native `withRetry` on every carrier, including railway-aware typed retry on `EitherPath` and `VResultPath`. A wait the failure names, such as a server's `Retry-After`, in place of the backoff.
 
 - **Circuit Breaker** – A state machine that tracks dependency health across three states (closed, open, half-open). Protects recovering services from being overwhelmed by callers that have not yet noticed the failure.
 

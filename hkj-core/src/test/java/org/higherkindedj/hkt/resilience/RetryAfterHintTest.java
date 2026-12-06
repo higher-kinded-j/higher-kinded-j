@@ -6,13 +6,11 @@ import static org.assertj.core.api.Assertions.*;
 
 import java.io.IOException;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.Optional;
-import org.higherkindedj.hkt.resilience.RetryEvent.DelaySource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-@DisplayName("RetryAfterHint and the RetryEvent delay source")
+@DisplayName("RetryAfterHint Test Suite")
 class RetryAfterHintTest {
 
   /** A typed error that carries a hint, as a decoded Unavailable(retryAfter) would. */
@@ -23,30 +21,41 @@ class RetryAfterHintTest {
     }
   }
 
+  /** A hint that breaks its contract. */
+  static final class Broken implements RetryAfterHint {
+    @Override
+    public Optional<Duration> retryAfterHint() {
+      return null; // on purpose, to test the refusal
+    }
+  }
+
   @Test
-  @DisplayName("of() reads the hint of a value that carries one, failure or typed error")
-  void ofReadsAHintCarrier() {
+  @DisplayName("read() reads the hint of a value that carries one, failure or typed error")
+  void readsAHintCarrier() {
     assertThat(
-            RetryAfterHint.of(
+            RetryAfterHint.read(
                 new CircuitOpenException(CircuitBreaker.Status.OPEN, Duration.ofSeconds(3))))
         .contains(Duration.ofSeconds(3));
-    assertThat(RetryAfterHint.of(new Unavailable(Duration.ofSeconds(30))))
+    assertThat(RetryAfterHint.read(new Unavailable(Duration.ofSeconds(30))))
         .contains(Duration.ofSeconds(30));
   }
 
   @Test
-  @DisplayName("of() reads nothing from a value that carries no hint")
-  void ofReadsNothingElse() {
-    assertThat(RetryAfterHint.of(new IOException("reset"))).isEmpty();
-    assertThat(RetryAfterHint.of("not a failure")).isEmpty();
+  @DisplayName("read() reads nothing from a value that carries no hint")
+  void readsNothingElse() {
+    assertThat(RetryAfterHint.read(new IOException("reset"))).isEmpty();
+    assertThat(RetryAfterHint.read("not a failure")).isEmpty();
   }
 
   @Test
-  @DisplayName("of() refuses null")
-  void ofRefusesNull() {
+  @DisplayName("read() refuses null, and a hint that returns null, naming its class")
+  void readRefusesNull() {
     assertThatNullPointerException()
-        .isThrownBy(() -> RetryAfterHint.of(null))
+        .isThrownBy(() -> RetryAfterHint.read(null))
         .withMessage("value must not be null");
+    assertThatNullPointerException()
+        .isThrownBy(() -> RetryAfterHint.read(new Broken()))
+        .withMessage(Broken.class.getName() + ".retryAfterHint() must not return null");
   }
 
   @Test
@@ -59,24 +68,13 @@ class RetryAfterHintTest {
   }
 
   @Test
-  @DisplayName("a RetryEvent made without a delay source names the backoff schedule")
-  void retryEventDefaultsToBackoff() {
-    Instant now = Instant.now();
-    IOException failure = new IOException("reset");
-
-    assertThat(new RetryEvent(1, failure, Duration.ofMillis(5), now).delaySource())
-        .isEqualTo(DelaySource.BACKOFF);
-    assertThat(RetryEvent.of(1, failure, Duration.ofMillis(5)).delaySource())
-        .isEqualTo(DelaySource.BACKOFF);
-    assertThat(new RetryEvent(1, failure, Duration.ofMillis(5), now, DelaySource.HINT))
-        .isNotEqualTo(new RetryEvent(1, failure, Duration.ofMillis(5), now));
-  }
-
-  @Test
-  @DisplayName("a RetryEvent refuses a null delay source")
-  void retryEventRefusesNullSource() {
+  @DisplayName("a CircuitOpenException refuses a null status or retryAfter")
+  void circuitOpenExceptionRefusesNull() {
     assertThatNullPointerException()
-        .isThrownBy(() -> new RetryEvent(1, new IOException(), Duration.ZERO, Instant.now(), null))
-        .withMessage("delaySource must not be null");
+        .isThrownBy(() -> new CircuitOpenException(null, Duration.ZERO))
+        .withMessage("status must not be null");
+    assertThatNullPointerException()
+        .isThrownBy(() -> new CircuitOpenException(CircuitBreaker.Status.OPEN, null))
+        .withMessage("retryAfter must not be null");
   }
 }

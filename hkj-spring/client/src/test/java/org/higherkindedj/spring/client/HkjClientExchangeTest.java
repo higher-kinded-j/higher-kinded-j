@@ -180,7 +180,7 @@ class HkjClientExchangeTest {
       RetryPolicy policy =
           RetryPolicy.fixed(2, Duration.ofMillis(1))
               .withMaxDelay(Duration.ofMillis(1))
-              .delayFrom(RetryAfterHint::of)
+              .delayFrom(RetryAfterHint::read)
               .onRetry(events::add);
 
       VTaskPath<Either<UserError, UserDto>> path =
@@ -195,7 +195,7 @@ class HkjClientExchangeTest {
           .satisfies(
               event -> {
                 assertThat(event.delaySource()).isEqualTo(RetryEvent.DelaySource.HINT);
-                assertThat(RetryAfterHint.of(event.lastException()))
+                assertThat(RetryAfterHint.read(event.lastException()))
                     .contains(Duration.ofSeconds(30));
               });
     }

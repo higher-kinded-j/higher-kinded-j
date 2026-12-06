@@ -86,7 +86,7 @@ This ordering ensures:
 - The **timeout** cancels the entire operation, including all retries and wait times, when its time runs out
 - The **bulkhead** prevents too many concurrent operations from even starting
 - **Retry** re-attempts the inner operation, each attempt independently
-- The **circuit breaker** evaluates each attempt, and the first `CircuitOpenException` stops the retry. `ResilienceBuilder`, `Resilience.withCircuitBreakerAndRetry` and `Resilience.protect` decline it whatever the retry policy says. The caller gets it at once, not a `RetryExhaustedException` after more waits. A `Retry` you wrap round a breaker yourself needs `.retryIf(ex -> !(ex instanceof CircuitOpenException))`, as [Circuit Breaker](circuit_breaker.md#combining-with-retry) shows
+- The **circuit breaker** evaluates each attempt, and the first `CircuitOpenException` stops the retry. `ResilienceBuilder`, `Resilience.withCircuitBreakerAndRetry` and `Resilience.protect` decline it whatever the retry policy says. The caller gets it at once, not a `RetryExhaustedException` after more waits. A `Retry` you wrap round a breaker yourself excludes it with `.retryIf(ex -> !(ex instanceof CircuitOpenException))`, or waits it out with `.delayFrom(RetryAfterHint::read)`, as [Circuit Breaker](circuit_breaker.md#combining-with-retry) shows
 
 ## Using ResilienceBuilder
 
@@ -153,6 +153,7 @@ The `with*` vocabulary is available across the Path family, so resilience compos
 |------------|:--------:|:-----------:|:-------------:|:---------------------:|
 | `withRetry(policy)` | ✓ | ✓ | ✓ | ✓ |
 | `withRetry(retryOn, policy)`: typed errors opt in | · | · | ✓ | ✓ |
+| `withRetry(retryOn, delayHint, policy)`: a typed error names its wait | · | · | ✓ | ✓ |
 | `retry(maxAttempts, initialDelay)` convenience | ✓ | ✓ | · | · |
 | `withTimeout(duration)` | ✓ | ✓ | · | · |
 | `withTimeout(duration, onTimeout)`: timeout as a typed `Left` | · | · | ✓ | ✓ |

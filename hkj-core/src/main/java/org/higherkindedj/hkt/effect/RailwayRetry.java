@@ -10,6 +10,7 @@ import java.util.function.Predicate;
 import java.util.function.Supplier;
 import org.higherkindedj.hkt.either.Either;
 import org.higherkindedj.hkt.resilience.Retry;
+import org.higherkindedj.hkt.resilience.RetryAfterHint;
 import org.higherkindedj.hkt.resilience.RetryExhaustedException;
 import org.higherkindedj.hkt.resilience.RetryPolicy;
 import org.higherkindedj.hkt.vtask.VTask;
@@ -42,18 +43,25 @@ final class RailwayRetry {
    * Left} is likewise returned, with the thread's interrupt status set.
    *
    * <p>Retry listeners registered via {@link RetryPolicy#onRetry} fire for typed retries too; the
-   * event's exception is an internal signal whose message names the selected error.
+   * event's exception is an internal signal whose message names the selected error. The policy's
+   * own {@link RetryPolicy#delayFrom hint} reads that signal too, which gives the hint of a {@code
+   * Left} that implements {@link RetryAfterHint}, so {@code delayFrom(RetryAfterHint::read)} reads
+   * a selected {@code Left} as it reads a failure.
    */
   static <E, A> Either<E, A> executeEither(
       RetryPolicy policy, Predicate<? super E> retryOn, Supplier<Either<E, A>> supplier) {
-    return executeEither(policy, retryOn, noHint(), supplier);
+    Objects.requireNonNull(policy, "policy must not be null");
+    Objects.requireNonNull(retryOn, "retryOn must not be null");
+    Objects.requireNonNull(supplier, "supplier must not be null");
+    return executing(signalling(policy), retryOn, supplier);
   }
 
   /**
-   * As {@link #executeEither(RetryPolicy, Predicate, Supplier)}, where a selected {@code Left} may
-   * say how long to wait. Before retrying one, the wait is read from it with {@code delayHint}; an
-   * empty hint leaves the wait to the policy's backoff schedule. A thrown exception's wait is read
-   * by the policy's own {@link RetryPolicy#delayFrom hint}, and never by {@code delayHint}.
+   * As {@link #executeEither(RetryPolicy, Predicate, Supplier)}, where {@code delayHint} reads the
+   * wait from a selected {@code Left} before it is retried; an empty hint leaves the wait to the
+   * policy's backoff schedule. A thrown exception's wait is read by the policy's own {@link
+   * RetryPolicy#delayFrom hint}, and never by {@code delayHint}; a {@code Left}'s by {@code
+   * delayHint} alone.
    */
   static <E, A> Either<E, A> executeEither(
       RetryPolicy policy,
@@ -64,16 +72,7 @@ final class RailwayRetry {
     Objects.requireNonNull(retryOn, "retryOn must not be null");
     Objects.requireNonNull(delayHint, "delayHint must not be null");
     Objects.requireNonNull(supplier, "supplier must not be null");
-    try {
-      return Retry.execute(
-          signalling(policy, delayHint), () -> signalIfSelected(supplier.get(), retryOn));
-    } catch (RetryExhaustedException exhausted) {
-      return lastLeft(exhausted);
-    } catch (LeftRetrySignal escaped) {
-      // A retry listener may rethrow event.lastException() (a plausible abort idiom); the signal
-      // must never reach user code, so restore the typed Left it was carrying.
-      return escaped.outcome();
-    }
+    return executing(signalling(policy, delayHint), retryOn, supplier);
   }
 
   /**
@@ -84,13 +83,15 @@ final class RailwayRetry {
    */
   static <E, A> VTask<Either<E, A>> retryTaskEither(
       VTask<Either<E, A>> task, Predicate<? super E> retryOn, RetryPolicy policy) {
-    return retryTaskEither(task, retryOn, noHint(), policy);
+    Objects.requireNonNull(task, "task must not be null");
+    Objects.requireNonNull(retryOn, "retryOn must not be null");
+    Objects.requireNonNull(policy, "policy must not be null");
+    return retrying(task, retryOn, signalling(policy));
   }
 
   /**
-   * As {@link #retryTaskEither(VTask, Predicate, RetryPolicy)}, where a selected {@code Left} may
-   * say how long to wait, read as {@link #executeEither(RetryPolicy, Predicate, Function,
-   * Supplier)} reads it.
+   * As {@link #retryTaskEither(VTask, Predicate, RetryPolicy)}, where a selected {@code Left}'s
+   * wait is read as {@link #executeEither(RetryPolicy, Predicate, Function, Supplier)} reads it.
    */
   static <E, A> VTask<Either<E, A>> retryTaskEither(
       VTask<Either<E, A>> task,
@@ -101,39 +102,58 @@ final class RailwayRetry {
     Objects.requireNonNull(retryOn, "retryOn must not be null");
     Objects.requireNonNull(delayHint, "delayHint must not be null");
     Objects.requireNonNull(policy, "policy must not be null");
+    return retrying(task, retryOn, signalling(policy, delayHint));
+  }
+
+  // Runs the retry under a policy that already retries the signal, and restores the typed Left
+  private static <E, A> Either<E, A> executing(
+      RetryPolicy signalling, Predicate<? super E> retryOn, Supplier<Either<E, A>> supplier) {
+    try {
+      return Retry.execute(signalling, () -> signalIfSelected(supplier.get(), retryOn));
+    } catch (RetryExhaustedException exhausted) {
+      return lastLeft(exhausted);
+    } catch (LeftRetrySignal escaped) {
+      // A retry listener may rethrow event.lastException() (a plausible abort idiom); the signal
+      // must never reach user code, so restore the typed Left it was carrying.
+      return escaped.outcome();
+    }
+  }
+
+  // The lazy form of executing
+  private static <E, A> VTask<Either<E, A>> retrying(
+      VTask<Either<E, A>> task, Predicate<? super E> retryOn, RetryPolicy signalling) {
     VTask<Either<E, A>> retried =
-        Retry.retryTask(
-            () -> signalIfSelected(task.execute(), retryOn), signalling(policy, delayHint));
+        Retry.retryTask(() -> signalIfSelected(task.execute(), retryOn), signalling);
     return () -> {
       try {
         return retried.execute();
       } catch (RetryExhaustedException exhausted) {
         return lastLeft(exhausted);
       } catch (LeftRetrySignal escaped) {
-        // As in executeEither: a listener that rethrows the signal gets its Left back
+        // As in executing: a listener that rethrows the signal gets its Left back
         return escaped.outcome();
       }
     };
   }
 
-  // The hint of a typed retry that reads none from a Left: the schedule decides
-  private static <E> Function<E, Optional<Duration>> noHint() {
-    return _ -> Optional.empty();
+  // The policy, extended to retry the signal that carries a selected Left; its own hint reads the
+  // signal, which gives the Left's RetryAfterHint
+  private static RetryPolicy signalling(RetryPolicy policy) {
+    return policy.retryIf(t -> t instanceof LeftRetrySignal || policy.shouldRetry(t));
   }
 
-  // The policy, extended to retry the signal that carries a selected Left, and to read that Left's
-  // wait with delayHint; a thrown exception keeps the policy's own predicate and hint
+  // As signalling(policy), with delayHint reading a selected Left's wait in place of the policy's
+  // hint; a thrown exception keeps the policy's own predicate and hint
   private static <E> RetryPolicy signalling(
       RetryPolicy policy, Function<? super E, Optional<Duration>> delayHint) {
-    return policy
-        .retryIf(t -> t instanceof LeftRetrySignal || policy.shouldRetry(t))
+    return signalling(policy)
         .delayFrom(
             t ->
                 t instanceof LeftRetrySignal signal
                     ? Objects.requireNonNull(
                         delayHint.apply(signal.<E, Object>outcome().getLeft()),
                         "delayHint must not return null")
-                    : policy.delayHint(t));
+                    : policy.hintedDelay(t));
   }
 
   private static <E, A> Either<E, A> signalIfSelected(
@@ -158,7 +178,7 @@ final class RailwayRetry {
    * the single retry loop in {@link Retry} serves both channels. Never escapes {@link
    * #executeEither} or {@link #retryTaskEither} unwrapped.
    */
-  static final class LeftRetrySignal extends RuntimeException {
+  static final class LeftRetrySignal extends RuntimeException implements RetryAfterHint {
     private final Either<?, ?> outcome;
 
     LeftRetrySignal(Either<?, ?> outcome) {
@@ -169,6 +189,14 @@ final class RailwayRetry {
     @SuppressWarnings("unchecked") // the signal carries the Either it was constructed with
     private <E, A> Either<E, A> outcome() {
       return (Either<E, A>) outcome;
+    }
+
+    // A policy that reads hints reads the selected Left's, as it reads a failure's
+    @Override
+    public Optional<Duration> retryAfterHint() {
+      return outcome.getLeft() instanceof RetryAfterHint hint
+          ? RetryAfterHint.read(hint)
+          : Optional.empty();
     }
 
     @Override

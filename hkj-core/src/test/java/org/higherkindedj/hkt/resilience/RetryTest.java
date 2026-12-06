@@ -579,7 +579,7 @@ class RetryTest {
       List<RetryEvent> events = new ArrayList<>();
       RetryPolicy policy =
           RetryPolicy.exponentialBackoff(3, Duration.ofMillis(1))
-              .delayFrom(RetryAfterHint::of)
+              .delayFrom(RetryAfterHint::read)
               .onRetry(events::add);
 
       String result =
@@ -598,11 +598,15 @@ class RetryTest {
     @Test
     @DisplayName("a hinted wait replaces a long scheduled one")
     void hintReplacesALongSchedule() {
+      List<RetryEvent> events = new ArrayList<>();
+      // Were the schedule's 30 seconds waited, the test would take 30 seconds
       RetryPolicy policy =
-          RetryPolicy.fixed(2, Duration.ofSeconds(30)).delayFrom(_ -> Optional.of(Duration.ZERO));
+          RetryPolicy.fixed(2, Duration.ofSeconds(30))
+              .delayFrom(_ -> Optional.of(Duration.ZERO))
+              .onRetry(events::add);
+
       AtomicInteger attempts = new AtomicInteger();
 
-      long start = System.nanoTime();
       String result =
           Retry.execute(
               policy,
@@ -614,7 +618,9 @@ class RetryTest {
               });
 
       assertThat(result).isEqualTo("ok");
-      assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(5));
+      assertThat(events)
+          .extracting(RetryEvent::nextDelay, RetryEvent::delaySource)
+          .containsExactly(tuple(Duration.ZERO, DelaySource.HINT));
     }
 
     @Test
@@ -623,7 +629,7 @@ class RetryTest {
       List<RetryEvent> events = new ArrayList<>();
       RetryPolicy policy =
           RetryPolicy.exponentialBackoff(3, Duration.ofMillis(1))
-              .delayFrom(RetryAfterHint::of)
+              .delayFrom(RetryAfterHint::read)
               .onRetry(events::add);
 
       Retry.execute(
@@ -643,7 +649,7 @@ class RetryTest {
       RetryPolicy policy =
           RetryPolicy.exponentialBackoff(3, Duration.ofMillis(1))
               .withMaxDelay(Duration.ofMillis(2))
-              .delayFrom(RetryAfterHint::of)
+              .delayFrom(RetryAfterHint::read)
               .onRetry(events::add);
       AtomicInteger attempts = new AtomicInteger();
 
@@ -718,25 +724,27 @@ class RetryTest {
     void retryWaitsForTheOpenCircuit() {
       CircuitBreaker breaker =
           CircuitBreaker.create(
-              CircuitBreakerConfig.builder().openDuration(Duration.ofMillis(50)).build());
+              CircuitBreakerConfig.builder().openDuration(Duration.ofMinutes(1)).build());
       breaker.tripOpen();
       List<RetryEvent> events = new ArrayList<>();
+      // The cap keeps the test fast: the event shows the hint was read, and then capped
       RetryPolicy policy =
-          RetryPolicy.fixed(3, Duration.ZERO).delayFrom(RetryAfterHint::of).onRetry(events::add);
+          RetryPolicy.fixed(2, Duration.ZERO)
+              .delayFrom(RetryAfterHint::read)
+              .withMaxDelay(Duration.ofMillis(1))
+              .onRetry(events::add);
 
-      String result = Retry.retryTask(breaker.protect(() -> "probed"), policy).run();
-
-      // A third attempt is room for a clock that wakes the retry a little before the circuit
-      assertThat(result).isEqualTo("probed");
+      assertThatThrownBy(() -> Retry.retryTask(breaker.protect(() -> "probed"), policy).run())
+          .isInstanceOf(RetryExhaustedException.class)
+          .hasCauseInstanceOf(CircuitOpenException.class);
       assertThat(events)
-          .first()
+          .singleElement()
           .satisfies(
               event -> {
                 assertThat(event.delaySource()).isEqualTo(DelaySource.HINT);
-                assertThat(event.lastException()).isInstanceOf(CircuitOpenException.class);
-                assertThat(event.nextDelay())
-                    .isPositive()
-                    .isLessThanOrEqualTo(Duration.ofMillis(50));
+                assertThat(event.nextDelay()).isEqualTo(Duration.ofMillis(1));
+                assertThat(RetryAfterHint.read(event.lastException()).orElseThrow())
+                    .isGreaterThan(Duration.ofSeconds(30));
               });
     }
   }

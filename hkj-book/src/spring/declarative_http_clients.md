@@ -334,26 +334,31 @@ Either<ApiError, UserDto> result =
         .unsafeRun();
 ```
 
-A server that needs time to recover often says how long, with `Retry-After` on a 429 or a 503. Where that header ends up depends on the server:
+A server that needs time to recover often says how long, with `Retry-After` on a 429 or a 503. Where that wait ends up depends on whether the error body decodes:
 
-| The 429 or 503 comes from | It arrives as | The retry reads its wait with |
+| The error body | It arrives as | The retry reads its wait with |
 |---|---|---|
-| A server that sends no envelope | A failed task, `ResponseErrorDecodeException`, which keeps the header | `RetryPolicy.delayFrom(RetryAfterHint::of)` |
-| A Higher-Kinded-J server | `Left` of your error type, which keeps the header only if your decoder copies it | The typed retry on `VResultPath` |
+| Does not decode into your error type, such as an HTML 503 from a proxy | `ResponseErrorDecodeException`, which keeps the header | `RetryPolicy.delayFrom(RetryAfterHint::read)` |
+| Decodes into your error type | A `Left`, which carries whatever the body sent | The typed retry, with a function that reads the wait from the error |
 
-For the first, give the policy the hint, and cap the wait:
+For the first, give the policy the hint, and cap the wait. Retry only a call that is safe to repeat, such as a GET:
 
 <!-- verify -->
 ```java
-Either<ApiError, UserDto> result =
-    userClientApi.create(body)
-        .withRetry(RetryPolicy.exponentialBackoffWithJitter(3, Duration.ofMillis(100))
-            .delayFrom(RetryAfterHint::of)              // as long as the 503 asks
-            .withMaxDelay(Duration.ofSeconds(30)))      // but never more than 30 seconds
-        .unsafeRun();
+EitherPath<ApiError, UserDto> user =
+    EitherPath.withRetry(
+        () -> userClientApi.getUser("42"),
+        RetryPolicy.exponentialBackoffWithJitter(3, Duration.ofMillis(100))
+            .delayFrom(RetryAfterHint::read)          // as long as the 503 asks
+            .withMaxDelay(Duration.ofSeconds(30)));   // but never more than 30 seconds
 ```
 
-For the second, a custom decoder copies `ClientErrorResponse.retryAfter()` into the error, and the error implements `RetryAfterHint`. Then `Path.vresult(userClientApi.create(body).run())` gives a `VResultPath`, whose `withRetry(retryOn, RetryAfterHint::of, policy)` waits as each `Left` asks. [Letting the Failure Choose the Delay](../resilience/retry.md#letting-the-failure-choose-the-delay) shows the error and the call.
+For the second, the wait usually comes back in the error itself. A server error such as `MfaThrottledError(int retryAfterSeconds)` sends it in the body, beside the header. The typed retry takes any function from the error to its wait, as [A Wait the Typed Error Carries](../resilience/retry.md#a-wait-the-typed-error-carries) shows:
+
+- **An `EitherPath` method** goes in `EitherPath.withRetry(() -> call, retryOn, delayHint, policy)`.
+- **A `VTaskPath<Either<E, T>>` method** becomes a `VResultPath` first, with `Path.vresult(path.run())`, and then takes `withRetry(retryOn, delayHint, policy)`.
+
+Only an error whose body leaves the wait out needs a custom decoder, which copies `ClientErrorResponse.retryAfter()` into it.
 
 ~~~admonish info title="Hands-On Learning"
 The runnable [end-to-end test](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-spring/client-example/src/test/java/org/higherkindedj/spring/clientexample/UserClientApiEndToEndTest.java) drives the generated client against a `MockRestServiceServer`: a 200 becomes `Right`, a 404 envelope becomes `Left(ApiError)`, and the deferred `create` posts a body and yields `Right` when run.

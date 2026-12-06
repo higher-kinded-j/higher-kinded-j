@@ -265,20 +265,38 @@ A backoff schedule is a guess. Sometimes the failure knows better. A 503 that sa
 <!-- verify -->
 ```java
 RetryPolicy hinted = RetryPolicy.exponentialBackoffWithJitter(3, Duration.ofMillis(100))
-    .delayFrom(RetryAfterHint::of)          // the failure's own wait, where it names one
+    .delayFrom(RetryAfterHint::read)        // the failure's own wait, where it names one
     .withMaxDelay(Duration.ofMinutes(1));   // and never more than a minute
 ```
 
-`RetryAfterHint::of` reads any failure that implements `RetryAfterHint`. `CircuitOpenException` does, with the time left before the circuit lets a call through. So does the [HTTP client's](../spring/declarative_http_clients.md#resilience-with-vtaskpath) `ResponseErrorDecodeException`, with the response's `Retry-After`.
+`RetryAfterHint::read` reads any failure that implements `RetryAfterHint`. `CircuitOpenException` does, with the time left before the circuit lets a call through. So does the [HTTP client's](../spring/declarative_http_clients.md#resilience-with-vtaskpath) `ResponseErrorDecodeException`, with the response's `Retry-After`.
 
 | The hint function gives | The retry waits |
 |---|---|
 | A duration | That duration, with no jitter, capped at `maxDelay`. A negative one waits no time. |
 | `Optional.empty()` | As the backoff schedule says |
 
-The cap matters, because the server chose the hint. `maxDelay` is what stops a `Retry-After` of one day from holding the retry for a day. Every factory caps at 5 minutes, or at a fixed policy's own delay when that is longer.
+The cap matters, because the server chose the hint. `maxDelay` is what stops a `Retry-After` of one day from holding the retry for a day. The fixed, exponential and linear factories cap at 5 minutes, or at a fixed policy's own delay when that is longer. The cap is per wait, so on a request path, put a timeout round the retry to bound the whole call, as [The Correct Order](combined.md#the-correct-order) shows. Whether to retry an open circuit's rejection at all is a separate choice, which [Combining with Retry](circuit_breaker.md#combining-with-retry) covers.
 
-On the typed carriers, a transient `Left` can carry its own wait. Give the error the hint:
+### A Wait the Typed Error Carries {#a-wait-the-typed-error-carries}
+
+On the typed carriers, a transient `Left` often carries its wait in a field, decoded from the server's error. Pass a function that reads it, between the predicate and the policy:
+
+<!-- verify -->
+```java
+VResultPath<OrderError, Reservation> resilient =
+    reserveInventoryAsync(order)
+        .withRetry(
+            error -> error instanceof OrderError.Unavailable,   // which Lefts to retry
+            error -> error instanceof OrderError.Unavailable u  // how long each one asks
+                ? Optional.of(u.retryAfter())
+                : Optional.empty(),
+            policy);
+```
+
+`EitherPath.withRetry(step, retryOn, delayHint, policy)` is the eager form. The function reads only a `Left` the predicate selects. The policy's own `delayFrom` still reads a thrown exception.
+
+An error type that implements `RetryAfterHint` needs no function:
 
 <!-- verify -->
 ```java
@@ -295,19 +313,19 @@ sealed interface OrderError {
 }
 ```
 
-Then pass the reader between the predicate and the policy:
+A policy given `delayFrom(RetryAfterHint::read)` then reads such a `Left` on the plain typed `withRetry`, as it reads a failure:
 
 <!-- verify -->
 ```java
 VResultPath<OrderError, Reservation> resilient =
     reserveInventoryAsync(order)
         .withRetry(
-            error -> error instanceof OrderError.Unavailable,   // which Lefts to retry
-            RetryAfterHint::of,                                  // how long each one says to wait
-            policy);
+            error -> error instanceof OrderError.Unavailable,
+            RetryPolicy.exponentialBackoff(3, Duration.ofMillis(200))
+                .delayFrom(RetryAfterHint::read));
 ```
 
-`EitherPath.withRetry(step, retryOn, delayHint, policy)` is the eager form. The typed hint reads only a `Left` the predicate selects. The policy's own `delayFrom` still reads a thrown exception.
+Implementing the interface makes the error type depend on `hkj-core`. An error type in a module that should not depend on it gives its wait through a function instead.
 
 ---
 
@@ -393,13 +411,13 @@ VTask<Data> robust = Retry.retryTask(
 | Cap max delay | `.withMaxDelay(Duration.ofSeconds(30))` |
 | Retry specific errors | `.retryOn(IOException.class)` |
 | Custom predicate | `.retryIf(ex -> ...)` |
-| Let the failure choose the wait | `.delayFrom(RetryAfterHint::of)` |
+| Let the failure choose the wait | `.delayFrom(RetryAfterHint::read)` |
 | Monitor retries | `.onRetry(event -> ...)` |
 | Apply to VTask | `Retry.retryTask(task, policy)` |
 | Apply to IOPath / VTaskPath / VResultPath | `path.withRetry(policy)` |
 | Wrap an eager EitherPath step | `EitherPath.withRetry(() -> step(), policy)` |
 | Railway-aware typed retry | `path.withRetry(retryOn, policy)` / `EitherPath.withRetry(() -> step(), retryOn, policy)` |
-| Let a typed error choose the wait | `path.withRetry(retryOn, RetryAfterHint::of, policy)` |
+| Let a typed error choose the wait | `path.withRetry(retryOn, delayHint, policy)` |
 | Simple retry | `Retry.retryTask(task, 3)` |
 | Retry with fallback | `Retry.retryTaskWithFallback(task, policy, fallbackFn)` |
 | Retry with recovery | `Retry.retryTaskWithRecovery(task, policy, recoveryFn)` |

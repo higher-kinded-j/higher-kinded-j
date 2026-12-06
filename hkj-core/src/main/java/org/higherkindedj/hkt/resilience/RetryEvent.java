@@ -44,18 +44,26 @@ public record RetryEvent(
     /** The policy's backoff schedule, from the attempt number. */
     BACKOFF,
     /**
-     * The hint the policy read from the failure through {@link RetryPolicy#delayFrom}, capped at
-     * the policy's maximum delay.
+     * The hint read from the failure, by the policy's {@link RetryPolicy#delayFrom} or a typed
+     * retry's own hint, capped at the policy's maximum delay.
      */
     HINT
   }
 
   /**
-   * Creates a RetryEvent, checking its delay source.
+   * Creates a RetryEvent.
    *
-   * @throws NullPointerException if delaySource is null
+   * @param attemptNumber the 1-based attempt number that just failed
+   * @param lastException the exception that triggered this retry; must not be null
+   * @param nextDelay the delay before the next attempt; must not be null
+   * @param timestamp when this event occurred; must not be null
+   * @param delaySource where {@code nextDelay} came from; must not be null
+   * @throws NullPointerException if any argument but {@code attemptNumber} is null
    */
   public RetryEvent {
+    Objects.requireNonNull(lastException, "lastException must not be null");
+    Objects.requireNonNull(nextDelay, "nextDelay must not be null");
+    Objects.requireNonNull(timestamp, "timestamp must not be null");
     Objects.requireNonNull(delaySource, "delaySource must not be null");
   }
 
@@ -63,9 +71,10 @@ public record RetryEvent(
    * Creates a RetryEvent whose delay came from the policy's backoff schedule.
    *
    * @param attemptNumber the 1-based attempt number that just failed
-   * @param lastException the exception that triggered this retry
-   * @param nextDelay the delay before the next attempt
-   * @param timestamp when this event occurred
+   * @param lastException the exception that triggered this retry; must not be null
+   * @param nextDelay the delay before the next attempt; must not be null
+   * @param timestamp when this event occurred; must not be null
+   * @throws NullPointerException if any argument but {@code attemptNumber} is null
    */
   public RetryEvent(
       int attemptNumber, Throwable lastException, Duration nextDelay, Instant timestamp) {
@@ -77,9 +86,10 @@ public record RetryEvent(
    * schedule.
    *
    * @param attemptNumber the 1-based attempt number that just failed
-   * @param lastException the exception that triggered this retry
-   * @param nextDelay the delay before the next attempt
+   * @param lastException the exception that triggered this retry; must not be null
+   * @param nextDelay the delay before the next attempt; must not be null
    * @return a new RetryEvent with the current time as the timestamp
+   * @throws NullPointerException if lastException or nextDelay is null
    */
   public static RetryEvent of(int attemptNumber, Throwable lastException, Duration nextDelay) {
     return new RetryEvent(attemptNumber, lastException, nextDelay, Instant.now());

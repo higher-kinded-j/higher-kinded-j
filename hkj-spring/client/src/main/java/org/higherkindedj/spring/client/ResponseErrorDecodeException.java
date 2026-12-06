@@ -19,8 +19,8 @@ import org.springframework.http.HttpStatusCode;
  * that maps the status code to one of their error types instead of relying on the JSON envelope.
  *
  * <p>As a {@link RetryAfterHint}, it carries the response's {@code Retry-After}, so a {@code
- * RetryPolicy} given {@code delayFrom(RetryAfterHint::of)} waits as long as a 429 or 503 from such
- * a server asks.
+ * RetryPolicy} given {@code delayFrom(RetryAfterHint::read)} waits as long as a 429 or 503 from
+ * such a server asks.
  */
 public class ResponseErrorDecodeException extends RuntimeException implements RetryAfterHint {
 
@@ -36,7 +36,9 @@ public class ResponseErrorDecodeException extends RuntimeException implements Re
   private final @Nullable Duration retryAfter;
 
   /**
-   * Creates a new decode exception that carries no {@code Retry-After}.
+   * Creates a new decode exception that carries no {@code Retry-After}. A custom decoder that has
+   * the response keeps its {@code Retry-After} with {@link
+   * #ResponseErrorDecodeException(ClientErrorResponse, Throwable)} instead.
    *
    * @param status the status code of the response that could not be decoded
    * @param responseBody the raw response body, or {@code null} when absent
