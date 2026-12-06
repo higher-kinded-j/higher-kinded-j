@@ -210,8 +210,7 @@ public class VTaskPathReturnValueHandler implements AsyncHandlerMethodReturnValu
           try {
             if (throwable != null) {
               Throwable cause = JsonResponses.unwrapAsyncException(throwable);
-              int status = ErrorResponseStatus.declaredBy(cause).orElse(failureStatus);
-              FailureLog.failed(log, "VTaskPath failed", cause, status);
+              int status = FailureLog.failed(log, "VTaskPath failed", cause, failureStatus);
               writeFailureResponse(cause, response, status);
             } else {
               writeSuccessResponse(result, response, successStatus);

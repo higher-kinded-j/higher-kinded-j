@@ -295,8 +295,8 @@ public class VStreamPathReturnValueHandler implements AsyncHandlerMethodReturnVa
                     // First-pull failure on an uncommitted response we own → failure status.
                     // Settle normally so Spring's async error dispatch does not reset the body.
                     int status =
-                        ErrorResponseStatus.declaredBy(declaringOf(e)).orElse(failureStatus);
-                    FailureLog.failed(log, "VStreamPath streaming failed", e, status);
+                        FailureLog.failed(
+                            log, "VStreamPath streaming failed", declaringOf(e), failureStatus);
                     writeFailureResponse(response, e, status);
                     deferredResult.setResult(null);
                   } else {

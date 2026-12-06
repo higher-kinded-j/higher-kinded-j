@@ -18,23 +18,45 @@ import org.slf4j.Logger;
  * <p>The status read here is the one written on the response, not whether the failure declared one,
  * so a handler configured with a 4xx failure status, such as {@code hkj.web.try-failure-status:
  * 400}, is logged the same way.
+ *
+ * <p>Resolving the declared status belongs with logging it, in one place for every handler: a
+ * failure that declares a status outside 100 to 999 makes {@link
+ * ErrorResponseStatus#declaredBy(Object)} throw, and the handler must still leave the failure
+ * itself, which is the real problem, in the log before that exception travels on.
  */
 @NullMarked
 final class FailureLog {
+
+  /** The message for the exception that reports a failure response as unwritten. */
+  static final String WRITE_FAILED = "Failed to write failure response";
 
   private FailureLog() {
     throw new UnsupportedOperationException("Utility class");
   }
 
   /**
-   * Logs {@code failure}, which is being written with {@code status}.
+   * Logs {@code failure}, which is written with the status it declares or {@code fallbackStatus}
+   * when it declares none, and returns that status.
+   *
+   * <p>If the declaration cannot be read, the failure is logged at ERROR first, and the exception
+   * then leaves as the one a failed write raises, so a handler reports it as it reports any other
+   * failure it could not write.
    *
    * @param log the handler's logger
    * @param context what failed, such as {@code "TryPath failure in a controller method"}
    * @param failure the failure
-   * @param status the status the response is written with
+   * @param fallbackStatus the status to write a failure with that declares none
+   * @return the status the failure is written with
+   * @throws RuntimeException if the failure declares a status outside 100 to 999, after logging it
    */
-  static void failed(Logger log, String context, Throwable failure, int status) {
+  static int failed(Logger log, String context, Throwable failure, int fallbackStatus) {
+    int status;
+    try {
+      status = ErrorResponseStatus.declaredBy(failure).orElse(fallbackStatus);
+    } catch (RuntimeException e) {
+      log.error(context, failure);
+      throw new RuntimeException(WRITE_FAILED, e);
+    }
     if (status >= 400 && status < 500) {
       String message = failure.getMessage();
       log.warn(
@@ -46,5 +68,6 @@ final class FailureLog {
     } else {
       log.error(context, failure);
     }
+    return status;
   }
 }

@@ -3,6 +3,7 @@
 package org.higherkindedj.spring.web.returnvalue;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 
 import ch.qos.logback.classic.Level;
@@ -328,6 +329,27 @@ class TryPathReturnValueHandlerTest {
         assertThat(event.getLevel()).isEqualTo(Level.ERROR);
         assertThat(event.getThrowableProxy().getClassName())
             .isEqualTo(UnavailableFailure.class.getName());
+      }
+    }
+
+    @Test
+    @DisplayName("A declared status outside 100 to 999 logs the original failure at ERROR")
+    void outOfRangeDeclaredStatusLogsTheOriginalFailure() {
+      OutOfRangeFailure failure = new OutOfRangeFailure();
+      try (CapturedLog log = CapturedLog.of(TryPathReturnValueHandler.class)) {
+        assertThatThrownBy(
+                () ->
+                    handler.handleReturnValue(
+                        Path.failure(failure), returnType, mavContainer, webRequest))
+            .isInstanceOf(RuntimeException.class)
+            .hasMessage(FailureLog.WRITE_FAILED)
+            .hasCauseInstanceOf(IllegalStateException.class);
+
+        assertThat(log.events()).hasSize(1);
+        ILoggingEvent event = log.events().get(0);
+        assertThat(event.getLevel()).isEqualTo(Level.ERROR);
+        assertThat(event.getThrowableProxy().getClassName())
+            .isEqualTo(OutOfRangeFailure.class.getName());
       }
     }
   }

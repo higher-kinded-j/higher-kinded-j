@@ -99,8 +99,9 @@ public class TryPathReturnValueHandler implements HandlerMethodReturnValueHandle
     path.run()
         .fold(
             throwable -> {
-              int status = ErrorResponseStatus.declaredBy(throwable).orElse(failureStatus);
-              FailureLog.failed(log, "TryPath failure in controller method", throwable, status);
+              int status =
+                  FailureLog.failed(
+                      log, "TryPath failure in controller method", throwable, failureStatus);
               writeFailureResponse(throwable, response, status);
               return null;
             },
@@ -144,7 +145,7 @@ public class TryPathReturnValueHandler implements HandlerMethodReturnValueHandle
 
       objectWriter.writeValue(response.getWriter(), errorBody);
     } catch (Exception e) {
-      throw new RuntimeException("Failed to write failure response", e);
+      throw new RuntimeException(FailureLog.WRITE_FAILED, e);
     }
   }
 

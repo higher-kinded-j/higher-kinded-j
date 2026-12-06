@@ -120,8 +120,9 @@ public class FreePathReturnValueHandler implements HandlerMethodReturnValueHandl
     try {
       value = boundary.run(freePath.toFree());
     } catch (Exception e) {
-      int status = statusOf(e);
-      FailureLog.failed(log, "FreePath interpretation failed in controller method", e, status);
+      int status =
+          FailureLog.failed(
+              log, "FreePath interpretation failed in controller method", e, failureStatus);
       writeFailureResponse(e, response, status);
       return;
     }
@@ -170,7 +171,7 @@ public class FreePathReturnValueHandler implements HandlerMethodReturnValueHandl
 
       objectWriter.writeValue(response.getWriter(), errorBody);
     } catch (Exception e) {
-      throw new RuntimeException("Failed to write failure response", e);
+      throw new RuntimeException(FailureLog.WRITE_FAILED, e);
     }
   }
 

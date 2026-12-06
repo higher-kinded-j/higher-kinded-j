@@ -108,8 +108,8 @@ public class IOPathReturnValueHandler implements HandlerMethodReturnValueHandler
     try {
       value = ioPath.unsafeRun();
     } catch (Exception e) {
-      int status = ErrorResponseStatus.declaredBy(e).orElse(failureStatus);
-      FailureLog.failed(log, "IOPath execution failed in controller method", e, status);
+      int status =
+          FailureLog.failed(log, "IOPath execution failed in controller method", e, failureStatus);
       writeFailureResponse(e, response, status);
       return;
     }
@@ -150,7 +150,7 @@ public class IOPathReturnValueHandler implements HandlerMethodReturnValueHandler
 
       objectWriter.writeValue(response.getWriter(), errorBody);
     } catch (Exception e) {
-      throw new RuntimeException("Failed to write failure response", e);
+      throw new RuntimeException(FailureLog.WRITE_FAILED, e);
     }
   }
 
