@@ -32,6 +32,11 @@ import org.higherkindedj.spring.http.HttpStatusCarrier;
  * only when no earlier rule answers. Implementations should therefore be thread-safe and
  * side-effect-free.
  *
+ * <p>An answer must be a three-digit code from 100 to 999. Any other value fails the response, and
+ * the {@link IllegalStateException} names the error type, as for a resolver's answer. A status a
+ * deployment configures is refused earlier, when the application starts, so a typo in the {@code
+ * hkj.web.error-status-mappings} table or in a handler's configured status stops it then.
+ *
  * @see ErrorStatusResolver
  * @see HttpStatusCarrier
  * @see ErrorStatus
@@ -44,7 +49,7 @@ public interface ErrorStatusCodeStrategy {
    *
    * @param error the error object emitted by the handler (never {@code null})
    * @param defaultStatus the configured default status to fall back to
-   * @return the HTTP status code to write on the response
+   * @return the HTTP status code to write on the response, from 100 to 999
    */
   int statusCodeFor(Object error, int defaultStatus);
 }

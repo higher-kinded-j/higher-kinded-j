@@ -843,6 +843,8 @@ hkj:
 
 A declared status or a resolver answers before the table, so prefer `@ErrorStatus` for an error type you own. The table suits a type you cannot annotate, or a code that a deployment chooses.
 
+Every value in the table, and every property that holds one status, must be a three-digit number from 100 to 999. A typo such as `CardDeclined: 4220` fails the context at startup, with a message naming the key and the value, rather than the first response that needs it: `hkj.web.error-status-mappings.CardDeclined is 4220, but a status code is a three-digit number from 100 to 999`.
+
 #### Custom strategy bean
 
 The `ErrorStatusCodeStrategy` bean decides for every `Left` that declares nothing and that no resolver answers. The default consults the table, then the heuristic, then the configured default. Declare your own only to replace that whole resolution. The default is annotated `@ConditionalOnMissingBean`, so a user-defined bean replaces it without further wiring:
@@ -856,7 +858,7 @@ ErrorStatusCodeStrategy errorStatusCodeStrategy() {
 }
 ```
 
-Resolver beans answer before a custom strategy too, and a declared status wins over both.
+Resolver beans answer before a custom strategy too, and a declared status wins over both. An answer outside 100 to 999 fails the response, and the `IllegalStateException` names the error type, as for a resolver's answer.
 
 ~~~admonish tip title="Coming from a decorating strategy"
 You do not need a strategy that changes one answer and delegates the rest to a `new DefaultErrorStatusCodeStrategy(mappings)`. If it read a status off a `Rejected` value, implement `HttpStatusCarrier` on `Rejected` instead, with `httpStatus()` returning that status. If it placed a `NonEmptyList<String>` Left, give the elements a type, as [Read off the value](#read-off-the-value) shows. Otherwise declare a resolver. Then delete the bean. Move each `error-status-mappings` entry for a type you own onto the type as `@ErrorStatus`. An entry left behind for an annotated type is dead configuration, and so is its copy in a test `application.yml`.
@@ -890,7 +892,7 @@ The example module contains a [`ErrorStatusFixtureController`](https://github.co
 - The strategy and resolver beans are process-wide. For per-request behaviour, inspect the request context inside the implementation.
 - `MaybePath` `Nothing` carries no payload, so it cannot implement `HttpHeaderCarrier` or `HttpStatusCarrier`. Wrap the result in `EitherPath<DomainError, T>` if you need headers or per-class status.
 - `@ResponseStatus` on the handler method governs success values only. An error's status comes from the rules in [Error Type to HTTP Status Mapping](#error-type-http-status-mapping).
-- A declared or answered status outside 100 to 999 fails the response, naming the error type.
+- A declared or answered status outside 100 to 999 fails the response, naming the error type. A status configured in a property, or an entry in `hkj.web.error-status-mappings`, is checked when the application starts instead, naming the key and the value.
 - An error written with 204, 205 or 304 has its headers and no body, as HTTP requires.
 - Spring's own `@ResponseStatus` on an error type, and a `ResponseStatusException` failure, are not read. Put `@ErrorStatus` on the type instead.
 - A thrown failure keeps its handler's generic body, whatever its status, unless exception details are enabled.

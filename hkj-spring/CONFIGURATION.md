@@ -41,6 +41,8 @@ hkj:
 
 Configure return value handlers for Spring MVC controllers. The Effect Path API provides handlers for all major functional types.
 
+Every property that holds an HTTP status code takes a three-digit number from 100 to 999. A value outside that range fails the context at startup, with a message naming the key and the value, as does an entry in `hkj.web.error-status-mappings`. A status an error declares, or one a resolver or a custom strategy answers, is checked as the response is written instead.
+
 ### `hkj.web.either-path-enabled`
 
 Enable or disable the `EitherPathReturnValueHandler`.
@@ -201,7 +203,7 @@ simple class name matches none of the built-in `ErrorStatusCodeMapper` heuristic
 
 - **Type:** `int`
 - **Default:** `400`
-- **Valid values:** Any HTTP status code (100-599)
+- **Valid values:** A three-digit number from 100 to 999. Any other value fails the context at startup, naming the key and the value. The preferred key is named even when the flat legacy alias set it.
 - **Effect:** Used when the error declares no status, no `ErrorStatusResolver` answers, and its
   class name matches no mapping and no heuristic
 
@@ -401,10 +403,14 @@ Custom mappings from error class names to HTTP status codes.
 - **Default:** Empty map
 - **Key:** Simple class name of the error (e.g. `UserNotFoundError`) or its fully-qualified
   class name (useful when two error classes share a simple name across packages).
-- **Value:** HTTP status code (e.g. 404)
+- **Value:** HTTP status code (e.g. 404), a three-digit number from 100 to 999
 - **Effect:** Takes precedence over the heuristics. If the error matches no mapping, the
   heuristics run; if those do not match either, the configured default applies. A status the
   error declares for itself, and an `ErrorStatusResolver` bean's answer, come first.
+- **Checked:** An entry outside 100 to 999 fails the context at startup, so a typo such as
+  `CardDeclined: 4220` is reported then rather than the first time that error is written. The
+  message names the entry and the value: `hkj.web.error-status-mappings.CardDeclined is 4220, but
+  a status code is a three-digit number from 100 to 999`.
 
 **Example:**
 ```yaml
@@ -913,6 +919,8 @@ public sealed interface DomainError {
 - A collection payload takes the status every element declares, when they all declare the same
   one; otherwise it declares nothing.
 - A status outside 100 to 999 fails the response, and the `IllegalStateException` names the type.
+- A status configured in a property, or an entry in `hkj.web.error-status-mappings`, is checked
+  when the application starts instead, and the message names the key and the value.
 - An error written with 204, 205 or 304 gets its headers and no body, as HTTP requires.
 
 A declared status is honoured wherever `HttpHeaderCarrier` is. For an `EitherPath` or
@@ -970,7 +978,9 @@ ErrorStatusCodeStrategy errorStatusCodeStrategy() {
 
 To change one answer, declare an `ErrorStatusResolver` rather than a strategy, so the table and
 the heuristic keep working for every other error. The strategy is invoked once per error response
-on the request thread, so implementations must be thread-safe and side-effect-free.
+on the request thread, so implementations must be thread-safe and side-effect-free. An answer
+outside 100 to 999 fails the response, and the `IllegalStateException` names the error type, as
+for a resolver's answer.
 
 ## HTTP Header Injection on Errors
 

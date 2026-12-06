@@ -143,7 +143,11 @@ public class EitherOrBothPathReturnValueHandler implements HandlerMethodReturnVa
       int statusCode =
           ErrorResponseStatus.declaredBy(warnings, materialised)
               .orElseGet(
-                  () -> errorStatusCodeStrategy.statusCodeFor(materialised, defaultErrorStatus));
+                  () ->
+                      ErrorResponseStatus.checked(
+                          errorStatusCodeStrategy.statusCodeFor(materialised, defaultErrorStatus),
+                          "An ErrorStatusCodeStrategy",
+                          materialised));
       response.setStatus(statusCode);
       ErrorResponseHeaders.applyTo(warnings, materialised, response);
       if (JsonResponses.isBodilessStatus(statusCode)) {

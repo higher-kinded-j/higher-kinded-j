@@ -3,6 +3,7 @@
 package org.higherkindedj.spring.web.returnvalue;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 
 import jakarta.servlet.http.HttpServletResponse;
@@ -218,6 +219,25 @@ class EitherOrBothPathReturnValueHandlerTest {
       verify(response).setStatus(304);
       verify(response).addHeader("ETag", NotModifiedFailure.ETAG);
       verify(response, never()).getWriter();
+    }
+
+    @Test
+    @DisplayName("A strategy's answer outside 100 to 999 fails the response, naming the error type")
+    void outOfRangeStrategyAnswerFails() {
+      EitherOrBothPathReturnValueHandler badStrategyHandler =
+          new EitherOrBothPathReturnValueHandler(jsonMapper, 500, (error, defaultStatus) -> 4220);
+      EitherOrBothPath<ThrottledError, User> path = Path.left(new ThrottledError(45), firstSg());
+
+      assertThatThrownBy(
+              () ->
+                  badStrategyHandler.handleReturnValue(path, returnType, mavContainer, webRequest))
+          .isInstanceOf(RuntimeException.class)
+          .hasRootCauseInstanceOf(IllegalStateException.class)
+          .hasRootCauseMessage(
+              "An ErrorStatusCodeStrategy gives "
+                  + ThrottledError.class.getName()
+                  + " the HTTP status 4220, but a status code is a three-digit number from 100 to"
+                  + " 999");
     }
   }
 
