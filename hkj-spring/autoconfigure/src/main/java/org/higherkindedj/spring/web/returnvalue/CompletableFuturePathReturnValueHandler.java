@@ -165,8 +165,10 @@ public class CompletableFuturePathReturnValueHandler
           }
           try {
             if (throwable != null) {
-              log.error("CompletableFuturePath failed", throwable);
-              writeFailureResponse(throwable, response);
+              Throwable cause = JsonResponses.unwrapAsyncException(throwable);
+              int status = ErrorResponseStatus.declaredBy(cause).orElse(failureStatus);
+              FailureLog.failed(log, "CompletableFuturePath failed", cause, status);
+              writeFailureResponse(cause, response, status);
             } else {
               writeSuccessResponse(result, response, successStatus);
             }
@@ -189,14 +191,12 @@ public class CompletableFuturePathReturnValueHandler
    * {@code type} (exception class name) and {@code message} fields. This provides a consistent API
    * for clients while allowing identification of the error type.
    *
-   * @param throwable the exception that occurred
+   * @param cause the failure's cause, as {@link JsonResponses#unwrapAsyncException} gives it
    * @param response the HTTP response
+   * @param status the HTTP status code the failure was logged and is written with
    */
-  private void writeFailureResponse(Throwable throwable, HttpServletResponse response) {
+  private void writeFailureResponse(Throwable cause, HttpServletResponse response, int status) {
     try {
-      Throwable cause = JsonResponses.unwrapAsyncException(throwable);
-
-      int status = ErrorResponseStatus.declaredBy(cause).orElse(failureStatus);
       response.setStatus(status);
       ErrorResponseHeaders.applyTo(cause, response);
       if (JsonResponses.isBodilessStatus(status)) {

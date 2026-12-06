@@ -5,6 +5,8 @@ package org.higherkindedj.spring.web.returnvalue;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.*;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.spi.ILoggingEvent;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.PrintWriter;
 import java.io.StringWriter;
@@ -289,6 +291,44 @@ class TryPathReturnValueHandlerTest {
       verify(response).setStatus(304);
       verify(response).addHeader("ETag", NotModifiedFailure.ETAG);
       verify(response, never()).getWriter();
+    }
+  }
+
+  @Nested
+  @DisplayName("Logging a failure by the status it is written with")
+  class FailureLoggingTests {
+
+    @Test
+    @DisplayName("A declared 4xx is one WARN line naming the type, the message and the status")
+    void declared4xxLogsOneWarnLine() throws Exception {
+      try (CapturedLog log = CapturedLog.of(TryPathReturnValueHandler.class)) {
+        handler.handleReturnValue(
+            Path.failure(new ConflictFailure()), returnType, mavContainer, webRequest);
+
+        assertThat(log.events()).hasSize(1);
+        ILoggingEvent event = log.events().get(0);
+        assertThat(event.getLevel()).isEqualTo(Level.WARN);
+        assertThat(event.getFormattedMessage())
+            .contains(ConflictFailure.class.getName())
+            .contains("409")
+            .contains("conflict");
+        assertThat(event.getThrowableProxy()).isNull();
+      }
+    }
+
+    @Test
+    @DisplayName("A 5xx is still an ERROR with its stack trace")
+    void serverErrorStaysAtError() throws Exception {
+      try (CapturedLog log = CapturedLog.of(TryPathReturnValueHandler.class)) {
+        handler.handleReturnValue(
+            Path.failure(new UnavailableFailure()), returnType, mavContainer, webRequest);
+
+        assertThat(log.events()).hasSize(1);
+        ILoggingEvent event = log.events().get(0);
+        assertThat(event.getLevel()).isEqualTo(Level.ERROR);
+        assertThat(event.getThrowableProxy().getClassName())
+            .isEqualTo(UnavailableFailure.class.getName());
+      }
     }
   }
 

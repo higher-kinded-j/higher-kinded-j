@@ -209,8 +209,10 @@ public class VTaskPathReturnValueHandler implements AsyncHandlerMethodReturnValu
           }
           try {
             if (throwable != null) {
-              log.error("VTaskPath failed", throwable);
-              writeFailureResponse(throwable, response);
+              Throwable cause = JsonResponses.unwrapAsyncException(throwable);
+              int status = ErrorResponseStatus.declaredBy(cause).orElse(failureStatus);
+              FailureLog.failed(log, "VTaskPath failed", cause, status);
+              writeFailureResponse(cause, response, status);
             } else {
               writeSuccessResponse(result, response, successStatus);
             }
@@ -222,11 +224,15 @@ public class VTaskPathReturnValueHandler implements AsyncHandlerMethodReturnValu
         });
   }
 
-  private void writeFailureResponse(Throwable throwable, HttpServletResponse response) {
+  /**
+   * Writes a failure response to the HTTP response.
+   *
+   * @param cause the failure's cause, as {@link JsonResponses#unwrapAsyncException} gives it
+   * @param response the HTTP response
+   * @param status the HTTP status code the failure was logged and is written with
+   */
+  private void writeFailureResponse(Throwable cause, HttpServletResponse response, int status) {
     try {
-      Throwable cause = JsonResponses.unwrapAsyncException(throwable);
-
-      int status = ErrorResponseStatus.declaredBy(cause).orElse(failureStatus);
       response.setStatus(status);
       ErrorResponseHeaders.applyTo(cause, response);
       if (JsonResponses.isBodilessStatus(status)) {
