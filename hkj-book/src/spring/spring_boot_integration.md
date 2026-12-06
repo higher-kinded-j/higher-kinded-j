@@ -892,7 +892,7 @@ The example module contains a [`ErrorStatusFixtureController`](https://github.co
 - The strategy and resolver beans are process-wide. For per-request behaviour, inspect the request context inside the implementation.
 - `MaybePath` `Nothing` carries no payload, so it cannot implement `HttpHeaderCarrier` or `HttpStatusCarrier`. Wrap the result in `EitherPath<DomainError, T>` if you need headers or per-class status.
 - `@ResponseStatus` on the handler method governs success values only. An error's status comes from the rules in [Error Type to HTTP Status Mapping](#error-type-http-status-mapping).
-- A declared or answered status outside 100 to 999 fails the response, naming the error type. A status configured in a property, or an entry in `hkj.web.error-status-mappings`, is checked when the application starts instead, naming the key and the value.
+- A declared or answered status outside 100 to 999 fails the response, naming the error type.
 - An error written with 204, 205 or 304 has its headers and no body, as HTTP requires.
 - Spring's own `@ResponseStatus` on an error type, and a `ResponseStatusException` failure, are not read. Put `@ErrorStatus` on the type instead.
 - A thrown failure keeps its handler's generic body, whatever its status, unless exception details are enabled.
