@@ -159,7 +159,7 @@ class HkjClientExchangeTest {
 
     @Test
     @DisplayName("a 503 that is not an envelope is retried after its Retry-After")
-    // A cap the retry ignores would wait the server's 30 seconds
+    // A hint the retry ignores would wait out the minute-long schedule
     @Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
     void undecodable503RetriedAfterItsRetryAfter() {
       AtomicInteger calls = new AtomicInteger();
@@ -179,9 +179,9 @@ class HkjClientExchangeTest {
             return ResponseEntity.ok(ADA);
           };
       List<RetryEvent> events = new ArrayList<>();
-      // The cap keeps the test fast; the event says the wait came from the hint
+      // The cap keeps the server's 30 seconds short; the event says the wait came from the hint
       RetryPolicy policy =
-          RetryPolicy.fixed(2, Duration.ofMillis(1))
+          RetryPolicy.fixed(2, Duration.ofMinutes(1))
               .withMaxDelay(Duration.ofMillis(1))
               .delayFrom(RetryAfterHint::read)
               .onRetry(events::add);
@@ -198,6 +198,7 @@ class HkjClientExchangeTest {
           .satisfies(
               event -> {
                 assertThat(event.delaySource()).isEqualTo(RetryEvent.DelaySource.HINT);
+                assertThat(event.nextDelay()).isEqualTo(Duration.ofMillis(1));
                 assertThat(RetryAfterHint.read(event.lastException()))
                     .contains(Duration.ofSeconds(30));
               });
