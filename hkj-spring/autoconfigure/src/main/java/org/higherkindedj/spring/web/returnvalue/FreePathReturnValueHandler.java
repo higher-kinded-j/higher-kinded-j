@@ -102,11 +102,14 @@ public class FreePathReturnValueHandler implements HandlerMethodReturnValueHandl
         boundary = applicationContext.getBean(EffectBoundary.class);
         cachedBoundary = boundary;
       } catch (Exception e) {
-        log.error(
-            "No EffectBoundary bean found in ApplicationContext. "
-                + "Register an EffectBoundary bean or use @EnableEffectBoundary.",
-            e);
-        writeFailureResponse(e, response);
+        int status =
+            FailureLog.failed(
+                log,
+                "No EffectBoundary bean found in ApplicationContext. "
+                    + "Register an EffectBoundary bean or use @EnableEffectBoundary.",
+                e,
+                failureStatus);
+        writeFailureResponse(e, response, status);
         return;
       }
     }
@@ -120,16 +123,24 @@ public class FreePathReturnValueHandler implements HandlerMethodReturnValueHandl
     try {
       value = boundary.run(freePath.toFree());
     } catch (Exception e) {
-      log.error("FreePath interpretation failed in controller method", e);
-      writeFailureResponse(e, response);
+      int status =
+          FailureLog.failed(
+              log, "FreePath interpretation failed in controller method", e, failureStatus);
+      writeFailureResponse(e, response, status);
       return;
     }
     writeSuccessResponse(value, response, successStatus);
   }
 
-  private void writeFailureResponse(Throwable throwable, HttpServletResponse response) {
+  /**
+   * Writes a failure response to the HTTP response.
+   *
+   * @param throwable the failure
+   * @param response the HTTP response
+   * @param status the HTTP status code the failure was logged and is written with
+   */
+  private void writeFailureResponse(Throwable throwable, HttpServletResponse response, int status) {
     try {
-      int status = ErrorResponseStatus.declaredBy(throwable).orElse(failureStatus);
       response.setStatus(status);
       ErrorResponseHeaders.applyTo(throwable, response);
       if (JsonResponses.isBodilessStatus(status)) {
@@ -155,7 +166,7 @@ public class FreePathReturnValueHandler implements HandlerMethodReturnValueHandl
 
       objectWriter.writeValue(response.getWriter(), errorBody);
     } catch (Exception e) {
-      throw new RuntimeException("Failed to write failure response", e);
+      throw new RuntimeException(FailureLog.WRITE_FAILED, e);
     }
   }
 
