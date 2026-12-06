@@ -191,9 +191,9 @@ POST /api/users
 
 > **A `@WebMvcTest` slice renders an `Either` as the application does.** The
 > hkj-spring-boot-starter registers its web and Jackson auto-configuration with Spring Boot's
-> `@WebMvcTest` and `@JsonTest` slices, so the slice has the return-value
-> handlers, the status-code mapping and the Jackson module with no
-> `@ImportAutoConfiguration`.
+> `@WebMvcTest` and `@JsonTest` slices. A `@WebMvcTest` slice has the
+> return-value handlers, the status-code mapping and the Jackson module with no
+> `@ImportAutoConfiguration`, and a `@JsonTest` slice has the Jackson module.
 
 ```java
 @WebMvcTest(UserController.class)
