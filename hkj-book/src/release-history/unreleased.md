@@ -5,7 +5,7 @@ _Not released yet: these changes are on `main`, and the `latest` book describes 
 To try them, depend on `0.7.0-SNAPSHOT` from the snapshots repository, as [Gradle SNAPSHOT Configuration](../tooling/manual_setup.md#gradle-snapshot-configuration) shows.
 
 ~~~admonish info title="At a glance"
-- **Nothing has changed since 0.6.0 yet.** The [0.6.0 notes](v0_6_0.md) describe the latest release.
+- **The checker's `path-type-mismatch` note no longer suggests a call that does not compile.** See [Build and tooling](#build-and-tooling).
 ~~~
 
 ---
@@ -31,6 +31,8 @@ To try them, depend on `0.7.0-SNAPSHOT` from the snapshots repository, as [Gradl
 ---
 
 ## Build and tooling {#build-and-tooling}
+
+- **The checker's `path-type-mismatch` note writes `(...)` after a conversion that takes an argument** ([#1689](https://github.com/higher-kinded-j/higher-kinded-j/issues/1689)). It told a `MaybePath` step in an `EitherPath` chain to use `toEitherPath()`, which `MaybePath` lacks. It keeps `()` where an overload takes none. See [Compile-Time Checks](../tooling/compile_checks.md).
 
 ---
 
