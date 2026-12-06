@@ -234,7 +234,7 @@ VTask<String> resilient = Retry.retryTask(
 
 Note the retry predicate: on a request path, `CircuitOpenException` should *not* be retried, because the circuit breaker has already determined the service is unhealthy. A service may guard such a call again with the same breaker; the inner guard still counts each attempt, as [The State Machine](#the-state-machine) describes. [Combined Patterns](combined.md) introduces `ResilienceBuilder`, which applies this ordering for you without manual wiring.
 
-A caller that can afford to wait, such as a batch job, may retry the rejection instead. Give the policy `delayFrom(RetryAfterHint::read)`, and each retry waits for the circuit's time left rather than for its backoff, so it does not arrive early only to be turned away again:
+A caller that can afford to wait, such as a batch job, may retry the rejection instead. Give the policy `delayFrom(RetryAfterHint::read)`, and each retry waits for the circuit's time left rather than for its backoff, so it does not arrive early only to be turned away again. Keep `maxDelay` at least as long as the breaker's open duration: a shorter cap cuts the wait, and the retry spends an attempt on the open circuit:
 
 <!-- verify -->
 ```java

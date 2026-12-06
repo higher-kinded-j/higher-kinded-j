@@ -20,7 +20,8 @@ import org.springframework.http.HttpStatusCode;
  *
  * <p>As a {@link RetryAfterHint}, it carries the response's {@code Retry-After}, so a {@code
  * RetryPolicy} given {@code delayFrom(RetryAfterHint::read)} waits as long as a 429 or 503 from
- * such a server asks.
+ * such a server asks, up to the policy's {@code maxDelay}; raise it with {@code withMaxDelay} to
+ * allow a longer wait.
  */
 public class ResponseErrorDecodeException extends RuntimeException implements RetryAfterHint {
 

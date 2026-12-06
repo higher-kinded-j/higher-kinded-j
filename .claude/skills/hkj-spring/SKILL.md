@@ -497,7 +497,7 @@ Retry only a call that is safe to repeat, such as a GET. To wait as long as a 42
 
 - **A body that decodes** becomes a `Left` carrying what the server sent, such as `MfaThrottledError(int retryAfterSeconds)`. Read its wait with the typed retry: `EitherPath.withRetry(() -> userClientApi.getUser(id), retryOn, delayHint, policy)` for an `EitherPath` method, or `Path.vresult(path.run()).withRetry(retryOn, delayHint, policy)` for a `VTaskPath<Either<E, T>>` one.
 - **A body that does not decode** raises `ResponseErrorDecodeException`, which keeps the header. Give the policy `.delayFrom(RetryAfterHint::read)`, capped by `withMaxDelay`.
-- **A body that leaves the wait out** needs a custom decoder copying `ClientErrorResponse.retryAfter()` into the error. A JSON object body usually decodes, so a gateway's JSON 429 needs one too.
+- **A body that leaves the wait out** needs a custom decoder copying `ClientErrorResponse.retryAfter()` into the error. A JSON object body usually decodes, so a gateway's JSON 429 needs one too. A `Unit` error type has nowhere to keep the wait: declare an error type that carries it, or have the custom decoder throw `new ResponseErrorDecodeException(response, null)` for a 429 or 503, which `delayFrom(RetryAfterHint::read)` reads.
 - **A `MaybePath` method's 429 or 503** propagates as Spring's `RestClientResponseException`, with no hint. Read its header with `new ClientErrorResponse(e.getStatusCode(), null, e.getResponseHeaders()).retryAfter()`.
 
 Consume an SSE endpoint with `HkjClientExchange.vstream(source, ElementType.class, jsonMapper)` -> `VStreamPath<T>` (draining it, a failure, or stopping early with `take(n)`, `headOption()` or `find(...)` closes the response).

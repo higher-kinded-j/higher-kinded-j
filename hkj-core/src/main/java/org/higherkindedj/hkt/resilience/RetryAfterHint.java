@@ -11,8 +11,9 @@ import java.util.Optional;
  * Retry-After} or the time left before an open circuit lets a call through.
  *
  * <p>A {@link RetryPolicy} reads it when given {@link #read} through {@link RetryPolicy#delayFrom}.
- * A retried failure that carries a hint then waits as long as the hint says, and any other failure
- * waits as the backoff schedule says:
+ * A retried failure that carries a hint then waits as long as the hint says, up to the policy's
+ * {@link RetryPolicy#maxDelay() maximum delay}, and any other failure waits as the backoff schedule
+ * says:
  *
  * <pre>{@code
  * RetryPolicy policy = RetryPolicy.exponentialBackoffWithJitter(3, Duration.ofMillis(100))

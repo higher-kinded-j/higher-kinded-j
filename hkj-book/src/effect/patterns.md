@@ -541,7 +541,7 @@ Data runOrFallBack() {
 | `exponentialBackoffWithJitter(n, initial)` | Multiple clients retrying |
 | `.retryOn(ExceptionType.class)` | Selective retry |
 | `.withMaxDelay(duration)` | Cap every wait, a hinted one included |
-| `.delayFrom(RetryAfterHint::read)` | Wait as long as a server's `Retry-After` asks |
+| `.delayFrom(RetryAfterHint::read)` | Wait as long as a failure that carries a `RetryAfterHint` asks, up to `maxDelay` |
 
 ~~~admonish tip title="See Also"
 See [Advanced Effect Topics](advanced_topics.md) for comprehensive coverage of
