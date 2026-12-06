@@ -310,8 +310,9 @@ public class PathTypeMismatchChecker implements CheckVisitor {
    * What the received Path has as the conversion into the expected type, read from its public
    * instance methods, declared or inherited, so the note never names a conversion the step's Path
    * lacks: {@code ListPath} has no {@code toEitherPath}. It is {@link
-   * DiagnosticMessages.Conversion#NO_ARGUMENTS} when one overload takes no parameters, and {@link
-   * DiagnosticMessages.Conversion#NEEDS_ARGUMENTS} when every overload takes some: {@code
+   * DiagnosticMessages.Conversion#NO_ARGUMENTS} when one overload can be called with no arguments,
+   * because it takes no parameters or a lone varargs one, and {@link
+   * DiagnosticMessages.Conversion#NEEDS_ARGUMENTS} when every overload needs some: {@code
    * MaybePath} has only {@code toEitherPath(E)} and {@code toEitherPath(Supplier)}. A member javac
    * cannot read leaves the note general rather than losing the report.
    */
@@ -329,11 +330,17 @@ public class PathTypeMismatchChecker implements CheckVisitor {
       if (overloads.isEmpty()) {
         return Conversion.NONE;
       }
-      return overloads.stream().anyMatch(method -> method.getParameters().isEmpty())
+      return overloads.stream().anyMatch(PathTypeMismatchChecker::callableWithNoArguments)
           ? Conversion.NO_ARGUMENTS
           : Conversion.NEEDS_ARGUMENTS;
     } catch (RuntimeException e) {
       return Conversion.NONE;
     }
+  }
+
+  /** Whether a call can pass no arguments: the method takes none, or only a varargs parameter. */
+  private static boolean callableWithNoArguments(ExecutableElement method) {
+    return method.getParameters().isEmpty()
+        || (method.isVarArgs() && method.getParameters().size() == 1);
   }
 }
