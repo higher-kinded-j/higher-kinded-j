@@ -5,6 +5,7 @@ _Not released yet: these changes are on `main`, and the `latest` book describes 
 To try them, depend on `0.7.0-SNAPSHOT` from the snapshots repository, as [Gradle SNAPSHOT Configuration](../tooling/manual_setup.md#gradle-snapshot-configuration) shows.
 
 ~~~admonish info title="At a glance"
+- **A retry can wait as long as the failure asks**, such as a server's `Retry-After` or an open circuit's time left, where it used to follow its backoff schedule.
 - **A list or set that `Monoids` and `Semigroups` combine cannot be changed**, so a change to one no longer shows in every value that shares it.
 - **A configured HTTP status outside 100 to 999 stops the application at startup**, where it used to wait for the first response that needed it.
 ~~~
