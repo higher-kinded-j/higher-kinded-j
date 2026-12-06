@@ -40,6 +40,12 @@ To try them, depend on `0.7.0-SNAPSHOT` from the snapshots repository, as [Gradl
 
 ---
 
+## Testing {#testing}
+
+- **`SelectiveLaws` checks that `ifS` and `whenS` skip the branch the condition does not pick** ([#1403](https://github.com/higher-kinded-j/higher-kinded-j/issues/1403)). The new `assertIfSTrue`, `assertIfSFalse` and `assertWhenSFalse` fail against an instance that runs every branch, as the default `ifS` and `whenS` did before #1358, so a `Selective` of your own can be tested for the skip. See [Selective](../functional/selective.md#laws).
+
+---
+
 ## Build and tooling {#build-and-tooling}
 
 - **The checker's `path-type-mismatch` note writes `(...)` after a conversion that takes an argument** ([#1689](https://github.com/higher-kinded-j/higher-kinded-j/issues/1689)). It told a `MaybePath` step in an `EitherPath` chain to use `toEitherPath()`, which `MaybePath` lacks. It keeps `()` where an overload takes none. See [Compile-Time Checks](../tooling/compile_checks.md).
