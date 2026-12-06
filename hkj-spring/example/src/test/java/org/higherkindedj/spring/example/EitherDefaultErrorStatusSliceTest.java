@@ -6,14 +6,10 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import org.higherkindedj.spring.autoconfigure.HkjAutoConfiguration;
-import org.higherkindedj.spring.autoconfigure.HkjJacksonAutoConfiguration;
-import org.higherkindedj.spring.autoconfigure.HkjWebMvcAutoConfiguration;
 import org.higherkindedj.spring.example.controller.EitherDefaultErrorStatusController;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
@@ -32,9 +28,8 @@ import org.springframework.test.web.servlet.MockMvc;
  *       configured 500
  * </ul>
  *
- * <p>Lives in the example module because {@code @WebMvcTest} requires a
- * {@code @SpringBootApplication} for context bootstrapping, and {@link HkjSpringExampleApplication}
- * provides one.
+ * <p>The slice bootstraps from {@link HkjSpringExampleApplication}, so it reads the example's own
+ * configuration as the running application does.
  *
  * <p>Property-level binding coverage for both the nested {@code hkj.web.either.default-error-
  * status} and the legacy flat {@code hkj.web.default-error-status} lives in {@code
@@ -42,11 +37,6 @@ import org.springframework.test.web.servlet.MockMvc;
  * this class focuses on the full MVC round-trip for the specific bug reproduction.
  */
 @WebMvcTest(EitherDefaultErrorStatusController.class)
-@ImportAutoConfiguration({
-  HkjAutoConfiguration.class,
-  HkjJacksonAutoConfiguration.class,
-  HkjWebMvcAutoConfiguration.class
-})
 @TestPropertySource(properties = "hkj.web.either.default-error-status=500")
 @DisplayName("Either default-error-status end-to-end (issue #490)")
 class EitherDefaultErrorStatusSliceTest {

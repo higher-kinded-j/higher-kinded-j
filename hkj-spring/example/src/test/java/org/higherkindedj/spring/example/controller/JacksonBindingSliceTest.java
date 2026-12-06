@@ -8,13 +8,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import jakarta.servlet.ServletException;
-import org.higherkindedj.spring.autoconfigure.HkjAutoConfiguration;
-import org.higherkindedj.spring.autoconfigure.HkjJacksonAutoConfiguration;
-import org.higherkindedj.spring.autoconfigure.HkjWebMvcAutoConfiguration;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
@@ -35,11 +31,6 @@ import tools.jackson.databind.exc.InvalidDefinitionException;
 // The slice names the controller, so no other controller joins it, and imports it, because a class
 // nested in a test class is excluded from component scanning.
 @WebMvcTest(JacksonBindingSliceTest.BindingController.class)
-@ImportAutoConfiguration({
-  HkjAutoConfiguration.class,
-  HkjJacksonAutoConfiguration.class,
-  HkjWebMvcAutoConfiguration.class
-})
 @Import(JacksonBindingSliceTest.BindingController.class)
 @DisplayName("Jackson binding failures reach the client as the mapping chapter says")
 class JacksonBindingSliceTest {
