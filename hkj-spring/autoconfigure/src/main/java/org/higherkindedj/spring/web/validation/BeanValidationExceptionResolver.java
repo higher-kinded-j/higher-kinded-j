@@ -26,6 +26,7 @@ import org.higherkindedj.spring.web.returnvalue.BodyWritingHandler;
 import org.higherkindedj.spring.web.returnvalue.ValidationPathReturnValueHandler;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
+import org.springframework.aop.support.AopUtils;
 import org.springframework.beans.BeanUtils;
 import org.springframework.context.MessageSourceResolvable;
 import org.springframework.core.MethodParameter;
@@ -271,9 +272,24 @@ public class BeanValidationExceptionResolver extends AbstractHandlerExceptionRes
    */
   private static boolean isOfHandler(Object target, Method method, HandlerMethod handlerMethod) {
     Method handler = handlerMethod.getMethod();
-    return ClassUtils.getUserClass(target) == ClassUtils.getUserClass(handlerMethod.getBeanType())
+    return isHandlerClass(target.getClass(), handlerMethod)
         && method.getName().equals(handler.getName())
         && Arrays.equals(method.getParameterTypes(), handler.getParameterTypes());
+  }
+
+  /**
+   * Returns whether a class that a validation names is the handler's own: the type Spring MVC
+   * mapped, or the class a proxy around the handler validates. A controller proxied through its
+   * interfaces is mapped by the proxy's class, while its violations name the class behind it.
+   *
+   * @param candidate the class the validation names
+   * @param handlerMethod the handler the request was mapped to
+   * @return whether the class is the handler's
+   */
+  private static boolean isHandlerClass(Class<?> candidate, HandlerMethod handlerMethod) {
+    Class<?> named = ClassUtils.getUserClass(candidate);
+    return named == ClassUtils.getUserClass(handlerMethod.getBeanType())
+        || named == ClassUtils.getUserClass(AopUtils.getTargetClass(handlerMethod.getBean()));
   }
 
   /**
@@ -358,8 +374,7 @@ public class BeanValidationExceptionResolver extends AbstractHandlerExceptionRes
   private static Maybe<List<String>> parameterPath(
       ConstraintViolation<?> violation, HandlerMethod handlerMethod) {
     Method method = handlerMethod.getMethod();
-    if (ClassUtils.getUserClass(violation.getRootBeanClass())
-            != ClassUtils.getUserClass(handlerMethod.getBeanType())
+    if (!isHandlerClass(violation.getRootBeanClass(), handlerMethod)
         || violation.getExecutableParameters() == null) {
       return Maybe.nothing();
     }

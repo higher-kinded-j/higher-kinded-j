@@ -299,6 +299,25 @@ class BeanValidationBridgeIntegrationTest {
     }
 
     @Test
+    @DisplayName("of a @Validated controller proxied through its interface is located the same way")
+    void interfaceProxiedController() {
+      for (String adapt : List.of("false", "true")) {
+        contextRunner
+            .withUserConfiguration(InterfaceProxied.class)
+            .withPropertyValues(
+                "spring.aop.proxy-target-class=false",
+                "spring.validation.method.adapt-constraint-violations=" + adapt)
+            .run(
+                context ->
+                    MockMvcBuilders.webAppContextSetup((WebApplicationContext) context)
+                        .build()
+                        .perform(get("/proxied/page").param("page", "0"))
+                        .andExpect(status().isUnprocessableContent())
+                        .andExpect(jsonPath("$.errors[0].path").value("page")));
+      }
+    }
+
+    @Test
     @DisplayName("of a @Validated controller is located the same way")
     void validatedController() {
       withMvc(
@@ -516,6 +535,29 @@ class BeanValidationBridgeIntegrationTest {
     @Bean
     Registrations registrations() {
       return new Registrations();
+    }
+  }
+
+  @Configuration(proxyBeanMethods = false)
+  static class InterfaceProxied {
+    @Bean
+    PagedApi pagedApi() {
+      return new PagedApiController();
+    }
+  }
+
+  /** A controller mapped and validated through its interface, so a JDK proxy can stand in it. */
+  @RestController
+  @Validated
+  interface PagedApi {
+    @GetMapping("/proxied/page")
+    String page(@RequestParam("page") @Min(1) int page);
+  }
+
+  static class PagedApiController implements PagedApi {
+    @Override
+    public String page(int page) {
+      return "ok";
     }
   }
 

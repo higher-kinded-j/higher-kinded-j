@@ -174,7 +174,8 @@ public final class BindingResults {
 
   /**
    * Splits a Spring property path into segments: a dot separates two, and a bracketed index or key
-   * is a segment of its own, its quotes removed.
+   * is a segment of its own, its quotes removed. A quoted key may hold any character, and a raw key
+   * may hold balanced brackets.
    *
    * @param propertyPath the path, such as {@code lines[1].price} or {@code attributes['a.b']}
    * @return the segments, such as {@code ["lines", "1", "price"]}; empty for an empty path
@@ -185,7 +186,7 @@ public final class BindingResults {
     int i = 0;
     while (i < propertyPath.length()) {
       char c = propertyPath.charAt(i);
-      int close = c == '[' ? propertyPath.indexOf(']', i) : -1;
+      int close = c == '[' ? closingBracket(propertyPath, i) : -1;
       if (c == '.') {
         addSegment(segments, current);
         i++;
@@ -200,6 +201,38 @@ public final class BindingResults {
     }
     addSegment(segments, current);
     return List.copyOf(segments);
+  }
+
+  /**
+   * Returns where the key opened at {@code open} closes: after a quoted key's closing quote, which
+   * may enclose any character, or else at the bracket that balances it, since Spring writes a raw
+   * map key, brackets and all, between brackets.
+   *
+   * @param propertyPath the path
+   * @param open the index of the opening bracket
+   * @return the index of the closing bracket, or -1 when the key never closes
+   */
+  private static int closingBracket(String propertyPath, int open) {
+    int start = open + 1;
+    if (start < propertyPath.length()) {
+      char quote = propertyPath.charAt(start);
+      if (quote == '\'' || quote == '"') {
+        int closingQuote = propertyPath.indexOf(quote + "]", start + 1);
+        if (closingQuote >= 0) {
+          return closingQuote + 1;
+        }
+      }
+    }
+    int depth = 0;
+    for (int i = open; i < propertyPath.length(); i++) {
+      char c = propertyPath.charAt(i);
+      if (c == '[') {
+        depth++;
+      } else if (c == ']' && --depth == 0) {
+        return i;
+      }
+    }
+    return -1;
   }
 
   /**

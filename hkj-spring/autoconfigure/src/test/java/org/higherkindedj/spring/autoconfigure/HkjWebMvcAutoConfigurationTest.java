@@ -23,6 +23,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
 import org.springframework.boot.test.context.FilteredClassLoader;
@@ -543,6 +544,13 @@ class HkjWebMvcAutoConfigurationTest {
         context, EitherOrBothPathReturnValueHandler.class, EitherOrBoth.left(error));
   }
 
+  /** Returns the resolvers Spring MVC consults for an exception, in order. */
+  private static List<HandlerExceptionResolver> exceptionResolvers(ApplicationContext context) {
+    return ((HandlerExceptionResolverComposite)
+            context.getBean("handlerExceptionResolver", HandlerExceptionResolver.class))
+        .getExceptionResolvers();
+  }
+
   /** Writes {@code returnValue} through the registered handler of type {@code handlerType}. */
   private static int statusWritten(
       ApplicationContext context,
@@ -655,11 +663,37 @@ class HkjWebMvcAutoConfigurationTest {
     }
 
     @Test
-    @DisplayName("is not registered when hkj.web.bean-validation-bridge-enabled is false")
+    @DisplayName("joins no resolver list when hkj.web.bean-validation-bridge-enabled is false")
     void turnedOff() {
       contextRunner
           .withPropertyValues("hkj.web.bean-validation-bridge-enabled=false")
-          .run(context -> assertThat(context).doesNotHaveBean("hkjBeanValidationBridge"));
+          .run(
+              context ->
+                  assertThat(exceptionResolvers(context))
+                      .noneMatch(BeanValidationExceptionResolver.class::isInstance));
+    }
+
+    @Test
+    @DisplayName("joins no resolver list when the flag is turned off on the properties in code")
+    void turnedOffInCode() {
+      contextRunner
+          .withBean(
+              "turnOffTheBridge",
+              BeanPostProcessor.class,
+              () ->
+                  new BeanPostProcessor() {
+                    @Override
+                    public Object postProcessAfterInitialization(Object bean, String name) {
+                      if (bean instanceof HkjProperties properties) {
+                        properties.getWeb().setBeanValidationBridgeEnabled(false);
+                      }
+                      return bean;
+                    }
+                  })
+          .run(
+              context ->
+                  assertThat(exceptionResolvers(context))
+                      .noneMatch(BeanValidationExceptionResolver.class::isInstance));
     }
 
     @Test
@@ -680,10 +714,7 @@ class HkjWebMvcAutoConfigurationTest {
     void placedBeforeSpringDefaults() {
       contextRunner.run(
           context -> {
-            List<HandlerExceptionResolver> resolvers =
-                ((HandlerExceptionResolverComposite)
-                        context.getBean("handlerExceptionResolver", HandlerExceptionResolver.class))
-                    .getExceptionResolvers();
+            List<HandlerExceptionResolver> resolvers = exceptionResolvers(context);
             assertThat(resolvers)
                 .extracting(resolver -> (Object) resolver.getClass())
                 .containsExactly(

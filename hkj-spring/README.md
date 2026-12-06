@@ -78,8 +78,8 @@ That's it! The starter auto-configures everything.
 Return Effect Path types from controllers and the framework automatically:
 - Converts success cases → HTTP 200 with JSON body
 - Converts failure cases → Appropriate HTTP error status with JSON body
-- Answers a failed `@Valid` request with the same located 422 a returned `Validated` of `FieldError`s gets, when Bean Validation is on the classpath
-- Renders views for a `@Controller` method returning `Either<E, String>`: a `Right` renders its view, a `Left` gets its status and an error view, or the view its `ViewCarrier` names
+- Answers a failed `@Valid` request on a handler that writes a body with the same located 422 a returned `Validated` of `FieldError`s gets, when Bean Validation is on the classpath. A view-returning handler keeps Spring's answer, an application's own `@ExceptionHandler` still wins, and `hkj.web.bean-validation-bridge-enabled: false` turns it off
+- Renders views for a `@Controller` method without `@ResponseBody` returning `Either<E, String>`: a `Right` renders its view, a `Left` gets its status and an error view, or the view its `ViewCarrier` names. With `@ResponseBody` on the method or its class, the `Either` is written as JSON
 
 Error → Status Code mapping for EitherPath, first answer wins:
 - `@ErrorStatus(409)` on the error type, or `HttpStatusCarrier` on the value

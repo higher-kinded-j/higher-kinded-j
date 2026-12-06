@@ -233,7 +233,8 @@ The view a `Left` renders when the handler renders views rather than writing JSO
 - **Type:** `String`
 - **Default:** `error`, the view name Spring Boot gives its own error page. A plain `error` template renders a `Left`; Boot's per-status templates, such as `error/404.html`, are found only by Boot's own error controller
 - **Valid values:** Any view name. A blank value fails the context at startup.
-- **Effect:** A `Right` renders its own view. A `Left` takes its status as a JSON `Left` would, then renders the view it names by implementing `ViewCarrier`, or else this one. The model holds the `Left` as `left`, the status as `status` and its reason phrase as `error`, beside everything the handler put in it. `status` and `error` mean what Spring Boot's own error page has them mean.
+- **Effect:** A `Right` renders its own view. A `Left` takes its status as a JSON `Left` would, then renders the view it names by implementing `ViewCarrier`, or else this one. The model holds the `Left` as `left`, the status as `status` and its reason phrase as `error`, beside everything the handler put in it. `status` and `error` mean what Spring Boot's own error page has them mean. The three names are reserved: each replaces any attribute the handler put in the model under the same name.
+- **Exceptions:** A `Left` whose view is a `redirect:` is sent as that redirect, with its headers, but without its status and without the three attributes. A `Left` whose status is 204, 205 or 304 sends that status and its headers, and renders no view.
 
 **Example:**
 ```yaml

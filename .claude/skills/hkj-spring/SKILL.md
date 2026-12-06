@@ -344,8 +344,10 @@ renders views. A `Right` renders its view, redirects included. A `Left` gets the
 would, and its headers, then renders the view it names by implementing `ViewCarrier`
 (`org.higherkindedj.spring.http`, `String viewName()`), or else `hkj.web.either.error-view` (default
 `error`). The model gains `left` (the `Left`), `status` (int) and `error` (reason phrase, as Spring
-Boot's error page has it). A `Left` naming a `redirect:` view is sent as that redirect, with its
-headers but without status or attributes. No hand-written `response.setStatus` or
+Boot's error page has it), replacing any of the handler's own under those names. A `Left` naming a
+`redirect:` view is sent as that redirect, with its headers but without status or attributes. A
+`Left` whose status is 204, 205 or 304 sends that status and its headers, and renders no view. No
+hand-written `response.setStatus` or
 `DomainError → status` switch is needed. htmx does not swap a 4xx by default: allow 422 in its
 `responseHandling`, or give the rejection 200 through `HttpStatusCarrier`:
 

@@ -30,7 +30,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.webmvc.autoconfigure.WebMvcRegistrations;
 import org.springframework.context.ApplicationContext;
@@ -296,15 +295,13 @@ public class HkjWebMvcAutoConfiguration {
   }
 
   /**
-   * Registers the bean validation bridge when Jakarta Bean Validation is on the classpath and
-   * {@code hkj.web.bean-validation-bridge-enabled} is not {@code false}.
+   * Registers the bean validation bridge when Jakarta Bean Validation is on the classpath. It joins
+   * Spring MVC's exception resolvers unless {@code hkj.web.bean-validation-bridge-enabled} is
+   * {@code false}, read from {@link HkjProperties} as the handler flags are, so a value set on the
+   * properties in code counts as one set in configuration does.
    */
   @Configuration(proxyBeanMethods = false)
   @ConditionalOnClass(name = "jakarta.validation.ConstraintViolationException")
-  @ConditionalOnProperty(
-      prefix = "hkj.web",
-      name = "bean-validation-bridge-enabled",
-      matchIfMissing = true)
   static class BeanValidationBridgeConfiguration {
 
     /** Creates a new BeanValidationBridgeConfiguration. */
@@ -327,15 +324,18 @@ public class HkjWebMvcAutoConfiguration {
         HkjProperties properties,
         JsonMapper jsonMapper,
         ObjectProvider<RequestMappingHandlerAdapter> handlerAdapters) {
-      HandlerExceptionResolver bridge =
-          new BeanValidationExceptionResolver(
-              jsonMapper,
-              properties.getWeb().getValidationFieldErrorStatus(),
-              handlerMethod -> returnValueHandlersFor(handlerMethod, handlerAdapters));
       return new WebMvcConfigurer() {
         @Override
         public void extendHandlerExceptionResolvers(List<HandlerExceptionResolver> resolvers) {
-          resolvers.add(beforeSpringDefaults(resolvers), bridge);
+          HkjProperties.Web web = properties.getWeb();
+          if (web.isBeanValidationBridgeEnabled()) {
+            resolvers.add(
+                beforeSpringDefaults(resolvers),
+                new BeanValidationExceptionResolver(
+                    jsonMapper,
+                    web.getValidationFieldErrorStatus(),
+                    handlerMethod -> returnValueHandlersFor(handlerMethod, handlerAdapters)));
+          }
         }
       };
     }

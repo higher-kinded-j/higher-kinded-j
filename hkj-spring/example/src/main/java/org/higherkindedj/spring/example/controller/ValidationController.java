@@ -111,8 +111,9 @@ public class ValidationController {
    *
    * <p>The {@link BindingResult} after the {@code @Valid} parameter receives the failures instead
    * of Spring throwing them, and {@link BindingResults#toValidated} turns them into the {@code
-   * Validated} this method returns. The response is the one {@link #signup} gets for the same
-   * request.
+   * Validated} this method returns. For a request that fails Bean Validation, the response is the
+   * one {@link #signup} gets; a valid request comes back as it was sent, since this method creates
+   * no user.
    *
    * @param request the sign-up request
    * @param result the request's constraint failures

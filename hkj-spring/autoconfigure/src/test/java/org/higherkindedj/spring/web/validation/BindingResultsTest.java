@@ -220,7 +220,12 @@ class BindingResultsTest {
       assertThat(BindingResults.segments("attributes[\"key\"]"))
           .containsExactly("attributes", "key");
       assertThat(BindingResults.segments("attributes['x\"]")).containsExactly("attributes", "'x\"");
+      assertThat(BindingResults.segments("attributes['a]b'].name"))
+          .containsExactly("attributes", "a]b", "name");
+      assertThat(BindingResults.segments("attributes[a[0]b].name"))
+          .containsExactly("attributes", "a[0]b", "name");
       assertThat(BindingResults.segments("broken[1")).containsExactly("broken[1");
+      assertThat(BindingResults.segments("broken[a[0]")).containsExactly("broken[a", "0");
       assertThat(BindingResults.segments("a..b")).containsExactly("a", "b");
     }
 

@@ -197,6 +197,10 @@ public class UserPages {
 }
 ```
 
+One status changes on the way. The switch gave `ValidationError` a 422, but the class-name rule
+gives a name containing `Validation` a 400. Put `@ErrorStatus(422)` on `ValidationError` to keep
+the 422, and every handler that returns one gets it.
+
 A `Right` renders its view, exactly as returning the `String` would, a `redirect:` included. A `Left`
 takes the status it would have as JSON, through the same
 [order of resolution](spring_boot_integration.md#error-status-mapping), and its headers. It then
