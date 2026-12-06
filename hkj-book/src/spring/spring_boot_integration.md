@@ -866,7 +866,7 @@ You do not need a strategy that changes one answer and delegates the rest to a `
 
 #### Logging a failure
 
-Each handler logs a failure once, at a level that matches the status it writes. A failure written with a 4xx status is one line at WARN, naming the failure's type, its message and the status, with no stack trace. Such a failure is an expected client error, as a `Left` is, and these handlers never log a `Left`; an ERROR with a stack trace would alert whoever watches the error log and bury the real server failures among them. The rule reads the status written on the response, so a handler configured below 500, such as `hkj.web.try-failure-status: 400`, logs the same way. Any other status, a 5xx in particular, stays at ERROR with its stack trace, and each failure is still counted in the metrics.
+Each handler logs a failure once, at a level that matches the status it writes. A failure written with a 4xx status is one line at WARN, naming the failure's type, its message and the status, with no stack trace. Such a failure is an expected client error, as a `Left` is, and these handlers never log a `Left`. An ERROR with a stack trace would alert whoever watches the error log and bury the real server failures among them. The rule reads the status written on the response, so a handler configured with a 4xx status, such as `hkj.web.try-failure-status: 400`, logs the same way. Any other status, a 5xx in particular, stays at ERROR with its stack trace, and each failure is still counted in the metrics.
 
 A `VStreamPath` keeps ERROR and its stack trace for a failure after its first element: the status was sent with that first event, so the response can no longer change.
 
