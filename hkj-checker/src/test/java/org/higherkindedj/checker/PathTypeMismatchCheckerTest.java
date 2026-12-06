@@ -440,8 +440,21 @@ class PathTypeMismatchCheckerTest {
     }
 
     @Test
-    @DisplayName("names the conversion when the step's Path has it")
+    @DisplayName("names the conversion with empty parentheses when one overload takes no arguments")
     void stepHasTheConversion() {
+      Compilation compilation = compileStep("Path.<String, Integer>right(1)", "Path.validNel(n)");
+
+      assertThat(compilation).failed();
+      assertThat(compilation)
+          .hadErrorContaining(
+              "Path type mismatch in via(): expected EitherPath but received ValidationPath. Each"
+                  + " Path type can only chain with the same type. Use conversion methods like"
+                  + " toEitherPath() to convert.");
+    }
+
+    @Test
+    @DisplayName("names the conversion with an argument placeholder when every overload takes one")
+    void stepHasTheConversionOnlyWithArguments() {
       Compilation compilation = compileStep("Path.<String, Integer>right(1)", "Path.just(n)");
 
       assertThat(compilation).failed();
@@ -449,7 +462,10 @@ class PathTypeMismatchCheckerTest {
           .hadErrorContaining(
               "Path type mismatch in via(): expected EitherPath but received MaybePath. Each Path"
                   + " type can only chain with the same type. Use conversion methods like"
-                  + " toEitherPath() to convert.");
+                  + " toEitherPath(...) to convert.");
+      Assertions.assertThat(mismatchNotes(compilation))
+          .isNotEmpty()
+          .noneMatch(note -> note.contains("toEitherPath()"));
     }
 
     @ParameterizedTest(name = "{3} step in {2} chain")

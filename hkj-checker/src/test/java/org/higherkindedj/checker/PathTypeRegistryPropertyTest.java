@@ -10,6 +10,7 @@ import net.jqwik.api.Arbitrary;
 import net.jqwik.api.ForAll;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
+import org.higherkindedj.checker.DiagnosticMessages.Conversion;
 
 /**
  * Property-based tests for {@link PathTypeRegistry} and {@link DiagnosticMessages}.
@@ -60,8 +61,8 @@ class PathTypeRegistryPropertyTest {
       @ForAll("methodNames") String method,
       @ForAll("pathSimpleNames") String expected,
       @ForAll("pathSimpleNames") String actual,
-      @ForAll boolean actualConverts) {
-    String message = DiagnosticMessages.pathTypeMismatch(method, expected, actual, actualConverts);
+      @ForAll Conversion conversion) {
+    String message = DiagnosticMessages.pathTypeMismatch(method, expected, actual, conversion);
     assertThat(message).as("Message should never be empty").isNotEmpty();
   }
 
@@ -70,8 +71,8 @@ class PathTypeRegistryPropertyTest {
       @ForAll("methodNames") String method,
       @ForAll("pathSimpleNames") String expected,
       @ForAll("pathSimpleNames") String actual,
-      @ForAll boolean actualConverts) {
-    String message = DiagnosticMessages.pathTypeMismatch(method, expected, actual, actualConverts);
+      @ForAll Conversion conversion) {
+    String message = DiagnosticMessages.pathTypeMismatch(method, expected, actual, conversion);
     assertThat(message).contains(method + "()");
   }
 
@@ -80,8 +81,8 @@ class PathTypeRegistryPropertyTest {
       @ForAll("methodNames") String method,
       @ForAll("pathSimpleNames") String expected,
       @ForAll("pathSimpleNames") String actual,
-      @ForAll boolean actualConverts) {
-    String message = DiagnosticMessages.pathTypeMismatch(method, expected, actual, actualConverts);
+      @ForAll Conversion conversion) {
+    String message = DiagnosticMessages.pathTypeMismatch(method, expected, actual, conversion);
     assertThat(message).contains(expected).contains(actual);
   }
 
