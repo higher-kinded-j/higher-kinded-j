@@ -469,11 +469,12 @@ class PathTypeMismatchCheckerTest {
     }
 
     /**
-     * A stand-in for a registered Path type, which the checker knows by its qualified name, whose
-     * {@code toEitherPath} has an overload with no parameters beside one with a parameter. No Path
-     * type in hkj-core declares both.
+     * A stand-in for a registered Path type, which the checker knows by its qualified name. Its
+     * {@code toEitherPath} has an overload with no parameters beside ones with parameters, its
+     * {@code toMaybePath} takes a lone varargs parameter, and its {@code toTryPath} takes a
+     * parameter before its varargs one. No Path type in hkj-core declares any of these.
      */
-    private static final JavaFileObject MIXED_OVERLOADS =
+    private static final JavaFileObject OVERLOADED_CONVERSIONS =
         JavaFileObjects.forSourceString(
             "org.higherkindedj.hkt.effect.FreeApPath",
             """
@@ -495,6 +496,14 @@ class PathTypeMismatchCheckerTest {
                 public <E> EitherPath<E, A> toEitherPath(E error, String reason) {
                     return null;
                 }
+
+                public MaybePath<A> toMaybePath(Object... reasons) {
+                    return null;
+                }
+
+                public TryPath<A> toTryPath(String reason, Object... details) {
+                    return null;
+                }
             }
             """);
 
@@ -504,7 +513,7 @@ class PathTypeMismatchCheckerTest {
     void stepHasTheConversionWithAndWithoutArguments() {
       Compilation compilation =
           compileWithChecker(
-              MIXED_OVERLOADS,
+              OVERLOADED_CONVERSIONS,
               JavaFileObjects.forSourceString(
                   "test.Step",
                   """
@@ -526,6 +535,40 @@ class PathTypeMismatchCheckerTest {
               "Path type mismatch in via(): expected EitherPath but received FreeApPath. Each Path"
                   + " type can only chain with the same type. Use conversion methods like"
                   + " toEitherPath() to convert.");
+    }
+
+    @ParameterizedTest(name = "{1} in {0} chain")
+    @CsvSource(
+        delimiter = '|',
+        value = {
+          "Path.just(1)               | toMaybePath()",
+          "Path.success(1)            | toTryPath(...)"
+        })
+    @DisplayName(
+        "reads a varargs conversion as callable with no arguments only when that is its one parameter")
+    void stepHasAVarargsConversion(String chain, String conversion) {
+      Compilation compilation =
+          compileWithChecker(
+              OVERLOADED_CONVERSIONS,
+              JavaFileObjects.forSourceString(
+                  "test.Step",
+                  """
+                  package test;
+
+                  import org.higherkindedj.hkt.effect.FreeApPath;
+                  import org.higherkindedj.hkt.effect.Path;
+
+                  public class Step {
+                      public Object run() {
+                          return %s.via(n -> FreeApPath.make());
+                      }
+                  }
+                  """
+                      .formatted(chain)));
+
+      assertThat(compilation).failed();
+      assertThat(compilation)
+          .hadErrorContaining("Use conversion methods like " + conversion + " to convert.");
     }
 
     @ParameterizedTest(name = "{3} step in {2} chain")
