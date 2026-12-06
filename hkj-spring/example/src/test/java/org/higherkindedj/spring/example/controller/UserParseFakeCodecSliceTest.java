@@ -9,15 +9,11 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import org.higherkindedj.hkt.validated.FieldError;
 import org.higherkindedj.hkt.validated.Validated;
 import org.higherkindedj.optics.validated.ValidatedParse;
-import org.higherkindedj.spring.autoconfigure.HkjAutoConfiguration;
-import org.higherkindedj.spring.autoconfigure.HkjJacksonAutoConfiguration;
-import org.higherkindedj.spring.autoconfigure.HkjWebMvcAutoConfiguration;
 import org.higherkindedj.spring.example.domain.User;
 import org.higherkindedj.spring.example.service.UserService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Bean;
@@ -32,11 +28,6 @@ import org.springframework.test.web.servlet.MockMvc;
  * constructed as a value instead: one function, no mocking framework.
  */
 @WebMvcTest(UserController.class)
-@ImportAutoConfiguration({
-  HkjAutoConfiguration.class,
-  HkjJacksonAutoConfiguration.class,
-  HkjWebMvcAutoConfiguration.class
-})
 @Import({UserService.class, UserParseFakeCodecSliceTest.RejectEverythingCodec.class})
 @DisplayName("UserController parse slice with a fake codec bean substituted")
 class UserParseFakeCodecSliceTest {

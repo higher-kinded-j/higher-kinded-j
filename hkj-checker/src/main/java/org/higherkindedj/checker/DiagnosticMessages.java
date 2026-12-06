@@ -34,21 +34,35 @@ public final class DiagnosticMessages {
   }
 
   /**
+   * What the received Path has as a conversion into the expected Path type, named by {@link
+   * PathTypeRegistry#conversionMethodName(String)}. It decides how a Path type mismatch note writes
+   * the call.
+   */
+  public enum Conversion {
+    /** The received Path has no conversion into the expected type. */
+    NONE,
+    /** One overload of the conversion takes no arguments, so the note writes {@code toX()}. */
+    NO_ARGUMENTS,
+    /** Every overload of the conversion takes an argument, so the note writes {@code toX(...)}. */
+    NEEDS_ARGUMENTS
+  }
+
+  /**
    * Formats a Path type mismatch error message.
    *
-   * <p>The note names the conversion into the expected type only when the received Path has it;
-   * otherwise it ends as the run-time mismatch message does, pointing to the conversion methods and
-   * the Path factories in general.
+   * <p>The note names the conversion into the expected type only when the received Path has it,
+   * with empty parentheses only when an overload takes no arguments; otherwise it ends as the
+   * run-time mismatch message does, pointing to the conversion methods and the Path factories in
+   * general.
    *
    * @param methodName the method where the mismatch was detected (e.g., "via", "zipWith")
    * @param expectedType the simple name of the expected Path type (e.g., "MaybePath")
    * @param actualType the simple name of the actual Path type (e.g., "IOPath")
-   * @param actualConverts whether the actual Path type has the conversion into the expected one,
-   *     named by {@link PathTypeRegistry#conversionMethodName(String)}
+   * @param conversion what the actual Path type has as a conversion into the expected one
    * @return a formatted error message
    */
   public static String pathTypeMismatch(
-      String methodName, String expectedType, String actualType, boolean actualConverts) {
+      String methodName, String expectedType, String actualType, Conversion conversion) {
     String base =
         String.format(
                 Locale.ROOT,
@@ -59,15 +73,22 @@ public final class DiagnosticMessages {
             + "Each Path type can only chain with the same type.";
 
     String body =
-        actualConverts
-            ? base
-                + " Use conversion methods like "
-                + PathTypeRegistry.conversionMethodName(expectedType)
-                + "() to convert."
-            : base
-                + " Use conversion methods (toEitherPath, toMaybePath, etc.) or a Path factory to"
-                + " change types.";
+        switch (conversion) {
+          case NO_ARGUMENTS -> base + conversionHint(expectedType, "()");
+          case NEEDS_ARGUMENTS -> base + conversionHint(expectedType, "(...)");
+          case NONE ->
+              base
+                  + " Use conversion methods (toEitherPath, toMaybePath, etc.) or a Path factory to"
+                  + " change types.";
+        };
     return withDocLink(body, "effect/compiler_errors.html");
+  }
+
+  private static String conversionHint(String expectedType, String arguments) {
+    return " Use conversion methods like "
+        + PathTypeRegistry.conversionMethodName(expectedType)
+        + arguments
+        + " to convert.";
   }
 
   /**

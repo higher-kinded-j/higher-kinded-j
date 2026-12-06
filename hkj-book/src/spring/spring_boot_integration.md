@@ -1435,18 +1435,13 @@ void shouldHandleAsyncCompletableFuturePathResponse() throws Exception {
 }
 ```
 
-### Slice Testing with `@WebMvcTest`
+### Slice Testing with `@WebMvcTest` {#slice-testing-with-webmvctest}
 
-For fast controller-only tests without the full application context, use Spring's `@WebMvcTest` slice. The slice excludes auto-configurations by default, so the HKJ auto-configurations must be imported explicitly:
+For fast controller-only tests without the full application context, use Spring's `@WebMvcTest` slice. The starter joins the slice by itself, so the test needs no Higher-Kinded-J configuration:
 
 <!-- verify -->
 ```java
 @WebMvcTest(UserController.class)
-@ImportAutoConfiguration({
-    HkjAutoConfiguration.class,
-    HkjJacksonAutoConfiguration.class,
-    HkjWebMvcAutoConfiguration.class
-})
 class UserControllerWebMvcSliceTest {
 
     @Autowired private MockMvc mockMvc;
@@ -1473,7 +1468,13 @@ class UserControllerWebMvcSliceTest {
 }
 ```
 
-The three imports activate EitherPath/ValidationPath/Maybe/Try/IO/CompletableFuture/VTask/VStream/EitherOrBoth/Free return-value handling, Jackson modules for functional types, and the error-status mapper; everything a controller slice needs. A slice does not scan your own configuration, so also `@Import` any class that declares `ErrorStatusResolver` beans. A status declared with `@ErrorStatus` or `HttpStatusCarrier` needs nothing. For integration-style tests covering the full stack, prefer `@SpringBootTest @AutoConfigureMockMvc` as shown above.
+The slice renders a return value as the running application does, because the starter registers its web and Jackson auto-configuration with Spring Boot's test slices. A `Left` gets its mapped status code and the error envelope, and a `Right` is unwrapped, as [JSON Serialisation](#json-serialisation) describes. A nested `Either` or `Validated` takes its tagged shape from [the Jackson module](#nested-values-the-jackson-module). The `hkj.web.*` and `hkj.json.*` properties apply in the slice as they do in the application. A `@JsonTest` slice gets the Jackson module too, so it round-trips `Either`, `Validated` and `NonEmptyList`.
+
+A slice does not scan your own configuration, so `@Import` any class that declares `ErrorStatusResolver` or `ErrorStatusCodeStrategy` beans. A status declared with `@ErrorStatus` or `HttpStatusCarrier` needs nothing.
+
+Spring Boot gives a slice its exclusions from two places: the test's `excludeAutoConfiguration` attribute and the `spring.autoconfigure.exclude` property. An exclusion in `@SpringBootApplication(exclude = ...)` reaches the application alone. So an application that leaves out one of the starter's classes names it in the property, and its slice tests leave it out too. To test one controller without the starter's return-value handlers, write `@WebMvcTest(excludeAutoConfiguration = HkjWebMvcAutoConfiguration.class)`.
+
+For integration-style tests covering the full stack, prefer `@SpringBootTest @AutoConfigureMockMvc`, as in [Testing Either Responses](#testing-either-responses).
 
 ### Unit Testing Services
 
