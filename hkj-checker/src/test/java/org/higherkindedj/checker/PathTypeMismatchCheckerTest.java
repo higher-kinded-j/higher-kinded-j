@@ -468,6 +468,66 @@ class PathTypeMismatchCheckerTest {
           .noneMatch(note -> note.contains("toEitherPath()"));
     }
 
+    /**
+     * A stand-in for a registered Path type, which the checker knows by its qualified name, whose
+     * {@code toEitherPath} has an overload with no parameters beside one with a parameter. No Path
+     * type in hkj-core declares both.
+     */
+    private static final JavaFileObject MIXED_OVERLOADS =
+        JavaFileObjects.forSourceString(
+            "org.higherkindedj.hkt.effect.FreeApPath",
+            """
+            package org.higherkindedj.hkt.effect;
+
+            public final class FreeApPath<F, A> {
+                public static <F, A> FreeApPath<F, A> make() {
+                    return new FreeApPath<>();
+                }
+
+                public <E> EitherPath<E, A> toEitherPath(E error) {
+                    return null;
+                }
+
+                public <E> EitherPath<E, A> toEitherPath() {
+                    return null;
+                }
+
+                public <E> EitherPath<E, A> toEitherPath(E error, String reason) {
+                    return null;
+                }
+            }
+            """);
+
+    @Test
+    @DisplayName(
+        "names the conversion with empty parentheses when it has overloads with and without arguments")
+    void stepHasTheConversionWithAndWithoutArguments() {
+      Compilation compilation =
+          compileWithChecker(
+              MIXED_OVERLOADS,
+              JavaFileObjects.forSourceString(
+                  "test.Step",
+                  """
+                  package test;
+
+                  import org.higherkindedj.hkt.effect.FreeApPath;
+                  import org.higherkindedj.hkt.effect.Path;
+
+                  public class Step {
+                      public Object run() {
+                          return Path.<String, Integer>right(1).via(n -> FreeApPath.make());
+                      }
+                  }
+                  """));
+
+      assertThat(compilation).failed();
+      assertThat(compilation)
+          .hadErrorContaining(
+              "Path type mismatch in via(): expected EitherPath but received FreeApPath. Each Path"
+                  + " type can only chain with the same type. Use conversion methods like"
+                  + " toEitherPath() to convert.");
+    }
+
     @ParameterizedTest(name = "{3} step in {2} chain")
     @CsvSource(
         delimiter = '|',
