@@ -86,7 +86,8 @@ This ordering ensures:
 - The **timeout** cancels the entire operation, including all retries and wait times, when its time runs out
 - The **bulkhead** prevents too many concurrent operations from even starting
 - **Retry** re-attempts the inner operation, each attempt independently
-- The **circuit breaker** evaluates each attempt, and the first `CircuitOpenException` stops the retry. `ResilienceBuilder`, `Resilience.withCircuitBreakerAndRetry` and `Resilience.protect` decline it whatever the retry policy says. The caller gets it at once, not a `RetryExhaustedException` after more waits. A `Retry` you wrap round a breaker yourself excludes it with `.retryIf(ex -> !(ex instanceof CircuitOpenException))`, or waits it out with `.delayFrom(RetryAfterHint::read)`, as [Circuit Breaker](circuit_breaker.md#combining-with-retry) shows
+- The **circuit breaker** evaluates each attempt, and the first `CircuitOpenException` stops the retry. `ResilienceBuilder`, `Resilience.withCircuitBreakerAndRetry` and `Resilience.protect` decline it whatever the retry policy says. The caller gets it at once, not a `RetryExhaustedException` after more waits.
+- **A `Retry` you wrap round a breaker yourself decides for itself.** It excludes the rejection with `.retryIf(ex -> !(ex instanceof CircuitOpenException))`, or waits it out with `.delayFrom(RetryAfterHint::read)`, as [Circuit Breaker](circuit_breaker.md#combining-with-retry) shows
 
 ## Using ResilienceBuilder
 

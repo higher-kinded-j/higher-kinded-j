@@ -133,7 +133,8 @@ RetryPolicy policy = RetryPolicy.exponentialBackoff(5, Duration.ofMillis(100))
 Let the failure choose the wait: a server's `Retry-After`, or an open circuit's time left. The hint
 replaces the backoff delay, with no jitter, and `maxDelay` caps each wait; an empty hint keeps the
 schedule. `RetryEvent.delaySource()` says which one set the wait (`HINT` or `BACKOFF`). A typed
-`Left` that implements `RetryAfterHint` is read too, by the plain `withRetry(retryOn, policy)`.
+`Left` that implements `RetryAfterHint` is read too, by the plain `withRetry(retryOn, policy)`, so a
+custom hint tests with `instanceof`, never casts.
 
 <!-- verify -->
 ```java

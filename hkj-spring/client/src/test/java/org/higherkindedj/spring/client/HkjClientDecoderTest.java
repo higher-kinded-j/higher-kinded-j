@@ -11,7 +11,6 @@ import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Map;
 import org.higherkindedj.hkt.Unit;
-import org.higherkindedj.hkt.resilience.RetryAfterHint;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -235,7 +234,6 @@ class HkjClientDecoderTest {
       assertThat(ex.responseBody()).isEqualTo("down");
       assertThat(ex.getMessage()).contains("503");
       assertThat(ex.retryAfterHint()).contains(Duration.ofSeconds(30));
-      assertThat(RetryAfterHint.read(ex)).contains(Duration.ofSeconds(30));
       assertThat(new ResponseErrorDecodeException(response("x"), null).retryAfterHint()).isEmpty();
     }
 

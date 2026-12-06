@@ -21,4 +21,17 @@ class CircuitOpenExceptionTest {
         .isThrownBy(() -> new CircuitOpenException(CircuitBreaker.Status.OPEN, null))
         .withMessage("retryAfter must not be null");
   }
+
+  @Test
+  @DisplayName("its hint is its retryAfter, open or half-open")
+  void hintIsRetryAfter() {
+    assertThat(
+            new CircuitOpenException(CircuitBreaker.Status.OPEN, Duration.ofSeconds(3))
+                .retryAfterHint())
+        .contains(Duration.ofSeconds(3));
+    assertThat(
+            new CircuitOpenException(CircuitBreaker.Status.HALF_OPEN, Duration.ofSeconds(10))
+                .retryAfterHint())
+        .contains(Duration.ofSeconds(10));
+  }
 }

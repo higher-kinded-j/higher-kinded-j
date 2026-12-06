@@ -58,11 +58,8 @@ public class ResponseErrorDecodeException extends RuntimeException implements Re
    * @throws NullPointerException if response is null
    */
   public ResponseErrorDecodeException(ClientErrorResponse response, @Nullable Throwable cause) {
-    this(
-        Objects.requireNonNull(response, "response").status(),
-        response.body(),
-        response.retryAfter().orElse(null),
-        cause);
+    Objects.requireNonNull(response, "response");
+    this(response.status(), response.body(), response.retryAfter().orElse(null), cause);
   }
 
   private ResponseErrorDecodeException(

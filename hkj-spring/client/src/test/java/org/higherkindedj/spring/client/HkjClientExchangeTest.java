@@ -159,10 +159,8 @@ class HkjClientExchangeTest {
 
     @Test
     @DisplayName("a 503 that is not an envelope is retried after its Retry-After")
-    @Timeout(
-        value = 10,
-        threadMode =
-            Timeout.ThreadMode.SEPARATE_THREAD) // a hint that is ignored waits out a long schedule
+    // A cap the retry ignores would wait the server's 30 seconds
+    @Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
     void undecodable503RetriedAfterItsRetryAfter() {
       AtomicInteger calls = new AtomicInteger();
       Supplier<ResponseEntity<UserDto>> unavailableOnce =

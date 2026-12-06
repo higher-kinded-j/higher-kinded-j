@@ -57,13 +57,4 @@ class RetryAfterHintTest {
         .isThrownBy(() -> RetryAfterHint.read(new Broken()))
         .withMessage(Broken.class.getName() + ".retryAfterHint() must not return null");
   }
-
-  @Test
-  @DisplayName("a CircuitOpenException's hint is its retryAfter, open or half-open")
-  void circuitOpenExceptionHint() {
-    assertThat(
-            new CircuitOpenException(CircuitBreaker.Status.HALF_OPEN, Duration.ofSeconds(10))
-                .retryAfterHint())
-        .contains(Duration.ofSeconds(10));
-  }
 }

@@ -158,7 +158,7 @@ public interface UserClientApi {
   EitherPath<ApiError, UserDto> getUser(@PathVariable String id);
 
   @PostExchange                                   // deferred on a virtual thread →
-  VTaskPath<Either<ApiError, UserDto>> create(@RequestBody UserDto body);   // withRetry/timeout/…
+  VTaskPath<Either<ApiError, UserDto>> create(@RequestBody UserDto body);   // breaker/timeout/…
 }
 ```
 

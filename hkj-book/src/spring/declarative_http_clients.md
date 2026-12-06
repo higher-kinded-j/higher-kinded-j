@@ -316,7 +316,7 @@ For each method, a configured status whose type is **assignable** to that method
 
 **The problem:** you call a non-HKJ server that does not emit the envelope.
 
-**The solution:** supply a `ResponseErrorDecoder` (or replace the `ResponseErrorDecoderFactory` bean) that maps the status and body to your error type however you like. Without one, a foreign or empty body raises `ResponseErrorDecodeException`, unless the error type is `Unit`.
+**The solution:** supply a `ResponseErrorDecoder` (or replace the `ResponseErrorDecoderFactory` bean) that maps the status and body to your error type however you like. Without one, a foreign or empty body raises `ResponseErrorDecodeException`, unless the error type is `Unit`. A custom decoder that throws for a body it cannot read keeps the `Retry-After` by building the exception from the response, `new ResponseErrorDecodeException(response, cause)`.
 
 ---
 
@@ -342,10 +342,10 @@ A server that needs time to recover often says how long, with `Retry-After` on a
 
 For the first, the wait usually comes back in the error itself. A server error such as [`MfaThrottledError(int retryAfterSeconds)`](spring_boot_integration.md#response-header-injection) sends it in the body, beside the header. The typed retry takes any function from the error to its wait, as [A Wait the Typed Error Carries](../resilience/retry.md#a-wait-the-typed-error-carries) shows:
 
-- **An `EitherPath` method** goes in `EitherPath.withRetry(() -> call, retryOn, delayHint, policy)`.
-- **A `VTaskPath<Either<E, T>>` method** becomes a `VResultPath` first, with `Path.vresult(path.run())`, and then takes `withRetry(retryOn, delayHint, policy)`.
+- **An `EitherPath` method's call goes in the static form.** Write `EitherPath.withRetry(() -> call, retryOn, delayHint, policy)`.
+- **A `VTaskPath<Either<E, T>>` method's result becomes a `VResultPath` first.** Write `Path.vresult(path.run()).withRetry(retryOn, delayHint, policy)`.
 
-Only an error whose body leaves the wait out needs a custom decoder, which copies `ClientErrorResponse.retryAfter()` into it.
+Only an error whose body leaves the wait out needs a custom decoder, which copies `ClientErrorResponse.retryAfter()` into it. A JSON object body usually counts as decoding, since the decoder binds it loosely, so a gateway's JSON 429 arrives as a `Left` without its header and needs one too. A `MaybePath` method's 429 or 503 propagates as Spring's `RestClientResponseException`, which carries no hint.
 
 For the second, give the policy the hint, cap the wait, and retry only the statuses worth repeating:
 

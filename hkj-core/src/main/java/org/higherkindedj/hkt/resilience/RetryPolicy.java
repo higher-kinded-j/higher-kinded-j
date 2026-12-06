@@ -285,7 +285,8 @@ public final class RetryPolicy {
   }
 
   /**
-   * Returns a copy of this policy with a different maximum delay.
+   * Returns a copy of this policy with a different maximum delay. It caps every wait: the backoff
+   * schedule's growth, and a {@linkplain #delayFrom hinted} wait.
    *
    * @param maxDelay the new maximum delay; must not be null
    * @return a new RetryPolicy with the updated setting
@@ -400,8 +401,8 @@ public final class RetryPolicy {
    * keeps them from this hint.
    *
    * <p>The {@link RetryEvent} for a retry says which of the two gave its delay. The cap is per
-   * wait: to bound the whole retry, put a timeout round it. A wait the cap cuts short retries
-   * before the server asked, and may be turned away again.
+   * wait: to bound the whole retry, put a timeout round it. When the cap cuts a wait short, the
+   * retry comes before the server asked, and may be turned away again.
    *
    * @param hint reads the wait from a failure, or gives empty to follow the schedule; must not be
    *     null, and must not return null: a null result fails the retried computation with a {@link
@@ -453,7 +454,8 @@ public final class RetryPolicy {
   }
 
   /**
-   * Returns the maximum delay.
+   * Returns the maximum delay, which caps every wait: the backoff schedule's growth, and a
+   * {@linkplain #delayFrom hinted} wait.
    *
    * @return the maximum delay
    */
@@ -481,9 +483,11 @@ public final class RetryPolicy {
   }
 
   /**
-   * Returns the wait this policy's {@linkplain #delayFrom hint} reads from the given failure, as
-   * {@link Retry} waits it: capped at {@link #maxDelay()}, and never negative. A policy given no
-   * hint reads none, and leaves the wait to {@link #delayForAttempt}.
+   * Returns the wait {@link Retry} takes after the given failure when it retries it, as this
+   * policy's {@linkplain #delayFrom hint} names it: the hint's duration, with no jitter, capped at
+   * {@link #maxDelay()}, and never negative. It is empty when the policy has no hint or the hint
+   * gives none, and the wait is then {@link #delayForAttempt}'s. An exception the hint throws
+   * propagates.
    *
    * @param failure the failure to read; must not be null
    * @return the hinted wait, or empty when the backoff schedule decides
@@ -522,7 +526,8 @@ public final class RetryPolicy {
   }
 
   /**
-   * Calculates the delay for a given attempt number.
+   * Calculates the backoff schedule's delay for a given attempt number: the wait {@link Retry}
+   * takes when {@link #hintedDelay} is empty.
    *
    * @param attemptNumber the attempt number (1-based)
    * @return the delay duration for this attempt
@@ -638,7 +643,8 @@ public final class RetryPolicy {
     }
 
     /**
-     * Sets the maximum delay.
+     * Sets the maximum delay, which caps every wait: the backoff schedule's growth, and a hinted
+     * wait.
      *
      * @param maxDelay the maximum delay; must not be null
      * @return this builder

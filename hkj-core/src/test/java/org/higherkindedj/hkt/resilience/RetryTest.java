@@ -547,10 +547,8 @@ class RetryTest {
 
   @Nested
   @DisplayName("Delay Hints")
-  @Timeout(
-      value = 10,
-      threadMode =
-          Timeout.ThreadMode.SEPARATE_THREAD) // a hint that is ignored waits out a long schedule
+  // A hint the retry ignores would wait out the long schedule
+  @Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
   class DelayHintTests {
 
     /** A failure that names its own wait, as a remote service's Retry-After does. */
@@ -579,11 +577,12 @@ class RetryTest {
     }
 
     @Test
-    @DisplayName("a hinted failure waits as the hint says, and its event names the hint")
+    @DisplayName("a hinted failure waits as the hint says, not as a long schedule says")
     void hintedFailureWaitsTheHint() {
       List<RetryEvent> events = new ArrayList<>();
+      // Were the schedule's 30 seconds waited, the timeout would fail the test
       RetryPolicy policy =
-          RetryPolicy.exponentialBackoff(3, Duration.ofMillis(1))
+          RetryPolicy.fixed(3, Duration.ofSeconds(30))
               .delayFrom(RetryAfterHint::read)
               .onRetry(events::add);
 
@@ -598,34 +597,6 @@ class RetryTest {
           .containsExactly(
               tuple(Duration.ofMillis(5), DelaySource.HINT),
               tuple(Duration.ofMillis(5), DelaySource.HINT));
-    }
-
-    @Test
-    @DisplayName("a hinted wait replaces a long scheduled one")
-    void hintReplacesALongSchedule() {
-      List<RetryEvent> events = new ArrayList<>();
-      // Were the schedule's 30 seconds waited, the test would take 30 seconds
-      RetryPolicy policy =
-          RetryPolicy.fixed(2, Duration.ofSeconds(30))
-              .delayFrom(_ -> Optional.of(Duration.ZERO))
-              .onRetry(events::add);
-
-      AtomicInteger attempts = new AtomicInteger();
-
-      String result =
-          Retry.execute(
-              policy,
-              () -> {
-                if (attempts.incrementAndGet() < 2) {
-                  throw new IllegalStateException("busy");
-                }
-                return "ok";
-              });
-
-      assertThat(result).isEqualTo("ok");
-      assertThat(events)
-          .extracting(RetryEvent::nextDelay, RetryEvent::delaySource)
-          .containsExactly(tuple(Duration.ZERO, DelaySource.HINT));
     }
 
     @Test
@@ -645,31 +616,6 @@ class RetryTest {
           .containsExactly(
               tuple(Duration.ofMillis(1), DelaySource.BACKOFF),
               tuple(Duration.ofMillis(2), DelaySource.BACKOFF));
-    }
-
-    @Test
-    @DisplayName("a hint longer than maxDelay is capped, and a negative one waits no time")
-    void hintCappedAndNeverNegative() {
-      List<RetryEvent> events = new ArrayList<>();
-      RetryPolicy policy =
-          RetryPolicy.exponentialBackoff(3, Duration.ofMillis(1))
-              .withMaxDelay(Duration.ofMillis(2))
-              .delayFrom(RetryAfterHint::read)
-              .onRetry(events::add);
-      AtomicInteger attempts = new AtomicInteger();
-
-      Retry.execute(
-          policy,
-          failingTwiceWith(
-              attempts,
-              () ->
-                  new Hinted(attempts.get() == 1 ? Duration.ofHours(1) : Duration.ofSeconds(-1))));
-
-      assertThat(events)
-          .extracting(RetryEvent::nextDelay, RetryEvent::delaySource)
-          .containsExactly(
-              tuple(Duration.ofMillis(2), DelaySource.HINT),
-              tuple(Duration.ZERO, DelaySource.HINT));
     }
 
     @Test

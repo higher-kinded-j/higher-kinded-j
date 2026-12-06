@@ -46,8 +46,8 @@ public class UserClientRunner implements CommandLineRunner {
       // error survives the hop instead of collapsing into a bare status code.
       log.info("  GET  /api/users/999 -> {}", describe(users.getUser("999").run()));
 
-      // Create is deferred on a virtual thread; .withRetry(...)/.timeout(...) could be chained
-      // before unsafeRun().
+      // Create is deferred on a virtual thread; .withCircuitBreaker(...)/.timeout(...) could be
+      // chained before unsafeRun(). A POST is not safe to repeat, so it takes no retry.
       log.info(
           "  POST /api/users     -> {}",
           describe(users.create(new NewUser("grace@example.com", "Grace", "Hopper")).unsafeRun()));

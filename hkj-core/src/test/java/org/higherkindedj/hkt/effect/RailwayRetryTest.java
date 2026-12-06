@@ -403,10 +403,8 @@ class RailwayRetryTest {
 
   @Nested
   @DisplayName("executeEither() and retryTaskEither() - typed delay hints")
-  @Timeout(
-      value = 10,
-      threadMode =
-          Timeout.ThreadMode.SEPARATE_THREAD) // a hint that is ignored waits out a long schedule
+  // A hint the retry ignores would wait out the long schedule
+  @Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
   class TypedDelayHintTests {
 
     /** A typed error that says how long to wait, as a decoded 503 would. */

@@ -59,7 +59,7 @@ public interface UserClientApi {
   EitherPath<ApiError, UserDto> getUser(@PathVariable String id);
 
   @PostExchange                                                  // deferred on a virtual thread →
-  VTaskPath<Either<ApiError, UserDto>> create(@RequestBody UserDto body);   // withRetry/timeout/…
+  VTaskPath<Either<ApiError, UserDto>> create(@RequestBody UserDto body);   // breaker/timeout/…
 }
 ```
 
@@ -217,10 +217,11 @@ A `VTaskPath<Either<E, T>>` method is deferred, so you can compose resilience be
 POST is not safe to repeat, so this one gets a breaker and a timeout, and no retry:
 
 ```java
-userClientApi.create(body)              // VTaskPath<Either<ApiError, UserDto>>
-    .withCircuitBreaker(breaker)
-    .timeout(Duration.ofSeconds(2))
-    .run();
+Either<ApiError, UserDto> result =
+    userClientApi.create(body)          // VTaskPath<Either<ApiError, UserDto>>
+        .withCircuitBreaker(breaker)
+        .timeout(Duration.ofSeconds(2))
+        .unsafeRun();
 ```
 
 A retry can wait as long as a 429 or 503's `Retry-After` asks. Retry only a call that is safe to
@@ -229,6 +230,8 @@ repeat, such as a GET. Where the wait ends up depends on whether the error body 
 - **A decoded error carries whatever the server sent.** An error such as
   `MfaThrottledError(int retryAfterSeconds)` brings its wait back as a field. Read it with the typed
   `withRetry(retryOn, delayHint, policy)`.
+- **A JSON object body usually decodes.** The decoder binds loosely, so a gateway's JSON 429 arrives
+  as a `Left` without its header. Keep the wait with a custom decoder.
 - **An `EitherPath` method's call goes in the static form.** Write
   `EitherPath.withRetry(() -> call, retryOn, delayHint, policy)`.
 - **A `VTaskPath<Either<E, T>>` method's result becomes a `VResultPath` first.** Write
@@ -241,6 +244,8 @@ repeat, such as a GET. Where the wait ends up depends on whether the error body 
 - **A `MaybePath` method's 429 or 503 carries no hint.** It propagates as Spring's
   `RestClientResponseException`. Read its header with
   `new ClientErrorResponse(e.getStatusCode(), null, e.getResponseHeaders()).retryAfter()`.
+
+For a body that does not decode, retry a GET as long as the server asks:
 
 ```java
 EitherPath<ApiError, UserDto> user =

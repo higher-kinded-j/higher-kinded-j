@@ -27,7 +27,7 @@ import java.util.Optional;
  */
 public class CircuitOpenException extends RuntimeException implements RetryAfterHint {
 
-  // The value computed before it implemented RetryAfterHint, so a serialised one still reads back
+  // Pinned to the class's computed value, so a form an earlier release serialised reads back
   private static final long serialVersionUID = 7816206292341457535L;
 
   private final CircuitBreaker.Status status;
