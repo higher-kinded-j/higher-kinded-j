@@ -78,20 +78,20 @@ public final class JsonResponseErrorDecoder<E> implements ResponseErrorDecoder<E
     }
     String body = response.body();
     if (body == null || body.isBlank()) {
-      throw new ResponseErrorDecodeException(response.status(), body, null);
+      throw new ResponseErrorDecodeException(response, null);
     }
     // Bind in a Try so a Jackson failure becomes a Left rather than a caught-and-rewrapped
     // exception; a null binding (a JSON `null` error node) reads as Nothing and is its own Left.
     // fold() then either returns the typed error or raises the decode failure, honouring the
     // non-null decode contract.
     return Try.of(() -> Maybe.fromNullable(bind(body)))
-        .toEither(failure -> new ResponseErrorDecodeException(response.status(), body, failure))
+        .toEither(failure -> new ResponseErrorDecodeException(response, failure))
         .flatMap(
             decoded ->
                 decoded.isJust()
                     ? Either.<ResponseErrorDecodeException, E>right(decoded.get())
                     : Either.<ResponseErrorDecodeException, E>left(
-                        new ResponseErrorDecodeException(response.status(), body, null)))
+                        new ResponseErrorDecodeException(response, null)))
         .fold(
             failure -> {
               throw failure;

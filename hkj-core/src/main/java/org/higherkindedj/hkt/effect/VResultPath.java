@@ -6,6 +6,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.TimeoutException;
@@ -28,6 +29,7 @@ import org.higherkindedj.hkt.resilience.BulkheadFullException;
 import org.higherkindedj.hkt.resilience.CircuitBreaker;
 import org.higherkindedj.hkt.resilience.CircuitOpenException;
 import org.higherkindedj.hkt.resilience.Retry;
+import org.higherkindedj.hkt.resilience.RetryAfterHint;
 import org.higherkindedj.hkt.resilience.RetryExhaustedException;
 import org.higherkindedj.hkt.resilience.RetryPolicy;
 import org.higherkindedj.hkt.util.Cleanup;
@@ -890,8 +892,9 @@ public final class VResultPath<E, A>
    * <p>Do not wrap a non-idempotent step (e.g. a payment): retry re-runs the whole computation.
    * Ordering note: the default policy predicate retries every exception, so chaining {@code
    * .withCircuitBreaker(cb).withRetry(policy)} will also retry {@link CircuitOpenException} against
-   * an open circuit - exclude it via {@link RetryPolicy#retryIf} or chain the breaker after the
-   * retry.
+   * an open circuit - exclude it via {@link RetryPolicy#retryIf}, chain the breaker after the
+   * retry, or, where the caller can afford to wait (a batch job, say), let each retry wait for the
+   * circuit with {@code delayFrom(RetryAfterHint::read)}.
    *
    * @param policy the retry policy; must not be null
    * @return a new path with retry behaviour (non-null)
@@ -914,8 +917,15 @@ public final class VResultPath<E, A>
    * <p>Do not wrap a non-idempotent step (e.g. a payment): retry re-runs the whole computation.
    * Ordering note: the default policy predicate retries every exception, so chaining {@code
    * .withCircuitBreaker(cb).withRetry(retryOn, policy)} will also retry {@link
-   * CircuitOpenException} against an open circuit - exclude it via {@link RetryPolicy#retryIf} or
-   * chain the breaker after the retry.
+   * CircuitOpenException} against an open circuit - exclude it via {@link RetryPolicy#retryIf},
+   * chain the breaker after the retry, or, where the caller can afford to wait (a batch job, say),
+   * let each retry wait for the circuit with {@code delayFrom(RetryAfterHint::read)}.
+   *
+   * <p>A policy given {@code delayFrom(RetryAfterHint::read)} reads a selected {@code Left} that
+   * implements {@link RetryAfterHint} as it reads a failure; a hint of its own that answers every
+   * failure answers for a selected {@code Left} too, as {@link RetryPolicy#delayFrom} describes. To
+   * read the wait from any typed error with a function of your own, use {@link
+   * #withRetry(Predicate, Function, RetryPolicy)}.
    *
    * @param retryOn selects which typed errors are transient enough to retry; must not be null
    * @param policy the retry policy; must not be null
@@ -926,6 +936,49 @@ public final class VResultPath<E, A>
     Objects.requireNonNull(retryOn, "retryOn must not be null");
     Objects.requireNonNull(policy, "policy must not be null");
     return fromVTask(RailwayRetry.retryTaskEither(run(), retryOn, policy));
+  }
+
+  /**
+   * Returns a path with railway-aware retry, as {@link #withRetry(Predicate, RetryPolicy)}
+   * describes, whose selected {@code Left} may say how long to wait before the next attempt: a
+   * typed {@code Unavailable(retryAfter)}, say, decoded from a server's {@code Retry-After}.
+   *
+   * <p>Before retrying a selected {@code Left}, the path asks {@code delayHint}. A present duration
+   * is the wait, capped at the policy's {@link RetryPolicy#maxDelay() maximum delay}; an empty one
+   * leaves the wait to the policy's backoff schedule. A {@code Left}'s wait is read by {@code
+   * delayHint} alone, and a thrown exception's by the policy's own {@link RetryPolicy#delayFrom
+   * hint}, if it has one. A hint that throws ends the retry with its exception. Any function from
+   * the error to its wait will do, such as one that reads a field the server sent:
+   *
+   * <pre>{@code
+   * VResultPath<ApiError, Items> items =
+   *     searchItems(query)
+   *         .withRetry(
+   *             e -> e instanceof RateLimited,
+   *             e -> e instanceof RateLimited r ? Optional.of(r.retryAfter()) : Optional.empty(),
+   *             policy);
+   * }</pre>
+   *
+   * <p>{@link RetryAfterHint#read} reads an error type that implements {@link RetryAfterHint}.
+   *
+   * <p>Do not wrap a non-idempotent step (e.g. a payment): retry re-runs the whole computation.
+   *
+   * @param retryOn selects which typed errors are transient enough to retry; must not be null
+   * @param delayHint reads the wait from a selected typed error, or gives empty to follow the
+   *     schedule; must not be null, and must not return null: a null result fails the path with a
+   *     {@link NullPointerException}
+   * @param policy the retry policy; must not be null
+   * @return a new path with railway-aware retry (non-null)
+   * @throws NullPointerException if any argument is null
+   */
+  public VResultPath<E, A> withRetry(
+      Predicate<? super E> retryOn,
+      Function<? super E, Optional<Duration>> delayHint,
+      RetryPolicy policy) {
+    Objects.requireNonNull(retryOn, "retryOn must not be null");
+    Objects.requireNonNull(delayHint, "delayHint must not be null");
+    Objects.requireNonNull(policy, "policy must not be null");
+    return fromVTask(RailwayRetry.retryTaskEither(run(), retryOn, delayHint, policy));
   }
 
   /**

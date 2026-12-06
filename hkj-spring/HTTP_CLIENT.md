@@ -59,7 +59,7 @@ public interface UserClientApi {
   EitherPath<ApiError, UserDto> getUser(@PathVariable String id);
 
   @PostExchange                                                  // deferred on a virtual thread →
-  VTaskPath<Either<ApiError, UserDto>> create(@RequestBody UserDto body);   // withRetry/timeout/…
+  VTaskPath<Either<ApiError, UserDto>> create(@RequestBody UserDto body);   // breaker/timeout/…
 }
 ```
 
@@ -161,7 +161,8 @@ or foreign body) the default decoder raises `ResponseErrorDecodeException`, for 
 replacing the default) that
 maps the status and body to your error type. Each failure is presented to the decoder as a
 `ClientErrorResponse` record exposing the status (`statusValue()`), headers, body, and a parsed
-`retryAfter()`.
+`retryAfter()`. A custom decoder that throws for a body it cannot read keeps the `Retry-After` by
+building the exception from the response, `new ResponseErrorDecodeException(response, cause)`.
 
 ## Per-Status Error Types (`@OnStatus`)
 
@@ -212,18 +213,51 @@ you set `@HkjHttpClient(group = "...")`. See
 
 ## Resilience and Retry-After
 
-A `VTaskPath<Either<E, T>>` method is deferred, so you can compose resilience before running it:
+A `VTaskPath<Either<E, T>>` method is deferred, so you can compose resilience before running it. A
+POST is not safe to repeat, so this one gets a breaker and a timeout, and no retry:
 
 ```java
-userClientApi.create(body)              // VTaskPath<Either<ApiError, UserDto>>
-    .withRetry(3)
-    .timeout(Duration.ofSeconds(2))
-    .run();
+Either<ApiError, UserDto> result =
+    userClientApi.create(body)          // VTaskPath<Either<ApiError, UserDto>>
+        .withCircuitBreaker(breaker)
+        .timeout(Duration.ofSeconds(2))
+        .unsafeRun();
 ```
 
-`ClientErrorResponse.retryAfter()` parses a server `Retry-After` header (delta-seconds or HTTP-date)
-into an `Optional<Duration>`. Read it inside a custom decoder to seed a back-off schedule rather than
-retrying blindly.
+A retry can wait as long as a 429 or 503's `Retry-After` asks. Retry only a call that is safe to
+repeat, such as a GET. Where the wait ends up depends on whether the error body decodes:
+
+- **A decoded error carries whatever the server sent.** An error such as
+  `MfaThrottledError(int retryAfterSeconds)` brings its wait back as a field. Read it with the typed
+  `withRetry(retryOn, delayHint, policy)`.
+- **A JSON object body usually decodes.** The decoder binds loosely, so a gateway's JSON 429 arrives
+  as a `Left` without its header. Keep the wait with a custom decoder.
+- **An `EitherPath` method's call goes in the static form.** Write
+  `EitherPath.withRetry(() -> call, retryOn, delayHint, policy)`.
+- **A `VTaskPath<Either<E, T>>` method's result becomes a `VResultPath` first.** Write
+  `Path.vresult(path.run()).withRetry(retryOn, delayHint, policy)`.
+- **An error body that does not decode keeps the header.** The default decoder raises
+  `ResponseErrorDecodeException`, a `RetryAfterHint` that carries it. Give the policy
+  `.delayFrom(RetryAfterHint::read)`, and cap the wait with `withMaxDelay`.
+- **A body that leaves the wait out needs a custom decoder.** `ClientErrorResponse.retryAfter()`
+  parses the header (delta-seconds or HTTP-date), and the decoder copies it into the typed error.
+- **A `MaybePath` method's 429 or 503 carries no hint.** It propagates as Spring's
+  `RestClientResponseException`. Read its header with
+  `new ClientErrorResponse(e.getStatusCode(), null, e.getResponseHeaders()).retryAfter()`.
+
+For a body that does not decode, retry a GET as long as the server asks:
+
+```java
+EitherPath<ApiError, UserDto> user =
+    EitherPath.withRetry(
+        () -> userClientApi.getUser("42"),
+        RetryPolicy.exponentialBackoffWithJitter(3, Duration.ofMillis(100))
+            .retryIf(t -> t instanceof ResourceAccessException            // a transport failure,
+                || t instanceof ResponseErrorDecodeException e             // or a 429 or a 5xx
+                    && (e.status().value() == 429 || e.status().is5xxServerError()))
+            .delayFrom(RetryAfterHint::read)          // as long as the server asks
+            .withMaxDelay(Duration.ofSeconds(30)));   // but never more than 30 seconds
+```
 
 ## Streaming (SSE)
 

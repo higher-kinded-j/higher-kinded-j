@@ -158,7 +158,7 @@ public interface UserClientApi {
   EitherPath<ApiError, UserDto> getUser(@PathVariable String id);
 
   @PostExchange                                   // deferred on a virtual thread →
-  VTaskPath<Either<ApiError, UserDto>> create(@RequestBody UserDto body);   // withRetry/timeout/…
+  VTaskPath<Either<ApiError, UserDto>> create(@RequestBody UserDto body);   // breaker/timeout/…
 }
 ```
 
@@ -245,8 +245,11 @@ generic client can't be a singleton bean), so you instantiate the facade for a c
 non-generic client that extends a generic base with concrete type arguments is generated with its
 bean; see [Generic Clients](HTTP_CLIENT.md#generic-clients).
 
-**Retry-After.** `ClientErrorResponse.retryAfter()` exposes a server `Retry-After` hint (delta-seconds
-or HTTP-date) as an `Optional<Duration>` — read it in a custom decoder to seed `VTaskPath.withRetry`.
+**Retry-After.** A retry can wait as long as a server's `Retry-After` asks, up to its `maxDelay`. An error body that does
+not decode raises `ResponseErrorDecodeException`, which keeps the header for a policy given
+`delayFrom(RetryAfterHint::read)`. A decoded error's wait goes to the typed
+`withRetry(retryOn, delayHint, policy)`. See
+[Resilience and Retry-After](HTTP_CLIENT.md#resilience-and-retry-after).
 
 **Streaming (SSE).** A streaming endpoint that the server renders with a `VStreamPath`
 (`VStreamPathReturnValueHandler`) is consumed with the runtime translator, which decodes each SSE

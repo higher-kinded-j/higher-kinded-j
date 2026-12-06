@@ -12,15 +12,23 @@ import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 import org.higherkindedj.hkt.Unit;
 import org.higherkindedj.hkt.effect.EitherPath;
 import org.higherkindedj.hkt.effect.MaybePath;
 import org.higherkindedj.hkt.effect.VTaskPath;
 import org.higherkindedj.hkt.either.Either;
+import org.higherkindedj.hkt.resilience.RetryAfterHint;
+import org.higherkindedj.hkt.resilience.RetryEvent;
+import org.higherkindedj.hkt.resilience.RetryPolicy;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
@@ -147,6 +155,53 @@ class HkjClientExchangeTest {
                   assertThat(e)
                       .isInstanceOf(EmptyResponseBodyException.class)
                       .hasMessageContaining("had no body"));
+    }
+
+    @Test
+    @DisplayName("a 503 that is not an envelope is retried after its Retry-After")
+    // A hint the retry ignores would wait out the minute-long schedule
+    @Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void undecodable503RetriedAfterItsRetryAfter() {
+      AtomicInteger calls = new AtomicInteger();
+      Supplier<ResponseEntity<UserDto>> unavailableOnce =
+          () -> {
+            if (calls.incrementAndGet() == 1) {
+              HttpHeaders headers = new HttpHeaders();
+              headers.add(HttpHeaders.RETRY_AFTER, "30");
+              throw new RestClientResponseException(
+                  "503",
+                  HttpStatus.SERVICE_UNAVAILABLE,
+                  "Service Unavailable",
+                  headers,
+                  "Service Unavailable".getBytes(StandardCharsets.UTF_8),
+                  StandardCharsets.UTF_8);
+            }
+            return ResponseEntity.ok(ADA);
+          };
+      List<RetryEvent> events = new ArrayList<>();
+      // The cap keeps the server's 30 seconds short; the event says the wait came from the hint
+      RetryPolicy policy =
+          RetryPolicy.fixed(2, Duration.ofMinutes(1))
+              .withMaxDelay(Duration.ofMillis(1))
+              .delayFrom(RetryAfterHint::read)
+              .onRetry(events::add);
+
+      VTaskPath<Either<UserError, UserDto>> path =
+          HkjClientExchange.eitherVTask(
+                  unavailableOnce,
+                  new JsonResponseErrorDecoder<>(JsonMapper.builder().build(), UserError.class))
+              .withRetry(policy);
+
+      assertThatEither(path.unsafeRun()).isRight().hasRight(ADA);
+      assertThat(events)
+          .singleElement()
+          .satisfies(
+              event -> {
+                assertThat(event.delaySource()).isEqualTo(RetryEvent.DelaySource.HINT);
+                assertThat(event.nextDelay()).isEqualTo(Duration.ofMillis(1));
+                assertThat(RetryAfterHint.read(event.lastException()))
+                    .contains(Duration.ofSeconds(30));
+              });
     }
   }
 
