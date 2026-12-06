@@ -334,6 +334,29 @@ class VStreamPathReturnValueHandlerTest {
   class FailureLoggingTests {
 
     @Test
+    @DisplayName("A declared status outside 100 to 999 logs the original failure at ERROR")
+    void outOfRangeDeclaredStatusLogsTheOriginalFailure() throws Exception {
+      VStreamPath<Integer> path =
+          Path.vstream(
+              VStream.<Integer>generate(
+                  () -> {
+                    throw new OutOfRangeFailure();
+                  }));
+
+      try (CapturedLog log = CapturedLog.of(VStreamPathReturnValueHandler.class)) {
+        handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+
+        await()
+            .atMost(Duration.ofSeconds(5))
+            .untilAsserted(() -> assertThat(log.events()).isNotEmpty());
+        ILoggingEvent event = log.events().get(0);
+        assertThat(event.getLevel()).isEqualTo(Level.ERROR);
+        assertThat(event.getThrowableProxy().getClassName())
+            .isEqualTo(OutOfRangeFailure.class.getName());
+      }
+    }
+
+    @Test
     @DisplayName("A failure before the first element logs one WARN line, with no stack trace")
     void preCommit4xxLogsOneWarnLine() throws Exception {
       VStreamPath<Integer> path =

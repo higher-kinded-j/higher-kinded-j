@@ -378,6 +378,24 @@ class CompletableFuturePathReturnValueHandlerTest {
   class FailureLoggingTests {
 
     @Test
+    @DisplayName("A declared status outside 100 to 999 logs the original failure at ERROR")
+    void outOfRangeDeclaredStatusLogsTheOriginalFailure() throws Exception {
+
+      try (CapturedLog log = CapturedLog.of(CompletableFuturePathReturnValueHandler.class)) {
+        handler.handleReturnValue(
+            Path.futureFailed(new OutOfRangeFailure()), returnType, mavContainer, webRequest);
+
+        await()
+            .atMost(Duration.ofSeconds(5))
+            .untilAsserted(() -> assertThat(log.events()).isNotEmpty());
+        ILoggingEvent event = log.events().get(0);
+        assertThat(event.getLevel()).isEqualTo(Level.ERROR);
+        assertThat(event.getThrowableProxy().getClassName())
+            .isEqualTo(OutOfRangeFailure.class.getName());
+      }
+    }
+
+    @Test
     @DisplayName("A declared 4xx is one WARN line, read through the failed future's wrapper")
     void declared4xxLogsOneWarnLine() throws Exception {
       try (CapturedLog log = CapturedLog.of(CompletableFuturePathReturnValueHandler.class)) {

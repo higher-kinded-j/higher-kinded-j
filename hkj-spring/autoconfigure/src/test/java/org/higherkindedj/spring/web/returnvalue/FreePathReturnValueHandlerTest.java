@@ -3,6 +3,7 @@
 package org.higherkindedj.spring.web.returnvalue;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.higherkindedj.hkt.io.IOKindHelper.IO_OP;
 import static org.mockito.Mockito.*;
 
@@ -113,6 +114,30 @@ class FreePathReturnValueHandlerTest {
   @Nested
   @DisplayName("Logging a failure by the status it is written with")
   class FailureLoggingTests {
+
+    @Test
+    @DisplayName("A declared status outside 100 to 999 logs the original failure at ERROR")
+    void outOfRangeDeclaredStatusLogsTheOriginalFailure() {
+      FreePath<IOKind.Witness, String> failing =
+          program(
+              () -> {
+                throw new OutOfRangeFailure();
+              });
+
+      try (CapturedLog log = CapturedLog.of(FreePathReturnValueHandler.class)) {
+        assertThatThrownBy(
+                () -> handler.handleReturnValue(failing, returnType, mavContainer, webRequest))
+            .isInstanceOf(RuntimeException.class)
+            .hasMessage(FailureLog.WRITE_FAILED)
+            .hasCauseInstanceOf(IllegalStateException.class);
+
+        assertThat(log.events()).hasSize(1);
+        ILoggingEvent event = log.events().get(0);
+        assertThat(event.getLevel()).isEqualTo(Level.ERROR);
+        assertThat(event.getThrowableProxy().getClassName())
+            .isEqualTo(OutOfRangeFailure.class.getName());
+      }
+    }
 
     @Test
     @DisplayName("a declared 4xx failure is logged as one WARN line, without a stack trace")

@@ -102,11 +102,14 @@ public class FreePathReturnValueHandler implements HandlerMethodReturnValueHandl
         boundary = applicationContext.getBean(EffectBoundary.class);
         cachedBoundary = boundary;
       } catch (Exception e) {
-        log.error(
-            "No EffectBoundary bean found in ApplicationContext. "
-                + "Register an EffectBoundary bean or use @EnableEffectBoundary.",
-            e);
-        writeFailureResponse(e, response, statusOf(e));
+        int status =
+            FailureLog.failed(
+                log,
+                "No EffectBoundary bean found in ApplicationContext. "
+                    + "Register an EffectBoundary bean or use @EnableEffectBoundary.",
+                e,
+                failureStatus);
+        writeFailureResponse(e, response, status);
         return;
       }
     }
@@ -127,14 +130,6 @@ public class FreePathReturnValueHandler implements HandlerMethodReturnValueHandl
       return;
     }
     writeSuccessResponse(value, response, successStatus);
-  }
-
-  /**
-   * Returns the status a failure is written with: the one it declares, or this handler's configured
-   * failure status.
-   */
-  private int statusOf(Throwable failure) {
-    return ErrorResponseStatus.declaredBy(failure).orElse(failureStatus);
   }
 
   /**
