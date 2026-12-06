@@ -27,12 +27,47 @@ public final class DefaultErrorStatusCodeStrategy implements ErrorStatusCodeStra
    * @param errorStatusMappings explicit overrides keyed by simple or fully-qualified class name;
    *     {@code null} is treated as an empty map. A defensive copy is taken so subsequent mutations
    *     of the supplied map do not affect resolution.
+   * @throws IllegalStateException if an entry's status is not from 100 to 999, the message naming
+   *     the entry
    */
   public DefaultErrorStatusCodeStrategy(@Nullable Map<String, Integer> errorStatusMappings) {
     this.errorStatusMappings =
         errorStatusMappings == null || errorStatusMappings.isEmpty()
             ? Map.of()
-            : Map.copyOf(errorStatusMappings);
+            : checkedCopy(errorStatusMappings);
+  }
+
+  /**
+   * Returns {@code status} when it is a three-digit status code, naming {@code source} when it is
+   * not.
+   *
+   * <p>A configured status is checked where it is read: this class's constructor checks the mapping
+   * table, and {@code HkjWebMvcAutoConfiguration} checks the properties that each hold one status.
+   * The message is the one a declared status fails with, so a configured value and a declared one
+   * are refused in the same words.
+   *
+   * @param status the configured status
+   * @param source what gave the status, such as the property key
+   * @return {@code status}
+   * @throws IllegalStateException if {@code status} is not from 100 to 999
+   */
+  public static int requireStatusCode(int status, String source) {
+    if (!ErrorResponseStatus.isStatusCode(status)) {
+      throw new IllegalStateException(
+          source + " is " + status + ", but " + ErrorResponseStatus.STATUS_RANGE);
+    }
+    return status;
+  }
+
+  /**
+   * Copies the configured table, refusing an entry whose status is not a three-digit status code
+   * and naming the property key the entry would be set by.
+   */
+  private static Map<String, Integer> checkedCopy(Map<String, Integer> errorStatusMappings) {
+    errorStatusMappings.forEach(
+        (errorType, status) ->
+            requireStatusCode(status, "hkj.web.error-status-mappings." + errorType));
+    return Map.copyOf(errorStatusMappings);
   }
 
   @Override

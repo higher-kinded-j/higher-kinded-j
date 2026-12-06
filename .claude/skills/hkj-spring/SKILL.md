@@ -102,6 +102,12 @@ The starter resolves the status for a `Left` error value in this order; the firs
 Rules 1 to 3 are final: no resolver, mapping or heuristic overrides a declared status. Rules 5 to 7
 are the default `ErrorStatusCodeStrategy`.
 
+Every configured status, whether it sits in the mapping table or in one of the `hkj.web.*` status
+properties, must be a three-digit number from 100 to 999. A typo fails the context at startup,
+naming the key and the value (`hkj.web.error-status-mappings.CardDeclined is 4220, but a status
+code is a three-digit number from 100 to 999`), rather than the first response that needs it. An answer a resolver or a custom strategy computes is checked as the response is written
+instead, and the message names the error type.
+
 | Token(s) present in the simple class name | HTTP status |
 |-------------------------------------------|-------------|
 | `not` adjacent to `found`                 | 404 |
@@ -193,7 +199,8 @@ hkj:
 ```
 
 Mapping by fully-qualified class name is also supported, useful when two error classes share a
-simple name across packages.
+simple name across packages. An entry outside 100 to 999 fails the context at startup, naming the
+entry and the value.
 
 ### Custom Strategy Bean (replace the table and heuristic)
 

@@ -545,6 +545,25 @@ class EitherPathReturnValueHandlerTest {
           .isInstanceOf(RuntimeException.class)
           .hasRootCauseInstanceOf(IllegalStateException.class);
     }
+
+    @Test
+    @DisplayName("A strategy's answer outside 100 to 999 fails the response, naming the error type")
+    void outOfRangeStrategyAnswerFails() {
+      EitherPathReturnValueHandler badStrategyHandler =
+          new EitherPathReturnValueHandler(jsonMapper, 500, (error, defaultStatus) -> 4220);
+
+      assertThatThrownBy(
+              () ->
+                  badStrategyHandler.handleReturnValue(
+                      Path.left(new DuplicateError("x")), returnType, mavContainer, webRequest))
+          .isInstanceOf(RuntimeException.class)
+          .hasRootCauseInstanceOf(IllegalStateException.class)
+          .hasRootCauseMessage(
+              "An ErrorStatusCodeStrategy gives "
+                  + DuplicateError.class.getName()
+                  + " the HTTP status 4220, but a status code is a three-digit number from 100 to"
+                  + " 999");
+    }
   }
 
   // Test DTOs

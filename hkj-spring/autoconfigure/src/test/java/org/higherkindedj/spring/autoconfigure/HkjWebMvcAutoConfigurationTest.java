@@ -19,6 +19,8 @@ import org.higherkindedj.spring.web.returnvalue.ValidationPathReturnValueHandler
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
 import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
@@ -557,6 +559,81 @@ class HkjWebMvcAutoConfigurationTest {
   record ThrottledError(int retryAfterSeconds) {}
 
   record OtherError() {}
+
+  @Nested
+  @DisplayName("Configured status checks")
+  class ConfiguredStatusTests {
+
+    @ParameterizedTest(name = "{0} = {1}")
+    @CsvSource({
+      "hkj.web.either.default-error-status, 4000",
+      "hkj.web.maybe-nothing-status, 4000",
+      "hkj.web.try-failure-status, 4000",
+      "hkj.web.validation-invalid-status, 4000",
+      "hkj.web.validation-field-error-status, 4000",
+      "hkj.web.io-failure-status, 4000",
+      "hkj.web.async-failure-status, 4000",
+      "hkj.web.vtask-failure-status, 4000",
+      "hkj.web.vstream-failure-status, 4000",
+      "hkj.web.free-path-failure-status, 4000"
+    })
+    @DisplayName("fails the context when a property's status is outside 100 to 999, naming the key")
+    void failsOnAPropertyStatusOutsideTheRange(String key, int status) {
+      contextRunner
+          .withPropertyValues(key + "=" + status)
+          .run(
+              context ->
+                  assertThat(context)
+                      .getFailure()
+                      .rootCause()
+                      .hasMessage(
+                          key
+                              + " is "
+                              + status
+                              + ", but a status code is a three-digit number from 100 to 999"));
+    }
+
+    @Test
+    @DisplayName("the legacy flat default-error-status is checked too, under the preferred key")
+    void checksTheLegacyFlatAliasUnderThePreferredKey() {
+      contextRunner
+          .withPropertyValues("hkj.web.default-error-status=4000")
+          .run(
+              context ->
+                  assertThat(context)
+                      .getFailure()
+                      .rootCause()
+                      .hasMessage(
+                          "hkj.web.either.default-error-status is 4000, but a status code is a"
+                              + " three-digit number from 100 to 999"));
+    }
+
+    @Test
+    @DisplayName("a mapping entry outside 100 to 999 fails the context, naming the entry")
+    void failsOnAMappingEntryOutsideTheRange() {
+      contextRunner
+          .withPropertyValues("hkj.web.error-status-mappings.CardDeclined=4220")
+          .run(
+              context ->
+                  assertThat(context)
+                      .getFailure()
+                      .rootCause()
+                      .hasMessage(
+                          "hkj.web.error-status-mappings.CardDeclined is 4220, but a status code"
+                              + " is a three-digit number from 100 to 999"));
+    }
+
+    @Test
+    @DisplayName("the ends of the range start cleanly")
+    void endsOfTheRangeStartCleanly() {
+      contextRunner
+          .withPropertyValues(
+              "hkj.web.either.default-error-status=100",
+              "hkj.web.try-failure-status=999",
+              "hkj.web.error-status-mappings.CardDeclined=999")
+          .run(context -> assertThat(context).hasNotFailed());
+    }
+  }
 
   @ErrorStatus(410)
   record GoneError() {}

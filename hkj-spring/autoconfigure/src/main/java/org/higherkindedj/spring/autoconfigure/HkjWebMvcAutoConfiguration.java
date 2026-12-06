@@ -160,6 +160,7 @@ public class HkjWebMvcAutoConfiguration {
       ErrorStatusCodeStrategy errorStatusCodeStrategy,
       ObjectProvider<ErrorStatusResolver> errorStatusResolvers,
       @Autowired(required = false) @Nullable HkjMetricsService metricsService) {
+    requireConfiguredStatuses(properties.getWeb());
     return new WebMvcRegistrations() {
       @Override
       public RequestMappingHandlerAdapter getRequestMappingHandlerAdapter() {
@@ -275,5 +276,40 @@ public class HkjWebMvcAutoConfiguration {
         };
       }
     };
+  }
+
+  /**
+   * Fails the context when a property that holds one HTTP status is not a three-digit code, naming
+   * the key and the value. Each handler passes its status straight to {@code
+   * HttpServletResponse.setStatus}, so a typo such as {@code try-failure-status: 4000} would
+   * otherwise start cleanly and nothing would report it until that response was first written.
+   *
+   * <p>The mapping table is checked where it is read instead, by {@link
+   * DefaultErrorStatusCodeStrategy}, which also refuses an entry outside the range at startup.
+   *
+   * @param web the web configuration to check
+   * @throws IllegalStateException if a configured status is not from 100 to 999
+   */
+  private static void requireConfiguredStatuses(HkjProperties.Web web) {
+    DefaultErrorStatusCodeStrategy.requireStatusCode(
+        web.getDefaultErrorStatus(), "hkj.web.either.default-error-status");
+    DefaultErrorStatusCodeStrategy.requireStatusCode(
+        web.getMaybeNothingStatus(), "hkj.web.maybe-nothing-status");
+    DefaultErrorStatusCodeStrategy.requireStatusCode(
+        web.getTryFailureStatus(), "hkj.web.try-failure-status");
+    DefaultErrorStatusCodeStrategy.requireStatusCode(
+        web.getValidationInvalidStatus(), "hkj.web.validation-invalid-status");
+    DefaultErrorStatusCodeStrategy.requireStatusCode(
+        web.getValidationFieldErrorStatus(), "hkj.web.validation-field-error-status");
+    DefaultErrorStatusCodeStrategy.requireStatusCode(
+        web.getIoFailureStatus(), "hkj.web.io-failure-status");
+    DefaultErrorStatusCodeStrategy.requireStatusCode(
+        web.getAsyncFailureStatus(), "hkj.web.async-failure-status");
+    DefaultErrorStatusCodeStrategy.requireStatusCode(
+        web.getVtaskFailureStatus(), "hkj.web.vtask-failure-status");
+    DefaultErrorStatusCodeStrategy.requireStatusCode(
+        web.getVstreamFailureStatus(), "hkj.web.vstream-failure-status");
+    DefaultErrorStatusCodeStrategy.requireStatusCode(
+        web.getFreePathFailureStatus(), "hkj.web.free-path-failure-status");
   }
 }
