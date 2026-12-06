@@ -189,22 +189,14 @@ POST /api/users
 
 ## Testing
 
-> **`@WebMvcTest` excludes third-party auto-configurations.** The
-> hkj-spring-boot-starter's auto-configs (`HkjJacksonAutoConfiguration`,
-> `HkjWebMvcAutoConfiguration`) are loaded via
-> `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`,
-> which `@WebMvcTest` intentionally trims. Without `@ImportAutoConfiguration`,
-> MockMvc will see a raw `Either` POJO with no status-code mapping and the
-> assertions below will fail. Importing the three auto-configs restores the
-> production rendering contract inside the slice.
+> **A `@WebMvcTest` slice renders an `Either` as the application does.** The
+> hkj-spring-boot-starter registers its web and Jackson auto-configuration with Spring Boot's
+> `@WebMvcTest` and `@JsonTest` slices, so the slice has the return-value
+> handlers, the status-code mapping and the Jackson module with no
+> `@ImportAutoConfiguration`.
 
 ```java
 @WebMvcTest(UserController.class)
-@ImportAutoConfiguration({
-    HkjAutoConfiguration.class,
-    HkjJacksonAutoConfiguration.class,
-    HkjWebMvcAutoConfiguration.class
-})
 class UserControllerTest {
 
     @Autowired MockMvc mockMvc;

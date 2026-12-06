@@ -27,6 +27,7 @@ To try them, depend on `0.7.0-SNAPSHOT` from the snapshots repository, as [Gradl
 ## Spring {#spring}
 
 - **A status outside 100 to 999 stops the application at startup** ([#1659](https://github.com/higher-kinded-j/higher-kinded-j/issues/1659)). A typo in `hkj.web.error-status-mappings`, or in a property that holds one status, used to start cleanly and go unreported. The context now fails, naming the key and the value. A custom `ErrorStatusCodeStrategy` outside the range fails the response, naming the error type. See [Error Status Mapping](../spring/spring_boot_integration.md#error-status-mapping).
+- **A `@WebMvcTest` slice renders an `Either` as the running application does** ([#795](https://github.com/higher-kinded-j/higher-kinded-j/issues/795)). The starter joins Spring Boot's `@WebMvcTest` and `@JsonTest` slices, so a `Left(NotFound)` in a slice test is a 404, not a 200 carrying a serialised `Either`. A slice test's `@ImportAutoConfiguration` of the three `Hkj*AutoConfiguration` classes can go. See [Slice Testing with `@WebMvcTest`](../spring/spring_boot_integration.md#slice-testing-with-webmvctest).
 
 ---
 
@@ -52,6 +53,7 @@ To try them, depend on `0.7.0-SNAPSHOT` from the snapshots repository, as [Gradl
 
 - **A list or set that `Monoids.list()`, `Monoids.set()`, `Semigroups.list()` or `Semigroups.set()` combines cannot be changed** ([#1700](https://github.com/higher-kinded-j/higher-kinded-j/issues/1700)). A change to one, such as `path.written().add(...)` after a `via`, showed in every value that shared it. It now throws `UnsupportedOperationException`, as does the set from `SelectiveAnalyzer.collectPossibleEffects`. Copy first, or append with `tell`.
 - **A configured status outside 100 to 999 stops the application at startup** ([#1659](https://github.com/higher-kinded-j/higher-kinded-j/issues/1659)). This covers every entry of `hkj.web.error-status-mappings`, `hkj.web.either.default-error-status` and its legacy alias, and each handler's own status: `hkj.web.maybe-nothing-status`, `hkj.web.try-failure-status`, `hkj.web.validation-invalid-status`, `hkj.web.validation-field-error-status`, `hkj.web.io-failure-status`, `hkj.web.async-failure-status`, `hkj.web.vtask-failure-status`, `hkj.web.vstream-failure-status` and `hkj.web.free-path-failure-status`, even a value no response ever reached. Correct the value, or take it out so the default applies.
+- **A `@WebMvcTest` or `@JsonTest` slice loads the starter's web and Jackson auto-configuration** ([#795](https://github.com/higher-kinded-j/higher-kinded-j/issues/795)). A slice test that asserted a `Left` as a 200, or an `Either` in its raw field shape, sees the application's rendering, so update the assertion. A slice ignores `@SpringBootApplication(exclude = ...)`, so move an exclusion of a starter class to `spring.autoconfigure.exclude`, which slices read too.
 
 ### What stops a build that compiled {#build-changes}
 
