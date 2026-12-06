@@ -101,7 +101,8 @@ public class HkjWebMvcAutoConfiguration {
                 + " WebMvcRegistrations with getIfUnique(), so ALL of them are silently ignored —"
                 + " including the HKJ Path return-value handlers. Controllers returning Path types"
                 + " will be serialised as raw objects. Merge your customisation into a single"
-                + " WebMvcRegistrations bean, or exclude HkjWebMvcAutoConfiguration.",
+                + " WebMvcRegistrations bean, or exclude HkjWebMvcAutoConfiguration through"
+                + " spring.autoconfigure.exclude, which @WebMvcTest slices also read.",
             Arrays.toString(names));
       }
     };

@@ -515,6 +515,7 @@ public EitherPath<DomainError, UserProfile> getUserProfile(@PathVariable String 
 ### Spring Boot 4.x Compatibility
 
 - Uses `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports` for auto-configuration discovery
+- Joins the `@WebMvcTest` and `@JsonTest` test slices through `META-INF/spring/org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureWebMvc.imports` and `META-INF/spring/org.springframework.boot.test.autoconfigure.json.AutoConfigureJson.imports`
 - Jackson 3.x for JSON serialisation (`tools.jackson` package)
 - Jakarta EE 11 / Servlet 6.1
 

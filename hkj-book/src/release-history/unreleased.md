@@ -8,6 +8,7 @@ To try them, depend on `0.7.0-SNAPSHOT` from the snapshots repository, as [Gradl
 - **A retry can wait as long as the failure asks**, such as a server's `Retry-After` or an open circuit's time left, where it used to follow its backoff schedule.
 - **A list or set that `Monoids` and `Semigroups` combine cannot be changed**, so a change to one no longer shows in every value that shares it.
 - **A configured HTTP status outside 100 to 999 stops the application at startup**, where it used to wait for the first response that needed it.
+- **The checker's `path-type-mismatch` note no longer suggests a call that does not compile**, where it used to write `()` after a conversion that needs an argument.
 ~~~
 
 ---
@@ -30,6 +31,7 @@ To try them, depend on `0.7.0-SNAPSHOT` from the snapshots repository, as [Gradl
 
 - **The HTTP client keeps the `Retry-After` of an error body it cannot decode** ([#800](https://github.com/higher-kinded-j/higher-kinded-j/issues/800)). `ResponseErrorDecodeException` carries the header, so `RetryPolicy.delayFrom(RetryAfterHint::read)` waits as long as the server asks. A custom decoder keeps it by building the exception with `new ResponseErrorDecodeException(response, cause)`. See [Resilience with `VTaskPath`](../spring/declarative_http_clients.md#resilience-with-vtaskpath).
 - **A status outside 100 to 999 stops the application at startup** ([#1659](https://github.com/higher-kinded-j/higher-kinded-j/issues/1659)). A typo in `hkj.web.error-status-mappings`, or in a property that holds one status, used to start cleanly and go unreported. The context now fails, naming the key and the value. A custom `ErrorStatusCodeStrategy` outside the range fails the response, naming the error type. See [Error Status Mapping](../spring/spring_boot_integration.md#error-status-mapping).
+- **A `@WebMvcTest` slice renders an `Either` as the running application does** ([#795](https://github.com/higher-kinded-j/higher-kinded-j/issues/795)). The starter joins Spring Boot's `@WebMvcTest` and `@JsonTest` slices, so a `Left(NotFound)` in a slice test is a 404, not a 200 carrying a serialised `Either`. A `@WebMvcTest`'s `@ImportAutoConfiguration` of the three `Hkj*AutoConfiguration` classes can go. See [Slice Testing with `@WebMvcTest`](../spring/spring_boot_integration.md#slice-testing-with-webmvctest).
 
 ---
 
@@ -38,6 +40,8 @@ To try them, depend on `0.7.0-SNAPSHOT` from the snapshots repository, as [Gradl
 ---
 
 ## Build and tooling {#build-and-tooling}
+
+- **The checker's `path-type-mismatch` note writes `(...)` after a conversion that takes an argument** ([#1689](https://github.com/higher-kinded-j/higher-kinded-j/issues/1689)). It told a `MaybePath` step in an `EitherPath` chain to use `toEitherPath()`, which `MaybePath` lacks. It keeps `()` where an overload takes none. See [Compile-Time Checks](../tooling/compile_checks.md).
 
 ---
 
@@ -53,6 +57,7 @@ To try them, depend on `0.7.0-SNAPSHOT` from the snapshots repository, as [Gradl
 
 - **A list or set that `Monoids.list()`, `Monoids.set()`, `Semigroups.list()` or `Semigroups.set()` combines cannot be changed** ([#1700](https://github.com/higher-kinded-j/higher-kinded-j/issues/1700)). A change to one, such as `path.written().add(...)` after a `via`, showed in every value that shared it. It now throws `UnsupportedOperationException`, as does the set from `SelectiveAnalyzer.collectPossibleEffects`. Copy first, or append with `tell`.
 - **A configured status outside 100 to 999 stops the application at startup** ([#1659](https://github.com/higher-kinded-j/higher-kinded-j/issues/1659)). This covers every entry of `hkj.web.error-status-mappings`, `hkj.web.either.default-error-status` and its legacy alias, and each handler's own status: `hkj.web.maybe-nothing-status`, `hkj.web.try-failure-status`, `hkj.web.validation-invalid-status`, `hkj.web.validation-field-error-status`, `hkj.web.io-failure-status`, `hkj.web.async-failure-status`, `hkj.web.vtask-failure-status`, `hkj.web.vstream-failure-status` and `hkj.web.free-path-failure-status`, even a value no response ever reached. Correct the value, or take it out so the default applies.
+- **A `@WebMvcTest` slice loads the starter's web and Jackson auto-configuration, and a `@JsonTest` slice its Jackson module** ([#795](https://github.com/higher-kinded-j/higher-kinded-j/issues/795)). A test that asserted a `Left` as a 200, or an `Either` in its raw shape, sees the application's rendering, so update the assertion. A slice ignores `@SpringBootApplication(exclude = ...)`, so move a starter class's exclusion to `spring.autoconfigure.exclude`, which slices read.
 - **`RetryPolicy.fixed` caps a wait at 5 minutes, not at its own delay** ([#800](https://github.com/higher-kinded-j/higher-kinded-j/issues/800)). Its `maxDelay()` is now 5 minutes, or the delay when longer, so a `Retry-After` can ask for more. A `withBackoffMultiplier` over 1 now grows its waits, and a longer `withInitialDelay` now sets every wait, up to that cap. To keep the old cap, add `.withMaxDelay(delay)`.
 - **`RetryEvent` has a fifth component, `delaySource`** ([#800](https://github.com/higher-kinded-j/higher-kinded-j/issues/800)). Its `toString` and `equals` include it, and so does a serialiser that writes record components, such as Jackson. An event from a policy without `delayFrom` names `BACKOFF`.
 - **`CircuitOpenException` and `RetryEvent` refuse a null** ([#800](https://github.com/higher-kinded-j/higher-kinded-j/issues/800)). Building either with a null argument now throws `NullPointerException`, naming the argument. The library never passes one, so only code that builds them itself can notice.
