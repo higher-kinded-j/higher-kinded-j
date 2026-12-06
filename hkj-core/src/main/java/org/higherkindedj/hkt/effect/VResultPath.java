@@ -6,6 +6,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.TimeoutException;
@@ -28,6 +29,7 @@ import org.higherkindedj.hkt.resilience.BulkheadFullException;
 import org.higherkindedj.hkt.resilience.CircuitBreaker;
 import org.higherkindedj.hkt.resilience.CircuitOpenException;
 import org.higherkindedj.hkt.resilience.Retry;
+import org.higherkindedj.hkt.resilience.RetryAfterHint;
 import org.higherkindedj.hkt.resilience.RetryExhaustedException;
 import org.higherkindedj.hkt.resilience.RetryPolicy;
 import org.higherkindedj.hkt.util.Cleanup;
@@ -917,6 +919,9 @@ public final class VResultPath<E, A>
    * CircuitOpenException} against an open circuit - exclude it via {@link RetryPolicy#retryIf} or
    * chain the breaker after the retry.
    *
+   * <p>To let a selected {@code Left} say how long to wait, use {@link #withRetry(Predicate,
+   * Function, RetryPolicy)}.
+   *
    * @param retryOn selects which typed errors are transient enough to retry; must not be null
    * @param policy the retry policy; must not be null
    * @return a new path with railway-aware retry (non-null)
@@ -926,6 +931,42 @@ public final class VResultPath<E, A>
     Objects.requireNonNull(retryOn, "retryOn must not be null");
     Objects.requireNonNull(policy, "policy must not be null");
     return fromVTask(RailwayRetry.retryTaskEither(run(), retryOn, policy));
+  }
+
+  /**
+   * Returns a path with railway-aware retry, as {@link #withRetry(Predicate, RetryPolicy)}
+   * describes, whose selected {@code Left} may say how long to wait before the next attempt: a
+   * typed {@code Unavailable(retryAfter)}, say, decoded from a server's {@code Retry-After}.
+   *
+   * <p>Before retrying a selected {@code Left}, the path asks {@code delayHint}. A present duration
+   * is the wait, capped at the policy's {@link RetryPolicy#maxDelay() maximum delay}; an empty one
+   * leaves the wait to the policy's backoff schedule. A thrown exception's wait is read by the
+   * policy's own {@link RetryPolicy#delayFrom hint}, if it has one. {@link RetryAfterHint#of} reads
+   * an error type that implements {@link RetryAfterHint}:
+   *
+   * <pre>{@code
+   * VResultPath<ApiError, Items> items =
+   *     searchItems(query).withRetry(ApiError::isTransient, RetryAfterHint::of, policy);
+   * }</pre>
+   *
+   * <p>Do not wrap a non-idempotent step (e.g. a payment): retry re-runs the whole computation.
+   *
+   * @param retryOn selects which typed errors are transient enough to retry; must not be null
+   * @param delayHint reads the wait from a selected typed error, or gives empty to follow the
+   *     schedule; must not be null, and must not return null: a null result fails the path with a
+   *     {@link NullPointerException}
+   * @param policy the retry policy; must not be null
+   * @return a new path with railway-aware retry (non-null)
+   * @throws NullPointerException if any argument is null
+   */
+  public VResultPath<E, A> withRetry(
+      Predicate<? super E> retryOn,
+      Function<? super E, Optional<Duration>> delayHint,
+      RetryPolicy policy) {
+    Objects.requireNonNull(retryOn, "retryOn must not be null");
+    Objects.requireNonNull(delayHint, "delayHint must not be null");
+    Objects.requireNonNull(policy, "policy must not be null");
+    return fromVTask(RailwayRetry.retryTaskEither(run(), retryOn, delayHint, policy));
   }
 
   /**

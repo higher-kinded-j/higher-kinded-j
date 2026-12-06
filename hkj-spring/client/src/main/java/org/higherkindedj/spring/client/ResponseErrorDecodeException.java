@@ -2,6 +2,10 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.spring.client;
 
+import java.time.Duration;
+import java.util.Objects;
+import java.util.Optional;
+import org.higherkindedj.hkt.resilience.RetryAfterHint;
 import org.jspecify.annotations.Nullable;
 import org.springframework.http.HttpStatusCode;
 
@@ -13,8 +17,12 @@ import org.springframework.http.HttpStatusCode;
  *
  * <p>Callers that must talk to such servers should supply a custom {@link ResponseErrorDecoder}
  * that maps the status code to one of their error types instead of relying on the JSON envelope.
+ *
+ * <p>As a {@link RetryAfterHint}, it carries the response's {@code Retry-After}, so a {@code
+ * RetryPolicy} given {@code delayFrom(RetryAfterHint::of)} waits as long as a 429 or 503 from such
+ * a server asks.
  */
-public class ResponseErrorDecodeException extends RuntimeException {
+public class ResponseErrorDecodeException extends RuntimeException implements RetryAfterHint {
 
   private static final long serialVersionUID = 1L;
 
@@ -24,8 +32,11 @@ public class ResponseErrorDecodeException extends RuntimeException {
   /** The raw response body, or {@code null} when absent. */
   private final @Nullable String responseBody;
 
+  /** The response's {@code Retry-After}, or {@code null} when it gave none. */
+  private final @Nullable Duration retryAfter;
+
   /**
-   * Creates a new decode exception.
+   * Creates a new decode exception that carries no {@code Retry-After}.
    *
    * @param status the status code of the response that could not be decoded
    * @param responseBody the raw response body, or {@code null} when absent
@@ -33,9 +44,34 @@ public class ResponseErrorDecodeException extends RuntimeException {
    */
   public ResponseErrorDecodeException(
       HttpStatusCode status, @Nullable String responseBody, @Nullable Throwable cause) {
+    this(status, responseBody, null, cause);
+  }
+
+  /**
+   * Creates a new decode exception for the given response, keeping its status, its body and its
+   * {@code Retry-After}, if it has one.
+   *
+   * @param response the response that could not be decoded; must not be null
+   * @param cause the underlying parsing failure, or {@code null}
+   * @throws NullPointerException if response is null
+   */
+  public ResponseErrorDecodeException(ClientErrorResponse response, @Nullable Throwable cause) {
+    this(
+        Objects.requireNonNull(response, "response").status(),
+        response.body(),
+        response.retryAfter().orElse(null),
+        cause);
+  }
+
+  private ResponseErrorDecodeException(
+      HttpStatusCode status,
+      @Nullable String responseBody,
+      @Nullable Duration retryAfter,
+      @Nullable Throwable cause) {
     super("Failed to decode error response (status " + status.value() + ")", cause);
     this.status = status;
     this.responseBody = responseBody;
+    this.retryAfter = retryAfter;
   }
 
   /**
@@ -54,5 +90,17 @@ public class ResponseErrorDecodeException extends RuntimeException {
    */
   public @Nullable String responseBody() {
     return responseBody;
+  }
+
+  /**
+   * The response's {@code Retry-After}, read as {@link ClientErrorResponse#retryAfter()} reads it
+   * when the response was decoded: an HTTP-date is resolved against the time of decoding.
+   *
+   * @return the retry-after duration, or empty when the response gave none, or this exception was
+   *     created without the response
+   */
+  @Override
+  public Optional<Duration> retryAfterHint() {
+    return Optional.ofNullable(retryAfter);
   }
 }

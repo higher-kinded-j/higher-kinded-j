@@ -11,6 +11,7 @@ import java.time.ZonedDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Map;
 import org.higherkindedj.hkt.Unit;
+import org.higherkindedj.hkt.resilience.RetryAfterHint;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -217,6 +218,55 @@ class HkjClientDecoderTest {
       assertThat(ex.responseBody()).isEqualTo("the body");
       assertThat(ex.getMessage()).contains("404");
       assertThat(ex.getCause()).hasMessage("boom");
+      assertThat(ex.retryAfterHint()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("made from the response, keeps its status, body and Retry-After as a hint")
+    void fromResponse() {
+      HttpHeaders headers = new HttpHeaders();
+      headers.add(HttpHeaders.RETRY_AFTER, "30");
+      ClientErrorResponse unavailable =
+          new ClientErrorResponse(HttpStatus.SERVICE_UNAVAILABLE, "down", headers);
+
+      ResponseErrorDecodeException ex = new ResponseErrorDecodeException(unavailable, null);
+
+      assertThat(ex.status()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+      assertThat(ex.responseBody()).isEqualTo("down");
+      assertThat(ex.getMessage()).contains("503");
+      assertThat(ex.retryAfterHint()).contains(Duration.ofSeconds(30));
+      assertThat(RetryAfterHint.of(ex)).contains(Duration.ofSeconds(30));
+      assertThat(new ResponseErrorDecodeException(response("x"), null).retryAfterHint()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("refuses a null response")
+    void refusesNullResponse() {
+      assertThatThrownBy(() -> new ResponseErrorDecodeException((ClientErrorResponse) null, null))
+          .isInstanceOf(NullPointerException.class)
+          .hasMessage("response");
+    }
+
+    @ParameterizedTest
+    @NullAndEmptySource
+    @ValueSource(strings = {"Service Unavailable", "{\"success\":false,\"error\":null}"})
+    @DisplayName("every decode failure carries the response's Retry-After")
+    void decodeFailureCarriesRetryAfter(String body) {
+      HttpHeaders headers = new HttpHeaders();
+      headers.add(HttpHeaders.RETRY_AFTER, "12");
+      JsonResponseErrorDecoder<UserError> decoder =
+          new JsonResponseErrorDecoder<>(mapper, UserError.class);
+
+      assertThatThrownBy(
+              () ->
+                  decoder.decode(
+                      new ClientErrorResponse(HttpStatus.SERVICE_UNAVAILABLE, body, headers)))
+          .isInstanceOfSatisfying(
+              ResponseErrorDecodeException.class,
+              ex -> {
+                assertThat(ex.retryAfterHint()).contains(Duration.ofSeconds(12));
+                assertThat(ex.responseBody()).isEqualTo(body);
+              });
     }
   }
 

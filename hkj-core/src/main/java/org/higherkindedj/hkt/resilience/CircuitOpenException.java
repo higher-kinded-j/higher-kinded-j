@@ -3,6 +3,7 @@
 package org.higherkindedj.hkt.resilience;
 
 import java.time.Duration;
+import java.util.Optional;
 
 /**
  * Exception thrown when a {@link CircuitBreaker} rejects a call: it is open, or it is half-open and
@@ -16,9 +17,14 @@ import java.time.Duration;
  * that a call will then be admitted: a probe that fails or times out re-opens the circuit for its
  * open duration.
  *
+ * <p>As a {@link RetryAfterHint}, it gives the same duration to a {@link RetryPolicy} that reads
+ * hints through {@link RetryPolicy#delayFrom}, so a retry that retries this rejection waits for the
+ * circuit rather than for its backoff schedule. The retry {@link Resilience} and {@link
+ * ResilienceBuilder} place round a breaker retries no rejection: it stops at an open circuit.
+ *
  * @see CircuitBreaker
  */
-public class CircuitOpenException extends RuntimeException {
+public class CircuitOpenException extends RuntimeException implements RetryAfterHint {
 
   private final CircuitBreaker.Status status;
   private final Duration retryAfter;
@@ -56,5 +62,16 @@ public class CircuitOpenException extends RuntimeException {
    */
   public Duration retryAfter() {
     return retryAfter;
+  }
+
+  /**
+   * Returns {@link #retryAfter()} as the hint a {@link RetryPolicy} reads through {@link
+   * RetryPolicy#delayFrom}.
+   *
+   * @return the retry-after duration, always present
+   */
+  @Override
+  public Optional<Duration> retryAfterHint() {
+    return Optional.of(retryAfter);
   }
 }

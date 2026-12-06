@@ -74,6 +74,7 @@ hierarchy instead of a mix of `Left`s and exceptions.
 | `withTimeout(duration, Supplier<E> onTimeout)` | Timeout becomes a typed `Left`, not a thrown `TimeoutException` |
 | `withRetry(policy)` | Retries **defects only**: a `Left` is a value, never retried |
 | `withRetry(Predicate<E> retryOn, policy)` | Opt selected *transient* `Left`s into retry; on exhaustion returns the last `Left` |
+| `withRetry(retryOn, Function<E, Optional<Duration>> delayHint, policy)` | As above, and a selected `Left` names its own wait (`RetryAfterHint::of` reads an error that implements `RetryAfterHint`) |
 | `withCircuitBreaker(breaker)` | A `Left` never counts as a failure |
 | `withCircuitBreaker(breaker, Function<CircuitOpenException, E> onOpen)` | The breaker's rejection, open or half-open, arrives as a typed `Left` |
 | `withBulkhead(bulkhead)` / `withBulkhead(bulkhead, Function<BulkheadFullException, E> onFull)` | Same, for saturation |
@@ -127,6 +128,17 @@ RetryPolicy policy = RetryPolicy.exponentialBackoff(5, Duration.ofMillis(100))
     .retryOn(IOException.class)             // Only retry specific exceptions
     .retryIf(ex -> ex instanceof IOException || ex instanceof TimeoutException)  // Custom predicate
     .onRetry(event -> log.warn("Retry #{}: {}", event.attemptNumber(), event.lastException().getMessage()));
+```
+
+Let the failure choose the wait: a server's `Retry-After`, or an open circuit's time left. The hint
+replaces the backoff delay, with no jitter, and `maxDelay` caps it; an empty hint keeps the schedule.
+`RetryEvent.delaySource()` says which one set the wait (`HINT` or `BACKOFF`).
+
+<!-- verify -->
+```java
+RetryPolicy hinted = RetryPolicy.exponentialBackoffWithJitter(3, Duration.ofMillis(100))
+    .delayFrom(RetryAfterHint::of)          // CircuitOpenException, ResponseErrorDecodeException, ...
+    .withMaxDelay(Duration.ofMinutes(1));   // never longer, whatever the server asks
 ```
 
 Builder for full control:

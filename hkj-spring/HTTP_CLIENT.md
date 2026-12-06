@@ -222,8 +222,22 @@ userClientApi.create(body)              // VTaskPath<Either<ApiError, UserDto>>
 ```
 
 `ClientErrorResponse.retryAfter()` parses a server `Retry-After` header (delta-seconds or HTTP-date)
-into an `Optional<Duration>`. Read it inside a custom decoder to seed a back-off schedule rather than
-retrying blindly.
+into an `Optional<Duration>`. A retry can wait as long as it asks:
+
+- **An undecodable error body keeps the header.** The default decoder raises
+  `ResponseErrorDecodeException`, a `RetryAfterHint` that carries it. Give the policy
+  `.delayFrom(RetryAfterHint::of)`, and cap the wait with `withMaxDelay`.
+- **A decoded error keeps it only if your decoder copies it.** Copy `retryAfter()` into an error
+  type that implements `RetryAfterHint`, then retry the `Left` with
+  `Path.vresult(client.call().run()).withRetry(retryOn, RetryAfterHint::of, policy)`.
+
+```java
+userClientApi.create(body)
+    .withRetry(RetryPolicy.exponentialBackoffWithJitter(3, Duration.ofMillis(100))
+        .delayFrom(RetryAfterHint::of)              // as long as the 503 asks
+        .withMaxDelay(Duration.ofSeconds(30)))      // but never more than 30 seconds
+    .run();
+```
 
 ## Streaming (SSE)
 

@@ -4,6 +4,7 @@
 - How to configure retry policies with different backoff strategies
 - When to use fixed, exponential, linear, or jittered delays
 - How to filter retries by exception type
+- How a failure such as a server's `Retry-After` can choose the wait before the next attempt
 - How to monitor retry attempts with `RetryEvent`
 - How retry integrates with `VTask` and every Path carrier (`IOPath`, `VTaskPath`, `VResultPath`, and the eager `EitherPath`)
 - Why a business `Left` is never retried, and how to opt selected transient errors into retry
@@ -219,13 +220,13 @@ The whole loop, drawn once:
 ```mermaid
 flowchart TD
     accTitle: What Retry does with each attempt's outcome
-    accDescr: Each attempt runs and has one of four outcomes. A Right is returned, and no retry is needed. A Left the predicate does not select is returned unchanged, as a business answer. An exception the policy does not match is rethrown at once. A Left the predicate selects, or a retryable exception, leads to a check for attempts left. If any are left, Retry waits as the backoff strategy says and runs the attempt again. If none are, Retry is exhausted, and gives the last Left or a RetryExhaustedException.
+    accDescr: Each attempt runs and has one of four outcomes. A Right is returned, and no retry is needed. A Left the predicate does not select is returned unchanged, as a business answer. An exception the policy does not match is rethrown at once. A Left the predicate selects, or a retryable exception, leads to a check for attempts left. If any are left, Retry waits as the failure's hint says, or else as the backoff strategy says, and runs the attempt again. If none are, Retry is exhausted, and gives the last Left or a RetryExhaustedException.
     A["run the attempt"] --> O{"outcome?"}
     O -->|"Right"| RV(["returned:<br/>no retry needed"])
     O -->|"Left: not selected<br/>by the predicate"| LV(["returned as-is:<br/>a business answer"])
     O -->|"exception: not matched<br/>by the policy"| RX(["rethrown<br/>immediately"])
     O -->|"Left: selected, or a<br/>retryable exception"| N{"attempts<br/>left?"}
-    N -->|yes| W["wait per the<br/>backoff strategy"] --> A
+    N -->|yes| W["wait: the failure's hint,<br/>else the backoff strategy"] --> A
     N -->|no| X(["exhausted: the last Left,<br/>or RetryExhaustedException"])
 
     classDef process fill:#8caaee,stroke:#1e66f5,color:#232634
@@ -254,6 +255,59 @@ Internally both typed carriers are backed by one shared railway-aware retry impl
 ~~~admonish warning title="Never Retry a Non-Idempotent Step"
 Retry re-invokes the whole step. Wrapping a step with side effects that must happen at most once (a payment, an email, an inventory *commit*) risks performing them twice: an attempt can succeed remotely and still throw on the way back. Confine retry to idempotent steps (reads, validations, reservations that can safely be re-issued) and give everything else a single attempt. See [Combined Patterns](combined.md#path-native-resilience-per-step-protection) for a worked per-step example.
 ~~~
+
+---
+
+## Letting the Failure Choose the Delay {#letting-the-failure-choose-the-delay}
+
+A backoff schedule is a guess. Sometimes the failure knows better. A 503 that says `Retry-After: 30` has named its wait, and an open circuit breaker knows when it will next let a call through. `delayFrom` gives the policy a function that reads that wait from the failure:
+
+<!-- verify -->
+```java
+RetryPolicy hinted = RetryPolicy.exponentialBackoffWithJitter(3, Duration.ofMillis(100))
+    .delayFrom(RetryAfterHint::of)          // the failure's own wait, where it names one
+    .withMaxDelay(Duration.ofMinutes(1));   // and never more than a minute
+```
+
+`RetryAfterHint::of` reads any failure that implements `RetryAfterHint`. `CircuitOpenException` does, with the time left before the circuit lets a call through. So does the [HTTP client's](../spring/declarative_http_clients.md#resilience-with-vtaskpath) `ResponseErrorDecodeException`, with the response's `Retry-After`.
+
+| The hint function gives | The retry waits |
+|---|---|
+| A duration | That duration, with no jitter, capped at `maxDelay`. A negative one waits no time. |
+| `Optional.empty()` | As the backoff schedule says |
+
+The cap matters, because the server chose the hint. `maxDelay` is what stops a `Retry-After` of one day from holding the retry for a day. Every factory caps at 5 minutes, or at a fixed policy's own delay when that is longer.
+
+On the typed carriers, a transient `Left` can carry its own wait. Give the error the hint:
+
+<!-- verify -->
+```java
+sealed interface OrderError {
+    record SystemError(String detail) implements OrderError {}
+    record OutOfStock(String sku) implements OrderError {}
+
+    record Unavailable(Duration retryAfter) implements OrderError, RetryAfterHint {
+        @Override
+        public Optional<Duration> retryAfterHint() {
+            return Optional.of(retryAfter);
+        }
+    }
+}
+```
+
+Then pass the reader between the predicate and the policy:
+
+<!-- verify -->
+```java
+VResultPath<OrderError, Reservation> resilient =
+    reserveInventoryAsync(order)
+        .withRetry(
+            error -> error instanceof OrderError.Unavailable,   // which Lefts to retry
+            RetryAfterHint::of,                                  // how long each one says to wait
+            policy);
+```
+
+`EitherPath.withRetry(step, retryOn, delayHint, policy)` is the eager form. The typed hint reads only a `Left` the predicate selects. The policy's own `delayFrom` still reads a thrown exception.
 
 ---
 
@@ -300,6 +354,7 @@ RetryPolicy monitored = RetryPolicy.exponentialBackoff(5, Duration.ofSeconds(1))
 | `lastException()` | `Throwable` | The exception that triggered this retry |
 | `nextDelay()` | `Duration` | How long the system will wait before the next attempt |
 | `timestamp()` | `Instant` | When this event occurred |
+| `delaySource()` | `DelaySource` | `BACKOFF` when the schedule set the wait, `HINT` when the failure's hint did |
 
 ---
 
@@ -338,11 +393,13 @@ VTask<Data> robust = Retry.retryTask(
 | Cap max delay | `.withMaxDelay(Duration.ofSeconds(30))` |
 | Retry specific errors | `.retryOn(IOException.class)` |
 | Custom predicate | `.retryIf(ex -> ...)` |
+| Let the failure choose the wait | `.delayFrom(RetryAfterHint::of)` |
 | Monitor retries | `.onRetry(event -> ...)` |
 | Apply to VTask | `Retry.retryTask(task, policy)` |
 | Apply to IOPath / VTaskPath / VResultPath | `path.withRetry(policy)` |
 | Wrap an eager EitherPath step | `EitherPath.withRetry(() -> step(), policy)` |
 | Railway-aware typed retry | `path.withRetry(retryOn, policy)` / `EitherPath.withRetry(() -> step(), retryOn, policy)` |
+| Let a typed error choose the wait | `path.withRetry(retryOn, RetryAfterHint::of, policy)` |
 | Simple retry | `Retry.retryTask(task, 3)` |
 | Retry with fallback | `Retry.retryTaskWithFallback(task, policy, fallbackFn)` |
 | Retry with recovery | `Retry.retryTaskWithRecovery(task, policy, recoveryFn)` |
@@ -351,6 +408,7 @@ VTask<Data> robust = Retry.retryTask(
 * **A policy is a value**: immutable `RetryPolicy` objects describe attempts, backoff, and which failures are worth retrying; jitter prevents synchronised thundering herds
 * **Retry wraps a computation**: instance-chained `withRetry` on the lazy carriers, static on the eager `EitherPath`
 * **The railway is respected**: a business `Left` is an answer and is never retried by default; the typed overload opts transient errors in, and exhaustion returns the last `Left` on the typed channel
+* **The failure can choose the wait**: `delayFrom` honours a server's `Retry-After` or an open circuit's time left, and `maxDelay` caps it
 * **Only idempotent steps earn retry**: an attempt can succeed remotely and still throw on the way back, so keep payments and other one-shot effects out of retry
 ~~~
 

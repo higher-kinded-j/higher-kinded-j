@@ -8,11 +8,15 @@ import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
 import org.higherkindedj.hkt.either.Either;
+import org.higherkindedj.hkt.resilience.RetryAfterHint;
+import org.higherkindedj.hkt.resilience.RetryEvent;
+import org.higherkindedj.hkt.resilience.RetryEvent.DelaySource;
 import org.higherkindedj.hkt.resilience.RetryExhaustedException;
 import org.higherkindedj.hkt.resilience.RetryPolicy;
 import org.higherkindedj.hkt.vtask.VTask;
@@ -393,6 +397,173 @@ class RailwayRetryTest {
       assertThatNullPointerException()
           .isThrownBy(() -> RailwayRetry.retryTaskEither(task, e -> true, null))
           .withMessage("policy must not be null");
+    }
+  }
+
+  @Nested
+  @DisplayName("typed delay hints")
+  class TypedDelayHintTests {
+
+    /** A typed error that says how long to wait, as a decoded 503 would. */
+    record Unavailable(Duration retryAfter) implements RetryAfterHint {
+      @Override
+      public Optional<Duration> retryAfterHint() {
+        return Optional.of(retryAfter);
+      }
+    }
+
+    @Test
+    @DisplayName("a selected Left's hint sets the wait, capped at maxDelay")
+    void selectedLeftHintSetsTheWait() {
+      List<RetryEvent> events = new ArrayList<>();
+      RetryPolicy policy =
+          RetryPolicy.fixed(3, Duration.ofMinutes(1))
+              .withMaxDelay(Duration.ofMillis(3))
+              .onRetry(events::add);
+      AtomicInteger attempts = new AtomicInteger();
+
+      Either<Object, Integer> result =
+          RailwayRetry.executeEither(
+              policy,
+              e -> e instanceof Unavailable,
+              RetryAfterHint::of,
+              () ->
+                  switch (attempts.incrementAndGet()) {
+                    case 1 -> Either.left(new Unavailable(Duration.ofMillis(2)));
+                    case 2 -> Either.left(new Unavailable(Duration.ofHours(1)));
+                    default -> Either.right(9);
+                  });
+
+      assertThat(result.getRight()).isEqualTo(9);
+      assertThat(events)
+          .extracting(RetryEvent::nextDelay, RetryEvent::delaySource)
+          .containsExactly(
+              tuple(Duration.ofMillis(2), DelaySource.HINT),
+              tuple(Duration.ofMillis(3), DelaySource.HINT));
+    }
+
+    @Test
+    @DisplayName("an empty typed hint leaves the wait to the schedule")
+    void emptyTypedHintFollowsTheSchedule() {
+      List<RetryEvent> events = new ArrayList<>();
+      RetryPolicy policy = RetryPolicy.fixed(2, Duration.ofMillis(1)).onRetry(events::add);
+
+      RailwayRetry.executeEither(
+          policy, e -> true, e -> Optional.empty(), () -> Either.left("transient"));
+
+      assertThat(events)
+          .extracting(RetryEvent::nextDelay, RetryEvent::delaySource)
+          .containsExactly(tuple(Duration.ofMillis(1), DelaySource.BACKOFF));
+    }
+
+    @Test
+    @DisplayName("a thrown exception is read by the policy's hint, never by the typed one")
+    void thrownExceptionReadsThePolicyHint() {
+      List<RetryEvent> events = new ArrayList<>();
+      AtomicInteger typedAsked = new AtomicInteger();
+      RetryPolicy policy =
+          RetryPolicy.fixed(2, Duration.ofMinutes(1))
+              .delayFrom(t -> Optional.of(Duration.ofMillis(4)))
+              .onRetry(events::add);
+      AtomicInteger attempts = new AtomicInteger();
+
+      Either<String, Integer> result =
+          RailwayRetry.executeEither(
+              policy,
+              e -> true,
+              e -> {
+                typedAsked.incrementAndGet();
+                return Optional.of(Duration.ofMinutes(1));
+              },
+              () -> {
+                if (attempts.incrementAndGet() < 2) {
+                  throw new IllegalStateException("flaky");
+                }
+                return Either.right(1);
+              });
+
+      assertThat(result.getRight()).isEqualTo(1);
+      assertThat(typedAsked).hasValue(0);
+      assertThat(events)
+          .extracting(RetryEvent::nextDelay, RetryEvent::delaySource)
+          .containsExactly(tuple(Duration.ofMillis(4), DelaySource.HINT));
+    }
+
+    @Test
+    @DisplayName("the policy's own hint never reads the signal that carries a selected Left")
+    void policyHintNeverSeesTheSignal() {
+      List<RetryEvent> events = new ArrayList<>();
+      RetryPolicy policy =
+          RetryPolicy.fixed(2, Duration.ofMillis(1))
+              .delayFrom(t -> Optional.of(Duration.ofMinutes(1)))
+              .onRetry(events::add);
+
+      RailwayRetry.executeEither(policy, e -> true, () -> Either.left("transient"));
+
+      assertThat(events)
+          .extracting(RetryEvent::nextDelay, RetryEvent::delaySource)
+          .containsExactly(tuple(Duration.ofMillis(1), DelaySource.BACKOFF));
+    }
+
+    @Test
+    @DisplayName("the lazy form reads a selected Left's hint when run")
+    void lazyFormReadsTheHint() {
+      List<RetryEvent> events = new ArrayList<>();
+      RetryPolicy policy = RetryPolicy.fixed(2, Duration.ofMinutes(1)).onRetry(events::add);
+      AtomicInteger attempts = new AtomicInteger();
+
+      VTask<Either<Unavailable, Integer>> task =
+          RailwayRetry.retryTaskEither(
+              VTask.of(
+                  () ->
+                      attempts.incrementAndGet() < 2
+                          ? Either.left(new Unavailable(Duration.ofMillis(2)))
+                          : Either.right(3)),
+              e -> true,
+              RetryAfterHint::of,
+              policy);
+
+      assertThat(events).isEmpty();
+      assertThat(task.run().getRight()).isEqualTo(3);
+      assertThat(events)
+          .extracting(RetryEvent::nextDelay, RetryEvent::delaySource)
+          .containsExactly(tuple(Duration.ofMillis(2), DelaySource.HINT));
+    }
+
+    @Test
+    @DisplayName("a typed hint that returns null fails the retry")
+    void nullTypedHintFails() {
+      AtomicInteger attempts = new AtomicInteger();
+
+      assertThatNullPointerException()
+          .isThrownBy(
+              () ->
+                  RailwayRetry.executeEither(
+                      RetryPolicy.fixed(3, Duration.ZERO),
+                      e -> true,
+                      e -> null,
+                      () -> {
+                        attempts.incrementAndGet();
+                        return Either.left("transient");
+                      }))
+          .withMessage("delayHint must not return null");
+      assertThat(attempts).hasValue(1);
+    }
+
+    @Test
+    @DisplayName("a null delayHint is rejected")
+    void nullDelayHintRejected() {
+      RetryPolicy policy = RetryPolicy.fixed(3, Duration.ZERO);
+      assertThatNullPointerException()
+          .isThrownBy(
+              () -> RailwayRetry.executeEither(policy, e -> true, null, () -> Either.right(1)))
+          .withMessage("delayHint must not be null");
+      assertThatNullPointerException()
+          .isThrownBy(
+              () ->
+                  RailwayRetry.retryTaskEither(
+                      VTask.succeed(Either.right(1)), e -> true, null, policy))
+          .withMessage("delayHint must not be null");
     }
   }
 }

@@ -494,7 +494,7 @@ Either<ApiError, UserDto> result =
         .unsafeRun();
 ```
 
-`Retry-After` is a **hook**, not automatic: a custom decoder reads `ClientErrorResponse.retryAfter()` and feeds it into the retry policy. Consume an SSE endpoint with `HkjClientExchange.vstream(source, ElementType.class, jsonMapper)` -> `VStreamPath<T>` (draining it, a failure, or stopping early with `take(n)`, `headOption()` or `find(...)` closes the response).
+To wait as long as a 429 or 503's `Retry-After` asks, give the policy `.delayFrom(RetryAfterHint::of)` (capped by `withMaxDelay`). It reads `ResponseErrorDecodeException`, the failure an undecodable error body raises, which keeps the header. A body that decodes becomes a `Left` and drops the header, unless a custom decoder copies `ClientErrorResponse.retryAfter()` into an error that implements `RetryAfterHint`. Then retry it with `Path.vresult(client.call().run()).withRetry(retryOn, RetryAfterHint::of, policy)`. Consume an SSE endpoint with `HkjClientExchange.vstream(source, ElementType.class, jsonMapper)` -> `VStreamPath<T>` (draining it, a failure, or stopping early with `take(n)`, `headOption()` or `find(...)` closes the response).
 
 ### Gotchas
 

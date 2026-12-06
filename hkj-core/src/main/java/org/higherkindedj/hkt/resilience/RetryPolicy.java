@@ -4,9 +4,11 @@ package org.higherkindedj.hkt.resilience;
 
 import java.time.Duration;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Predicate;
 import org.jspecify.annotations.Nullable;
 
@@ -17,6 +19,11 @@ import org.jspecify.annotations.Nullable;
  * between attempts, and which exceptions should trigger retries. {@link Retry} never retries an
  * {@code InterruptedException}, whatever the predicate: an interrupt stops the retry, as {@link
  * Retry} describes.
+ *
+ * <p>The wait before a retry comes from the backoff schedule, by attempt number, unless the policy
+ * reads a hint from the failure: {@link #delayFrom} gives it a function that may name the wait,
+ * such as {@link RetryAfterHint#of}, which reads a server's {@code Retry-After} or an open
+ * circuit's time left. A hinted wait replaces the scheduled one, and {@link #maxDelay()} caps both.
  *
  * <h2>Built-in Policies</h2>
  *
@@ -50,6 +57,12 @@ public final class RetryPolicy {
     LINEAR
   }
 
+  /** The cap the factories and the builder put on a delay, unless the delay itself is longer. */
+  private static final Duration DEFAULT_MAX_DELAY = Duration.ofMinutes(5);
+
+  /** The hint function of a policy that reads no hint, so every wait follows the schedule. */
+  private static final Function<Throwable, Optional<Duration>> NO_HINT = _ -> Optional.empty();
+
   private final int maxAttempts;
   private final Duration initialDelay;
   private final double backoffMultiplier;
@@ -58,6 +71,7 @@ public final class RetryPolicy {
   private final Predicate<Throwable> retryPredicate;
   private final @Nullable Consumer<RetryEvent> retryListener;
   private final BackoffStrategy backoffStrategy;
+  private final Function<? super Throwable, Optional<Duration>> delayHint;
 
   private RetryPolicy(
       int maxAttempts,
@@ -75,7 +89,8 @@ public final class RetryPolicy {
         useJitter,
         retryPredicate,
         retryListener,
-        BackoffStrategy.EXPONENTIAL);
+        BackoffStrategy.EXPONENTIAL,
+        NO_HINT);
   }
 
   private RetryPolicy(
@@ -86,7 +101,8 @@ public final class RetryPolicy {
       boolean useJitter,
       Predicate<Throwable> retryPredicate,
       @Nullable Consumer<RetryEvent> retryListener,
-      BackoffStrategy backoffStrategy) {
+      BackoffStrategy backoffStrategy,
+      Function<? super Throwable, Optional<Duration>> delayHint) {
     this.maxAttempts = maxAttempts;
     this.initialDelay = initialDelay;
     this.backoffMultiplier = backoffMultiplier;
@@ -95,12 +111,16 @@ public final class RetryPolicy {
     this.retryPredicate = retryPredicate;
     this.retryListener = retryListener;
     this.backoffStrategy = backoffStrategy;
+    this.delayHint = delayHint;
   }
 
   // ===== Factory Methods =====
 
   /**
    * Creates a policy with fixed delay between attempts.
+   *
+   * <p>Its maximum delay is 5 minutes, or the delay itself when that is longer, so a hint read
+   * through {@link #delayFrom} may ask for a longer wait than the fixed one.
    *
    * @param maxAttempts maximum number of attempts (must be at least 1)
    * @param delay the fixed delay between attempts; must not be null
@@ -111,7 +131,8 @@ public final class RetryPolicy {
   public static RetryPolicy fixed(int maxAttempts, Duration delay) {
     validateMaxAttempts(maxAttempts);
     Objects.requireNonNull(delay, "delay must not be null");
-    return new RetryPolicy(maxAttempts, delay, 1.0, delay, false, _ -> true, null);
+    Duration maxDelay = delay.compareTo(DEFAULT_MAX_DELAY) > 0 ? delay : DEFAULT_MAX_DELAY;
+    return new RetryPolicy(maxAttempts, delay, 1.0, maxDelay, false, _ -> true, null);
   }
 
   /**
@@ -129,7 +150,7 @@ public final class RetryPolicy {
     validateMaxAttempts(maxAttempts);
     Objects.requireNonNull(initialDelay, "initialDelay must not be null");
     return new RetryPolicy(
-        maxAttempts, initialDelay, 2.0, Duration.ofMinutes(5), false, _ -> true, null);
+        maxAttempts, initialDelay, 2.0, DEFAULT_MAX_DELAY, false, _ -> true, null);
   }
 
   /**
@@ -148,7 +169,7 @@ public final class RetryPolicy {
     validateMaxAttempts(maxAttempts);
     Objects.requireNonNull(initialDelay, "initialDelay must not be null");
     return new RetryPolicy(
-        maxAttempts, initialDelay, 2.0, Duration.ofMinutes(5), true, _ -> true, null);
+        maxAttempts, initialDelay, 2.0, DEFAULT_MAX_DELAY, true, _ -> true, null);
   }
 
   /**
@@ -169,11 +190,12 @@ public final class RetryPolicy {
         maxAttempts,
         initialDelay,
         1.0,
-        Duration.ofMinutes(5),
+        DEFAULT_MAX_DELAY,
         false,
         _ -> true,
         null,
-        BackoffStrategy.LINEAR);
+        BackoffStrategy.LINEAR,
+        NO_HINT);
   }
 
   /**
@@ -213,7 +235,8 @@ public final class RetryPolicy {
         useJitter,
         retryPredicate,
         retryListener,
-        backoffStrategy);
+        backoffStrategy,
+        delayHint);
   }
 
   /**
@@ -233,7 +256,8 @@ public final class RetryPolicy {
         useJitter,
         retryPredicate,
         retryListener,
-        backoffStrategy);
+        backoffStrategy,
+        delayHint);
   }
 
   /**
@@ -255,7 +279,8 @@ public final class RetryPolicy {
         useJitter,
         retryPredicate,
         retryListener,
-        backoffStrategy);
+        backoffStrategy,
+        delayHint);
   }
 
   /**
@@ -275,7 +300,8 @@ public final class RetryPolicy {
         useJitter,
         retryPredicate,
         retryListener,
-        backoffStrategy);
+        backoffStrategy,
+        delayHint);
   }
 
   /**
@@ -295,7 +321,8 @@ public final class RetryPolicy {
         useJitter,
         ex -> exceptionClass.isInstance(ex),
         retryListener,
-        backoffStrategy);
+        backoffStrategy,
+        delayHint);
   }
 
   /**
@@ -315,7 +342,8 @@ public final class RetryPolicy {
         useJitter,
         predicate,
         retryListener,
-        backoffStrategy);
+        backoffStrategy,
+        delayHint);
   }
 
   /**
@@ -338,7 +366,48 @@ public final class RetryPolicy {
         useJitter,
         retryPredicate,
         listener,
-        backoffStrategy);
+        backoffStrategy,
+        delayHint);
+  }
+
+  /**
+   * Returns a copy of this policy that reads the wait before each retry from the failure, where the
+   * failure names one: a server's {@code Retry-After}, say, or the time left before an open circuit
+   * lets a call through.
+   *
+   * <p>When a failure is to be retried, the policy asks {@code hint} first. A present duration is
+   * the wait, with no jitter, a negative one counting as none; an empty one leaves the wait to the
+   * backoff schedule. {@link #maxDelay()} caps both, so a hint cannot hold the retry for longer
+   * than the policy allows. A hint replaces any given before, and the policy asks it only of a
+   * failure it retries. {@link RetryAfterHint#of} reads every failure that implements {@link
+   * RetryAfterHint}:
+   *
+   * <pre>{@code
+   * RetryPolicy policy = RetryPolicy.exponentialBackoffWithJitter(3, Duration.ofMillis(100))
+   *     .delayFrom(RetryAfterHint::of)
+   *     .withMaxDelay(Duration.ofMinutes(1));
+   * }</pre>
+   *
+   * <p>The {@link RetryEvent} for a retry says which of the two gave its delay.
+   *
+   * @param hint reads the wait from a failure, or gives empty to follow the schedule; must not be
+   *     null, and must not return null: a null result fails the retried computation with a {@link
+   *     NullPointerException}
+   * @return a new RetryPolicy that reads hints with {@code hint}
+   * @throws NullPointerException if hint is null
+   */
+  public RetryPolicy delayFrom(Function<? super Throwable, Optional<Duration>> hint) {
+    Objects.requireNonNull(hint, "hint must not be null");
+    return new RetryPolicy(
+        maxAttempts,
+        initialDelay,
+        backoffMultiplier,
+        maxDelay,
+        useJitter,
+        retryPredicate,
+        retryListener,
+        backoffStrategy,
+        hint);
   }
 
   // ===== Accessors =====
@@ -396,6 +465,25 @@ public final class RetryPolicy {
    */
   public boolean shouldRetry(Throwable throwable) {
     return retryPredicate.test(throwable);
+  }
+
+  /**
+   * Returns the wait this policy's {@linkplain #delayFrom hint} reads from the given failure, as
+   * the hint gives it, before {@link #maxDelay()} caps it. A policy given no hint reads none.
+   *
+   * @param failure the failure to read; must not be null
+   * @return the hinted wait, or empty when the backoff schedule decides
+   * @throws NullPointerException if failure is null, or if the hint returns null
+   */
+  public Optional<Duration> delayHint(Throwable failure) {
+    Objects.requireNonNull(failure, "failure must not be null");
+    return Objects.requireNonNull(delayHint.apply(failure), "delayFrom hint must not return null");
+  }
+
+  /** A hinted wait as {@link Retry} waits it: capped at {@link #maxDelay()}, and never negative. */
+  Duration cappedHint(Duration hint) {
+    Duration capped = hint.compareTo(maxDelay) > 0 ? maxDelay : hint;
+    return capped.isNegative() ? Duration.ZERO : capped;
   }
 
   /**
@@ -485,11 +573,12 @@ public final class RetryPolicy {
     private int maxAttempts = 3;
     private Duration initialDelay = Duration.ofMillis(100);
     private double backoffMultiplier = 2.0;
-    private Duration maxDelay = Duration.ofMinutes(5);
+    private Duration maxDelay = DEFAULT_MAX_DELAY;
     private boolean useJitter = false;
     private Predicate<Throwable> retryPredicate = _ -> true;
     private @Nullable Consumer<RetryEvent> retryListener = null;
     private BackoffStrategy backoffStrategy = BackoffStrategy.EXPONENTIAL;
+    private Function<? super Throwable, Optional<Duration>> delayHint = NO_HINT;
 
     private Builder() {}
 
@@ -594,6 +683,20 @@ public final class RetryPolicy {
     }
 
     /**
+     * Sets the function that reads the wait before a retry from the failure, as {@link
+     * RetryPolicy#delayFrom} describes.
+     *
+     * @param hint reads the wait from a failure, or gives empty to follow the schedule; must not be
+     *     null, and must not return null
+     * @return this builder
+     * @throws NullPointerException if hint is null
+     */
+    public Builder delayFrom(Function<? super Throwable, Optional<Duration>> hint) {
+      this.delayHint = Objects.requireNonNull(hint, "hint must not be null");
+      return this;
+    }
+
+    /**
      * Uses linear backoff strategy instead of exponential.
      *
      * @return this builder
@@ -617,7 +720,8 @@ public final class RetryPolicy {
           useJitter,
           retryPredicate,
           retryListener,
-          backoffStrategy);
+          backoffStrategy,
+          delayHint);
     }
   }
 

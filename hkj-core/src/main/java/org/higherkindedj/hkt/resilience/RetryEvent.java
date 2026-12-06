@@ -4,13 +4,14 @@ package org.higherkindedj.hkt.resilience;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Objects;
 
 /**
  * Event record emitted on each retry attempt, enabling monitoring and logging.
  *
  * <p>{@code RetryEvent} provides detailed information about a retry attempt: which attempt number
- * it was, what exception triggered the retry, how long the next delay will be, and when the event
- * occurred.
+ * it was, what exception triggered the retry, how long the next delay will be, where that delay
+ * came from, and when the event occurred.
  *
  * <h2>Example</h2>
  *
@@ -27,13 +28,53 @@ import java.time.Instant;
  * @param lastException the exception that triggered this retry
  * @param nextDelay the delay before the next attempt
  * @param timestamp when this event occurred
+ * @param delaySource where {@code nextDelay} came from: the policy's backoff schedule, or the
+ *     failure's hint; must not be null
  * @see RetryPolicy#onRetry(java.util.function.Consumer)
  */
 public record RetryEvent(
-    int attemptNumber, Throwable lastException, Duration nextDelay, Instant timestamp) {
+    int attemptNumber,
+    Throwable lastException,
+    Duration nextDelay,
+    Instant timestamp,
+    DelaySource delaySource) {
+
+  /** Where a retry's delay came from. */
+  public enum DelaySource {
+    /** The policy's backoff schedule, from the attempt number. */
+    BACKOFF,
+    /**
+     * The hint the policy read from the failure through {@link RetryPolicy#delayFrom}, capped at
+     * the policy's maximum delay.
+     */
+    HINT
+  }
 
   /**
-   * Creates a RetryEvent with the current timestamp.
+   * Creates a RetryEvent, checking its delay source.
+   *
+   * @throws NullPointerException if delaySource is null
+   */
+  public RetryEvent {
+    Objects.requireNonNull(delaySource, "delaySource must not be null");
+  }
+
+  /**
+   * Creates a RetryEvent whose delay came from the policy's backoff schedule.
+   *
+   * @param attemptNumber the 1-based attempt number that just failed
+   * @param lastException the exception that triggered this retry
+   * @param nextDelay the delay before the next attempt
+   * @param timestamp when this event occurred
+   */
+  public RetryEvent(
+      int attemptNumber, Throwable lastException, Duration nextDelay, Instant timestamp) {
+    this(attemptNumber, lastException, nextDelay, timestamp, DelaySource.BACKOFF);
+  }
+
+  /**
+   * Creates a RetryEvent with the current timestamp, whose delay came from the policy's backoff
+   * schedule.
    *
    * @param attemptNumber the 1-based attempt number that just failed
    * @param lastException the exception that triggered this retry

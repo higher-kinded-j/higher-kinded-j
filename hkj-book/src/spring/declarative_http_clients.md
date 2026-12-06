@@ -6,7 +6,7 @@
 - How to declare an HTTP client that returns `EitherPath`, `VTaskPath`, or `MaybePath`
 - How to wire a client by configuration (base URL, timeouts) and autowire it by its own interface
 - How a response decodes back into a typed error, and the three ways to override the mapping: `@OnStatus`, `hkj.client.status-error-mappings`, and a custom decoder
-- How the `VTaskPath` variant adds retries, circuit breakers, and a `Retry-After` hook
+- How the `VTaskPath` variant adds retries and circuit breakers, and waits as long as a server's `Retry-After` asks
 - How to consume Server-Sent Events into a `VStreamPath`
 ~~~
 
@@ -223,7 +223,7 @@ Each method picks how the call is run and what shape the result takes. (`Right`/
 | Return type | Evaluation | 2xx | non-2xx | Use when |
 |---|---|---|---|---|
 | `EitherPath<E, T>` | Eager, blocks the calling thread | `Right(body)` | `Left(decoded error)` | A straightforward request/response call |
-| `VTaskPath<Either<E, T>>` | Deferred onto a virtual thread | `Right(body)` | `Left(decoded error)` | You want retries, a circuit breaker, a timeout, or a `Retry-After` hook |
+| `VTaskPath<Either<E, T>>` | Deferred onto a virtual thread | `Right(body)` | `Left(decoded error)` | You want retries, a circuit breaker, a timeout, or to honour `Retry-After` |
 | `MaybePath<T>` | Eager, blocks the calling thread | `Just(body)` | 404 → `Nothing` | Absence is normal and untyped (a lookup that may miss) |
 | `EitherPath<E, Unit>` | Eager, blocks the calling thread | `Right(Unit.INSTANCE)`, body ignored | `Left(decoded error)` | The endpoint sends no body, such as a `DELETE` answered with 204 |
 | `VTaskPath<Either<E, Unit>>` | Deferred onto a virtual thread | `Right(Unit.INSTANCE)`, body ignored | `Left(decoded error)` | As above, with retries or a timeout |
@@ -334,7 +334,26 @@ Either<ApiError, UserDto> result =
         .unsafeRun();
 ```
 
-`Retry-After` is a **hook**, not automatic: when the server signals back-off (typically an `HttpHeaderCarrier` error on a 429 or 503), a custom decoder reads it via `ClientErrorResponse.retryAfter()` and feeds it into the retry policy.
+A server that needs time to recover often says how long, with `Retry-After` on a 429 or a 503. Where that header ends up depends on the server:
+
+| The 429 or 503 comes from | It arrives as | The retry reads its wait with |
+|---|---|---|
+| A server that sends no envelope | A failed task, `ResponseErrorDecodeException`, which keeps the header | `RetryPolicy.delayFrom(RetryAfterHint::of)` |
+| A Higher-Kinded-J server | `Left` of your error type, which keeps the header only if your decoder copies it | The typed retry on `VResultPath` |
+
+For the first, give the policy the hint, and cap the wait:
+
+<!-- verify -->
+```java
+Either<ApiError, UserDto> result =
+    userClientApi.create(body)
+        .withRetry(RetryPolicy.exponentialBackoffWithJitter(3, Duration.ofMillis(100))
+            .delayFrom(RetryAfterHint::of)              // as long as the 503 asks
+            .withMaxDelay(Duration.ofSeconds(30)))      // but never more than 30 seconds
+        .unsafeRun();
+```
+
+For the second, a custom decoder copies `ClientErrorResponse.retryAfter()` into the error, and the error implements `RetryAfterHint`. Then `Path.vresult(userClientApi.create(body).run())` gives a `VResultPath`, whose `withRetry(retryOn, RetryAfterHint::of, policy)` waits as each `Left` asks. [Letting the Failure Choose the Delay](../resilience/retry.md#letting-the-failure-choose-the-delay) shows the error and the call.
 
 ~~~admonish info title="Hands-On Learning"
 The runnable [end-to-end test](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-spring/client-example/src/test/java/org/higherkindedj/spring/clientexample/UserClientApiEndToEndTest.java) drives the generated client against a `MockRestServiceServer`: a 200 becomes `Right`, a 404 envelope becomes `Left(ApiError)`, and the deferred `create` posts a body and yields `Right` when run.

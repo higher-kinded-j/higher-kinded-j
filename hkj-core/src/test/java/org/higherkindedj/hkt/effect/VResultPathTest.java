@@ -10,6 +10,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.NoSuchElementException;
+import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CountDownLatch;
@@ -26,6 +27,7 @@ import org.higherkindedj.hkt.resilience.BulkheadConfig;
 import org.higherkindedj.hkt.resilience.BulkheadFullException;
 import org.higherkindedj.hkt.resilience.CircuitBreaker;
 import org.higherkindedj.hkt.resilience.CircuitOpenException;
+import org.higherkindedj.hkt.resilience.RetryEvent;
 import org.higherkindedj.hkt.resilience.RetryExhaustedException;
 import org.higherkindedj.hkt.resilience.RetryPolicy;
 import org.higherkindedj.hkt.test.fixtures.HeldTask;
@@ -2496,6 +2498,27 @@ class VResultPathTest {
     }
 
     @Test
+    @DisplayName("withRetry(retryOn, delayHint, policy): a selected Left's hint sets the wait")
+    void selectedLeftHintSetsTheWait() {
+      List<RetryEvent> events = new ArrayList<>();
+      AtomicInteger attempts = new AtomicInteger();
+      Either<String, Integer> result =
+          VResultPath.<String, Integer>fromVTask(
+                  VTask.of(
+                      () -> attempts.incrementAndGet() < 2 ? Either.left("busy") : Either.right(4)))
+              .withRetry(
+                  "busy"::equals,
+                  e -> Optional.of(Duration.ofMillis(2)),
+                  RetryPolicy.fixed(2, Duration.ofMinutes(1)).onRetry(events::add))
+              .run()
+              .run();
+      assertThatEither(result).isRight().hasRight(4);
+      assertThat(events)
+          .extracting(RetryEvent::nextDelay, RetryEvent::delaySource)
+          .containsExactly(tuple(Duration.ofMillis(2), RetryEvent.DelaySource.HINT));
+    }
+
+    @Test
     @DisplayName("withCircuitBreaker: a Left is a value - it does not trip the circuit")
     void leftDoesNotTripBreaker() {
       CircuitBreaker breaker = CircuitBreaker.withDefaults();
@@ -2624,6 +2647,15 @@ class VResultPathTest {
           .withMessage("retryOn must not be null");
       assertThatNullPointerException()
           .isThrownBy(() -> path.withRetry(e -> true, null))
+          .withMessage("policy must not be null");
+      assertThatNullPointerException()
+          .isThrownBy(() -> path.withRetry(null, e -> Optional.empty(), immediate))
+          .withMessage("retryOn must not be null");
+      assertThatNullPointerException()
+          .isThrownBy(() -> path.withRetry(e -> true, null, immediate))
+          .withMessage("delayHint must not be null");
+      assertThatNullPointerException()
+          .isThrownBy(() -> path.withRetry(e -> true, e -> Optional.empty(), null))
           .withMessage("policy must not be null");
       assertThatNullPointerException()
           .isThrownBy(() -> path.withCircuitBreaker(null))

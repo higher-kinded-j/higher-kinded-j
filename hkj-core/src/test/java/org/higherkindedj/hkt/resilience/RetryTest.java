@@ -6,8 +6,12 @@ import static org.assertj.core.api.Assertions.*;
 
 import java.io.IOException;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
+import org.higherkindedj.hkt.resilience.RetryEvent.DelaySource;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -537,6 +541,203 @@ class RetryTest {
       } finally {
         Thread.interrupted();
       }
+    }
+  }
+
+  @Nested
+  @DisplayName("Delay Hints")
+  class DelayHintTests {
+
+    /** A failure that names its own wait, as a remote service's Retry-After does. */
+    static final class Hinted extends RuntimeException implements RetryAfterHint {
+      private final Duration wait;
+
+      Hinted(Duration wait) {
+        super("retry after " + wait);
+        this.wait = wait;
+      }
+
+      @Override
+      public Optional<Duration> retryAfterHint() {
+        return Optional.of(wait);
+      }
+    }
+
+    private static Supplier<String> failingTwiceWith(
+        AtomicInteger attempts, Supplier<RuntimeException> failure) {
+      return () -> {
+        if (attempts.incrementAndGet() < 3) {
+          throw failure.get();
+        }
+        return "ok";
+      };
+    }
+
+    @Test
+    @DisplayName("a hinted failure waits as the hint says, and its event names the hint")
+    void hintedFailureWaitsTheHint() {
+      List<RetryEvent> events = new ArrayList<>();
+      RetryPolicy policy =
+          RetryPolicy.exponentialBackoff(3, Duration.ofMillis(1))
+              .delayFrom(RetryAfterHint::of)
+              .onRetry(events::add);
+
+      String result =
+          Retry.execute(
+              policy,
+              failingTwiceWith(new AtomicInteger(), () -> new Hinted(Duration.ofMillis(5))));
+
+      assertThat(result).isEqualTo("ok");
+      assertThat(events)
+          .extracting(RetryEvent::nextDelay, RetryEvent::delaySource)
+          .containsExactly(
+              tuple(Duration.ofMillis(5), DelaySource.HINT),
+              tuple(Duration.ofMillis(5), DelaySource.HINT));
+    }
+
+    @Test
+    @DisplayName("a hinted wait replaces a long scheduled one")
+    void hintReplacesALongSchedule() {
+      RetryPolicy policy =
+          RetryPolicy.fixed(2, Duration.ofSeconds(30)).delayFrom(_ -> Optional.of(Duration.ZERO));
+      AtomicInteger attempts = new AtomicInteger();
+
+      long start = System.nanoTime();
+      String result =
+          Retry.execute(
+              policy,
+              () -> {
+                if (attempts.incrementAndGet() < 2) {
+                  throw new IllegalStateException("busy");
+                }
+                return "ok";
+              });
+
+      assertThat(result).isEqualTo("ok");
+      assertThat(Duration.ofNanos(System.nanoTime() - start)).isLessThan(Duration.ofSeconds(5));
+    }
+
+    @Test
+    @DisplayName("a failure with no hint waits as the schedule says, and its event names it")
+    void unhintedFailureFollowsTheSchedule() {
+      List<RetryEvent> events = new ArrayList<>();
+      RetryPolicy policy =
+          RetryPolicy.exponentialBackoff(3, Duration.ofMillis(1))
+              .delayFrom(RetryAfterHint::of)
+              .onRetry(events::add);
+
+      Retry.execute(
+          policy, failingTwiceWith(new AtomicInteger(), () -> new IllegalStateException("x")));
+
+      assertThat(events)
+          .extracting(RetryEvent::nextDelay, RetryEvent::delaySource)
+          .containsExactly(
+              tuple(Duration.ofMillis(1), DelaySource.BACKOFF),
+              tuple(Duration.ofMillis(2), DelaySource.BACKOFF));
+    }
+
+    @Test
+    @DisplayName("a hint longer than maxDelay is capped, and a negative one waits no time")
+    void hintCappedAndNeverNegative() {
+      List<RetryEvent> events = new ArrayList<>();
+      RetryPolicy policy =
+          RetryPolicy.exponentialBackoff(3, Duration.ofMillis(1))
+              .withMaxDelay(Duration.ofMillis(2))
+              .delayFrom(RetryAfterHint::of)
+              .onRetry(events::add);
+      AtomicInteger attempts = new AtomicInteger();
+
+      Retry.execute(
+          policy,
+          failingTwiceWith(
+              attempts,
+              () ->
+                  new Hinted(attempts.get() == 1 ? Duration.ofHours(1) : Duration.ofSeconds(-1))));
+
+      assertThat(events)
+          .extracting(RetryEvent::nextDelay, RetryEvent::delaySource)
+          .containsExactly(
+              tuple(Duration.ofMillis(2), DelaySource.HINT),
+              tuple(Duration.ZERO, DelaySource.HINT));
+    }
+
+    @Test
+    @DisplayName("the hint is asked only of a failure the retry will wait after")
+    void hintAskedOnlyBeforeARetry() {
+      AtomicInteger asked = new AtomicInteger();
+      RetryPolicy policy =
+          RetryPolicy.fixed(2, Duration.ZERO)
+              .retryOn(IllegalStateException.class)
+              .delayFrom(
+                  _ -> {
+                    asked.incrementAndGet();
+                    return Optional.empty();
+                  });
+
+      // Not retried: the predicate declines it
+      assertThatIllegalArgumentException()
+          .isThrownBy(
+              () ->
+                  Retry.execute(
+                      policy,
+                      () -> {
+                        throw new IllegalArgumentException("bad");
+                      }));
+      assertThat(asked).hasValue(0);
+
+      // Retried once, then exhausted: asked once, not for the last attempt
+      assertThatThrownBy(
+              () ->
+                  Retry.execute(
+                      policy,
+                      () -> {
+                        throw new IllegalStateException("busy");
+                      }))
+          .isInstanceOf(RetryExhaustedException.class);
+      assertThat(asked).hasValue(1);
+    }
+
+    @Test
+    @DisplayName("a hint that returns null fails the retry with a NullPointerException")
+    void nullHintFails() {
+      RetryPolicy policy = RetryPolicy.fixed(3, Duration.ZERO).delayFrom(_ -> null);
+
+      assertThatNullPointerException()
+          .isThrownBy(
+              () ->
+                  Retry.execute(
+                      policy,
+                      () -> {
+                        throw new IllegalStateException("busy");
+                      }))
+          .withMessage("delayFrom hint must not return null");
+    }
+
+    @Test
+    @DisplayName("a retry outside a breaker waits for the open circuit's time left")
+    void retryWaitsForTheOpenCircuit() {
+      CircuitBreaker breaker =
+          CircuitBreaker.create(
+              CircuitBreakerConfig.builder().openDuration(Duration.ofMillis(50)).build());
+      breaker.tripOpen();
+      List<RetryEvent> events = new ArrayList<>();
+      RetryPolicy policy =
+          RetryPolicy.fixed(3, Duration.ZERO).delayFrom(RetryAfterHint::of).onRetry(events::add);
+
+      String result = Retry.retryTask(breaker.protect(() -> "probed"), policy).run();
+
+      // A third attempt is room for a clock that wakes the retry a little before the circuit
+      assertThat(result).isEqualTo("probed");
+      assertThat(events)
+          .first()
+          .satisfies(
+              event -> {
+                assertThat(event.delaySource()).isEqualTo(DelaySource.HINT);
+                assertThat(event.lastException()).isInstanceOf(CircuitOpenException.class);
+                assertThat(event.nextDelay())
+                    .isPositive()
+                    .isLessThanOrEqualTo(Duration.ofMillis(50));
+              });
     }
   }
 }
