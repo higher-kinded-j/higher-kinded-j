@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.spring.example.controller;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -612,6 +613,77 @@ class ValidationControllerIntegrationTest {
           .andExpect(status().isBadRequest())
           .andExpect(jsonPath("$.errors[0].field").isString())
           .andExpect(jsonPath("$.errors[0].message").isString());
+    }
+  }
+
+  @Nested
+  @DisplayName("A @Valid request that fails its constraints")
+  class BeanValidationTests {
+
+    private static final String BAD_SIGNUP =
+        """
+        {"email": "invalid", "firstName": "", "lastName": "Doe"}
+        """;
+
+    @Test
+    @DisplayName("is written as the located 422, not Spring's 400")
+    void writtenAsTheFieldError422() throws Exception {
+      mockMvc
+          .perform(
+              post("/api/validation/signup")
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(BAD_SIGNUP))
+          .andExpect(status().isUnprocessableContent())
+          .andExpect(jsonPath("$.valid").value(false))
+          .andExpect(jsonPath("$.errorCount").value(2))
+          .andExpect(jsonPath("$.errors[*].path").value(containsInAnyOrder("email", "firstName")))
+          // the book's Bean Validation page quotes these two messages
+          .andExpect(
+              jsonPath("$.errors[?(@.path == 'email')].message")
+                  .value(contains("must be a well-formed email address")))
+          .andExpect(
+              jsonPath("$.errors[?(@.path == 'firstName')].message")
+                  .value(contains("must not be blank")));
+    }
+
+    @Test
+    @DisplayName("gives the same response whether Spring throws it or a BindingResult keeps it")
+    void sameResponseEitherRoute() throws Exception {
+      String thrown =
+          mockMvc
+              .perform(
+                  post("/api/validation/signup")
+                      .contentType(MediaType.APPLICATION_JSON)
+                      .content(BAD_SIGNUP))
+              .andReturn()
+              .getResponse()
+              .getContentAsString();
+
+      mockMvc
+          .perform(
+              post("/api/validation/signup/check")
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(BAD_SIGNUP))
+          .andExpect(status().isUnprocessableContent())
+          .andExpect(
+              result ->
+                  assertThat(objectMapper.readTree(result.getResponse().getContentAsString()))
+                      .isEqualTo(objectMapper.readTree(thrown)));
+    }
+
+    @Test
+    @DisplayName("that passes reaches the handler")
+    void validRequestReachesTheHandler() throws Exception {
+      mockMvc
+          .perform(
+              post("/api/validation/signup")
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .content(
+                      """
+                      {"email": "ada@example.com", "firstName": "Ada", "lastName": "Lovelace"}
+                      """))
+          .andExpect(status().isOk())
+          .andExpect(jsonPath("$.email").value("ada@example.com"));
     }
   }
 }

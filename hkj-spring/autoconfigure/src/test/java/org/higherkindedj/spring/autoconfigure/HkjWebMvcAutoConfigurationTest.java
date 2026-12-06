@@ -4,6 +4,7 @@ package org.higherkindedj.spring.autoconfigure;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import jakarta.validation.ConstraintViolationException;
 import java.util.List;
 import java.util.OptionalInt;
 import org.higherkindedj.hkt.effect.EitherPath;
@@ -16,6 +17,7 @@ import org.higherkindedj.spring.web.returnvalue.EitherPathReturnValueHandler;
 import org.higherkindedj.spring.web.returnvalue.ErrorStatusCodeStrategy;
 import org.higherkindedj.spring.web.returnvalue.ErrorStatusResolver;
 import org.higherkindedj.spring.web.returnvalue.ValidationPathReturnValueHandler;
+import org.higherkindedj.spring.web.validation.BeanValidationExceptionResolver;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -23,6 +25,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.jackson.autoconfigure.JacksonAutoConfiguration;
+import org.springframework.boot.test.context.FilteredClassLoader;
 import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
 import org.springframework.boot.webmvc.autoconfigure.DispatcherServletAutoConfiguration;
 import org.springframework.boot.webmvc.autoconfigure.WebMvcAutoConfiguration;
@@ -33,10 +36,16 @@ import org.springframework.core.MethodParameter;
 import org.springframework.core.annotation.Order;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.method.support.HandlerMethodReturnValueHandler;
 import org.springframework.web.method.support.ModelAndViewContainer;
+import org.springframework.web.servlet.HandlerExceptionResolver;
+import org.springframework.web.servlet.handler.HandlerExceptionResolverComposite;
+import org.springframework.web.servlet.mvc.annotation.ResponseStatusExceptionResolver;
+import org.springframework.web.servlet.mvc.method.annotation.ExceptionHandlerExceptionResolver;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerAdapter;
+import org.springframework.web.servlet.mvc.support.DefaultHandlerExceptionResolver;
 
 /**
  * Tests for {@link HkjWebMvcAutoConfiguration}.
@@ -635,10 +644,101 @@ class HkjWebMvcAutoConfigurationTest {
     }
   }
 
+  @Nested
+  @DisplayName("Bean validation bridge")
+  class BeanValidationBridgeTests {
+
+    @Test
+    @DisplayName("is registered when Jakarta Bean Validation is on the classpath")
+    void registeredByDefault() {
+      contextRunner.run(context -> assertThat(context).hasBean("hkjBeanValidationBridge"));
+    }
+
+    @Test
+    @DisplayName("is not registered when hkj.web.bean-validation-bridge-enabled is false")
+    void turnedOff() {
+      contextRunner
+          .withPropertyValues("hkj.web.bean-validation-bridge-enabled=false")
+          .run(context -> assertThat(context).doesNotHaveBean("hkjBeanValidationBridge"));
+    }
+
+    @Test
+    @DisplayName("is not registered without Jakarta Bean Validation")
+    void withoutJakartaValidation() {
+      contextRunner
+          .withClassLoader(new FilteredClassLoader(ConstraintViolationException.class))
+          .run(
+              context ->
+                  assertThat(context)
+                      .hasNotFailed()
+                      .hasBean("hkjWebMvcRegistrations")
+                      .doesNotHaveBean("hkjBeanValidationBridge"));
+    }
+
+    @Test
+    @DisplayName("goes after @ExceptionHandler methods and before Spring's defaults")
+    void placedBeforeSpringDefaults() {
+      contextRunner.run(
+          context -> {
+            List<HandlerExceptionResolver> resolvers =
+                ((HandlerExceptionResolverComposite)
+                        context.getBean("handlerExceptionResolver", HandlerExceptionResolver.class))
+                    .getExceptionResolvers();
+            assertThat(resolvers)
+                .extracting(resolver -> (Object) resolver.getClass())
+                .containsExactly(
+                    ExceptionHandlerExceptionResolver.class,
+                    BeanValidationExceptionResolver.class,
+                    ResponseStatusExceptionResolver.class,
+                    DefaultHandlerExceptionResolver.class);
+          });
+    }
+
+    @Test
+    @DisplayName("goes last when the application has replaced Spring's defaults")
+    void lastWithoutSpringDefaults() {
+      HandlerExceptionResolver own = (request, response, handler, ex) -> null;
+      List<HandlerExceptionResolver> resolvers = List.of(own, own);
+
+      assertThat(
+              HkjWebMvcAutoConfiguration.BeanValidationBridgeConfiguration.beforeSpringDefaults(
+                  resolvers))
+          .isEqualTo(2);
+    }
+  }
+
+  @Nested
+  @DisplayName("Error view")
+  class ErrorViewTests {
+
+    @Test
+    @DisplayName("a blank hkj.web.either.error-view fails the context")
+    void blankErrorView() {
+      contextRunner
+          .withPropertyValues("hkj.web.either.error-view= ")
+          .run(
+              context ->
+                  assertThat(context)
+                      .getFailure()
+                      .rootCause()
+                      .hasMessage("hkj.web.either.error-view is blank, but it must name a view"));
+    }
+
+    @Test
+    @DisplayName("defaults to error, Spring Boot's error view")
+    void defaultErrorView() {
+      contextRunner.run(
+          context ->
+              assertThat(context.getBean(HkjProperties.class).getWeb().getEither().getErrorView())
+                  .isEqualTo("error"));
+    }
+  }
+
   @ErrorStatus(410)
   record GoneError() {}
 
   /** Supplies a method for the handler's return-type parameter. */
+  @RestController
   static class Endpoints {
     public EitherPath<Object, String> left() {
       return Path.left("unused");

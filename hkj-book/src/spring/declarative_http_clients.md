@@ -470,7 +470,7 @@ interface AnyErrorApi<E> extends CrudApi<E, UserDto, String> {}
 ~~~admonish warning title="Common Mistakes"
 - **The starter without the processor.** The interface compiles, nothing is generated, and startup fails with `required a bean of type 'com.example.UserClientApi' that could not be found`. Add `hkj-spring-boot-client-processor` to the processor path, as [Step 1](#step-1-add-the-starter) shows.
 - **A sealed error type with no `@JsonTypeInfo`.** Jackson cannot pick the subtype, so decoding fails. Add the type info, or use a concrete error type.
-- **Client interfaces outside the component scan.** If your `@HkjHttpClient` interfaces are not under your `@SpringBootApplication`'s scanned packages, the generated configuration is not picked up and Spring never creates the proxy. Add an explicit `@ImportHttpServices(basePackages = "...")`.
+- **Client interfaces outside the component scan.** If your `@HkjHttpClient` interfaces are not under your `@SpringBootApplication`'s scanned packages, the generated configuration is not picked up and Spring never creates the proxy. Add `@ImportHttpServices(basePackages = "...")`.
 - **Expecting a transport failure to become a `Left`.** Connection-refused and timeout are not domain errors; they propagate. Use the `VTaskPath` variant and `runSafe()` to capture them as the failure arm of `Try<Either<E, T>>`.
 - **A base read from a class file needs `-parameters`.** The processor names a bare `@PathVariable` after its parameter. Without the flag it refuses the binding: `cannot name the binding of`. Compile the base with it, write the name, as `@PathVariable("id")`, or redeclare the method. That covers a jar's interface, and a base your [incremental build](../tooling/manual_setup.md#incremental-compilation) did not recompile.
 - **Inheriting methods from a precompiled base.** A jar built against 0.4.10 or earlier carries none of its `@OnStatus` overrides, discarded when it was compiled, so its methods ignore them until it is rebuilt. Wherever the base is compiled, a module declaring `@OnStatus` should expose `hkj-spring-boot-client` to the modules that use it (Gradle's `api`): its class files name the annotation, and a module compiling against them without it warns under `-Xlint:all`, which fails a `-Werror` build.
@@ -494,5 +494,5 @@ interface AnyErrorApi<E> extends CrudApi<E, UserDto, String> {}
 
 ---
 
-**Previous:** [Spring Boot Integration](spring_boot_integration.md)
+**Previous:** [Bean Validation and Views](bean_validation_and_views.md)
 **Next:** [Migrating to Functional Errors](migrating_to_functional_errors.md)

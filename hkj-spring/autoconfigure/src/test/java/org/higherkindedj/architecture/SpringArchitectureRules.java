@@ -8,6 +8,7 @@ import static com.tngtech.archunit.lang.syntax.ArchRuleDefinition.noClasses;
 import com.tngtech.archunit.core.domain.JavaClasses;
 import com.tngtech.archunit.core.importer.ClassFileImporter;
 import com.tngtech.archunit.core.importer.ImportOption;
+import org.higherkindedj.spring.web.returnvalue.BodyWritingHandler;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -72,6 +73,46 @@ class SpringArchitectureRules {
         .resideInAPackage("..web.returnvalue..")
         .should()
         .implement(HandlerMethodReturnValueHandler.class)
+        .allowEmptyShould(true)
+        .check(classes);
+  }
+
+  /**
+   * Every starter return value handler says whether it writes a body.
+   *
+   * <p>The bean validation bridge asks the handler Spring MVC chose, so a new handler that renders
+   * views is never mistaken for one that writes JSON.
+   */
+  @Test
+  @DisplayName("ReturnValueHandler classes should say whether they write a body")
+  void return_value_handlers_should_say_whether_they_write_a_body() {
+    classes()
+        .that()
+        .haveSimpleNameEndingWith("ReturnValueHandler")
+        .and()
+        .resideInAPackage("..web.returnvalue..")
+        .and()
+        .areNotInterfaces()
+        .should()
+        .implement(BodyWritingHandler.class)
+        .check(classes);
+  }
+
+  /**
+   * Return value handlers do not depend on the validation bridge.
+   *
+   * <p>The bridge reads the handlers; the handlers never read the bridge, so the two cannot form a
+   * cycle.
+   */
+  @Test
+  @DisplayName("Web return value handlers should not depend on the validation bridge")
+  void web_handlers_should_not_depend_on_validation() {
+    noClasses()
+        .that()
+        .resideInAPackage("..web.returnvalue..")
+        .should()
+        .dependOnClassesThat()
+        .resideInAPackage("..web.validation..")
         .allowEmptyShould(true)
         .check(classes);
   }

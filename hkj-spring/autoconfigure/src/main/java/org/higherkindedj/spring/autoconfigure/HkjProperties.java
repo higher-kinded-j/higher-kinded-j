@@ -201,6 +201,16 @@ public class HkjProperties {
     private boolean freePathEnabled = true;
 
     /**
+     * Write a failed {@code @Valid} parameter as the {@code FieldError} 422, with the status {@code
+     * validation-field-error-status}, instead of Spring's 400 (or 500 for a {@code @Validated}
+     * controller). Covers {@code MethodArgumentNotValidException}, {@code
+     * HandlerMethodValidationException}, and a {@code ConstraintViolationException} or {@code
+     * MethodValidationException} of a handler's own parameters, for handlers that write a body.
+     * Takes effect only when Jakarta Bean Validation is on the classpath. Default: true
+     */
+    private boolean beanValidationBridgeEnabled = true;
+
+    /**
      * EitherPath-specific configuration, including default error status for Left values.
      *
      * <p>Bound from {@code hkj.web.either.*} properties. The flat {@code
@@ -415,6 +425,24 @@ public class HkjProperties {
      */
     public void setCompletableFuturePathEnabled(boolean completableFuturePathEnabled) {
       this.completableFuturePathEnabled = completableFuturePathEnabled;
+    }
+
+    /**
+     * Returns whether a failed {@code @Valid} parameter is written as the {@code FieldError} 422.
+     *
+     * @return whether the bean validation bridge is enabled
+     */
+    public boolean isBeanValidationBridgeEnabled() {
+      return beanValidationBridgeEnabled;
+    }
+
+    /**
+     * Sets whether a failed {@code @Valid} parameter is written as the {@code FieldError} 422.
+     *
+     * @param beanValidationBridgeEnabled whether the bean validation bridge is enabled
+     */
+    public void setBeanValidationBridgeEnabled(boolean beanValidationBridgeEnabled) {
+      this.beanValidationBridgeEnabled = beanValidationBridgeEnabled;
     }
 
     /**
@@ -832,8 +860,36 @@ public class HkjProperties {
        */
       private int defaultErrorStatus = 400;
 
+      /**
+       * The view a {@code Left} renders when the handler returns a view ({@code Either<E, String>},
+       * {@code Either<E, ModelAndView>}, {@code Either<E, View>} or {@code Either<E,
+       * FragmentsRendering>}, without {@code @ResponseBody}) and the {@code Left} does not name one
+       * by implementing {@code ViewCarrier}. The model holds the {@code Left} as {@code left}, the
+       * status as {@code status} and its reason phrase as {@code error}. Default: error, the view
+       * Spring Boot renders for its own error page.
+       */
+      private String errorView = "error";
+
       /** Creates a new Either configuration with default values. */
       public Either() {}
+
+      /**
+       * Returns the view a view-returning handler's {@code Left} renders when it names none.
+       *
+       * @return the error view name
+       */
+      public String getErrorView() {
+        return errorView;
+      }
+
+      /**
+       * Sets the view a view-returning handler's {@code Left} renders when it names none.
+       *
+       * @param errorView the error view name
+       */
+      public void setErrorView(String errorView) {
+        this.errorView = errorView;
+      }
 
       /**
        * Returns the default error HTTP status code for unmatched Left values.

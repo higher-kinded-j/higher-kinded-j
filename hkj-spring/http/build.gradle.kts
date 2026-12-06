@@ -3,9 +3,10 @@ plugins {
   id("com.vanniktech.maven.publish")
 }
 
-// The vocabulary an error type uses to declare its HTTP status and headers: @ErrorStatus,
-// HttpStatusCarrier and HttpHeaderCarrier. It depends on nothing from Spring, so a shared API
-// module that holds a service's error types can use it without the server's auto-configuration.
+// The vocabulary an error type uses to declare its HTTP status, headers and view: @ErrorStatus,
+// HttpStatusCarrier, HttpHeaderCarrier and ViewCarrier. It depends on nothing from Spring, so a
+// shared API module that holds a service's error types can use it without the server's
+// auto-configuration.
 dependencies {
   api(libs.jspecify)
 }
@@ -23,7 +24,7 @@ mavenPublishing {
   pom {
     name.set("Higher-Kinded-J Spring Boot HTTP")
     description.set(
-      "The annotations and interfaces an error type uses to declare the HTTP status and headers " +
+      "The annotations and interfaces an error type uses to declare the HTTP status, headers and view " +
         "the Higher-Kinded-J Spring Boot integration writes for it. No Spring dependency, so a " +
         "shared API module can use them")
     url.set("https://github.com/higher-kinded-j/higher-kinded-j")

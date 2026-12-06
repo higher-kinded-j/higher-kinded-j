@@ -62,7 +62,7 @@ import tools.jackson.databind.json.JsonMapper;
  * @see DeferredResult
  */
 public class CompletableFuturePathReturnValueHandler
-    implements AsyncHandlerMethodReturnValueHandler {
+    implements AsyncHandlerMethodReturnValueHandler, BodyWritingHandler {
 
   private static final Logger log =
       LoggerFactory.getLogger(CompletableFuturePathReturnValueHandler.class);
@@ -94,6 +94,17 @@ public class CompletableFuturePathReturnValueHandler
   @Override
   public boolean supportsReturnType(MethodParameter returnType) {
     return CompletableFuturePath.class.isAssignableFrom(returnType.getParameterType());
+  }
+
+  /**
+   * Returns {@code true}: this handler writes the response body for every return type it supports.
+   *
+   * @param returnType the handler method's return type
+   * @return {@code true}
+   */
+  @Override
+  public boolean writesBody(MethodParameter returnType) {
+    return true;
   }
 
   @Override

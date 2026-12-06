@@ -33,6 +33,9 @@ dependencies {
   // Spring Security (optional - for security integration)
   compileOnly(libs.bundles.spring.security)
 
+  // Jakarta Bean Validation (optional - for the bean validation bridge)
+  compileOnly(libs.jakarta.validation.api)
+
   // SLF4J for logging (optional - used by return value handlers)
   compileOnly("org.slf4j:slf4j-api")
 
@@ -51,6 +54,7 @@ dependencies {
   testImplementation(libs.spring.boot.jackson)
   testImplementation(libs.bundles.spring.actuator)
   testImplementation(libs.bundles.spring.security)
+  testImplementation(libs.spring.boot.starter.validation)
   testImplementation(libs.archunit.junit5)
   testImplementation(libs.awaitility)
 }

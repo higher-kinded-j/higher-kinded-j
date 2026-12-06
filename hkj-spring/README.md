@@ -78,6 +78,8 @@ That's it! The starter auto-configures everything.
 Return Effect Path types from controllers and the framework automatically:
 - Converts success cases → HTTP 200 with JSON body
 - Converts failure cases → Appropriate HTTP error status with JSON body
+- Answers a failed `@Valid` request with the same located 422 a returned `Validated` of `FieldError`s gets, when Bean Validation is on the classpath
+- Renders views for a `@Controller` method returning `Either<E, String>`: a `Right` renders its view, a `Left` gets its status and an error view, or the view its `ViewCarrier` names
 
 Error → Status Code mapping for EitherPath, first answer wins:
 - `@ErrorStatus(409)` on the error type, or `HttpStatusCarrier` on the value
@@ -271,12 +273,14 @@ hkj-spring/
 ├── http/              # Spring-free vocabulary an error type declares its response with
 │   ├── ErrorStatus                     # Annotation: an error type's own HTTP status
 │   ├── HttpStatusCarrier               # Mix-in: an error value's own HTTP status
-│   └── HttpHeaderCarrier               # Mix-in for Retry-After / WWW-Authenticate / etc.
+│   ├── HttpHeaderCarrier               # Mix-in for Retry-After / WWW-Authenticate / etc.
+│   └── ViewCarrier                     # Mix-in: the view a page controller's Left renders
 ├── autoconfigure/     # Auto-configuration classes
 │   ├── HkjAutoConfiguration
 │   ├── HkjWebMvcAutoConfiguration
 │   ├── HkjProperties
 │   ├── web/returnvalue/
+│   │   ├── BodyWritingHandler              # A handler says whether it writes a body or a view
 │   │   ├── EitherPathReturnValueHandler
 │   │   ├── MaybePathReturnValueHandler
 │   │   ├── TryPathReturnValueHandler
@@ -293,6 +297,9 @@ hkj-spring/
 │   │   ├── HttpHeaderCarrier               # Deprecated: extends http/HttpHeaderCarrier
 │   │   ├── ErrorResponseStatus             # Internal helper that reads a declared status
 │   │   └── ErrorResponseHeaders            # Internal helper that copies carrier headers
+│   ├── web/validation/
+│   │   ├── BeanValidationExceptionResolver # A failed @Valid request -> the FieldError 422
+│   │   └── BindingResults                  # BindingResult -> Validated of located FieldErrors
 │   ├── effect/
 │   │   ├── EnableEffectBoundary            # Auto-wire interpreters
 │   │   ├── Interpreter                     # Interpreter stereotype

@@ -32,6 +32,7 @@ import org.springframework.core.MethodParameter;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.context.request.NativeWebRequest;
 import org.springframework.web.method.support.ModelAndViewContainer;
 import tools.jackson.databind.json.JsonMapper;
@@ -613,6 +614,7 @@ class EitherPathReturnValueHandlerTest {
   }
 
   @SuppressWarnings("unused")
+  @RestController
   static class SampleController {
     @ResponseStatus(HttpStatus.CREATED)
     public EitherPath<String, TestUser> createUser() {
