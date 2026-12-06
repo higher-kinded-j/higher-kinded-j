@@ -132,9 +132,9 @@ public final class ResilienceBuilder<A> {
   /**
    * Adds a timeout for the entire protected operation, retries included. When it runs out, the
    * operation is interrupted, and fails with a {@code TimeoutException} once it has stopped, as
-   * {@link VTask#timeout} describes, so no attempt is left running behind it. If it runs out during
-   * a retry's back-off, the retry's own report of the interrupt, a {@code RetryExhaustedException},
-   * is kept as suppressed, and a bulkhead wait's {@code BulkheadFullException} likewise.
+   * {@link VTask#timeout} describes. During retry back-off the timeout keeps the last attempt's
+   * failure as suppressed. An interrupted wait for a bulkhead permit counts as part of the
+   * cancellation. Failures from cleanup are kept in either case.
    *
    * <p>To fail when the time runs out instead, whether or not the attempt can stop at once, build
    * from {@code Resilience.builder(task.detachOnCancel())}. An attempt cancelled that way may run
@@ -155,8 +155,10 @@ public final class ResilienceBuilder<A> {
    * <p>An {@code InterruptedException} is a cancellation, not a failure, so it passes through as
    * thrown, and the fallback does not run. A bulkhead wait, or a retry that an interrupt stops
    * between attempts, throws its own exception instead, {@link BulkheadFullException} or {@link
-   * RetryExhaustedException}, with the interrupt status set, and the fallback runs for that. With
-   * {@link #withTimeout}, they run on the timeout's thread, so an interrupt of the caller arrives
+   * RetryExhaustedException}, with the interrupt status set, and the fallback runs for that.
+   *
+   * <p>With {@link #withTimeout}, deadline expiry reaches the fallback as a {@code
+   * TimeoutException} with its suppressed failures. An interrupt of the caller reaches the builder
    * as the timeout's {@code InterruptedException}, which passes through.
    *
    * @param fallbackFn the fallback function; must not be null, and must not return null: a null

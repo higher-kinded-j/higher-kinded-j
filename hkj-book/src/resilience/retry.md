@@ -274,6 +274,10 @@ try {
 
 An interrupt ends the retry early, whatever the policy's predicate. An attempt that throws `InterruptedException` is not run again, and the exception reaches you as thrown, as it would with no retry. A thread interrupted before the next attempt stops the retry too: the interrupt status is set, and `RetryExhaustedException` is thrown with the last attempt's exception as its cause. So a [`Scope`](../monads/vtask_scope.md) that cancels a retried task does not wait for further attempts. After an interrupt a recovery task does not start, since a cancelled retry starts no new work. A fallback, or a `bracketOutcome` `onDefect` that maps `InterruptedException`, can check `Thread.currentThread().isInterrupted()` to tell this cancellation from exhaustion.
 
+### When a timeout stops a retry {#timeout-during-back-off}
+
+When `withTimeout` stops a retry during back-off, the `TimeoutException` keeps the last attempt's failure as suppressed. A stopped wait for a bulkhead permit counts as part of the timeout's cancellation. In both cases, failures from cleanup, such as a failed rollback, are kept. The same rules apply when the caller interrupts a timed task.
+
 ---
 
 ## Monitoring with RetryEvent
