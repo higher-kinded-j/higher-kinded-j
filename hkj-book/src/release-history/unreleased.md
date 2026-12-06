@@ -20,6 +20,8 @@ To try them, depend on `0.7.0-SNAPSHOT` from the snapshots repository, as [Gradl
 
 ## Effect Paths {#effect-paths}
 
+- **A timeout keeps the last attempt's failure from a stopped retry** ([#1413](https://github.com/higher-kinded-j/higher-kinded-j/issues/1413)). A permit wait the timeout interrupts counts as part of the cancellation. Real failures from cleanup, such as a failed rollback, are kept. See [When a timeout stops a retry](../resilience/retry.md#timeout-during-back-off).
+
 ---
 
 ## Spring {#spring}
@@ -47,6 +49,7 @@ To try them, depend on `0.7.0-SNAPSHOT` from the snapshots repository, as [Gradl
 ### What a running program can notice {#runtime-changes}
 
 - **A list or set that `Monoids.list()`, `Monoids.set()`, `Semigroups.list()` or `Semigroups.set()` combines cannot be changed** ([#1700](https://github.com/higher-kinded-j/higher-kinded-j/issues/1700)). A change to one, such as `path.written().add(...)` after a `via`, showed in every value that shared it. It now throws `UnsupportedOperationException`, as does the set from `SelectiveAnalyzer.collectPossibleEffects`. Copy first, or append with `tell`.
+- **A timeout shows the last retry failure directly** ([#1413](https://github.com/higher-kinded-j/higher-kinded-j/issues/1413)). In a timeout fallback or log handler, read that failure directly from `TimeoutException.getSuppressed()`. A permit wait stopped by cancellation is part of the timeout. See [When a timeout stops a retry](../resilience/retry.md#timeout-during-back-off).
 - **A configured status outside 100 to 999 stops the application at startup** ([#1659](https://github.com/higher-kinded-j/higher-kinded-j/issues/1659)). This covers every entry of `hkj.web.error-status-mappings`, `hkj.web.either.default-error-status` and its legacy alias, and each handler's own status: `hkj.web.maybe-nothing-status`, `hkj.web.try-failure-status`, `hkj.web.validation-invalid-status`, `hkj.web.validation-field-error-status`, `hkj.web.io-failure-status`, `hkj.web.async-failure-status`, `hkj.web.vtask-failure-status`, `hkj.web.vstream-failure-status` and `hkj.web.free-path-failure-status`, even a value no response ever reached. Correct the value, or take it out so the default applies.
 
 ### What stops a build that compiled {#build-changes}

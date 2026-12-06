@@ -7,6 +7,7 @@ import java.util.Objects;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import org.higherkindedj.hkt.util.InterruptedWaitReports;
 import org.higherkindedj.hkt.vtask.VTask;
 import org.jspecify.annotations.Nullable;
 
@@ -280,7 +281,8 @@ public final class Retry {
   // Sets the interrupt status again, and reports the retry as stopped by it
   private static RetryExhaustedException retryInterrupted(Throwable last, int attempts) {
     Thread.currentThread().interrupt();
-    return new RetryExhaustedException(
-        "Retry interrupted after " + attempts + " attempts", last, attempts);
+    return InterruptedWaitReports.record(
+        new RetryExhaustedException(
+            "Retry interrupted after " + attempts + " attempts", last, attempts));
   }
 }
