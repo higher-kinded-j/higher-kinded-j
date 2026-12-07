@@ -219,7 +219,7 @@ class BookLawsTest {
   private static String lawName(String method) {
     return method
         .substring("assert".length())
-        .replaceAll("(?<=[a-z])(?=[A-Z])", " ")
+        .replaceAll("(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])", " ")
         .toLowerCase(Locale.ROOT);
   }
 

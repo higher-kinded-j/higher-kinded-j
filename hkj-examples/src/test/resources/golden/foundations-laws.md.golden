@@ -6,7 +6,7 @@
 | [`Monoid`](../functional/semigroup_and_monoid.md#three-laws) | Not supported yet |
 | [`Functor`](../functional/functor.md#two-laws) | `FunctorLaws`: identity, composition |
 | [`Applicative`](../functional/applicative.md#four-laws) | `ApplicativeLaws`: identity, homomorphism, interchange, composition |
-| [`Selective`](../functional/selective.md#laws) | `SelectiveLaws`: left pure, right pure |
+| [`Selective`](../functional/selective.md#laws) | `SelectiveLaws`: left pure, right pure, if s true, if s false, when s false |
 | [`Monad`](../functional/monad.md#three-laws) | `MonadLaws`: left identity, right identity, associativity |
 | [`MonadError`](../functional/monad_error.md#three-laws) | Not supported yet |
 | [`Alternative`](../functional/alternative.md#laws) | Not supported yet |
