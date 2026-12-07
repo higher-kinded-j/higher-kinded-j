@@ -1269,6 +1269,14 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
           fromClassFile
               ? Optional.of(
                   itOr(missing.named(), annotation)
+                      + missing
+                          .leftToDefault()
+                          .map(
+                              member ->
+                                  ", in the type of "
+                                      + member
+                                      + ", which the annotation leaves to its default,")
+                          .orElse("")
                       + NOT_ON_CLASSPATH
                       + ", or "
                       + remedy.apply(missing))

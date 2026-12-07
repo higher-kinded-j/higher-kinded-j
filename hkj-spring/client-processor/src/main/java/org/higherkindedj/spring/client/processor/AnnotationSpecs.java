@@ -6,13 +6,16 @@ import com.palantir.javapoet.AnnotationSpec;
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
 import java.lang.annotation.ElementType;
-import java.lang.annotation.Target;
 import java.util.Collections;
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.AnnotationValue;
@@ -28,6 +31,7 @@ import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.PrimitiveType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
+import javax.lang.model.type.WildcardType;
 import javax.lang.model.util.ElementFilter;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.SimpleAnnotationValueVisitor14;
@@ -92,26 +96,52 @@ final class AnnotationSpecs {
     TYPE_USE("a type use", ElementType.TYPE_USE);
 
     private final String described;
-    private final Set<ElementType> admitting;
+    private final Set<String> admitting;
 
     Place(String described, ElementType... admitting) {
       this.described = described;
-      this.admitting = Set.of(admitting);
+      this.admitting = Stream.of(admitting).map(ElementType::name).collect(Collectors.toSet());
     }
 
     /**
      * Whether an annotation type admits this place: its {@code @Target} names a kind that covers
-     * it, or it has none and this is a declaration. Only {@code @Target} is read, by its name, so
-     * javac completes none of the type's other annotations; one naming a type the classpath lacks
-     * would draw a warning that {@code -Werror} makes fatal.
+     * it, or it has none and this is a declaration.
+     *
+     * <p>{@code @Target} is found among the type's annotations by its element's name alone, which
+     * completes none of the others: one naming a type the classpath lacks would draw a warning that
+     * {@code -Werror} makes fatal. Its kinds are read by name too, so a constant this JDK's {@code
+     * ElementType} lacks, from a class file a later JDK wrote, admits nothing here, where reading
+     * it as an enum would throw.
      */
     private boolean admittedBy(Element annotationType) {
-      Target target = annotationType.getAnnotation(Target.class);
-      return target == null
-          ? this != TYPE_USE
-          : Stream.of(target.value()).anyMatch(admitting::contains);
+      return annotationType.getAnnotationMirrors().stream()
+          .filter(
+              meta ->
+                  ((TypeElement) meta.getAnnotationType().asElement())
+                      .getQualifiedName()
+                      .contentEquals(TARGET))
+          .findFirst()
+          .map(target -> kindsOf(target).anyMatch(admitting::contains))
+          .orElse(this != TYPE_USE);
+    }
+
+    /** The kinds a {@code @Target} names, by constant name. */
+    private static Stream<String> kindsOf(AnnotationMirror target) {
+      return target.getElementValues().values().stream()
+          .flatMap(
+              value ->
+                  value.getValue() instanceof List<?> kinds
+                      ? kinds.stream().map(AnnotationValue.class::cast)
+                      : Stream.of(value))
+          .map(
+              kind ->
+                  kind.getValue() instanceof VariableElement constant
+                      ? constant.getSimpleName().toString()
+                      : "");
     }
   }
+
+  private static final String TARGET = "java.lang.annotation.Target";
 
   /**
    * Whether a package can write an annotation: its type, each member written, and every class, enum
@@ -155,9 +185,17 @@ final class AnnotationSpecs {
 
   /**
    * The annotation names {@code named}, a type javac could not resolve. A class file can name a
-   * type its own module could see and this one cannot.
+   * type its own module could see and this one cannot. Where the annotation names it only in the
+   * type of a member it leaves to its default, {@code leftToDefault} is that member, as in {@code
+   * inner()}; the class file names neither, so a refusal says which member brought it in.
    */
-  record Missing(String named) implements Unwritable {}
+  record Missing(String named, Optional<String> leftToDefault) implements Unwritable {
+
+    /** A type the annotation names in a value it sets, or in its own type. */
+    Missing(String named) {
+      this(named, Optional.empty());
+    }
+  }
 
   /**
    * In source, a value set on {@code member} of the annotation type {@code annotation} names a
@@ -171,7 +209,7 @@ final class AnnotationSpecs {
    * classpath has. {@code differs} says how the version here differs, read after the type's name:
    * "has no constant HIGH", "has no member level()", "declares level() as another type", "declares
    * since() with no default", "declares value() as java.lang.Class&lt;? extends
-   * com.example.Handler&gt;, which takes no com.example.Plain.class", "no longer applies to a
+   * com.example.Handler&gt;, which does not take com.example.Plain.class", "no longer applies to a
    * method", or "is no longer an annotation interface". A class value's own type may be the other
    * version, one that no longer extends the member's bound.
    */
@@ -395,9 +433,10 @@ final class AnnotationSpecs {
    *
    * <p>hkj-processor's {@code ProcessorUtils.writable} keeps the same rules for the type-use
    * annotations generated optics restate, in the forms that take {@code Types} and {@code
-   * Elements}, apart from two differences: it answers only yes or no, where this gives the reason a
-   * refusal names; and it needs no check that a member is declared, since a member javac made up
-   * has no type, which no value fits. A change to one belongs in the other.
+   * Elements}, apart from three differences: it answers only yes or no, where this gives the reason
+   * a refusal names; it needs no check that a member is declared, since a member javac made up has
+   * no type, which no value fits; and it reads neither the type of a member an annotation leaves to
+   * its default nor the annotation type's {@code @Target}. A change to one belongs in the other.
    */
   private record Walk(String targetPackage, Elements elements, Types types) {
 
@@ -412,7 +451,7 @@ final class AnnotationSpecs {
      * An annotation written as the value of another's member, where its type's {@code @Target}
      * plays no part.
      */
-    Writability of(AnnotationMirror annotation) {
+    Writability nested(AnnotationMirror annotation) {
       DeclaredType type = annotation.getAnnotationType();
       return partsOf(annotation, Stream.of(ofType(type), shapeOf(type, annotation)));
     }
@@ -460,14 +499,22 @@ final class AnnotationSpecs {
                       ? new Skewed(
                           nameOf(element),
                           "declares " + member.getSimpleName() + "() with no default")
-                      : missingIn(member.getReturnType()))
+                      : missingIn(member))
           .reduce(CLEAN, Writability::and);
     }
 
-    /** A member's type, or an array member's component, where this classpath lacks it. */
-    private static Writability missingIn(TypeMirror type) {
+    /**
+     * A member left to its default whose type, or array component, this classpath lacks. One that
+     * defaults to a single constant of an enum the classpath lacks is the exception: javac warns of
+     * it where it reads the annotation, copied or not, and compiles the copy.
+     */
+    private static Writability missingIn(ExecutableElement member) {
+      TypeMirror type = member.getReturnType();
       TypeMirror component = type instanceof ArrayType array ? array.getComponentType() : type;
-      return component.getKind() == TypeKind.ERROR ? new Missing(component.toString()) : CLEAN;
+      return component.getKind() == TypeKind.ERROR
+              && !(member.getDefaultValue().getValue() instanceof VariableElement)
+          ? new Missing(component.toString(), Optional.of(member.getSimpleName() + "()"))
+          : CLEAN;
     }
 
     /**
@@ -583,17 +630,28 @@ final class AnnotationSpecs {
                 return otherType;
               }
               Writability named = ofType(type);
-              return named instanceof Writable && !takesClassOf(declared, type)
-                  ? new Skewed(
+              DeclaredType classType = (DeclaredType) declared;
+              if (!(named instanceof Writable) || unbounded(classType)) {
+                return named;
+              }
+              // javac cannot read the bound where it, or the class's supertypes, name a type this
+              // classpath lacks: it says that type is missing where it compiles the copy. Asking
+              // javac first would throw where it completes the type.
+              Optional<String> missing = missingBehind(classType, type);
+              if (missing.isPresent()) {
+                return new Missing(missing.get());
+              }
+              return takesClassOf(classType, type)
+                  ? named
+                  : new Skewed(
                       nameOf(member.getEnclosingElement()),
                       "declares "
                           + member.getSimpleName()
                           + "() as "
                           + member.getReturnType()
-                          + ", which takes no "
+                          + ", which does not take "
                           + type
-                          + ".class")
-                  : named;
+                          + ".class");
             }
 
             @Override
@@ -618,7 +676,7 @@ final class AnnotationSpecs {
             public Writability visitAnnotation(AnnotationMirror nested, Void unused) {
               return nested.getAnnotationType().getKind() == TypeKind.ERROR
                       || sameElement(declared, nested.getAnnotationType().asElement())
-                  ? of(nested)
+                  ? nested(nested)
                   : otherType;
             }
 
@@ -642,15 +700,79 @@ final class AnnotationSpecs {
      * void.class}, is assignable to it. A narrowed bound, or a class that no longer extends it, is
      * one a class file compiled against another version can hold.
      */
-    private boolean takesClassOf(TypeMirror declared, TypeMirror type) {
-      TypeMirror literal =
-          type.getKind() == TypeKind.VOID
-              ? elements.getTypeElement("java.lang.Void").asType()
-              : type.getKind().isPrimitive()
-                  ? types.boxedClass((PrimitiveType) type).asType()
-                  : types.erasure(type);
+    private boolean takesClassOf(DeclaredType declared, TypeMirror type) {
       return types.isAssignable(
-          types.getDeclaredType(elements.getTypeElement("java.lang.Class"), literal), declared);
+          types.getDeclaredType((TypeElement) declared.asElement(), literalOf(type)), declared);
+    }
+
+    /**
+     * The type argument of a class literal's type: {@code Integer} for {@code int.class}, {@code
+     * Void} for {@code void.class}, and the erasure of any other.
+     */
+    private TypeMirror literalOf(TypeMirror type) {
+      return type.getKind() == TypeKind.VOID
+          ? elements.getTypeElement("java.lang.Void").asType()
+          : type.getKind().isPrimitive()
+              ? types.boxedClass((PrimitiveType) type).asType()
+              : types.erasure(type);
+    }
+
+    /**
+     * Whether a member typed {@code Class} takes any class: raw, or with an unbounded wildcard. Its
+     * bound needs no reading, and neither do the class's supertypes.
+     */
+    private static boolean unbounded(DeclaredType declared) {
+      return declared.getTypeArguments().stream()
+          .allMatch(
+              argument ->
+                  argument instanceof WildcardType wildcard
+                      && wildcard.getExtendsBound() == null
+                      && wildcard.getSuperBound() == null);
+    }
+
+    /**
+     * The first type this classpath lacks that a class value's member names in its bound, or that
+     * the class names among its supertypes. Each is read by its kind, which completes nothing.
+     */
+    private Optional<String> missingBehind(DeclaredType declared, TypeMirror type) {
+      return Stream.concat(partsOf(declared), supertypesOf(literalOf(type), new HashSet<>()))
+          .filter(part -> part.getKind() == TypeKind.ERROR)
+          .map(TypeMirror::toString)
+          .findFirst();
+    }
+
+    /** A type and every type it is written with: its arguments, their bounds and components. */
+    private static Stream<TypeMirror> partsOf(TypeMirror type) {
+      // Dispatched on the kind, as TypeNames' walk is, not on the interface a mirror implements.
+      Stream<TypeMirror> inner =
+          switch (type.getKind()) {
+            case DECLARED, ERROR ->
+                ((DeclaredType) type).getTypeArguments().stream().map(TypeMirror.class::cast);
+            case ARRAY -> Stream.of(((ArrayType) type).getComponentType());
+            case WILDCARD ->
+                Stream.of(
+                        ((WildcardType) type).getExtendsBound(),
+                        ((WildcardType) type).getSuperBound())
+                    .filter(Objects::nonNull);
+            default -> Stream.empty();
+          };
+      return Stream.concat(Stream.of(type), inner.flatMap(Walk::partsOf));
+    }
+
+    /**
+     * A type and each of its supertypes, each class or interface once, stopping at one javac could
+     * not resolve. Each is told apart by its element, as two mirrors of one type need not be equal.
+     */
+    private Stream<TypeMirror> supertypesOf(TypeMirror type, Set<Element> seen) {
+      if (type.getKind() == TypeKind.DECLARED && !seen.add(((DeclaredType) type).asElement())) {
+        return Stream.empty();
+      }
+      return Stream.concat(
+          Stream.of(type),
+          type.getKind() == TypeKind.ERROR
+              ? Stream.empty()
+              : types.directSupertypes(type).stream()
+                  .flatMap(supertype -> supertypesOf(supertype, seen)));
     }
 
     /**
