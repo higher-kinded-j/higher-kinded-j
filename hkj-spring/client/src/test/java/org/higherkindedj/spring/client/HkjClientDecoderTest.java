@@ -5,6 +5,10 @@ package org.higherkindedj.spring.client;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.ObjectInputStream;
+import java.io.ObjectOutputStream;
 import java.time.Duration;
 import java.time.ZoneOffset;
 import java.time.ZonedDateTime;
@@ -265,6 +269,31 @@ class HkjClientDecoderTest {
                 assertThat(ex.retryAfterHint()).contains(Duration.ofSeconds(12));
                 assertThat(ex.responseBody()).isEqualTo(body);
               });
+    }
+
+    @Test
+    @DisplayName("keeps its status, body and Retry-After through serialisation")
+    void keepsItsStateThroughSerialisation() throws Exception {
+      HttpHeaders headers = new HttpHeaders();
+      headers.add(HttpHeaders.RETRY_AFTER, "30");
+
+      ResponseErrorDecodeException original =
+          new ResponseErrorDecodeException(
+              new ClientErrorResponse(HttpStatus.SERVICE_UNAVAILABLE, "down", headers), null);
+
+      ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+      try (ObjectOutputStream out = new ObjectOutputStream(bytes)) {
+        out.writeObject(original);
+      }
+
+      try (ObjectInputStream in =
+          new ObjectInputStream(new ByteArrayInputStream(bytes.toByteArray()))) {
+        ResponseErrorDecodeException copy = (ResponseErrorDecodeException) in.readObject();
+
+        assertThat(copy.status()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
+        assertThat(copy.responseBody()).isEqualTo("down");
+        assertThat(copy.retryAfterHint()).contains(Duration.ofSeconds(30));
+      }
     }
   }
 
