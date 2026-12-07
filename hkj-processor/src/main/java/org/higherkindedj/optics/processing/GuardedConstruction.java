@@ -258,20 +258,21 @@ final class GuardedConstruction {
    * type naming a type variable: the record's own variable is not the one the generated class has
    * in scope, if it has one.
    *
+   * @param types the round's type utilities, which read a class value against its member's bound
    * @param elements the round's element utilities, which read a deprecation
    * @param legs the legs' types, in order
    * @param targetPackage the package the generated class is written into
    * @return the parameters' types, or an empty list for implicit parameters
    */
   static List<TypeName> parameterTypes(
-      Elements elements, List<LegType> legs, String targetPackage) {
+      Types types, Elements elements, List<LegType> legs, String targetPackage) {
     return legs.stream().allMatch(LegType::truthful)
             && legs.stream()
                 .map(LegType::type)
                 .anyMatch(NullableAnnotations::hasNullableTypeArgument)
             && legs.stream().map(LegType::type).noneMatch(ProcessorUtils::namesTypeVariable)
         ? legs.stream()
-            .map(leg -> ProcessorUtils.typeNameOf(elements, leg.type(), targetPackage).box())
+            .map(leg -> ProcessorUtils.typeNameOf(types, elements, leg.type(), targetPackage).box())
             .toList()
         : List.of();
   }

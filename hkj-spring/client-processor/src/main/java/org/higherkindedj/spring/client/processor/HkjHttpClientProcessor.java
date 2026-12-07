@@ -399,7 +399,10 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
             .map(
                 parameter ->
                     TypeNames.typeVariableOf(
-                        parameter, packageName, processingEnv.getElementUtils()))
+                        parameter,
+                        packageName,
+                        processingEnv.getElementUtils(),
+                        processingEnv.getTypeUtils()))
             .toList();
     boolean generic = !typeVars.isEmpty();
 
@@ -485,8 +488,15 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
     // Spring proxies the native interface, which extends nothing, so a client with no type-level
     // @HttpExchange of its own is given those Spring would have read from its bases.
     Elements elements = processingEnv.getElementUtils();
+    Types types = processingEnv.getTypeUtils();
     builder.addAnnotations(
-        AnnotationSpecs.copiesOf(typeLevel, packageName, elements, drawnByTypeParameters(iface)));
+        AnnotationSpecs.copiesOf(
+            typeLevel,
+            AnnotationSpecs.Place.TYPE,
+            packageName,
+            elements,
+            types,
+            drawnByTypeParameters(iface)));
 
     for (int i = 0; i < groups.size(); i++) {
       ClientMethod clientMethod = groups.get(i).getFirst();
@@ -496,12 +506,12 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
       TypeName successType =
           info.ignoresBody()
               ? ClassName.get(Void.class)
-              : info.successNameIn(clientMethod.returnTypeName(packageName, elements));
+              : info.successNameIn(clientMethod.returnTypeName(packageName, elements, types));
       MethodSpec.Builder nativeMethod =
           MethodSpec.methodBuilder(method.getSimpleName().toString())
               .addModifiers(Modifier.PUBLIC, Modifier.ABSTRACT)
               .returns(ParameterizedTypeName.get(RESPONSE_ENTITY, successType))
-              .addTypeVariables(clientMethod.typeVariableNames(packageName, elements));
+              .addTypeVariables(clientMethod.typeVariableNames(packageName, elements, types));
       // The native method writes the success type alone of the return type, and overrides
       // nothing, as the native interface extends nothing.
       List<TypeMirror> written =
@@ -512,8 +522,10 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
       nativeMethod.addAnnotations(
           AnnotationSpecs.copiesOf(
               copiedAnnotationsOf(method),
+              AnnotationSpecs.Place.METHOD,
               packageName,
               elements,
+              types,
               Stream.of(drawnByWriting(written), drawnByVarargs(clientMethod, varargs))
                   .flatMap(Set::stream)
                   .collect(Lint.inNameOrder())));
@@ -688,6 +700,7 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
       List<AnnotationMirror> typeLevel,
       String packageName) {
     Elements elements = processingEnv.getElementUtils();
+    Types types = processingEnv.getTypeUtils();
     ClientMethod clientMethod = declarations.getFirst();
     ExecutableElement method = clientMethod.element();
     String name = method.getSimpleName().toString();
@@ -706,14 +719,14 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
                 AnnotationSpecs.suppressing(
                     drawn, List.of(AnnotationSpec.builder(Override.class).build())))
             .addModifiers(Modifier.PUBLIC)
-            .returns(clientMethod.returnTypeName(packageName, elements))
-            .addTypeVariables(clientMethod.typeVariableNames(packageName, elements));
+            .returns(clientMethod.returnTypeName(packageName, elements, types))
+            .addTypeVariables(clientMethod.typeVariableNames(packageName, elements, types));
     List<ClientMethod.Parameter> parameters = clientMethod.parameters();
     String args =
         parameters.stream().map(ClientMethod.Parameter::name).collect(Collectors.joining(", "));
     for (ClientMethod.Parameter parameter : parameters) {
       facadeMethod.addParameter(
-          ParameterSpec.builder(parameter.typeName(packageName, elements), parameter.name())
+          ParameterSpec.builder(parameter.typeName(packageName, elements, types), parameter.name())
               .build());
     }
     facadeMethod.varargs(varargs);
@@ -721,7 +734,7 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
     // A method that is safe to repeat has its exchange repeated as the client's retry says
     CodeBlock exchange = CodeBlock.of("() -> this.http.$L($L)", name, args);
     CodeBlock call =
-        Idempotency.of(clientMethod, typeLevel, elements, processingEnv.getTypeUtils())
+        Idempotency.of(clientMethod, typeLevel, elements, types)
             ? CodeBlock.of("this.retry.repeating($L)", exchange)
             : exchange;
     facadeMethod.addStatement(
@@ -900,15 +913,18 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
    */
   private ParameterSpec copyParameter(ClientMethod.Parameter parameter, String packageName) {
     String parameterName = parameter.name();
-    return ParameterSpec.builder(
-            parameter.typeName(packageName, processingEnv.getElementUtils()), parameterName)
+    Elements elements = processingEnv.getElementUtils();
+    Types types = processingEnv.getTypeUtils();
+    return ParameterSpec.builder(parameter.typeName(packageName, elements, types), parameterName)
         .addAnnotations(
             AnnotationSpecs.copiesOf(
                 parameter.element().getAnnotationMirrors().stream()
                     .filter(mirror -> !isSuppressWarnings(mirror))
                     .toList(),
+                AnnotationSpecs.Place.PARAMETER,
                 packageName,
-                processingEnv.getElementUtils(),
+                elements,
+                types,
                 mirror ->
                     needsExplicitName(mirror, parameter)
                         ? named(AnnotationSpecs.copyOf(mirror), parameterName)
@@ -1061,6 +1077,7 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
               refusalsOf(
                   iface,
                   annotations,
+                  AnnotationSpecs.Place.TYPE,
                   annotation ->
                       nameOf(annotation)
                           + ", the type-level @HttpExchange "
@@ -1086,6 +1103,7 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
                 refusalsOf(
                     iface,
                     copiedAnnotationsOf(iface),
+                    AnnotationSpecs.Place.TYPE,
                     HkjHttpClientProcessor::nameOf,
                     iface,
                     packageName,
@@ -1148,6 +1166,7 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
                 refusalsOf(
                     iface,
                     copiedAnnotationsOf(element),
+                    AnnotationSpecs.Place.METHOD,
                     HkjHttpClientProcessor::nameOf,
                     element,
                     packageName,
@@ -1158,6 +1177,7 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
                             refusalsOf(
                                 iface,
                                 parameter.element().getAnnotationMirrors(),
+                                AnnotationSpecs.Place.PARAMETER,
                                 annotation ->
                                     nameOf(annotation) + " on parameter '" + parameter.name() + "'",
                                 element,
@@ -1187,11 +1207,13 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
 
   /**
    * The refusal of each of {@code annotations}, which {@code writer} carries, that the client's
-   * package cannot write and Spring could read, each labelled as {@code label} names it.
+   * package cannot write at {@code place} and Spring could read, each labelled as {@code label}
+   * names it.
    */
   private Stream<String> refusalsOf(
       TypeElement iface,
       List<? extends AnnotationMirror> annotations,
+      AnnotationSpecs.Place place,
       Function<AnnotationMirror, String> label,
       Element writer,
       String packageName,
@@ -1199,7 +1221,7 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
     return annotations.stream()
         .flatMap(
             annotation ->
-                obstacleTo(iface, annotation, writer, packageName, remedy)
+                obstacleTo(iface, annotation, place, writer, packageName, remedy)
                     .map(
                         obstacle ->
                             "@HkjHttpClient cannot copy "
@@ -1221,6 +1243,7 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
   private Optional<String> obstacleTo(
       TypeElement iface,
       AnnotationMirror annotation,
+      AnnotationSpecs.Place place,
       Element writer,
       String packageName,
       Function<AnnotationSpecs.Unwritable, String> remedy) {
@@ -1229,7 +1252,11 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
     }
     boolean fromClassFile = classFiles().readFrom(writer);
     return switch (AnnotationSpecs.writabilityIn(
-        annotation, packageName, processingEnv.getElementUtils())) {
+        annotation,
+        place,
+        packageName,
+        processingEnv.getElementUtils(),
+        processingEnv.getTypeUtils())) {
       case AnnotationSpecs.Writable _ -> Optional.empty();
       case AnnotationSpecs.NotPublic notPublic ->
           Optional.of(
@@ -1297,16 +1324,18 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
       HttpExchanges.Inherited inherited,
       List<ClientMethod> declarations,
       String packageName) {
-    record Written(AnnotationMirror annotation, Element writer) {}
+    record Written(AnnotationMirror annotation, AnnotationSpecs.Place place, Element writer) {}
     // Every annotation the client and each declaration carry, the HKJ client meta-annotations
     // among them.
     Stream<Written> typeLevel =
         Stream.concat(
-            iface.getAnnotationMirrors().stream().map(annotation -> new Written(annotation, iface)),
+            iface.getAnnotationMirrors().stream()
+                .map(annotation -> new Written(annotation, AnnotationSpecs.Place.TYPE, iface)),
             inherited
                     instanceof
                     HttpExchanges.Found(TypeElement base, List<AnnotationMirror> annotations)
-                ? annotations.stream().map(annotation -> new Written(annotation, base))
+                ? annotations.stream()
+                    .map(annotation -> new Written(annotation, AnnotationSpecs.Place.TYPE, base))
                 : Stream.empty());
     Stream<Written> onMethods =
         declarations.stream()
@@ -1314,15 +1343,25 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
                 method ->
                     Stream.concat(
                         method.element().getAnnotationMirrors().stream()
-                            .map(annotation -> new Written(annotation, method.element())),
+                            .map(
+                                annotation ->
+                                    new Written(
+                                        annotation,
+                                        AnnotationSpecs.Place.METHOD,
+                                        method.element())),
                         method.parameters().stream()
                             .flatMap(
                                 parameter -> parameter.element().getAnnotationMirrors().stream())
-                            .map(annotation -> new Written(annotation, method.element()))));
+                            .map(
+                                annotation ->
+                                    new Written(
+                                        annotation,
+                                        AnnotationSpecs.Place.PARAMETER,
+                                        method.element()))));
     Stream<String> annotations =
         Stream.concat(typeLevel, onMethods)
             .filter(written -> !classFiles().readFrom(written.writer()))
-            .flatMap(written -> awaitedBy(written.annotation(), packageName));
+            .flatMap(written -> awaitedBy(written.annotation(), written.place(), packageName));
     Stream<String> unreadable =
         inherited instanceof HttpExchanges.Unreadable found
                 && !classFiles().readFrom(found.writer())
@@ -1347,12 +1386,17 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
   }
 
   /**
-   * What an annotation written in source names that a later round could resolve: a type javac could
-   * not resolve, or another version of one.
+   * What an annotation written in source at {@code place} names that a later round could resolve: a
+   * type javac could not resolve, or another version of one.
    */
-  private Stream<String> awaitedBy(AnnotationMirror annotation, String packageName) {
+  private Stream<String> awaitedBy(
+      AnnotationMirror annotation, AnnotationSpecs.Place place, String packageName) {
     return switch (AnnotationSpecs.writabilityIn(
-        annotation, packageName, processingEnv.getElementUtils())) {
+        annotation,
+        place,
+        packageName,
+        processingEnv.getElementUtils(),
+        processingEnv.getTypeUtils())) {
       case AnnotationSpecs.Missing missing -> Stream.of(missing.named());
       case AnnotationSpecs.Unresolved unresolved ->
           Stream.of("a value of @" + unresolved.annotation() + "'s " + unresolved.member());
@@ -1385,7 +1429,9 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
                 ? Stream.of(((DeclaredType) type).asElement().toString())
                 : Stream.empty(),
             type.getAnnotationMirrors().stream()
-                .flatMap(annotation -> awaitedBy(annotation, packageName)));
+                .flatMap(
+                    annotation ->
+                        awaitedBy(annotation, AnnotationSpecs.Place.TYPE_USE, packageName)));
     Stream<TypeMirror> parts =
         switch (type.getKind()) {
           case DECLARED, ERROR ->
@@ -1581,7 +1627,9 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
                         && !isSuppressWarnings(mirror)
                         && !isStatusOverride(mirror)
                         && !isIdempotent(mirror))
-            .filter(mirror -> isCopied(mirror, method.element(), packageName))
+            .filter(
+                mirror ->
+                    isCopied(mirror, AnnotationSpecs.Place.METHOD, method.element(), packageName))
             .toList();
     for (AnnotationMirror mirror : methodAnnotations) {
       parts.put("the method's " + labelOf(mirror, methodAnnotations), normalised(mirror, null));
@@ -1594,17 +1642,18 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
       parts.put("the method's @OnStatus overrides", overrides.toString());
     }
     Elements elements = processingEnv.getElementUtils();
+    Types types = processingEnv.getTypeUtils();
     parts.put(
         "whether a retrying client repeats the method",
-        String.valueOf(Idempotency.of(method, typeLevel, elements, processingEnv.getTypeUtils())));
+        String.valueOf(Idempotency.of(method, typeLevel, elements, types)));
     List<String> ownVariables =
         method.element().getTypeParameters().stream()
             .map(parameter -> parameter.getSimpleName().toString())
             .toList();
     parts.put(
         "the method's return type",
-        positional(method.returnTypeName(packageName, elements), ownVariables));
-    List<TypeVariableName> typeVariables = method.typeVariableNames(packageName, elements);
+        positional(method.returnTypeName(packageName, elements, types), ownVariables));
+    List<TypeVariableName> typeVariables = method.typeVariableNames(packageName, elements, types);
     for (int index = 0; index < typeVariables.size(); index++) {
       TypeVariableName variable = typeVariables.get(index);
       parts.put(
@@ -1616,11 +1665,15 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
       ClientMethod.Parameter parameter = parameters.get(index);
       String label = "parameter " + (index + 1) + "'s ";
       parts.put(
-          label + "type", positional(parameter.typeName(packageName, elements), ownVariables));
+          label + "type",
+          positional(parameter.typeName(packageName, elements, types), ownVariables));
       List<? extends AnnotationMirror> parameterAnnotations =
           parameter.element().getAnnotationMirrors().stream()
               .filter(mirror -> !isSuppressWarnings(mirror))
-              .filter(mirror -> isCopied(mirror, method.element(), packageName))
+              .filter(
+                  mirror ->
+                      isCopied(
+                          mirror, AnnotationSpecs.Place.PARAMETER, method.element(), packageName))
               .toList();
       for (AnnotationMirror mirror : parameterAnnotations) {
         parts.put(
@@ -1632,13 +1685,22 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
   }
 
   /**
-   * Whether the generated client copies an annotation: one its package can write, or one Spring
-   * reads, which the processor refuses where it cannot be written. One Spring never reads, left off
-   * where it cannot be written, plays no part in what the client writes.
+   * Whether the generated client copies an annotation onto {@code place}: one its package can write
+   * there, or one Spring reads, which the processor refuses where it cannot be written. One Spring
+   * never reads, left off where it cannot be written, plays no part in what the client writes.
    */
-  private boolean isCopied(AnnotationMirror annotation, Element writer, String packageName) {
+  private boolean isCopied(
+      AnnotationMirror annotation,
+      AnnotationSpecs.Place place,
+      Element writer,
+      String packageName) {
     return seenBySpring(annotation, writer)
-        || AnnotationSpecs.writabilityIn(annotation, packageName, processingEnv.getElementUtils())
+        || AnnotationSpecs.writabilityIn(
+                annotation,
+                place,
+                packageName,
+                processingEnv.getElementUtils(),
+                processingEnv.getTypeUtils())
             instanceof AnnotationSpecs.Writable;
   }
 

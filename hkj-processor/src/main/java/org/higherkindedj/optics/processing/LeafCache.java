@@ -111,6 +111,7 @@ final class LeafCache {
       String field = "hkj$leaf$" + name;
       TypeName typeName =
           ProcessorUtils.typeNameOf(
+              env.getTypeUtils(),
               env.getElementUtils(),
               leafType,
               method.getReturnType(),

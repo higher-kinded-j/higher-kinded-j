@@ -225,7 +225,10 @@ class ModifyFTargetPackageTest {
                           component,
                           recordClassName,
                           components,
-                          new GenerationContext(targetPackage, processingEnv.getElementUtils()));
+                          new GenerationContext(
+                              targetPackage,
+                              processingEnv.getElementUtils(),
+                              processingEnv.getTypeUtils()));
                 };
             written.put(component.getSimpleName().toString(), body.toString());
           }

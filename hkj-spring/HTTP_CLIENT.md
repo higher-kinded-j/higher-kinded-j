@@ -337,7 +337,9 @@ The generated `…HttpExchange` is written into the client's package, so each an
 processor copies from a base, at type level, on a method or on a parameter, must be one that package
 can write. The processor refuses the client, with one error naming the base and the annotation,
 where the annotation, or a class or enum it names, is not public, or where a base's class file
-names a type the compile classpath lacks, or was written against another version of one.
+names a type the compile classpath lacks, even as the type of a member it leaves to its default,
+or was written against another version of one, such as a `Class` member whose bound no longer
+takes the class it names, or an annotation whose `@Target` no longer admits where it is copied.
 Redeclare the method on the client where a method or parameter annotation is refused, or declare
 `@HttpExchange` on it where a type-level one is, or add the missing dependency, at the version the
 base was compiled with. A value javac would take as written against the version

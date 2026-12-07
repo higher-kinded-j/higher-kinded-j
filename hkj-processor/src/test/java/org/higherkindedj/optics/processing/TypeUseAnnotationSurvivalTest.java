@@ -18,6 +18,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Stream;
 import javax.annotation.processing.AbstractProcessor;
 import javax.annotation.processing.RoundEnvironment;
 import javax.annotation.processing.SupportedAnnotationTypes;
@@ -1182,6 +1183,106 @@ class TypeUseAnnotationSurvivalTest {
       assertGeneratedCodeContains(
           compilation, "com.myapp.optics.CustomerLenses", "final Optional<String> optional =");
       assertGeneratedCodeDoesNotContain(compilation, "com.myapp.optics.CustomerLenses", "Old");
+    }
+
+    @Test
+    @DisplayName(
+        "an annotation a jar set to a class its member's bound here does not take is left off")
+    void aClassValueTheBoundNoLongerTakesIsLeftOff(@TempDir Path tmp) throws IOException {
+      // Customer's class file was compiled against versions of these annotation types whose Class
+      // members took any class, and the classpath here has versions that bound them. javac reads a
+      // class literal against the bound where it compiles the lens: Plain is no Handler, and Box is
+      // raw, so it is no Holder<?>, which no reading by erasure alone would tell. Strong is a
+      // Handler, int.class a Class<Integer> and void.class a Class<Void>, so those are kept.
+      List<JavaFileObject> shared =
+          List.of(
+              source("com.external.Handler", "package com.external; public interface Handler {}"),
+              source("com.external.Holder", "package com.external; public interface Holder<T> {}"));
+      Compilation library =
+          javac()
+              .compile(
+                  Stream.concat(
+                          shared.stream(),
+                          Stream.of(
+                              typeUse("Handled", "Class<?> value();"),
+                              typeUse("Listed", "Class<?>[] value();"),
+                              typeUse("Held", "Class<?> value();"),
+                              typeUse("Bounded", "Class<?> value();"),
+                              typeUse("Counted", "Class<?> value(); Class<?> unit();"),
+                              source(
+                                  "com.external.Plain",
+                                  "package com.external; public class Plain {}"),
+                              source(
+                                  "com.external.Strong",
+                                  "package com.external; public class Strong implements Handler {}"),
+                              source(
+                                  "com.external.Box",
+                                  "package com.external; public class Box<T> implements Holder<T> {}"),
+                              source(
+                                  "com.external.Customer",
+                                  """
+                                  package com.external;
+
+                                  public record Customer(
+                                      @Handled(Plain.class) String handled,
+                                      @Listed({Strong.class, Plain.class}) String listed,
+                                      @Held(Box.class) String held,
+                                      @Bounded(Strong.class) String bounded,
+                                      @Counted(value = int.class, unit = void.class)
+                                          String counted) {}
+                                  """)))
+                      .toList());
+      assertThat(library).succeeded();
+      Compilation versions =
+          javac()
+              .compile(
+                  Stream.concat(
+                          shared.stream(),
+                          Stream.of(
+                              typeUse("Handled", "Class<? extends Handler> value();"),
+                              typeUse("Listed", "Class<? extends Handler>[] value();"),
+                              typeUse("Held", "Class<? extends Holder<?>> value();"),
+                              typeUse("Bounded", "Class<? extends Handler> value();"),
+                              typeUse(
+                                  "Counted",
+                                  "Class<? extends Number> value(); Class<? super Void> unit();")))
+                      .toList());
+      assertThat(versions).succeeded();
+
+      // The other versions come first on the classpath, so javac reads them in place of the
+      // library's.
+      Compilation compilation =
+          javac()
+              .withClasspath(
+                  classpathWith(
+                      classDirectory(versions, Files.createDirectory(tmp.resolve("versions"))),
+                      classDirectory(library, Files.createDirectory(tmp.resolve("library")))))
+              .withProcessors(new ImportOpticsProcessor())
+              .compile(
+                  source(
+                      "com.external.package-info",
+                      """
+                      @ImportOptics({com.external.Customer.class})
+                      package com.external;
+
+                      import org.higherkindedj.optics.annotations.ImportOptics;
+                      """));
+
+      assertThat(compilation).succeeded();
+      for (String skewed : List.of("handled", "listed", "held")) {
+        assertGeneratedCodeContains(
+            compilation,
+            "com.external.CustomerLenses",
+            "public static Lens<Customer, String> " + skewed + "()");
+      }
+      assertGeneratedCodeContains(
+          compilation,
+          "com.external.CustomerLenses",
+          "public static Lens<Customer, @Bounded(Strong.class) String> bounded()");
+      assertGeneratedCodeContains(
+          compilation,
+          "com.external.CustomerLenses",
+          "@Counted(value = int.class, unit = void.class)");
     }
 
     @Test
