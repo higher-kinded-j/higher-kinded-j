@@ -174,9 +174,9 @@ class HkjHttpClientProcessorIsolationTest {
             "HkjHttpClientProcessor.process",
             "HkjHttpClientProcessor.lookUp",
             "HkjHttpClientProcessor.isMapType",
-            // java.lang.Class and java.lang.Void, to read a class value against its member's bound.
-            // They are the JDK's, which no change to the compilation's sources can move.
-            "Walk.takesClassOf",
+            // java.lang.Void, to read void.class against its member's bound. It is the JDK's,
+            // which no change to the compilation's sources can move.
+            "Walk.literalOf",
             // The names the client's own generated classes take, checked before they are written.
             // The answer can only refuse the client, never change what is written for it, so a
             // class Gradle does not recompile with the client is safe to look up here.

@@ -295,7 +295,8 @@ The generated `…HttpExchange` is written into the client's package, so each an
 processor copies from a base, at type level, on a method or on a parameter, must be one that package
 can write. The processor refuses the client, with one error naming the base and the annotation,
 where the annotation, or a class or enum it names, is not public, or where a base's class file
-names a type the compile classpath lacks, even as the type of a member it leaves to its default,
+names a type the compile classpath lacks, even as the type of an annotation or array member the
+annotation leaves to its default,
 or was written against another version of one, such as a `Class` member whose bound no longer
 takes the class it names, or an annotation whose `@Target` no longer admits where it is copied.
 Redeclare the method on the client where a method or parameter annotation is refused, or declare
@@ -319,7 +320,7 @@ constructor, for a deprecated error or `@OnStatus` error type. The facade and th
 suppress a deprecated bound of a generic client's type parameter. For a deprecated client, or one
 nested in a deprecated class, the facade and its configuration class suppress the warning that
 naming it draws. A type-use annotation deprecated by `@Deprecated` or by a javadoc `@deprecated` tag
-alone is left off the restated types.
+alone is left off the restated types, as is one written against another version of its jar.
 
 A varargs parameter is restated as varargs on both, as the client declares it. Where the client
 inherits one method from two bases, one varargs and one taking an array, both take varargs, which

@@ -1192,12 +1192,18 @@ class TypeUseAnnotationSurvivalTest {
       // Customer's class file was compiled against versions of these annotation types whose Class
       // members took any class, and the classpath here has versions that bound them. javac reads a
       // class literal against the bound where it compiles the lens: Plain is no Handler, and Box is
-      // raw, so it is no Holder<?>, which no reading by erasure alone would tell. Strong is a
-      // Handler, int.class a Class<Integer> and void.class a Class<Void>, so those are kept.
+      // raw, so it is no Holder<?>, which no reading by erasure alone would tell. Gated's bound is
+      // missing, and so is Weak's superclass, so javac cannot read either; both are left off rather
+      // than asked about, which would throw. Strong is a Handler, int.class a Class<Integer>,
+      // void.class a Class<Void>, int[].class meets its own bound and Strong.class a Class<Strong>,
+      // and a raw Class takes any class, so those are kept.
       List<JavaFileObject> shared =
           List.of(
               source("com.external.Handler", "package com.external; public interface Handler {}"),
-              source("com.external.Holder", "package com.external; public interface Holder<T> {}"));
+              source("com.external.Holder", "package com.external; public interface Holder<T> {}"),
+              source(
+                  "com.external.Strong",
+                  "package com.external; public class Strong implements Handler {}"));
       Compilation library =
           javac()
               .compile(
@@ -1208,13 +1214,21 @@ class TypeUseAnnotationSurvivalTest {
                               typeUse("Listed", "Class<?>[] value();"),
                               typeUse("Held", "Class<?> value();"),
                               typeUse("Bounded", "Class<?> value();"),
-                              typeUse("Counted", "Class<?> value(); Class<?> unit();"),
+                              typeUse("Gated", "Class<?> value();"),
+                              typeUse("Weakly", "Class<? extends Handler> value();"),
+                              typeUse(
+                                  "Counted",
+                                  "Class<?> value(); Class<?> unit(); Class<?> arrays();"
+                                      + " Class raw(); Class<?> exact();"),
+                              source(
+                                  "com.external.Middle",
+                                  "package com.external; public class Middle implements Handler {}"),
+                              source(
+                                  "com.external.Weak",
+                                  "package com.external; public class Weak extends Middle {}"),
                               source(
                                   "com.external.Plain",
                                   "package com.external; public class Plain {}"),
-                              source(
-                                  "com.external.Strong",
-                                  "package com.external; public class Strong implements Handler {}"),
                               source(
                                   "com.external.Box",
                                   "package com.external; public class Box<T> implements Holder<T> {}"),
@@ -1228,7 +1242,14 @@ class TypeUseAnnotationSurvivalTest {
                                       @Listed({Strong.class, Plain.class}) String listed,
                                       @Held(Box.class) String held,
                                       @Bounded(Strong.class) String bounded,
-                                      @Counted(value = int.class, unit = void.class)
+                                      @Gated(Strong.class) String gated,
+                                      @Weakly(Weak.class) String weakly,
+                                      @Counted(
+                                              value = int.class,
+                                              unit = void.class,
+                                              arrays = int[].class,
+                                              raw = Plain.class,
+                                              exact = Strong.class)
                                           String counted) {}
                                   """)))
                       .toList());
@@ -1243,20 +1264,28 @@ class TypeUseAnnotationSurvivalTest {
                               typeUse("Listed", "Class<? extends Handler>[] value();"),
                               typeUse("Held", "Class<? extends Holder<?>> value();"),
                               typeUse("Bounded", "Class<? extends Handler> value();"),
+                              typeUse("Gated", "Class<? extends Gone> value();"),
+                              source(
+                                  "com.external.Gone",
+                                  "package com.external; public interface Gone {}"),
                               typeUse(
                                   "Counted",
-                                  "Class<? extends Number> value(); Class<? super Void> unit();")))
+                                  "Class<? extends Number> value(); Class<? super Void> unit();"
+                                      + " Class<? extends int[]> arrays(); Class raw();"
+                                      + " Class<Strong> exact();")))
                       .toList());
       assertThat(versions).succeeded();
 
       // The other versions come first on the classpath, so javac reads them in place of the
       // library's.
+      Path versionClasses =
+          classDirectory(versions, Files.createDirectory(tmp.resolve("versions")));
+      Path libraryClasses = classDirectory(library, Files.createDirectory(tmp.resolve("library")));
+      Files.delete(versionClasses.resolve("com/external/Gone.class"));
+      Files.delete(libraryClasses.resolve("com/external/Middle.class"));
       Compilation compilation =
           javac()
-              .withClasspath(
-                  classpathWith(
-                      classDirectory(versions, Files.createDirectory(tmp.resolve("versions"))),
-                      classDirectory(library, Files.createDirectory(tmp.resolve("library")))))
+              .withClasspath(classpathWith(versionClasses, libraryClasses))
               .withProcessors(new ImportOpticsProcessor())
               .compile(
                   source(
@@ -1269,7 +1298,7 @@ class TypeUseAnnotationSurvivalTest {
                       """));
 
       assertThat(compilation).succeeded();
-      for (String skewed : List.of("handled", "listed", "held")) {
+      for (String skewed : List.of("handled", "listed", "held", "gated", "weakly")) {
         assertGeneratedCodeContains(
             compilation,
             "com.external.CustomerLenses",
@@ -1282,7 +1311,8 @@ class TypeUseAnnotationSurvivalTest {
       assertGeneratedCodeContains(
           compilation,
           "com.external.CustomerLenses",
-          "@Counted(value = int.class, unit = void.class)");
+          "@Counted(value = int.class, unit = void.class, arrays = int[].class, raw = Plain.class,"
+              + " exact = Strong.class)");
     }
 
     @Test

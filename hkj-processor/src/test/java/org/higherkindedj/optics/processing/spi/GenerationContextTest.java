@@ -2,11 +2,26 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.optics.processing.spi;
 
+import static com.google.testing.compile.CompilationSubject.assertThat;
+import static com.google.testing.compile.Compiler.javac;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
+import com.google.testing.compile.JavaFileObjects;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.Proxy;
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.Set;
+import java.util.function.Function;
+import javax.annotation.processing.AbstractProcessor;
+import javax.annotation.processing.ProcessingEnvironment;
+import javax.annotation.processing.RoundEnvironment;
+import javax.lang.model.SourceVersion;
+import javax.lang.model.element.TypeElement;
+import javax.lang.model.element.VariableElement;
+import javax.lang.model.type.DeclaredType;
+import javax.lang.model.util.ElementFilter;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
 import org.junit.jupiter.api.DisplayName;
@@ -72,6 +87,94 @@ class GenerationContextTest {
         .withMessage("types");
   }
 
+  /**
+   * Names the subject's type arguments and its type parameter through a context made by {@code
+   * make}, keyed by field name, and by {@code T} for the parameter's declaration.
+   */
+  private static Map<String, String> named(
+      Function<ProcessingEnvironment, GenerationContext> make) {
+    Map<String, String> names = new LinkedHashMap<>();
+    var reader =
+        new AbstractProcessor() {
+          @Override
+          public Set<String> getSupportedAnnotationTypes() {
+            return Set.of("*");
+          }
+
+          @Override
+          public SourceVersion getSupportedSourceVersion() {
+            return SourceVersion.latestSupported();
+          }
+
+          @Override
+          public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment round) {
+            TypeElement subject =
+                processingEnv.getElementUtils().getTypeElement("com.test.Subject");
+            if (subject != null) {
+              GenerationContext context = make.apply(processingEnv);
+              for (VariableElement field : ElementFilter.fieldsIn(subject.getEnclosedElements())) {
+                names.put(
+                    field.getSimpleName().toString(),
+                    context
+                        .resolvedTypeNameOf(
+                            ((DeclaredType) field.asType()).getTypeArguments().getFirst())
+                        .toString());
+              }
+              names.put(
+                  "T",
+                  context
+                      .typeVariableOf(subject.getTypeParameters().getFirst())
+                      .bounds()
+                      .toString());
+            }
+            return false;
+          }
+        };
+    assertThat(
+            javac()
+                .withProcessors(reader)
+                .compile(
+                    JavaFileObjects.forSourceString(
+                        "com.test.Tag",
+                        """
+                        package com.test;
+                        import java.lang.annotation.ElementType;
+                        import java.lang.annotation.Target;
+                        @Target(ElementType.TYPE_USE)
+                        public @interface Tag {}
+                        """),
+                    JavaFileObjects.forSourceString(
+                        "com.test.Subject",
+                        """
+                        package com.test;
+                        import java.util.List;
+                        @SuppressWarnings("unused")
+                        public abstract class Subject<T extends @Tag Object> {
+                            List<? extends @Tag String> tagged;
+                            List<?> any;
+                        }
+                        """)))
+        .succeeded();
+    return names;
+  }
+
+  /** What every context names, whichever constructor made it. */
+  private static final Map<String, String> EXPECTED =
+      Map.of(
+          "tagged", "java.lang. @com.test.Tag String",
+          "any", "java.lang.Object",
+          "T", "[java.lang. @com.test.Tag Object]");
+
+  @Test
+  @DisplayName("names a type argument and declares a type parameter for its package")
+  void namesATypeArgumentAndAParameter() {
+    assertThat(
+            named(
+                env ->
+                    new GenerationContext("com.test", env.getElementUtils(), env.getTypeUtils())))
+        .containsExactlyInAnyOrderEntriesOf(EXPECTED);
+  }
+
   @Nested
   @DisplayName("made with no type utilities, as before 0.7.0")
   @SuppressWarnings("removal") // pins the deprecated constructor until its removal
@@ -84,6 +187,13 @@ class GenerationContextTest {
 
       assertThat(context.targetPackage()).isEqualTo("com.example");
       assertThat(context.elements()).isSameAs(UNREAD);
+    }
+
+    @Test
+    @DisplayName("names a type argument and declares a type parameter as one made with them")
+    void namesAsOneMadeWithThem() {
+      assertThat(named(env -> new GenerationContext("com.test", env.getElementUtils())))
+          .containsExactlyInAnyOrderEntriesOf(EXPECTED);
     }
 
     @Test

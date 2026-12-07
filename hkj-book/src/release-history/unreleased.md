@@ -43,7 +43,7 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 ## Optics {#optics}
 
 - **Generated optics leave off type-use annotations the classpath's version cannot take** ([#1749](https://github.com/higher-kinded-j/higher-kinded-j/issues/1749)). One that leaves a member of a missing type to its default, or whose `@Target` no longer names `TYPE_USE`, used to fail the generated file. It is now left off, as one written against another version already was. See [Production Readiness](../optics/production_readiness.md#build-time-impact).
-- **Generated optics leave off a type-use annotation whose class value its member no longer takes** ([#1585](https://github.com/higher-kinded-j/higher-kinded-j/issues/1585)). A record compiled against another version of the annotation, whose `Class` member now has a narrower bound, gave optics that did not compile. The annotation is now left off. See [Build-time impact](../optics/production_readiness.md#build-time-impact).
+- **Generated optics leave off a type-use annotation whose class value its member no longer takes** ([#1585](https://github.com/higher-kinded-j/higher-kinded-j/issues/1585)). A record compiled against another version of the annotation, whose `Class` member now has a narrower bound, gave optics that did not compile. The annotation is now left off. A generator plugin gets the same through `GenerationContext`. See [Build-time impact](../optics/production_readiness.md#build-time-impact).
 - **`@GeneratePrisms` covers an enum whose constants have bodies** ([#1711](https://github.com/higher-kinded-j/higher-kinded-j/issues/1711)). A constant with a body makes its enum implicitly sealed, so the generated `XPrisms` class had no prisms at all. It now has one for each constant, as `@ImportOptics` already gave. `@GenerateErrorEnvelope` now refuses such an enum variant as an enum, rather than as a sub-hierarchy to flatten.
 
 ---
@@ -58,7 +58,7 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 
 ## Spring {#spring}
 
-- **A base's annotation from another version of a jar is refused, not failed in generated code** ([#1585](https://github.com/higher-kinded-j/higher-kinded-j/issues/1585)). This covers a member left to its default whose type the classpath lacks, a class value its bound no longer takes, and a `@Target` that no longer admits the copy. The error names the base, the method and the annotation. See [Generic Clients](../spring/declarative_http_clients.md#generic-clients).
+- **A base's annotation from another version of a jar is refused, where it failed inside generated code** ([#1585](https://github.com/higher-kinded-j/higher-kinded-j/issues/1585)). This covers a defaulted annotation or array member whose type the classpath lacks, a class value its member's bound no longer takes, and a `@Target` that no longer admits the copy. A type-use one is left off. See [Generic Clients](../spring/declarative_http_clients.md#generic-clients).
 - **A `ResponseErrorDecodeException` keeps its status through serialisation** ([#1725](https://github.com/higher-kinded-j/higher-kinded-j/issues/1725)). Its `status()` came back null from a serialised copy. It now retains its original value.
 - **The HTTP client keeps the `Retry-After` of an error body it cannot decode** ([#800](https://github.com/higher-kinded-j/higher-kinded-j/issues/800)). `ResponseErrorDecodeException` carries the header, so `RetryPolicy.delayFrom(RetryAfterHint::read)` waits as long as the server asks, up to the policy's `maxDelay`. A custom decoder keeps it by building the exception with `new ResponseErrorDecodeException(response, cause)`. See [Resilience with `VTaskPath`](../spring/declarative_http_clients.md#resilience-with-vtaskpath).
 - **A failed `@Valid` request gets the located 422** ([#801](https://github.com/higher-kinded-j/higher-kinded-j/issues/801)). A failed body, request value or `@Validated` parameter is written as the body and status a returned `Invalid` of `FieldError`s gets, not Spring's 400. `BindingResults.toValidated` keeps the failures as a `Validated` instead. See [Bean Validation and Views](../spring/bean_validation_and_views.md).
@@ -116,8 +116,8 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 
 | Deprecated | Replacement | Recipe |
 |---|---|---|
-| `ProcessorUtils.typeNameOf`, `resolvedTypeNameOf` and `typeVariableOf`, in their forms that take `Elements` and no `Types` ([#1585]({I})) | The same call with the round's `Types` first, which reads a class value against its member's bound. In a generator, `context.typeNameOf(type)` makes that call | By hand |
-| `GenerationContext(targetPackage, elements)` ([#1585]({I})) | `GenerationContext(targetPackage, elements, types)` | By hand |
+| `ProcessorUtils.typeNameOf`, `resolvedTypeNameOf` and `typeVariableOf`, in their forms that take `Elements` and no `Types` ([#1585](https://github.com/higher-kinded-j/higher-kinded-j/issues/1585)) | The same call with the round's `Types` first, which reads a class value against its member's bound. In a generator, `context.typeNameOf(type)`, `context.resolvedTypeNameOf(argument)` and `context.typeVariableOf(parameter)` make those calls | By hand |
+| `GenerationContext(targetPackage, elements)` ([#1585](https://github.com/higher-kinded-j/higher-kinded-j/issues/1585)) | `GenerationContext(targetPackage, elements, types)` | By hand |
 
 ---
 

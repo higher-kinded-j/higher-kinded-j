@@ -144,7 +144,8 @@ public final class ProcessorUtils {
    * @since 0.6.0
    * @deprecated since 0.7.0, scheduled for removal in 0.8.0. Call {@link #resolvedTypeNameOf(Types,
    *     Elements, TypeMirror, String)} with the round's {@link Types} too, which reads a class
-   *     value against its member's bound.
+   *     value against its member's bound. In a generator, {@code
+   *     context.resolvedTypeNameOf(typeArgument)} makes that call.
    */
   @Deprecated(since = "0.7.0", forRemoval = true)
   public static TypeName resolvedTypeNameOf(
@@ -175,6 +176,8 @@ public final class ProcessorUtils {
    */
   public static TypeName resolvedTypeNameOf(
       Types types, Elements elements, TypeMirror typeArgument, String targetPackage) {
+    Objects.requireNonNull(types, "types");
+    Objects.requireNonNull(elements, "elements");
     TypeMirror resolved = resolveWildcard(typeArgument);
     return resolved == null
         ? ClassName.get(Object.class)
@@ -1662,7 +1665,8 @@ public final class ProcessorUtils {
    *     (non-null)
    * @since 0.6.0
    * @deprecated since 0.7.0, scheduled for removal in 0.8.0. Call {@link #typeNameOf(Types,
-   *     Elements, TypeMirror)} with the round's {@link Types} too.
+   *     Elements, TypeMirror)} with the round's {@link Types} too. In a generator, {@code
+   *     context.typeNameOf(type)} names a type for the file it writes.
    */
   @Deprecated(since = "0.7.0", forRemoval = true)
   public static TypeName typeNameOf(Elements elements, TypeMirror type) {
@@ -1716,11 +1720,9 @@ public final class ProcessorUtils {
    * @since 0.7.0
    */
   public static TypeName typeNameOf(Types types, Elements elements, TypeMirror type) {
+    BiPredicate<TypeMirror, TypeMirror> bounds = boundsReadBy(types, elements);
     return new Naming(
-            Map.of(),
-            annotation ->
-                writableSomewhere(
-                    annotation, elements::isDeprecated, boundsReadBy(types, elements)))
+            Map.of(), annotation -> writableSomewhere(annotation, elements::isDeprecated, bounds))
         .name(type, type);
   }
 
@@ -1788,14 +1790,10 @@ public final class ProcessorUtils {
    */
   public static TypeName typeNameOf(
       Types types, Elements elements, TypeMirror type, String targetPackage) {
+    BiPredicate<TypeMirror, TypeMirror> bounds = boundsReadBy(types, elements);
     return new Naming(
             Map.of(),
-            annotation ->
-                writableFrom(
-                    annotation,
-                    targetPackage,
-                    elements::isDeprecated,
-                    boundsReadBy(types, elements)))
+            annotation -> writableFrom(annotation, targetPackage, elements::isDeprecated, bounds))
         .name(type, type);
   }
 
@@ -1900,14 +1898,10 @@ public final class ProcessorUtils {
       TypeMirror declared,
       DeclaredType owner,
       String targetPackage) {
+    BiPredicate<TypeMirror, TypeMirror> bounds = boundsReadBy(types, elements);
     return new Naming(
             clausesOf(owner),
-            annotation ->
-                writableFrom(
-                    annotation,
-                    targetPackage,
-                    elements::isDeprecated,
-                    boundsReadBy(types, elements)))
+            annotation -> writableFrom(annotation, targetPackage, elements::isDeprecated, bounds))
         .name(type, declared);
   }
 
@@ -1964,16 +1958,75 @@ public final class ProcessorUtils {
    * the bound may have narrowed, or the class may no longer extend it.
    */
   private static BiPredicate<TypeMirror, TypeMirror> boundsReadBy(Types types, Elements elements) {
+    Objects.requireNonNull(types, "types");
+    Objects.requireNonNull(elements, "elements");
     return (declared, type) -> {
+      // The member is declared Class or an invocation of it.
+      DeclaredType classType = (DeclaredType) declared;
+      if (unbounded(classType)) {
+        return true;
+      }
       TypeMirror literal =
           type.getKind() == TypeKind.VOID
               ? elements.getTypeElement("java.lang.Void").asType()
               : type.getKind().isPrimitive()
                   ? types.boxedClass((PrimitiveType) type).asType()
                   : types.erasure(type);
-      return types.isAssignable(
-          types.getDeclaredType(elements.getTypeElement("java.lang.Class"), literal), declared);
+      // javac cannot read the bound where it, or the class's supertypes, name a type this
+      // classpath lacks, and fails the generated file there. Asking it first would throw where it
+      // completes the type; reading each kind completes nothing.
+      return Stream.concat(partsOf(classType), supertypesOf(types, literal, new HashSet<>()))
+              .noneMatch(part -> part.getKind() == TypeKind.ERROR)
+          && types.isAssignable(
+              types.getDeclaredType((TypeElement) classType.asElement(), literal), classType);
     };
+  }
+
+  /**
+   * Whether a member typed {@code Class} takes any class: raw, or with an unbounded wildcard. Its
+   * bound needs no reading, and neither do the class's supertypes.
+   */
+  private static boolean unbounded(DeclaredType declared) {
+    return declared.getTypeArguments().stream()
+        .allMatch(
+            argument ->
+                argument instanceof WildcardType wildcard
+                    && wildcard.getExtendsBound() == null
+                    && wildcard.getSuperBound() == null);
+  }
+
+  /** A type and every type it is written with: its arguments, their bounds and components. */
+  private static Stream<TypeMirror> partsOf(TypeMirror type) {
+    // Dispatched on the kind, as the naming walk is, not on the interface a mirror implements.
+    Stream<TypeMirror> inner =
+        switch (type.getKind()) {
+          case DECLARED, ERROR ->
+              ((DeclaredType) type).getTypeArguments().stream().map(TypeMirror.class::cast);
+          case ARRAY -> Stream.of(((ArrayType) type).getComponentType());
+          case WILDCARD ->
+              Stream.of(
+                      ((WildcardType) type).getExtendsBound(),
+                      ((WildcardType) type).getSuperBound())
+                  .filter(Objects::nonNull);
+          default -> Stream.empty();
+        };
+    return Stream.concat(Stream.of(type), inner.flatMap(ProcessorUtils::partsOf));
+  }
+
+  /**
+   * A type and each of its supertypes, each class or interface once, stopping at one javac could
+   * not resolve. Each is told apart by its element, as two mirrors of one type need not be equal.
+   */
+  private static Stream<TypeMirror> supertypesOf(Types types, TypeMirror type, Set<Element> seen) {
+    if (type.getKind() == TypeKind.DECLARED && !seen.add(((DeclaredType) type).asElement())) {
+      return Stream.empty();
+    }
+    return Stream.concat(
+        Stream.of(type),
+        type.getKind() == TypeKind.ERROR
+            ? Stream.empty()
+            : types.directSupertypes(type).stream()
+                .flatMap(supertype -> supertypesOf(types, supertype, seen)));
   }
 
   /**
@@ -2022,7 +2075,9 @@ public final class ProcessorUtils {
    * literal of its second.
    *
    * <p>hkj-spring's client processor keeps the same rules, with the reasons a refusal names, in its
-   * {@code AnnotationSpecs}; a change here belongs there too.
+   * {@code AnnotationSpecs}, apart from what it reads that this does not: the type of a member an
+   * annotation leaves to its default, and the annotation type's {@code @Target}. A change here
+   * belongs there too.
    */
   private static boolean writable(
       AnnotationMirror annotation,
@@ -2482,7 +2537,8 @@ public final class ProcessorUtils {
    * @return its name, with its bounds annotated wherever the file can say so (non-null)
    * @since 0.6.0
    * @deprecated since 0.7.0, scheduled for removal in 0.8.0. Call {@link #typeVariableOf(Types,
-   *     Elements, TypeParameterElement, String)} with the round's {@link Types} too.
+   *     Elements, TypeParameterElement, String)} with the round's {@link Types} too. In a
+   *     generator, {@code context.typeVariableOf(parameter)} makes that call.
    */
   @Deprecated(since = "0.7.0", forRemoval = true)
   public static TypeVariableName typeVariableOf(
@@ -2526,6 +2582,8 @@ public final class ProcessorUtils {
    */
   public static TypeVariableName typeVariableOf(
       Types types, Elements elements, TypeParameterElement parameter, String targetPackage) {
+    Objects.requireNonNull(types, "types");
+    Objects.requireNonNull(elements, "elements");
     TypeName[] bounds =
         parameter.getBounds().stream()
             .map(bound -> typeNameOf(types, elements, bound, targetPackage))
