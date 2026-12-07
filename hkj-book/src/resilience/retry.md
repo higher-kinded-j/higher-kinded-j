@@ -348,7 +348,7 @@ An interrupt ends the retry early, whatever the policy's predicate. An attempt t
 
 ### When a timeout stops a retry {#timeout-during-back-off}
 
-When `withTimeout` stops a retry during back-off, the `TimeoutException` keeps the last attempt's failure as suppressed. A stopped wait for a bulkhead permit counts as part of the timeout's cancellation. In both cases, failures from cleanup, such as a failed rollback, are kept. The same rules apply when the caller interrupts a timed task.
+When `withTimeout` stops a retry during back-off, the `TimeoutException` keeps the last attempt's failure as suppressed. It drops the interrupted retry's report, including the attempt count and interruption message. A stopped wait for a bulkhead permit counts as part of the timeout's cancellation. In both cases, failures from cleanup, such as a failed rollback, are kept. The same rules apply when the caller interrupts a timed task.
 
 ---
 

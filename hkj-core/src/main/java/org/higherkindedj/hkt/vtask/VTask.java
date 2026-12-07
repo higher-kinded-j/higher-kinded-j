@@ -6,8 +6,11 @@ import static org.higherkindedj.hkt.util.validation.Operation.*;
 
 import java.time.Duration;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.*;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -19,6 +22,7 @@ import org.higherkindedj.hkt.util.Cleanup;
 import org.higherkindedj.hkt.util.HeldPermits;
 import org.higherkindedj.hkt.util.InterruptedWaitReports;
 import org.higherkindedj.hkt.util.validation.Validation;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Represents a lazy computation that, when executed, produces a value of type {@code A}, and may
@@ -419,11 +423,12 @@ public interface VTask<A> extends VTaskKind<A> {
    * <p>Either way, a failure this task throws while it stops, such as a failed rollback, is added
    * to the new task's exception as suppressed. An {@code InterruptedException} that echoes the
    * cancellation contributes its own suppressed failures, including those a nested timeout kept.
-   * The same holds when {@link #run()} wraps the interrupt in a {@link VTaskExecutionException}.
+   * This also applies through nested {@link VTaskExecutionException} wrappers.
    *
    * <p>If cancellation stops a retry between attempts, the last attempt's failure is kept as
-   * suppressed. An interrupted wait for a bulkhead permit counts as part of the cancellation. Any
-   * failures suppressed on the reports from those waits are kept as well.
+   * suppressed. The timeout drops the {@code RetryExhaustedException} report, including its attempt
+   * count and interruption message. An interrupted wait for a bulkhead permit counts as part of the
+   * cancellation. Any failures suppressed on the reports from those waits are kept as well.
    *
    * <p>A {@link Resource} clears the interrupt status before a release that follows a use that
    * returned, so the interrupt reaches that release only if it lands while the release runs. A
@@ -541,19 +546,27 @@ public interface VTask<A> extends VTaskKind<A> {
 
   /** Keeps actual failures from a task as it stops, including those on a cancellation report. */
   private static Stream<Throwable> keptFrom(Throwable late, InterruptedWaitReports reports) {
-    return switch (late) {
-      case InterruptedException echo -> Arrays.stream(echo.getSuppressed());
-      case VTaskExecutionException wrapper -> {
-        Throwable cause = wrapper.getCause();
-        if (cause instanceof InterruptedException || reports.contains(cause)) {
-          yield Stream.concat(Arrays.stream(wrapper.getSuppressed()), keptFrom(cause, reports));
-        }
-        yield Stream.of(wrapper);
+    Stream.Builder<Throwable> failures = Stream.builder();
+    Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>(1));
+    @Nullable Throwable cause = late;
+    while (cause instanceof VTaskExecutionException wrapper) {
+      if (!seen.add(wrapper)) {
+        return Stream.of(late);
       }
-      case Throwable report when reports.contains(report) ->
-          Stream.concat(
-              Stream.ofNullable(report.getCause()), Arrays.stream(report.getSuppressed()));
-      default -> Stream.of(late);
+      Arrays.stream(wrapper.getSuppressed()).forEach(failures);
+      cause = wrapper.getCause();
+    }
+    return switch (cause) {
+      case InterruptedException echo -> {
+        Arrays.stream(echo.getSuppressed()).forEach(failures);
+        yield failures.build();
+      }
+      case Throwable report when reports.contains(report) -> {
+        Stream.ofNullable(report.getCause()).forEach(failures);
+        Arrays.stream(report.getSuppressed()).forEach(failures);
+        yield failures.build();
+      }
+      case null, default -> Stream.of(late);
     };
   }
 

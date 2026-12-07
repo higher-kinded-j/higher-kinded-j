@@ -13,6 +13,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.UnaryOperator;
 import org.higherkindedj.hkt.vtask.VTask;
+import org.jspecify.annotations.Nullable;
 
 /** Synchronises a cancellation test with a thread's timed wait. */
 public final class TimedWait {
@@ -32,8 +33,22 @@ public final class TimedWait {
     return expire(task, armed -> armed.timeout(Duration.ZERO));
   }
 
+  /** Times out the outer task once both it and the inner worker are in their timed waits. */
+  public static TimeoutException expireAfterInnerWait(
+      VTask<?> task, CompletableFuture<Thread> innerWorker) throws Exception {
+    return expire(task, armed -> armed.timeout(Duration.ZERO), innerWorker);
+  }
+
   /** Runs the task behind a wrapper that applies a zero timeout. */
   public static <A> TimeoutException expire(VTask<A> task, UnaryOperator<VTask<A>> withZeroTimeout)
+      throws Exception {
+    return expire(task, withZeroTimeout, null);
+  }
+
+  private static <A> TimeoutException expire(
+      VTask<A> task,
+      UnaryOperator<VTask<A>> withZeroTimeout,
+      @Nullable CompletableFuture<Thread> innerWorker)
       throws Exception {
     CompletableFuture<Thread> timedWorker = new CompletableFuture<>();
     FutureTask<Void> relay =
@@ -41,6 +56,9 @@ public final class TimedWait {
             () -> {
               Thread worker = timedWorker.get();
               try {
+                if (innerWorker != null) {
+                  awaitTimedWait(innerWorker.get(5, TimeUnit.SECONDS));
+                }
                 awaitTimedWait(worker);
               } finally {
                 worker.interrupt();

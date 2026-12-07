@@ -90,7 +90,7 @@ class TimeoutInterruptionTest {
 
   @Test
   @DisplayName(
-      "06 The builder fallback still handles an interrupted permit wait and preserves the status")
+      "The builder fallback still handles an interrupted permit wait and preserves the status")
   void builderBulkheadFallback() throws Exception {
     withHeldPermit(
         bulkhead -> {
@@ -209,11 +209,12 @@ class TimeoutInterruptionTest {
   }
 
   @Test
-  @DisplayName("A wrapped retry report leaves both failures from cleanup on the timeout")
-  void timeoutKeepsCleanupOnTheReportAndItsWrapper() throws Exception {
+  @DisplayName("A doubly wrapped retry report leaves every real failure on the timeout")
+  void timeoutKeepsFailuresFromDoublyWrappedRetry() throws Exception {
     IOException last = new IOException("connection reset");
     IllegalStateException rollback = new IllegalStateException("rollback failed");
     IllegalStateException release = new IllegalStateException("release failed");
+    IllegalStateException close = new IllegalStateException("close failed");
     VTask<String> retried = Retry.retryTask(VTask.fail(last), POLICY);
     VTask<String> wrapped =
         () -> {
@@ -221,15 +222,77 @@ class TimeoutInterruptionTest {
             return retried.execute();
           } catch (RetryExhaustedException report) {
             report.addSuppressed(rollback);
-            VTaskExecutionException outer = new VTaskExecutionException(report);
-            outer.addSuppressed(release);
+            VTaskExecutionException inner = new VTaskExecutionException(report);
+            inner.addSuppressed(release);
+            VTaskExecutionException outer = new VTaskExecutionException(inner);
+            outer.addSuppressed(close);
             throw outer;
           }
         };
 
     TimeoutException failure = TimedWait.expire(wrapped);
 
-    assertThat(failure.getSuppressed()).containsExactlyInAnyOrder(last, rollback, release);
+    assertThat(failure.getSuppressed()).containsExactly(close, release, last, rollback);
+  }
+
+  @Test
+  @DisplayName("An outer timeout keeps the last attempt when it stops an inner retry")
+  void outerTimeoutKeepsLastFailureFromInnerRetry() throws Exception {
+    CompletableFuture<Thread> backoffWorker = new CompletableFuture<>();
+    IOException last = new IOException("connection reset");
+    RetryPolicy policy = POLICY.onRetry(event -> backoffWorker.complete(Thread.currentThread()));
+    VTask<String> inner = Retry.retryTask(VTask.<String>fail(last), policy).timeout(GUARD_WAIT);
+
+    TimeoutException failure =
+        TimedWait.expireAfterInnerWait(wrapTimeoutFailure(inner), backoffWorker);
+
+    assertThat(failure.getSuppressed()).containsExactly(last);
+  }
+
+  @Test
+  @DisplayName("An outer timeout treats a stopped permit wait as part of its cancellation")
+  void outerTimeoutFiltersInnerPermitWait() throws Exception {
+    withHeldPermit(
+        bulkhead -> {
+          CompletableFuture<Thread> permitWorker = new CompletableFuture<>();
+          VTask<String> guarded = bulkhead.protect(VTask.succeed("value"));
+          VTask<String> waiting =
+              () -> {
+                permitWorker.complete(Thread.currentThread());
+                return guarded.execute();
+              };
+          VTask<String> inner = waiting.timeout(GUARD_WAIT);
+
+          TimeoutException failure =
+              TimedWait.expireAfterInnerWait(wrapTimeoutFailure(inner), permitWorker);
+
+          assertThat(failure.getSuppressed()).isEmpty();
+        });
+  }
+
+  @Test
+  @DisplayName("A wrapper with a cyclic cause is kept as a failure")
+  void timeoutKeepsCyclicWrapper() throws Exception {
+    VTaskExecutionException wrapper =
+        new VTaskExecutionException(new IOException("cyclic cause")) {
+          @Override
+          public synchronized Throwable getCause() {
+            return this;
+          }
+        };
+    VTask<String> failsWhenCancelled =
+        () -> {
+          try {
+            Thread.sleep(GUARD_WAIT);
+            return "completed";
+          } catch (InterruptedException cancellation) {
+            throw wrapper;
+          }
+        };
+
+    TimeoutException failure = TimedWait.expire(failsWhenCancelled);
+
+    assertThat(failure.getSuppressed()).containsExactly(wrapper);
   }
 
   @Test
@@ -273,6 +336,17 @@ class TimeoutInterruptionTest {
         .satisfies(
             failure -> assertThat(((RetryExhaustedException) failure).getAttempts()).isOne());
     assertThat(observed.interrupted()).isTrue();
+  }
+
+  private static <A> VTask<A> wrapTimeoutFailure(VTask<A> timed) {
+    return () -> {
+      try {
+        // run() wraps the inner timeout's interrupt before the caller adds its own wrapper.
+        return timed.run();
+      } catch (VTaskExecutionException failure) {
+        throw new VTaskExecutionException(failure);
+      }
+    };
   }
 
   private static Observed interruptWhileWaiting(VTask<?> task) throws Exception {
