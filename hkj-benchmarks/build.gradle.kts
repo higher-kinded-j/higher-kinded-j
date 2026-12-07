@@ -47,12 +47,26 @@ tasks.named<JavaCompile>("jmhCompileGeneratedClasses") {
   options.compilerArgs.addAll(listOf("--enable-preview"))
 }
 
+// The benchmark assertion tests read the results of the last jmh run, and a run with -Pincludes
+// writes only part of the suite there. So they run only when asked for: by path, as
+// :hkj-benchmarks:test, or through benchmarkValidation or releaseReadiness, which run the whole
+// suite first. Any other build leaves them out, whatever the results file holds; asked for with
+// no results, they fail and say to run jmh first
+val benchmarkAssertionsAskedFor =
+  gradle.startParameter.taskNames.any {
+    it.removePrefix(":") in setOf("hkj-benchmarks:test", "benchmarkValidation", "releaseReadiness")
+  }
+
 // Enable JUnit 6 for test discovery
 tasks.test {
   useJUnitPlatform()
-  // Benchmark assertion tests require JMH results to be present.
-  // Skip them during normal builds; run via benchmarkValidation or releaseReadiness.
-  onlyIf { project.file("${layout.buildDirectory.get()}/reports/jmh/results.json").exists() }
+  onlyIf("the benchmark assertions are asked for") { benchmarkAssertionsAskedFor }
+  // The results are what the tests check, so new results run them again rather than leaving
+  // the task up to date
+  inputs
+    .files(layout.buildDirectory.file("reports/jmh/results.json"))
+    .withPropertyName("jmhResults")
+    .withPathSensitivity(PathSensitivity.NONE)
 }
 
 // Compile the benchmarks, and the harness JMH generates for them, in every build, so a change
