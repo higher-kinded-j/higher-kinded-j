@@ -15,7 +15,8 @@ static final String USAGE =
     Usage: java hkj-benchmarks/BenchmarkAB.java <base> <benchmarks> [options] [-- <JMH options>]
 
       <base>        the commit to compare the working tree against, such as main or HEAD~1
-      <benchmarks>  a JMH regular expression, such as 'VTaskBenchmark|IOBenchmark.run'
+      <benchmarks>  a JMH regular expression, found anywhere in a benchmark's full name, such
+                    as 'EitherBenchmark|MaybeBenchmark' or '\\.VTaskBenchmark\\.'
 
     Options:
       --rounds N         how many times each side runs, taking turns (default 4, at least 3);

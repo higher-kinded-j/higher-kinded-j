@@ -283,11 +283,13 @@ This runs with `chainDepth=10000` and `recursionDepth=10000` for thorough stack-
 
 ### Compare Two Commits
 
-To show what a change does to the benchmarks, compare the working tree with the commit it starts from:
+To show what a change does to the benchmarks, compare the working tree with the commit your branch starts from:
 
 ```bash
-java hkj-benchmarks/BenchmarkAB.java main 'VTaskBenchmark|IOBenchmark.run'
+java hkj-benchmarks/BenchmarkAB.java "$(git merge-base main HEAD)" 'EitherBenchmark|MaybeBenchmark'
 ```
+
+The pattern is a JMH regular expression, found anywhere in a benchmark's full name, so `VTaskBenchmark` alone also selects `ForPathVTaskBenchmark`; `\.VTaskBenchmark\.` selects the one class.
 
 The script needs only the JDK. It builds both sides' JMH jars, the base's in a temporary worktree, and runs them in turns, four times each by default, with the gc profiler. By default the base builds with the working tree's benchmark sources, so a benchmark you add with the change runs on both sides; `--base-benchmarks` keeps the base's own.
 
