@@ -270,6 +270,7 @@ class HkjClientDecoderTest {
                 assertThat(ex.responseBody()).isEqualTo(body);
               });
     }
+    
     @Test
     @DisplayName("keeps its status, body and Retry-After through serialisation")
     void keepsItsStateThroughSerialisation() throws Exception {
