@@ -19,6 +19,8 @@ To try them, depend on `0.7.0-SNAPSHOT` from the snapshots repository, as [Gradl
 
 ## Optics {#optics}
 
+- **`@GeneratePrisms` covers an enum whose constants have bodies** ([#1711](https://github.com/higher-kinded-j/higher-kinded-j/issues/1711)). A constant with a body makes its enum implicitly sealed, so the generated `XPrisms` class had no prisms at all. It now has one for each constant, as `@ImportOptics` already gave. `@GenerateErrorEnvelope` now refuses such an enum variant as an enum, rather than as a sub-hierarchy to flatten.
+
 ---
 
 ## Effect Paths {#effect-paths}

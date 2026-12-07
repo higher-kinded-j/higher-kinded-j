@@ -112,8 +112,16 @@ public class PrismProcessor extends AbstractProcessor {
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
             .addMethod(MethodSpec.constructorBuilder().addModifiers(Modifier.PRIVATE).build());
 
-    // Handle Sealed Interfaces
-    if (sumTypeElement.getModifiers().contains(Modifier.SEALED)) {
+    // An enum first: one whose constants have bodies is implicitly sealed (JLS 8.9), and its
+    // permitted subclasses are those bodies, not its constants.
+    if (sumTypeElement.getKind() == ElementKind.ENUM) {
+      for (VariableElement enumConstant : SubtypePrismGenerator.enumConstantsOf(sumTypeElement)) {
+        prismsClassBuilder.addMethod(
+            SubtypePrismGenerator.enumConstantPrismMethodFor(
+                processingEnv.getElementUtils(), sumTypeElement, enumConstant));
+      }
+    } else if (sumTypeElement.getModifiers().contains(Modifier.SEALED)) {
+      // Handle Sealed Interfaces
       for (var permittedSubclass : sumTypeElement.getPermittedSubclasses()) {
         var subtypeElement =
             (TypeElement) processingEnv.getTypeUtils().asElement(permittedSubclass);
@@ -128,14 +136,6 @@ public class PrismProcessor extends AbstractProcessor {
         if (prism != null) {
           prismsClassBuilder.addMethod(prism);
         }
-      }
-    }
-    // Handle Enums
-    else if (sumTypeElement.getKind() == ElementKind.ENUM) {
-      for (VariableElement enumConstant : SubtypePrismGenerator.enumConstantsOf(sumTypeElement)) {
-        prismsClassBuilder.addMethod(
-            SubtypePrismGenerator.enumConstantPrismMethodFor(
-                processingEnv.getElementUtils(), sumTypeElement, enumConstant));
       }
     }
 
