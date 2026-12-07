@@ -8,6 +8,7 @@ import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.Types;
+import org.higherkindedj.optics.processing.internal.Diagnostics;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
 
 /**
@@ -71,7 +72,7 @@ final class RefusalWording {
 
   /** Names as a sentence lists them: {@code 'a()'}, {@code 'a()' and 'b()'}, or with commas. */
   static String listed(List<String> names) {
-    return ProcessorUtils.joinNames(names, "and");
+    return Diagnostics.joinNames(names, "and");
   }
 
   /**
@@ -89,7 +90,7 @@ final class RefusalWording {
    */
   private static String rebuildWith(String source, String tag, List<String> strategies) {
     List<String> others = strategies.stream().filter(strategy -> !strategy.equals(tag)).toList();
-    return "rebuild '" + source + "' with " + ProcessorUtils.joinNames(others, "or");
+    return "rebuild '" + source + "' with " + Diagnostics.joinNames(others, "or");
   }
 
   /**

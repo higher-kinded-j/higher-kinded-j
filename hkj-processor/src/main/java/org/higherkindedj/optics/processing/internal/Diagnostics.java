@@ -363,6 +363,26 @@ public final class Diagnostics {
   }
 
   /**
+   * Lists names as a sentence does, for example {@code a}, {@code a and b}, or {@code a, b and c}.
+   *
+   * @param names the names to list, in order; must not be null or empty
+   * @param conjunction the word before the last name, such as {@code and} or {@code or}; must not
+   *     be null
+   * @return the names as one phrase
+   */
+  public static String joinNames(List<String> names, String conjunction) {
+    Objects.requireNonNull(names, "names must not be null");
+    Objects.requireNonNull(conjunction, "conjunction must not be null");
+    return names.size() == 1
+        ? names.getFirst()
+        : String.join(", ", names.subList(0, names.size() - 1))
+            + " "
+            + conjunction
+            + " "
+            + names.getLast();
+  }
+
+  /**
    * Joins the three parts after the annotation tag: {@code "@Tag: what why fix"}.
    *
    * @param annotation the annotation tag; must not be null

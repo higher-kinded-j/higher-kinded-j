@@ -688,7 +688,7 @@ final class ConstructorOrderChecks {
         "The generated call '"
             + call
             + "' cannot choose between "
-            + ProcessorUtils.joinNames(signatures, "and")
+            + Diagnostics.joinNames(signatures, "and")
             + ".",
         "Each of them takes "
             + taken

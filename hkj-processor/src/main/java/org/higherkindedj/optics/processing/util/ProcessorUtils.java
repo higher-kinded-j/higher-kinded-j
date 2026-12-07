@@ -79,23 +79,6 @@ public final class ProcessorUtils {
   }
 
   /**
-   * Lists names as a sentence does, for example {@code a}, {@code a and b}, or {@code a, b and c}.
-   *
-   * @param names the names to list; must not be empty
-   * @param conjunction the word before the last name, such as {@code and} or {@code or}
-   * @return the names in their original order
-   */
-  public static String joinNames(List<String> names, String conjunction) {
-    return names.size() == 1
-        ? names.getFirst()
-        : String.join(", ", names.subList(0, names.size() - 1))
-            + " "
-            + conjunction
-            + " "
-            + names.getLast();
-  }
-
-  /**
    * Resolves a wildcard type to its effective type for focus extraction.
    *
    * <ul>
