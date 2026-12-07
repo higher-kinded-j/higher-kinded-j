@@ -1,6 +1,6 @@
 ---
 name: hkj-spring
-description: "Higher-Kinded-J Spring Boot integration (hkj-spring-boot-starter). Use PROACTIVELY whenever the working file or task involves: (1) a Spring controller method (@RestController / @GetMapping / @PostMapping / @PutMapping / @PatchMapping / @DeleteMapping) that returns Either, Validated, EitherOrBoth, EitherOrBothPath, EitherPath, MaybePath, ValidationPath, TryPath, IOPath, CompletableFuturePath, VTaskPath, VStreamPath, or FreePath, including a sparse PATCH via @GenerateMapping on an UpdateSpec (updateFrom returning Edits.Accumulated); (2) a sealed interface or sealed hierarchy named DomainError / *Error / *Failure used as the Left of an Either; (3) Jackson 3.x / tools.jackson serialisation of HKJ types, including EitherOrBoth, NonEmptyList and a nested Unit; (4) any application.yml / application.properties key under hkj.web.* (including hkj.web.either-or-both-path-enabled and hkj.web.validation-field-error-status), hkj.json.*, hkj.validation.*, hkj.async.*, hkj.virtual-threads.*, hkj.actuator.*, hkj.security.*, or hkj.effect-boundary.*; (5) mapping a domain error to an HTTP status code, including 4xx/5xx codes outside the heuristic table (409 Conflict, 422 Unprocessable Content, 429 Too Many Requests, 503 Service Unavailable); (6) @ErrorStatus, HttpStatusCarrier, ErrorStatusResolver, ErrorStatusCodeStrategy, ErrorStatusCodeMapper, DefaultErrorStatusCodeStrategy, or HttpHeaderCarrier (Retry-After, WWW-Authenticate, Location); (7) @WebMvcTest slices that need HkjAutoConfiguration / HkjJacksonAutoConfiguration / HkjWebMvcAutoConfiguration imported; (8) EffectBoundary, @Interpreter, @EnableEffectBoundary, @EffectTest, or returning FreePath from a controller; (9) auto-configuration questions about the starter; (10) calling another service over HTTP and keeping the typed error: @HkjHttpClient on a @HttpExchange interface whose methods return EitherPath / VTaskPath<Either> / MaybePath; spring.http.serviceclient.* configuration (base-url, timeouts) for the client; hkj.client.status-error-mappings; @OnStatus(value=, error=); ResponseErrorDecoder / ResponseErrorDecoderFactory / HkjClientExchange / ClientErrorResponse.retryAfter; decoding the {\"success\":false,\"error\":…} envelope back into a typed error; or a generated <Name>HttpExchange / <Name>Client / <Name>ClientConfiguration."
+description: "Higher-Kinded-J Spring Boot integration (hkj-spring-boot-starter). Use PROACTIVELY whenever the working file or task involves: (1) a Spring controller method (@RestController / @GetMapping / @PostMapping / @PutMapping / @PatchMapping / @DeleteMapping) that returns Either, Validated, EitherOrBoth, EitherOrBothPath, EitherPath, MaybePath, ValidationPath, TryPath, IOPath, CompletableFuturePath, VTaskPath, VStreamPath, or FreePath, including a sparse PATCH via @GenerateMapping on an UpdateSpec (updateFrom returning Edits.Accumulated); (2) a sealed interface or sealed hierarchy named DomainError / *Error / *Failure used as the Left of an Either; (3) Jackson 3.x / tools.jackson serialisation of HKJ types, including EitherOrBoth, NonEmptyList and a nested Unit; (4) any application.yml / application.properties key under hkj.web.* (including hkj.web.either-or-both-path-enabled and hkj.web.validation-field-error-status), hkj.json.*, hkj.validation.*, hkj.async.*, hkj.virtual-threads.*, hkj.actuator.*, hkj.security.*, or hkj.effect-boundary.*; (5) mapping a domain error to an HTTP status code, including 4xx/5xx codes outside the heuristic table (409 Conflict, 422 Unprocessable Content, 429 Too Many Requests, 503 Service Unavailable); (6) @ErrorStatus, HttpStatusCarrier, ErrorStatusResolver, ErrorStatusCodeStrategy, ErrorStatusCodeMapper, DefaultErrorStatusCodeStrategy, or HttpHeaderCarrier (Retry-After, WWW-Authenticate, Location); (7) @WebMvcTest slice tests, which load HkjAutoConfiguration / HkjJacksonAutoConfiguration / HkjWebMvcAutoConfiguration with no @ImportAutoConfiguration, and @JsonTest slices, which load HkjJacksonAutoConfiguration; (8) EffectBoundary, @Interpreter, @EnableEffectBoundary, @EffectTest, or returning FreePath from a controller; (9) auto-configuration questions about the starter; (10) calling another service over HTTP and keeping the typed error: @HkjHttpClient on a @HttpExchange interface whose methods return EitherPath / VTaskPath<Either> / MaybePath; spring.http.serviceclient.* configuration (base-url, timeouts) for the client; hkj.client.status-error-mappings; @OnStatus(value=, error=); ResponseErrorDecoder / ResponseErrorDecoderFactory / HkjClientExchange / ClientErrorResponse.retryAfter; decoding the {\"success\":false,\"error\":…} envelope back into a typed error; or a generated <Name>HttpExchange / <Name>Client / <Name>ClientConfiguration."
 ---
 
 # Higher-Kinded-J Spring Boot Integration
@@ -346,8 +346,8 @@ public EitherOrBothPath<NonEmptyList<String>, Report> buildReport(String id) {
 ```
 
 Toggle with `hkj.web.either-or-both-path-enabled` (default `true`). Handler:
-`EitherOrBothPathReturnValueHandler`, wired by `HkjWebMvcAutoConfiguration`, so a `@WebMvcTest`
-slice needs the usual `@ImportAutoConfiguration` (see [Testing](#testing)).
+`EitherOrBothPathReturnValueHandler`, wired by `HkjWebMvcAutoConfiguration`, which a `@WebMvcTest`
+slice loads by itself (see [Testing](#testing)).
 
 ### CompletableFuturePath: Async
 
@@ -423,7 +423,7 @@ public interface UserClientApi {
     EitherPath<ApiError, UserDto> getUser(@PathVariable String id);   // 2xx -> Right, 4xx/5xx -> Left(decoded)
 
     @PostExchange
-    VTaskPath<Either<ApiError, UserDto>> create(@RequestBody UserDto body);  // deferred: withRetry/timeout/...
+    VTaskPath<Either<ApiError, UserDto>> create(@RequestBody UserDto body);  // deferred: breaker/timeout/...
 }
 ```
 
@@ -487,14 +487,20 @@ Wholesale: define a `ResponseErrorDecoder` / `ResponseErrorDecoderFactory` bean 
 <!-- verify -->
 ```java
 Either<ApiError, UserDto> result =
-    userClientApi.create(body)
-        .withRetry(RetryPolicy.exponentialBackoffWithJitter(3, Duration.ofMillis(100)))
+    userClientApi.create(body)          // a POST: breaker and timeout, but no retry
         .withCircuitBreaker(breaker)
         .timeout(Duration.ofSeconds(2))
         .unsafeRun();
 ```
 
-`Retry-After` is a **hook**, not automatic: a custom decoder reads `ClientErrorResponse.retryAfter()` and feeds it into the retry policy. Consume an SSE endpoint with `HkjClientExchange.vstream(source, ElementType.class, jsonMapper)` -> `VStreamPath<T>` (draining it, a failure, or stopping early with `take(n)`, `headOption()` or `find(...)` closes the response).
+Retry only a call that is safe to repeat, such as a GET. To wait as long as a 429 or 503's `Retry-After` asks:
+
+- **A body that decodes** becomes a `Left` carrying what the server sent, such as `MfaThrottledError(int retryAfterSeconds)`. Read its wait with the typed retry: `EitherPath.withRetry(() -> userClientApi.getUser(id), retryOn, delayHint, policy)` for an `EitherPath` method, or `Path.vresult(path.run()).withRetry(retryOn, delayHint, policy)` for a `VTaskPath<Either<E, T>>` one.
+- **A body that does not decode** raises `ResponseErrorDecodeException`, which keeps the header. Give the policy `.delayFrom(RetryAfterHint::read)`, capped by `withMaxDelay`.
+- **A body that leaves the wait out** needs a custom decoder copying `ClientErrorResponse.retryAfter()` into the error. A JSON object body usually decodes, so a gateway's JSON 429 needs one too. A `Unit` error type has nowhere to keep the wait: declare an error type that carries it, or have the custom decoder throw `new ResponseErrorDecodeException(response, null)` for a 429 or 503, which `delayFrom(RetryAfterHint::read)` reads.
+- **A `MaybePath` method's 429 or 503** propagates as Spring's `RestClientResponseException`, with no hint. Read its header with `new ClientErrorResponse(e.getStatusCode(), null, e.getResponseHeaders()).retryAfter()`.
+
+Consume an SSE endpoint with `HkjClientExchange.vstream(source, ElementType.class, jsonMapper)` -> `VStreamPath<T>` (draining it, a failure, or stopping early with `take(n)`, `headOption()` or `find(...)` closes the response).
 
 ### Gotchas
 
@@ -615,24 +621,26 @@ Once all endpoints are migrated, remove exception handlers.
 
 ## Testing
 
-> **Heads up: `@WebMvcTest` does not load third-party auto-configurations.**
-> The hkj-spring-boot-starter registers `HkjJacksonAutoConfiguration` (for the
-> `Either` / `Validated` JSON shape) and `HkjWebMvcAutoConfiguration` (for the
-> `*ReturnValueHandler`s and HTTP status-code mapping) via
-> `META-INF/spring/org.springframework.boot.autoconfigure.AutoConfiguration.imports`.
-> `@WebMvcTest` slices those out, so without explicit imports MockMvc sees a
-> raw serialised `Either` and no status mapping. Add the three auto-configs
-> below to restore production behaviour inside the slice. A slice does not scan
-> your own configuration either, so also `@Import` any class declaring
-> `ErrorStatusResolver` beans; `@ErrorStatus` and `HttpStatusCarrier` need nothing.
+> **A `@WebMvcTest` slice needs no Higher-Kinded-J configuration.** The starter
+> registers its web and Jackson auto-configuration with Spring Boot's slices, in
+> `META-INF/spring/org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureWebMvc.imports`
+> and `META-INF/spring/org.springframework.boot.test.autoconfigure.json.AutoConfigureJson.imports`.
+> A `@WebMvcTest` slice therefore has the `*ReturnValueHandler`s, the HTTP
+> status-code mapping and the `Either` / `Validated` JSON shape, and a
+> `@JsonTest` slice has the Jackson module alone. Take `HkjAutoConfiguration`,
+> `HkjJacksonAutoConfiguration` and `HkjWebMvcAutoConfiguration` out of a
+> `@WebMvcTest`'s `@ImportAutoConfiguration`, keeping whatever else it lists;
+> one left in place is harmless. A `@JsonTest` that injects `HkjProperties`
+> keeps its import of `HkjAutoConfiguration`. A slice does not scan your own configuration, so `@Import` any
+> class declaring `ErrorStatusResolver` or `ErrorStatusCodeStrategy` beans;
+> `@ErrorStatus` and `HttpStatusCarrier` need nothing. A slice ignores
+> `@SpringBootApplication(exclude = ...)`, so exclude a starter class in
+> `spring.autoconfigure.exclude` to keep the slice in step with the
+> application. To leave the handlers out of one test, use
+> `@WebMvcTest(excludeAutoConfiguration = HkjWebMvcAutoConfiguration.class)`.
 
 ```java
 @WebMvcTest(UserController.class)
-@ImportAutoConfiguration({
-    HkjAutoConfiguration.class,           // binds HkjProperties
-    HkjJacksonAutoConfiguration.class,    // HkjJacksonModule → Either/Validated JSON shape
-    HkjWebMvcAutoConfiguration.class      // return-value handlers + status mapping
-})
 class UserControllerTest {
 
     @Autowired MockMvc mockMvc;

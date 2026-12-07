@@ -3,8 +3,11 @@
 package org.higherkindedj.spring.web.returnvalue;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.*;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.spi.ILoggingEvent;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.PrintWriter;
 import java.io.StringWriter;
@@ -355,6 +358,78 @@ class IOPathReturnValueHandlerTest {
     @Override
     public Map<String, String> headers() {
       return Map.of("Retry-After", Integer.toString(seconds));
+    }
+  }
+
+  @Nested
+  @DisplayName("Logging a failure by the status it is written with")
+  class FailureLoggingTests {
+
+    @Test
+    @DisplayName("A declared status outside 100 to 999 logs the original failure at ERROR")
+    void outOfRangeDeclaredStatusLogsTheOriginalFailure() {
+      IOPath<TestUser> path =
+          Path.io(
+              () -> {
+                throw new OutOfRangeFailure();
+              });
+
+      try (CapturedLog log = CapturedLog.of(IOPathReturnValueHandler.class)) {
+        assertThatThrownBy(
+                () -> handler.handleReturnValue(path, returnType, mavContainer, webRequest))
+            .isInstanceOf(RuntimeException.class)
+            .hasMessage(FailureLog.WRITE_FAILED)
+            .hasCauseInstanceOf(IllegalStateException.class);
+
+        assertThat(log.events()).hasSize(1);
+        ILoggingEvent event = log.events().get(0);
+        assertThat(event.getLevel()).isEqualTo(Level.ERROR);
+        assertThat(event.getThrowableProxy().getClassName())
+            .isEqualTo(OutOfRangeFailure.class.getName());
+      }
+    }
+
+    @Test
+    @DisplayName("A declared 4xx is one WARN line naming the type, the message and the status")
+    void declared4xxLogsOneWarnLine() throws Exception {
+      IOPath<TestUser> path =
+          Path.io(
+              () -> {
+                throw new ConflictFailure();
+              });
+
+      try (CapturedLog log = CapturedLog.of(IOPathReturnValueHandler.class)) {
+        handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+
+        assertThat(log.events()).hasSize(1);
+        ILoggingEvent event = log.events().get(0);
+        assertThat(event.getLevel()).isEqualTo(Level.WARN);
+        assertThat(event.getFormattedMessage())
+            .contains(ConflictFailure.class.getName())
+            .contains("409")
+            .contains("conflict");
+        assertThat(event.getThrowableProxy()).isNull();
+      }
+    }
+
+    @Test
+    @DisplayName("A 5xx is still an ERROR with its stack trace")
+    void serverErrorStaysAtError() throws Exception {
+      IOPath<TestUser> path =
+          Path.io(
+              () -> {
+                throw new UnavailableFailure();
+              });
+
+      try (CapturedLog log = CapturedLog.of(IOPathReturnValueHandler.class)) {
+        handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+
+        assertThat(log.events()).hasSize(1);
+        ILoggingEvent event = log.events().get(0);
+        assertThat(event.getLevel()).isEqualTo(Level.ERROR);
+        assertThat(event.getThrowableProxy().getClassName())
+            .isEqualTo(UnavailableFailure.class.getName());
+      }
     }
   }
 

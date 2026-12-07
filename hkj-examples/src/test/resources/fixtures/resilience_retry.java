@@ -9,6 +9,7 @@
 
 import java.io.IOException;
 import java.time.Duration;
+import java.util.Optional;
 import java.util.concurrent.TimeoutException;
 import org.higherkindedj.hkt.effect.EitherPath;
 import org.higherkindedj.hkt.effect.IOPath;
@@ -17,6 +18,7 @@ import org.higherkindedj.hkt.effect.VResultPath;
 import org.higherkindedj.hkt.effect.VTaskPath;
 import org.higherkindedj.hkt.either.Either;
 import org.higherkindedj.hkt.resilience.Retry;
+import org.higherkindedj.hkt.resilience.RetryAfterHint;
 import org.higherkindedj.hkt.resilience.RetryExhaustedException;
 import org.higherkindedj.hkt.resilience.RetryPolicy;
 import org.higherkindedj.hkt.vtask.VTask;
@@ -38,6 +40,13 @@ sealed interface OrderError {
   record SystemError(String detail) implements OrderError {}
 
   record OutOfStock(String sku) implements OrderError {}
+
+  record Unavailable(Duration retryAfter) implements OrderError, RetryAfterHint {
+    @Override
+    public Optional<Duration> retryAfterHint() {
+      return Optional.of(retryAfter);
+    }
+  }
 }
 
 final class HttpException extends RuntimeException {

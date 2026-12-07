@@ -41,8 +41,9 @@ public interface UserClientApi {
   EitherPath<ApiError, UserDto> getUser(@PathVariable String id);
 
   /**
-   * Creates a user, deferred on a virtual thread so callers can layer {@code withRetry}/{@code
-   * withCircuitBreaker}/{@code timeout} on the result before running it.
+   * Creates a user, deferred on a virtual thread so callers can layer {@code withCircuitBreaker} or
+   * {@code timeout} on the result before running it. A POST is not safe to repeat, so do not layer
+   * {@code withRetry} on it.
    */
   @PostExchange
   VTaskPath<Either<ApiError, UserDto>> create(@RequestBody NewUser body);

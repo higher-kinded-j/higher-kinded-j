@@ -36,7 +36,7 @@ error: incompatible types: cannot infer type-variable(s) B
             ^
     (argument mismatch; bad return type in lambda expression
       MaybePath<User> cannot be converted to Chainable<? extends EitherPath<? extends AppError,?>,B>)
-error: Path type mismatch in via(): expected EitherPath but received MaybePath. Each Path type can only chain with the same type. Use conversion methods like toEitherPath() to convert.
+error: Path type mismatch in via(): expected EitherPath but received MaybePath. Each Path type can only chain with the same type. Use conversion methods like toEitherPath(...) to convert.
 ```
 
 The second error is the checker's. It names the fix beside javac's

@@ -51,6 +51,7 @@ Resilience wraps a *computation*. The lazy carriers (`IOPath`, `VTaskPath`, `VRe
 |---------|--------------------------|------------------------------|
 | Retry on thrown exceptions | `path.withRetry(policy)` | `EitherPath.withRetry(() -> step(), policy)` |
 | Railway-aware retry (typed errors opt in) | `vresultPath.withRetry(retryOn, policy)` | `EitherPath.withRetry(() -> step(), retryOn, policy)` |
+| Retry as long as a typed error asks | `vresultPath.withRetry(retryOn, delayHint, policy)` | `EitherPath.withRetry(() -> step(), retryOn, delayHint, policy)` |
 | Time budget | `path.withTimeout(duration)` / `vresultPath.withTimeout(duration, onTimeout)` | `EitherPath.withTimeout(() -> step(), duration, onTimeout)` |
 | Circuit breaker | `path.withCircuitBreaker(breaker)` / `vresultPath.withCircuitBreaker(breaker, onOpen)` | `EitherPath.withCircuitBreaker(() -> step(), breaker[, onOpen])` |
 | Bulkhead | `path.withBulkhead(bulkhead)` / `vresultPath.withBulkhead(bulkhead, onFull)` | `EitherPath.withBulkhead(() -> step(), bulkhead[, onFull])` |

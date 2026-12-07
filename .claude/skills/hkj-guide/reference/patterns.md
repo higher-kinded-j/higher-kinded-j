@@ -218,6 +218,7 @@ IOPath<Data> robust = fetchFromPrimary()
 | Exponential | `RetryPolicy.exponentialBackoff(n, initial)` | Unknown recovery time |
 | Jittered | `RetryPolicy.exponentialBackoffWithJitter(n, initial)` | Multiple clients retrying |
 | Cap delay | `.withMaxDelay(duration)` | Prevent unbounded waits |
+| Server's wait | `.delayFrom(RetryAfterHint::read)` | Honour a `Retry-After` or an open circuit's time left |
 | Filter | `.retryOn(Class)` / `.retryIf(pred)` | Selective retry |
 
 ### Error Handling Summary

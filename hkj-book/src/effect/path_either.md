@@ -179,7 +179,7 @@ pipeline.via(order ->
     EitherPath.withRetry(() -> reserveInventory(order), isTransient, policy));
 ```
 
-`withRetry(step, policy)` (without the predicate) retries thrown exceptions only: the pure railway default. Do not wrap non-idempotent steps (a payment) in retry: the whole supplier is re-invoked. See [Resilience Patterns](../resilience/ch_intro.md) for the full treatment, including the per-carrier availability table.
+`withRetry(step, policy)` (without the predicate) retries thrown exceptions only: the pure railway default. `withRetry(step, retryOn, delayHint, policy)` waits as long as a selected `Left` asks, up to the policy's `maxDelay`, as [A Wait the Typed Error Carries](../resilience/retry.md#a-wait-the-typed-error-carries) shows. Do not wrap non-idempotent steps (a payment) in retry: the whole supplier is re-invoked. See [Resilience Patterns](../resilience/ch_intro.md) for the full treatment, including the per-carrier availability table.
 
 ---
 

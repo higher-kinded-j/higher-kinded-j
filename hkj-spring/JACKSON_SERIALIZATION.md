@@ -313,21 +313,22 @@ public class JacksonConfig {
 
 ### Disabling Auto-Configuration
 
-To disable the Jackson auto-configuration:
+To disable the Jackson auto-configuration, name it in `spring.autoconfigure.exclude`. The application and its `@WebMvcTest` and `@JsonTest` slices all read this property:
+
+```yaml
+spring:
+  autoconfigure:
+    exclude:
+      - org.higherkindedj.spring.autoconfigure.HkjJacksonAutoConfiguration
+```
+
+An exclusion on the application class works for the running application, but a test slice does not read it, so the slice carries the module regardless:
 
 ```java
 @SpringBootApplication(exclude = {HkjJacksonAutoConfiguration.class})
 public class MyApplication {
     // ...
 }
-```
-
-Or in `application.yml`:
-```yaml
-spring:
-  autoconfigure:
-    exclude:
-      - org.higherkindedj.spring.autoconfigure.HkjJacksonAutoConfiguration
 ```
 
 ## Advanced Usage

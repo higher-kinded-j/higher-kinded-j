@@ -99,8 +99,10 @@ public class TryPathReturnValueHandler implements HandlerMethodReturnValueHandle
     path.run()
         .fold(
             throwable -> {
-              log.error("TryPath failure in controller method", throwable);
-              writeFailureResponse(throwable, response);
+              int status =
+                  FailureLog.failed(
+                      log, "TryPath failure in controller method", throwable, failureStatus);
+              writeFailureResponse(throwable, response, status);
               return null;
             },
             value -> {
@@ -114,10 +116,10 @@ public class TryPathReturnValueHandler implements HandlerMethodReturnValueHandle
    *
    * @param throwable the exception that occurred
    * @param response the HTTP response
+   * @param status the HTTP status code the failure was logged and is written with
    */
-  private void writeFailureResponse(Throwable throwable, HttpServletResponse response) {
+  private void writeFailureResponse(Throwable throwable, HttpServletResponse response, int status) {
     try {
-      int status = ErrorResponseStatus.declaredBy(throwable).orElse(failureStatus);
       response.setStatus(status);
       ErrorResponseHeaders.applyTo(throwable, response);
       if (JsonResponses.isBodilessStatus(status)) {
@@ -143,7 +145,7 @@ public class TryPathReturnValueHandler implements HandlerMethodReturnValueHandle
 
       objectWriter.writeValue(response.getWriter(), errorBody);
     } catch (Exception e) {
-      throw new RuntimeException("Failed to write failure response", e);
+      throw new RuntimeException(FailureLog.WRITE_FAILED, e);
     }
   }
 

@@ -5,6 +5,9 @@ package org.higherkindedj.hkt.effect;
 import static org.assertj.core.api.Assertions.*;
 
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -15,11 +18,13 @@ import org.higherkindedj.hkt.resilience.Bulkhead;
 import org.higherkindedj.hkt.resilience.BulkheadConfig;
 import org.higherkindedj.hkt.resilience.CircuitBreaker;
 import org.higherkindedj.hkt.resilience.CircuitOpenException;
+import org.higherkindedj.hkt.resilience.RetryEvent;
 import org.higherkindedj.hkt.resilience.RetryExhaustedException;
 import org.higherkindedj.hkt.resilience.RetryPolicy;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 /**
  * Comprehensive test suite for EitherPath.
@@ -1088,6 +1093,26 @@ class EitherPathTest {
     }
 
     @Test
+    @DisplayName(
+        "withRetry(step, retryOn, delayHint, policy): a selected Left's hint sets the wait")
+    // A hint the retry ignores would wait out the minute-long schedule
+    @Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    void selectedLeftHintSetsTheWait() {
+      List<RetryEvent> events = new ArrayList<>();
+      AtomicInteger attempts = new AtomicInteger();
+      EitherPath<String, Integer> result =
+          EitherPath.withRetry(
+              () -> attempts.incrementAndGet() < 2 ? Path.left("busy") : Path.right(4),
+              "busy"::equals,
+              e -> Optional.of(Duration.ofMillis(2)),
+              RetryPolicy.fixed(2, Duration.ofMinutes(1)).onRetry(events::add));
+      assertThat(result.run().getRight()).isEqualTo(4);
+      assertThat(events)
+          .extracting(RetryEvent::nextDelay, RetryEvent::delaySource)
+          .containsExactly(tuple(Duration.ofMillis(2), RetryEvent.DelaySource.HINT));
+    }
+
+    @Test
     @DisplayName("withTimeout: completes within budget")
     void timeoutCompletesWithinBudget() {
       EitherPath<String, Integer> result =
@@ -1314,6 +1339,18 @@ class EitherPathTest {
           .withMessage("retryOn must not be null");
       assertThatNullPointerException()
           .isThrownBy(() -> EitherPath.withRetry(step, e -> true, null))
+          .withMessage("policy must not be null");
+      assertThatNullPointerException()
+          .isThrownBy(() -> EitherPath.withRetry(null, e -> true, e -> Optional.empty(), immediate))
+          .withMessage("step must not be null");
+      assertThatNullPointerException()
+          .isThrownBy(() -> EitherPath.withRetry(step, null, e -> Optional.empty(), immediate))
+          .withMessage("retryOn must not be null");
+      assertThatNullPointerException()
+          .isThrownBy(() -> EitherPath.withRetry(step, e -> true, null, immediate))
+          .withMessage("delayHint must not be null");
+      assertThatNullPointerException()
+          .isThrownBy(() -> EitherPath.withRetry(step, e -> true, e -> Optional.empty(), null))
           .withMessage("policy must not be null");
       assertThatNullPointerException()
           .isThrownBy(() -> EitherPath.withTimeout(null, Duration.ZERO, () -> "e"))
