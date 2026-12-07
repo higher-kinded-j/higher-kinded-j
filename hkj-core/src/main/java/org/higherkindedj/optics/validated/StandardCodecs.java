@@ -134,13 +134,22 @@ public final class StandardCodecs {
               isoShaped(source, "0000-00-00T00:00:00", false) ? OffsetDateTime.parse(source) : null,
           OFFSET_DATE_TIME_RENDER::format);
 
+  /**
+   * The longest source {@link #bigDecimal()} parses. Parsing a decimal and rendering it back cost
+   * time that grows faster than its length, so a longer source is rejected before either runs.
+   */
+  private static final int BIG_DECIMAL_MAX_LENGTH = 1_000;
+
   private static final ValidatedPrism<String, BigDecimal> BIG_DECIMAL_CODEC =
       codec(
           "not a number in plain notation (expected e.g. 123.45)",
           // Plain notation only, so an exponent spelling never reaches the render: toPlainString
           // materialises the full plain form, which a 14-character spelling such as
           // "1E+2147483647" would grow past the maximum String size.
-          source -> plainDecimalShaped(source) ? new BigDecimal(source) : null,
+          source ->
+              source.length() <= BIG_DECIMAL_MAX_LENGTH && plainDecimalShaped(source)
+                  ? new BigDecimal(source)
+                  : null,
           BigDecimal::toPlainString);
 
   private static final ValidatedPrism<String, Integer> INT_CODEC =
@@ -381,7 +390,9 @@ public final class StandardCodecs {
   /**
    * Plain-notation decimal numbers ({@code 123.45}), scale preserved ({@code 0.010} stays {@code
    * 0.010}); scientific notation is rejected as non-canonical, before rendering, so an astronomical
-   * exponent cannot cost memory.
+   * exponent cannot cost memory. A source longer than 1,000 characters is rejected before it is
+   * parsed, since parsing a long number and rendering it back cost time that grows faster than its
+   * length.
    *
    * <p>{@code parse} only ever produces plain-form values (scale {@code >= 0}), and the parse-build
    * law holds on exactly those. A negative-scale domain value (for example a {@code
