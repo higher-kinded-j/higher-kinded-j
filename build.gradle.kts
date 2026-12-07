@@ -85,9 +85,8 @@ subprojects {
             add("annotationProcessor", project(":hkj-checker"))
             add("testAnnotationProcessor", project(":hkj-checker"))
         }
-        // The JMH source set compiles against its own processor path, and only under
-        // releaseReadiness / benchmarkValidation, so a missing entry here is invisible to
-        // an ordinary build; the -Xplugin flag below is added to every JavaCompile.
+        // The JMH source set compiles against its own processor path, so it needs its own
+        // entry; the -Xplugin flag below is added to every JavaCompile.
         plugins.withId("me.champeau.jmh") {
             dependencies.add("jmhAnnotationProcessor", project(":hkj-checker"))
         }
@@ -226,9 +225,9 @@ tasks.register<Exec>("britishSpellingCheck") {
  * fails on a golden file git does not track. Steps 2 and 4 name every module's task by path.
  * In dependsOn, a bare task name means this root project's own task, which checks nothing;
  * only on the command line does a name select the task in every project. hkj-benchmarks is
- * left out of step 4, as CI leaves it out of its build, because that build includes the
- * benchmark assertion tests, which read the results step 5 writes. The book's own checks are
- * separate: hkj-book/check.sh.
+ * left out of step 4 because its build includes the benchmark assertion tests, which read the
+ * results step 5 writes; CI's build leaves those tests out, and step 5 compiles the benchmarks
+ * itself. The book's own checks are separate: hkj-book/check.sh.
  *
  * Usage: ./gradlew releaseReadiness
  *
