@@ -670,7 +670,26 @@ class ParTest {
                 return VTask.succeed(i * 2);
               });
 
-      assertThatVTask(result).fails().withExceptionType(NullPointerException.class);
+      assertThatVTask(result)
+          .fails()
+          .withExceptionType(NullPointerException.class)
+          .withMessage("function returned null task for item: 2");
+    }
+
+    @Test
+    @DisplayName("traverse() does not call an item's toString() when its task is not null")
+    void traverseDoesNotRenderItemsWithATask() {
+      record Unprintable(int value) {
+        @Override
+        public String toString() {
+          throw new AssertionError("toString() was called");
+        }
+      }
+      List<Unprintable> items = List.of(new Unprintable(1), new Unprintable(2));
+
+      VTask<List<Integer>> result = Par.traverse(items, item -> VTask.succeed(item.value() * 2));
+
+      assertThatVTask(result).succeeds().hasValue(List.of(2, 4));
     }
   }
 
