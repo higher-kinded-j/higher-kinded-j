@@ -392,7 +392,7 @@ For everything else, the type safety, composability, and testability benefits fa
 ~~~admonish tip title="See Also"
 - [Production Readiness](effect/production_readiness.md) - stack traces, allocation analysis, and stack safety for Effect Path types
 - [hkj-benchmarks README](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-benchmarks/README.md) - full method reference for the benchmark classes
-- [Performance Testing Guide](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/docs/PERFORMANCE-TESTING-GUIDE.md) - benchmark categories and CI integration
+- [Performance Testing Guide](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/docs/PERFORMANCE-TESTING-GUIDE.md) - what to measure, comparing two commits, and the benchmark assertions
 ~~~
 
 ---

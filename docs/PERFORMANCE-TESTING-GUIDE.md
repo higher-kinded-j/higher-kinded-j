@@ -1,690 +1,137 @@
 # Performance Testing Guide
 
-This document establishes best practices for performance testing in higher-kinded-j, with particular focus on demonstrating the advantages of virtual threads and structured concurrency over traditional approaches.
+*How to measure what a change does to performance, and how to show it in a pull request.*
 
-## Table of Contents
+The `hkj-benchmarks` module holds the JMH benchmarks for the library's types. Its [README](../hkj-benchmarks/README.md) describes them, with the commands that run them and the figures to expect. This guide is for a contributor who changes how fast something runs, or adds a benchmark. It covers:
 
-1. [Philosophy](#philosophy)
-2. [JMH Configuration](#jmh-configuration)
-3. [Benchmark Categories](#benchmark-categories)
-4. [Virtual Thread Benchmarks](#virtual-thread-benchmarks)
-5. [Comparison Benchmarks](#comparison-benchmarks)
-6. [Memory Profiling](#memory-profiling)
-7. [Reporting Standards](#reporting-standards)
-8. [CI Integration](#ci-integration)
-9. [Interpreting Results](#interpreting-results)
+- what to measure
+- how to write and run a benchmark
+- how to compare two commits
+- what the benchmark assertions check
+- how to read the results
 
----
+The aim is honest, reproducible numbers that inform a decision: catch a regression, guide an optimisation, or show what an abstraction costs. Chasing nanoseconds at the cost of clear code is not the aim, and neither are numbers chosen to flatter.
 
-## Philosophy
+## Choose the Measure
 
-### Goals of Performance Testing
+Many performance properties are not timings. A test can count them, and a test that counts gives the same answer on every machine and runs on every pull request. A timing varies from run to run and from machine to machine. So it is good for comparing two versions on one machine, and poor at passing or failing a build.
 
-1. **Demonstrate Value**: Show concrete advantages of HKJ abstractions over alternatives
-2. **Prevent Regressions**: Ensure new features don't degrade existing performance
-3. **Guide Optimisation**: Identify hotspots and opportunities for improvement
-4. **Validate Design**: Confirm that abstraction overhead is acceptable
+| Question | Measure it with | Runs |
+|---|---|---|
+| Does a long chain overflow the stack? | A unit test that builds the chain 100,000 steps deep and checks its result | Every build |
+| Does a traversal stop at the first failure? | A unit test that counts the calls to the function | Every build |
+| Is a message built only on failure? | A unit test whose items throw from `toString()` | Every build |
+| Does the cost grow in proportion to the input? | A unit test that counts the work at two sizes, such as the entries a monoid of your own copies; or a scaling assertion over two benchmark sizes | Every build; `releaseReadiness` |
+| How long does it take, and how much does it allocate? | A JMH benchmark, and the A/B script for a change | When you run it |
 
-### Non-Goals
-
-1. **Micro-optimisation**: We don't chase nanoseconds at the expense of clarity
-2. **Artificial Benchmarks**: Benchmarks should reflect realistic usage patterns
-3. **Marketing Numbers**: Results should be honest and reproducible
-
-### Key Principles
-
-- **Reproducibility**: Any developer should be able to reproduce results
-- **Fairness**: Compare like with like; don't handicap alternatives
-- **Context**: Raw numbers without context are meaningless
-- **Actionability**: Benchmarks should inform decisions
-
----
-
-## JMH Configuration
-
-### Standard Benchmark Annotations
-
-All benchmarks should use consistent JMH configuration:
+The message test, for example, needs no clock:
 
 ```java
-@BenchmarkMode(Mode.Throughput)
-@OutputTimeUnit(TimeUnit.MICROSECONDS)
-@State(Scope.Thread)
-@Warmup(iterations = 5, time = 1)
-@Measurement(iterations = 10, time = 1)
-@Fork(value = 2, jvmArgs = {"-Xms2G", "-Xmx2G", "--enable-preview"})
-public class ExampleBenchmark {
-    // ...
+record Unprintable(int value) {
+  @Override
+  public String toString() {
+    throw new AssertionError("toString() was called");
+  }
 }
+List<Unprintable> items = List.of(new Unprintable(1), new Unprintable(2));
+
+VTask<List<Integer>> result = Par.traverse(items, item -> VTask.succeed(item.value() * 2));
+
+assertThatVTask(result).succeeds().hasValue(List.of(2, 4));
 ```
 
-### Benchmark Mode Selection
+Keep such tests fast: 100,000 steps run in milliseconds, and the test suite must not get noticeably slower. Reach for a benchmark when the question is how long something takes or how much it allocates, and a unit test cannot count it.
 
-| Mode | Use Case |
-|------|----------|
-| `Throughput` | Default for most benchmarks; operations per time unit |
-| `AverageTime` | When latency is the primary concern |
-| `SampleTime` | When latency distribution matters (percentiles) |
-| `SingleShotTime` | Cold-start performance (rare) |
+## Write a Benchmark
 
-### JVM Arguments for Virtual Threads
+Benchmarks live in `hkj-benchmarks/src/jmh/java/org/higherkindedj/benchmarks`, one class to a type or a comparison. The module's benchmarks follow these conventions:
 
-```java
-@Fork(value = 2, jvmArgs = {
-    "-Xms2G",
-    "-Xmx2G",
-    "--enable-preview",
-    // Virtual thread debugging (optional)
-    "-Djdk.tracePinnedThreads=short"
-})
-```
+- **State holds the inputs.** Build them in a `@Setup` method, so the measured method does only the work being measured. Read them from fields rather than literals, which the JIT could fold into a constant.
+- **Sizes are parameters.** A `@Param`, such as `chainDepth`, lets a run change the size with `-Pjmh.benchmarkParameters.chainDepth=1000`.
+- **The result escapes.** Return it, or pass it to a `Blackhole`, or the JIT can drop the work and report a figure no real call achieves.
+- **A loop reports one element.** When the method works through N elements, `@OperationsPerInvocation(N)` makes JMH report the cost of one.
+- **State is per thread unless shared on purpose.** `@State(Scope.Thread)` gives each thread its own inputs, and `@Threads` runs the method on several threads at once, as the concurrency scaling benchmark does. `@State(Scope.Benchmark)` shares one instance, such as the thread pool the platform-threads comparison uses.
+- **The mode suits the question.** Most benchmarks measure throughput, operations per unit of time, where higher is better. A few measure the average time per operation, where lower is better, or the time of a single run.
+- **Comparisons are like for like.** A benchmark against another library or plain Java does the same work on both sides. Before anything is timed, the mapping benchmark's `@Setup` checks that every approach maps the valid input to the same value and fails on the bad input as claimed.
+- **The Javadoc says what it measures,** and what result to expect.
 
-### Gradle Configuration
+Leave forks, warm-up, iterations and the forks' JVM arguments to whoever runs the benchmark. The `jmh` task and the A/B script set them, and those settings take precedence over `@Fork`, `@Warmup` and `@Measurement`. Each fork gets a 512 MB heap and `--enable-preview`.
 
-```kotlin
-// In hkj-benchmarks/build.gradle.kts
-jmh {
-    warmupIterations.set(5)
-    iterations.set(10)
-    fork.set(2)
-    jvmArgs.addAll(listOf(
-        "-Xms2G",
-        "-Xmx2G",
-        "--enable-preview"
-    ))
-    // Results in JSON for tracking
-    resultFormat.set("JSON")
-    resultsFile.set(file("$buildDir/reports/jmh/results.json"))
-}
-```
+Every build compiles the benchmarks, and JMH's annotation processor checks them as they compile. It refuses a benchmark that javac alone accepts, such as a `@Benchmark` method that is not public. So `./gradlew build` catches a benchmark that a change breaks. Add a new benchmark class to the coverage table in the module's README.
 
----
-
-## Benchmark Categories
-
-### Category 1: Construction Benchmarks
-
-Measure the cost of creating effect instances:
-
-```java
-@Benchmark
-public VTask<Integer> constructVTask() {
-    return VTask.of(() -> 42);
-}
-
-@Benchmark
-public IO<Integer> constructIO() {
-    return IO.delay(() -> 42);
-}
-
-@Benchmark
-public CompletableFuture<Integer> constructCompletableFuture() {
-    return CompletableFuture.supplyAsync(() -> 42);
-}
-```
-
-### Category 2: Execution Benchmarks
-
-Measure the cost of running effects:
-
-```java
-@Benchmark
-public Integer executeVTask() {
-    return VTask.of(() -> 42).run();
-}
-
-@Benchmark
-public Integer executeIO() {
-    return IO.delay(() -> 42).unsafeRunSync();
-}
-```
-
-### Category 3: Composition Benchmarks
-
-Measure the cost of effect composition:
-
-```java
-@Benchmark
-public Integer mapChain() {
-    VTask<Integer> result = baseTask;
-    for (int i = 0; i < 10; i++) {
-        result = result.map(x -> x + 1);
-    }
-    return result.run();
-}
-
-@Benchmark
-public Integer flatMapChain() {
-    VTask<Integer> result = baseTask;
-    for (int i = 0; i < 10; i++) {
-        result = result.flatMap(x -> VTask.succeed(x + 1));
-    }
-    return result.run();
-}
-```
-
-### Category 4: Parallel Benchmarks
-
-Measure parallel execution overhead:
-
-```java
-@Benchmark
-public List<Integer> parAll() {
-    return Par.all(tasks).run();
-}
-
-@Benchmark
-public Integer parRace() {
-    return Par.race(tasks).run();
-}
-
-@Benchmark
-@OperationsPerInvocation(100)
-public List<Integer> parTraverse() {
-    return Par.traverse(items, this::processItem).run();
-}
-```
-
-### Category 5: Concurrency Scaling Benchmarks
-
-Measure behaviour under concurrent load:
-
-```java
-@Benchmark
-@Threads(1)
-public void singleThread() { /* ... */ }
-
-@Benchmark
-@Threads(4)
-public void fourThreads() { /* ... */ }
-
-@Benchmark
-@Threads(Threads.MAX)
-public void maxThreads() { /* ... */ }
-```
-
----
-
-## Virtual Thread Benchmarks
-
-### Demonstrating Virtual Thread Advantages
-
-The key advantages to demonstrate:
-
-1. **Scalability**: Handle thousands of concurrent tasks
-2. **Memory Efficiency**: Lower per-task memory overhead
-3. **Blocking Without Penalty**: Blocking I/O doesn't waste resources
-4. **Simple Programming Model**: Direct style as fast as async
-
-### VTask vs Platform Thread Pool
-
-```java
-@State(Scope.Benchmark)
-public class VTaskVsPlatformThreadsBenchmark {
-
-    private ExecutorService platformExecutor;
-    private List<Callable<Integer>> tasks;
-
-    @Param({"10", "100", "1000", "10000"})
-    private int taskCount;
-
-    @Setup
-    public void setup() {
-        platformExecutor = Executors.newFixedThreadPool(
-            Runtime.getRuntime().availableProcessors()
-        );
-        tasks = IntStream.range(0, taskCount)
-            .mapToObj(i -> (Callable<Integer>) () -> simulateWork(i))
-            .toList();
-    }
-
-    @TearDown
-    public void teardown() {
-        platformExecutor.shutdown();
-    }
-
-    @Benchmark
-    public List<Integer> vtaskParAll() {
-        return Par.all(
-            tasks.stream()
-                .map(c -> VTask.of(c))
-                .toList()
-        ).run();
-    }
-
-    @Benchmark
-    public List<Integer> platformThreadPool() throws Exception {
-        return platformExecutor.invokeAll(tasks).stream()
-            .map(f -> {
-                try { return f.get(); }
-                catch (Exception e) { throw new RuntimeException(e); }
-            })
-            .toList();
-    }
-
-    @Benchmark
-    public List<Integer> completableFutureAll() {
-        return tasks.stream()
-            .map(c -> CompletableFuture.supplyAsync(() -> {
-                try { return c.call(); }
-                catch (Exception e) { throw new RuntimeException(e); }
-            }, platformExecutor))
-            .map(CompletableFuture::join)
-            .toList();
-    }
-
-    private int simulateWork(int input) {
-        // Simulate blocking I/O
-        try { Thread.sleep(1); }
-        catch (InterruptedException e) { Thread.currentThread().interrupt(); }
-        return input * 2;
-    }
-}
-```
-
-### Blocking I/O Comparison
-
-```java
-public class BlockingIOBenchmark {
-
-    @Param({"100", "1000"})
-    private int concurrentCalls;
-
-    @Benchmark
-    public List<String> vtaskBlockingIO() {
-        return Par.all(
-            IntStream.range(0, concurrentCalls)
-                .mapToObj(i -> VTask.of(() -> simulateBlockingIO()))
-                .toList()
-        ).run();
-    }
-
-    @Benchmark
-    public List<String> reactorBlockingIO() {
-        // Reactor must use subscribeOn(Schedulers.boundedElastic())
-        return Flux.range(0, concurrentCalls)
-            .flatMap(i -> Mono.fromCallable(this::simulateBlockingIO)
-                .subscribeOn(Schedulers.boundedElastic()))
-            .collectList()
-            .block();
-    }
-
-    private String simulateBlockingIO() {
-        // Simulate database query or HTTP call
-        try { Thread.sleep(10); }
-        catch (InterruptedException e) { Thread.currentThread().interrupt(); }
-        return "result";
-    }
-}
-```
-
-### Memory Footprint
-
-```java
-public class MemoryFootprintBenchmark {
-
-    @Benchmark
-    @BenchmarkMode(Mode.SingleShotTime)
-    public long vtaskMemory() {
-        long before = getUsedMemory();
-        List<VTask<Integer>> tasks = IntStream.range(0, 100_000)
-            .mapToObj(i -> VTask.of(() -> i))
-            .toList();
-        return getUsedMemory() - before;
-    }
-
-    @Benchmark
-    @BenchmarkMode(Mode.SingleShotTime)
-    public long completableFutureMemory() {
-        long before = getUsedMemory();
-        List<CompletableFuture<Integer>> futures = IntStream.range(0, 100_000)
-            .mapToObj(i -> CompletableFuture.supplyAsync(() -> i))
-            .toList();
-        return getUsedMemory() - before;
-    }
-
-    private long getUsedMemory() {
-        Runtime runtime = Runtime.getRuntime();
-        return runtime.totalMemory() - runtime.freeMemory();
-    }
-}
-```
-
----
-
-## Comparison Benchmarks
-
-### HKJ vs Reactor/RxJava
-
-Fair comparison guidelines:
-- Use equivalent operations
-- Use appropriate schedulers
-- Don't handicap either library
-
-```java
-public class HkjVsReactorBenchmark {
-
-    @Benchmark
-    public Integer hkjVTaskMap() {
-        return VTask.succeed(1)
-            .map(x -> x + 1)
-            .map(x -> x * 2)
-            .map(x -> x - 1)
-            .run();
-    }
-
-    @Benchmark
-    public Integer reactorMonoMap() {
-        return Mono.just(1)
-            .map(x -> x + 1)
-            .map(x -> x * 2)
-            .map(x -> x - 1)
-            .block();
-    }
-
-    @Benchmark
-    public Integer hkjVTaskFlatMap() {
-        return VTask.succeed(1)
-            .flatMap(x -> VTask.succeed(x + 1))
-            .flatMap(x -> VTask.succeed(x * 2))
-            .run();
-    }
-
-    @Benchmark
-    public Integer reactorMonoFlatMap() {
-        return Mono.just(1)
-            .flatMap(x -> Mono.just(x + 1))
-            .flatMap(x -> Mono.just(x * 2))
-            .block();
-    }
-}
-```
-
-### HKJ vs Cats Effect / ZIO (JVM)
-
-For Scala library comparison (run separately):
-
-```java
-// Document comparison methodology
-// Run Scala benchmarks in separate JVM process
-// Use ScalaMeter or JMH Scala plugin
-// Compare equivalent operations
-```
-
-### HKJ vs Raw Java
-
-Show abstraction overhead:
-
-```java
-public class AbstractionOverheadBenchmark {
-
-    @Benchmark
-    public Integer rawJava() {
-        int result = 1;
-        result = result + 1;
-        result = result * 2;
-        return result;
-    }
-
-    @Benchmark
-    public Integer vtaskChain() {
-        return VTask.succeed(1)
-            .map(x -> x + 1)
-            .map(x -> x * 2)
-            .run();
-    }
-
-    @Benchmark
-    public Integer ioChain() {
-        return IO.delay(() -> 1)
-            .map(x -> x + 1)
-            .map(x -> x * 2)
-            .unsafeRunSync();
-    }
-}
-```
-
----
-
-## Memory Profiling
-
-### Allocation Tracking
-
-Use JMH's GC profiler:
+## Run Benchmarks
 
 ```bash
-./gradlew :hkj-benchmarks:jmh -Pjmh.profilers=gc
+./gradlew :hkj-benchmarks:jmh -Pincludes='\.VTaskBenchmark\.'
 ```
 
-### Heap Analysis
+The pattern is a regular expression that JMH looks for anywhere in each benchmark's full name, so `VTaskBenchmark` alone would also select `ForPathVTaskBenchmark`. The dots around the class name select that one class.
 
-```java
-@Benchmark
-@BenchmarkMode(Mode.SingleShotTime)
-@Measurement(iterations = 1)
-@Fork(value = 1, jvmArgs = {
-    "-Xms512M", "-Xmx512M",
-    "-XX:+HeapDumpOnOutOfMemoryError"
-})
-public void memoryPressure() {
-    // Allocate many objects to measure memory behaviour
-}
-```
-
-### Async Profiler Integration
+By default the task runs one fork, with one warm-up iteration and one measured iteration of 200 ms each. That shows a benchmark runs, but its figures are not worth quoting. For figures worth reading, run more forks and longer iterations, and add the GC profiler for the bytes each operation allocates:
 
 ```bash
-# With async-profiler
-./gradlew :hkj-benchmarks:jmh -Pjmh.profilers=async:output=flamegraph
+./gradlew :hkj-benchmarks:jmh -Pincludes='\.VTaskBenchmark\.' \
+  -Pjmh.fork=2 -Pjmh.warmupIterations=3 -Pjmh.iterations=5 \
+  -Pjmh.warmup=1s -Pjmh.timeOnIteration=1s -Pjmh.profilers=gc
 ```
 
----
+The README's [Run with Custom Parameters](../hkj-benchmarks/README.md#run-with-custom-parameters) table lists every property. The results go to `hkj-benchmarks/build/reports/jmh/`, as `results.json` and `human.txt`.
 
-## Reporting Standards
-
-### Benchmark Documentation
-
-Every benchmark file should include:
-
-```java
-/**
- * Benchmarks for VTask virtual thread execution.
- *
- * <p>These benchmarks measure:
- * <ul>
- *   <li>Construction overhead compared to IO and CompletableFuture</li>
- *   <li>Execution latency on virtual threads</li>
- *   <li>Composition (map/flatMap) overhead</li>
- *   <li>Parallel execution scaling</li>
- * </ul>
- *
- * <p>Expected results:
- * <ul>
- *   <li>VTask construction should be similar to IO (~100ns)</li>
- *   <li>VTask execution should be faster than platform thread spawn</li>
- *   <li>Scaling should be near-linear up to 10,000 concurrent tasks</li>
- * </ul>
- *
- * <p>Run with: {@code ./gradlew :hkj-benchmarks:jmh -Pincludes=".*VTaskBenchmark.*"}
- */
-```
-
-### Result Format
-
-Store results in JSON for tracking:
-
-```json
-{
-  "benchmark": "org.higherkindedj.benchmarks.VTaskBenchmark.constructSimple",
-  "mode": "thrpt",
-  "threads": 1,
-  "forks": 2,
-  "warmupIterations": 5,
-  "measurementIterations": 10,
-  "primaryMetric": {
-    "score": 12500000.0,
-    "scoreError": 150000.0,
-    "scoreUnit": "ops/s"
-  },
-  "jdkVersion": "25",
-  "vmVersion": "25+36",
-  "date": "2026-01-12"
-}
-```
-
-### Baseline Tracking
-
-Maintain baseline results for regression detection:
-
-```
-hkj-benchmarks/
-├── baselines/
-│   ├── vtask-baseline-2.0.0-M1.json
-│   ├── scope-baseline-2.0.0-M3.json
-│   └── context-baseline-2.0.0-M4.json
-```
-
----
-
-## CI Integration
-
-### Automated Benchmark Runs
-
-```yaml
-# In CI workflow
-benchmark:
-  runs-on: ubuntu-latest
-  steps:
-    - uses: actions/checkout@v4
-    - uses: actions/setup-java@v4
-      with:
-        distribution: 'temurin'
-        java-version: '25'
-    - name: Run benchmarks
-      run: ./gradlew :hkj-benchmarks:jmh
-    - name: Compare with baseline
-      run: ./scripts/compare-benchmarks.sh
-    - name: Upload results
-      uses: actions/upload-artifact@v4
-      with:
-        name: benchmark-results
-        path: hkj-benchmarks/build/reports/jmh/
-```
-
-### Regression Detection
-
-Script to compare against baselines:
+For an option the task has no property for, such as another mode or a bigger heap, build the jar and run it directly. Both the command and the forks need `--enable-preview`:
 
 ```bash
-#!/bin/bash
-# compare-benchmarks.sh
-
-BASELINE="hkj-benchmarks/baselines/current-baseline.json"
-RESULTS="hkj-benchmarks/build/reports/jmh/results.json"
-THRESHOLD=0.10  # 10% regression threshold
-
-# Compare and fail if regression > threshold
-python3 scripts/benchmark-compare.py \
-  --baseline "$BASELINE" \
-  --results "$RESULTS" \
-  --threshold "$THRESHOLD"
+./gradlew :hkj-benchmarks:jmhJar
+java --enable-preview -jar hkj-benchmarks/build/libs/hkj-benchmarks-<version>-jmh.jar '\.VTaskBenchmark\.' \
+  -f 2 -wi 3 -i 5 -bm avgt -tu ns -prof gc -jvmArgs '-Xmx2G --enable-preview'
 ```
 
----
+Run on a quiet machine. Another build or a test suite running at the same time slows some forks and not others, and the figures then disagree for reasons that have nothing to do with the code. Check the load average before you start, close what you can, and plug a laptop in.
 
-## Interpreting Results
+## Compare Two Commits
 
-### Understanding Throughput
-
-- **Higher is better** for throughput (ops/s)
-- Consider the error margin (scoreError)
-- Look for consistent results across forks
-
-### Understanding Latency
-
-- **Lower is better** for latency (ns, µs, ms)
-- Consider percentiles, not just average
-- p99 latency often more important than p50
-
-### Common Pitfalls
-
-1. **Dead Code Elimination**: Use `Blackhole` or return values
-2. **Constant Folding**: Use `@State` fields, not literals
-3. **Loop Optimisation**: Use `@OperationsPerInvocation`
-4. **GC Interference**: Sufficient heap, warmup iterations
-5. **CPU Throttling**: Consistent power management
-
-### Benchmark Red Flags
-
-- Very low error margin (too good to be true)
-- Inconsistent results across forks
-- Results that don't make logical sense
-- Missing warmup causing cold-start effects
-
----
-
-## Benchmark Checklist
-
-When creating new benchmarks:
-
-- [ ] Use standard JMH annotations
-- [ ] Include `--enable-preview` for Java 25 features
-- [ ] Document what is being measured
-- [ ] Document expected results
-- [ ] Include comparison with alternatives where relevant
-- [ ] Use realistic workloads, not just no-ops
-- [ ] Verify results make logical sense
-- [ ] Add to CI pipeline
-- [ ] Update baselines after significant changes
-
----
-
-## Running Benchmarks
-
-### All Benchmarks
+To show what a change does, compare the working tree with the commit your branch starts from:
 
 ```bash
-./gradlew :hkj-benchmarks:jmh
+java hkj-benchmarks/BenchmarkAB.java "$(git merge-base main HEAD)" 'EitherBenchmark|MaybeBenchmark'
 ```
 
-### Specific Benchmark
+The script needs only the JDK. It builds both sides' benchmark jars, the base's in a temporary worktree, and runs them in turns, four rounds a side, with the GC profiler. Both sides run the working tree's benchmark sources unless you pass `--base-benchmarks`, so a benchmark added with the change runs on both, as long as it compiles against the base. One that calls an API the change adds fails the base's build; with `--base-benchmarks` it runs on the head alone, and the summary lists it as not compared. The script prints a Markdown table to paste into the pull request.
 
-```bash
-./gradlew :hkj-benchmarks:jmh -Pincludes=".*VTaskBenchmark.*"
-```
+A change counts as beyond the noise only when every round of one side beats every round of the other, and the means differ by 2% or more. Each round is a fresh JVM, and two JVMs running the same code can settle a quarter apart. A spread taken within one side would call such a difference real. With four rounds a side, a benchmark the change does not affect passes the test by chance about 3 times in 100, and the summary says how many to expect among the benchmarks compared.
 
-### With Profiler
+Bytes per operation barely move between runs, so they show a change that timings hide. This run compares a change that stopped `Par.traverse` building a message for every item with the commit before it. Each item also starts a virtual thread, which costs far more than the message, so the timings stayed within their noise. The bytes did not:
 
-```bash
-./gradlew :hkj-benchmarks:jmh -Pjmh.profilers=gc,stack
-```
+| Benchmark | Base | Head | Unit | Change | Noise | Verdict | Bytes per op |
+|---|---:|---:|---|---:|---:|---|---|
+| VTaskParBenchmark.traverseList listSize=50 | 0.0210 | 0.0210 | ops/us | -0.3% | 35.1% | within noise | **26,995 → 22,988** |
 
-### Quick Run (Development)
+To see the noise on its own, give `HEAD` as the base with nothing uncommitted. The README's [Compare Two Commits](../hkj-benchmarks/README.md#compare-two-commits) section lists the script's options.
 
-```bash
-./gradlew :hkj-benchmarks:jmh -Pjmh.fork=1 -Pjmh.warmupIterations=2 -Pjmh.iterations=3
-```
+## The Benchmark Assertions
 
-### Results Location
+`BenchmarkAssertionsTest` reads the results of the last `jmh` run, in `hkj-benchmarks/build/reports/jmh/results.json`, and checks:
 
-```
-hkj-benchmarks/build/reports/jmh/
-├── results.json          # Machine-readable results
-├── results.txt           # Human-readable summary
-└── flamegraph/           # If async-profiler used
-```
+- relative performance, such as raw Java beating an effect wrapper
+- overhead ratios
+- scaling: ten times the input should cost about ten times as much, not a hundred
+- throughput floors
+- in a run of more than one iteration, error margins under half the score: the check a busy machine fails
 
----
+None checks only that a benchmark finished, since the `jmh` task already fails on one that does not.
 
-## Summary
+The tests run only when asked for: as `./gradlew :hkj-benchmarks:test`, or through `benchmarkValidation` or `releaseReadiness`, which run the whole suite first. Any other build leaves them out, so a run of part of the suite cannot fail a later build. Asked for with no results, they fail rather than skip, and asked for after a run of part of the suite, they fail on the benchmarks it left out.
 
-Effective performance testing for higher-kinded-j requires:
+To guard a scaling property, give the benchmark a `@Param` with two sizes ten times apart, and assert that the larger costs under 30 times the smaller. Linear growth gives about 10, and a cost that copies everything built so far at each step about 100. The `AccumulationScaling` test is the model. Keep bounds loose: the release gate's run is one short iteration a benchmark. Where a unit test can count the same property, prefer it, since it runs on every pull request rather than at release.
 
-1. **Consistent Configuration**: Standard JMH settings across all benchmarks
-2. **Fair Comparisons**: Equivalent operations when comparing with alternatives
-3. **Virtual Thread Focus**: Demonstrate scaling and efficiency advantages
-4. **Actionable Results**: Benchmarks that inform design decisions
-5. **Regression Prevention**: Automated comparison against baselines
-6. **Honest Reporting**: Document methodology and limitations
+## Read the Results
 
-Performance testing is not about proving HKJ is "the fastest"; it's about ensuring the abstraction overhead is acceptable while the virtual thread advantages are realised.
+- **Direction.** Throughput, in operations per unit of time, is better higher. Average time, in time per operation, is better lower.
+- **The error column.** With one iteration in one fork it is `NaN`. Otherwise it is a 99.9% interval over every measured iteration of every fork, taken as independent samples, so with few forks it understates how differently another JVM can settle.
+- **Forks disagree.** JIT decisions and the core a thread lands on can move a whole fork by a quarter. Compare figures across several forks or rounds, never one fork against another.
+- **Bytes per operation.** The GC profiler's `gc.alloc.rate.norm` hardly varies between runs, so a change of a byte or more that holds in every run is real. Below a byte is the profiler's rounding.
+- **Warning signs.**
+  - A figure faster than the work allows, often because the JIT dropped the result.
+  - A score that falls faster than the input grows, which points to a cost that is not linear.
+  - Forks that disagree, usually because the machine was busy.
+
+When a figure goes into the book, run on a quiet machine, with the settings and the machine stated next to it.
