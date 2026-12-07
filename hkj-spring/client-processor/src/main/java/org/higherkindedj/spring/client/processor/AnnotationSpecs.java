@@ -100,7 +100,8 @@ final class AnnotationSpecs {
 
     Place(String described, ElementType... admitting) {
       this.described = described;
-      this.admitting = Stream.of(admitting).map(ElementType::name).collect(Collectors.toSet());
+      this.admitting =
+          Stream.of(admitting).map(ElementType::name).collect(Collectors.toUnmodifiableSet());
     }
 
     /**
@@ -117,9 +118,8 @@ final class AnnotationSpecs {
       return annotationType.getAnnotationMirrors().stream()
           .filter(
               meta ->
-                  ((TypeElement) meta.getAnnotationType().asElement())
-                      .getQualifiedName()
-                      .contentEquals(TARGET))
+                  meta.getAnnotationType().asElement() instanceof TypeElement type
+                      && type.getQualifiedName().contentEquals(TARGET))
           .findFirst()
           .map(target -> kindsOf(target).anyMatch(admitting::contains))
           .orElse(this != TYPE_USE);
@@ -185,11 +185,17 @@ final class AnnotationSpecs {
 
   /**
    * The annotation names {@code named}, a type javac could not resolve. A class file can name a
-   * type its own module could see and this one cannot. Where the annotation names it only in the
-   * type of a member it leaves to its default, {@code leftToDefault} is that member, as in {@code
-   * inner()}; the class file names neither, so a refusal says which member brought it in.
+   * type its own module could see and this one cannot. Where the class file does not name it
+   * itself, {@code where} says how the annotation reaches it, read between commas after its name:
+   * "in the type of inner(), which the annotation leaves to its default", "in the bound of
+   * value()", or "a supertype of com.example.Strong".
    */
-  record Missing(String named, Optional<String> leftToDefault) implements Unwritable {
+  record Missing(String named, Optional<String> where) implements Unwritable {
+
+    Missing {
+      Objects.requireNonNull(named, "named");
+      Objects.requireNonNull(where, "where");
+    }
 
     /** A type the annotation names in a value it sets, or in its own type. */
     Missing(String named) {
@@ -443,7 +449,7 @@ final class AnnotationSpecs {
     /** An annotation copied onto {@code place}, which its type has to admit. */
     Writability at(Place place, AnnotationMirror annotation) {
       DeclaredType type = annotation.getAnnotationType();
-      return partsOf(
+      return readingOf(
           annotation, Stream.of(ofType(type), shapeOf(type, annotation), placeOf(type, place)));
     }
 
@@ -453,11 +459,11 @@ final class AnnotationSpecs {
      */
     Writability nested(AnnotationMirror annotation) {
       DeclaredType type = annotation.getAnnotationType();
-      return partsOf(annotation, Stream.of(ofType(type), shapeOf(type, annotation)));
+      return readingOf(annotation, Stream.of(ofType(type), shapeOf(type, annotation)));
     }
 
     /** The annotation's own parts, then each member written and its value. */
-    private Writability partsOf(AnnotationMirror annotation, Stream<Writability> own) {
+    private Writability readingOf(AnnotationMirror annotation, Stream<Writability> own) {
       DeclaredType type = annotation.getAnnotationType();
       return Stream.of(
               own,
@@ -479,9 +485,8 @@ final class AnnotationSpecs {
      * annotation interface still, each member it declares with no default is set, and each member
      * left to its default has a type this classpath has. javac reads the type of every member, set
      * or not, where it compiles the copy, though a class file holds only the values set; one it
-     * lacks fails the build with no file or line to it. An enum it lacks draws only a warning
-     * there, but this classpath lacks a type its annotation declares either way, so both read as
-     * missing.
+     * lacks fails the build with no file or line to it. A member defaulting to a constant of an
+     * enum it lacks draws only a warning there, so {@link #missingIn} lets it through.
      */
     private Writability shapeOf(DeclaredType type, AnnotationMirror annotation) {
       if (type.getKind() != TypeKind.DECLARED) {
@@ -513,7 +518,12 @@ final class AnnotationSpecs {
       TypeMirror component = type instanceof ArrayType array ? array.getComponentType() : type;
       return component.getKind() == TypeKind.ERROR
               && !(member.getDefaultValue().getValue() instanceof VariableElement)
-          ? new Missing(component.toString(), Optional.of(member.getSimpleName() + "()"))
+          ? new Missing(
+              component.toString(),
+              Optional.of(
+                  "in the type of "
+                      + member.getSimpleName()
+                      + "(), which the annotation leaves to its default"))
           : CLEAN;
     }
 
@@ -637,9 +647,9 @@ final class AnnotationSpecs {
               // javac cannot read the bound where it, or the class's supertypes, name a type this
               // classpath lacks: it says that type is missing where it compiles the copy. Asking
               // javac first would throw where it completes the type.
-              Optional<String> missing = missingBehind(classType, type);
+              Optional<Missing> missing = missingBehind(classType, type, member);
               if (missing.isPresent()) {
-                return new Missing(missing.get());
+                return missing.get();
               }
               return takesClassOf(classType, type)
                   ? named
@@ -731,14 +741,40 @@ final class AnnotationSpecs {
     }
 
     /**
-     * The first type this classpath lacks that a class value's member names in its bound, or that
-     * the class names among its supertypes. Each is read by its kind, which completes nothing.
+     * The first type this classpath lacks that {@code member} names in its bound, or that the class
+     * value names among its supertypes. Each is read by its kind, which completes nothing.
      */
-    private Optional<String> missingBehind(DeclaredType declared, TypeMirror type) {
-      return Stream.concat(partsOf(declared), supertypesOf(literalOf(type), new HashSet<>()))
-          .filter(part -> part.getKind() == TypeKind.ERROR)
-          .map(TypeMirror::toString)
-          .findFirst();
+    private Optional<Missing> missingBehind(
+        DeclaredType declared, TypeMirror type, ExecutableElement member) {
+      Optional<Missing> inBound =
+          partsOf(declared)
+              .filter(part -> part.getKind() == TypeKind.ERROR)
+              .findFirst()
+              .map(
+                  part ->
+                      new Missing(
+                          part.toString(),
+                          Optional.of("in the bound of " + member.getSimpleName() + "()")));
+      // An array's own supertypes are Object, Cloneable and Serializable, always present, and javac
+      // gives one of a class whose superclass is missing an endless line of arrays of none: the
+      // class the innermost component names is what to read.
+      TypeMirror component = innermostComponentOf(literalOf(type));
+      return inBound.isPresent() || component.getKind() != TypeKind.DECLARED
+          ? inBound
+          : supertypesOf(component, new HashSet<>())
+              .filter(supertype -> supertype.getKind() == TypeKind.ERROR)
+              .findFirst()
+              .map(
+                  supertype ->
+                      new Missing(
+                          supertype.toString(), Optional.of("a supertype of " + component)));
+    }
+
+    /** The component an array type holds at its innermost, or the type itself. */
+    private static TypeMirror innermostComponentOf(TypeMirror type) {
+      return type instanceof ArrayType array
+          ? innermostComponentOf(array.getComponentType())
+          : type;
     }
 
     /** A type and every type it is written with: its arguments, their bounds and components. */

@@ -6,10 +6,16 @@ import static com.google.testing.compile.CompilationSubject.assertThat;
 import static com.google.testing.compile.Compiler.javac;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
+import static org.higherkindedj.optics.processing.GeneratorTestHelper.classDirectory;
+import static org.higherkindedj.optics.processing.GeneratorTestHelper.classpathWith;
+import static org.higherkindedj.optics.processing.GeneratorTestHelper.unread;
 
+import com.google.testing.compile.Compilation;
 import com.google.testing.compile.JavaFileObjects;
+import java.io.IOException;
 import java.lang.reflect.Modifier;
-import java.lang.reflect.Proxy;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
@@ -24,9 +30,11 @@ import javax.lang.model.type.DeclaredType;
 import javax.lang.model.util.ElementFilter;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
+import javax.tools.JavaFileObject;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 @DisplayName("GenerationContext")
 class GenerationContextTest {
@@ -36,16 +44,6 @@ class GenerationContextTest {
 
   /** Type utilities nothing here reads. */
   private static final Types UNREAD_TYPES = unread(Types.class);
-
-  private static <T> T unread(Class<T> utilities) {
-    return utilities.cast(
-        Proxy.newProxyInstance(
-            utilities.getClassLoader(),
-            new Class<?>[] {utilities},
-            (proxy, method, args) -> {
-              throw new AssertionError("nothing here reads them: " + method.getName());
-            }));
-  }
 
   @Test
   @DisplayName("hands back the package and element utilities it was made with")
@@ -173,6 +171,96 @@ class GenerationContextTest {
                 env ->
                     new GenerationContext("com.test", env.getElementUtils(), env.getTypeUtils())))
         .containsExactlyInAnyOrderEntriesOf(EXPECTED);
+  }
+
+  @Test
+  @DisplayName("made with type utilities, reads a class value against its member's bound")
+  @SuppressWarnings("removal") // sets the deprecated constructor beside the one that replaces it
+  void readsTheBoundOnlyWithTypes(@TempDir Path tmp) throws IOException {
+    // Subject's class file was compiled against a Tagged whose member takes any class; the one
+    // here bounds it by Handler, which Plain is not. A context made with the round's Types leaves
+    // the annotation off; one made without them reads no bound, and keeps it.
+    Compilation library =
+        javac()
+            .compile(
+                tagged("Class<?> value();"),
+                JavaFileObjects.forSourceString(
+                    "com.lib.Handler", "package com.lib; public interface Handler {}"),
+                JavaFileObjects.forSourceString(
+                    "com.lib.Plain", "package com.lib; public class Plain {}"),
+                JavaFileObjects.forSourceString(
+                    "com.lib.Subject",
+                    "package com.lib; public class Subject { public @Tagged(Plain.class) String"
+                        + " field; }"));
+    assertThat(library).succeeded();
+    Compilation version =
+        javac()
+            .compile(
+                tagged("Class<? extends Handler> value();"),
+                JavaFileObjects.forSourceString(
+                    "com.lib.Handler", "package com.lib; public interface Handler {}"));
+    assertThat(version).succeeded();
+    Map<String, String> names = new LinkedHashMap<>();
+    var reader =
+        new AbstractProcessor() {
+          @Override
+          public Set<String> getSupportedAnnotationTypes() {
+            return Set.of("*");
+          }
+
+          @Override
+          public SourceVersion getSupportedSourceVersion() {
+            return SourceVersion.latestSupported();
+          }
+
+          @Override
+          public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment round) {
+            TypeElement subject = processingEnv.getElementUtils().getTypeElement("com.lib.Subject");
+            if (subject != null && names.isEmpty()) {
+              var type = ElementFilter.fieldsIn(subject.getEnclosedElements()).getFirst().asType();
+              Elements elements = processingEnv.getElementUtils();
+              names.put(
+                  "withTypes",
+                  new GenerationContext("com.lib", elements, processingEnv.getTypeUtils())
+                      .typeNameOf(type)
+                      .toString());
+              names.put(
+                  "withoutTypes",
+                  new GenerationContext("com.lib", elements).typeNameOf(type).toString());
+            }
+            return false;
+          }
+        };
+
+    assertThat(
+            javac()
+                .withClasspath(
+                    classpathWith(
+                        classDirectory(version, Files.createDirectory(tmp.resolve("version"))),
+                        classDirectory(library, Files.createDirectory(tmp.resolve("library")))))
+                .withProcessors(reader)
+                .compile(
+                    JavaFileObjects.forSourceString(
+                        "com.use.Use", "package com.use; class Use { com.lib.Subject subject; }")))
+        .succeeded();
+    assertThat(names)
+        .containsExactly(
+            Map.entry("withTypes", "java.lang.String"),
+            Map.entry("withoutTypes", "java.lang. @com.lib.Tagged(com.lib.Plain.class) String"));
+  }
+
+  /** {@code com.lib.Tagged}, a type-use annotation with these members. */
+  private static JavaFileObject tagged(String members) {
+    return JavaFileObjects.forSourceString(
+        "com.lib.Tagged",
+        """
+        package com.lib;
+        import java.lang.annotation.ElementType;
+        import java.lang.annotation.Target;
+        @Target(ElementType.TYPE_USE)
+        public @interface Tagged { %s }
+        """
+            .formatted(members));
   }
 
   @Nested

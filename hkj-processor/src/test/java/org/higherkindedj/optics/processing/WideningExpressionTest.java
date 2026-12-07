@@ -3,10 +3,10 @@
 package org.higherkindedj.optics.processing;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.higherkindedj.optics.processing.GeneratorTestHelper.unread;
 
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
-import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
 import javax.lang.model.util.Elements;
@@ -59,16 +59,6 @@ class WideningExpressionTest {
 
   /** Type utilities no step here reads, for the same reason. */
   private static final Types UNREAD_TYPES = unread(Types.class);
-
-  private static <T> T unread(Class<T> utilities) {
-    return utilities.cast(
-        Proxy.newProxyInstance(
-            utilities.getClassLoader(),
-            new Class<?>[] {utilities},
-            (proxy, method, args) -> {
-              throw new AssertionError("no step here names a type: " + method.getName());
-            }));
-  }
 
   private static String build(Step... steps) {
     return WideningAnalysis.expression(

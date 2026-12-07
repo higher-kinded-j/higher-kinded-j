@@ -10,6 +10,8 @@ import static org.assertj.core.api.Assertions.catchThrowable;
 import static org.higherkindedj.optics.processing.GeneratorTestHelper.classDirectory;
 import static org.higherkindedj.optics.processing.GeneratorTestHelper.classpathWith;
 import static org.higherkindedj.optics.processing.GeneratorTestHelper.stub;
+import static org.higherkindedj.optics.processing.GeneratorTestHelper.unread;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import com.google.testing.compile.Compilation;
 import com.google.testing.compile.JavaFileObjects;
@@ -67,7 +69,9 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 @DisplayName("ProcessorUtils - shared processor string helpers")
@@ -1632,6 +1636,7 @@ class ProcessorUtilsTest {
 
     @Test
     @DisplayName("a form given Types leaves off a class value whose bound names a missing type")
+    @SuppressWarnings("removal") // sets the form with no Types beside the one that replaces it
     void aFormGivenTypesLeavesOffABoundItCannotRead(@TempDir Path tmp) throws IOException {
       // Subject's class file was compiled against a Tagged whose member takes any class. The
       // classpath here has a Tagged bounding it by Gone, which Strong implements, and Gone's class
@@ -1708,6 +1713,10 @@ class ProcessorUtilsTest {
                             type,
                             "com.lib")
                         .toString());
+                names.put(
+                    "untyped",
+                    ProcessorUtils.typeNameOf(processingEnv.getElementUtils(), type, "com.lib")
+                        .toString());
               }
               return false;
             }
@@ -1722,50 +1731,70 @@ class ProcessorUtilsTest {
                       "com.use.Use", "package com.use; class Use { com.lib.Subject subject; }"));
 
       assertThat(compilation).succeeded();
-      assertThat(names).containsExactly(Map.entry("field", "java.lang.String"));
+      // The form with no Types reads no bound, and keeps it.
+      assertThat(names)
+          .containsExactly(
+              Map.entry("field", "java.lang.String"),
+              Map.entry("untyped", "java.lang. @com.lib.Tagged(com.lib.Strong.class) String"));
     }
 
-    @Test
+    @ParameterizedTest(name = "{0} refuses a null {1}")
+    @MethodSource("nullUtilities")
     @DisplayName("each form given Types refuses a null Types or Elements, naming it")
-    void eachFormGivenTypesRefusesNullUtilities() {
+    void eachFormGivenTypesRefusesNullUtilities(String form, String named, ThrowingCallable call) {
       // Refused before anything is named, so no type the walk would have met has to carry an
       // annotation with a class value for the null to show.
+      assertThatNullPointerException().isThrownBy(call).withMessage(named);
+    }
+
+    static Stream<Arguments> nullUtilities() {
       Types types = unread(Types.class);
       Elements elements = unread(Elements.class);
       TypeMirror type = unread(TypeMirror.class);
       TypeParameterElement parameter = unread(TypeParameterElement.class);
       DeclaredType owner = unread(DeclaredType.class);
-      List<Map.Entry<String, ThrowingCallable>> calls =
-          List.of(
-              Map.entry("types", () -> ProcessorUtils.typeNameOf(null, elements, type)),
-              Map.entry("elements", () -> ProcessorUtils.typeNameOf(types, null, type)),
-              Map.entry("types", () -> ProcessorUtils.typeNameOf(null, elements, type, "p")),
-              Map.entry("elements", () -> ProcessorUtils.typeNameOf(types, null, type, "p")),
-              Map.entry(
-                  "types", () -> ProcessorUtils.typeNameOf(null, elements, type, type, owner, "p")),
-              Map.entry(
-                  "elements", () -> ProcessorUtils.typeNameOf(types, null, type, type, owner, "p")),
-              Map.entry(
-                  "types", () -> ProcessorUtils.resolvedTypeNameOf(null, elements, type, "p")),
-              Map.entry(
-                  "elements", () -> ProcessorUtils.resolvedTypeNameOf(types, null, type, "p")),
-              Map.entry(
-                  "types", () -> ProcessorUtils.typeVariableOf(null, elements, parameter, "p")),
-              Map.entry(
-                  "elements", () -> ProcessorUtils.typeVariableOf(types, null, parameter, "p")));
-      for (Map.Entry<String, ThrowingCallable> call : calls) {
-        assertThatNullPointerException().isThrownBy(call.getValue()).withMessage(call.getKey());
-      }
+      return Stream.of(
+          arguments(
+              "typeNameOf", "types", call(() -> ProcessorUtils.typeNameOf(null, elements, type))),
+          arguments(
+              "typeNameOf", "elements", call(() -> ProcessorUtils.typeNameOf(types, null, type))),
+          arguments(
+              "packaged typeNameOf",
+              "types",
+              call(() -> ProcessorUtils.typeNameOf(null, elements, type, "p"))),
+          arguments(
+              "packaged typeNameOf",
+              "elements",
+              call(() -> ProcessorUtils.typeNameOf(types, null, type, "p"))),
+          arguments(
+              "member typeNameOf",
+              "types",
+              call(() -> ProcessorUtils.typeNameOf(null, elements, type, type, owner, "p"))),
+          arguments(
+              "member typeNameOf",
+              "elements",
+              call(() -> ProcessorUtils.typeNameOf(types, null, type, type, owner, "p"))),
+          arguments(
+              "resolvedTypeNameOf",
+              "types",
+              call(() -> ProcessorUtils.resolvedTypeNameOf(null, elements, type, "p"))),
+          arguments(
+              "resolvedTypeNameOf",
+              "elements",
+              call(() -> ProcessorUtils.resolvedTypeNameOf(types, null, type, "p"))),
+          arguments(
+              "typeVariableOf",
+              "types",
+              call(() -> ProcessorUtils.typeVariableOf(null, elements, parameter, "p"))),
+          arguments(
+              "typeVariableOf",
+              "elements",
+              call(() -> ProcessorUtils.typeVariableOf(types, null, parameter, "p"))));
     }
 
-    private static <T> T unread(Class<T> type) {
-      return type.cast(
-          java.lang.reflect.Proxy.newProxyInstance(
-              type.getClassLoader(),
-              new Class<?>[] {type},
-              (proxy, method, args) -> {
-                throw new AssertionError("refused before it is read: " + method.getName());
-              }));
+    /** A call, typed so that a row can hold it. */
+    private static ThrowingCallable call(ThrowingCallable call) {
+      return call;
     }
 
     @Test
