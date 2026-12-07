@@ -156,6 +156,16 @@ class DiagnosticsTest {
   }
 
   @Test
+  @DisplayName("joinNames lists one, two and three names with the chosen conjunction")
+  void joinNamesListsNamesAsASentence() {
+    assertThat(Diagnostics.joinNames(List.of("a"), "and")).isEqualTo("a");
+    assertThat(Diagnostics.joinNames(List.of("a", "b"), "and")).isEqualTo("a and b");
+    assertThat(Diagnostics.joinNames(List.of("a", "b", "c"), "and")).isEqualTo("a, b and c");
+    assertThat(Diagnostics.joinNames(List.of("a", "b"), "or")).isEqualTo("a or b");
+    assertThat(Diagnostics.joinNames(List.of("a", "b", "c"), "or")).isEqualTo("a, b or c");
+  }
+
+  @Test
   @DisplayName("format trims and guarantees sentence-ending punctuation")
   void formatNormalisesSloppyInput() {
     assertThat(Diagnostics.format("@A", "  what without stop  ", "why?", "fix!"))
@@ -197,6 +207,12 @@ class DiagnosticsTest {
     assertThatNullPointerException()
         .isThrownBy(() -> Diagnostics.mayWarn(elements, element, null))
         .withMessage("id must not be null");
+    assertThatNullPointerException()
+        .isThrownBy(() -> Diagnostics.joinNames(null, "and"))
+        .withMessage("names must not be null");
+    assertThatNullPointerException()
+        .isThrownBy(() -> Diagnostics.joinNames(List.of("a"), null))
+        .withMessage("conjunction must not be null");
   }
 
   /** A fake of {@code type} answering each method named in {@code answers}, by name. */

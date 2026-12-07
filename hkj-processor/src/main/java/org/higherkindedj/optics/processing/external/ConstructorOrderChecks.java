@@ -688,9 +688,7 @@ final class ConstructorOrderChecks {
         "The generated call '"
             + call
             + "' cannot choose between "
-            + String.join(", ", signatures.subList(0, signatures.size() - 1))
-            + " and "
-            + signatures.getLast()
+            + Diagnostics.joinNames(signatures, "and")
             + ".",
         "Each of them takes "
             + taken

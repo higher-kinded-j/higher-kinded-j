@@ -1462,9 +1462,7 @@ final class BeanPropertyAnalyser {
             + "' on '"
             + bean.getSimpleName()
             + "' cannot be told apart: "
-            + String.join(", ", candidates.subList(0, candidates.size() - 1))
-            + " and "
-            + candidates.getLast()
+            + Diagnostics.joinNames(candidates, "and")
             + " each take one "
             + ProcessorUtils.simpleTypeName(search.element())
             + ".",
