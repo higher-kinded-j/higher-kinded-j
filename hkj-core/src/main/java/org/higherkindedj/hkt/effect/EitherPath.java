@@ -25,6 +25,7 @@ import org.higherkindedj.hkt.resilience.BulkheadFullException;
 import org.higherkindedj.hkt.resilience.CircuitBreaker;
 import org.higherkindedj.hkt.resilience.CircuitOpenException;
 import org.higherkindedj.hkt.resilience.Retry;
+import org.higherkindedj.hkt.resilience.RetryAfterHint;
 import org.higherkindedj.hkt.resilience.RetryExhaustedException;
 import org.higherkindedj.hkt.resilience.RetryPolicy;
 import org.higherkindedj.hkt.trymonad.Try;
@@ -654,8 +655,9 @@ public final class EitherPath<E, A> implements Recoverable<EitherPath<? extends 
    * <p>Do not wrap a non-idempotent step (e.g. a payment): retry re-invokes the whole supplier.
    * Ordering note: the default policy predicate retries every exception, so a retry wrapped around
    * {@link #withCircuitBreaker(Supplier, CircuitBreaker)} will also retry {@link
-   * CircuitOpenException} against an open circuit - exclude it via {@link RetryPolicy#retryIf} or
-   * place the breaker outside the retry.
+   * CircuitOpenException} against an open circuit - exclude it via {@link RetryPolicy#retryIf},
+   * place the breaker outside the retry, or, where the caller can afford to wait (a batch job,
+   * say), let each retry wait for the circuit with {@code delayFrom(RetryAfterHint::read)}.
    *
    * @param step produces a fresh attempt each invocation; must not be null
    * @param policy the retry policy; must not be null
@@ -683,8 +685,15 @@ public final class EitherPath<E, A> implements Recoverable<EitherPath<? extends 
    * <p>Do not wrap a non-idempotent step (e.g. a payment): retry re-invokes the whole supplier.
    * Ordering note: the default policy predicate retries every exception, so a retry wrapped around
    * {@link #withCircuitBreaker(Supplier, CircuitBreaker)} will also retry {@link
-   * CircuitOpenException} against an open circuit - exclude it via {@link RetryPolicy#retryIf} or
-   * place the breaker outside the retry.
+   * CircuitOpenException} against an open circuit - exclude it via {@link RetryPolicy#retryIf},
+   * place the breaker outside the retry, or, where the caller can afford to wait (a batch job,
+   * say), let each retry wait for the circuit with {@code delayFrom(RetryAfterHint::read)}.
+   *
+   * <p>A policy given {@code delayFrom(RetryAfterHint::read)} reads a selected {@code Left} that
+   * implements {@link RetryAfterHint} as it reads a failure; a hint of its own that answers every
+   * failure answers for a selected {@code Left} too, as {@link RetryPolicy#delayFrom} describes. To
+   * read the wait from any typed error with a function of your own, use {@link #withRetry(Supplier,
+   * Predicate, Function, RetryPolicy)}.
    *
    * @param step produces a fresh attempt each invocation; must not be null
    * @param retryOn selects which typed errors are transient enough to retry; must not be null
@@ -701,6 +710,56 @@ public final class EitherPath<E, A> implements Recoverable<EitherPath<? extends 
     Objects.requireNonNull(retryOn, "retryOn must not be null");
     Objects.requireNonNull(policy, "policy must not be null");
     return Path.either(RailwayRetry.executeEither(policy, retryOn, () -> runStep(step)));
+  }
+
+  /**
+   * Executes the step with railway-aware retry, as {@link #withRetry(Supplier, Predicate,
+   * RetryPolicy)} describes, where a selected {@code Left} may say how long to wait before the next
+   * attempt: a typed {@code Unavailable(retryAfter)}, say, decoded from a server's {@code
+   * Retry-After}.
+   *
+   * <p>Before retrying a selected {@code Left}, the step's retry asks {@code delayHint}. A present
+   * duration is the wait, capped at the policy's {@link RetryPolicy#maxDelay() maximum delay}; an
+   * empty one leaves the wait to the policy's backoff schedule. A {@code Left}'s wait is read by
+   * {@code delayHint} alone, and a thrown exception's by the policy's own {@link
+   * RetryPolicy#delayFrom hint}, if it has one. A hint that throws ends the retry with its
+   * exception. Any function from the error to its wait will do, such as one that reads a field the
+   * server sent:
+   *
+   * <pre>{@code
+   * EitherPath<ApiError, Items> items = EitherPath.withRetry(
+   *     () -> searchItems(query),
+   *     e -> e instanceof RateLimited,
+   *     e -> e instanceof RateLimited r ? Optional.of(r.retryAfter()) : Optional.empty(),
+   *     policy);
+   * }</pre>
+   *
+   * <p>{@link RetryAfterHint#read} reads an error type that implements {@link RetryAfterHint}.
+   *
+   * <p>Do not wrap a non-idempotent step (e.g. a payment): retry re-invokes the whole supplier.
+   *
+   * @param step produces a fresh attempt each invocation; must not be null
+   * @param retryOn selects which typed errors are transient enough to retry; must not be null
+   * @param delayHint reads the wait from a selected typed error, or gives empty to follow the
+   *     schedule; must not be null, and must not return null: a null result throws a {@link
+   *     NullPointerException}
+   * @param policy the retry policy; must not be null
+   * @param <E> the error type
+   * @param <A> the success type
+   * @return the final outcome as a path; never null
+   * @throws RetryExhaustedException if attempts are exhausted on a thrown exception
+   * @throws NullPointerException if any argument is null
+   */
+  public static <E, A> EitherPath<E, A> withRetry(
+      Supplier<? extends EitherPath<E, A>> step,
+      Predicate<? super E> retryOn,
+      Function<? super E, Optional<Duration>> delayHint,
+      RetryPolicy policy) {
+    Objects.requireNonNull(step, "step must not be null");
+    Objects.requireNonNull(retryOn, "retryOn must not be null");
+    Objects.requireNonNull(delayHint, "delayHint must not be null");
+    Objects.requireNonNull(policy, "policy must not be null");
+    return Path.either(RailwayRetry.executeEither(policy, retryOn, delayHint, () -> runStep(step)));
   }
 
   /**

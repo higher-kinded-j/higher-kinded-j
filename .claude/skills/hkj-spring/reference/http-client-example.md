@@ -152,13 +152,12 @@ Precedence: `@OnStatus` (per method) beats the global mapping beats the declared
 
 ## Resilience (the VTaskPath variant)
 
-`VTaskPath` defers the call onto a virtual thread, so the resilience combinators compose:
+`VTaskPath` defers the call onto a virtual thread, so the resilience combinators compose. A POST is not safe to repeat; to retry a GET as long as a server's `Retry-After` asks, see "Resilience, Retry-After, SSE" in the skill's SKILL.md:
 
 <!-- verify -->
 ```java
 Either<ApiError, UserDto> result =
-    users.create(body)
-        .withRetry(RetryPolicy.exponentialBackoffWithJitter(3, Duration.ofMillis(100)))
+    users.create(body)                  // a POST: breaker and timeout, but no retry
         .withCircuitBreaker(breaker)
         .timeout(Duration.ofSeconds(2))
         .unsafeRun();

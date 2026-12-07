@@ -39,6 +39,8 @@ dependencies {
   // Testing
   testImplementation(platform(libs.spring.boot.bom))
   testImplementation(libs.spring.boot.starter.test)
+  // @WebMvcTest, for the slice tests that prove the starter's slice imports files
+  testImplementation(libs.spring.boot.webmvc.test)
   testImplementation(platform(libs.junit.bom))
   testImplementation(libs.junit.jupiter)
   testRuntimeOnly(libs.junit.platform.launcher)

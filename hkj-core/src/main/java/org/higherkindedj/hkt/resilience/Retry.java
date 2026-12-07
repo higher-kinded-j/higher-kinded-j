@@ -3,7 +3,9 @@
 package org.higherkindedj.hkt.resilience;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -257,10 +259,18 @@ public final class Retry {
           throw retryInterrupted(t, attempts);
         }
 
-        Duration delay = policy.delayForAttempt(attempts);
+        // The failure's hint, where the policy reads one, else the backoff schedule
+        Optional<Duration> hint = policy.hintedDelay(t);
+        Duration delay = hint.isPresent() ? hint.get() : policy.delayForAttempt(attempts);
         @Nullable Consumer<RetryEvent> listener = policy.retryListener();
         if (listener != null) {
-          listener.accept(RetryEvent.of(attempts, t, delay));
+          listener.accept(
+              new RetryEvent(
+                  attempts,
+                  t,
+                  delay,
+                  Instant.now(),
+                  hint.isPresent() ? RetryEvent.DelaySource.HINT : RetryEvent.DelaySource.BACKOFF));
         }
 
         // Wait before the next attempt; an interrupt while waiting stops the retry, and so does

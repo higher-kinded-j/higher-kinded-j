@@ -864,6 +864,12 @@ Resolver beans answer before a custom strategy too, and a declared status wins o
 You do not need a strategy that changes one answer and delegates the rest to a `new DefaultErrorStatusCodeStrategy(mappings)`. If it read a status off a `Rejected` value, implement `HttpStatusCarrier` on `Rejected` instead, with `httpStatus()` returning that status. If it placed a `NonEmptyList<String>` Left, give the elements a type, as [Read off the value](#read-off-the-value) shows. Otherwise declare a resolver. Then delete the bean. Move each `error-status-mappings` entry for a type you own onto the type as `@ErrorStatus`. An entry left behind for an annotated type is dead configuration, and so is its copy in a test `application.yml`.
 ~~~
 
+#### Logging a failure
+
+Each handler logs a failure once, at a level that matches the status it writes. A failure written with a 4xx status is one line at WARN, naming the failure's type, its message and the status, with no stack trace. Such a failure is an expected client error, as a `Left` is, and these handlers never log a `Left`. An ERROR with a stack trace would alert whoever watches the error log and bury the real server failures among them. The rule reads the status written on the response, so a handler configured with a 4xx status, such as `hkj.web.try-failure-status: 400`, logs the same way. Any other status, a 5xx in particular, stays at ERROR with its stack trace, and each failure is still counted in the metrics.
+
+A `VStreamPath` keeps ERROR and its stack trace for a failure after its first element: the status was sent with that first event, so the response can no longer change.
+
 #### Response header injection {#response-header-injection}
 
 Error payloads can surface response headers (`Retry-After`, `WWW-Authenticate`, and similar) by implementing `HttpHeaderCarrier`:
@@ -1429,18 +1435,13 @@ void shouldHandleAsyncCompletableFuturePathResponse() throws Exception {
 }
 ```
 
-### Slice Testing with `@WebMvcTest`
+### Slice Testing with `@WebMvcTest` {#slice-testing-with-webmvctest}
 
-For fast controller-only tests without the full application context, use Spring's `@WebMvcTest` slice. The slice excludes auto-configurations by default, so the HKJ auto-configurations must be imported explicitly:
+For fast controller-only tests without the full application context, use Spring's `@WebMvcTest` slice. The starter joins the slice by itself, so the test needs no Higher-Kinded-J configuration:
 
 <!-- verify -->
 ```java
 @WebMvcTest(UserController.class)
-@ImportAutoConfiguration({
-    HkjAutoConfiguration.class,
-    HkjJacksonAutoConfiguration.class,
-    HkjWebMvcAutoConfiguration.class
-})
 class UserControllerWebMvcSliceTest {
 
     @Autowired private MockMvc mockMvc;
@@ -1467,7 +1468,13 @@ class UserControllerWebMvcSliceTest {
 }
 ```
 
-The three imports activate EitherPath/ValidationPath/Maybe/Try/IO/CompletableFuture/VTask/VStream/EitherOrBoth/Free return-value handling, Jackson modules for functional types, and the error-status mapper; everything a controller slice needs. A slice does not scan your own configuration, so also `@Import` any class that declares `ErrorStatusResolver` beans. A status declared with `@ErrorStatus` or `HttpStatusCarrier` needs nothing. For integration-style tests covering the full stack, prefer `@SpringBootTest @AutoConfigureMockMvc` as shown above.
+The slice renders a return value as the running application does, because the starter registers its web and Jackson auto-configuration with Spring Boot's test slices. A `Left` gets its mapped status code and the error envelope, and a `Right` is unwrapped, as [JSON Serialisation](#json-serialisation) describes. A nested `Either` or `Validated` takes its tagged shape from [the Jackson module](#nested-values-the-jackson-module). The `hkj.web.*` and `hkj.json.*` properties apply in the slice as they do in the application. A `@JsonTest` slice gets the Jackson module too, so it round-trips `Either`, `Validated` and `NonEmptyList`.
+
+A slice does not scan your own configuration, so `@Import` any class that declares `ErrorStatusResolver` or `ErrorStatusCodeStrategy` beans. A status declared with `@ErrorStatus` or `HttpStatusCarrier` needs nothing.
+
+Spring Boot gives a slice its exclusions from two places: the test's `excludeAutoConfiguration` attribute and the `spring.autoconfigure.exclude` property. An exclusion in `@SpringBootApplication(exclude = ...)` reaches the application alone. So an application that leaves out one of the starter's classes names it in the property, and its slice tests leave it out too. To test one controller without the starter's return-value handlers, write `@WebMvcTest(excludeAutoConfiguration = HkjWebMvcAutoConfiguration.class)`.
+
+For integration-style tests covering the full stack, prefer `@SpringBootTest @AutoConfigureMockMvc`, as in [Testing Either Responses](#testing-either-responses).
 
 ### Unit Testing Services
 

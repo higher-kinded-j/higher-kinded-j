@@ -78,6 +78,7 @@ hierarchy instead of a mix of `Left`s and exceptions.
 | `withTimeout(duration, Supplier<E> onTimeout)` | Timeout becomes a typed `Left`, not a thrown `TimeoutException` |
 | `withRetry(policy)` | Retries **defects only**: a `Left` is a value, never retried |
 | `withRetry(Predicate<E> retryOn, policy)` | Opt selected *transient* `Left`s into retry; on exhaustion returns the last `Left` |
+| `withRetry(retryOn, Function<E, Optional<Duration>> delayHint, policy)` | As above, and `delayHint` reads how long a selected `Left` asks to wait, e.g. from a field the server sent |
 | `withCircuitBreaker(breaker)` | A `Left` never counts as a failure |
 | `withCircuitBreaker(breaker, Function<CircuitOpenException, E> onOpen)` | The breaker's rejection, open or half-open, arrives as a typed `Left` |
 | `withBulkhead(bulkhead)` / `withBulkhead(bulkhead, Function<BulkheadFullException, E> onFull)` | Same, for saturation |
@@ -131,6 +132,22 @@ RetryPolicy policy = RetryPolicy.exponentialBackoff(5, Duration.ofMillis(100))
     .retryOn(IOException.class)             // Only retry specific exceptions
     .retryIf(ex -> ex instanceof IOException || ex instanceof TimeoutException)  // Custom predicate
     .onRetry(event -> log.warn("Retry #{}: {}", event.attemptNumber(), event.lastException().getMessage()));
+```
+
+Let the failure choose the wait: a server's `Retry-After`, or an open circuit's time left. The hint
+replaces the backoff delay, with no jitter, and `maxDelay` caps each hinted wait; an empty hint keeps
+the schedule. `RetryEvent.delaySource()` says which one set the wait (`HINT` or `BACKOFF`).
+
+A policy given `delayFrom(RetryAfterHint::read)` also reads a typed `Left` that implements
+`RetryAfterHint`, on the plain `withRetry(retryOn, policy)`; without `delayFrom`, that retry follows
+the backoff schedule. The `Left` reaches the hint as an internal exception, so a custom hint tests
+with `instanceof`, never casts.
+
+<!-- verify -->
+```java
+RetryPolicy hinted = RetryPolicy.exponentialBackoffWithJitter(3, Duration.ofMillis(100))
+    .delayFrom(RetryAfterHint::read)          // CircuitOpenException, ResponseErrorDecodeException, ...
+    .withMaxDelay(Duration.ofMinutes(1));   // never longer, whatever the server asks
 ```
 
 Builder for full control:

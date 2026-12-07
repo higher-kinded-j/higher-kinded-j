@@ -3,6 +3,8 @@
 package org.higherkindedj.hkt.resilience;
 
 import java.time.Duration;
+import java.util.Objects;
+import java.util.Optional;
 
 /**
  * Exception thrown when a {@link CircuitBreaker} rejects a call: it is open, or it is half-open and
@@ -16,9 +18,17 @@ import java.time.Duration;
  * that a call will then be admitted: a probe that fails or times out re-opens the circuit for its
  * open duration.
  *
+ * <p>As a {@link RetryAfterHint}, it gives the same duration to a {@link RetryPolicy} that reads
+ * hints through {@link RetryPolicy#delayFrom}, so a retry that retries this rejection waits for the
+ * circuit rather than for its backoff schedule. {@link Resilience} and {@link ResilienceBuilder}
+ * never retry a rejection: the retry they place round a breaker stops at an open circuit.
+ *
  * @see CircuitBreaker
  */
-public class CircuitOpenException extends RuntimeException {
+public class CircuitOpenException extends RuntimeException implements RetryAfterHint {
+
+  // Pinned to the class's computed value, so a form an earlier release serialised reads back
+  private static final long serialVersionUID = 7816206292341457535L;
 
   private final CircuitBreaker.Status status;
   private final Duration retryAfter;
@@ -27,11 +37,14 @@ public class CircuitOpenException extends RuntimeException {
    * Creates a new CircuitOpenException.
    *
    * @param status the status of the circuit breaker when it rejected the call: {@code OPEN}, or
-   *     {@code HALF_OPEN} when every probe place was taken
+   *     {@code HALF_OPEN} when every probe place was taken; must not be null
    * @param retryAfter for {@code OPEN}, approximately the time before the circuit half-opens; for
-   *     {@code HALF_OPEN}, the call timeout
+   *     {@code HALF_OPEN}, the call timeout; must not be null
+   * @throws NullPointerException if status or retryAfter is null
    */
   public CircuitOpenException(CircuitBreaker.Status status, Duration retryAfter) {
+    Objects.requireNonNull(status, "status must not be null");
+    Objects.requireNonNull(retryAfter, "retryAfter must not be null");
     super("Circuit breaker is " + status + ", retry after " + retryAfter);
     this.status = status;
     this.retryAfter = retryAfter;
@@ -56,5 +69,16 @@ public class CircuitOpenException extends RuntimeException {
    */
   public Duration retryAfter() {
     return retryAfter;
+  }
+
+  /**
+   * Returns {@link #retryAfter()} as the hint a {@link RetryPolicy} reads through {@link
+   * RetryPolicy#delayFrom}.
+   *
+   * @return the retry-after duration, always present
+   */
+  @Override
+  public Optional<Duration> retryAfterHint() {
+    return Optional.of(retryAfter);
   }
 }

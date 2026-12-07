@@ -833,8 +833,9 @@ The connection is acquired once; the query is retried within that connection.
 | Cap max delay | `.withMaxDelay(Duration.ofSeconds(30))` |
 | Retry specific errors | `.retryOn(IOException.class)` |
 | Custom predicate | `.retryIf(ex -> ...)` |
+| Let the failure choose the wait | `.delayFrom(RetryAfterHint::read)` |
 | Apply to IOPath | `path.withRetry(policy)` |
-| Simple retry | `path.retry(3)` |
+| Simple retry | `path.retry(3, Duration.ofMillis(100))` |
 
 ---
 

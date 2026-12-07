@@ -108,8 +108,9 @@ public class IOPathReturnValueHandler implements HandlerMethodReturnValueHandler
     try {
       value = ioPath.unsafeRun();
     } catch (Exception e) {
-      log.error("IOPath execution failed in controller method", e);
-      writeFailureResponse(e, response);
+      int status =
+          FailureLog.failed(log, "IOPath execution failed in controller method", e, failureStatus);
+      writeFailureResponse(e, response, status);
       return;
     }
     writeSuccessResponse(value, response, successStatus);
@@ -120,10 +121,10 @@ public class IOPathReturnValueHandler implements HandlerMethodReturnValueHandler
    *
    * @param throwable the exception that occurred during IO execution
    * @param response the HTTP response
+   * @param status the HTTP status code the failure was logged and is written with
    */
-  private void writeFailureResponse(Throwable throwable, HttpServletResponse response) {
+  private void writeFailureResponse(Throwable throwable, HttpServletResponse response, int status) {
     try {
-      int status = ErrorResponseStatus.declaredBy(throwable).orElse(failureStatus);
       response.setStatus(status);
       ErrorResponseHeaders.applyTo(throwable, response);
       if (JsonResponses.isBodilessStatus(status)) {
@@ -149,7 +150,7 @@ public class IOPathReturnValueHandler implements HandlerMethodReturnValueHandler
 
       objectWriter.writeValue(response.getWriter(), errorBody);
     } catch (Exception e) {
-      throw new RuntimeException("Failed to write failure response", e);
+      throw new RuntimeException(FailureLog.WRITE_FAILED, e);
     }
   }
 

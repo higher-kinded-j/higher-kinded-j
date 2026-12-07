@@ -280,23 +280,28 @@ public class VStreamPathReturnValueHandler implements AsyncHandlerMethodReturnVa
                 }
                 deferredResult.setResult(null);
               } catch (Exception e) {
-                log.error("VStreamPath streaming failed", e);
                 if (metricsService != null) {
                   metricsService.recordVStreamError(e.getClass().getSimpleName());
                   metricsService.recordVStreamElements(elementCount.get());
                 }
                 try {
                   if (committed) {
-                    // Mid-stream failure on an already-open SSE stream → error event.
+                    // Mid-stream failure on an already-open SSE stream → error event. The status
+                    // has already been sent, so the failure stays at ERROR with its stack trace.
+                    log.error("VStreamPath streaming failed", e);
                     writeErrorEvent(response, e);
                     deferredResult.setResult(null);
                   } else if (owned || responseOwned.compareAndSet(false, true)) {
                     // First-pull failure on an uncommitted response we own → failure status.
                     // Settle normally so Spring's async error dispatch does not reset the body.
-                    writeFailureResponse(response, e);
+                    int status =
+                        FailureLog.failed(
+                            log, "VStreamPath streaming failed", declaringOf(e), failureStatus);
+                    writeFailureResponse(response, e, status);
                     deferredResult.setResult(null);
                   } else {
                     // A timeout owns the uncommitted response; leave its 504 in place.
+                    log.error("VStreamPath streaming failed", e);
                     deferredResult.setResult(null);
                   }
                 } catch (Exception writeError) {
@@ -377,6 +382,19 @@ public class VStreamPathReturnValueHandler implements AsyncHandlerMethodReturnVa
   }
 
   /**
+   * Returns the failure whose declaration is honoured: a checked failure arrives wrapped, as a
+   * failed VTask's does, so its declaration is read off the cause.
+   *
+   * @param e the failure the stream ended with
+   * @return the failure to read a declared header or status from
+   */
+  private static Throwable declaringOf(Exception e) {
+    return e instanceof VTaskExecutionException wrapped && wrapped.getCause() != null
+        ? wrapped.getCause()
+        : e;
+  }
+
+  /**
    * What a failed pull would throw for a failed element's error, as {@link VTask#run()} throws it:
    * an unchecked one as it is, a checked one wrapped. So the element ends the response as a failed
    * pull does, and the stream after it is closed on the way out with the rest not yet read. The
@@ -391,22 +409,21 @@ public class VStreamPathReturnValueHandler implements AsyncHandlerMethodReturnVa
   }
 
   /**
-   * Writes the failure's declared status, or else the configured failure status, with a JSON error
-   * body. Only valid while the response is uncommitted (i.e. the stream failed before its first
-   * element).
+   * Writes a failure with its status and a JSON error body. Only valid while the response is
+   * uncommitted (i.e. the stream failed before its first element).
+   *
+   * @param response the HTTP response
+   * @param e the failure
+   * @param status the HTTP status code the failure was logged and is written with
+   * @throws Exception if the body cannot be written
    */
-  private void writeFailureResponse(HttpServletResponse response, Exception e) throws Exception {
+  private void writeFailureResponse(HttpServletResponse response, Exception e, int status)
+      throws Exception {
     response.reset();
-    // Honour the status and headers the failure declares (e.g. Retry-After, WWW-Authenticate),
-    // matching the other pre-commit failure writers. A checked failure arrives wrapped, as a
-    // failed VTask's does, so its declaration is read off the cause.
-    Throwable declaring =
-        e instanceof VTaskExecutionException wrapped && wrapped.getCause() != null
-            ? wrapped.getCause()
-            : e;
-    int status = ErrorResponseStatus.declaredBy(declaring).orElse(failureStatus);
+    // Honour the headers the failure declares (e.g. Retry-After, WWW-Authenticate), matching the
+    // other pre-commit failure writers.
     response.setStatus(status);
-    ErrorResponseHeaders.applyTo(declaring, response);
+    ErrorResponseHeaders.applyTo(declaringOf(e), response);
     if (JsonResponses.isBodilessStatus(status)) {
       return;
     }

@@ -30,8 +30,8 @@ outcome:
 - `getUser("1")` against the running server, a 2xx, becomes `Right(UserDto)`.
 - `getUser("999")` returns the server's `{"success":false,"error":…}` 404 envelope, which decodes
   back into `Left(ApiError)` (the typed error preserved across the hop).
-- `create(...)` is deferred on a virtual thread, so `withRetry`/`timeout` can be layered before
-  running it.
+- `create(...)` is deferred on a virtual thread, so a breaker or a timeout can be layered before
+  running it. A POST is not safe to repeat, so do not layer a retry on it.
 
 The base URL is configuration, not code: `spring.http.serviceclient.userClientApi.base-url` in
 [`application.yml`](src/main/resources/application.yml) points the client at the server.

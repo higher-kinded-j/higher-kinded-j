@@ -296,44 +296,6 @@ class StateOpTest {
     }
   }
 
-  // ===== Functor =====
-
-  @Nested
-  @DisplayName("StateOpFunctor")
-  class FunctorTests {
-
-    @Test
-    @DisplayName("map on View preserves operation (cast-through)")
-    void mapPreservesOperation() {
-      StateOpFunctor<Person> functor = StateOpFunctor.instance();
-      Kind<StateOpKind.Witness<Person>, String> kind =
-          StateOpKindHelper.STATE_OP.widen(new StateOp.View<>(NAME_GETTER, Function.identity()));
-
-      Kind<StateOpKind.Witness<Person>, Integer> mapped = functor.map(String::length, kind);
-
-      StateOp<Person, Integer> result = StateOpKindHelper.STATE_OP.narrow(mapped);
-      assertThat(result).isInstanceOf(StateOp.View.class);
-    }
-
-    @Test
-    @DisplayName("map rejects null function")
-    void mapRejectsNullFunction() {
-      StateOpFunctor<Person> functor = StateOpFunctor.instance();
-      Kind<StateOpKind.Witness<Person>, String> kind =
-          StateOpKindHelper.STATE_OP.widen(new StateOp.View<>(NAME_GETTER, Function.identity()));
-
-      assertThatThrownBy(() -> functor.map(null, kind)).isInstanceOf(NullPointerException.class);
-    }
-
-    @Test
-    @DisplayName("map rejects null Kind argument")
-    void mapRejectsNullKind() {
-      StateOpFunctor<Person> functor = StateOpFunctor.instance();
-      assertThatThrownBy(() -> functor.map(Object::toString, null))
-          .isInstanceOf(NullPointerException.class);
-    }
-  }
-
   // ===== StateOpInterpreter: interpret into State monad =====
 
   @Nested

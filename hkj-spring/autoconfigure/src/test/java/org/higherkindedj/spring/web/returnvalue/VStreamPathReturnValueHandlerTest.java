@@ -6,6 +6,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.awaitility.Awaitility.await;
 import static org.mockito.Mockito.*;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.spi.ILoggingEvent;
 import jakarta.servlet.AsyncEvent;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -324,6 +326,86 @@ class VStreamPathReturnValueHandlerTest {
 
       await().atMost(Duration.ofSeconds(2)).untilTrue(finalised);
       assertThat(mockResponse.getStatus()).isEqualTo(HttpStatus.GATEWAY_TIMEOUT.value());
+    }
+  }
+
+  @Nested
+  @DisplayName("Logging a failure by the status it is written with")
+  class FailureLoggingTests {
+
+    @Test
+    @DisplayName("A declared status outside 100 to 999 logs the original failure at ERROR")
+    void outOfRangeDeclaredStatusLogsTheOriginalFailure() throws Exception {
+      VStreamPath<Integer> path =
+          Path.vstream(
+              VStream.<Integer>generate(
+                  () -> {
+                    throw new OutOfRangeFailure();
+                  }));
+
+      try (CapturedLog log = CapturedLog.of(VStreamPathReturnValueHandler.class)) {
+        handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+
+        await()
+            .atMost(Duration.ofSeconds(5))
+            .untilAsserted(() -> assertThat(log.events()).isNotEmpty());
+        ILoggingEvent event = log.events().get(0);
+        assertThat(event.getLevel()).isEqualTo(Level.ERROR);
+        assertThat(event.getThrowableProxy().getClassName())
+            .isEqualTo(OutOfRangeFailure.class.getName());
+      }
+    }
+
+    @Test
+    @DisplayName("A failure before the first element logs one WARN line, with no stack trace")
+    void preCommit4xxLogsOneWarnLine() throws Exception {
+      VStreamPath<Integer> path =
+          Path.vstream(
+              VStream.<Integer>generate(
+                  () -> {
+                    throw new ConflictFailure();
+                  }));
+
+      try (CapturedLog log = CapturedLog.of(VStreamPathReturnValueHandler.class)) {
+        handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+
+        await()
+            .atMost(Duration.ofSeconds(2))
+            .pollInterval(Duration.ofMillis(10))
+            .untilAsserted(() -> assertThat(mockResponse.getStatus()).isEqualTo(409));
+        assertThat(log.events()).hasSize(1);
+        ILoggingEvent event = log.events().get(0);
+        assertThat(event.getLevel()).isEqualTo(Level.WARN);
+        assertThat(event.getFormattedMessage()).contains("409").contains("conflict");
+        assertThat(event.getThrowableProxy()).isNull();
+      }
+    }
+
+    @Test
+    @DisplayName("A failure after the first element keeps the ERROR log and its stack trace")
+    void midStreamFailureStaysAtError() throws Exception {
+      VStreamPath<Integer> path =
+          Path.vstream(
+              VStream.of(1, 2, 3)
+                  .mapTask(
+                      n ->
+                          n == 2
+                              ? VTask.<Integer>fail(new UnavailableFailure())
+                              : VTask.succeed(n)));
+
+      try (CapturedLog log = CapturedLog.of(VStreamPathReturnValueHandler.class)) {
+        handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+
+        await()
+            .atMost(Duration.ofSeconds(2))
+            .pollInterval(Duration.ofMillis(10))
+            .untilAsserted(
+                () -> assertThat(mockResponse.getContentAsString()).contains("event: error"));
+        assertThat(log.events()).hasSize(1);
+        ILoggingEvent event = log.events().get(0);
+        assertThat(event.getLevel()).isEqualTo(Level.ERROR);
+        assertThat(event.getThrowableProxy()).isNotNull();
+      }
     }
   }
 

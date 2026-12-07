@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
 
 import java.util.function.Function;
+import org.higherkindedj.checker.DiagnosticMessages.Conversion;
 import org.higherkindedj.hkt.effect.Path;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -21,7 +22,8 @@ class DiagnosticMessagesTest {
     @Test
     @DisplayName("includes method name, expected type, and actual type")
     void pathTypeMismatch_containsAllFields() {
-      String message = DiagnosticMessages.pathTypeMismatch("via", "MaybePath", "IOPath", false);
+      String message =
+          DiagnosticMessages.pathTypeMismatch("via", "MaybePath", "IOPath", Conversion.NONE);
 
       assertThat(message)
           .contains("via()")
@@ -34,23 +36,39 @@ class DiagnosticMessagesTest {
     @DisplayName("includes same-type chaining rule")
     void pathTypeMismatch_includesChainRule() {
       String message =
-          DiagnosticMessages.pathTypeMismatch("zipWith", "MaybePath", "EitherPath", true);
+          DiagnosticMessages.pathTypeMismatch(
+              "zipWith", "MaybePath", "EitherPath", Conversion.NO_ARGUMENTS);
 
       assertThat(message).contains("Each Path type can only chain with the same type");
     }
 
     @Test
-    @DisplayName("names the conversion into the expected type when the actual type has it")
+    @DisplayName("names the conversion with empty parentheses when one overload takes no arguments")
     void pathTypeMismatch_namesConversion() {
-      String message = DiagnosticMessages.pathTypeMismatch("via", "EitherPath", "MaybePath", true);
+      String message =
+          DiagnosticMessages.pathTypeMismatch(
+              "via", "EitherPath", "ValidationPath", Conversion.NO_ARGUMENTS);
 
       assertThat(message).contains(" Use conversion methods like toEitherPath() to convert.");
     }
 
     @Test
+    @DisplayName("names the conversion with an argument placeholder when every overload takes one")
+    void pathTypeMismatch_namesConversionThatNeedsArguments() {
+      String message =
+          DiagnosticMessages.pathTypeMismatch(
+              "via", "EitherPath", "MaybePath", Conversion.NEEDS_ARGUMENTS);
+
+      assertThat(message)
+          .doesNotContain("toEitherPath()")
+          .contains(" Use conversion methods like toEitherPath(...) to convert.");
+    }
+
+    @Test
     @DisplayName("points to the conversions and factories in general when the actual type lacks it")
     void pathTypeMismatch_fallsBackWithoutConversion() {
-      String message = DiagnosticMessages.pathTypeMismatch("via", "EitherPath", "ListPath", false);
+      String message =
+          DiagnosticMessages.pathTypeMismatch("via", "EitherPath", "ListPath", Conversion.NONE);
 
       assertThat(message)
           .doesNotContain("toEitherPath()")
@@ -67,7 +85,9 @@ class DiagnosticMessagesTest {
       String runTime = catchThrowable(() -> Path.just(1).via(step)).getMessage();
       String runTimeHint = runTime.substring(runTime.indexOf(" Use conversion methods"));
 
-      assertThat(DiagnosticMessages.pathTypeMismatch("via", "MaybePath", "EitherPath", false))
+      assertThat(
+              DiagnosticMessages.pathTypeMismatch(
+                  "via", "MaybePath", "EitherPath", Conversion.NONE))
           .contains("Each Path type can only chain with the same type." + runTimeHint);
     }
 
@@ -76,7 +96,8 @@ class DiagnosticMessagesTest {
     void pathTypeMismatch_allMethods() {
       for (String method :
           new String[] {"via", "then", "zipWith", "zipWith3", "recoverWith", "orElse"}) {
-        String message = DiagnosticMessages.pathTypeMismatch(method, "MaybePath", "IOPath", false);
+        String message =
+            DiagnosticMessages.pathTypeMismatch(method, "MaybePath", "IOPath", Conversion.NONE);
         assertThat(message)
             .as("Message for method %s should be non-empty", method)
             .isNotEmpty()
@@ -87,14 +108,16 @@ class DiagnosticMessagesTest {
     @Test
     @DisplayName("produces non-empty message for any input")
     void pathTypeMismatch_neverEmpty() {
-      String message = DiagnosticMessages.pathTypeMismatch("custom", "TypeA", "TypeB", false);
+      String message =
+          DiagnosticMessages.pathTypeMismatch("custom", "TypeA", "TypeB", Conversion.NONE);
       assertThat(message).isNotEmpty();
     }
 
     @Test
     @DisplayName("appends a documentation link to the compiler-errors page")
     void pathTypeMismatch_includesDocLink() {
-      String message = DiagnosticMessages.pathTypeMismatch("via", "MaybePath", "IOPath", false);
+      String message =
+          DiagnosticMessages.pathTypeMismatch("via", "MaybePath", "IOPath", Conversion.NONE);
 
       assertThat(message)
           .contains("See: ")

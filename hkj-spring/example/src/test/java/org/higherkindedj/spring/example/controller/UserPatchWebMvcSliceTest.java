@@ -7,14 +7,11 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-import org.higherkindedj.spring.autoconfigure.HkjAutoConfiguration;
-import org.higherkindedj.spring.autoconfigure.HkjJacksonAutoConfiguration;
-import org.higherkindedj.spring.autoconfigure.HkjWebMvcAutoConfiguration;
+import org.higherkindedj.spring.example.config.MappingConfiguration;
 import org.higherkindedj.spring.example.service.UserService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
@@ -30,12 +27,7 @@ import org.springframework.test.web.servlet.MockMvc;
  * was written.
  */
 @WebMvcTest(UserController.class)
-@ImportAutoConfiguration({
-  HkjAutoConfiguration.class,
-  HkjJacksonAutoConfiguration.class,
-  HkjWebMvcAutoConfiguration.class
-})
-@Import({UserService.class, org.higherkindedj.spring.example.config.MappingConfiguration.class})
+@Import({UserService.class, MappingConfiguration.class})
 @DisplayName("UserController sparse PATCH @WebMvcTest slice")
 class UserPatchWebMvcSliceTest {
 

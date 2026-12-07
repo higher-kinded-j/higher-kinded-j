@@ -9,7 +9,9 @@ import java.time.Duration;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Function;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -47,6 +49,26 @@ class RetryPolicyTest {
       assertThatNullPointerException()
           .isThrownBy(() -> RetryPolicy.fixed(3, null))
           .withMessageContaining("delay must not be null");
+    }
+
+    @Test
+    @DisplayName("fixed() caps at 5 minutes, or at its delay when that is longer")
+    void fixedMaxDelayAdmitsLongerHints() {
+      assertThat(RetryPolicy.fixed(3, Duration.ofMillis(100)).maxDelay())
+          .isEqualTo(Duration.ofMinutes(5));
+      assertThat(RetryPolicy.fixed(3, Duration.ofMinutes(5)).maxDelay())
+          .isEqualTo(Duration.ofMinutes(5));
+      assertThat(RetryPolicy.fixed(3, Duration.ofMinutes(10)).maxDelay())
+          .isEqualTo(Duration.ofMinutes(10));
+      // A server's 30 seconds is honoured by a fixed 100 ms policy
+      assertThat(
+              RetryPolicy.fixed(3, Duration.ofMillis(100))
+                  .delayFrom(_ -> Optional.of(Duration.ofSeconds(30)))
+                  .hintedDelay(new IOException()))
+          .contains(Duration.ofSeconds(30));
+      // The schedule itself is unchanged
+      assertThat(RetryPolicy.fixed(3, Duration.ofMinutes(10)).delayForAttempt(2))
+          .isEqualTo(Duration.ofMinutes(10));
     }
 
     @Test
@@ -473,6 +495,137 @@ class RetryPolicyTest {
       assertThat(policy.delayForAttempt(1)).isEqualTo(Duration.ofMillis(10));
       assertThat(policy.delayForAttempt(2)).isEqualTo(Duration.ofMillis(20));
       assertThat(policy.delayForAttempt(3)).isEqualTo(Duration.ofMillis(30));
+    }
+  }
+
+  @Nested
+  @DisplayName("Delay Hints")
+  class DelayHintTests {
+
+    private final Function<Throwable, Optional<Duration>> fiveSeconds =
+        _ -> Optional.of(Duration.ofSeconds(5));
+
+    @Test
+    @DisplayName("a policy given no hint reads none, so the schedule decides")
+    void noHintByDefault() {
+      assertThat(RetryPolicy.fixed(3, Duration.ofMillis(100)).hintedDelay(new IOException()))
+          .isEmpty();
+      assertThat(RetryPolicy.builder().build().hintedDelay(new IOException())).isEmpty();
+    }
+
+    @Test
+    @DisplayName("delayFrom() returns a copy that reads the failure's hint, leaving the original")
+    void delayFromReturnsCopy() {
+      RetryPolicy original = RetryPolicy.exponentialBackoff(3, Duration.ofMillis(100));
+      RetryPolicy hinted = original.delayFrom(RetryAfterHint::read);
+
+      CircuitOpenException open =
+          new CircuitOpenException(CircuitBreaker.Status.OPEN, Duration.ofSeconds(7));
+      assertThat(hinted.hintedDelay(open)).contains(Duration.ofSeconds(7));
+      assertThat(hinted.hintedDelay(new IOException())).isEmpty();
+      assertThat(original.hintedDelay(open)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("delayFrom() keeps every other setting")
+    void delayFromKeepsTheRest() {
+      List<RetryEvent> events = new ArrayList<>();
+      RetryPolicy original =
+          RetryPolicy.builder()
+              .maxAttempts(4)
+              .initialDelay(Duration.ofMillis(10))
+              .maxDelay(Duration.ofMillis(25))
+              .useJitter(false)
+              .retryOn(IOException.class)
+              .onRetry(events::add)
+              .linearBackoff()
+              .build();
+
+      RetryPolicy hinted = original.delayFrom(fiveSeconds);
+
+      assertThat(hinted.maxAttempts()).isEqualTo(4);
+      assertThat(hinted.initialDelay()).isEqualTo(Duration.ofMillis(10));
+      assertThat(hinted.backoffMultiplier()).isEqualTo(original.backoffMultiplier());
+      assertThat(hinted.maxDelay()).isEqualTo(Duration.ofMillis(25));
+      assertThat(hinted.useJitter()).isFalse();
+      assertThat(hinted.shouldRetry(new IOException())).isTrue();
+      assertThat(hinted.shouldRetry(new IllegalStateException())).isFalse();
+      assertThat(hinted.retryListener()).isSameAs(original.retryListener());
+      // Linear: 10, 20, then 30 capped at 25
+      assertThat(hinted.delayForAttempt(2)).isEqualTo(Duration.ofMillis(20));
+      assertThat(hinted.delayForAttempt(3)).isEqualTo(Duration.ofMillis(25));
+    }
+
+    @Test
+    @DisplayName("delayFrom() replaces any hint given before")
+    void delayFromReplaces() {
+      RetryPolicy policy =
+          RetryPolicy.fixed(3, Duration.ofMillis(100))
+              .delayFrom(fiveSeconds)
+              .delayFrom(_ -> Optional.empty());
+
+      assertThat(policy.hintedDelay(new IOException())).isEmpty();
+    }
+
+    @Test
+    @DisplayName("every copy method keeps the hint")
+    void copyMethodsKeepTheHint() {
+      RetryPolicy policy =
+          RetryPolicy.fixed(3, Duration.ofMillis(100))
+              .delayFrom(fiveSeconds)
+              .withMaxAttempts(4)
+              .withInitialDelay(Duration.ofMillis(10))
+              .withBackoffMultiplier(2.0)
+              .withMaxDelay(Duration.ofMinutes(1))
+              .retryOn(IOException.class)
+              .retryIf(_ -> true)
+              .onRetry(_ -> {})
+              .stoppingAtOpenCircuit();
+
+      assertThat(policy.hintedDelay(new IOException())).contains(Duration.ofSeconds(5));
+    }
+
+    @Test
+    @DisplayName("the builder's delayFrom() sets the hint")
+    void builderDelayFrom() {
+      RetryPolicy policy = RetryPolicy.builder().delayFrom(fiveSeconds).build();
+
+      assertThat(policy.hintedDelay(new IOException())).contains(Duration.ofSeconds(5));
+    }
+
+    @Test
+    @DisplayName("delayFrom(), hintedDelay() and a hint that returns null are refused")
+    void nullsRefused() {
+      RetryPolicy policy = RetryPolicy.fixed(3, Duration.ofMillis(100));
+
+      assertThatNullPointerException()
+          .isThrownBy(() -> policy.delayFrom(null))
+          .withMessage("hint must not be null");
+      assertThatNullPointerException()
+          .isThrownBy(() -> RetryPolicy.builder().delayFrom(null))
+          .withMessage("hint must not be null");
+      assertThatNullPointerException()
+          .isThrownBy(() -> policy.hintedDelay(null))
+          .withMessage("failure must not be null");
+      assertThatNullPointerException()
+          .isThrownBy(() -> policy.delayFrom(_ -> null).hintedDelay(new IOException()))
+          .withMessage("delayFrom hint must not return null");
+    }
+
+    @Test
+    @DisplayName("a hinted wait is capped at maxDelay and is never negative")
+    void cappedHint() {
+      RetryPolicy policy =
+          RetryPolicy.exponentialBackoff(3, Duration.ofMillis(100))
+              .withMaxDelay(Duration.ofSeconds(30));
+      Function<Duration, Optional<Duration>> hinted =
+          wait -> policy.delayFrom(_ -> Optional.of(wait)).hintedDelay(new IOException());
+
+      assertThat(hinted.apply(Duration.ofSeconds(10))).contains(Duration.ofSeconds(10));
+      assertThat(hinted.apply(Duration.ofSeconds(30))).contains(Duration.ofSeconds(30));
+      assertThat(hinted.apply(Duration.ofHours(1))).contains(Duration.ofSeconds(30));
+      assertThat(hinted.apply(Duration.ZERO)).contains(Duration.ZERO);
+      assertThat(hinted.apply(Duration.ofSeconds(-3))).contains(Duration.ZERO);
     }
   }
 

@@ -23,6 +23,7 @@ import javax.lang.model.element.TypeElement;
 import javax.lang.model.util.ElementFilter;
 import javax.lang.model.util.Elements;
 import javax.tools.Diagnostic;
+import org.higherkindedj.checker.DiagnosticMessages.Conversion;
 
 /**
  * A {@link TreeScanner} that detects Path type mismatches in method invocations.
@@ -44,7 +45,8 @@ import javax.tools.Diagnostic;
  *
  * <p>This checker follows a <b>no false positives</b> policy: if a type cannot be resolved, the
  * check is silently skipped. Its note names the conversion into the expected type only when the
- * received Path has it, read from that Path's own members.
+ * received Path has it, read from that Path's own members, and writes {@code ()} after it only when
+ * an overload takes no arguments.
  */
 public class PathTypeMismatchChecker implements CheckVisitor {
 
@@ -300,27 +302,45 @@ public class PathTypeMismatchChecker implements CheckVisitor {
             methodName,
             expectedType,
             actualType.category(),
-            hasConversion(actualType.element(), expectedType));
+            conversion(actualType.element(), expectedType));
     trees.printMessage(severity, message, node, unit);
   }
 
   /**
-   * Whether the received Path has the conversion into the expected type as a public instance
-   * method, declared or inherited, so the note never names a conversion the step's Path lacks:
-   * {@code ListPath} has no {@code toEitherPath}. A member javac cannot read leaves the note
-   * general rather than losing the report.
+   * What the received Path has as the conversion into the expected type, read from its public
+   * instance methods, declared or inherited, so the note never names a conversion the step's Path
+   * lacks: {@code ListPath} has no {@code toEitherPath}. It is {@link
+   * DiagnosticMessages.Conversion#NO_ARGUMENTS} when one overload can be called with no arguments,
+   * because it takes no parameters or a lone varargs one, and {@link
+   * DiagnosticMessages.Conversion#NEEDS_ARGUMENTS} when every overload needs some: {@code
+   * MaybePath} has only {@code toEitherPath(E)} and {@code toEitherPath(Supplier)}. A member javac
+   * cannot read leaves the note general rather than losing the report.
    */
-  private boolean hasConversion(TypeElement actualType, String expectedType) {
+  private Conversion conversion(TypeElement actualType, String expectedType) {
     String conversion = PathTypeRegistry.conversionMethodName(expectedType);
     try {
-      return ElementFilter.methodsIn(elements.getAllMembers(actualType)).stream()
-          .filter(method -> method.getSimpleName().contentEquals(conversion))
-          .map(ExecutableElement::getModifiers)
-          .anyMatch(
-              modifiers ->
-                  modifiers.contains(Modifier.PUBLIC) && !modifiers.contains(Modifier.STATIC));
+      List<ExecutableElement> overloads =
+          ElementFilter.methodsIn(elements.getAllMembers(actualType)).stream()
+              .filter(method -> method.getSimpleName().contentEquals(conversion))
+              .filter(
+                  method ->
+                      method.getModifiers().contains(Modifier.PUBLIC)
+                          && !method.getModifiers().contains(Modifier.STATIC))
+              .toList();
+      if (overloads.isEmpty()) {
+        return Conversion.NONE;
+      }
+      return overloads.stream().anyMatch(PathTypeMismatchChecker::callableWithNoArguments)
+          ? Conversion.NO_ARGUMENTS
+          : Conversion.NEEDS_ARGUMENTS;
     } catch (RuntimeException e) {
-      return false;
+      return Conversion.NONE;
     }
+  }
+
+  /** Whether a call can pass no arguments: the method takes none, or only a varargs parameter. */
+  private static boolean callableWithNoArguments(ExecutableElement method) {
+    return method.getParameters().isEmpty()
+        || (method.isVarArgs() && method.getParameters().size() == 1);
   }
 }
