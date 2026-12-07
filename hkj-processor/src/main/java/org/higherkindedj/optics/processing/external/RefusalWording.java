@@ -71,9 +71,7 @@ final class RefusalWording {
 
   /** Names as a sentence lists them: {@code 'a()'}, {@code 'a()' and 'b()'}, or with commas. */
   static String listed(List<String> names) {
-    return names.size() == 1
-        ? names.getFirst()
-        : String.join(", ", names.subList(0, names.size() - 1)) + " and " + names.getLast();
+    return ProcessorUtils.joinNames(names, "and");
   }
 
   /**
@@ -91,12 +89,7 @@ final class RefusalWording {
    */
   private static String rebuildWith(String source, String tag, List<String> strategies) {
     List<String> others = strategies.stream().filter(strategy -> !strategy.equals(tag)).toList();
-    return "rebuild '"
-        + source
-        + "' with "
-        + (others.size() == 1
-            ? others.getFirst()
-            : String.join(", ", others.subList(0, others.size() - 1)) + " or " + others.getLast());
+    return "rebuild '" + source + "' with " + ProcessorUtils.joinNames(others, "or");
   }
 
   /**

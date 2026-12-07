@@ -2893,9 +2893,7 @@ public class MappingProcessor extends AbstractProcessor {
 
   /** Names as a sentence lists them: "a", "a and b", "a, b and c". */
   private static String joined(List<String> names) {
-    return names.size() == 1
-        ? names.getFirst()
-        : String.join(", ", names.subList(0, names.size() - 1)) + " and " + names.getLast();
+    return ProcessorUtils.joinNames(names, "and");
   }
 
   /**

@@ -70,6 +70,16 @@ import org.junit.jupiter.params.provider.ValueSource;
 class ProcessorUtilsTest {
 
   @Test
+  @DisplayName("joinNames lists one, two and three names with the chosen conjunction")
+  void joinNamesListsNamesAsASentence() {
+    assertThat(ProcessorUtils.joinNames(List.of("a"), "and")).isEqualTo("a");
+    assertThat(ProcessorUtils.joinNames(List.of("a", "b"), "and")).isEqualTo("a and b");
+    assertThat(ProcessorUtils.joinNames(List.of("a", "b", "c"), "and")).isEqualTo("a, b and c");
+    assertThat(ProcessorUtils.joinNames(List.of("a", "b"), "or")).isEqualTo("a or b");
+    assertThat(ProcessorUtils.joinNames(List.of("a", "b", "c"), "or")).isEqualTo("a, b or c");
+  }
+
+  @Test
   @DisplayName("capitalise upper-cases the first character and leaves the rest alone")
   void capitaliseUpperCasesFirstCharacter() {
     assertThat(ProcessorUtils.capitalise("name")).isEqualTo("Name");
