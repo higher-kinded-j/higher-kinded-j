@@ -4,12 +4,32 @@ _Not released yet: these changes are on `main`, and the `latest` book describes 
 
 To try them, depend on `0.7.0-SNAPSHOT` from the snapshots repository, as [Gradle SNAPSHOT Configuration](../tooling/manual_setup.md#gradle-snapshot-configuration) shows.
 
+<section class="hkj-spotlight hkj-spotlight-snapshot" aria-labelledby="hkj-spotlight-title">
+<div class="hkj-spotlight-head">
+<p class="hkj-spotlight-eyebrow" id="hkj-spotlight-title">Coming in 0.7.0</p>
+</div>
+<div class="hkj-spotlight-card hkj-spotlight-lead">
+<span class="hkj-spotlight-chip">OpenAPI</span>
+
+**[The OpenAPI document shows what each controller really sends](../spring/openapi.md)**
+
+<!-- verify -->
+```java
+public Either<DomainError, User> getUser(@PathVariable String id);
+```
+
+With `hkj-spring-boot-openapi` beside springdoc, a controller method like this one is documented as a `User` at 200 and `UserNotFoundError` at 404, not as an `Either` no client receives.
+
+</div>
+</section>
+
 ~~~admonish info title="At a glance"
 - **A retry can wait as long as the failure asks**, such as a server's `Retry-After` or an open circuit's time left, where it used to follow its backoff schedule.
 - **A list or set that `Monoids` and `Semigroups` combine cannot be changed**, so a change to one no longer shows in every value that shares it.
 - **A configured HTTP status outside 100 to 999 stops the application at startup**, where it used to wait for the first response that needed it.
 - **The checker's `path-type-mismatch` note no longer suggests a call that does not compile**, where it used to write `()` after a conversion that needs an argument.
 - **A failed `@Valid` request gets the located 422 a `Validated` gets**, and a page controller returns its `Either`.
+- **The OpenAPI document shows what each controller really sends**, error statuses included, from one module beside springdoc.
 ~~~
 
 ---
@@ -40,6 +60,7 @@ To try them, depend on `0.7.0-SNAPSHOT` from the snapshots repository, as [Gradl
 - **The HTTP client keeps the `Retry-After` of an error body it cannot decode** ([#800](https://github.com/higher-kinded-j/higher-kinded-j/issues/800)). `ResponseErrorDecodeException` carries the header, so `RetryPolicy.delayFrom(RetryAfterHint::read)` waits as long as the server asks, up to the policy's `maxDelay`. A custom decoder keeps it by building the exception with `new ResponseErrorDecodeException(response, cause)`. See [Resilience with `VTaskPath`](../spring/declarative_http_clients.md#resilience-with-vtaskpath).
 - **A failed `@Valid` request gets the located 422** ([#801](https://github.com/higher-kinded-j/higher-kinded-j/issues/801)). A failed body, request value or `@Validated` parameter is written as the body and status a returned `Invalid` of `FieldError`s gets, not Spring's 400. `BindingResults.toValidated` keeps the failures as a `Validated` instead. See [Bean Validation and Views](../spring/bean_validation_and_views.md).
 - **A page controller returns its `Either`** ([#801](https://github.com/higher-kinded-j/higher-kinded-j/issues/801)). A `@Controller` method returning `Either<E, String>` renders the `Right`'s view. A `Left` gets its mapped status and headers, then the view it names through `ViewCarrier`, or `hkj.web.either.error-view`. See [View-returning controllers](../spring/bean_validation_and_views.md#view-returning-controllers).
+- **springdoc documents the responses the handlers write** ([#804](https://github.com/higher-kinded-j/higher-kinded-j/issues/804)). Add `hkj-spring-boot-openapi` beside springdoc. A controller returning `Either` then documents its `Right` value and one response per status its `Left` can take, and a `@Valid` parameter documents its 422. A custom resolver or strategy can answer for a type too, through the new `resolveType` or `statusCodeForType`. See [OpenAPI Documents](../spring/openapi.md).
 - **A status outside 100 to 999 stops the application at startup** ([#1659](https://github.com/higher-kinded-j/higher-kinded-j/issues/1659)). A typo in `hkj.web.error-status-mappings`, or in a property that holds one status, used to start cleanly and go unreported. The context now fails, naming the key and the value. A custom `ErrorStatusCodeStrategy` outside the range fails the response, naming the error type. See [Error Status Mapping](../spring/spring_boot_integration.md#error-status-mapping).
 - **A 4xx failure no longer logs at ERROR** ([#1658](https://github.com/higher-kinded-j/higher-kinded-j/issues/1658)). Every handler used to log it at ERROR with a stack trace. A 4xx failure, declared or configured, is now one WARN line naming its type, message and status, with no stack trace. A 5xx stays at ERROR, and each failure is counted in the metrics. See [Logging a failure](../spring/spring_boot_integration.md#logging-a-failure).
 - **A `@WebMvcTest` slice renders an `Either` as the running application does** ([#795](https://github.com/higher-kinded-j/higher-kinded-j/issues/795)). The starter joins Spring Boot's `@WebMvcTest` and `@JsonTest` slices, so a `Left(NotFound)` in a slice test is a 404, not a 200 carrying a serialised `Either`. A `@WebMvcTest`'s `@ImportAutoConfiguration` of the three `Hkj*AutoConfiguration` classes can go. See [Slice Testing with `@WebMvcTest`](../spring/spring_boot_integration.md#slice-testing-with-webmvctest).

@@ -147,6 +147,7 @@ jobs:
           echo "    - io.github.higher-kinded-j:hkj-spring-boot-starter:$VERSION"
           echo "    - io.github.higher-kinded-j:hkj-spring-boot-client:$VERSION"
           echo "    - io.github.higher-kinded-j:hkj-spring-boot-client-processor:$VERSION"
+          echo "    - io.github.higher-kinded-j:hkj-spring-boot-openapi:$VERSION"
           echo ""
           if [[ "$IS_SNAPSHOT" == "true" ]]; then
             echo "  Repository: Maven Central Snapshots"

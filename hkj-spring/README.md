@@ -294,6 +294,7 @@ hkj-spring/
 │   │   ├── ErrorStatusCodeStrategy         # Pluggable error -> HTTP status fallback
 │   │   ├── DefaultErrorStatusCodeStrategy  # Mappings + heuristics, registered as default bean
 │   │   ├── ErrorStatusCodeMapper           # Token-aware heuristic helper
+│   │   ├── ErrorTypeStatus                 # A status read off an error type, for documentation
 │   │   ├── HttpHeaderCarrier               # Deprecated: extends http/HttpHeaderCarrier
 │   │   ├── ErrorResponseStatus             # Internal helper that reads a declared status
 │   │   └── ErrorResponseHeaders            # Internal helper that copies carrier headers
@@ -313,6 +314,10 @@ hkj-spring/
 │   ├── ResponseErrorDecoder            # Pluggable status/body -> typed error
 │   └── JsonResponseErrorDecoder…       # Default envelope decoder + factory
 ├── client-processor/  # @HkjHttpClient annotation processor (codegen)
+├── openapi/           # Optional: teaches springdoc-openapi what the handlers write
+│   ├── HkjOperationCustomizer          # Success body + one response per error status
+│   ├── HkjModelConverter               # Jackson module wire shapes for nested HKJ types
+│   └── HkjOpenApiAutoConfiguration     # Registers both beside springdoc (hkj.openapi.enabled)
 ├── starter/           # Dependency aggregator
 ├── example/           # Path handlers server example (Level 0)
 ├── client-example/    # @HkjHttpClient client that calls the example server
@@ -578,6 +583,7 @@ class UserControllerTest {
 
 - Java 25, the release Higher-Kinded-J is built on today
 - Spring Boot 4.1.0+
+- For `hkj-spring-boot-openapi` only: springdoc-openapi, built and tested on 3.2.0 with Spring Boot 4.1 today
 - higher-kinded-j core library
 
 ## Related Documentation

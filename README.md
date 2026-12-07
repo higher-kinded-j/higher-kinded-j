@@ -286,6 +286,7 @@ graph TD;
     hkj_spring --> hkj_spring_starter["starter"];
     hkj_spring --> hkj_spring_client["client"];
     hkj_spring --> hkj_spring_client_processor["client-processor"];
+    hkj_spring --> hkj_spring_openapi["openapi"];
     hkj_spring --> hkj_spring_example["examples"];
     root --> hkj_test["hkj-test"];
     root --> hkj_openrewrite["hkj-openrewrite"];

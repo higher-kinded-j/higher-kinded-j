@@ -36,6 +36,9 @@ final class JsonResponses {
    * error, skips serialisation for these, so an error that declares one is written with its status
    * and headers and no body.
    *
+   * <p>{@code HkjOperationCustomizer} in hkj-spring-boot-openapi applies the same rule to the
+   * document; change both together.
+   *
    * @param status the HTTP status code
    * @return {@code true} when the status must not carry a body
    */
@@ -49,6 +52,9 @@ final class JsonResponses {
    * Whether a successful response carries a body. A bodiless status never does, and nor does a
    * {@link Unit} value, which is how a handler says it succeeded with nothing to send. The response
    * is then the resolved status with no body, as a {@code void} controller method gives.
+   *
+   * <p>{@code HkjOperationCustomizer} in hkj-spring-boot-openapi documents no body for a {@code
+   * Unit} success by the same rule; change both together.
    *
    * @param status the HTTP status code
    * @param value the success value
@@ -82,6 +88,9 @@ final class JsonResponses {
    * Collection}, {@link NonEmptyList}, and arrays — are returned unchanged so their serialised
    * shape is preserved. A one-shot iterable would otherwise be exhausted by the first pass and
    * reach the body writer empty.
+   *
+   * <p>{@code FailureGroups} in hkj-spring-boot-openapi documents a copied payload by the same
+   * rule, and its parity tests hold the two together; change both together.
    *
    * @param errors the error payload (any type)
    * @return a re-traversable equivalent of {@code errors}

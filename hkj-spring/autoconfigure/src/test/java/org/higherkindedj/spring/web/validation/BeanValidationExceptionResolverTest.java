@@ -12,6 +12,7 @@ import java.util.concurrent.CompletableFuture;
 import org.higherkindedj.hkt.either.Either;
 import org.higherkindedj.hkt.eitherorboth.EitherOrBoth;
 import org.higherkindedj.hkt.validated.FieldError;
+import org.higherkindedj.spring.web.returnvalue.BodyWritingHandler;
 import org.higherkindedj.spring.web.returnvalue.EitherOrBothPathReturnValueHandler;
 import org.higherkindedj.spring.web.returnvalue.EitherPathReturnValueHandler;
 import org.junit.jupiter.api.DisplayName;
@@ -234,8 +235,7 @@ class BeanValidationExceptionResolverTest {
 
   private static boolean writesBodyFor(HandlerMethodReturnValueHandler chosen, String method)
       throws Exception {
-    return BeanValidationExceptionResolver.writesBody(
-        chosen, handlerMethod(method).getReturnType());
+    return BodyWritingHandler.writesBody(chosen, handlerMethod(method).getReturnType());
   }
 
   record Dto(String name) {}

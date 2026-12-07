@@ -42,6 +42,10 @@ jackson = "3.1.5"
 # openapi-generator's JsonNullable holder, which serialises under Jackson 3 from 0.2.11 (book proofs)
 jackson-databind-nullable = "0.2.12"
 
+# springdoc-openapi for hkj-spring-boot-openapi (compile and test only; an application brings its own).
+# The 3.2.0 line targets Spring Boot 4.1; 3.2.1 moves to Spring Boot 4.2 and swagger-core 3 (Jackson 3)
+springdoc = "3.2.0"
+
 # JOOQ - Database access library (for spec interface examples)
 jooq = "3.21.9"
 
@@ -145,6 +149,7 @@ jackson-databind = { module = "tools.jackson.core:jackson-databind", version.ref
 jackson-core = { module = "tools.jackson.core:jackson-core", version.ref = "jackson" }
 jackson-annotations = { module = "com.fasterxml.jackson.core:jackson-annotations" }
 jackson-databind-nullable = { module = "org.openapitools:jackson-databind-nullable", version.ref = "jackson-databind-nullable" }
+springdoc-openapi-webmvc-api = { module = "org.springdoc:springdoc-openapi-starter-webmvc-api", version.ref = "springdoc" }
 
 # Micrometer
 micrometer-core = { module = "io.micrometer:micrometer-core" }

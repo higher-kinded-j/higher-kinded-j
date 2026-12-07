@@ -69,6 +69,12 @@ dependencies {
     // The Spring chapter's bean validation page writes @Valid and Bean Validation constraints.
     testImplementation(libs.spring.boot.starter.validation)
 
+    // The OpenAPI page writes @ApiResponse and an ErrorStatusResolver that answers for a type.
+    // springdoc brings the swagger annotations; hkj-spring-boot-openapi leaves springdoc to the
+    // application, so the gate adds it here.
+    testImplementation(project(":hkj-spring:openapi"))
+    testImplementation(libs.springdoc.openapi.webmvc.api)
+
     // The Spring chapter's security section wires a UserDetailsService and a JWT converter, both of
     // which hkj-spring declares against Spring Security (compileOnly, since the integration is
     // optional). The gate needs them on the compile classpath to check those two snippets.

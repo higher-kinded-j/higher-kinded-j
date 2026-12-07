@@ -17,6 +17,7 @@ Demonstrates the Effect Path API return value handlers in a Spring Boot applicat
 | Structured concurrency | `VirtualThreadController.java` | `Scope.allSucceed()` with parallel tasks |
 | Error status mapping | `application.yml` | Custom error class → HTTP status |
 | Actuator metrics | `application.yml` | HKJ handler metrics via `/actuator/metrics` |
+| OpenAPI document | `build.gradle.kts` | `hkj-spring-boot-openapi` beside springdoc: `/v3/api-docs` shows what each handler writes |
 
 This corresponds to **Level 0** of the EffectBoundary adoption ladder: returning typed *Path values directly from controllers without composing multiple effects.
 
@@ -62,6 +63,9 @@ curl -N http://localhost:8080/api/vt/users/stream
 
 # VStreamPath - Stream tick events
 curl -N http://localhost:8080/api/vt/ticks?count=5
+
+# The OpenAPI document: unwrapped success bodies, one response per error status
+curl http://localhost:8080/v3/api-docs
 ```
 
 ## How It Works

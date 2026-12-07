@@ -796,7 +796,7 @@ public record Rejected(int httpStatus, String reason) implements HttpStatusCarri
 
 A carrier's status wins over an `@ErrorStatus` on the same type.
 
-A collection `Left`, such as a `NonEmptyList` from an accumulating validation, takes the status its elements declare when every element declares the same one. If two elements disagree, or one declares nothing, the collection goes on to the resolvers and the table like any other value. A `NonEmptyList<String>` of warnings can declare nothing, so give the warnings a type of their own, such as `@ErrorStatus(403) record AccessWarning(String scope)`. That changes their JSON from strings to objects, in the body and in `X-Hkj-Warnings`. To keep plain strings, write a resolver that tests the elements: `error instanceof NonEmptyList<?> list && list.head() instanceof String ? OptionalInt.of(403) : OptionalInt.empty()`.
+A collection `Left`, such as a `NonEmptyList` from an accumulating validation, takes the status its elements declare when every element declares the same one. If two elements disagree, or one declares nothing, the collection goes on to the resolvers and the table like any other value. A `NonEmptyList<String>` of warnings can declare nothing, so give the warnings a type of their own, such as `@ErrorStatus(403) record AccessWarning(String scope)`. That changes their JSON from strings to objects, in the body and in `X-Hkj-Warnings`. To keep plain strings, write a resolver that tests the elements: `error instanceof NonEmptyList<?> list && list.head() instanceof String ? OptionalInt.of(403) : OptionalInt.empty()`. A resolver written by hand like this cannot answer for a type, so give it `resolveType` too when an [OpenAPI document](openapi.md#make-a-resolver-visible) should show its status.
 
 Declared statuses apply beyond `Either`. Wherever a handler honours [`HttpHeaderCarrier`](#response-header-injection), it honours a declared status too. A `TryPath`, `IOPath`, `CompletableFuturePath`, `VTaskPath` or `FreePath` failure that declares one is written with it, in place of the handler's configured failure status. So is a `VStreamPath` that fails before its first element, and a `ValidationPath` `Invalid` payload whose errors all declare the same status. A declared status needs no wiring, so a `@WebMvcTest` slice sees it as production does.
 
@@ -818,7 +818,7 @@ class ErrorStatusConfig {
 }
 ```
 
-The starter asks the resolver beans in order, and the first answer wins. Put `@Order` on a resolver's `@Bean` method when two of them can answer for the same error. A resolver can also be a lambda returning `OptionalInt.of(status)`, or `OptionalInt.empty()` to pass. Resolvers run on the thread that writes the response, so keep them thread-safe and free of side effects.
+The starter asks the resolver beans in order, and the first answer wins. Put `@Order` on a resolver's `@Bean` method when two of them can answer for the same error. A resolver can also be a lambda returning `OptionalInt.of(status)`, or `OptionalInt.empty()` to pass, though an [OpenAPI document](openapi.md#make-a-resolver-visible) cannot read a lambda's statuses. Resolvers run on the thread that writes the response, so keep them thread-safe and free of side effects.
 
 These rules keep a resolver predictable:
 

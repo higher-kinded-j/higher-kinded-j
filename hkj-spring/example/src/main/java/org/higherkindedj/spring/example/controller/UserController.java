@@ -58,10 +58,13 @@ public class UserController {
    * @param id the user ID
    * @return Either containing a DomainError or the User
    */
+  // ANCHOR: openapi_get_user
   @GetMapping("/{id}")
   public Either<DomainError, User> getUser(@PathVariable String id) {
     return userService.findById(id);
   }
+
+  // ANCHOR_END: openapi_get_user
 
   /**
    * Get all users.

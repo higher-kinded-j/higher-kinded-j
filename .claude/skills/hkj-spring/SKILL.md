@@ -496,6 +496,42 @@ parameter binds its branches to those concrete types rather than to `Object`/`Li
 
 ---
 
+## OpenAPI (`hkj-spring-boot-openapi`)
+
+springdoc reads a controller's declared return type, so without help it documents
+`Either<DomainError, User>` as an `Either` no client receives, and none of the error statuses. Add
+the optional module beside the springdoc starter the application already uses (it brings no
+springdoc of its own):
+
+```gradle
+implementation("io.github.higher-kinded-j:hkj-spring-boot-openapi")   // version from hkj-bom
+implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:3.2.0")
+```
+
+Nothing to configure. The document then shows the success body unwrapped, at `@ResponseStatus` or
+200, and one response per status a `Left` can be written with, each naming its error types and
+wrapping them in the `{"success": false, "error": …}` envelope. The statuses come from the same
+rules the handlers apply: `@ErrorStatus`, `forType` resolver beans, `hkj.web.error-status-mappings`,
+the heuristic, the default. A `Validated` of `FieldError`s documents the 422 leg, and so does any
+method with a `@Valid` or constrained parameter the bean validation bridge answers for; an
+`EitherOrBoth` adds the `X-Hkj-Warnings` header; nested HKJ types take the Jackson shapes in the
+table in the Jackson section. A view-returning method is left to springdoc.
+
+- **Delete hand-copied `@ApiResponses` blocks.** They drift from the runtime; a hand-written
+  `@ApiResponse` for a derived status keeps its description, and its body if it gives one.
+- **An `HttpStatusCarrier` variant lands under OpenAPI's `default` response**, as does a
+  `forType(type, function)` resolver's, since the value chooses the status.
+- **A lambda `ErrorStatusResolver` can make the document wrong.** The document shows the status
+  later rules give its types. Startup logs a warning naming the bean; build it with
+  `ErrorStatusResolver.forType`, or implement `resolveType(Class)`.
+- **Seal the error type, and make its variants records.** A variant that can be extended (an
+  open class, a non-sealed interface) is documented only under `default`, since a subclass may
+  declare its own status.
+- **Switch it off with `hkj.openapi.enabled: false`.** A handler switched off by its
+  `hkj.web.*-enabled` property is left to springdoc.
+
+---
+
 ## Calling Other Services with `@HkjHttpClient`
 
 The outbound inverse of the controller handlers. Annotate a Spring `@HttpExchange` interface with `@HkjHttpClient`; each method returns an Effect Path, and the generated client decodes the server's `{"success":false,"error":…}` envelope back into a typed error.

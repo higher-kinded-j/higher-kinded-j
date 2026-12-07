@@ -10,14 +10,15 @@ This document provides a complete reference for all configuration properties ava
 4. [Async Configuration](#async-configuration)
 5. [Virtual Thread Configuration](#virtual-thread-configuration)
 6. [Effect Boundary Configuration](#effect-boundary-configuration)
-7. [Client HTTP Configuration](#client-http-configuration)
-8. [Complete Example](#complete-example)
-9. [Disabling Features](#disabling-features)
-10. [Declared Error Statuses](#declared-error-statuses)
-11. [Error Status Resolver Beans](#error-status-resolver-beans)
-12. [Error Status Code Strategy Bean](#error-status-code-strategy-bean)
-13. [HTTP Header Injection on Errors](#http-header-injection-on-errors)
-14. [Known Limitations](#known-limitations)
+7. [OpenAPI Configuration](#openapi-configuration)
+8. [Client HTTP Configuration](#client-http-configuration)
+9. [Complete Example](#complete-example)
+10. [Disabling Features](#disabling-features)
+11. [Declared Error Statuses](#declared-error-statuses)
+12. [Error Status Resolver Beans](#error-status-resolver-beans)
+13. [Error Status Code Strategy Bean](#error-status-code-strategy-bean)
+14. [HTTP Header Injection on Errors](#http-header-injection-on-errors)
+15. [Known Limitations](#known-limitations)
 
 ## Quick Start
 
@@ -600,6 +601,41 @@ Master switch for `@EnableEffectBoundary` auto-configuration.
 
 Interpreter validation is always fail-fast (a missing or ambiguous interpreter is a startup error), and environment-specific interpreter switching uses the `@Interpreter(profile = ...)` attribute — neither is configurable via properties. See [EFFECT_BOUNDARY.md](EFFECT_BOUNDARY.md) for the full guide.
 
+## OpenAPI Configuration
+
+These properties apply when `hkj-spring-boot-openapi` is on the classpath beside springdoc-openapi.
+The module describes, in springdoc's document, the responses the return-value handlers write: the
+unwrapped success body, and one response per status an error can be written with. It reads the
+handler switches and statuses on this page, so the document follows them. See the book's
+[OpenAPI Documents](https://higher-kinded-j.github.io/latest/spring/openapi.html) page.
+
+### `hkj.openapi.enabled`
+
+- **Type:** `boolean`
+- **Default:** `true`
+- **Effect:** When `false`, the module registers neither its operation customiser nor its model
+  converter, and springdoc describes the declared return types as it would without it, unless
+  another application context in the same JVM registered the converter (see the note on shared
+  converters below). The handlers are unaffected.
+
+A handler switched off by its `hkj.web.*-enabled` property is not described either, since Spring
+then writes its return value. A method whose failed `@Valid` or constrained parameter the
+[bean validation bridge](#hkjwebbean-validation-bridge-enabled) writes gets its 422, whatever the
+method returns, unless the bridge is off or an `@ExceptionHandler` takes every such failure first.
+A method that renders a view is left to springdoc. With `hkj.json.custom-serializers-enabled: false`, the module stops
+describing nested `Either`, `Validated`, `EitherOrBoth`, `NonEmptyList` and `Unit` values in the
+Jackson module's shapes.
+
+An `ErrorStatusResolver` bean written as a lambda cannot say which error types it places, so the
+document shows the status the later rules give them, which can be wrong. A custom
+`ErrorStatusCodeStrategy` without `statusCodeForType` puts every error it places under the
+`default` response. The application logs a warning naming each such bean when it starts. Build a
+resolver with `ErrorStatusResolver.forType`, or implement `resolveType(Class)`; a lambda inside
+`firstOf` is not named.
+
+springdoc registers model converters with swagger-core once per JVM, so two application contexts
+in one JVM, such as two test contexts, share the converter of whichever started last.
+
 ## Client HTTP Configuration
 
 Configure outbound calls made by `@HkjHttpClient`-generated clients. Two key spaces are involved: the
@@ -997,6 +1033,8 @@ ErrorStatusResolver mfaThrottling(@Value("${mfa.escalate-after-seconds:60}") int
   your resolvers.
 - Resolvers run on the thread that writes the response, so they must be thread-safe and
   side-effect-free.
+- A rule written as a lambda cannot answer for an error type, so an OpenAPI document cannot show
+  its statuses; see [OpenAPI Configuration](#openapi-configuration).
 
 ## Error Status Code Strategy Bean
 
@@ -1013,6 +1051,10 @@ ErrorStatusCodeStrategy errorStatusCodeStrategy() {
     return (error, defaultStatus) -> defaultStatus;
 }
 ```
+
+A strategy written as a lambda cannot say what status it gives an error type, so an OpenAPI
+document lists every error it places under `default`; implement `statusCodeForType` too (see
+[OpenAPI Configuration](#openapi-configuration)).
 
 To change one answer, declare an `ErrorStatusResolver` rather than a strategy, so the table and
 the heuristic keep working for every other error. The strategy is invoked once per error response

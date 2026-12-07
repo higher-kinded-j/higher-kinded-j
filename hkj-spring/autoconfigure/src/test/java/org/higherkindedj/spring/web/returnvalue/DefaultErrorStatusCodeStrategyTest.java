@@ -87,4 +87,62 @@ class DefaultErrorStatusCodeStrategyTest {
 
     assertThat(strategy.mappings()).containsEntry("Low", 100).containsEntry("High", 999);
   }
+
+  /** A non-final class: a value may be a subclass, which the table reads by its own names. */
+  static class OpenError {}
+
+  @Test
+  @DisplayName("A final type's answer is the one statusCodeFor gives its values")
+  void finalTypeAnswerMatchesTheValue() {
+    DefaultErrorStatusCodeStrategy strategy =
+        new DefaultErrorStatusCodeStrategy(Map.of("DuplicateError", 409));
+
+    assertThat(strategy.statusCodeForType(DuplicateError.class, 500))
+        .isEqualTo(ErrorTypeStatus.fixed(strategy.statusCodeFor(new DuplicateError("x"), 500)))
+        .isEqualTo(ErrorTypeStatus.fixed(409));
+    assertThat(strategy.statusCodeForType(UserNotFoundError.class, 500))
+        .isEqualTo(ErrorTypeStatus.fixed(404));
+    assertThat(strategy.statusCodeForType(String.class, 418)).isEqualTo(ErrorTypeStatus.fixed(418));
+  }
+
+  @Test
+  @DisplayName("A type that can be extended is placed by the class of each value")
+  void extensibleTypeIsByValue() {
+    DefaultErrorStatusCodeStrategy strategy =
+        new DefaultErrorStatusCodeStrategy(Map.of("OpenError", 409));
+    ErrorTypeStatus byClass =
+        ErrorTypeStatus.byValue("the class of the value, read by the mapping table and heuristic");
+
+    assertThat(strategy.statusCodeForType(OpenError.class, 500)).isEqualTo(byClass);
+    assertThat(strategy.statusCodeForType(Runnable.class, 500)).isEqualTo(byClass);
+  }
+
+  @Test
+  @DisplayName(
+      "An array is placed by the class of each value unless its component's class is fixed")
+  void arrayFollowsItsComponent() {
+    DefaultErrorStatusCodeStrategy strategy =
+        new DefaultErrorStatusCodeStrategy(Map.of("Object[]", 409, "DuplicateError[]", 422));
+
+    // An Object[] may be a String[], which the table does not name
+    assertThat(strategy.statusCodeFor(new String[0], 500)).isEqualTo(500);
+    assertThat(strategy.statusCodeForType(Object[].class, 500))
+        .isEqualTo(
+            ErrorTypeStatus.byValue(
+                "the class of the value, read by the mapping table and heuristic"));
+    assertThat(strategy.statusCodeForType(DuplicateError[].class, 500))
+        .isEqualTo(ErrorTypeStatus.fixed(strategy.statusCodeFor(new DuplicateError[0], 500)))
+        .isEqualTo(ErrorTypeStatus.fixed(422));
+    assertThat(strategy.statusCodeForType(int[][].class, 418))
+        .isEqualTo(ErrorTypeStatus.fixed(418));
+  }
+
+  @Test
+  @DisplayName("A custom strategy says, by default, that the value chooses")
+  void customStrategyIsByValue() {
+    ErrorStatusCodeStrategy custom = (error, defaultStatus) -> 418;
+
+    assertThat(custom.statusCodeForType(DuplicateError.class, 500))
+        .isEqualTo(ErrorTypeStatus.byValue("the ErrorStatusCodeStrategy"));
+  }
 }

@@ -1,0 +1,10 @@
+{
+  "properties": [
+    {
+      "name": "hkj.openapi.enabled",
+      "type": "java.lang.Boolean",
+      "description": "Whether to describe, in the springdoc-openapi document, the responses the Effect Path return-value handlers write.",
+      "defaultValue": true
+    }
+  ]
+}
