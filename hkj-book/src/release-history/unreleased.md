@@ -29,7 +29,7 @@ To try them, depend on `0.7.0-SNAPSHOT` from the snapshots repository, as [Gradl
 
 ## Spring {#spring}
 
-- **A `ResponseErrorDecodeException` keeps its status through serialisation** ([#1725](https://github.com/higher-kindedj/higher-kindedj/issues/1725)). Its `status()` came back null from a serialised copy. It now retains its original value.
+- **A `ResponseErrorDecodeException` keeps its status through serialisation** ([#1725](https://github.com/higher-kinded-j/higher-kinded-j/issues/1725)). Its `status()` came back null from a serialised copy. It now retains its original value.
 
 - **The HTTP client keeps the `Retry-After` of an error body it cannot decode** ([#800](https://github.com/higher-kinded-j/higher-kinded-j/issues/800)). `ResponseErrorDecodeException` carries the header, so `RetryPolicy.delayFrom(RetryAfterHint::read)` waits as long as the server asks, up to the policy's `maxDelay`. A custom decoder keeps it by building the exception with `new ResponseErrorDecodeException(response, cause)`. See [Resilience with `VTaskPath`](../spring/declarative_http_clients.md#resilience-with-vtaskpath).
 - **A status outside 100 to 999 stops the application at startup** ([#1659](https://github.com/higher-kinded-j/higher-kinded-j/issues/1659)). A typo in `hkj.web.error-status-mappings`, or in a property that holds one status, used to start cleanly and go unreported. The context now fails, naming the key and the value. A custom `ErrorStatusCodeStrategy` outside the range fails the response, naming the error type. See [Error Status Mapping](../spring/spring_boot_integration.md#error-status-mapping).
