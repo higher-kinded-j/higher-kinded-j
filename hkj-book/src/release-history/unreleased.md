@@ -38,7 +38,7 @@ To try them, depend on `0.7.0-SNAPSHOT` from the snapshots repository, as [Gradl
 
 ## Testing {#testing}
 
-- **`SelectiveLaws` checks that `ifS` and `whenS` skip the branch the condition does not pick** ([#1403](https://github.com/higher-kinded-j/higher-kinded-j/issues/1403)). The new `assertIfSTrue`, `assertIfSFalse` and `assertWhenSFalse` fail against an instance that runs every branch, as the default `ifS` and `whenS` did before #1358, so a `Selective` of your own can be tested for the skip. See [Selective](../functional/selective.md#laws).
+- **`SelectiveLaws` checks that `ifS` and `whenS` skip the branch the condition does not pick** ([#1403](https://github.com/higher-kinded-j/higher-kinded-j/issues/1403)). The new `assertIfSTrue`, `assertIfSFalse` and `assertWhenSFalse` fail against an instance that runs every branch, as the default `ifS` and `whenS` did before [#1358](https://github.com/higher-kinded-j/higher-kinded-j/pull/1358), so a `Selective` of your own can be tested for the skip. See [Selective](../functional/selective.md#laws).
 
 ---
 
