@@ -310,6 +310,17 @@ class RetryPolicyTest {
     }
 
     @Test
+    @DisplayName("delayForAttempt() caps the first delay at maxDelay too")
+    void delayForAttemptCapsTheFirstDelay() {
+      RetryPolicy policy =
+          RetryPolicy.exponentialBackoff(3, Duration.ofSeconds(10))
+              .withMaxDelay(Duration.ofSeconds(1));
+
+      assertThat(policy.delayForAttempt(1)).isEqualTo(Duration.ofSeconds(1));
+      assertThat(policy.delayForAttempt(0)).isEqualTo(Duration.ofSeconds(1));
+    }
+
+    @Test
     @DisplayName("delayForAttempt() with jitter returns value within range")
     void delayForAttemptWithJitterReturnsValueInRange() {
       RetryPolicy policy = RetryPolicy.exponentialBackoffWithJitter(5, Duration.ofMillis(100));

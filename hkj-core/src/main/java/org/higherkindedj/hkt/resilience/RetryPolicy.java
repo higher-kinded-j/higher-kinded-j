@@ -24,7 +24,7 @@ import org.jspecify.annotations.Nullable;
  * reads a hint from the failure: {@link #delayFrom} gives it a function that may name the wait,
  * such as {@link RetryAfterHint#read}, which reads a server's {@code Retry-After} or an open
  * circuit's time left. A hinted wait replaces the scheduled one, and {@link #maxDelay()} caps it,
- * as it caps the schedule's growth.
+ * as it caps every scheduled wait.
  *
  * <h2>Built-in Policies</h2>
  *
@@ -285,8 +285,8 @@ public final class RetryPolicy {
   }
 
   /**
-   * Returns a copy of this policy with a different maximum delay. It caps every wait: the backoff
-   * schedule's growth, and a {@linkplain #delayFrom hinted} wait.
+   * Returns a copy of this policy with a different maximum delay. It caps every wait, a {@linkplain
+   * #delayFrom hinted} one included.
    *
    * @param maxDelay the new maximum delay; must not be null
    * @return a new RetryPolicy with the updated setting
@@ -454,8 +454,8 @@ public final class RetryPolicy {
   }
 
   /**
-   * Returns the maximum delay, which caps every wait: the backoff schedule's growth, and a
-   * {@linkplain #delayFrom hinted} wait.
+   * Returns the maximum delay, which caps every wait, a {@linkplain #delayFrom hinted} one
+   * included.
    *
    * @return the maximum delay
    */
@@ -534,7 +534,7 @@ public final class RetryPolicy {
    */
   public Duration delayForAttempt(int attemptNumber) {
     if (attemptNumber <= 1) {
-      return initialDelay;
+      return initialDelay.compareTo(maxDelay) > 0 ? maxDelay : initialDelay;
     }
 
     // Durations convert saturating, and the products are taken in double, whose cast to long
@@ -643,8 +643,7 @@ public final class RetryPolicy {
     }
 
     /**
-     * Sets the maximum delay, which caps every wait: the backoff schedule's growth, and a hinted
-     * wait.
+     * Sets the maximum delay, which caps every wait, a hinted one included.
      *
      * @param maxDelay the maximum delay; must not be null
      * @return this builder
