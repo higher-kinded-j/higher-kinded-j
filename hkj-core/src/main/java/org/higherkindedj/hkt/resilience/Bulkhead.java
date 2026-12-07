@@ -8,6 +8,7 @@ import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.higherkindedj.hkt.util.HeldPermits;
+import org.higherkindedj.hkt.util.InterruptedWaitReports;
 import org.higherkindedj.hkt.vtask.VTask;
 
 /**
@@ -155,7 +156,8 @@ public final class Bulkhead {
       }
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
-      throw new BulkheadFullException(config.maxConcurrent(), waitingCount.get() - 1);
+      throw InterruptedWaitReports.record(
+          new BulkheadFullException(config.maxConcurrent(), waitingCount.get() - 1));
     } finally {
       waitingCount.decrementAndGet();
     }
