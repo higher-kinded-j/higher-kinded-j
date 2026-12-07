@@ -111,8 +111,9 @@ public class PrismProcessor extends AbstractProcessor {
                 "Generated optics for {@link $T}. Do not edit.", ClassName.get(sumTypeElement))
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
             .addMethod(MethodSpec.constructorBuilder().addModifiers(Modifier.PRIVATE).build());
-    // Handle Enums
 
+    // An enum first: one whose constants have bodies is implicitly sealed (JLS 8.9), and its
+    // permitted subclasses are those bodies, not its constants.
     if (sumTypeElement.getKind() == ElementKind.ENUM) {
       for (VariableElement enumConstant : SubtypePrismGenerator.enumConstantsOf(sumTypeElement)) {
         prismsClassBuilder.addMethod(
