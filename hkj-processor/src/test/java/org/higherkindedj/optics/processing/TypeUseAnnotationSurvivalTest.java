@@ -1193,8 +1193,9 @@ class TypeUseAnnotationSurvivalTest {
       // members took any class, and the classpath here has versions that bound them. javac reads a
       // class literal against the bound where it compiles the lens: Plain is no Handler, and Box is
       // raw, so it is no Holder<?>, which no reading by erasure alone would tell. Gated's bound is
-      // missing, and so is Weak's superclass, so javac cannot read either; both are left off rather
-      // than asked about, which would throw. Strong is a Handler, int.class a Class<Integer>,
+      // missing, and so is Weak's superclass, so javac cannot read either, nor Weak[]; each is left
+      // off rather than asked about, which would throw. Strong is a Handler, int.class a
+      // Class<Integer>,
       // void.class a Class<Void>, int[].class meets its own bound and Strong.class a Class<Strong>,
       // and a raw Class takes any class, so those are kept.
       List<JavaFileObject> shared =
@@ -1216,6 +1217,7 @@ class TypeUseAnnotationSurvivalTest {
                               typeUse("Bounded", "Class<?> value();"),
                               typeUse("Gated", "Class<?> value();"),
                               typeUse("Weakly", "Class<? extends Handler> value();"),
+                              typeUse("Arrayed", "Class<?> value();"),
                               typeUse(
                                   "Counted",
                                   "Class<?> value(); Class<?> unit(); Class<?> arrays();"
@@ -1244,6 +1246,7 @@ class TypeUseAnnotationSurvivalTest {
                                       @Bounded(Strong.class) String bounded,
                                       @Gated(Strong.class) String gated,
                                       @Weakly(Weak.class) String weakly,
+                                      @Arrayed(Weak[].class) String arrayed,
                                       @Counted(
                                               value = int.class,
                                               unit = void.class,
@@ -1265,6 +1268,7 @@ class TypeUseAnnotationSurvivalTest {
                               typeUse("Held", "Class<? extends Holder<?>> value();"),
                               typeUse("Bounded", "Class<? extends Handler> value();"),
                               typeUse("Gated", "Class<? extends Gone> value();"),
+                              typeUse("Arrayed", "Class<? extends Handler[]> value();"),
                               source(
                                   "com.external.Gone",
                                   "package com.external; public interface Gone {}"),
@@ -1298,7 +1302,7 @@ class TypeUseAnnotationSurvivalTest {
                       """));
 
       assertThat(compilation).succeeded();
-      for (String skewed : List.of("handled", "listed", "held", "gated", "weakly")) {
+      for (String skewed : List.of("handled", "listed", "held", "gated", "weakly", "arrayed")) {
         assertGeneratedCodeContains(
             compilation,
             "com.external.CustomerLenses",

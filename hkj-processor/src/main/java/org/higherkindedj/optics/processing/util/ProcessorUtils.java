@@ -122,7 +122,8 @@ public final class ProcessorUtils {
    * @since 0.4.11
    * @deprecated since 0.6.0, scheduled for removal in 0.7.0. Call {@link #resolvedTypeNameOf(Types,
    *     Elements, TypeMirror, String)} with the round's {@link Types} and {@link Elements}, which
-   *     read a class value's bound and a javadoc {@code @deprecated} tag too.
+   *     read a class value's bound and a javadoc {@code @deprecated} tag too. In a generator,
+   *     {@code context.resolvedTypeNameOf(typeArgument)} makes that call.
    */
   @Deprecated(since = "0.6.0", forRemoval = true)
   public static TypeName resolvedTypeNameOf(TypeMirror typeArgument, String targetPackage) {
@@ -1700,12 +1701,13 @@ public final class ProcessorUtils {
    * nesting, and one deprecated anywhere in its nesting are left off: the first two fail the build
    * compiling the generated file, and the third draws a warning there that no one can suppress. So
    * is one whose arguments name a class, an enum constant or an annotation that fails the same
-   * test, and one a class file wrote against another version of its types than this classpath has,
-   * where javac would not take it as written. That covers a class value its member's bound here no
-   * longer takes, which is what the round's {@link Types} read. A package-private one is kept: it
-   * can be written from its own package, which is where a generated file lands unless a target
-   * package says otherwise. A generator that knows its package names with {@link #typeNameOf(Types,
-   * Elements, TypeMirror, String)}, which decides exactly.
+   * test, and one a class file wrote against another version of its types than this classpath has:
+   * one setting a member the version here lacks or declares as another type, naming a constant its
+   * enum here lacks, or naming a class its member's bound here no longer takes, which is what the
+   * round's {@link Types} read. A package-private one is kept: it can be written from its own
+   * package, which is where a generated file lands unless a target package says otherwise. A
+   * generator that knows its package names with {@link #typeNameOf(Types, Elements, TypeMirror,
+   * String)}, which decides exactly.
    *
    * <p>A deprecation is read as {@link Elements#isDeprecated} reads it: from {@code @Deprecated},
    * and from the mark javac keeps for a javadoc {@code @deprecated} tag, in source and in a class
@@ -1974,8 +1976,15 @@ public final class ProcessorUtils {
                   : types.erasure(type);
       // javac cannot read the bound where it, or the class's supertypes, name a type this
       // classpath lacks, and fails the generated file there. Asking it first would throw where it
-      // completes the type; reading each kind completes nothing.
-      return Stream.concat(partsOf(classType), supertypesOf(types, literal, new HashSet<>()))
+      // completes the type; reading each kind completes nothing. An array's own supertypes are
+      // always present, and javac gives one of a class whose superclass is missing an endless line
+      // of arrays of none, so the class its innermost component names is what is read.
+      TypeMirror component = innermostComponentOf(literal);
+      Stream<TypeMirror> supertypes =
+          component.getKind() == TypeKind.DECLARED
+              ? supertypesOf(types, component, new HashSet<>())
+              : Stream.empty();
+      return Stream.concat(partsOf(classType), supertypes)
               .noneMatch(part -> part.getKind() == TypeKind.ERROR)
           && types.isAssignable(
               types.getDeclaredType((TypeElement) classType.asElement(), literal), classType);
@@ -1993,6 +2002,11 @@ public final class ProcessorUtils {
                 argument instanceof WildcardType wildcard
                     && wildcard.getExtendsBound() == null
                     && wildcard.getSuperBound() == null);
+  }
+
+  /** The component an array type holds at its innermost, or the type itself. */
+  private static TypeMirror innermostComponentOf(TypeMirror type) {
+    return type instanceof ArrayType array ? innermostComponentOf(array.getComponentType()) : type;
   }
 
   /** A type and every type it is written with: its arguments, their bounds and components. */
@@ -2494,7 +2508,8 @@ public final class ProcessorUtils {
    * @deprecated since 0.6.0, scheduled for removal in 0.7.0. Call {@link #typeVariableOf(Types,
    *     Elements, TypeParameterElement, String)} with the round's {@link Types} and {@link
    *     Elements} and the package the file is written into, which read a class value's bound and a
-   *     javadoc {@code @deprecated} tag too.
+   *     javadoc {@code @deprecated} tag too. In a generator, {@code
+   *     context.typeVariableOf(parameter)} makes that call.
    */
   @Deprecated(since = "0.6.0", forRemoval = true)
   public static TypeVariableName typeVariableOf(TypeParameterElement parameter) {
@@ -2514,7 +2529,8 @@ public final class ProcessorUtils {
    * @since 0.4.11
    * @deprecated since 0.6.0, scheduled for removal in 0.7.0. Call {@link #typeVariableOf(Types,
    *     Elements, TypeParameterElement, String)} with the round's {@link Types} and {@link
-   *     Elements}, which read a class value's bound and a javadoc {@code @deprecated} tag too.
+   *     Elements}, which read a class value's bound and a javadoc {@code @deprecated} tag too. In a
+   *     generator, {@code context.typeVariableOf(parameter)} makes that call.
    */
   @Deprecated(since = "0.6.0", forRemoval = true)
   public static TypeVariableName typeVariableOf(

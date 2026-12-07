@@ -1029,6 +1029,9 @@ class HkjHttpClientProcessorClasspathTest {
                 "Graded",
                 "public @interface Graded { String value(); Tier tier() default Tier.LOW; }"),
             annotationType(
+                "Arrayed", "public @interface Arrayed { Class<? extends Handler[]> value(); }"),
+            annotationType("Kept", "@Target(ElementType.TYPE_USE) public @interface Kept {}"),
+            annotationType(
                 "OldExchange",
                 "@Deprecated @HttpExchange(\"/old\") @Target(ElementType.TYPE)"
                     + " public @interface OldExchange {}"),
@@ -1444,9 +1447,24 @@ class HkjHttpClientProcessorClasspathTest {
           List.of("Middle"),
           List.of(),
           "'getUser', inherited from 'BaseApi': @HkjHttpClient cannot copy @com.upstream.Bounded"
-              + " onto ChildApiHttpExchange, the interface Spring proxies: com.upstream.Middle is"
-              + " not on this compilation's classpath; add the dependency that declares it, or"
-              + " redeclare 'getUser' on ChildApi as the client should have it."),
+              + " onto ChildApiHttpExchange, the interface Spring proxies: com.upstream.Middle, a"
+              + " supertype of com.upstream.Strong, is not on this compilation's classpath; add the"
+              + " dependency that declares it, or redeclare 'getUser' on ChildApi as the client"
+              + " should have it."),
+      ARRAY_SUPERTYPE_MISSING(
+          "a method's annotation naming an array of a class whose supertype the classpath lacks",
+          """
+            @GetExchange("/{id}")
+            @Arrayed(Strong[].class)
+            EitherPath<ApiErr, UserDto> getUser(@PathVariable String id);
+          """,
+          List.of("Middle"),
+          List.of(),
+          "'getUser', inherited from 'BaseApi': @HkjHttpClient cannot copy @com.upstream.Arrayed"
+              + " onto ChildApiHttpExchange, the interface Spring proxies: com.upstream.Middle, a"
+              + " supertype of com.upstream.Strong, is not on this compilation's classpath; add the"
+              + " dependency that declares it, or redeclare 'getUser' on ChildApi as the client"
+              + " should have it."),
       BOUND_TYPE_MISSING(
           "a method's annotation whose member the classpath's version bounds by a type it lacks",
           """
@@ -1460,9 +1478,9 @@ class HkjHttpClientProcessorClasspathTest {
                   "Bounded",
                   "public @interface Bounded { Class<? extends Gone> value(); } interface Gone {}")),
           "'getUser', inherited from 'BaseApi': @HkjHttpClient cannot copy @com.upstream.Bounded"
-              + " onto ChildApiHttpExchange, the interface Spring proxies: com.upstream.Gone is not"
-              + " on this compilation's classpath; add the dependency that declares it, or redeclare"
-              + " 'getUser' on ChildApi as the client should have it."),
+              + " onto ChildApiHttpExchange, the interface Spring proxies: com.upstream.Gone, in the"
+              + " bound of value(), is not on this compilation's classpath; add the dependency that"
+              + " declares it, or redeclare 'getUser' on ChildApi as the client should have it."),
       TARGET_NARROWED(
           "a method's annotation the classpath's version no longer admits on a method",
           """
@@ -1629,6 +1647,18 @@ class HkjHttpClientProcessorClasspathTest {
       Assertions.assertThat(generatedSource(compilation, "com.downstream.ChildApiHttpExchange"))
           .containsPattern("@Counted\\(\\s*value = int.class,\\s*unit = void.class\\s*\\)")
           .contains("@Tagged(\"t\")");
+    }
+
+    @Test
+    @DisplayName("a type-use annotation the client writes at type level is copied")
+    void aTypeUseAnnotationAtTypeLevelIsCopied() throws IOException {
+      // A TYPE_USE target admits a type declaration too, so the native interface carries it.
+      Path base = baseWith(GET_USER, usersApi("@HttpExchange(\"/users\")"));
+      Compilation compilation = compiler(base).compile(usersChild("@com.upstream.Kept"));
+
+      assertThat(compilation).succeeded();
+      Assertions.assertThat(generatedSource(compilation, "com.downstream.ChildApiHttpExchange"))
+          .contains("@Kept");
     }
 
     @Test
