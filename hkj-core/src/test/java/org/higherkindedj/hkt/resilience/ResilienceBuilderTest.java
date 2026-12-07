@@ -13,6 +13,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import org.higherkindedj.hkt.test.fixtures.HeldTask;
+import org.higherkindedj.hkt.test.fixtures.TimedWait;
 import org.higherkindedj.hkt.vtask.VTask;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -206,21 +207,17 @@ class ResilienceBuilderTest {
     }
 
     @Test
-    @DisplayName("A timeout during a retry's back-off keeps the retry's report as suppressed")
-    void timeoutDuringBackOffKeepsTheRetrysReport() {
-      VTask<String> resilient =
-          Resilience.<String>builder(VTask.fail(new IllegalStateException("upstream 503")))
-              .withRetry(RetryPolicy.fixed(3, Duration.ofSeconds(5)))
-              .withTimeout(Duration.ofMillis(20))
-              .build();
+    @DisplayName("A timeout during a retry's back-off keeps the last attempt's failure")
+    void timeoutDuringBackOffKeepsTheLastFailure() throws Exception {
+      IllegalStateException last = new IllegalStateException("upstream 503");
+      VTask<String> retried =
+          Retry.retryTask(VTask.fail(last), RetryPolicy.fixed(3, Duration.ofMinutes(1)));
 
-      assertThatThrownBy(resilient::execute)
-          .isInstanceOf(TimeoutException.class)
-          .satisfies(
-              e ->
-                  assertThat(e.getSuppressed())
-                      .singleElement()
-                      .isInstanceOf(RetryExhaustedException.class));
+      TimeoutException failure =
+          TimedWait.expire(
+              retried, task -> Resilience.builder(task).withTimeout(Duration.ZERO).build());
+
+      assertThat(failure.getSuppressed()).containsExactly(last);
     }
 
     @Test

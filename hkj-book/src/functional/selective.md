@@ -112,15 +112,20 @@ An instance such as `IOSelective` or `MaybeSelective` runs a program, and inspec
 
 ## Laws {#laws}
 
-The [Selective Applicative Functors](https://dl.acm.org/doi/10.1145/3341694) paper gives `select` three laws: identity, distributivity and associativity. They do not require a `select` to skip the function for a `Right`. Checking them with `hkj-test` is not supported yet. `SelectiveLaws` checks two stricter properties, which the library's instances keep.
+The [Selective Applicative Functors](https://dl.acm.org/doi/10.1145/3341694) paper gives `select` three laws: identity, distributivity and associativity. They do not require a `select` to skip the function for a `Right`. Checking them with `hkj-test` is not supported yet. `SelectiveLaws` checks a stricter kind of property instead, which the library's instances keep.
 
 ~~~admonish note title="Laws"
 - **Left pure: a known `Left` applies the function.** `select(of(Left(a)), ff)` equals `ap(ff, of(a))`.
 - **Right pure: a known `Right` skips the function.** `select(of(Right(b)), ff)` equals `of(b)`, even when `ff` has failed.
+- **IfS true: a known `true` takes the then branch.** `ifS(of(true), t, e)` equals `t`.
+- **IfS false: a known `false` takes the else branch.** `ifS(of(false), t, e)` equals `e`.
+- **WhenS false: a known `false` runs no effect.** `whenS(of(false), x)` equals `of(Unit.INSTANCE)`.
 
 Two containers are equal when they hold equal values, or equal errors, in the same shape. The checks assume functions that never return `null`, and [Values, never null](../hkts/core-concepts.md#values-never-null) says what each type does with one.
 
-`SelectiveLaws`, in [`hkj-test`](../tooling/test_assertions.md#adding-the-dependency)'s `org.higherkindedj.hkt.laws` package, checks both on any instance. `KindEquivalence.byEqualsAfter`, in `org.higherkindedj.hkt.assertions`, builds the equality from a function it applies to both sides before comparing them with `equals`. The test uses these imports, with JUnit's:
+The checks of `ifS` and `whenS` compare results alone, so they hold only for a `select` that skips the effect of a `Right`, as the library's instances do. Give a branch that fails or has an effect as the one not taken: two branches that both succeed give the same answer whether or not both run.
+
+`SelectiveLaws`, in [`hkj-test`](../tooling/test_assertions.md#adding-the-dependency)'s `org.higherkindedj.hkt.laws` package, checks each on any instance. `KindEquivalence.byEqualsAfter`, in `org.higherkindedj.hkt.assertions`, builds the equality from a function it applies to both sides before comparing them with `equals`. The test uses these imports, with JUnit's:
 
 <!-- verify -->
 ```java

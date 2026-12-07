@@ -83,6 +83,17 @@ class EitherSelectiveTest extends EitherTestBase {
       SelectiveLaws.assertRightPure(selective, value, selective.of(validMapper), equalityChecker);
     }
 
+    @Test
+    @DisplayName("ifS and whenS leave out the branch the condition does not pick")
+    void skipChecks() {
+      Kind<EitherKind.Witness<String>, Integer> failed = EITHER.widen(Either.left("boom"));
+      SelectiveLaws.assertIfSTrue(selective, thenBranch, failed, equalityChecker);
+      SelectiveLaws.assertIfSFalse(selective, failed, elseBranch, equalityChecker);
+
+      Kind<EitherKind.Witness<String>, Unit> failedEffect = EITHER.widen(Either.left("boom"));
+      SelectiveLaws.assertWhenSFalse(selective, failedEffect, equalityChecker);
+    }
+
     static Stream<Arguments> strings() {
       return Stream.of(Arguments.of("a"), Arguments.of("hello"), Arguments.of(""));
     }

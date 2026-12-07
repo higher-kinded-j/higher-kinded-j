@@ -35,6 +35,11 @@ failure back. To fail at the deadline anyway, put `.detachOnCancel()` before `wi
 protect `task.detachOnCancel()` with a breaker; the work is interrupted but not waited for. Detach only
 work whose leftovers are harmless.
 
+When a timeout stops a retry during back-off, the last attempt's failure is kept as suppressed on
+the timeout. The retry report is dropped along with its attempt count and interruption message.
+An interrupted wait for a bulkhead permit counts as part of the timeout's cancellation. Failures
+from cleanup are kept in either case.
+
 `EitherPath` is eager (there is no effect left to re-run), so its combinators are static and take a
 thunk that rebuilds the step:
 

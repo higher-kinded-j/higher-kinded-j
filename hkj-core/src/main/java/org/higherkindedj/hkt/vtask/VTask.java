@@ -6,8 +6,11 @@ import static org.higherkindedj.hkt.util.validation.Operation.*;
 
 import java.time.Duration;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.*;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -17,7 +20,9 @@ import org.higherkindedj.hkt.Unit;
 import org.higherkindedj.hkt.trymonad.Try;
 import org.higherkindedj.hkt.util.Cleanup;
 import org.higherkindedj.hkt.util.HeldPermits;
+import org.higherkindedj.hkt.util.InterruptedWaitReports;
 import org.higherkindedj.hkt.util.validation.Validation;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Represents a lazy computation that, when executed, produces a value of type {@code A}, and may
@@ -416,15 +421,19 @@ public interface VTask<A> extends VTaskKind<A> {
    * task returns.
    *
    * <p>Either way, a failure this task throws while it stops, such as a failed rollback, is added
-   * to the new task's exception as suppressed. An {@code InterruptedException}, bare or wrapped by
-   * {@link #run()} in a {@link VTaskExecutionException}, only echoes the cancellation, wherever in
-   * this task the interrupt landed, so it is not added, though the failures suppressed on it are,
-   * such as those a nested timeout kept. A {@link Resource} clears the interrupt status before a
-   * release that follows a use that returned, so the interrupt reaches that release only if it
-   * lands while the release runs. A layer that reports the interrupt as its own failure, as a retry
-   * interrupted between attempts reports a {@code RetryExhaustedException}, is kept like any other
-   * failure. A further interrupt while the new task waits does not cut the wait short: it sets the
-   * thread's interrupt status again.
+   * to the new task's exception as suppressed. An {@code InterruptedException} that echoes the
+   * cancellation contributes its own suppressed failures, including those a nested timeout kept.
+   * This also applies through nested {@link VTaskExecutionException} wrappers.
+   *
+   * <p>If cancellation stops a retry between attempts, the last attempt's failure is kept as
+   * suppressed. The timeout drops the {@code RetryExhaustedException} report, including its attempt
+   * count and interruption message. An interrupted wait for a bulkhead permit counts as part of the
+   * cancellation. Any failures suppressed on the reports from those waits are kept as well.
+   *
+   * <p>A {@link Resource} clears the interrupt status before a release that follows a use that
+   * returned, so the interrupt reaches that release only if it lands while the release runs. A
+   * further interrupt while the new task waits sets the interrupt status again and the wait
+   * continues.
    *
    * @param duration The time after which this task is cancelled. Must not be null.
    * @return A new {@code VTask<A>} with timeout behaviour. Never null.
@@ -436,12 +445,14 @@ public interface VTask<A> extends VTaskKind<A> {
       CompletableFuture<A> outcome = new CompletableFuture<>();
       // The caller waits until this task has stopped, so it runs on the caller's bulkhead permits
       HeldPermits.HandOff handOff = HeldPermits.handOff();
-      Thread running = startCompleting(() -> handOff.run(this::execute), outcome);
+      InterruptedWaitReports reports = new InterruptedWaitReports();
+      Thread running =
+          startCompleting(() -> reports.within(() -> handOff.run(this::execute)), outcome);
       try {
         return outcome.get(TimeUnit.NANOSECONDS.convert(duration), TimeUnit.NANOSECONDS);
       } catch (TimeoutException e) {
         throw afterCancelling(
-            running, outcome, new TimeoutException("VTask timed out after " + duration));
+            running, outcome, reports, new TimeoutException("VTask timed out after " + duration));
       } catch (ExecutionException e) {
         if (e.getCause() instanceof TimeoutException own) {
           TimeoutException expired = new TimeoutException("VTask timed out after " + duration);
@@ -450,7 +461,7 @@ public interface VTask<A> extends VTaskKind<A> {
         }
         throw e.getCause();
       } catch (InterruptedException e) {
-        throw afterCancelling(running, outcome, e);
+        throw afterCancelling(running, outcome, reports, e);
       }
     };
   }
@@ -521,30 +532,41 @@ public interface VTask<A> extends VTaskKind<A> {
    * ignores further interrupts, and sets the interrupt status again for one that arrives.
    */
   private static <X extends Throwable> X afterCancelling(
-      Thread running, CompletableFuture<?> outcome, X failure) {
+      Thread running, CompletableFuture<?> outcome, InterruptedWaitReports reports, X failure) {
+    reports.beginCancellation();
     running.interrupt();
     outcome
         .handle((value, thrown) -> Optional.ofNullable(thrown).map(Throwable::getCause))
         .join()
         .stream()
-        .flatMap(VTask::keptFrom)
+        .flatMap(late -> keptFrom(late, reports))
         .forEach(late -> Cleanup.suppress(failure, late));
     return failure;
   }
 
-  /**
-   * What to keep of a failure a cancelled task threw: the failure itself, or, for an {@code
-   * InterruptedException} that only echoes the cancellation, bare or as {@link #run()} wraps it,
-   * the failures suppressed on it.
-   */
-  private static Stream<Throwable> keptFrom(Throwable late) {
-    return switch (late) {
-      case InterruptedException echo -> Arrays.stream(echo.getSuppressed());
-      case VTaskExecutionException wrapper
-          when wrapper.getCause() instanceof InterruptedException echo ->
-          Stream.concat(
-              Arrays.stream(wrapper.getSuppressed()), Arrays.stream(echo.getSuppressed()));
-      default -> Stream.of(late);
+  /** Keeps actual failures from a task as it stops, including those on a cancellation report. */
+  private static Stream<Throwable> keptFrom(Throwable late, InterruptedWaitReports reports) {
+    Stream.Builder<Throwable> failures = Stream.builder();
+    Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>(1));
+    @Nullable Throwable cause = late;
+    while (cause instanceof VTaskExecutionException wrapper) {
+      if (!seen.add(wrapper)) {
+        return Stream.of(late);
+      }
+      Arrays.stream(wrapper.getSuppressed()).forEach(failures);
+      cause = wrapper.getCause();
+    }
+    return switch (cause) {
+      case InterruptedException echo -> {
+        Arrays.stream(echo.getSuppressed()).forEach(failures);
+        yield failures.build();
+      }
+      case Throwable report when reports.contains(report) -> {
+        Stream.ofNullable(report.getCause()).forEach(failures);
+        Arrays.stream(report.getSuppressed()).forEach(failures);
+        yield failures.build();
+      }
+      case null, default -> Stream.of(late);
     };
   }
 
