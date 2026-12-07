@@ -281,6 +281,32 @@ This shows allocation rates and GC pressure.
 
 This runs with `chainDepth=10000` and `recursionDepth=10000` for thorough stack-safety validation.
 
+### Compare Two Commits
+
+To show what a change does to the benchmarks, compare the working tree with the commit it starts from:
+
+```bash
+java hkj-benchmarks/BenchmarkAB.java main 'VTaskBenchmark|IOBenchmark.run'
+```
+
+The script needs only the JDK. It builds both sides' JMH jars, the base's in a temporary worktree, and runs them in turns, four times each by default, with the gc profiler. By default the base builds with the working tree's benchmark sources, so a benchmark you add with the change runs on both sides; `--base-benchmarks` keeps the base's own.
+
+It prints a Markdown table to paste into a pull request:
+
+- each benchmark's score on both sides and the change between them
+- the noise: how much each side's own rounds differ
+- whether the change is beyond that noise
+- bytes per operation on both sides
+
+A change counts as beyond the noise only when every round of one side beats every round of the other, and the means differ by 2% or more. Each round is a fresh JVM, and two JVMs running the same code can settle a quarter apart, so a spread taken within one side is not enough. With four rounds a side, a benchmark the change does not affect passes that test by chance about 3 times in 100; the summary says how many to expect by chance among the benchmarks it compared.
+
+Bytes per operation hardly vary between runs, so they show a change that timings on a busy machine would hide. The results stay in `hkj-benchmarks/build/ab/`.
+
+- `--rounds N` runs each side N times, from 3 up.
+- Options after `--` replace the default JMH options, `-f 1 -wi 3 -i 5 -w 300ms -r 300ms`.
+- Give `HEAD` as the base, with nothing uncommitted, to see the noise on its own.
+- Run it on a quiet machine. Each run prints the load average.
+
 ---
 
 ## Understanding Results
