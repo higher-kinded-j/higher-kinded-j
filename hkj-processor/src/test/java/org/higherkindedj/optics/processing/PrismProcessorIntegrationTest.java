@@ -62,6 +62,34 @@ public class PrismProcessorIntegrationTest {
   }
 
   @Test
+  @DisplayName("generates a prism for every constant of an enum with constant bodies")
+  void shouldGeneratePrismsForAnEnumWhoseConstantsHaveBodies() {
+    var source =
+        JavaFileObjects.forSourceString(
+            "com.example.Op",
+            """
+          package com.example;
+
+          import org.higherkindedj.optics.annotations.GeneratePrisms;
+
+          @GeneratePrisms
+          public enum Op {
+            ADD {},
+            NEGATE {},
+            IDENTITY
+          }
+          """);
+
+    var compilation = javac().withProcessors(new PrismProcessor()).compile(source);
+
+    assertThat(compilation).succeededWithoutWarnings();
+    String companion = "com.example.OpPrisms";
+    assertGeneratedCodeContains(compilation, companion, "public static Prism<Op, Op> add()");
+    assertGeneratedCodeContains(compilation, companion, "public static Prism<Op, Op> negate()");
+    assertGeneratedCodeContains(compilation, companion, "public static Prism<Op, Op> identity()");
+  }
+
+  @Test
   void shouldGenerateEmptyPrismsClassForPlainInterface() {
     // A non-sealed, non-enum interface is accepted by the processor but produces a Prisms class
     // with no factory methods (neither the sealed nor the enum body applies).

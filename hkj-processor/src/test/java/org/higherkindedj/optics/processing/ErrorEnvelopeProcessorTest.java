@@ -437,6 +437,30 @@ class ErrorEnvelopeProcessorTest {
     }
 
     @Test
+    @DisplayName("rejects an enum variant with constant bodies as an enum")
+    void enumVariantWithConstantBodiesRejectedAsAnEnum() {
+      Compilation compilation =
+          compile(
+              CONTEXT,
+              errorSource(
+                  "CodedError",
+                  """
+              @GenerateErrorEnvelope
+              public sealed interface CodedError {
+                enum Code implements CodedError {
+                  LOUD {},
+                  QUIET
+                }
+              }
+              """));
+
+      assertThat(compilation).failed();
+      assertThat(compilation)
+          .hadErrorContaining("permitted variant 'Code' of 'CodedError' is an enum, not a record");
+      assertThat(compilation).hadErrorContaining("Make 'Code' a record");
+    }
+
+    @Test
     @DisplayName("a nested sealed sub-hierarchy is rejected with a flatten-it fix")
     void nestedSealedVariantRejected() {
       Compilation compilation =

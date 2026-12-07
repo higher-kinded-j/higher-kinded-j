@@ -301,7 +301,7 @@ public class ErrorEnvelopeProcessor extends AbstractProcessor {
   /** Non-record variants; a nested sealed sub-hierarchy gets its own flatten-it diagnostic. */
   private void rejectNonRecordVariant(TypeElement iface, TypeElement variant) {
     String kind = variant.getKind().toString().toLowerCase(Locale.ROOT);
-    if (variant.getModifiers().contains(Modifier.SEALED)) {
+    if (variant.getKind() != ElementKind.ENUM && variant.getModifiers().contains(Modifier.SEALED)) {
       Diagnostics.error(
           processingEnv.getMessager(),
           variant,
