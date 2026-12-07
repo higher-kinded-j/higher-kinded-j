@@ -1371,6 +1371,157 @@ class TypeUseAnnotationSurvivalTest {
     }
 
     @Test
+    @DisplayName("an annotation whose unset member's type this classpath lacks is left off")
+    void anUnsetMemberOfAMissingTypeLeavesItOff(@TempDir Path tmp) throws IOException {
+      // The record's class file stores only the values it sets. javac reads every member's type
+      // when it compiles the generated lens. The classpath still has Level, so @Present is kept.
+      Compilation library =
+          javac()
+              .compile(
+                  typeUse("Tagged", "String value(); Inner inner() default @Inner;"),
+                  typeUse("Listed", "String value(); Inner[] inners() default {};"),
+                  typeUse("Ranked", "String value(); Grade grade() default Grade.LOW;"),
+                  typeUse("Present", "String value(); Level level() default Level.LOW;"),
+                  source("com.external.Inner", "package com.external; public @interface Inner {}"),
+                  source("com.external.Grade", "package com.external; public enum Grade { LOW }"),
+                  source("com.external.Level", "package com.external; public enum Level { LOW }"),
+                  source(
+                      "com.external.Customer",
+                      """
+                      package com.external;
+
+                      public record Customer(
+                          @Tagged("t") String tagged,
+                          @Listed("l") String listed,
+                          @Ranked("r") String ranked,
+                          @Present("p") String present) {}
+                      """));
+      assertThat(library).succeeded();
+      Path classes = classDirectory(library, Files.createDirectory(tmp.resolve("library")));
+      Files.delete(classes.resolve("com/external/Inner.class"));
+      Files.delete(classes.resolve("com/external/Grade.class"));
+
+      Compilation compilation =
+          javac()
+              .withClasspath(classpathWith(classes))
+              .withProcessors(new ImportOpticsProcessor())
+              .compile(
+                  source(
+                      "com.external.package-info",
+                      """
+                      @ImportOptics({com.external.Customer.class})
+                      package com.external;
+
+                      import org.higherkindedj.optics.annotations.ImportOptics;
+                      """));
+
+      assertThat(compilation).succeeded();
+      for (String omitted : List.of("tagged", "listed", "ranked")) {
+        assertGeneratedCodeContains(
+            compilation,
+            "com.external.CustomerLenses",
+            "public static Lens<Customer, String> " + omitted + "()");
+      }
+      assertGeneratedCodeContains(
+          compilation,
+          "com.external.CustomerLenses",
+          "public static Lens<Customer, @Present(\"p\") String> present()");
+    }
+
+    @Test
+    @DisplayName("an annotation whose target on this classpath leaves out type uses is left off")
+    void anAnnotationNoLongerForTypeUsesIsLeftOff(@TempDir Path tmp) throws IOException {
+      Compilation library =
+          javac()
+              .compile(
+                  typeUse("Moved", ""),
+                  typeUse("Untargeted", ""),
+                  typeUse("Both", ""),
+                  source(
+                      "com.external.Customer",
+                      """
+                      package com.external;
+
+                      public record Customer(
+                          @Moved String moved, @Untargeted String untargeted, @Both String both) {}
+                      """));
+      assertThat(library).succeeded();
+      Compilation versions =
+          javac()
+              .compile(
+                  source(
+                      "com.external.Moved",
+                      """
+                      package com.external;
+
+                      import java.lang.annotation.ElementType;
+                      import java.lang.annotation.Retention;
+                      import java.lang.annotation.RetentionPolicy;
+                      import java.lang.annotation.Target;
+
+                      @Retention(RetentionPolicy.RUNTIME)
+                      @Target(ElementType.FIELD)
+                      public @interface Moved {}
+                      """),
+                  source(
+                      "com.external.Untargeted",
+                      """
+                      package com.external;
+
+                      import java.lang.annotation.Retention;
+                      import java.lang.annotation.RetentionPolicy;
+
+                      @Retention(RetentionPolicy.RUNTIME)
+                      public @interface Untargeted {}
+                      """),
+                  source(
+                      "com.external.Both",
+                      """
+                      package com.external;
+
+                      import java.lang.annotation.ElementType;
+                      import java.lang.annotation.Retention;
+                      import java.lang.annotation.RetentionPolicy;
+                      import java.lang.annotation.Target;
+
+                      @Retention(RetentionPolicy.RUNTIME)
+                      @Target({ElementType.FIELD, ElementType.TYPE_USE})
+                      public @interface Both {}
+                      """));
+      assertThat(versions).succeeded();
+
+      // javac reads these definitions first. Only @Both still applies to type uses.
+      Compilation compilation =
+          javac()
+              .withClasspath(
+                  classpathWith(
+                      classDirectory(versions, Files.createDirectory(tmp.resolve("versions"))),
+                      classDirectory(library, Files.createDirectory(tmp.resolve("library")))))
+              .withProcessors(new ImportOpticsProcessor())
+              .compile(
+                  source(
+                      "com.external.package-info",
+                      """
+                      @ImportOptics({com.external.Customer.class})
+                      package com.external;
+
+                      import org.higherkindedj.optics.annotations.ImportOptics;
+                      """));
+
+      assertThat(compilation).succeeded();
+      for (String omitted : List.of("moved", "untargeted")) {
+        assertGeneratedCodeContains(
+            compilation,
+            "com.external.CustomerLenses",
+            "public static Lens<Customer, String> " + omitted + "()");
+      }
+      assertGeneratedCodeContains(
+          compilation,
+          "com.external.CustomerLenses",
+          "public static Lens<Customer, @Both String> both()");
+    }
+
+    @Test
     @DisplayName("an annotation naming a constant a later round brings keeps its value")
     void anAnnotationNamingALaterRoundConstantKeepsItsValue() {
       // Paths is written in the first round, where javac hands the lens processor the value as a
