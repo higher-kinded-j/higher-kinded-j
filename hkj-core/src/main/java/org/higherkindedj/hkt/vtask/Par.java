@@ -58,6 +58,7 @@ public final class Par {
 
   private static final String NULL_TASK_RESULT =
       "the task returned null, and a VTask always gives a value";
+  private static final String NULL_TASK = "function returned null task for item: ";
 
   private Par() {
     // Utility class - prevent instantiation
@@ -314,7 +315,7 @@ public final class Par {
 
         for (A item : processing) {
           VTask<B> task = f.apply(item);
-          Objects.requireNonNull(task, "function returned null task for item: " + item);
+          Objects.requireNonNull(task, () -> NULL_TASK + item);
           subtasks.add(scope.fork(checked(task)));
         }
 

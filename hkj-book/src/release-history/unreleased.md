@@ -24,6 +24,7 @@ To try them, depend on `0.7.0-SNAPSHOT` from the snapshots repository, as [Gradl
 ## Effect Paths {#effect-paths}
 
 - **A retry can wait as long as the failure asks** ([#800](https://github.com/higher-kinded-j/higher-kinded-j/issues/800)). `RetryPolicy.delayFrom(RetryAfterHint::read)` waits for a server's `Retry-After` or an open circuit's time left instead of the backoff, capped at `maxDelay`. A typed `withRetry` reads a wait from a `Left`, and `RetryEvent.delaySource()` tells a listener which set the wait. See [Letting the Failure Choose the Delay](../resilience/retry.md#letting-the-failure-choose-the-delay).
+- **`Par.traverse` no longer calls `toString()` on each item** ([#1729](https://github.com/higher-kinded-j/higher-kinded-j/issues/1729)). It built the message for a null task on every item, even when no task was null. An item whose `toString()` is costly or throws no longer slows or fails a traverse.
 
 ---
 
@@ -56,6 +57,7 @@ To try them, depend on `0.7.0-SNAPSHOT` from the snapshots repository, as [Gradl
 
 ### What a running program can notice {#runtime-changes}
 
+- **`Par.traverse` only renders an item when its task is null** ([#1729](https://github.com/higher-kinded-j/higher-kinded-j/issues/1729)). A successful traversal no longer calls each item's `toString()`. Do not rely on that call for side effects. The null-task error message is unchanged.
 - **A list or set that `Monoids.list()`, `Monoids.set()`, `Semigroups.list()` or `Semigroups.set()` combines cannot be changed** ([#1700](https://github.com/higher-kinded-j/higher-kinded-j/issues/1700)). A change to one, such as `path.written().add(...)` after a `via`, showed in every value that shared it. It now throws `UnsupportedOperationException`, as does the set from `SelectiveAnalyzer.collectPossibleEffects`. Copy first, or append with `tell`.
 - **A configured status outside 100 to 999 stops the application at startup** ([#1659](https://github.com/higher-kinded-j/higher-kinded-j/issues/1659)). This covers every entry of `hkj.web.error-status-mappings`, `hkj.web.either.default-error-status` and its legacy alias, and each handler's own status: `hkj.web.maybe-nothing-status`, `hkj.web.try-failure-status`, `hkj.web.validation-invalid-status`, `hkj.web.validation-field-error-status`, `hkj.web.io-failure-status`, `hkj.web.async-failure-status`, `hkj.web.vtask-failure-status`, `hkj.web.vstream-failure-status` and `hkj.web.free-path-failure-status`, even a value no response ever reached. Correct the value, or take it out so the default applies.
 - **A failure written with a 4xx status logs at WARN** ([#1658](https://github.com/higher-kinded-j/higher-kinded-j/issues/1658)). It is one line with no stack trace, where it used to be an ERROR with one, so a log alert that counted ERROR lines no longer sees them. Watch WARN, or count the metrics the handlers already record, if such failures must alert. A 5xx is unchanged.
