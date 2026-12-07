@@ -1,0 +1,51 @@
+{
+  "200": {
+    "description": "OK",
+    "content": {
+      "application/json": {
+        "schema": {"$ref": "#/components/schemas/User"}
+      }
+    }
+  },
+  "400": {
+    "description": "PatchValidationError or ValidationError",
+    "content": {
+      "application/json": {
+        "schema": {
+          "type": "object",
+          "properties": {
+            "success": {"type": "boolean", "enum": [false]},
+            "error": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/PatchValidationError"
+                },
+                {
+                  "$ref": "#/components/schemas/ValidationError"
+                }
+              ]
+            }
+          },
+          "required": ["error", "success"]
+        }
+      }
+    }
+  },
+  "404": {
+    "description": "UserNotFoundError",
+    "content": {
+      "application/json": {
+        "schema": {
+          "type": "object",
+          "properties": {
+            "success": {"type": "boolean", "enum": [false]},
+            "error": {
+              "$ref": "#/components/schemas/UserNotFoundError"
+            }
+          },
+          "required": ["error", "success"]
+        }
+      }
+    }
+  }
+}

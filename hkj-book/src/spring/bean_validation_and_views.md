@@ -327,6 +327,8 @@ not see them.
   `@Valid` failures itself, so the bridge never sees them. Spring Boot's problem-details handler, on
   when `spring.mvc.problemdetails.enabled` is set, is one of these. Neither handles a `@Validated`
   controller's `ConstraintViolationException`, which still reaches the bridge.
+- **The OpenAPI document lists the 422.** With [hkj-spring-boot-openapi](openapi.md), a method
+  whose failed parameter the bridge writes documents the 422 and its body, whatever it returns.
 - **Turn the bridge off with `hkj.web.bean-validation-bridge-enabled: false`.** Spring answers
   again: 400, or 500 for a `@Validated` controller. Set `hkj.web.validation-field-error-status` to
   change the status the bridge shares with the 422 leg.
@@ -366,4 +368,4 @@ A view-returning handler's `Left` renders as the error view does, with three exc
 ---
 
 **Previous:** [Spring Boot Integration](spring_boot_integration.md)
-**Next:** [Declarative HTTP Clients](declarative_http_clients.md)
+**Next:** [OpenAPI Documents](openapi.md)

@@ -3,6 +3,7 @@
 package org.higherkindedj.spring.web.returnvalue;
 
 import java.util.Arrays;
+import java.util.Optional;
 import java.util.OptionalInt;
 import org.higherkindedj.spring.http.ErrorStatus;
 import org.higherkindedj.spring.http.HttpHeaderCarrier;
@@ -95,6 +96,28 @@ final class ErrorResponseStatus {
   }
 
   /**
+   * Returns the status a type declares for itself, by the rules {@link #declaredBy(Object)} reads
+   * off a value: a carrier type lets each value choose, and otherwise {@link
+   * ErrorStatus @ErrorStatus} on the type or a supertype fixes it.
+   *
+   * @param type the error type
+   * @return the declared status, or empty when the type declares none
+   * @throws IllegalStateException if {@code @ErrorStatus} declares a status that is not from 100 to
+   *     999
+   */
+  static Optional<ErrorTypeStatus> declaredByType(Class<?> type) {
+    if (HttpStatusCarrier.class.isAssignableFrom(type)) {
+      return Optional.of(ErrorTypeStatus.byValue("HttpStatusCarrier.httpStatus()"));
+    }
+    OptionalInt annotated = ANNOTATED.get(type);
+    return annotated.isPresent()
+        ? Optional.of(
+            ErrorTypeStatus.fixed(
+                checkedForType(annotated.getAsInt(), "@ErrorStatus", type.getName())))
+        : Optional.empty();
+  }
+
+  /**
    * Returns {@code status} when it is a valid status code.
    *
    * @param status the status to check
@@ -104,15 +127,22 @@ final class ErrorResponseStatus {
    * @throws IllegalStateException if {@code status} is not from 100 to 999
    */
   static int checked(int status, String source, Object error) {
+    return checkedForType(status, source, error.getClass().getName());
+  }
+
+  /**
+   * Returns {@code status} when it is a valid status code, naming the error type when it is not.
+   *
+   * @param status the status to check
+   * @param source what gave the status, for the message
+   * @param errorType the name of the error type the status was given for
+   * @return {@code status}
+   * @throws IllegalStateException if {@code status} is not from 100 to 999
+   */
+  static int checkedForType(int status, String source, String errorType) {
     if (!isStatusCode(status)) {
       throw new IllegalStateException(
-          source
-              + " gives "
-              + error.getClass().getName()
-              + " the HTTP status "
-              + status
-              + ", but "
-              + STATUS_RANGE);
+          source + " gives " + errorType + " the HTTP status " + status + ", but " + STATUS_RANGE);
     }
     return status;
   }

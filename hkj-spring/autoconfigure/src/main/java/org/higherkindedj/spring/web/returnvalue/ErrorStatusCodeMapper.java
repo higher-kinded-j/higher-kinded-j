@@ -61,7 +61,25 @@ public final class ErrorStatusCodeMapper {
    */
   public static int determineStatusCode(
       Object error, int defaultStatus, @Nullable Map<String, Integer> errorStatusMappings) {
-    Class<?> klass = error.getClass();
+    return determineStatusCodeForType(error.getClass(), defaultStatus, errorStatusMappings);
+  }
+
+  /**
+   * Resolves the HTTP status code for an error of the given class, by the same table and heuristic
+   * as {@link #determineStatusCode(Object, int, Map)}, which reads the class off the value.
+   *
+   * <p>The rules read the value's own class, so the answer holds for every value only when {@code
+   * klass} is final: a record, a final class, or an array of one. A value of a subclass is looked
+   * up by the subclass's names.
+   *
+   * @param klass the error's class
+   * @param defaultStatus the default status code if no rule matches
+   * @param errorStatusMappings explicit overrides keyed by simple or fully-qualified class name;
+   *     {@code null} is treated as an empty map
+   * @return the resolved HTTP status code
+   */
+  public static int determineStatusCodeForType(
+      Class<?> klass, int defaultStatus, @Nullable Map<String, Integer> errorStatusMappings) {
     if (errorStatusMappings != null && !errorStatusMappings.isEmpty()) {
       Integer simple = errorStatusMappings.get(klass.getSimpleName());
       if (simple != null) {

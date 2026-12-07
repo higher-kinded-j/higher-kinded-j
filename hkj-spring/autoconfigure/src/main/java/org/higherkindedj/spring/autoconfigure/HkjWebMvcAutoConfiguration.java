@@ -182,7 +182,9 @@ public class HkjWebMvcAutoConfiguration {
           public void afterPropertiesSet() {
             super.afterPropertiesSet();
 
-            // Every resolver bean answers before the strategy, the default or a custom one
+            // Every resolver bean answers before the strategy, the default or a custom one. The
+            // OpenAPI module composes them the same way, and documents the handlers in the order
+            // and behind the switches below; change both together.
             List<ErrorStatusResolver> resolvers = errorStatusResolvers.orderedStream().toList();
             ErrorStatusCodeStrategy statusStrategy =
                 resolvers.isEmpty()

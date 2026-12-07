@@ -238,6 +238,10 @@ public class ValidationPathReturnValueHandler implements BodyWritingHandler {
    * Renders the payload as located field-error items when it consists entirely of {@link
    * FieldError}s — a {@link NonEmptyList}, {@link Collection} or array of them, or one bare error.
    *
+   * <p>{@code HkjOperationCustomizer} in hkj-spring-boot-openapi documents the same shape from the
+   * payload's type, and the item record {@link FieldErrorItem} as its {@code HkjFieldErrorItem}
+   * schema; change both together.
+   *
    * @param errors the materialised error payload
    * @return the rendered items, or {@code null} when the payload is not the FieldError shape (a
    *     mixed or empty payload falls back to the generic rendering)

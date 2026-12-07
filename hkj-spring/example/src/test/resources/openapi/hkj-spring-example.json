@@ -1,0 +1,2304 @@
+{
+  "openapi" : "3.1.0",
+  "info" : {
+    "title" : "OpenAPI definition",
+    "version" : "v0"
+  },
+  "servers" : [ {
+    "url" : "http://localhost",
+    "description" : "Generated server url"
+  } ],
+  "paths" : {
+    "/api/async/users/{id}/email" : {
+      "put" : {
+        "tags" : [ "async-controller" ],
+        "operationId" : "updateEmailAsync",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        }, {
+          "name" : "newEmail",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/User"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "The request failed. Some failures carry a status of their own, and are written with it instead",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object",
+                  "properties" : {
+                    "success" : {
+                      "type" : "boolean",
+                      "enum" : [ false ]
+                    },
+                    "error" : {
+                      "type" : "string"
+                    }
+                  },
+                  "required" : [ "error", "success" ]
+                }
+              }
+            }
+          },
+          "504" : {
+            "description" : "Timed out",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object",
+                  "properties" : {
+                    "success" : {
+                      "type" : "boolean",
+                      "enum" : [ false ]
+                    },
+                    "error" : {
+                      "type" : "string"
+                    }
+                  },
+                  "required" : [ "error", "success" ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/validation/users" : {
+      "post" : {
+        "tags" : [ "validation-controller" ],
+        "operationId" : "createUserWithValidation",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CreateUserRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/User"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Validation failed",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object",
+                  "properties" : {
+                    "valid" : {
+                      "type" : "boolean",
+                      "enum" : [ false ]
+                    },
+                    "errors" : {
+                      "type" : "array",
+                      "items" : {
+                        "$ref" : "#/components/schemas/ValidationError"
+                      }
+                    },
+                    "errorCount" : {
+                      "type" : "integer"
+                    }
+                  },
+                  "required" : [ "errorCount", "errors", "valid" ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/validation/signup" : {
+      "post" : {
+        "tags" : [ "validation-controller" ],
+        "operationId" : "signup",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SignupRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/User"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "PatchValidationError or ValidationError",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object",
+                  "properties" : {
+                    "success" : {
+                      "type" : "boolean",
+                      "enum" : [ false ]
+                    },
+                    "error" : {
+                      "anyOf" : [ {
+                        "$ref" : "#/components/schemas/PatchValidationError"
+                      }, {
+                        "$ref" : "#/components/schemas/ValidationError"
+                      } ]
+                    }
+                  },
+                  "required" : [ "error", "success" ]
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "UserNotFoundError",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object",
+                  "properties" : {
+                    "success" : {
+                      "type" : "boolean",
+                      "enum" : [ false ]
+                    },
+                    "error" : {
+                      "$ref" : "#/components/schemas/UserNotFoundError"
+                    }
+                  },
+                  "required" : [ "error", "success" ]
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "Validation failed; each error names the path of its field",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object",
+                  "properties" : {
+                    "valid" : {
+                      "type" : "boolean",
+                      "enum" : [ false ]
+                    },
+                    "errors" : {
+                      "type" : "array",
+                      "items" : {
+                        "$ref" : "#/components/schemas/HkjFieldErrorItem"
+                      },
+                      "minItems" : 1
+                    },
+                    "errorCount" : {
+                      "type" : "integer"
+                    }
+                  },
+                  "required" : [ "errorCount", "errors", "valid" ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/validation/signup/check" : {
+      "post" : {
+        "tags" : [ "validation-controller" ],
+        "operationId" : "checkSignup",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/SignupRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/SignupRequest"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "Validation failed; each error names the path of its field",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object",
+                  "properties" : {
+                    "valid" : {
+                      "type" : "boolean",
+                      "enum" : [ false ]
+                    },
+                    "errors" : {
+                      "type" : "array",
+                      "items" : {
+                        "$ref" : "#/components/schemas/HkjFieldErrorItem"
+                      },
+                      "minItems" : 1
+                    },
+                    "errorCount" : {
+                      "type" : "integer"
+                    }
+                  },
+                  "required" : [ "errorCount", "errors", "valid" ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/validation/batch" : {
+      "post" : {
+        "tags" : [ "validation-controller" ],
+        "operationId" : "validateBatch",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "type" : "array",
+                "items" : {
+                  "$ref" : "#/components/schemas/CreateUserRequest"
+                }
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/ValidationBatchResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/users" : {
+      "get" : {
+        "tags" : [ "user-controller" ],
+        "operationId" : "getAllUsers",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "array",
+                  "items" : {
+                    "$ref" : "#/components/schemas/User"
+                  }
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "PatchValidationError or ValidationError",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object",
+                  "properties" : {
+                    "success" : {
+                      "type" : "boolean",
+                      "enum" : [ false ]
+                    },
+                    "error" : {
+                      "anyOf" : [ {
+                        "$ref" : "#/components/schemas/PatchValidationError"
+                      }, {
+                        "$ref" : "#/components/schemas/ValidationError"
+                      } ]
+                    }
+                  },
+                  "required" : [ "error", "success" ]
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "UserNotFoundError",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object",
+                  "properties" : {
+                    "success" : {
+                      "type" : "boolean",
+                      "enum" : [ false ]
+                    },
+                    "error" : {
+                      "$ref" : "#/components/schemas/UserNotFoundError"
+                    }
+                  },
+                  "required" : [ "error", "success" ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "post" : {
+        "tags" : [ "user-controller" ],
+        "operationId" : "createUser",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/CreateUserRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/User"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "PatchValidationError or ValidationError",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object",
+                  "properties" : {
+                    "success" : {
+                      "type" : "boolean",
+                      "enum" : [ false ]
+                    },
+                    "error" : {
+                      "anyOf" : [ {
+                        "$ref" : "#/components/schemas/PatchValidationError"
+                      }, {
+                        "$ref" : "#/components/schemas/ValidationError"
+                      } ]
+                    }
+                  },
+                  "required" : [ "error", "success" ]
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "UserNotFoundError",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object",
+                  "properties" : {
+                    "success" : {
+                      "type" : "boolean",
+                      "enum" : [ false ]
+                    },
+                    "error" : {
+                      "$ref" : "#/components/schemas/UserNotFoundError"
+                    }
+                  },
+                  "required" : [ "error", "success" ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/users/parse" : {
+      "post" : {
+        "tags" : [ "user-controller" ],
+        "operationId" : "parseUser",
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/UserDto"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/User"
+                }
+              }
+            }
+          },
+          "422" : {
+            "description" : "Validation failed; each error names the path of its field",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object",
+                  "properties" : {
+                    "valid" : {
+                      "type" : "boolean",
+                      "enum" : [ false ]
+                    },
+                    "errors" : {
+                      "type" : "array",
+                      "items" : {
+                        "$ref" : "#/components/schemas/HkjFieldErrorItem"
+                      },
+                      "minItems" : 1
+                    },
+                    "errorCount" : {
+                      "type" : "integer"
+                    }
+                  },
+                  "required" : [ "errorCount", "errors", "valid" ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/users/{id}" : {
+      "get" : {
+        "tags" : [ "user-controller" ],
+        "operationId" : "getUser",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/User"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "PatchValidationError or ValidationError",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object",
+                  "properties" : {
+                    "success" : {
+                      "type" : "boolean",
+                      "enum" : [ false ]
+                    },
+                    "error" : {
+                      "anyOf" : [ {
+                        "$ref" : "#/components/schemas/PatchValidationError"
+                      }, {
+                        "$ref" : "#/components/schemas/ValidationError"
+                      } ]
+                    }
+                  },
+                  "required" : [ "error", "success" ]
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "UserNotFoundError",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object",
+                  "properties" : {
+                    "success" : {
+                      "type" : "boolean",
+                      "enum" : [ false ]
+                    },
+                    "error" : {
+                      "$ref" : "#/components/schemas/UserNotFoundError"
+                    }
+                  },
+                  "required" : [ "error", "success" ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch" : {
+        "tags" : [ "user-controller" ],
+        "operationId" : "patchUser",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "requestBody" : {
+          "content" : {
+            "application/json" : {
+              "schema" : {
+                "$ref" : "#/components/schemas/UserPatchRequest"
+              }
+            }
+          },
+          "required" : true
+        },
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/User"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "PatchValidationError or ValidationError",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object",
+                  "properties" : {
+                    "success" : {
+                      "type" : "boolean",
+                      "enum" : [ false ]
+                    },
+                    "error" : {
+                      "anyOf" : [ {
+                        "$ref" : "#/components/schemas/PatchValidationError"
+                      }, {
+                        "$ref" : "#/components/schemas/ValidationError"
+                      } ]
+                    }
+                  },
+                  "required" : [ "error", "success" ]
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "UserNotFoundError",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object",
+                  "properties" : {
+                    "success" : {
+                      "type" : "boolean",
+                      "enum" : [ false ]
+                    },
+                    "error" : {
+                      "$ref" : "#/components/schemas/UserNotFoundError"
+                    }
+                  },
+                  "required" : [ "error", "success" ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/vt/users/{id}" : {
+      "get" : {
+        "tags" : [ "virtual-thread-controller" ],
+        "operationId" : "getUser_1",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/User"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "The request failed. Some failures carry a status of their own, and are written with it instead",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object",
+                  "properties" : {
+                    "success" : {
+                      "type" : "boolean",
+                      "enum" : [ false ]
+                    },
+                    "error" : {
+                      "type" : "string"
+                    }
+                  },
+                  "required" : [ "error", "success" ]
+                }
+              }
+            }
+          },
+          "504" : {
+            "description" : "Timed out",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object",
+                  "properties" : {
+                    "success" : {
+                      "type" : "boolean",
+                      "enum" : [ false ]
+                    },
+                    "error" : {
+                      "type" : "string"
+                    }
+                  },
+                  "required" : [ "error", "success" ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/vt/users/{id}/enriched" : {
+      "get" : {
+        "tags" : [ "virtual-thread-controller" ],
+        "operationId" : "getEnrichedUser",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EnrichedUser"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "The request failed. Some failures carry a status of their own, and are written with it instead",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object",
+                  "properties" : {
+                    "success" : {
+                      "type" : "boolean",
+                      "enum" : [ false ]
+                    },
+                    "error" : {
+                      "type" : "string"
+                    }
+                  },
+                  "required" : [ "error", "success" ]
+                }
+              }
+            }
+          },
+          "504" : {
+            "description" : "Timed out",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object",
+                  "properties" : {
+                    "success" : {
+                      "type" : "boolean",
+                      "enum" : [ false ]
+                    },
+                    "error" : {
+                      "type" : "string"
+                    }
+                  },
+                  "required" : [ "error", "success" ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/vt/users/stream" : {
+      "get" : {
+        "tags" : [ "virtual-thread-controller" ],
+        "operationId" : "streamUsers",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "text/event-stream" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/User"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "The stream failed before its first element. Some failures carry a status of their own, and are written with it instead",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object",
+                  "properties" : {
+                    "success" : {
+                      "type" : "boolean",
+                      "enum" : [ false ]
+                    },
+                    "error" : {
+                      "type" : "string"
+                    }
+                  },
+                  "required" : [ "error", "success" ]
+                }
+              }
+            }
+          },
+          "504" : {
+            "description" : "Timed out",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object",
+                  "properties" : {
+                    "success" : {
+                      "type" : "boolean",
+                      "enum" : [ false ]
+                    },
+                    "error" : {
+                      "type" : "string"
+                    }
+                  },
+                  "required" : [ "error", "success" ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/vt/ticks" : {
+      "get" : {
+        "tags" : [ "virtual-thread-controller" ],
+        "operationId" : "streamTicks",
+        "parameters" : [ {
+          "name" : "count",
+          "in" : "query",
+          "required" : false,
+          "schema" : {
+            "type" : "integer",
+            "format" : "int32",
+            "default" : 10
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "text/event-stream" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/TickEvent"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "The stream failed before its first element. Some failures carry a status of their own, and are written with it instead",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object",
+                  "properties" : {
+                    "success" : {
+                      "type" : "boolean",
+                      "enum" : [ false ]
+                    },
+                    "error" : {
+                      "type" : "string"
+                    }
+                  },
+                  "required" : [ "error", "success" ]
+                }
+              }
+            }
+          },
+          "504" : {
+            "description" : "Timed out",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object",
+                  "properties" : {
+                    "success" : {
+                      "type" : "boolean",
+                      "enum" : [ false ]
+                    },
+                    "error" : {
+                      "type" : "string"
+                    }
+                  },
+                  "required" : [ "error", "success" ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/users/{id}/email" : {
+      "get" : {
+        "tags" : [ "user-controller" ],
+        "operationId" : "getUserEmail",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "PatchValidationError or ValidationError",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object",
+                  "properties" : {
+                    "success" : {
+                      "type" : "boolean",
+                      "enum" : [ false ]
+                    },
+                    "error" : {
+                      "anyOf" : [ {
+                        "$ref" : "#/components/schemas/PatchValidationError"
+                      }, {
+                        "$ref" : "#/components/schemas/ValidationError"
+                      } ]
+                    }
+                  },
+                  "required" : [ "error", "success" ]
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "UserNotFoundError",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object",
+                  "properties" : {
+                    "success" : {
+                      "type" : "boolean",
+                      "enum" : [ false ]
+                    },
+                    "error" : {
+                      "$ref" : "#/components/schemas/UserNotFoundError"
+                    }
+                  },
+                  "required" : [ "error", "success" ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/users/debug/jackson-modules" : {
+      "get" : {
+        "tags" : [ "user-controller" ],
+        "operationId" : "getJacksonModules",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "type" : "object",
+                  "additionalProperties" : { }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/users/batch" : {
+      "get" : {
+        "tags" : [ "user-controller" ],
+        "operationId" : "getUserBatch",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "*/*" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/BatchResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/error-status-fixture/{kind}" : {
+      "get" : {
+        "tags" : [ "error-status-fixture-controller" ],
+        "operationId" : "raise",
+        "parameters" : [ {
+          "name" : "kind",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "MfaAlreadyEnrolledError, MfaCodeInvalidError, PaymentDeclinedError, UnmappedError or ValidationError",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object",
+                  "properties" : {
+                    "success" : {
+                      "type" : "boolean",
+                      "enum" : [ false ]
+                    },
+                    "error" : {
+                      "anyOf" : [ {
+                        "$ref" : "#/components/schemas/MfaAlreadyEnrolledError"
+                      }, {
+                        "$ref" : "#/components/schemas/MfaCodeInvalidError"
+                      }, {
+                        "$ref" : "#/components/schemas/PaymentDeclinedError"
+                      }, {
+                        "$ref" : "#/components/schemas/UnmappedError"
+                      }, {
+                        "$ref" : "#/components/schemas/ValidationError"
+                      } ]
+                    }
+                  },
+                  "required" : [ "error", "success" ]
+                }
+              }
+            }
+          },
+          "401" : {
+            "description" : "AuthenticationError or UnauthorizedAccess",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object",
+                  "properties" : {
+                    "success" : {
+                      "type" : "boolean",
+                      "enum" : [ false ]
+                    },
+                    "error" : {
+                      "anyOf" : [ {
+                        "$ref" : "#/components/schemas/AuthenticationError"
+                      }, {
+                        "$ref" : "#/components/schemas/UnauthorizedAccess"
+                      } ]
+                    }
+                  },
+                  "required" : [ "error", "success" ]
+                }
+              }
+            }
+          },
+          "403" : {
+            "description" : "AuthorizationError or ForbiddenAction",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object",
+                  "properties" : {
+                    "success" : {
+                      "type" : "boolean",
+                      "enum" : [ false ]
+                    },
+                    "error" : {
+                      "anyOf" : [ {
+                        "$ref" : "#/components/schemas/AuthorizationError"
+                      }, {
+                        "$ref" : "#/components/schemas/ForbiddenAction"
+                      } ]
+                    }
+                  },
+                  "required" : [ "error", "success" ]
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "UserNotFoundError",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object",
+                  "properties" : {
+                    "success" : {
+                      "type" : "boolean",
+                      "enum" : [ false ]
+                    },
+                    "error" : {
+                      "$ref" : "#/components/schemas/UserNotFoundError"
+                    }
+                  },
+                  "required" : [ "error", "success" ]
+                }
+              }
+            }
+          },
+          "410" : {
+            "description" : "AccountClosedError",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object",
+                  "properties" : {
+                    "success" : {
+                      "type" : "boolean",
+                      "enum" : [ false ]
+                    },
+                    "error" : {
+                      "$ref" : "#/components/schemas/AccountClosedError"
+                    }
+                  },
+                  "required" : [ "error", "success" ]
+                }
+              }
+            }
+          },
+          "default" : {
+            "description" : "Status chosen per error: MfaThrottledError or Rejected. MfaThrottledError may set response headers",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object",
+                  "properties" : {
+                    "success" : {
+                      "type" : "boolean",
+                      "enum" : [ false ]
+                    },
+                    "error" : {
+                      "anyOf" : [ {
+                        "$ref" : "#/components/schemas/MfaThrottledError"
+                      }, {
+                        "$ref" : "#/components/schemas/Rejected"
+                      } ]
+                    }
+                  },
+                  "required" : [ "error", "success" ]
+                }
+              }
+            },
+            "x-hkj-status-chosen-by" : [ "MfaThrottledError: an ErrorStatusResolver for MfaThrottledError", "Rejected: HttpStatusCarrier.httpStatus()" ]
+          }
+        }
+      }
+    },
+    "/api/error-status-fixture/batch" : {
+      "get" : {
+        "tags" : [ "error-status-fixture-controller" ],
+        "operationId" : "batch",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "A list of DomainError. MfaThrottledError may set response headers",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object",
+                  "properties" : {
+                    "success" : {
+                      "type" : "boolean",
+                      "enum" : [ false ]
+                    },
+                    "error" : {
+                      "type" : "array",
+                      "items" : {
+                        "anyOf" : [ {
+                          "$ref" : "#/components/schemas/AccountClosedError"
+                        }, {
+                          "$ref" : "#/components/schemas/AuthenticationError"
+                        }, {
+                          "$ref" : "#/components/schemas/AuthorizationError"
+                        }, {
+                          "$ref" : "#/components/schemas/ForbiddenAction"
+                        }, {
+                          "$ref" : "#/components/schemas/MfaAlreadyEnrolledError"
+                        }, {
+                          "$ref" : "#/components/schemas/MfaCodeInvalidError"
+                        }, {
+                          "$ref" : "#/components/schemas/MfaThrottledError"
+                        }, {
+                          "$ref" : "#/components/schemas/PaymentDeclinedError"
+                        }, {
+                          "$ref" : "#/components/schemas/Rejected"
+                        }, {
+                          "$ref" : "#/components/schemas/UnauthorizedAccess"
+                        }, {
+                          "$ref" : "#/components/schemas/UnmappedError"
+                        }, {
+                          "$ref" : "#/components/schemas/UserNotFoundError"
+                        }, {
+                          "$ref" : "#/components/schemas/ValidationError"
+                        } ]
+                      },
+                      "minItems" : 1
+                    }
+                  },
+                  "required" : [ "error", "success" ]
+                }
+              }
+            }
+          },
+          "410" : {
+            "description" : "A list of AccountClosedError",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object",
+                  "properties" : {
+                    "success" : {
+                      "type" : "boolean",
+                      "enum" : [ false ]
+                    },
+                    "error" : {
+                      "type" : "array",
+                      "items" : {
+                        "anyOf" : [ {
+                          "$ref" : "#/components/schemas/AccountClosedError"
+                        }, {
+                          "$ref" : "#/components/schemas/AuthenticationError"
+                        }, {
+                          "$ref" : "#/components/schemas/AuthorizationError"
+                        }, {
+                          "$ref" : "#/components/schemas/ForbiddenAction"
+                        }, {
+                          "$ref" : "#/components/schemas/MfaAlreadyEnrolledError"
+                        }, {
+                          "$ref" : "#/components/schemas/MfaCodeInvalidError"
+                        }, {
+                          "$ref" : "#/components/schemas/MfaThrottledError"
+                        }, {
+                          "$ref" : "#/components/schemas/PaymentDeclinedError"
+                        }, {
+                          "$ref" : "#/components/schemas/Rejected"
+                        }, {
+                          "$ref" : "#/components/schemas/UnauthorizedAccess"
+                        }, {
+                          "$ref" : "#/components/schemas/UnmappedError"
+                        }, {
+                          "$ref" : "#/components/schemas/UserNotFoundError"
+                        }, {
+                          "$ref" : "#/components/schemas/ValidationError"
+                        } ]
+                      },
+                      "minItems" : 1
+                    }
+                  },
+                  "required" : [ "error", "success" ]
+                }
+              }
+            }
+          },
+          "default" : {
+            "description" : "Status chosen per error: a list of Rejected",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object",
+                  "properties" : {
+                    "success" : {
+                      "type" : "boolean",
+                      "enum" : [ false ]
+                    },
+                    "error" : {
+                      "type" : "array",
+                      "items" : {
+                        "anyOf" : [ {
+                          "$ref" : "#/components/schemas/AccountClosedError"
+                        }, {
+                          "$ref" : "#/components/schemas/AuthenticationError"
+                        }, {
+                          "$ref" : "#/components/schemas/AuthorizationError"
+                        }, {
+                          "$ref" : "#/components/schemas/ForbiddenAction"
+                        }, {
+                          "$ref" : "#/components/schemas/MfaAlreadyEnrolledError"
+                        }, {
+                          "$ref" : "#/components/schemas/MfaCodeInvalidError"
+                        }, {
+                          "$ref" : "#/components/schemas/MfaThrottledError"
+                        }, {
+                          "$ref" : "#/components/schemas/PaymentDeclinedError"
+                        }, {
+                          "$ref" : "#/components/schemas/Rejected"
+                        }, {
+                          "$ref" : "#/components/schemas/UnauthorizedAccess"
+                        }, {
+                          "$ref" : "#/components/schemas/UnmappedError"
+                        }, {
+                          "$ref" : "#/components/schemas/UserNotFoundError"
+                        }, {
+                          "$ref" : "#/components/schemas/ValidationError"
+                        } ]
+                      },
+                      "minItems" : 1
+                    }
+                  },
+                  "required" : [ "error", "success" ]
+                }
+              }
+            },
+            "x-hkj-status-chosen-by" : [ "a list of Rejected: HttpStatusCarrier.httpStatus()" ]
+          }
+        }
+      }
+    },
+    "/api/either-status/persistence" : {
+      "get" : {
+        "tags" : [ "either-default-error-status-controller" ],
+        "operationId" : "persistence",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Dup or Pers",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object",
+                  "properties" : {
+                    "success" : {
+                      "type" : "boolean",
+                      "enum" : [ false ]
+                    },
+                    "error" : {
+                      "anyOf" : [ {
+                        "$ref" : "#/components/schemas/Dup"
+                      }, {
+                        "$ref" : "#/components/schemas/Pers"
+                      } ]
+                    }
+                  },
+                  "required" : [ "error", "success" ]
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "NotFoundErr",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object",
+                  "properties" : {
+                    "success" : {
+                      "type" : "boolean",
+                      "enum" : [ false ]
+                    },
+                    "error" : {
+                      "$ref" : "#/components/schemas/NotFoundErr"
+                    }
+                  },
+                  "required" : [ "error", "success" ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/either-status/not-found" : {
+      "get" : {
+        "tags" : [ "either-default-error-status-controller" ],
+        "operationId" : "notFound",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Dup or Pers",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object",
+                  "properties" : {
+                    "success" : {
+                      "type" : "boolean",
+                      "enum" : [ false ]
+                    },
+                    "error" : {
+                      "anyOf" : [ {
+                        "$ref" : "#/components/schemas/Dup"
+                      }, {
+                        "$ref" : "#/components/schemas/Pers"
+                      } ]
+                    }
+                  },
+                  "required" : [ "error", "success" ]
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "NotFoundErr",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object",
+                  "properties" : {
+                    "success" : {
+                      "type" : "boolean",
+                      "enum" : [ false ]
+                    },
+                    "error" : {
+                      "$ref" : "#/components/schemas/NotFoundErr"
+                    }
+                  },
+                  "required" : [ "error", "success" ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/either-status/duplicate" : {
+      "get" : {
+        "tags" : [ "either-default-error-status-controller" ],
+        "operationId" : "duplicate",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "string"
+                }
+              }
+            }
+          },
+          "400" : {
+            "description" : "Dup or Pers",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object",
+                  "properties" : {
+                    "success" : {
+                      "type" : "boolean",
+                      "enum" : [ false ]
+                    },
+                    "error" : {
+                      "anyOf" : [ {
+                        "$ref" : "#/components/schemas/Dup"
+                      }, {
+                        "$ref" : "#/components/schemas/Pers"
+                      } ]
+                    }
+                  },
+                  "required" : [ "error", "success" ]
+                }
+              }
+            }
+          },
+          "404" : {
+            "description" : "NotFoundErr",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object",
+                  "properties" : {
+                    "success" : {
+                      "type" : "boolean",
+                      "enum" : [ false ]
+                    },
+                    "error" : {
+                      "$ref" : "#/components/schemas/NotFoundErr"
+                    }
+                  },
+                  "required" : [ "error", "success" ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/async/users/{id}" : {
+      "get" : {
+        "tags" : [ "async-controller" ],
+        "operationId" : "getUserAsync",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/User"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "The request failed. Some failures carry a status of their own, and are written with it instead",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object",
+                  "properties" : {
+                    "success" : {
+                      "type" : "boolean",
+                      "enum" : [ false ]
+                    },
+                    "error" : {
+                      "type" : "string"
+                    }
+                  },
+                  "required" : [ "error", "success" ]
+                }
+              }
+            }
+          },
+          "504" : {
+            "description" : "Timed out",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object",
+                  "properties" : {
+                    "success" : {
+                      "type" : "boolean",
+                      "enum" : [ false ]
+                    },
+                    "error" : {
+                      "type" : "string"
+                    }
+                  },
+                  "required" : [ "error", "success" ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/async/users/{id}/enriched" : {
+      "get" : {
+        "tags" : [ "async-controller" ],
+        "operationId" : "getEnrichedUserAsync",
+        "parameters" : [ {
+          "name" : "id",
+          "in" : "path",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/EnrichedUser"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "The request failed. Some failures carry a status of their own, and are written with it instead",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object",
+                  "properties" : {
+                    "success" : {
+                      "type" : "boolean",
+                      "enum" : [ false ]
+                    },
+                    "error" : {
+                      "type" : "string"
+                    }
+                  },
+                  "required" : [ "error", "success" ]
+                }
+              }
+            }
+          },
+          "504" : {
+            "description" : "Timed out",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object",
+                  "properties" : {
+                    "success" : {
+                      "type" : "boolean",
+                      "enum" : [ false ]
+                    },
+                    "error" : {
+                      "type" : "string"
+                    }
+                  },
+                  "required" : [ "error", "success" ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/async/users/by-email" : {
+      "get" : {
+        "tags" : [ "async-controller" ],
+        "operationId" : "getUserByEmailAsync",
+        "parameters" : [ {
+          "name" : "email",
+          "in" : "query",
+          "required" : true,
+          "schema" : {
+            "type" : "string"
+          }
+        } ],
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/User"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "The request failed. Some failures carry a status of their own, and are written with it instead",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object",
+                  "properties" : {
+                    "success" : {
+                      "type" : "boolean",
+                      "enum" : [ false ]
+                    },
+                    "error" : {
+                      "type" : "string"
+                    }
+                  },
+                  "required" : [ "error", "success" ]
+                }
+              }
+            }
+          },
+          "504" : {
+            "description" : "Timed out",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object",
+                  "properties" : {
+                    "success" : {
+                      "type" : "boolean",
+                      "enum" : [ false ]
+                    },
+                    "error" : {
+                      "type" : "string"
+                    }
+                  },
+                  "required" : [ "error", "success" ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/async/health" : {
+      "get" : {
+        "tags" : [ "async-controller" ],
+        "operationId" : "getAsyncHealth",
+        "responses" : {
+          "200" : {
+            "description" : "OK",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "$ref" : "#/components/schemas/HealthStatus"
+                }
+              }
+            }
+          },
+          "500" : {
+            "description" : "The request failed. Some failures carry a status of their own, and are written with it instead",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object",
+                  "properties" : {
+                    "success" : {
+                      "type" : "boolean",
+                      "enum" : [ false ]
+                    },
+                    "error" : {
+                      "type" : "string"
+                    }
+                  },
+                  "required" : [ "error", "success" ]
+                }
+              }
+            }
+          },
+          "504" : {
+            "description" : "Timed out",
+            "content" : {
+              "application/json" : {
+                "schema" : {
+                  "type" : "object",
+                  "properties" : {
+                    "success" : {
+                      "type" : "boolean",
+                      "enum" : [ false ]
+                    },
+                    "error" : {
+                      "type" : "string"
+                    }
+                  },
+                  "required" : [ "error", "success" ]
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components" : {
+    "schemas" : {
+      "User" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "email" : {
+            "type" : "string"
+          },
+          "firstName" : {
+            "type" : "string"
+          },
+          "lastName" : {
+            "type" : "string"
+          }
+        }
+      },
+      "CreateUserRequest" : {
+        "type" : "object",
+        "properties" : {
+          "email" : {
+            "type" : "string"
+          },
+          "firstName" : {
+            "type" : "string"
+          },
+          "lastName" : {
+            "type" : "string"
+          }
+        }
+      },
+      "ValidationError" : {
+        "allOf" : [ {
+          "$ref" : "#/components/schemas/DomainError"
+        }, {
+          "type" : "object",
+          "properties" : {
+            "field" : {
+              "type" : "string"
+            },
+            "message" : {
+              "type" : "string"
+            }
+          }
+        }, {
+          "type" : "object",
+          "properties" : {
+            "field" : {
+              "type" : "string"
+            }
+          }
+        } ]
+      },
+      "SignupRequest" : {
+        "type" : "object",
+        "properties" : {
+          "email" : {
+            "type" : "string",
+            "format" : "email",
+            "minLength" : 1
+          },
+          "firstName" : {
+            "type" : "string",
+            "minLength" : 1
+          },
+          "lastName" : {
+            "type" : "string",
+            "minLength" : 1
+          }
+        },
+        "required" : [ "email", "firstName", "lastName" ]
+      },
+      "DomainError" : { },
+      "FieldError" : {
+        "type" : "object",
+        "properties" : {
+          "path" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "message" : {
+            "type" : "string"
+          }
+        }
+      },
+      "PatchValidationError" : {
+        "allOf" : [ {
+          "$ref" : "#/components/schemas/DomainError"
+        }, {
+          "type" : "object",
+          "properties" : {
+            "errors" : {
+              "type" : "array",
+              "items" : {
+                "$ref" : "#/components/schemas/FieldError"
+              },
+              "minItems" : 1
+            }
+          }
+        } ]
+      },
+      "UserNotFoundError" : {
+        "allOf" : [ {
+          "$ref" : "#/components/schemas/DomainError"
+        }, {
+          "type" : "object",
+          "properties" : {
+            "userId" : {
+              "type" : "string"
+            }
+          }
+        } ]
+      },
+      "HkjFieldErrorItem" : {
+        "type" : "object",
+        "description" : "One located validation error: the dot-joined path of its field, the exact path segments, outermost first, and the message",
+        "properties" : {
+          "path" : {
+            "type" : "string"
+          },
+          "segments" : {
+            "type" : "array",
+            "items" : {
+              "type" : "string"
+            }
+          },
+          "message" : {
+            "type" : "string"
+          }
+        },
+        "required" : [ "message", "path", "segments" ]
+      },
+      "ValidationBatchResult" : {
+        "type" : "object",
+        "properties" : {
+          "batchId" : {
+            "type" : "string"
+          },
+          "results" : {
+            "type" : "array",
+            "items" : {
+              "oneOf" : [ {
+                "type" : "object",
+                "properties" : {
+                  "valid" : {
+                    "type" : "boolean",
+                    "enum" : [ false ]
+                  },
+                  "errors" : {
+                    "type" : "array",
+                    "items" : {
+                      "$ref" : "#/components/schemas/ValidationError"
+                    }
+                  }
+                },
+                "required" : [ "errors", "valid" ]
+              }, {
+                "type" : "object",
+                "properties" : {
+                  "valid" : {
+                    "type" : "boolean",
+                    "enum" : [ true ]
+                  },
+                  "value" : {
+                    "$ref" : "#/components/schemas/User"
+                  }
+                },
+                "required" : [ "valid", "value" ]
+              } ]
+            }
+          }
+        }
+      },
+      "UserDto" : {
+        "type" : "object",
+        "properties" : {
+          "id" : {
+            "type" : "string"
+          },
+          "email" : {
+            "type" : "string"
+          },
+          "firstName" : {
+            "type" : "string"
+          },
+          "lastName" : {
+            "type" : "string"
+          }
+        }
+      },
+      "UserPatchRequest" : {
+        "type" : "object",
+        "properties" : {
+          "email" : {
+            "type" : "string"
+          },
+          "firstName" : {
+            "type" : "string"
+          },
+          "lastName" : {
+            "type" : "string"
+          }
+        }
+      },
+      "EnrichedUser" : {
+        "type" : "object",
+        "properties" : {
+          "user" : {
+            "$ref" : "#/components/schemas/User"
+          },
+          "profile" : {
+            "$ref" : "#/components/schemas/Profile"
+          },
+          "orders" : {
+            "$ref" : "#/components/schemas/OrderSummary"
+          }
+        }
+      },
+      "OrderSummary" : {
+        "type" : "object",
+        "properties" : {
+          "userId" : {
+            "type" : "string"
+          },
+          "totalOrders" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "totalAmount" : {
+            "type" : "number",
+            "format" : "double"
+          }
+        }
+      },
+      "Profile" : {
+        "type" : "object",
+        "properties" : {
+          "userId" : {
+            "type" : "string"
+          },
+          "tier" : {
+            "type" : "string"
+          },
+          "points" : {
+            "type" : "integer",
+            "format" : "int32"
+          }
+        }
+      },
+      "TickEvent" : {
+        "type" : "object",
+        "properties" : {
+          "sequence" : {
+            "type" : "integer",
+            "format" : "int32"
+          },
+          "timestamp" : {
+            "type" : "integer",
+            "format" : "int64"
+          }
+        }
+      },
+      "BatchResult" : {
+        "type" : "object",
+        "properties" : {
+          "batchId" : {
+            "type" : "string"
+          },
+          "results" : {
+            "type" : "array",
+            "items" : {
+              "oneOf" : [ {
+                "type" : "object",
+                "properties" : {
+                  "isRight" : {
+                    "type" : "boolean",
+                    "enum" : [ false ]
+                  },
+                  "left" : {
+                    "anyOf" : [ {
+                      "$ref" : "#/components/schemas/PatchValidationError"
+                    }, {
+                      "$ref" : "#/components/schemas/UserNotFoundError"
+                    }, {
+                      "$ref" : "#/components/schemas/ValidationError"
+                    } ]
+                  }
+                },
+                "required" : [ "isRight", "left" ]
+              }, {
+                "type" : "object",
+                "properties" : {
+                  "isRight" : {
+                    "type" : "boolean",
+                    "enum" : [ true ]
+                  },
+                  "right" : {
+                    "$ref" : "#/components/schemas/User"
+                  }
+                },
+                "required" : [ "isRight", "right" ]
+              } ]
+            }
+          }
+        }
+      },
+      "AccountClosedError" : {
+        "allOf" : [ {
+          "$ref" : "#/components/schemas/DomainError"
+        }, {
+          "type" : "object",
+          "properties" : {
+            "accountId" : {
+              "type" : "string"
+            }
+          }
+        } ]
+      },
+      "AuthenticationError" : {
+        "allOf" : [ {
+          "$ref" : "#/components/schemas/DomainError"
+        }, {
+          "type" : "object",
+          "properties" : {
+            "reason" : {
+              "type" : "string"
+            }
+          }
+        } ]
+      },
+      "AuthorizationError" : {
+        "allOf" : [ {
+          "$ref" : "#/components/schemas/DomainError"
+        }, {
+          "type" : "object",
+          "properties" : {
+            "reason" : {
+              "type" : "string"
+            }
+          }
+        } ]
+      },
+      "ForbiddenAction" : {
+        "allOf" : [ {
+          "$ref" : "#/components/schemas/DomainError"
+        }, {
+          "type" : "object",
+          "properties" : {
+            "action" : {
+              "type" : "string"
+            }
+          }
+        } ]
+      },
+      "MfaAlreadyEnrolledError" : {
+        "allOf" : [ {
+          "$ref" : "#/components/schemas/DomainError"
+        }, {
+          "type" : "object",
+          "properties" : {
+            "userId" : {
+              "type" : "string"
+            }
+          }
+        } ]
+      },
+      "MfaCodeInvalidError" : {
+        "allOf" : [ {
+          "$ref" : "#/components/schemas/DomainError"
+        }, {
+          "type" : "object",
+          "properties" : {
+            "code" : {
+              "type" : "string"
+            }
+          }
+        } ]
+      },
+      "MfaThrottledError" : {
+        "allOf" : [ {
+          "$ref" : "#/components/schemas/DomainError"
+        }, {
+          "type" : "object",
+          "properties" : {
+            "retryAfterSeconds" : {
+              "type" : "integer",
+              "format" : "int32"
+            }
+          }
+        } ]
+      },
+      "PaymentDeclinedError" : {
+        "allOf" : [ {
+          "$ref" : "#/components/schemas/DomainError"
+        }, {
+          "type" : "object",
+          "properties" : {
+            "reason" : {
+              "type" : "string"
+            }
+          }
+        } ]
+      },
+      "Rejected" : {
+        "allOf" : [ {
+          "$ref" : "#/components/schemas/DomainError"
+        }, {
+          "type" : "object",
+          "properties" : {
+            "httpStatus" : {
+              "type" : "integer",
+              "format" : "int32"
+            },
+            "reason" : {
+              "type" : "string"
+            }
+          }
+        } ]
+      },
+      "UnauthorizedAccess" : {
+        "allOf" : [ {
+          "$ref" : "#/components/schemas/DomainError"
+        }, {
+          "type" : "object",
+          "properties" : {
+            "reason" : {
+              "type" : "string"
+            }
+          }
+        } ]
+      },
+      "UnmappedError" : {
+        "allOf" : [ {
+          "$ref" : "#/components/schemas/DomainError"
+        }, {
+          "type" : "object",
+          "properties" : {
+            "detail" : {
+              "type" : "string"
+            }
+          }
+        } ]
+      },
+      "Dup" : {
+        "allOf" : [ {
+          "$ref" : "#/components/schemas/DomainError"
+        }, {
+          "type" : "object",
+          "properties" : {
+            "id" : {
+              "type" : "string"
+            }
+          }
+        } ]
+      },
+      "NotFoundErr" : {
+        "allOf" : [ {
+          "$ref" : "#/components/schemas/DomainError"
+        }, {
+          "type" : "object",
+          "properties" : {
+            "id" : {
+              "type" : "string"
+            }
+          }
+        } ]
+      },
+      "Pers" : {
+        "allOf" : [ {
+          "$ref" : "#/components/schemas/DomainError"
+        }, {
+          "type" : "object",
+          "properties" : {
+            "op" : {
+              "type" : "string"
+            }
+          }
+        } ]
+      },
+      "HealthStatus" : {
+        "type" : "object",
+        "properties" : {
+          "status" : {
+            "type" : "string"
+          },
+          "message" : {
+            "type" : "string"
+          }
+        }
+      }
+    }
+  }
+}

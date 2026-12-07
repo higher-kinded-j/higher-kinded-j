@@ -36,6 +36,7 @@ include(
     "hkj-spring:autoconfigure",
     "hkj-spring:client",
     "hkj-spring:client-processor",
+    "hkj-spring:openapi",
     "hkj-spring:starter",
     "hkj-spring:example",
     "hkj-spring:client-example",

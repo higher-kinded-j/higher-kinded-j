@@ -30,10 +30,8 @@ import org.springframework.aop.support.AopUtils;
 import org.springframework.beans.BeanUtils;
 import org.springframework.context.MessageSourceResolvable;
 import org.springframework.core.MethodParameter;
-import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.core.annotation.MergedAnnotation;
 import org.springframework.core.annotation.MergedAnnotations;
-import org.springframework.http.ResponseEntity;
 import org.springframework.util.ClassUtils;
 import org.springframework.validation.method.MethodValidationException;
 import org.springframework.validation.method.MethodValidationResult;
@@ -48,26 +46,13 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestPart;
-import org.springframework.web.bind.annotation.ResponseBody;
 import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
-import org.springframework.web.method.annotation.MapMethodProcessor;
-import org.springframework.web.method.annotation.ModelAttributeMethodProcessor;
-import org.springframework.web.method.annotation.ModelMethodProcessor;
 import org.springframework.web.method.support.HandlerMethodReturnValueHandler;
 import org.springframework.web.method.support.ModelAndViewContainer;
 import org.springframework.web.servlet.ModelAndView;
 import org.springframework.web.servlet.handler.AbstractHandlerExceptionResolver;
-import org.springframework.web.servlet.mvc.method.annotation.HttpEntityMethodProcessor;
-import org.springframework.web.servlet.mvc.method.annotation.HttpHeadersReturnValueHandler;
-import org.springframework.web.servlet.mvc.method.annotation.ModelAndViewMethodReturnValueHandler;
-import org.springframework.web.servlet.mvc.method.annotation.ResponseBodyEmitter;
-import org.springframework.web.servlet.mvc.method.annotation.ResponseBodyEmitterReturnValueHandler;
-import org.springframework.web.servlet.mvc.method.annotation.ResponseEntityReturnValueHandler;
-import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBodyReturnValueHandler;
-import org.springframework.web.servlet.mvc.method.annotation.ViewMethodReturnValueHandler;
-import org.springframework.web.servlet.mvc.method.annotation.ViewNameMethodReturnValueHandler;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -99,11 +84,12 @@ import tools.jackson.databind.json.JsonMapper;
  * false, "errors": [{"path", "segments", "message"}, …], "errorCount": n}}.
  *
  * <p>The resolver answers only for a handler that writes a body, judged by the return-value handler
- * Spring MVC would choose for it, from the adapter that serves the handler. A starter handler says
- * so itself, as a {@link BodyWritingHandler}: an {@code Either} whose {@code Right} names a view
- * does not write one. Spring's handlers for a {@code ResponseEntity}, {@code HttpHeaders}, an
- * emitter or a streaming body write one, its handlers for a view, a model or a model attribute do
- * not, and any other, such as one for a {@code DeferredResult} or a {@code Mono}, writes one for a
+ * Spring MVC would choose for it, from the adapter that serves the handler, as {@link
+ * BodyWritingHandler#writesBody(HandlerMethod, List)} judges it. A starter handler says so itself,
+ * as a {@link BodyWritingHandler}: an {@code Either} whose {@code Right} names a view does not
+ * write one. Spring's handlers for a {@code ResponseEntity}, {@code HttpHeaders}, an emitter or a
+ * streaming body write one, its handlers for a view, a model or a model attribute do not, and any
+ * other, such as one for a {@code DeferredResult} or a {@code Mono}, writes one for a
  * {@code @ResponseBody} method (every {@code @RestController} method). A handler that renders a
  * view keeps Spring's handling, and so does a failure of a handler's return value, which is the
  * server's error rather than the client's.
@@ -194,56 +180,10 @@ public class BeanValidationExceptionResolver extends AbstractHandlerExceptionRes
    *
    * @param handlerMethod the handler method
    * @return whether it writes a body
+   * @see BodyWritingHandler#writesBody(HandlerMethod, List)
    */
   boolean writesBody(HandlerMethod handlerMethod) {
-    MethodParameter returnType = handlerMethod.getReturnType();
-    for (HandlerMethodReturnValueHandler candidate : returnValueHandlers.apply(handlerMethod)) {
-      if (candidate.supportsReturnType(returnType)) {
-        return writesBody(candidate, returnType);
-      }
-    }
-    return false;
-  }
-
-  /**
-   * Returns whether the return-value handler Spring MVC chose for a return type writes a body.
-   *
-   * @param chosen the first handler that supports the return type
-   * @param returnType the handler method's return type
-   * @return whether the response is a body
-   */
-  static boolean writesBody(HandlerMethodReturnValueHandler chosen, MethodParameter returnType) {
-    return switch (chosen) {
-      case BodyWritingHandler starter -> starter.writesBody(returnType);
-      case ResponseEntityReturnValueHandler _,
-          HttpEntityMethodProcessor _,
-          HttpHeadersReturnValueHandler _,
-          StreamingResponseBodyReturnValueHandler _ ->
-          true;
-      // The emitter handler also takes a reactive type, such as a Mono or, with Reactor present, a
-      // CompletableFuture; a single value from one is rendered as any other return value would be
-      case ResponseBodyEmitterReturnValueHandler _ when isEmitter(returnType) -> true;
-      case ModelAndViewMethodReturnValueHandler _,
-          ViewMethodReturnValueHandler _,
-          ViewNameMethodReturnValueHandler _,
-          ModelMethodProcessor _,
-          MapMethodProcessor _,
-          ModelAttributeMethodProcessor _ ->
-          false;
-      // Any other handler, an asynchronous one such as DeferredResult's included, writes a body
-      // when the method or its class says so
-      default ->
-          returnType.hasMethodAnnotation(ResponseBody.class)
-              || AnnotatedElementUtils.hasAnnotation(
-                  returnType.getContainingClass(), ResponseBody.class);
-    };
-  }
-
-  /** Returns whether a return type is an emitter, or a {@code ResponseEntity} that may hold one. */
-  private static boolean isEmitter(MethodParameter returnType) {
-    Class<?> type = returnType.getParameterType();
-    return ResponseEntity.class.isAssignableFrom(type)
-        || ResponseBodyEmitter.class.isAssignableFrom(type);
+    return BodyWritingHandler.writesBody(handlerMethod, returnValueHandlers.apply(handlerMethod));
   }
 
   private @Nullable ModelAndView write(

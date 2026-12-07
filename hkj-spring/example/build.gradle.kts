@@ -21,6 +21,10 @@ dependencies {
   // Bean Validation, for the @Valid endpoints the starter's bridge answers
   implementation(libs.spring.boot.starter.validation)
 
+  // OpenAPI: springdoc builds the document, hkj-spring-boot-openapi describes the HKJ responses
+  implementation(project(":hkj-spring:openapi"))
+  implementation(libs.springdoc.openapi.webmvc.api)
+
   // Testing
   testImplementation(libs.spring.boot.starter.test)
   testImplementation(libs.spring.boot.webmvc.test)

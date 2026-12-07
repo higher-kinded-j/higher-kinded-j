@@ -235,4 +235,37 @@ class ErrorStatusCodeMapperTest {
           .hasCauseInstanceOf(UnsupportedOperationException.class);
     }
   }
+
+  @Nested
+  @DisplayName("determineStatusCodeForType")
+  class StatusCodeForType {
+
+    @Test
+    @DisplayName("Reads the table by simple then qualified name, then the heuristic, from a class")
+    void readsTheClass() {
+      Map<String, Integer> table =
+          Map.of("DuplicateError", 409, ValidationError.class.getName(), 422);
+
+      assertThat(ErrorStatusCodeMapper.determineStatusCodeForType(DuplicateError.class, 500, table))
+          .isEqualTo(409);
+      assertThat(
+              ErrorStatusCodeMapper.determineStatusCodeForType(ValidationError.class, 500, table))
+          .isEqualTo(422);
+      assertThat(
+              ErrorStatusCodeMapper.determineStatusCodeForType(UserNotFoundError.class, 500, null))
+          .isEqualTo(404);
+      assertThat(ErrorStatusCodeMapper.determineStatusCodeForType(String.class, 418, Map.of()))
+          .isEqualTo(418);
+    }
+
+    @Test
+    @DisplayName("Gives the value's answer for the value's class")
+    void agreesWithTheValue() {
+      Map<String, Integer> table = Map.of("DuplicateError", 409);
+      Object error = new DuplicateError("x");
+
+      assertThat(ErrorStatusCodeMapper.determineStatusCodeForType(error.getClass(), 500, table))
+          .isEqualTo(ErrorStatusCodeMapper.determineStatusCode(error, 500, table));
+    }
+  }
 }

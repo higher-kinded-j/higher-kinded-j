@@ -4,6 +4,7 @@ package org.higherkindedj.spring.web.returnvalue;
 
 import org.higherkindedj.spring.http.ErrorStatus;
 import org.higherkindedj.spring.http.HttpStatusCarrier;
+import org.jspecify.annotations.NullMarked;
 
 /**
  * Strategy for resolving the HTTP status code of an {@code EitherPath} or {@code EitherOrBothPath}
@@ -41,6 +42,7 @@ import org.higherkindedj.spring.http.HttpStatusCarrier;
  * @see HttpStatusCarrier
  * @see ErrorStatus
  */
+@NullMarked
 @FunctionalInterface
 public interface ErrorStatusCodeStrategy {
 
@@ -52,4 +54,23 @@ public interface ErrorStatusCodeStrategy {
    * @return the HTTP status code to write on the response, from 100 to 999
    */
   int statusCodeFor(Object error, int defaultStatus);
+
+  /**
+   * Answers, from an error type alone, the status this strategy gives every value of it, for a tool
+   * that describes the API before any request, such as the {@code hkj-spring-boot-openapi} module.
+   *
+   * <p>A strategy is a function of the value, so by default it cannot say: the answer is {@link
+   * ErrorTypeStatus.ByValue}, and such a tool reports the status as chosen at runtime. {@link
+   * DefaultErrorStatusCodeStrategy} answers exactly for a final type. Override this method in a
+   * custom strategy that can answer for a type, and give the answer {@link #statusCodeFor} would
+   * give for every value of it. Never answer {@code null}.
+   *
+   * @param type the error type
+   * @param defaultStatus the configured default status to fall back to
+   * @return the status every value of {@code type} is written with, or {@link
+   *     ErrorTypeStatus.ByValue} when it depends on the value
+   */
+  default ErrorTypeStatus statusCodeForType(Class<?> type, int defaultStatus) {
+    return ErrorTypeStatus.byValue("the ErrorStatusCodeStrategy");
+  }
 }
