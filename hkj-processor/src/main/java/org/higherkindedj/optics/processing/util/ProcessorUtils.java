@@ -1839,8 +1839,8 @@ public final class ProcessorUtils {
    * as written is kept: an {@code int} where the member is now a {@code long}, an {@code int} that
    * fits where it is now a {@code byte}, or a single value where it is now an array of its kind.
    *
-   * <p>See {@code AnnotationSpecs} for the Spring client processor's copy checks and refusal
-   * messages.
+   * <p>hkj-spring's client processor keeps the same rules, with the reasons a refusal names, in its
+   * {@code AnnotationSpecs}; a change here belongs there too.
    */
   private static boolean writable(
       AnnotationMirror annotation, Predicate<Element> visible, Predicate<Element> deprecated) {
