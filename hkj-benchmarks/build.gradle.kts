@@ -55,6 +55,12 @@ tasks.test {
   onlyIf { project.file("${layout.buildDirectory.get()}/reports/jmh/results.json").exists() }
 }
 
+// Compile the benchmarks, and the harness JMH generates for them, in every build, so a change
+// that breaks one fails the build that made it. JMH's annotation processor runs in that compile
+// and refuses a benchmark javac alone accepts, such as a @Benchmark method that is not public.
+// Running them stays the jmh task's job
+tasks.named("check") { dependsOn("jmhCompileGeneratedClasses") }
+
 // A -P property's text, or null when it is not given. A blank value is refused, since it would
 // quietly fall back to the default
 fun textProperty(name: String): String? =
