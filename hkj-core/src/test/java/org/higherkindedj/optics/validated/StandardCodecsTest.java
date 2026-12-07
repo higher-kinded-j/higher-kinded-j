@@ -323,6 +323,22 @@ class StandardCodecsTest {
     }
 
     @Test
+    @DisplayName("bigDecimal: a source of 1,000 characters parses and renders back")
+    void bigDecimalAtTheLengthBound() {
+      String atTheBound = "-" + "9".repeat(997) + ".5";
+      assertThat(atTheBound).hasSize(1_000);
+      assertValidatedPrismLaws(StandardCodecs.bigDecimal(), atTheBound, "9".repeat(1_001));
+    }
+
+    @Test
+    @DisplayName("bigDecimal: a source longer than 1,000 characters is a rejection, however long")
+    void bigDecimalPastTheLengthBound() {
+      assertThatValidated(StandardCodecs.bigDecimal().parse("9".repeat(1_001)))
+          .hasFieldErrors("not a number in plain notation (expected e.g. 123.45)");
+      assertThatValidated(StandardCodecs.bigDecimal().parse("1".repeat(1_000_000))).isInvalid();
+    }
+
+    @Test
     @DisplayName("intFromString: canonical integers; leading zeros and + are rejections")
     void intCodec() {
       assertValidatedPrismLaws(StandardCodecs.intFromString(), "42", "007");

@@ -31,7 +31,7 @@ The common conversion families need no conversion code of your own. `StandardCod
 | `instant()` | `String` ↔ `Instant` (UTC, `Z`) |
 | `offsetDateTime()` / `offsetDateTime(DateTimeFormatter)` | `String` ↔ `OffsetDateTime` |
 | `enumByName(Class)` | `String` ↔ any enum, by exact constant name |
-| `bigDecimal()` | `String` ↔ `BigDecimal`, plain notation, scale preserved |
+| `bigDecimal()` | `String` ↔ `BigDecimal`, plain notation, scale preserved, at most 1,000 characters |
 | `intFromString()` / `longFromString()` / `doubleFromString()` | `String` ↔ boxed number, canonical spellings only (`"2"` is not a canonical double; `"2.0"` is) |
 | `booleanStrict()` | `String` ↔ `Boolean`, exactly `true`/`false` |
 | `currency()` | `String` ↔ `Currency` (ISO 4217) |
