@@ -78,6 +78,10 @@ fun valuesProperty(name: String): List<String>? =
   }
 
 jmh {
+  // The plugin brings its own JMH for the bytecode generator; use the catalogue's, so the
+  // generator and jmh-core cannot resolve at different versions
+  jmhVersion = libs.versions.jmh.asProvider()
+
   textProperty("includes")?.let { includes.set(listOf(it)) }
 
   // Optimised for fast feedback (~1 minute total). For a rigorous run, pass

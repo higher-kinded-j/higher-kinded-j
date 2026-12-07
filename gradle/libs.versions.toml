@@ -67,7 +67,7 @@ maven-publish = "0.36.0"
 plugin-publish = "1.3.1"
 spotless = "8.10.4"
 openrewrite = "7.34.0"
-jmh-plugin = "0.7.3"
+jmh-plugin = "0.7.4"
 
 # Annotation Processing
 avaje-spi = "2.17"
