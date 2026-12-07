@@ -17,6 +17,7 @@ import javax.lang.model.type.ExecutableType;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.type.TypeVariable;
 import javax.lang.model.util.Elements;
+import javax.lang.model.util.Types;
 
 /**
  * A method the client must implement, as the client inherits it.
@@ -66,8 +67,8 @@ record ClientMethod(
     }
 
     /** The type's name, keeping the annotations the declaration wrote on what it binds. */
-    TypeName typeName(String targetPackage, Elements elements) {
-      return TypeNames.typeNameOf(type, element.asType(), owner, targetPackage, elements);
+    TypeName typeName(String targetPackage, Elements elements, Types types) {
+      return TypeNames.typeNameOf(type, element.asType(), owner, targetPackage, elements, types);
     }
   }
 
@@ -81,9 +82,9 @@ record ClientMethod(
   }
 
   /** The return type's name, keeping the annotations the declaration wrote on what it binds. */
-  TypeName returnTypeName(String targetPackage, Elements elements) {
+  TypeName returnTypeName(String targetPackage, Elements elements, Types types) {
     return TypeNames.typeNameOf(
-        returnType(), element.getReturnType(), owner, targetPackage, elements);
+        returnType(), element.getReturnType(), owner, targetPackage, elements, types);
   }
 
   List<Parameter> parameters() {
@@ -99,14 +100,19 @@ record ClientMethod(
    * on a {@code Repo<T>} the client extends as {@code Repo<UserDto>} is {@code <X extends
    * UserDto>}.
    */
-  List<TypeVariableName> typeVariableNames(String targetPackage, Elements elements) {
+  List<TypeVariableName> typeVariableNames(String targetPackage, Elements elements, Types types) {
     List<? extends TypeVariable> variables = signature.getTypeVariables();
     List<? extends TypeParameterElement> declared = element.getTypeParameters();
     return IntStream.range(0, variables.size())
         .mapToObj(
             index ->
                 TypeNames.typeVariableOf(
-                    variables.get(index), declared.get(index), owner, targetPackage, elements))
+                    variables.get(index),
+                    declared.get(index),
+                    owner,
+                    targetPackage,
+                    elements,
+                    types))
         .toList();
   }
 

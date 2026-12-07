@@ -34,6 +34,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.BiPredicate;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
@@ -57,6 +58,7 @@ import javax.lang.model.type.ArrayType;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.ExecutableType;
 import javax.lang.model.type.IntersectionType;
+import javax.lang.model.type.PrimitiveType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.type.TypeVariable;
@@ -118,10 +120,9 @@ public final class ProcessorUtils {
    * @param targetPackage the package the generated file is written into; must not be null
    * @return the type it stands for, boxed
    * @since 0.4.11
-   * @deprecated since 0.6.0, scheduled for removal in 0.7.0. Call {@link
-   *     #resolvedTypeNameOf(Elements, TypeMirror, String)} with the round's {@link Elements}, which
-   *     reads a javadoc {@code @deprecated} tag too; a generator's {@code GenerationContext} hands
-   *     it over as {@code elements()}.
+   * @deprecated since 0.6.0, scheduled for removal in 0.7.0. Call {@link #resolvedTypeNameOf(Types,
+   *     Elements, TypeMirror, String)} with the round's {@link Types} and {@link Elements}, which
+   *     read a class value's bound and a javadoc {@code @deprecated} tag too.
    */
   @Deprecated(since = "0.6.0", forRemoval = true)
   public static TypeName resolvedTypeNameOf(TypeMirror typeArgument, String targetPackage) {
@@ -132,6 +133,29 @@ public final class ProcessorUtils {
   }
 
   /**
+   * {@link #resolvedTypeNameOf(Types, Elements, TypeMirror, String)} without the round's {@link
+   * Types}, so the type is named as {@link #typeNameOf(Elements, TypeMirror, String)} names it,
+   * which reads no class value against its member's bound.
+   *
+   * @param elements the round's element utilities, which read a deprecation; must not be null
+   * @param typeArgument a type argument as written
+   * @param targetPackage the package the generated file is written into; must not be null
+   * @return the type it stands for, boxed
+   * @since 0.6.0
+   * @deprecated since 0.7.0, scheduled for removal in 0.8.0. Call {@link #resolvedTypeNameOf(Types,
+   *     Elements, TypeMirror, String)} with the round's {@link Types} too, which reads a class
+   *     value against its member's bound.
+   */
+  @Deprecated(since = "0.7.0", forRemoval = true)
+  public static TypeName resolvedTypeNameOf(
+      Elements elements, TypeMirror typeArgument, String targetPackage) {
+    TypeMirror resolved = resolveWildcard(typeArgument);
+    return resolved == null
+        ? ClassName.get(Object.class)
+        : typeNameOf(elements, resolved, targetPackage).box();
+  }
+
+  /**
    * The type a type argument stands for, boxed: the argument itself, the bound of an {@code ?
    * extends} wildcard, or {@code Object} for an unbounded or super-bounded wildcard, which stands
    * for no type of its own.
@@ -139,20 +163,22 @@ public final class ProcessorUtils {
    * <p>A generated method focuses on this type, and writes it out wherever an explicit type
    * argument is needed, because the wildcard the declaration wrote can be neither.
    *
-   * <p>The type is named as {@link #typeNameOf(Elements, TypeMirror, String)} names it.
+   * <p>The type is named as {@link #typeNameOf(Types, Elements, TypeMirror, String)} names it.
    *
+   * @param types the round's type utilities, which read a class value against its member's bound;
+   *     must not be null
    * @param elements the round's element utilities, which read a deprecation; must not be null
    * @param typeArgument a type argument as written
    * @param targetPackage the package the generated file is written into; must not be null
    * @return the type it stands for, boxed
-   * @since 0.6.0
+   * @since 0.7.0
    */
   public static TypeName resolvedTypeNameOf(
-      Elements elements, TypeMirror typeArgument, String targetPackage) {
+      Types types, Elements elements, TypeMirror typeArgument, String targetPackage) {
     TypeMirror resolved = resolveWildcard(typeArgument);
     return resolved == null
         ? ClassName.get(Object.class)
-        : typeNameOf(elements, resolved, targetPackage).box();
+        : typeNameOf(types, elements, resolved, targetPackage).box();
   }
 
   /**
@@ -1609,16 +1635,40 @@ public final class ProcessorUtils {
    * @return its name, annotated as the source annotated it wherever some file could say so
    *     (non-null)
    * @since 0.4.10
-   * @deprecated since 0.6.0, scheduled for removal in 0.7.0. Call {@link #typeNameOf(Elements,
-   *     TypeMirror)} with the round's {@link Elements}, which reads a javadoc {@code @deprecated}
-   *     tag too, or {@link #typeNameOf(Elements, TypeMirror, String)} where the package the file is
-   *     written into is known; a generator's {@code GenerationContext} hands both over.
+   * @deprecated since 0.6.0, scheduled for removal in 0.7.0. Call {@link #typeNameOf(Types,
+   *     Elements, TypeMirror)} with the round's {@link Types} and {@link Elements}, which read a
+   *     class value's bound and a javadoc {@code @deprecated} tag too, or {@link #typeNameOf(Types,
+   *     Elements, TypeMirror, String)} where the package the file is written into is known; a
+   *     generator's {@code GenerationContext} names a type that way.
    */
   @Deprecated(since = "0.6.0", forRemoval = true)
   public static TypeName typeNameOf(TypeMirror type) {
     return new Naming(
             Map.of(),
-            annotation -> writableSomewhere(annotation, ProcessorUtils::annotatedDeprecated))
+            annotation ->
+                writableSomewhere(annotation, ProcessorUtils::annotatedDeprecated, BOUNDS_UNREAD))
+        .name(type, type);
+  }
+
+  /**
+   * {@link #typeNameOf(Types, Elements, TypeMirror)} without the round's {@link Types}, so a class
+   * value an annotation sets is not read against its member's bound. One a class file compiled
+   * against another version holds, which the bound here no longer takes, is kept, and the generated
+   * file does not compile.
+   *
+   * @param elements the round's element utilities, which read a deprecation; must not be null
+   * @param type the type to name; must not be null
+   * @return its name, annotated as the source annotated it wherever some file could say so
+   *     (non-null)
+   * @since 0.6.0
+   * @deprecated since 0.7.0, scheduled for removal in 0.8.0. Call {@link #typeNameOf(Types,
+   *     Elements, TypeMirror)} with the round's {@link Types} too.
+   */
+  @Deprecated(since = "0.7.0", forRemoval = true)
+  public static TypeName typeNameOf(Elements elements, TypeMirror type) {
+    return new Naming(
+            Map.of(),
+            annotation -> writableSomewhere(annotation, elements::isDeprecated, BOUNDS_UNREAD))
         .name(type, type);
   }
 
@@ -1638,70 +1688,114 @@ public final class ProcessorUtils {
    * annotation is kept wherever it was written: on the type itself, on a type argument at any
    * depth, on an array's component or on the array, and on a wildcard bound. A type read with
    * {@link Types#asMemberOf} has already lost the annotations written on a type variable's use;
-   * name one of those with {@link #typeNameOf(Elements, TypeMirror, TypeMirror, DeclaredType,
-   * String)}.
+   * name one of those with {@link #typeNameOf(Types, Elements, TypeMirror, TypeMirror,
+   * DeclaredType, String)}.
    *
    * <p>An annotation is kept only where some generated file could write it cleanly. One javac could
    * not resolve, which is one missing from the compile classpath, one private anywhere in its
    * nesting, and one deprecated anywhere in its nesting are left off: the first two fail the build
    * compiling the generated file, and the third draws a warning there that no one can suppress. So
    * is one whose arguments name a class, an enum constant or an annotation that fails the same
-   * test. A package-private one is kept: it can be written from its own package, which is where a
-   * generated file lands unless a target package says otherwise. A generator that knows its package
-   * names with {@link #typeNameOf(Elements, TypeMirror, String)}, which decides exactly.
+   * test, and one a class file wrote against another version of its types than this classpath has,
+   * where javac would not take it as written. That covers a class value its member's bound here no
+   * longer takes, which is what the round's {@link Types} read. A package-private one is kept: it
+   * can be written from its own package, which is where a generated file lands unless a target
+   * package says otherwise. A generator that knows its package names with {@link #typeNameOf(Types,
+   * Elements, TypeMirror, String)}, which decides exactly.
    *
    * <p>A deprecation is read as {@link Elements#isDeprecated} reads it: from {@code @Deprecated},
    * and from the mark javac keeps for a javadoc {@code @deprecated} tag, in source and in a class
    * file alike. An annotation deprecated either way is left off.
    *
+   * @param types the round's type utilities, which read a class value against its member's bound;
+   *     must not be null
    * @param elements the round's element utilities, which read a deprecation; must not be null
    * @param type the type to name; must not be null
    * @return its name, annotated as the source annotated it wherever some file could say so
    *     (non-null)
-   * @since 0.6.0
+   * @since 0.7.0
    */
-  public static TypeName typeNameOf(Elements elements, TypeMirror type) {
-    return new Naming(Map.of(), annotation -> writableSomewhere(annotation, elements::isDeprecated))
+  public static TypeName typeNameOf(Types types, Elements elements, TypeMirror type) {
+    return new Naming(
+            Map.of(),
+            annotation ->
+                writableSomewhere(
+                    annotation, elements::isDeprecated, boundsReadBy(types, elements)))
         .name(type, type);
   }
 
   /**
-   * {@link #typeNameOf(Elements, TypeMirror, String)}, with a deprecation read from {@code
-   * @Deprecated} alone, so an annotation deprecated only by a javadoc {@code @deprecated} tag is
-   * kept, and draws javac's warning where it is written.
+   * {@link #typeNameOf(Elements, TypeMirror, String)}, with a deprecation read from
+   * {@code @Deprecated} alone, so an annotation deprecated only by a javadoc {@code @deprecated}
+   * tag is kept, and draws javac's warning where it is written.
    *
    * @param type the type to name; must not be null
    * @param targetPackage the package the generated file is written into; must not be null
    * @return its name, annotated as the source annotated it wherever the file can say so (non-null)
    * @since 0.4.11
-   * @deprecated since 0.6.0, scheduled for removal in 0.7.0. Call {@link #typeNameOf(Elements,
-   *     TypeMirror, String)} with the round's {@link Elements}, which reads a javadoc {@code
-   *     @deprecated} tag too. In a generator, {@code context.typeNameOf(type)} makes that call.
+   * @deprecated since 0.6.0, scheduled for removal in 0.7.0. Call {@link #typeNameOf(Types,
+   *     Elements, TypeMirror, String)} with the round's {@link Types} and {@link Elements}, which
+   *     read a class value's bound and a javadoc {@code @deprecated} tag too. In a generator,
+   *     {@code context.typeNameOf(type)} makes that call.
    */
   @Deprecated(since = "0.6.0", forRemoval = true)
   public static TypeName typeNameOf(TypeMirror type, String targetPackage) {
     return new Naming(
             Map.of(),
             annotation ->
-                writableFrom(annotation, targetPackage, ProcessorUtils::annotatedDeprecated))
+                writableFrom(
+                    annotation, targetPackage, ProcessorUtils::annotatedDeprecated, BOUNDS_UNREAD))
         .name(type, type);
   }
 
   /**
-   * {@link #typeNameOf(Elements, TypeMirror)} for a file written into {@code targetPackage}: an
-   * annotation is kept only where that package can write it cleanly, resolved, with every type in
-   * its nesting public or declared in that package, and none of them private or deprecated, and so
-   * is every class, enum constant and annotation its arguments name.
+   * {@link #typeNameOf(Types, Elements, TypeMirror, String)} without the round's {@link Types}, so
+   * a class value an annotation sets is not read against its member's bound. One a class file
+   * compiled against another version holds, which the bound here no longer takes, is kept, and the
+   * generated file does not compile.
    *
    * @param elements the round's element utilities, which read a deprecation; must not be null
    * @param type the type to name; must not be null
    * @param targetPackage the package the generated file is written into; must not be null
    * @return its name, annotated as the source annotated it wherever the file can say so (non-null)
    * @since 0.6.0
+   * @deprecated since 0.7.0, scheduled for removal in 0.8.0. Call {@link #typeNameOf(Types,
+   *     Elements, TypeMirror, String)} with the round's {@link Types} too. In a generator, {@code
+   *     context.typeNameOf(type)} makes that call.
    */
+  @Deprecated(since = "0.7.0", forRemoval = true)
   public static TypeName typeNameOf(Elements elements, TypeMirror type, String targetPackage) {
     return new Naming(
-            Map.of(), annotation -> writableFrom(annotation, targetPackage, elements::isDeprecated))
+            Map.of(),
+            annotation ->
+                writableFrom(annotation, targetPackage, elements::isDeprecated, BOUNDS_UNREAD))
+        .name(type, type);
+  }
+
+  /**
+   * {@link #typeNameOf(Types, Elements, TypeMirror)} for a file written into {@code targetPackage}:
+   * an annotation is kept only where that package can write it cleanly, resolved, with every type
+   * in its nesting public or declared in that package, and none of them private or deprecated, and
+   * so is every class, enum constant and annotation its arguments name.
+   *
+   * @param types the round's type utilities, which read a class value against its member's bound;
+   *     must not be null
+   * @param elements the round's element utilities, which read a deprecation; must not be null
+   * @param type the type to name; must not be null
+   * @param targetPackage the package the generated file is written into; must not be null
+   * @return its name, annotated as the source annotated it wherever the file can say so (non-null)
+   * @since 0.7.0
+   */
+  public static TypeName typeNameOf(
+      Types types, Elements elements, TypeMirror type, String targetPackage) {
+    return new Naming(
+            Map.of(),
+            annotation ->
+                writableFrom(
+                    annotation,
+                    targetPackage,
+                    elements::isDeprecated,
+                    boundsReadBy(types, elements)))
         .name(type, type);
   }
 
@@ -1718,10 +1812,10 @@ public final class ProcessorUtils {
    * @param targetPackage the package the generated file is written into; must not be null
    * @return its name, annotated as the source annotated it wherever the file can say so (non-null)
    * @since 0.4.11
-   * @deprecated since 0.6.0, scheduled for removal in 0.7.0. Call {@link #typeNameOf(Elements,
-   *     TypeMirror, TypeMirror, DeclaredType, String)} with the round's {@link Elements}, which
-   *     reads a javadoc {@code @deprecated} tag too; a generator's {@code GenerationContext} hands
-   *     it over as {@code elements()}.
+   * @deprecated since 0.6.0, scheduled for removal in 0.7.0. Call {@link #typeNameOf(Types,
+   *     Elements, TypeMirror, TypeMirror, DeclaredType, String)} with the round's {@link Types} and
+   *     {@link Elements}, which read a class value's bound and a javadoc {@code @deprecated} tag
+   *     too.
    */
   @Deprecated(since = "0.6.0", forRemoval = true)
   public static TypeName typeNameOf(
@@ -1729,7 +1823,41 @@ public final class ProcessorUtils {
     return new Naming(
             clausesOf(owner),
             annotation ->
-                writableFrom(annotation, targetPackage, ProcessorUtils::annotatedDeprecated))
+                writableFrom(
+                    annotation, targetPackage, ProcessorUtils::annotatedDeprecated, BOUNDS_UNREAD))
+        .name(type, declared);
+  }
+
+  /**
+   * {@link #typeNameOf(Types, Elements, TypeMirror, TypeMirror, DeclaredType, String)} without the
+   * round's {@link Types}, so a class value an annotation sets is not read against its member's
+   * bound. One a class file compiled against another version holds, which the bound here no longer
+   * takes, is kept, and the generated file does not compile.
+   *
+   * @param elements the round's element utilities, which read a deprecation; must not be null
+   * @param type the member's type as the owner has it, {@code asMemberOf}'s answer; must not be
+   *     null
+   * @param declared the same type as the member declares it, such as its own {@code
+   *     getReturnType()}; must not be null
+   * @param owner the instantiation the member was read under; must not be null
+   * @param targetPackage the package the generated file is written into; must not be null
+   * @return its name, annotated as the source annotated it wherever the file can say so (non-null)
+   * @since 0.6.0
+   * @deprecated since 0.7.0, scheduled for removal in 0.8.0. Call {@link #typeNameOf(Types,
+   *     Elements, TypeMirror, TypeMirror, DeclaredType, String)} with the round's {@link Types}
+   *     too.
+   */
+  @Deprecated(since = "0.7.0", forRemoval = true)
+  public static TypeName typeNameOf(
+      Elements elements,
+      TypeMirror type,
+      TypeMirror declared,
+      DeclaredType owner,
+      String targetPackage) {
+    return new Naming(
+            clausesOf(owner),
+            annotation ->
+                writableFrom(annotation, targetPackage, elements::isDeprecated, BOUNDS_UNREAD))
         .name(type, declared);
   }
 
@@ -1751,8 +1879,10 @@ public final class ProcessorUtils {
    * superinterface clauses as written, from the variable to what each clause binds it to, and keeps
    * what each of them wrote. Where the declaration and the substituted type part company, below a
    * replaced variable, it goes on with the substituted type alone. Annotations are kept as {@link
-   * #typeNameOf(Elements, TypeMirror, String)} keeps them.
+   * #typeNameOf(Types, Elements, TypeMirror, String)} keeps them.
    *
+   * @param types the round's type utilities, which read a class value against its member's bound;
+   *     must not be null
    * @param elements the round's element utilities, which read a deprecation; must not be null
    * @param type the member's type as the owner has it, {@code asMemberOf}'s answer; must not be
    *     null
@@ -1761,9 +1891,10 @@ public final class ProcessorUtils {
    * @param owner the instantiation the member was read under; must not be null
    * @param targetPackage the package the generated file is written into; must not be null
    * @return its name, annotated as the source annotated it wherever the file can say so (non-null)
-   * @since 0.6.0
+   * @since 0.7.0
    */
   public static TypeName typeNameOf(
+      Types types,
       Elements elements,
       TypeMirror type,
       TypeMirror declared,
@@ -1771,7 +1902,12 @@ public final class ProcessorUtils {
       String targetPackage) {
     return new Naming(
             clausesOf(owner),
-            annotation -> writableFrom(annotation, targetPackage, elements::isDeprecated))
+            annotation ->
+                writableFrom(
+                    annotation,
+                    targetPackage,
+                    elements::isDeprecated,
+                    boundsReadBy(types, elements)))
         .name(type, declared);
   }
 
@@ -1779,12 +1915,18 @@ public final class ProcessorUtils {
    * Whether some generated file can write this annotation cleanly: its type, and every class, enum
    * constant and annotation its arguments name, resolved, and neither private nor deprecated
    * anywhere in its nesting, with no member it sets deprecated, and written against the version of
-   * its types this classpath has. {@code deprecated} says whether an element is deprecated.
+   * its types this classpath has. {@code deprecated} says whether an element is deprecated, and
+   * {@code bounds} whether a member takes a class value.
    */
   private static boolean writableSomewhere(
-      AnnotationMirror annotation, Predicate<Element> deprecated) {
+      AnnotationMirror annotation,
+      Predicate<Element> deprecated,
+      BiPredicate<TypeMirror, TypeMirror> bounds) {
     return writableTypeUse(
-        annotation, element -> !element.getModifiers().contains(Modifier.PRIVATE), deprecated);
+        annotation,
+        element -> !element.getModifiers().contains(Modifier.PRIVATE),
+        deprecated,
+        bounds);
   }
 
   /**
@@ -1793,12 +1935,45 @@ public final class ProcessorUtils {
    * its nesting public or declared in that package, and neither private nor deprecated, with no
    * member it sets deprecated, and written against the version of its types this classpath has.
    * {@code @Tag(Internal.class)} is left off another package's file where {@code Internal} is
-   * package-private. {@code deprecated} says whether an element is deprecated.
+   * package-private. {@code deprecated} says whether an element is deprecated, and {@code bounds}
+   * whether a member takes a class value.
    */
   private static boolean writableFrom(
-      AnnotationMirror annotation, String targetPackage, Predicate<Element> deprecated) {
+      AnnotationMirror annotation,
+      String targetPackage,
+      Predicate<Element> deprecated,
+      BiPredicate<TypeMirror, TypeMirror> bounds) {
     return writableTypeUse(
-        annotation, element -> visibleFrom(element, packageOf(element), targetPackage), deprecated);
+        annotation,
+        element -> visibleFrom(element, packageOf(element), targetPackage),
+        deprecated,
+        bounds);
+  }
+
+  /**
+   * Reads no bound: every class value a member typed {@code Class}, or an invocation of it, is set
+   * to counts as one it takes. The forms handed no {@link Types} read a class value so.
+   */
+  private static final BiPredicate<TypeMirror, TypeMirror> BOUNDS_UNREAD = (declared, type) -> true;
+
+  /**
+   * Whether a member declared {@code declared}, {@code Class} or an invocation of it, takes the
+   * class literal of {@code type}, as javac decides where the copy is written: the literal's type,
+   * {@code Class<Integer>} for {@code int.class} and {@code Class<Void>} for {@code void.class}, is
+   * assignable to it. A class file compiled against another version can hold one it does not take:
+   * the bound may have narrowed, or the class may no longer extend it.
+   */
+  private static BiPredicate<TypeMirror, TypeMirror> boundsReadBy(Types types, Elements elements) {
+    return (declared, type) -> {
+      TypeMirror literal =
+          type.getKind() == TypeKind.VOID
+              ? elements.getTypeElement("java.lang.Void").asType()
+              : type.getKind().isPrimitive()
+                  ? types.boxedClass((PrimitiveType) type).asType()
+                  : types.erasure(type);
+      return types.isAssignable(
+          types.getDeclaredType(elements.getTypeElement("java.lang.Class"), literal), declared);
+    };
   }
 
   /**
@@ -1806,8 +1981,11 @@ public final class ProcessorUtils {
    * file compiled against another version can name an annotation whose target has since narrowed.
    */
   private static boolean writableTypeUse(
-      AnnotationMirror annotation, Predicate<Element> visible, Predicate<Element> deprecated) {
-    return writable(annotation, visible, deprecated) && appliesToTypeUse(annotation);
+      AnnotationMirror annotation,
+      Predicate<Element> visible,
+      Predicate<Element> deprecated,
+      BiPredicate<TypeMirror, TypeMirror> bounds) {
+    return writable(annotation, visible, deprecated, bounds) && appliesToTypeUse(annotation);
   }
 
   /** Whether the current annotation type explicitly targets type uses (JLS 9.6.4.1). */
@@ -1839,11 +2017,18 @@ public final class ProcessorUtils {
    * as written is kept: an {@code int} where the member is now a {@code long}, an {@code int} that
    * fits where it is now a {@code byte}, or a single value where it is now an array of its kind.
    *
+   * <p>So is one setting a class value its member's bound no longer takes, where {@code bounds}
+   * reads it: {@code bounds} says whether a member declared as its first type takes the class
+   * literal of its second.
+   *
    * <p>hkj-spring's client processor keeps the same rules, with the reasons a refusal names, in its
    * {@code AnnotationSpecs}; a change here belongs there too.
    */
   private static boolean writable(
-      AnnotationMirror annotation, Predicate<Element> visible, Predicate<Element> deprecated) {
+      AnnotationMirror annotation,
+      Predicate<Element> visible,
+      Predicate<Element> deprecated,
+      BiPredicate<TypeMirror, TypeMirror> bounds) {
     return writable(annotation.getAnnotationType(), visible, deprecated)
         && shaped(annotation)
         && annotation.getElementValues().entrySet().stream()
@@ -1851,7 +2036,11 @@ public final class ProcessorUtils {
                 entry ->
                     !deprecated.test(entry.getKey())
                         && writable(
-                            entry.getValue(), entry.getKey().getReturnType(), visible, deprecated));
+                            entry.getValue(),
+                            entry.getKey().getReturnType(),
+                            visible,
+                            deprecated,
+                            bounds));
   }
 
   /**
@@ -1899,12 +2088,13 @@ public final class ProcessorUtils {
       AnnotationValue value,
       TypeMirror declared,
       Predicate<Element> visible,
-      Predicate<Element> deprecated) {
+      Predicate<Element> deprecated,
+      BiPredicate<TypeMirror, TypeMirror> bounds) {
     if (unresolvedMark(value)) {
       return false;
     }
     if (declared instanceof ArrayType array && !(value.getValue() instanceof List)) {
-      return writable(value, array.getComponentType(), visible, deprecated);
+      return writable(value, array.getComponentType(), visible, deprecated, bounds);
     }
     return value.accept(
         new SimpleAnnotationValueVisitor14<Boolean, Void>(false) {
@@ -1955,7 +2145,9 @@ public final class ProcessorUtils {
 
           @Override
           public Boolean visitType(TypeMirror type, Void unused) {
-            return isNamed(declared, "java.lang.Class") && writable(type, visible, deprecated);
+            return isNamed(declared, "java.lang.Class")
+                && writable(type, visible, deprecated)
+                && bounds.test(declared, type);
           }
 
           @Override
@@ -1973,7 +2165,7 @@ public final class ProcessorUtils {
                 && ((DeclaredType) declared)
                     .asElement()
                     .equals(nested.getAnnotationType().asElement())
-                && writable(nested, visible, deprecated);
+                && writable(nested, visible, deprecated, bounds);
           }
 
           @Override
@@ -1982,7 +2174,8 @@ public final class ProcessorUtils {
                 && values.stream()
                     .allMatch(
                         element ->
-                            writable(element, array.getComponentType(), visible, deprecated));
+                            writable(
+                                element, array.getComponentType(), visible, deprecated, bounds));
           }
         },
         null);
@@ -2243,10 +2436,10 @@ public final class ProcessorUtils {
    * @param parameter the type parameter to name; must not be null
    * @return its name, with its bounds annotated wherever some file could say so (non-null)
    * @since 0.4.10
-   * @deprecated since 0.6.0, scheduled for removal in 0.7.0. Call {@link #typeVariableOf(Elements,
-   *     TypeParameterElement, String)} with the round's {@link Elements} and the package the file
-   *     is written into, which reads a javadoc {@code @deprecated} tag too; a generator's {@code
-   *     GenerationContext} hands both over.
+   * @deprecated since 0.6.0, scheduled for removal in 0.7.0. Call {@link #typeVariableOf(Types,
+   *     Elements, TypeParameterElement, String)} with the round's {@link Types} and {@link
+   *     Elements} and the package the file is written into, which read a class value's bound and a
+   *     javadoc {@code @deprecated} tag too.
    */
   @Deprecated(since = "0.6.0", forRemoval = true)
   public static TypeVariableName typeVariableOf(TypeParameterElement parameter) {
@@ -2264,10 +2457,9 @@ public final class ProcessorUtils {
    * @param targetPackage the package the generated file is written into; must not be null
    * @return its name, with its bounds annotated wherever the file can say so (non-null)
    * @since 0.4.11
-   * @deprecated since 0.6.0, scheduled for removal in 0.7.0. Call {@link #typeVariableOf(Elements,
-   *     TypeParameterElement, String)} with the round's {@link Elements}, which reads a javadoc
-   *     {@code @deprecated} tag too; a generator's {@code GenerationContext} hands it over as
-   *     {@code elements()}.
+   * @deprecated since 0.6.0, scheduled for removal in 0.7.0. Call {@link #typeVariableOf(Types,
+   *     Elements, TypeParameterElement, String)} with the round's {@link Types} and {@link
+   *     Elements}, which read a class value's bound and a javadoc {@code @deprecated} tag too.
    */
   @Deprecated(since = "0.6.0", forRemoval = true)
   public static TypeVariableName typeVariableOf(
@@ -2275,6 +2467,29 @@ public final class ProcessorUtils {
     TypeName[] bounds =
         parameter.getBounds().stream()
             .map(bound -> typeNameOf(bound, targetPackage))
+            .toArray(TypeName[]::new);
+    return TypeVariableName.get(parameter.getSimpleName().toString(), bounds);
+  }
+
+  /**
+   * {@link #typeVariableOf(Types, Elements, TypeParameterElement, String)} without the round's
+   * {@link Types}, its bounds named as {@link #typeNameOf(Elements, TypeMirror, String)} names a
+   * type, which reads no class value against its member's bound.
+   *
+   * @param elements the round's element utilities, which read a deprecation; must not be null
+   * @param parameter the type parameter to name; must not be null
+   * @param targetPackage the package the generated file is written into; must not be null
+   * @return its name, with its bounds annotated wherever the file can say so (non-null)
+   * @since 0.6.0
+   * @deprecated since 0.7.0, scheduled for removal in 0.8.0. Call {@link #typeVariableOf(Types,
+   *     Elements, TypeParameterElement, String)} with the round's {@link Types} too.
+   */
+  @Deprecated(since = "0.7.0", forRemoval = true)
+  public static TypeVariableName typeVariableOf(
+      Elements elements, TypeParameterElement parameter, String targetPackage) {
+    TypeName[] bounds =
+        parameter.getBounds().stream()
+            .map(bound -> typeNameOf(elements, bound, targetPackage))
             .toArray(TypeName[]::new);
     return TypeVariableName.get(parameter.getSimpleName().toString(), bounds);
   }
@@ -2289,8 +2504,8 @@ public final class ProcessorUtils {
    * the narrower declaration: the generated type no longer admits an instantiation the type it
    * wraps permits.
    *
-   * <p>Naming each bound as {@link #typeNameOf(Elements, TypeMirror, String)} names a type is
-   * enough to fix both halves. An annotated {@code Object} is not equal to the bare one, so it
+   * <p>Naming each bound as {@link #typeNameOf(Types, Elements, TypeMirror, String)} names a type
+   * is enough to fix both halves. An annotated {@code Object} is not equal to the bare one, so it
    * survives the removal that the bare bound is still rightly subject to.
    *
    * <p>The bounds are all that is copied. An annotation written on the parameter itself, as in
@@ -2301,17 +2516,19 @@ public final class ProcessorUtils {
    * the consuming build cannot compile. Nothing is lost for nullness: JSpecify states a nullable
    * parameter as {@code <T extends @Nullable Object>}, which is a bound.
    *
+   * @param types the round's type utilities, which read a class value against its member's bound;
+   *     must not be null
    * @param elements the round's element utilities, which read a deprecation; must not be null
    * @param parameter the type parameter to name; must not be null
    * @param targetPackage the package the generated file is written into; must not be null
    * @return its name, with its bounds annotated wherever the file can say so (non-null)
-   * @since 0.6.0
+   * @since 0.7.0
    */
   public static TypeVariableName typeVariableOf(
-      Elements elements, TypeParameterElement parameter, String targetPackage) {
+      Types types, Elements elements, TypeParameterElement parameter, String targetPackage) {
     TypeName[] bounds =
         parameter.getBounds().stream()
-            .map(bound -> typeNameOf(elements, bound, targetPackage))
+            .map(bound -> typeNameOf(types, elements, bound, targetPackage))
             .toArray(TypeName[]::new);
     return TypeVariableName.get(parameter.getSimpleName().toString(), bounds);
   }

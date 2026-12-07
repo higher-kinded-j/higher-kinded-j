@@ -237,10 +237,16 @@ public final class IsoProcessor extends AbstractProcessor {
 
     final TypeName sTypeName =
         ProcessorUtils.typeNameOf(
-            processingEnv.getElementUtils(), typeArguments.get(0), packageName);
+            processingEnv.getTypeUtils(),
+            processingEnv.getElementUtils(),
+            typeArguments.get(0),
+            packageName);
     final TypeName aTypeName =
         ProcessorUtils.typeNameOf(
-            processingEnv.getElementUtils(), typeArguments.get(1), packageName);
+            processingEnv.getTypeUtils(),
+            processingEnv.getElementUtils(),
+            typeArguments.get(1),
+            packageName);
     final TypeName isoTypeName =
         ParameterizedTypeName.get(ClassName.get(Iso.class), sTypeName, aTypeName);
 

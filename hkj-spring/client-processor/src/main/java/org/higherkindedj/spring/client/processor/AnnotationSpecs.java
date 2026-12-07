@@ -5,6 +5,8 @@ package org.higherkindedj.spring.client.processor;
 import com.palantir.javapoet.AnnotationSpec;
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
+import java.lang.annotation.ElementType;
+import java.lang.annotation.Target;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.List;
@@ -23,11 +25,13 @@ import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.ArrayType;
 import javax.lang.model.type.DeclaredType;
+import javax.lang.model.type.PrimitiveType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.ElementFilter;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.SimpleAnnotationValueVisitor14;
+import javax.lang.model.util.Types;
 
 /**
  * Writes an annotation the client carries, or inherits, into generated source as it was written,
@@ -57,6 +61,56 @@ final class AnnotationSpecs {
 
   private AnnotationSpecs() {
     // Utility class - prevent instantiation
+  }
+
+  /**
+   * Where a copy is written, which the annotation type's {@code @Target} on this classpath has to
+   * admit: a class file may have been compiled against a version that admitted it there, and the
+   * version here may not. An annotation type with no {@code @Target} applies to every declaration
+   * and to no type use (JLS 9.6.4.1).
+   *
+   * <p>Only the copy itself is written there. An annotation nested as the value of another's member
+   * is written where no target applies, so the walk reads the place at the top alone.
+   */
+  enum Place {
+    /**
+     * The generated interface's declaration, a type-level annotation. {@code TYPE_USE} admits a
+     * type declaration too.
+     */
+    TYPE("a type", ElementType.TYPE, ElementType.TYPE_USE),
+
+    /**
+     * A generated method's declaration. A {@code TYPE_USE} annotation alone written there would
+     * apply to the return type, where Spring does not read it, so it does not count.
+     */
+    METHOD("a method", ElementType.METHOD),
+
+    /** A generated method's parameter, which, as for a method, a {@code TYPE_USE} alone misses. */
+    PARAMETER("a parameter", ElementType.PARAMETER),
+
+    /** A type the client restates, such as a parameter's or the return type. */
+    TYPE_USE("a type use", ElementType.TYPE_USE);
+
+    private final String described;
+    private final Set<ElementType> admitting;
+
+    Place(String described, ElementType... admitting) {
+      this.described = described;
+      this.admitting = Set.of(admitting);
+    }
+
+    /**
+     * Whether an annotation type admits this place: its {@code @Target} names a kind that covers
+     * it, or it has none and this is a declaration. Only {@code @Target} is read, by its name, so
+     * javac completes none of the type's other annotations; one naming a type the classpath lacks
+     * would draw a warning that {@code -Werror} makes fatal.
+     */
+    private boolean admittedBy(Element annotationType) {
+      Target target = annotationType.getAnnotation(Target.class);
+      return target == null
+          ? this != TYPE_USE
+          : Stream.of(target.value()).anyMatch(admitting::contains);
+    }
   }
 
   /**
@@ -116,7 +170,10 @@ final class AnnotationSpecs {
    * The annotation was written against another version of {@code type} than this compilation's
    * classpath has. {@code differs} says how the version here differs, read after the type's name:
    * "has no constant HIGH", "has no member level()", "declares level() as another type", "declares
-   * since() with no default", or "is no longer an annotation interface".
+   * since() with no default", "declares value() as java.lang.Class&lt;? extends
+   * com.example.Handler&gt;, which takes no com.example.Plain.class", "no longer applies to a
+   * method", or "is no longer an annotation interface". A class value's own type may be the other
+   * version, one that no longer extends the member's bound.
    */
   record Skewed(String type, String differs) implements Unwritable {}
 
@@ -179,24 +236,18 @@ final class AnnotationSpecs {
 
   /**
    * The annotations one generated declaration carries, each as written, with the warnings their
-   * deprecated parts would draw there suppressed.
-   */
-  static List<AnnotationSpec> copiesOf(
-      List<? extends AnnotationMirror> annotations, String targetPackage, Elements elements) {
-    return copiesOf(annotations, targetPackage, elements, AnnotationSpecs::copyOf, Set.of());
-  }
-
-  /**
-   * The annotations one generated declaration carries, each as written, with the warnings their
    * deprecated parts would draw there suppressed, together with {@code drawn}, what the rest of the
    * declaration draws, such as a deprecated method it overrides or a deprecated type it names.
    */
   static List<AnnotationSpec> copiesOf(
       List<? extends AnnotationMirror> annotations,
+      Place place,
       String targetPackage,
       Elements elements,
+      Types types,
       Set<Lint> drawn) {
-    return copiesOf(annotations, targetPackage, elements, AnnotationSpecs::copyOf, drawn);
+    return copiesOf(
+        annotations, place, targetPackage, elements, types, AnnotationSpecs::copyOf, drawn);
   }
 
   /**
@@ -215,23 +266,27 @@ final class AnnotationSpecs {
    */
   static List<AnnotationSpec> copiesOf(
       List<? extends AnnotationMirror> annotations,
+      Place place,
       String targetPackage,
       Elements elements,
+      Types types,
       Function<AnnotationMirror, AnnotationSpec> copy) {
-    return copiesOf(annotations, targetPackage, elements, copy, Set.of());
+    return copiesOf(annotations, place, targetPackage, elements, types, copy, Set.of());
   }
 
   private static List<AnnotationSpec> copiesOf(
       List<? extends AnnotationMirror> annotations,
+      Place place,
       String targetPackage,
       Elements elements,
+      Types types,
       Function<AnnotationMirror, AnnotationSpec> copy,
       Set<Lint> drawn) {
-    Walk walk = new Walk(targetPackage, elements);
+    Walk walk = new Walk(targetPackage, elements, types);
     record Reading(AnnotationMirror annotation, Writability writability) {}
     List<Reading> readings =
         annotations.stream()
-            .map(annotation -> new Reading(annotation, walk.of(annotation)))
+            .map(annotation -> new Reading(annotation, walk.at(place, annotation)))
             .toList();
     // In name order, as the enum declares them, so the copy reads the same on every run.
     Set<Lint> warnings =
@@ -304,44 +359,69 @@ final class AnnotationSpecs {
   }
 
   /**
-   * Whether {@code targetPackage} can write the annotation, and what writing it there draws. A part
-   * that cannot be written decides it, the first met in the order written: the annotation's type,
-   * then each member and its value. A deprecation is read as {@link Deprecations#drawnBy} reads it:
-   * from {@code @Deprecated}, and from the mark javac keeps for a javadoc {@code @deprecated} tag,
-   * in source and in a class file alike.
+   * Whether {@code targetPackage} can write the annotation at {@code place}, and what writing it
+   * there draws. A part that cannot be written decides it, the first met in the order written: the
+   * annotation's type, its shape on this classpath, the place, then each member and its value. A
+   * deprecation is read as {@link Deprecations#drawnBy} reads it: from {@code @Deprecated}, and
+   * from the mark javac keeps for a javadoc {@code @deprecated} tag, in source and in a class file
+   * alike.
+   *
+   * @param types the round's type utilities, which read a class value against its member's bound
    */
   static Writability writabilityIn(
-      AnnotationMirror annotation, String targetPackage, Elements elements) {
-    return new Walk(targetPackage, elements).of(annotation);
+      AnnotationMirror annotation,
+      Place place,
+      String targetPackage,
+      Elements elements,
+      Types types) {
+    return new Walk(targetPackage, elements, types).at(place, annotation);
   }
 
   /**
-   * Whether {@code targetPackage} can write the annotation with no warning: a type-use annotation
-   * the client restates is kept only then. A deprecation is read as {@link #writabilityIn} reads
-   * it, a javadoc tag included.
+   * Whether {@code targetPackage} can write the type-use annotation with no warning: one the client
+   * restates is kept only then. A deprecation is read as {@link #writabilityIn} reads it, a javadoc
+   * tag included.
    */
   static boolean writesCleanlyIn(
-      AnnotationMirror annotation, String targetPackage, Elements elements) {
-    return new Walk(targetPackage, elements).of(annotation) instanceof Writable writable
+      AnnotationMirror annotation, String targetPackage, Elements elements, Types types) {
+    return writabilityIn(annotation, Place.TYPE_USE, targetPackage, elements, types)
+            instanceof Writable writable
         && writable.warnings().isEmpty();
   }
 
   /**
-   * One reading: the package the copy is written into, and the round's element utilities, which
-   * read a deprecation.
+   * One reading: the package the copy is written into, the round's element utilities, which read a
+   * deprecation, and its type utilities, which read a class value against its member's bound.
    *
    * <p>hkj-processor's {@code ProcessorUtils.writable} keeps the same rules for the type-use
-   * annotations generated optics restate, in the forms that take {@code Elements}, apart from two
-   * differences: it answers only yes or no, where this gives the reason a refusal names; and it
-   * needs no check that a member is declared, since a member javac made up has no type, which no
-   * value fits. A change to one belongs in the other.
+   * annotations generated optics restate, in the forms that take {@code Types} and {@code
+   * Elements}, apart from two differences: it answers only yes or no, where this gives the reason a
+   * refusal names; and it needs no check that a member is declared, since a member javac made up
+   * has no type, which no value fits. A change to one belongs in the other.
    */
-  private record Walk(String targetPackage, Elements elements) {
+  private record Walk(String targetPackage, Elements elements, Types types) {
 
+    /** An annotation copied onto {@code place}, which its type has to admit. */
+    Writability at(Place place, AnnotationMirror annotation) {
+      DeclaredType type = annotation.getAnnotationType();
+      return partsOf(
+          annotation, Stream.of(ofType(type), shapeOf(type, annotation), placeOf(type, place)));
+    }
+
+    /**
+     * An annotation written as the value of another's member, where its type's {@code @Target}
+     * plays no part.
+     */
     Writability of(AnnotationMirror annotation) {
       DeclaredType type = annotation.getAnnotationType();
+      return partsOf(annotation, Stream.of(ofType(type), shapeOf(type, annotation)));
+    }
+
+    /** The annotation's own parts, then each member written and its value. */
+    private Writability partsOf(AnnotationMirror annotation, Stream<Writability> own) {
+      DeclaredType type = annotation.getAnnotationType();
       return Stream.of(
-              Stream.of(ofType(type), shapeOf(type, annotation)),
+              own,
               annotation.getElementValues().entrySet().stream()
                   .map(
                       entry ->
@@ -357,7 +437,12 @@ final class AnnotationSpecs {
 
     /**
      * Whether the annotation type on this classpath can take the annotation as written: it is an
-     * annotation interface still, and each member it declares with no default is set.
+     * annotation interface still, each member it declares with no default is set, and each member
+     * left to its default has a type this classpath has. javac reads the type of every member, set
+     * or not, where it compiles the copy, though a class file holds only the values set; one it
+     * lacks fails the build with no file or line to it. An enum it lacks draws only a warning
+     * there, but this classpath lacks a type its annotation declares either way, so both read as
+     * missing.
      */
     private Writability shapeOf(DeclaredType type, AnnotationMirror annotation) {
       if (type.getKind() != TypeKind.DECLARED) {
@@ -368,14 +453,31 @@ final class AnnotationSpecs {
         return new Skewed(nameOf(element), "is no longer an annotation interface");
       }
       return ElementFilter.methodsIn(element.getEnclosedElements()).stream()
-          .filter(member -> member.getDefaultValue() == null)
           .filter(member -> !annotation.getElementValues().containsKey(member))
-          .<Writability>map(
+          .map(
               member ->
-                  new Skewed(
-                      nameOf(element), "declares " + member.getSimpleName() + "() with no default"))
-          .findFirst()
-          .orElse(CLEAN);
+                  member.getDefaultValue() == null
+                      ? new Skewed(
+                          nameOf(element),
+                          "declares " + member.getSimpleName() + "() with no default")
+                      : missingIn(member.getReturnType()))
+          .reduce(CLEAN, Writability::and);
+    }
+
+    /** A member's type, or an array member's component, where this classpath lacks it. */
+    private static Writability missingIn(TypeMirror type) {
+      TypeMirror component = type instanceof ArrayType array ? array.getComponentType() : type;
+      return component.getKind() == TypeKind.ERROR ? new Missing(component.toString()) : CLEAN;
+    }
+
+    /**
+     * Whether the annotation type on this classpath admits {@code place}. One javac could not
+     * resolve has no {@code @Target} to read, and is missing besides.
+     */
+    private Writability placeOf(DeclaredType type, Place place) {
+      return type.getKind() != TypeKind.DECLARED || place.admittedBy(type.asElement())
+          ? CLEAN
+          : new Skewed(nameOf(type.asElement()), "no longer applies to " + place.described);
     }
 
     /**
@@ -477,7 +579,21 @@ final class AnnotationSpecs {
 
             @Override
             public Writability visitType(TypeMirror type, Void unused) {
-              return isNamed(declared, "java.lang.Class") ? ofType(type) : otherType;
+              if (!isNamed(declared, "java.lang.Class")) {
+                return otherType;
+              }
+              Writability named = ofType(type);
+              return named instanceof Writable && !takesClassOf(declared, type)
+                  ? new Skewed(
+                      nameOf(member.getEnclosingElement()),
+                      "declares "
+                          + member.getSimpleName()
+                          + "() as "
+                          + member.getReturnType()
+                          + ", which takes no "
+                          + type
+                          + ".class")
+                  : named;
             }
 
             @Override
@@ -517,6 +633,24 @@ final class AnnotationSpecs {
             }
           },
           null);
+    }
+
+    /**
+     * Whether a member declared {@code declared}, {@code Class} or an invocation of it, takes the
+     * class literal of {@code type}, as javac decides where the copy is written: the literal's
+     * type, {@code Class<Integer>} for {@code int.class} and {@code Class<Void>} for {@code
+     * void.class}, is assignable to it. A narrowed bound, or a class that no longer extends it, is
+     * one a class file compiled against another version can hold.
+     */
+    private boolean takesClassOf(TypeMirror declared, TypeMirror type) {
+      TypeMirror literal =
+          type.getKind() == TypeKind.VOID
+              ? elements.getTypeElement("java.lang.Void").asType()
+              : type.getKind().isPrimitive()
+                  ? types.boxedClass((PrimitiveType) type).asType()
+                  : types.erasure(type);
+      return types.isAssignable(
+          types.getDeclaredType(elements.getTypeElement("java.lang.Class"), literal), declared);
     }
 
     /**
