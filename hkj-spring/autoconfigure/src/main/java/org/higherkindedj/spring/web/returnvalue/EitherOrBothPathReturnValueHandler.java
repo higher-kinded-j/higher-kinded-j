@@ -13,7 +13,6 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.core.MethodParameter;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.context.request.NativeWebRequest;
-import org.springframework.web.method.support.HandlerMethodReturnValueHandler;
 import org.springframework.web.method.support.ModelAndViewContainer;
 import tools.jackson.databind.ObjectWriter;
 import tools.jackson.databind.json.JsonMapper;
@@ -44,7 +43,7 @@ import tools.jackson.databind.json.JsonMapper;
  * @see EitherOrBoth
  * @see ErrorStatusCodeStrategy
  */
-public class EitherOrBothPathReturnValueHandler implements HandlerMethodReturnValueHandler {
+public class EitherOrBothPathReturnValueHandler implements BodyWritingHandler {
 
   /** Response header carrying the JSON-encoded warnings of a {@code Both} result. */
   public static final String WARNINGS_HEADER = "X-Hkj-Warnings";
@@ -85,6 +84,17 @@ public class EitherOrBothPathReturnValueHandler implements HandlerMethodReturnVa
     Class<?> paramType = returnType.getParameterType();
     return EitherOrBothPath.class.isAssignableFrom(paramType)
         || EitherOrBoth.class.isAssignableFrom(paramType);
+  }
+
+  /**
+   * Returns {@code true}: this handler writes the response body for every return type it supports.
+   *
+   * @param returnType the handler method's return type
+   * @return {@code true}
+   */
+  @Override
+  public boolean writesBody(MethodParameter returnType) {
+    return true;
   }
 
   @Override

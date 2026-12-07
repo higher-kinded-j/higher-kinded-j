@@ -82,7 +82,8 @@ import tools.jackson.databind.json.JsonMapper;
  * @see VStreamPath
  * @see org.higherkindedj.hkt.vstream.VStream
  */
-public class VStreamPathReturnValueHandler implements AsyncHandlerMethodReturnValueHandler {
+public class VStreamPathReturnValueHandler
+    implements AsyncHandlerMethodReturnValueHandler, BodyWritingHandler {
 
   private static final Logger log = LoggerFactory.getLogger(VStreamPathReturnValueHandler.class);
 
@@ -117,6 +118,17 @@ public class VStreamPathReturnValueHandler implements AsyncHandlerMethodReturnVa
   @Override
   public boolean supportsReturnType(MethodParameter returnType) {
     return VStreamPath.class.isAssignableFrom(returnType.getParameterType());
+  }
+
+  /**
+   * Returns {@code true}: this handler writes the response body for every return type it supports.
+   *
+   * @param returnType the handler method's return type
+   * @return {@code true}
+   */
+  @Override
+  public boolean writesBody(MethodParameter returnType) {
+    return true;
   }
 
   @Override

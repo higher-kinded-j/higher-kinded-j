@@ -6,7 +6,9 @@
  *
  * <p>{@link org.higherkindedj.spring.http.ErrorStatus @ErrorStatus} fixes the status per type,
  * {@link org.higherkindedj.spring.http.HttpStatusCarrier} reads it off the value, and {@link
- * org.higherkindedj.spring.http.HttpHeaderCarrier} adds headers such as {@code Retry-After}.
+ * org.higherkindedj.spring.http.HttpHeaderCarrier} adds headers such as {@code Retry-After}. {@link
+ * org.higherkindedj.spring.http.ViewCarrier} names the view a page controller's {@code Left}
+ * renders.
  *
  * <p>The package depends on nothing from Spring. A shared API module, holding the error types that
  * a service returns and its callers decode, can therefore use it without the server's

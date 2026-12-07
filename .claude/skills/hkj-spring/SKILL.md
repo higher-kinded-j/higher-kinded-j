@@ -1,6 +1,6 @@
 ---
 name: hkj-spring
-description: "Higher-Kinded-J Spring Boot integration (hkj-spring-boot-starter). Use PROACTIVELY whenever the working file or task involves: (1) a Spring controller method (@RestController / @GetMapping / @PostMapping / @PutMapping / @PatchMapping / @DeleteMapping) that returns Either, Validated, EitherOrBoth, EitherOrBothPath, EitherPath, MaybePath, ValidationPath, TryPath, IOPath, CompletableFuturePath, VTaskPath, VStreamPath, or FreePath, including a sparse PATCH via @GenerateMapping on an UpdateSpec (updateFrom returning Edits.Accumulated); (2) a sealed interface or sealed hierarchy named DomainError / *Error / *Failure used as the Left of an Either; (3) Jackson 3.x / tools.jackson serialisation of HKJ types, including EitherOrBoth, NonEmptyList and a nested Unit; (4) any application.yml / application.properties key under hkj.web.* (including hkj.web.either-or-both-path-enabled and hkj.web.validation-field-error-status), hkj.json.*, hkj.validation.*, hkj.async.*, hkj.virtual-threads.*, hkj.actuator.*, hkj.security.*, or hkj.effect-boundary.*; (5) mapping a domain error to an HTTP status code, including 4xx/5xx codes outside the heuristic table (409 Conflict, 422 Unprocessable Content, 429 Too Many Requests, 503 Service Unavailable); (6) @ErrorStatus, HttpStatusCarrier, ErrorStatusResolver, ErrorStatusCodeStrategy, ErrorStatusCodeMapper, DefaultErrorStatusCodeStrategy, or HttpHeaderCarrier (Retry-After, WWW-Authenticate, Location); (7) @WebMvcTest slice tests, which load HkjAutoConfiguration / HkjJacksonAutoConfiguration / HkjWebMvcAutoConfiguration with no @ImportAutoConfiguration, and @JsonTest slices, which load HkjJacksonAutoConfiguration; (8) EffectBoundary, @Interpreter, @EnableEffectBoundary, @EffectTest, or returning FreePath from a controller; (9) auto-configuration questions about the starter; (10) calling another service over HTTP and keeping the typed error: @HkjHttpClient on a @HttpExchange interface whose methods return EitherPath / VTaskPath<Either> / MaybePath; spring.http.serviceclient.* configuration (base-url, timeouts) for the client; hkj.client.status-error-mappings; @OnStatus(value=, error=); ResponseErrorDecoder / ResponseErrorDecoderFactory / HkjClientExchange / ClientErrorResponse.retryAfter; decoding the {\"success\":false,\"error\":…} envelope back into a typed error; or a generated <Name>HttpExchange / <Name>Client / <Name>ClientConfiguration."
+description: "Higher-Kinded-J Spring Boot integration (hkj-spring-boot-starter). Use PROACTIVELY whenever the working file or task involves: (1) a Spring controller method (@RestController, or a @Controller rendering views or htmx fragments with ViewCarrier) that takes a @Valid / @Validated parameter or a BindingResult, or returns Either, Validated, EitherOrBoth, EitherOrBothPath, EitherPath, MaybePath, ValidationPath, TryPath, IOPath, CompletableFuturePath, VTaskPath, VStreamPath, or FreePath, including a sparse PATCH via @GenerateMapping on an UpdateSpec (updateFrom returning Edits.Accumulated); (2) a sealed interface or sealed hierarchy named DomainError / *Error / *Failure used as the Left of an Either; (3) Jackson 3.x / tools.jackson serialisation of HKJ types, including EitherOrBoth, NonEmptyList and a nested Unit; (4) any application.yml / application.properties key under hkj.web.* (including hkj.web.either-or-both-path-enabled and hkj.web.validation-field-error-status), hkj.json.*, hkj.validation.*, hkj.async.*, hkj.virtual-threads.*, hkj.actuator.*, hkj.security.*, or hkj.effect-boundary.*; (5) mapping a domain error to an HTTP status code, including 4xx/5xx codes outside the heuristic table (409, 422, 429, 503); (6) @ErrorStatus, HttpStatusCarrier, ErrorStatusResolver, ErrorStatusCodeStrategy, ErrorStatusCodeMapper, DefaultErrorStatusCodeStrategy, or HttpHeaderCarrier (Retry-After, WWW-Authenticate, Location); (7) @WebMvcTest slice tests, which load HkjAutoConfiguration / HkjJacksonAutoConfiguration / HkjWebMvcAutoConfiguration with no @ImportAutoConfiguration, and @JsonTest slices, which load HkjJacksonAutoConfiguration; (8) EffectBoundary, @Interpreter, @EnableEffectBoundary, @EffectTest, or returning FreePath from a controller; (9) auto-configuration questions about the starter; (10) calling another service over HTTP and keeping the typed error: @HkjHttpClient on a @HttpExchange interface whose methods return EitherPath / VTaskPath<Either> / MaybePath; spring.http.serviceclient.* configuration (base-url, timeouts) for the client; hkj.client.status-error-mappings; @OnStatus(value=, error=); ResponseErrorDecoder / ResponseErrorDecoderFactory / HkjClientExchange / ClientErrorResponse.retryAfter; decoding the {\"success\":false,\"error\":…} envelope back into a typed error; or a generated <Name>HttpExchange / <Name>Client / <Name>ClientConfiguration."
 ---
 
 # Higher-Kinded-J Spring Boot Integration
@@ -74,6 +74,8 @@ The starter auto-configures everything: response conversion, JSON serialisation,
 |---------|-------------|
 | `Either` response conversion | `Right(value)` -> 200, `Left(error)` -> mapped status code |
 | `Validated` response conversion | `Valid(value)` -> 200, `Invalid(errors)` -> 400; an all-`FieldError` payload -> **422** with `{path, segments, message}` items (the 422 leg) |
+| Bean validation bridge | A failed `@Valid` parameter -> the same **422** leg, not Spring's 400 |
+| View-returning `Either` | `@Controller` returning `Either<E, String>` renders the view; a `Left` gets its status and an error view |
 | `EitherOrBoth` / `EitherOrBothPath` conversion | `Right` -> 200, `Both` -> 200 + `X-Hkj-Warnings` header, `Left` -> mapped status code |
 | `CompletableFuturePath` async | Async operations with functional error handling |
 | `VTaskPath` async | Virtual thread async via `DeferredResult` |
@@ -307,6 +309,95 @@ A `PATCH` updates only the fields the client sent. Annotate an `UpdateSpec<Domai
 
 Worked end-to-end in the example app's `UserController.patchUser` / `UserService.patch`, with a `@WebMvcTest` slice covering 200 / 400 / 404. The pure parse boundary (a controller returning a full `MappingSpec`'s `parse(dto)` directly) is `UserController.parseUser` (`POST /api/users/parse`): the 422 leg with no service call and no error wrapping.
 ~~~
+
+### `@Valid` Parameters: the Same 422
+
+With `spring-boot-starter-validation` on the classpath, a failed `@Valid` body, a failed constrained
+request value (`@RequestParam @Min(1) int page`) and a failed parameter of a `@Validated` controller
+are written as the 422 leg, not Spring's 400: the same `{valid, errors: [{path, segments, message}],
+errorCount}` body, status `hkj.web.validation-field-error-status`. Paths are Spring's field paths split
+into segments (`lines[1].price` → `lines.1.price`); a request value is located by its request name.
+It covers handlers that write a body (`@RestController`, `@ResponseBody`, `ResponseEntity`, Effect
+Paths); a view-returning handler keeps Spring's answer (400, or 500 for a `@Validated` controller), and your own `@ExceptionHandler` (including a
+`ResponseEntityExceptionHandler` subclass, or Boot's problem details) still wins. Malformed JSON and
+`?page=abc` never reach validation and keep Spring's 400. Turn it off with
+`hkj.web.bean-validation-bridge-enabled: false`. A test that asserted `isBadRequest()` for a failed
+`@Valid` now sees 422.
+
+To stay on the railway instead, declare a `BindingResult` after the `@Valid` parameter and convert
+it; the response is identical:
+
+<!-- verify -->
+```java
+@PostMapping("/check")
+public Validated<NonEmptyList<FieldError>, UserRequest> check(
+        @Valid @RequestBody UserRequest request, BindingResult result) {
+    return BindingResults.toValidated(request, result);
+}
+```
+
+### View-Returning Controllers: `Either<E, String>`
+
+A handler with no `@ResponseBody` (a `@Controller`, not a `@RestController`) that returns
+`Either<E, String>`, `Either<E, ModelAndView>` or `Either<E, View>` (or the `EitherPath` of one)
+renders views. A `Right` renders its view, redirects included. A `Left` gets the status a JSON `Left`
+would, and its headers, then renders the view it names by implementing `ViewCarrier`
+(`org.higherkindedj.spring.http`, `String viewName()`), or else `hkj.web.either.error-view` (default
+`error`). The model gains `left` (the `Left`), `status` (int) and `error` (reason phrase, as Spring
+Boot's error page has it), replacing any of the handler's own under those names. A `Left` naming a
+`redirect:` view is sent as that redirect, with its headers but without status or attributes. A
+`Left` whose status is 204, 205 or 304 sends that status and its headers, and renders no view. No
+hand-written `response.setStatus` or
+`DomainError → status` switch is needed. htmx does not swap a 4xx by default: allow 422 in its
+`responseHandling`, or give the rejection 200 through `HttpStatusCarrier`:
+
+<!-- verify -->
+```java
+@Controller
+class UserPages {
+    private final UserService userService;
+
+    UserPages(UserService userService) {
+        this.userService = userService;
+    }
+
+    @GetMapping("/users/{id}")
+    Either<DomainError, String> show(@PathVariable String id, Model model) {
+        return userService.findById(id)
+            .map(user -> {
+                model.addAttribute("user", user);
+                return "users/show";
+            });
+    }
+}
+```
+
+A form POST keeps its failures with a `BindingResult` (without one, Spring rejects the request with
+its own 400 before the method runs) and re-renders the form through a `ViewCarrier` rejection. The
+`FieldError` is HKJ's `org.higherkindedj.hkt.validated.FieldError`, not Spring's. When the `Left`
+widens to a shared error type, give `mapLeft` its type witness: `.<DomainError>mapLeft(...)`.
+
+<!-- verify -->
+```java
+record FormRejected(NonEmptyList<FieldError> errors, String viewName)
+        implements ViewCarrier, HttpStatusCarrier {
+    @Override
+    public int httpStatus() {
+        return 422;
+    }
+}
+
+@Controller
+class UserForms {
+    @PostMapping("/users")
+    Either<FormRejected, String> create(@Valid UserRequest form, BindingResult result) {
+        return BindingResults.toValidated(form, result)
+            .toEither()
+            .mapLeft(errors -> new FormRejected(errors, "users/new"))
+            .map(valid -> "redirect:/users");
+    }
+}
+```
 
 ### EitherOrBothPath: Success That Still Carries Warnings
 
@@ -811,10 +902,12 @@ hkj:
     # ---- Status codes ----
     either:
       default-error-status: 400             # unmapped Left → 400; alias: hkj.web.default-error-status
+      error-view: error                     # view a view-returning handler's Left renders
     maybe-nothing-status: 404               # MaybePath Nothing → 404
     try-failure-status: 500                 # TryPath Failure → 500
     validation-invalid-status: 400          # ValidationPath Invalid → 400
     validation-field-error-status: 422      # all-FieldError Invalid → 422 (the 422 leg)
+    bean-validation-bridge-enabled: true    # failed @Valid → the same 422 (needs Bean Validation)
     io-failure-status: 500                  # IOPath failures → 500
     async-failure-status: 500               # CompletableFuturePath failures → 500
     vtask-failure-status: 500               # VTaskPath failures → 500

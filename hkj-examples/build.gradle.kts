@@ -66,6 +66,9 @@ dependencies {
     // not bring in. Versioned by the Boot BOM above.
     testImplementation("org.springframework:spring-tx")
 
+    // The Spring chapter's bean validation page writes @Valid and Bean Validation constraints.
+    testImplementation(libs.spring.boot.starter.validation)
+
     // The Spring chapter's security section wires a UserDetailsService and a JWT converter, both of
     // which hkj-spring declares against Spring Security (compileOnly, since the integration is
     // optional). The gate needs them on the compile classpath to check those two snippets.

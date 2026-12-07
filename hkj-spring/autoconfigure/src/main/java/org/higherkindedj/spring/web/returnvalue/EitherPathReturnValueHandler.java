@@ -3,18 +3,33 @@
 package org.higherkindedj.spring.web.returnvalue;
 
 import jakarta.servlet.http.HttpServletResponse;
+import java.util.Collection;
 import java.util.Map;
+import java.util.Objects;
 import org.higherkindedj.hkt.effect.EitherPath;
 import org.higherkindedj.hkt.either.Either;
 import org.higherkindedj.spring.http.ErrorStatus;
 import org.higherkindedj.spring.http.HttpHeaderCarrier;
 import org.higherkindedj.spring.http.HttpStatusCarrier;
+import org.higherkindedj.spring.http.ViewCarrier;
 import org.jspecify.annotations.Nullable;
 import org.springframework.core.MethodParameter;
+import org.springframework.core.ResolvableType;
+import org.springframework.core.annotation.AnnotatedElementUtils;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.HttpStatusCode;
+import org.springframework.validation.BeanPropertyBindingResult;
+import org.springframework.validation.BindingResult;
+import org.springframework.web.bind.annotation.ResponseBody;
 import org.springframework.web.context.request.NativeWebRequest;
 import org.springframework.web.method.support.HandlerMethodReturnValueHandler;
 import org.springframework.web.method.support.ModelAndViewContainer;
+import org.springframework.web.servlet.ModelAndView;
+import org.springframework.web.servlet.View;
+import org.springframework.web.servlet.mvc.method.annotation.ModelAndViewMethodReturnValueHandler;
+import org.springframework.web.servlet.mvc.method.annotation.ViewMethodReturnValueHandler;
+import org.springframework.web.servlet.mvc.method.annotation.ViewNameMethodReturnValueHandler;
+import org.springframework.web.servlet.view.FragmentsRendering;
 import tools.jackson.databind.ObjectWriter;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -54,16 +69,59 @@ import tools.jackson.databind.json.JsonMapper;
  * the response before the body is written — this is how throttling errors surface a {@code
  * Retry-After} header, for example.
  *
+ * <h2>View-returning handlers</h2>
+ *
+ * <p>A handler that renders a view, one with no {@code @ResponseBody} whose declared {@code Right}
+ * type is one Spring renders as a view, renders a view instead of writing JSON:
+ *
+ * <ul>
+ *   <li>{@code Right} renders the view it holds, exactly as the handler returning that value
+ *       directly would, a redirect included;
+ *   <li>{@code Left} is given its status in the same order as above, and its headers, then renders
+ *       the view it names if it implements {@link ViewCarrier}, or else the configured error view
+ *       ({@code hkj.web.either.error-view}, default {@code error}).
+ * </ul>
+ *
+ * <p>The view a {@code Left} renders gets three model attributes, beside what the handler put in
+ * the model, and in place of any it put there under the same names. {@value #LEFT_ATTRIBUTE} holds
+ * the {@code Left} value itself, not a copy, and Spring does not bind it. A {@code Left} that is a
+ * one-shot {@code Iterable}, such as a stream's iterator, has already been read for its status by
+ * then, so give a view one it can read again. {@value #STATUS_ATTRIBUTE} holds the status as an
+ * {@code int}, and {@value #ERROR_ATTRIBUTE} its reason phrase, as Spring Boot's own error page has
+ * them, so the {@code error} view an application has for Spring Boot's errors renders a {@code
+ * Left} too.
+ *
+ * <p>A {@code Left} whose view is a redirect is sent as that redirect, with its headers but without
+ * its status or the attributes, since a redirect is itself the response.
+ *
  * @see EitherPath
  * @see Either
  * @see ErrorStatusCodeStrategy
  * @see HttpHeaderCarrier
+ * @see ViewCarrier
  */
-public class EitherPathReturnValueHandler implements HandlerMethodReturnValueHandler {
+public class EitherPathReturnValueHandler implements BodyWritingHandler {
+
+  /** The model attribute a view-returning handler's {@code Left} is rendered under. */
+  public static final String LEFT_ATTRIBUTE = "left";
+
+  /** The model attribute the status is rendered under, an {@code int}, as Spring Boot's. */
+  public static final String STATUS_ATTRIBUTE = "status";
+
+  /** The model attribute the status's reason phrase is rendered under, as Spring Boot's. */
+  public static final String ERROR_ATTRIBUTE = "error";
+
+  /** The error view used when none is configured, as Spring Boot names its own. */
+  public static final String DEFAULT_ERROR_VIEW = "error";
 
   private final ObjectWriter objectWriter;
   private final int defaultErrorStatus;
   private final ErrorStatusCodeStrategy errorStatusCodeStrategy;
+  private final String errorView;
+  private final ViewNames viewNames = new ViewNames();
+  private final HandlerMethodReturnValueHandler modelAndViews =
+      new ModelAndViewMethodReturnValueHandler();
+  private final HandlerMethodReturnValueHandler views = new ViewMethodReturnValueHandler();
 
   /**
    * Backward-compatible constructor preserved for programmatic adopters who built the handler
@@ -89,9 +147,33 @@ public class EitherPathReturnValueHandler implements HandlerMethodReturnValueHan
       JsonMapper jsonMapper,
       int defaultErrorStatus,
       ErrorStatusCodeStrategy errorStatusCodeStrategy) {
+    this(jsonMapper, defaultErrorStatus, errorStatusCodeStrategy, DEFAULT_ERROR_VIEW);
+  }
+
+  /**
+   * Creates a new EitherPathReturnValueHandler that renders {@code errorView} for a {@code Left} of
+   * a view-returning handler when the {@code Left} names no view of its own.
+   *
+   * @param jsonMapper the Jackson 3.x JsonMapper for JSON serialisation
+   * @param defaultErrorStatus the default HTTP status code for errors when no rule matches
+   * @param errorStatusCodeStrategy the strategy that resolves the status code for an error
+   * @param errorView the view a view-returning handler's {@code Left} renders when it is not a
+   *     {@link ViewCarrier}; must not be blank
+   * @throws IllegalArgumentException if {@code errorView} is blank
+   */
+  public EitherPathReturnValueHandler(
+      JsonMapper jsonMapper,
+      int defaultErrorStatus,
+      ErrorStatusCodeStrategy errorStatusCodeStrategy,
+      String errorView) {
+    Objects.requireNonNull(errorView, "errorView must not be null");
+    if (errorView.isBlank()) {
+      throw new IllegalArgumentException("errorView must name a view");
+    }
     this.objectWriter = jsonMapper.writer();
     this.defaultErrorStatus = defaultErrorStatus;
     this.errorStatusCodeStrategy = errorStatusCodeStrategy;
+    this.errorView = errorView;
   }
 
   @Override
@@ -100,12 +182,78 @@ public class EitherPathReturnValueHandler implements HandlerMethodReturnValueHan
     return EitherPath.class.isAssignableFrom(paramType) || Either.class.isAssignableFrom(paramType);
   }
 
+  /**
+   * Returns whether the {@code Either} is written as JSON, which it is unless the handler method
+   * renders a view: one with no {@code @ResponseBody} whose declared {@code Right} is a type Spring
+   * renders as a view.
+   *
+   * @param returnType the handler method's return type
+   * @return whether this handler writes the response body
+   */
+  @Override
+  public boolean writesBody(MethodParameter returnType) {
+    return !rendersView(returnType);
+  }
+
+  /**
+   * Returns whether a handler with this return type renders a view rather than writing JSON.
+   *
+   * <p>It does when the method and its class carry no {@link ResponseBody @ResponseBody} (so no
+   * {@code @RestController} either), and the declared type is an {@link Either} or {@link
+   * EitherPath} whose {@code Right} is a type Spring renders as a view: a view name ({@link
+   * CharSequence}), a {@link ModelAndView}, a {@link View}, a {@link FragmentsRendering} or a
+   * {@code Collection<ModelAndView>}. The decision is made from the declaration, as Spring makes it
+   * for a handler that returns a {@code String}, so a {@code Left} renders a view too.
+   *
+   * @param returnType the handler method's return type
+   * @return whether the {@code Either} is rendered as a view
+   */
+  static boolean rendersView(MethodParameter returnType) {
+    if (returnType.getMethod() == null
+        || returnType.hasMethodAnnotation(ResponseBody.class)
+        || AnnotatedElementUtils.hasAnnotation(
+            returnType.getContainingClass(), ResponseBody.class)) {
+      return false;
+    }
+    ResolvableType declared = ResolvableType.forMethodParameter(returnType);
+    Class<?> container =
+        EitherPath.class.isAssignableFrom(declared.toClass()) ? EitherPath.class : Either.class;
+    ResolvableType rightType = declared.as(container).getGeneric(1);
+    Class<?> right = rightType.resolve();
+    if (right == null) {
+      return false;
+    }
+    Class<?> element = rightType.asCollection().resolveGeneric(0);
+    return CharSequence.class.isAssignableFrom(right)
+        || ModelAndView.class.isAssignableFrom(right)
+        || View.class.isAssignableFrom(right)
+        || FragmentsRendering.class.isAssignableFrom(right)
+        || (Collection.class.isAssignableFrom(right)
+            && element != null
+            && ModelAndView.class.isAssignableFrom(element));
+  }
+
   @Override
   public void handleReturnValue(
       @Nullable Object returnValue,
       MethodParameter returnType,
       ModelAndViewContainer mavContainer,
       NativeWebRequest webRequest) {
+
+    if (!writesBody(returnType)) {
+      Either<?, ?> either = extractEither(returnValue);
+      HttpServletResponse response = webRequest.getNativeResponse(HttpServletResponse.class);
+      if (either == null || response == null) {
+        mavContainer.setRequestHandled(true);
+        return;
+      }
+      switch (either) {
+        case Either.Left<?, ?>(var error) -> renderErrorView(error, mavContainer, response);
+        case Either.Right<?, ?>(var value) ->
+            renderView(value, returnType, mavContainer, webRequest);
+      }
+      return;
+    }
 
     mavContainer.setRequestHandled(true);
     HttpServletResponse response = webRequest.getNativeResponse(HttpServletResponse.class);
@@ -151,6 +299,129 @@ public class EitherPathReturnValueHandler implements HandlerMethodReturnValueHan
   }
 
   /**
+   * Renders a view-returning handler's {@code Right} through the Spring handler for its type, so a
+   * view name, a redirect, a {@link ModelAndView} with its own status and a {@link View} behave as
+   * they would returned directly.
+   *
+   * @param value the {@code Right} value
+   * @param returnType the handler method's return type
+   * @param mavContainer the model and view of the request
+   * @param webRequest the current request
+   */
+  private void renderView(
+      Object value,
+      MethodParameter returnType,
+      ModelAndViewContainer mavContainer,
+      NativeWebRequest webRequest) {
+    HandlerMethodReturnValueHandler delegate =
+        switch (value) {
+          case CharSequence _ -> viewNames;
+          case ModelAndView _, FragmentsRendering _, Collection<?> _ -> modelAndViews;
+          case View _ -> views;
+          default ->
+              throw new IllegalStateException(
+                  "A view-returning handler's Right must be a view name, a ModelAndView, a View"
+                      + " or fragments, but "
+                      + returnType.getMethod()
+                      + " returned a "
+                      + value.getClass().getName());
+        };
+    try {
+      delegate.handleReturnValue(value, returnType, mavContainer, webRequest);
+    } catch (RuntimeException e) {
+      throw e;
+    } catch (Exception e) {
+      // Spring's view handlers declare Exception but throw only unchecked ones
+      throw new IllegalStateException("Failed to render the view of " + returnType.getMethod(), e);
+    }
+  }
+
+  /**
+   * Renders a view-returning handler's {@code Left}: its status and headers, resolved as for a JSON
+   * response, then the view it names or the configured error view.
+   *
+   * @param error the {@code Left} value
+   * @param mavContainer the model and view of the request
+   * @param response the HTTP response, which takes the error's headers
+   */
+  private void renderErrorView(
+      Object error, ModelAndViewContainer mavContainer, HttpServletResponse response) {
+    Object materialised = JsonResponses.materialiseErrors(error);
+    int statusCode = statusCodeFor(error, materialised);
+    ErrorResponseHeaders.applyTo(error, materialised, response);
+    if (JsonResponses.isBodilessStatus(statusCode)) {
+      response.setStatus(statusCode);
+      mavContainer.setRequestHandled(true);
+      return;
+    }
+    String viewName = viewNameFor(error);
+    mavContainer.setViewName(viewName);
+    if (viewNames.redirects(viewName)) {
+      mavContainer.setRedirectModelScenario(true);
+      return;
+    }
+    mavContainer.setStatus(HttpStatusCode.valueOf(statusCode));
+    // Spring binds every model object that has no BindingResult, running each unnamed @InitBinder
+    // on it; a Left is no form, so it gets an empty result of its own and is left unbound. The
+    // result does not grow the Left's nested paths when a template reads one through it
+    mavContainer.addAttribute(
+        BindingResult.MODEL_KEY_PREFIX + LEFT_ATTRIBUTE,
+        new BeanPropertyBindingResult(error, LEFT_ATTRIBUTE, false, 0));
+    mavContainer.addAttribute(LEFT_ATTRIBUTE, error);
+    mavContainer.addAttribute(STATUS_ATTRIBUTE, statusCode);
+    mavContainer.addAttribute(ERROR_ATTRIBUTE, reasonPhrase(statusCode));
+  }
+
+  /**
+   * Returns a status's reason phrase, as Spring Boot's error attributes give it.
+   *
+   * @param statusCode the status
+   * @return its reason phrase, such as {@code Not Found}, or {@code Http Status 499} for a status
+   *     without one
+   */
+  private static String reasonPhrase(int statusCode) {
+    HttpStatus status = HttpStatus.resolve(statusCode);
+    return status != null ? status.getReasonPhrase() : "Http Status " + statusCode;
+  }
+
+  /**
+   * Returns the view a {@code Left} renders: the one it names, or the configured error view.
+   *
+   * @param error the {@code Left} value
+   * @return the view name
+   * @throws IllegalStateException if a {@link ViewCarrier} names a blank view
+   */
+  private String viewNameFor(Object error) {
+    if (!(error instanceof ViewCarrier carrier)) {
+      return errorView;
+    }
+    String viewName = carrier.viewName();
+    if (viewName == null || viewName.isBlank()) {
+      throw new IllegalStateException(
+          error.getClass().getName() + " is a ViewCarrier but names no view");
+    }
+    return viewName;
+  }
+
+  /**
+   * Resolves a {@code Left}'s status: the one it declares, else the strategy's answer.
+   *
+   * @param error the {@code Left} value as returned
+   * @param materialised the same value, re-traversable
+   * @return the status code
+   * @throws IllegalStateException if the status is not from 100 to 999
+   */
+  private int statusCodeFor(Object error, Object materialised) {
+    return ErrorResponseStatus.declaredBy(error, materialised)
+        .orElseGet(
+            () ->
+                ErrorResponseStatus.checked(
+                    errorStatusCodeStrategy.statusCodeFor(materialised, defaultErrorStatus),
+                    "An ErrorStatusCodeStrategy",
+                    materialised));
+  }
+
+  /**
    * Writes an error (Left) value to the HTTP response.
    *
    * @param error the error value
@@ -162,14 +433,7 @@ public class EitherPathReturnValueHandler implements HandlerMethodReturnValueHan
       // reach the body writer empty; materialise it once (single errors and re-traversable
       // payloads pass through unchanged).
       Object materialised = JsonResponses.materialiseErrors(error);
-      int statusCode =
-          ErrorResponseStatus.declaredBy(error, materialised)
-              .orElseGet(
-                  () ->
-                      ErrorResponseStatus.checked(
-                          errorStatusCodeStrategy.statusCodeFor(materialised, defaultErrorStatus),
-                          "An ErrorStatusCodeStrategy",
-                          materialised));
+      int statusCode = statusCodeFor(error, materialised);
       response.setStatus(statusCode);
       ErrorResponseHeaders.applyTo(error, materialised, response);
       if (JsonResponses.isBodilessStatus(statusCode)) {
@@ -200,6 +464,20 @@ public class EitherPathReturnValueHandler implements HandlerMethodReturnValueHan
       }
     } catch (Exception e) {
       throw new RuntimeException("Failed to write success response", e);
+    }
+  }
+
+  /** Spring's view-name handler, with its redirect test opened to the {@code Left}'s view. */
+  private static final class ViewNames extends ViewNameMethodReturnValueHandler {
+
+    /**
+     * Returns whether Spring follows this view name as a redirect.
+     *
+     * @param viewName the view name
+     * @return whether it is a redirect
+     */
+    boolean redirects(String viewName) {
+      return isRedirectViewName(viewName);
     }
   }
 }

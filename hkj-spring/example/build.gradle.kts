@@ -18,6 +18,9 @@ dependencies {
   // Spring Boot Actuator for metrics and health endpoints
   implementation(libs.spring.boot.starter.actuator)
 
+  // Bean Validation, for the @Valid endpoints the starter's bridge answers
+  implementation(libs.spring.boot.starter.validation)
+
   // Testing
   testImplementation(libs.spring.boot.starter.test)
   testImplementation(libs.spring.boot.webmvc.test)

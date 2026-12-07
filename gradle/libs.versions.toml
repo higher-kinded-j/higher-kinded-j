@@ -115,6 +115,7 @@ spring-boot-configuration-processor = { module = "org.springframework.boot:sprin
 spring-boot-starter-webmvc = { module = "org.springframework.boot:spring-boot-starter-webmvc", version.ref = "spring-boot" }
 spring-boot-starter-test = { module = "org.springframework.boot:spring-boot-starter-test" }
 spring-boot-starter-actuator = { module = "org.springframework.boot:spring-boot-starter-actuator" }
+spring-boot-starter-validation = { module = "org.springframework.boot:spring-boot-starter-validation" }
 spring-boot-actuator = { module = "org.springframework.boot:spring-boot-actuator" }
 spring-boot-actuator-autoconfigure = { module = "org.springframework.boot:spring-boot-actuator-autoconfigure" }
 spring-boot-health = { module = "org.springframework.boot:spring-boot-health" }
@@ -135,6 +136,7 @@ spring-security-oauth2-jose = { module = "org.springframework.security:spring-se
 
 # Jakarta
 jakarta-servlet-api = { module = "jakarta.servlet:jakarta.servlet-api" }
+jakarta-validation-api = { module = "jakarta.validation:jakarta.validation-api" }
 
 # Jackson 3.x (Spring Boot 4 uses Jackson 3.x with new group ID)
 # Note: jackson-annotations stays on the 2.x line — Jackson 3 reuses the 2.x annotations module

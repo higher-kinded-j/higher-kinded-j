@@ -448,6 +448,10 @@ public class UserController {
 - ✅ Validation logic is composable and testable
 - ✅ No special exception types needed
 
+~~~admonish tip title="Keeping `@Valid`"
+Bean Validation constraints need not go. A failed `@Valid` request already gets the located 422 a returned `Validated` gets, and a `BindingResult` turns the failures into a `Validated` you can combine with your own checks. [Bean Validation and Views](bean_validation_and_views.md) shows both.
+~~~
+
 ### Migration Steps
 
 **Step 1:** Extract validation logic into individual single-field validators

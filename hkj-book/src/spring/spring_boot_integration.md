@@ -459,6 +459,8 @@ The leg is selected purely by payload shape, so **any** all-`FieldError` payload
 
 Mixed, empty or non-`FieldError` payloads keep the generic rendering and `hkj.web.validation-invalid-status` (default 400), unless their errors all [declare one status](#error-status-mapping).
 
+A failed `@Valid` request takes the same leg, without a line of your code, as [Bean Validation and Views](bean_validation_and_views.md#valid-requests) shows.
+
 The example module's `POST /api/users/parse` endpoint shows the full leg; its PATCH sibling deliberately travels a different one, [below](#sparse-patch).
 
 **Key Difference from Either:**
@@ -979,8 +981,10 @@ hkj:
     free-path-enabled: true                 # Enable FreePath handler (default: true)
     validation-invalid-status: 400          # Status for generic validation errors (default: 400)
     validation-field-error-status: 422      # Status for FieldError-shaped validation errors (default: 422)
+    bean-validation-bridge-enabled: true    # Failed @Valid requests take the 422 leg (default: true)
     either:
       default-error-status: 400             # Default HTTP status for unmapped Left errors
+      error-view: error                     # View a view-returning handler's Left renders (default: error)
 ```
 
 The canonical key for the EitherPath default error status is `hkj.web.either.default-error-status`. The legacy flat path `hkj.web.default-error-status` is preserved as a backward-compatible alias and binds to the same value.
@@ -1647,7 +1651,7 @@ public class UserService {
 
 ### Does this work with validation annotations (`@Valid`)?
 
-The integration focuses on functional validation patterns. For Spring's `@Valid` integration, you can convert `BindingResult` to `Validated` in your controllers.
+Yes. With Bean Validation on the classpath, a failed `@Valid` request gets the same located 422 a returned `Validated` of `FieldError`s gets. When you want the failures in hand, `BindingResults.toValidated` turns a `BindingResult` into a `Validated`. [Bean Validation and Views](bean_validation_and_views.md) shows both.
 
 ---
 
@@ -1657,6 +1661,7 @@ The integration focuses on functional validation patterns. For Spring's `@Valid`
 - [Validated Monad](../monads/validated_monad.md) - Validation patterns
 - [Effect Path API](../effect/path_types.md) - Path types and async composition
 - [Migration Guide](./migrating_to_functional_errors.md) - Step-by-step migration
+- [Bean Validation and Views](bean_validation_and_views.md) - `@Valid` requests and view-returning controllers
 - [Configuration Guide](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-spring/CONFIGURATION.md) - Complete configuration options
 - [Jackson Serialisation](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-spring/JACKSON_SERIALIZATION.md) - JSON format details
 - [Security Integration](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-spring/SECURITY.md) - Spring Security patterns
@@ -1683,4 +1688,4 @@ Get started today by adding the dependency and returning functional types from y
 ---
 
 **Previous:** [Spring Integration](ch_intro.md)
-**Next:** [Declarative HTTP Clients](declarative_http_clients.md)
+**Next:** [Bean Validation and Views](bean_validation_and_views.md)

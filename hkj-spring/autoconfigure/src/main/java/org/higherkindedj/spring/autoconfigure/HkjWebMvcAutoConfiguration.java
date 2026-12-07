@@ -20,6 +20,7 @@ import org.higherkindedj.spring.web.returnvalue.TryPathReturnValueHandler;
 import org.higherkindedj.spring.web.returnvalue.VStreamPathReturnValueHandler;
 import org.higherkindedj.spring.web.returnvalue.VTaskPathReturnValueHandler;
 import org.higherkindedj.spring.web.returnvalue.ValidationPathReturnValueHandler;
+import org.higherkindedj.spring.web.validation.BeanValidationExceptionResolver;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -33,9 +34,15 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplicat
 import org.springframework.boot.webmvc.autoconfigure.WebMvcRegistrations;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.method.support.HandlerMethodReturnValueHandler;
 import org.springframework.web.servlet.DispatcherServlet;
+import org.springframework.web.servlet.HandlerExceptionResolver;
+import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
+import org.springframework.web.servlet.mvc.annotation.ResponseStatusExceptionResolver;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerAdapter;
+import org.springframework.web.servlet.mvc.support.DefaultHandlerExceptionResolver;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -67,6 +74,10 @@ import tools.jackson.databind.json.JsonMapper;
  *
  * <p>Uses {@link WebMvcRegistrations} to customise the {@link RequestMappingHandlerAdapter} and
  * inject our handlers BEFORE Spring's default handlers, ensuring they take precedence.
+ *
+ * <p>When Jakarta Bean Validation is on the classpath, also registers {@link
+ * BeanValidationExceptionResolver}, which writes a failed {@code @Valid} parameter as the {@code
+ * FieldError} 422 ({@code hkj.web.bean-validation-bridge-enabled}).
  *
  * <p>Uses Jackson 3 ({@code tools.jackson}).
  */
@@ -162,6 +173,7 @@ public class HkjWebMvcAutoConfiguration {
       ObjectProvider<ErrorStatusResolver> errorStatusResolvers,
       @Autowired(required = false) @Nullable HkjMetricsService metricsService) {
     requireConfiguredStatuses(properties.getWeb());
+    requireErrorView(properties.getWeb());
     return new WebMvcRegistrations() {
       @Override
       public RequestMappingHandlerAdapter getRequestMappingHandlerAdapter() {
@@ -189,7 +201,10 @@ public class HkjWebMvcAutoConfiguration {
             if (webConfig.isEitherPathEnabled()) {
               newHandlers.add(
                   new EitherPathReturnValueHandler(
-                      jsonMapper, webConfig.getDefaultErrorStatus(), statusStrategy));
+                      jsonMapper,
+                      webConfig.getDefaultErrorStatus(),
+                      statusStrategy,
+                      webConfig.getEither().getErrorView()));
             }
 
             if (webConfig.isMaybePathEnabled()) {
@@ -280,6 +295,91 @@ public class HkjWebMvcAutoConfiguration {
   }
 
   /**
+   * Registers the bean validation bridge when Jakarta Bean Validation is on the classpath. It joins
+   * Spring MVC's exception resolvers unless {@code hkj.web.bean-validation-bridge-enabled} is
+   * {@code false}, read from {@link HkjProperties} as the handler flags are, so a value set on the
+   * properties in code counts as one set in configuration does.
+   */
+  @Configuration(proxyBeanMethods = false)
+  @ConditionalOnClass(name = "jakarta.validation.ConstraintViolationException")
+  static class BeanValidationBridgeConfiguration {
+
+    /** Creates a new BeanValidationBridgeConfiguration. */
+    BeanValidationBridgeConfiguration() {}
+
+    /**
+     * Adds {@link BeanValidationExceptionResolver} to Spring MVC's exception resolvers, after the
+     * one that runs {@code @ExceptionHandler} methods and before Spring's defaults. An
+     * application's own handler for a validation exception therefore still wins, and Spring's 400
+     * is the answer only for a handler the bridge leaves alone.
+     *
+     * @param properties the HKJ configuration properties
+     * @param jsonMapper the Jackson 3.x JsonMapper for JSON serialisation
+     * @param handlerAdapters the request mapping adapters, whose return-value handlers tell the
+     *     bridge which handlers write a body
+     * @return the configurer that adds the resolver
+     */
+    @Bean
+    WebMvcConfigurer hkjBeanValidationBridge(
+        HkjProperties properties,
+        JsonMapper jsonMapper,
+        ObjectProvider<RequestMappingHandlerAdapter> handlerAdapters) {
+      return new WebMvcConfigurer() {
+        @Override
+        public void extendHandlerExceptionResolvers(List<HandlerExceptionResolver> resolvers) {
+          HkjProperties.Web web = properties.getWeb();
+          if (web.isBeanValidationBridgeEnabled()) {
+            resolvers.add(
+                beforeSpringDefaults(resolvers),
+                new BeanValidationExceptionResolver(
+                    jsonMapper,
+                    web.getValidationFieldErrorStatus(),
+                    handlerMethod -> returnValueHandlersFor(handlerMethod, handlerAdapters)));
+          }
+        }
+      };
+    }
+
+    /**
+     * Returns the return-value handlers of the request mapping adapter that serves a handler
+     * method, chosen as the dispatcher chooses one: the first in order that supports it. An
+     * application can have more than one, such as the one Spring Data REST adds for its own
+     * controllers.
+     *
+     * @param handlerMethod the handler method an exception came from
+     * @param handlerAdapters the adapters, looked up when an exception arrives
+     * @return the handlers, in Spring MVC's order; empty when no adapter serves the method
+     */
+    static List<HandlerMethodReturnValueHandler> returnValueHandlersFor(
+        HandlerMethod handlerMethod, ObjectProvider<RequestMappingHandlerAdapter> handlerAdapters) {
+      return handlerAdapters
+          .orderedStream()
+          .filter(adapter -> adapter.supports(handlerMethod))
+          .findFirst()
+          .map(RequestMappingHandlerAdapter::getReturnValueHandlers)
+          .orElse(List.of());
+    }
+
+    /**
+     * Returns where the bridge goes: before the first of Spring's default resolvers, which would
+     * otherwise answer a validation exception with 400, or at the end when the application has
+     * replaced them.
+     *
+     * @param resolvers the exception resolvers Spring MVC will consult, in order
+     * @return the index to insert the bridge at
+     */
+    static int beforeSpringDefaults(List<HandlerExceptionResolver> resolvers) {
+      for (int i = 0; i < resolvers.size(); i++) {
+        if (resolvers.get(i) instanceof ResponseStatusExceptionResolver
+            || resolvers.get(i) instanceof DefaultHandlerExceptionResolver) {
+          return i;
+        }
+      }
+      return resolvers.size();
+    }
+  }
+
+  /**
    * Fails the context when a property that holds one HTTP status is not a three-digit code, naming
    * the key and the value. Each handler passes its status straight to {@code
    * HttpServletResponse.setStatus}, so a typo such as {@code try-failure-status: 4000} would
@@ -312,5 +412,19 @@ public class HkjWebMvcAutoConfiguration {
         web.getVstreamFailureStatus(), "hkj.web.vstream-failure-status");
     DefaultErrorStatusCodeStrategy.requireStatusCode(
         web.getFreePathFailureStatus(), "hkj.web.free-path-failure-status");
+  }
+
+  /**
+   * Fails the context when {@code hkj.web.either.error-view} names no view, naming the key.
+   *
+   * @param web the web configuration to check
+   * @throws IllegalStateException if the error view is blank
+   */
+  private static void requireErrorView(HkjProperties.Web web) {
+    String errorView = web.getEither().getErrorView();
+    if (errorView == null || errorView.isBlank()) {
+      throw new IllegalStateException(
+          "hkj.web.either.error-view is blank, but it must name a view");
+    }
   }
 }

@@ -19,7 +19,6 @@ import org.jspecify.annotations.Nullable;
 import org.springframework.core.MethodParameter;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.context.request.NativeWebRequest;
-import org.springframework.web.method.support.HandlerMethodReturnValueHandler;
 import org.springframework.web.method.support.ModelAndViewContainer;
 import tools.jackson.databind.ObjectWriter;
 import tools.jackson.databind.json.JsonMapper;
@@ -99,7 +98,7 @@ import tools.jackson.databind.json.JsonMapper;
  * @see ValidationPath
  * @see Validated
  */
-public class ValidationPathReturnValueHandler implements HandlerMethodReturnValueHandler {
+public class ValidationPathReturnValueHandler implements BodyWritingHandler {
 
   private final ObjectWriter objectWriter;
   private final int invalidStatus;
@@ -137,6 +136,17 @@ public class ValidationPathReturnValueHandler implements HandlerMethodReturnValu
     Class<?> paramType = returnType.getParameterType();
     return ValidationPath.class.isAssignableFrom(paramType)
         || Validated.class.isAssignableFrom(paramType);
+  }
+
+  /**
+   * Returns {@code true}: this handler writes the response body for every return type it supports.
+   *
+   * @param returnType the handler method's return type
+   * @return {@code true}
+   */
+  @Override
+  public boolean writesBody(MethodParameter returnType) {
+    return true;
   }
 
   @Override

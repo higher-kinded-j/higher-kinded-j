@@ -2,11 +2,18 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.spring.example.controller;
 
+import jakarta.validation.Valid;
 import java.util.List;
+import org.higherkindedj.hkt.either.Either;
+import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
+import org.higherkindedj.hkt.validated.FieldError;
 import org.higherkindedj.hkt.validated.Validated;
+import org.higherkindedj.spring.example.domain.DomainError;
 import org.higherkindedj.spring.example.domain.User;
 import org.higherkindedj.spring.example.domain.ValidationError;
 import org.higherkindedj.spring.example.service.UserService;
+import org.higherkindedj.spring.web.validation.BindingResults;
+import org.springframework.validation.BindingResult;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -77,6 +84,46 @@ public class ValidationController {
    *   -d '{"email":"john@example.com","firstName":"John","lastName":"Doe"}'
    * </pre>
    */
+
+  /**
+   * Create a user from a request Bean Validation checks first.
+   *
+   * <p>A failed constraint throws before this method runs. The starter's bean validation bridge
+   * writes it as the same 422 that a returned {@code Invalid} of located field errors gets, rather
+   * than Spring's 400:
+   *
+   * <pre>
+   * curl -X POST http://localhost:8080/api/validation/signup \
+   *   -H "Content-Type: application/json" \
+   *   -d '{"email":"invalid","firstName":"","lastName":"Doe"}'
+   * </pre>
+   *
+   * @param request the sign-up request, valid by the time this method runs
+   * @return Either containing the created user or a domain error
+   */
+  @PostMapping("/signup")
+  public Either<DomainError, User> signup(@Valid @RequestBody SignupRequest request) {
+    return userService.create(request.email(), request.firstName(), request.lastName());
+  }
+
+  /**
+   * Check a sign-up request, keeping its constraint failures on the railway.
+   *
+   * <p>The {@link BindingResult} after the {@code @Valid} parameter receives the failures instead
+   * of Spring throwing them, and {@link BindingResults#toValidated} turns them into the {@code
+   * Validated} this method returns. For a request that fails Bean Validation, the response is the
+   * one {@link #signup} gets; a valid request comes back as it was sent, since this method creates
+   * no user.
+   *
+   * @param request the sign-up request
+   * @param result the request's constraint failures
+   * @return the request when valid, or every failure located by its field
+   */
+  @PostMapping("/signup/check")
+  public Validated<NonEmptyList<FieldError>, SignupRequest> checkSignup(
+      @Valid @RequestBody SignupRequest request, BindingResult result) {
+    return BindingResults.toValidated(request, result);
+  }
 
   /**
    * Validate a batch of user creation requests demonstrating Jackson serialisation of nested

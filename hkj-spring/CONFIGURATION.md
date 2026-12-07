@@ -226,6 +226,24 @@ hkj:
     default-error-status: 500
 ```
 
+### `hkj.web.either.error-view`
+
+The view a `Left` renders when the handler renders views rather than writing JSON, and the `Left` names no view of its own. A handler renders views when neither it nor its class carries `@ResponseBody` (so it is not on a `@RestController`), and it returns `Either<E, String>`, `Either<E, ModelAndView>`, `Either<E, View>` or `Either<E, FragmentsRendering>`, or the `EitherPath` of one.
+
+- **Type:** `String`
+- **Default:** `error`, the view name Spring Boot gives its own error page. A plain `error` template renders a `Left`; Boot's per-status templates, such as `error/404.html`, are found only by Boot's own error controller
+- **Valid values:** Any view name. A blank value fails the context at startup.
+- **Effect:** A `Right` renders its own view. A `Left` takes its status as a JSON `Left` would, then renders the view it names by implementing `ViewCarrier`, or else this one. The model holds the `Left` as `left`, the status as `status` and its reason phrase as `error`, beside everything the handler put in it. `status` and `error` mean what Spring Boot's own error page has them mean. The three names are reserved: each replaces any attribute the handler put in the model under the same name.
+- **Exceptions:** A `Left` whose view is a `redirect:` is sent as that redirect, with its headers, but without its status and without the three attributes. A `Left` whose status is 204, 205 or 304 sends that status and its headers, and renders no view.
+
+**Example:**
+```yaml
+hkj:
+  web:
+    either:
+      error-view: fragments/error  # a fragment rather than a whole page
+```
+
 ### `hkj.web.maybe-nothing-status`
 
 HTTP status code for MaybePath Nothing values.
@@ -285,6 +303,21 @@ HTTP status code for ValidationPath Invalid values consisting entirely of locate
 hkj:
   web:
     validation-field-error-status: 400  # Opt out of the 422 default; align FieldError payloads with generic validation errors
+```
+
+### `hkj.web.bean-validation-bridge-enabled`
+
+Write a failed `@Valid` parameter as the 422 that an all-`FieldError` `Invalid` gets, rather than Spring's 400. The bridge reads `MethodArgumentNotValidException` (a `@Valid` body or form), `HandlerMethodValidationException` (a constrained request value, such as `@RequestParam @Min(1) int page`), and a `ConstraintViolationException` or `MethodValidationException` of the handler method's own parameters (a `@Validated` controller).
+
+- **Type:** `boolean`
+- **Default:** `true`, when Jakarta Bean Validation is on the classpath (`spring-boot-starter-validation`)
+- **Effect:** The status is [`validation-field-error-status`](#hkjwebvalidation-field-error-status) and the body is the one it shows, each error located by its field, or by the name the request gives a value, and sorted by path. It applies only to handlers that write a body: `@ResponseBody` (every `@RestController`), `ResponseEntity`, and the Effect Path types the starter writes as JSON. A view-returning handler keeps Spring's handling. An application's own `@ExceptionHandler` for these exceptions still wins, a catch-all `@ExceptionHandler(Exception.class)` and an advice extending `ResponseEntityExceptionHandler` included, and so does Spring Boot's problem-details handler when `spring.mvc.problemdetails.enabled` is set. A failed return value and a violation raised by another bean, such as a service, are left alone. A request Spring cannot read, such as malformed JSON or `?page=abc` for an `int`, never reaches validation and keeps Spring's 400.
+
+**Example:**
+```yaml
+hkj:
+  web:
+    bean-validation-bridge-enabled: false  # keep Spring's 400 for @Valid failures
 ```
 
 ### `hkj.web.try-include-exception-details`
@@ -654,7 +687,10 @@ hkj:
     vstream-path-enabled: true
     either-or-both-path-enabled: true
     free-path-enabled: true
+    bean-validation-bridge-enabled: true
     default-error-status: 400
+    either:
+      error-view: error
     maybe-nothing-status: 404
     try-failure-status: 500
     validation-invalid-status: 400
@@ -842,6 +878,8 @@ hkj.web.maybe-nothing-status=404
 hkj.web.try-failure-status=500
 hkj.web.validation-invalid-status=400
 hkj.web.validation-field-error-status=422
+hkj.web.bean-validation-bridge-enabled=true
+hkj.web.either.error-view=error
 hkj.web.vtask-failure-status=500
 hkj.web.vstream-failure-status=500
 hkj.web.try-include-exception-details=false

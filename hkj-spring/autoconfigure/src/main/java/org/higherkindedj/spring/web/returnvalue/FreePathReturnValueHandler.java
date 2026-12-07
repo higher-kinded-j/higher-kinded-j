@@ -15,7 +15,6 @@ import org.springframework.context.ApplicationContext;
 import org.springframework.core.MethodParameter;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.context.request.NativeWebRequest;
-import org.springframework.web.method.support.HandlerMethodReturnValueHandler;
 import org.springframework.web.method.support.ModelAndViewContainer;
 import tools.jackson.databind.ObjectWriter;
 import tools.jackson.databind.json.JsonMapper;
@@ -46,7 +45,7 @@ import tools.jackson.databind.json.JsonMapper;
  * @see FreePath
  * @see EffectBoundary
  */
-public class FreePathReturnValueHandler implements HandlerMethodReturnValueHandler {
+public class FreePathReturnValueHandler implements BodyWritingHandler {
 
   private static final Logger log = LoggerFactory.getLogger(FreePathReturnValueHandler.class);
 
@@ -78,6 +77,17 @@ public class FreePathReturnValueHandler implements HandlerMethodReturnValueHandl
   @Override
   public boolean supportsReturnType(MethodParameter returnType) {
     return FreePath.class.isAssignableFrom(returnType.getParameterType());
+  }
+
+  /**
+   * Returns {@code true}: this handler writes the response body for every return type it supports.
+   *
+   * @param returnType the handler method's return type
+   * @return {@code true}
+   */
+  @Override
+  public boolean writesBody(MethodParameter returnType) {
+    return true;
   }
 
   @Override

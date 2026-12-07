@@ -98,6 +98,7 @@ If you use Spring's dependency injection and wonder how `ReaderPath` compares, s
 
 ~~~admonish info title="In This Chapter"
 - **Spring Boot Integration** – Configure Spring to accept Either, Validated, CompletableFuturePath, VTaskPath, and VStreamPath as controller return types. The framework automatically maps Right to 200 OK and Left to appropriate error statuses. VTaskPath provides virtual thread async, VStreamPath provides SSE streaming.
+- **Bean Validation and Views**: A failed `@Valid` request gets the same located 422 a returned `Validated` gets. A `@Controller` that renders pages returns its `Either`, and the starter sets the status and picks the view.
 - **Declarative HTTP Clients** – The outbound inverse of the controller handlers. `@HkjHttpClient` generates a client whose methods return Effect Paths and decodes the response back into a typed error, so the error channel survives a service-to-service call. Wiring is configuration; you autowire your own interface.
 - **Migration Guide** – A practical path from exception-based error handling to functional types. Start with one endpoint, prove the pattern, then expand incrementally.
 - **EffectBoundary Integration** – Compose multiple effect algebras into a single program and interpret them at a clean boundary. `@EnableEffectBoundary` auto-discovers `@Interpreter` beans, combines them, and bridges Free monads into the existing *Path handler ecosystem. Progressive adoption from a single `@Bean` to full auto-wiring.
@@ -108,9 +109,10 @@ If you use Spring's dependency injection and wonder how `ReaderPath` compares, s
 ## Chapter Contents
 
 1. [Spring Boot Integration](spring_boot_integration.md) - Using Either, Validated, and *Path types in controllers
-2. [Declarative HTTP Clients](declarative_http_clients.md) - Calling other services and keeping the typed error
-3. [Migrating to Functional Errors](migrating_to_functional_errors.md) - Moving from exceptions to functional error handling
-4. [EffectBoundary Integration](effect_boundary_integration.md) - Composable effects with auto-wired interpreters
+2. [Bean Validation and Views](bean_validation_and_views.md) - `@Valid` requests and view-returning controllers on the same railway
+3. [Declarative HTTP Clients](declarative_http_clients.md) - Calling other services and keeping the typed error
+4. [Migrating to Functional Errors](migrating_to_functional_errors.md) - Moving from exceptions to functional error handling
+5. [EffectBoundary Integration](effect_boundary_integration.md) - Composable effects with auto-wired interpreters
 
 ---
 

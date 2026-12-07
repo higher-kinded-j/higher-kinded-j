@@ -9,6 +9,7 @@ Demonstrates the Effect Path API return value handlers in a Spring Boot applicat
 | `EitherPath` return | `UserController.java` | Type-safe errors in controller signatures |
 | `MaybePath` return | `UserController.java` | Optional values → 404 on absence |
 | `ValidationPath` return | `ValidationController.java` | Accumulate all validation errors |
+| `@Valid` request | `ValidationController.java` | A failed constraint answered with the same located 422, thrown or kept in a `BindingResult` |
 | `IOPath` return | `UserController.java` | Deferred side-effecting computations |
 | `CompletableFuturePath` return | `AsyncController.java` | Async with typed errors |
 | `VTaskPath` return | `VirtualThreadController.java` | Virtual thread async via DeferredResult |

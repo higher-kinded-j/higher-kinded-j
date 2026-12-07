@@ -78,7 +78,8 @@ import tools.jackson.databind.json.JsonMapper;
  * @see org.higherkindedj.hkt.vtask.VTask
  * @see org.higherkindedj.hkt.vtask.Scope
  */
-public class VTaskPathReturnValueHandler implements AsyncHandlerMethodReturnValueHandler {
+public class VTaskPathReturnValueHandler
+    implements AsyncHandlerMethodReturnValueHandler, BodyWritingHandler {
 
   private static final Logger log = LoggerFactory.getLogger(VTaskPathReturnValueHandler.class);
 
@@ -113,6 +114,17 @@ public class VTaskPathReturnValueHandler implements AsyncHandlerMethodReturnValu
   @Override
   public boolean supportsReturnType(MethodParameter returnType) {
     return VTaskPath.class.isAssignableFrom(returnType.getParameterType());
+  }
+
+  /**
+   * Returns {@code true}: this handler writes the response body for every return type it supports.
+   *
+   * @param returnType the handler method's return type
+   * @return {@code true}
+   */
+  @Override
+  public boolean writesBody(MethodParameter returnType) {
+    return true;
   }
 
   @Override
