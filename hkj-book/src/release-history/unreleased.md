@@ -91,6 +91,7 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 ## Documentation {#documentation}
 
 - **The Path Types page lists every Path** ([#1715](https://github.com/higher-kinded-j/higher-kinded-j/issues/1715)). Its Quick Reference, its list by category and its summary gain the eight it left out, from `CompletableFuturePath` to `WriterPath`. The glossary's Effect Path entry links to the Quick Reference, in place of a shorter table.
+- **The mocking interpreter in `OpticInterpretersExample` uses its stub** ([#1296](https://github.com/higher-kinded-j/higher-kinded-j/issues/1296)). Part 5 printed real balances as mocked, because the program never read through a getter and the stub was keyed by a lens no operation carried. The program now reads the balance first, and a stubbed balance sends it down the branch where the transfer fails.
 
 ---
 

@@ -22,7 +22,6 @@ import org.higherkindedj.hkt.id.Id;
 import org.higherkindedj.hkt.id.IdKind;
 import org.higherkindedj.hkt.id.IdKindHelper;
 import org.higherkindedj.hkt.instances.Instances;
-import org.higherkindedj.optics.Lens;
 import org.higherkindedj.optics.free.DirectOpticInterpreter;
 import org.higherkindedj.optics.free.LoggingOpticInterpreter;
 import org.higherkindedj.optics.free.OpticInterpreters;
@@ -197,21 +196,18 @@ public class OpticInterpretersExample {
   private static void customMockingInterpreterExample(Transfer txn) {
     System.out.println("--- Part 5: Custom Mocking Interpreter (Testing) ---\n");
 
-    // Build the program
-    Free<OpticOpKind.Witness, Transfer> program = processTransactionProgram(txn);
+    // The sample source account holds enough for the transfer, so a real run always goes ahead.
+    // A stubbed balance reaches the branch that the sample data never does.
+    BigDecimal stubbedBalance = new BigDecimal("50.00");
+    Free<OpticOpKind.Witness, Transfer> program = checkedTransactionProgram(txn);
 
-    // Execute with mocking interpreter
-    System.out.println("Executing transaction with mocked data...");
-    MockingOpticInterpreter mocker = new MockingOpticInterpreter();
-
-    // Configure mock responses
-    mocker.mockGet(AccountLenses.balance(), new BigDecimal("999999.99"));
-
+    System.out.println(
+        "Executing the checked transfer, with the balance stubbed at " + stubbedBalance);
+    MockingOpticInterpreter mocker = new MockingOpticInterpreter(_ -> stubbedBalance);
     Transfer result = mocker.run(program);
 
-    System.out.println("\nMocked Result:");
-    System.out.println("  From Balance (mocked): " + result.fromAccount().balance());
-    System.out.println("  To Balance (mocked): " + result.toAccount().balance());
+    System.out.println("\nResult:");
+    System.out.println("  Status: " + result.status());
     System.out.println();
 
     System.out.println("Mock Operations Log:");
@@ -284,6 +280,16 @@ public class OpticInterpretersExample {
             t3 ->
                 // Step 4: Update status to COMPLETED
                 OpticPrograms.set(t3, TransferLenses.status(), TransferStatus.COMPLETED));
+  }
+
+  /** Builds a program that checks the source balance covers the amount before it transfers. */
+  static Free<OpticOpKind.Witness, Transfer> checkedTransactionProgram(Transfer txn) {
+    return OpticPrograms.get(txn, TransferLenses.fromAccount().andThen(AccountLenses.balance()))
+        .flatMap(
+            balance ->
+                balance.compareTo(txn.amount()) < 0
+                    ? OpticPrograms.set(txn, TransferLenses.status(), TransferStatus.FAILED)
+                    : processTransactionProgram(txn));
   }
 
   /** Builds a more complex program for profiling demonstration. */
@@ -400,13 +406,18 @@ public class OpticInterpretersExample {
     }
   }
 
-  /** Custom interpreter that mocks optic operations for testing. */
+  /**
+   * Custom interpreter that answers each read from a stub, for testing. The stub is a function of
+   * the {@code get} operation, as the book's {@code MockOpticInterpreter} chooses by operation, so
+   * it answers a read through a composed optic too. The writes run for real, since each only builds
+   * a new value. The log names each operation and what it produced.
+   */
   static class MockingOpticInterpreter {
-    private final Map<Object, Object> mockData = new HashMap<>();
+    private final Function<OpticOp.Get<?, ?, ?>, Object> readStub;
     private final List<String> log = new ArrayList<>();
 
-    public <S, A> void mockGet(Lens<S, A> lens, A mockValue) {
-      mockData.put(lens, mockValue);
+    MockingOpticInterpreter(Function<OpticOp.Get<?, ?, ?>, Object> readStub) {
+      this.readStub = readStub;
     }
 
     @SuppressWarnings("unchecked")
@@ -439,40 +450,39 @@ public class OpticInterpretersExample {
       return log;
     }
 
-    // Note: executeGet needs @SuppressWarnings for the mockValue cast to A.
+    // Note: executeGet needs @SuppressWarnings for the stub's cast to A.
     // Other execute methods don't need it - Java's sealed types + switch expressions
     // correctly infer type parameters.
 
     @SuppressWarnings("unchecked")
     private <S, A, R> R executeGet(OpticOp.Get<S, A, R> op) {
-      Object mockValue = mockData.get(op.optic());
-      if (mockValue != null) {
-        log.add("MOCK GET: " + op.optic().getClass().getSimpleName() + " -> " + mockValue);
-        return op.k().apply((A) mockValue); // This cast requires the suppression
-      } else {
-        log.add("REAL GET: " + op.optic().getClass().getSimpleName());
-        return op.k().apply(op.optic().get(op.source()));
-      }
+      A stubbed = (A) readStub.apply(op); // This cast requires the suppression
+      log.add(
+          "GET -> " + stubbed + " (stubbed; the source holds " + op.optic().get(op.source()) + ")");
+      return op.k().apply(stubbed);
     }
 
     private <S, A, R> R executeSet(OpticOp.Set<S, A, R> op) {
-      log.add("MOCK SET: " + op.optic().getClass().getSimpleName() + " -> " + op.newValue());
+      log.add("SET -> " + op.newValue());
       return op.k().apply(op.optic().set(op.newValue(), op.source()));
     }
 
     private <S, A, R> R executeModify(OpticOp.Modify<S, A, R> op) {
-      log.add("MOCK MODIFY: " + op.optic().getClass().getSimpleName());
-      return op.k().apply(op.optic().modify(op.modifier(), op.source()));
+      S updated = op.optic().modify(op.modifier(), op.source());
+      log.add("MODIFY -> " + op.optic().get(updated));
+      return op.k().apply(updated);
     }
 
     private <S, A, R> R executeGetAll(OpticOp.GetAll<S, A, R> op) {
-      log.add("MOCK GET_ALL: " + op.optic().getClass().getSimpleName());
-      return op.k().apply(op.optic().getAll(op.source()));
+      List<A> values = op.optic().getAll(op.source());
+      log.add("GET_ALL -> " + values + " (not stubbed)");
+      return op.k().apply(values);
     }
 
     private <S, A, R> R executeModifyAll(OpticOp.ModifyAll<S, A, R> op) {
-      log.add("MOCK MODIFY_ALL: " + op.optic().getClass().getSimpleName());
-      return op.k().apply(Traversals.modify(op.optic(), op.modifier(), op.source()));
+      S updated = Traversals.modify(op.optic(), op.modifier(), op.source());
+      log.add("MODIFY_ALL -> " + Traversals.getAll(op.optic(), updated));
+      return op.k().apply(updated);
     }
   }
 
