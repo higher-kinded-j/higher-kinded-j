@@ -4,7 +4,10 @@ package org.higherkindedj.spring.json;
 
 import org.higherkindedj.hkt.either.Either;
 import tools.jackson.core.JsonGenerator;
+import tools.jackson.core.JsonToken;
+import tools.jackson.core.type.WritableTypeId;
 import tools.jackson.databind.SerializationContext;
+import tools.jackson.databind.jsontype.TypeSerializer;
 import tools.jackson.databind.ser.std.StdSerializer;
 
 /**
@@ -43,23 +46,35 @@ public class EitherSerializer extends StdSerializer<Either<?, ?>> {
 
   @Override
   public void serialize(Either<?, ?> value, JsonGenerator gen, SerializationContext ctxt) {
+    gen.writeStartObject();
+    writeFields(value, gen);
+    gen.writeEndObject();
+  }
+
+  @Override
+  public void serializeWithType(
+      Either<?, ?> value, JsonGenerator gen, SerializationContext ctxt, TypeSerializer typeSer) {
+    WritableTypeId typeId =
+        typeSer.writeTypePrefix(
+            gen, ctxt, typeSer.typeId(value, Either.class, JsonToken.START_OBJECT));
+    writeFields(value, gen);
+    typeSer.writeTypeSuffix(gen, ctxt, typeId);
+  }
+
+  private static void writeFields(Either<?, ?> value, JsonGenerator gen) {
     value.fold(
         left -> {
-          gen.writeStartObject();
           gen.writeName("isRight");
           gen.writeBoolean(false);
           gen.writeName("left");
           gen.writePOJO(left);
-          gen.writeEndObject();
           return null;
         },
         right -> {
-          gen.writeStartObject();
           gen.writeName("isRight");
           gen.writeBoolean(true);
           gen.writeName("right");
           gen.writePOJO(right);
-          gen.writeEndObject();
           return null;
         });
   }

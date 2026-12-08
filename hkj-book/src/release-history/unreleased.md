@@ -25,6 +25,7 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 
 ~~~admonish info title="At a glance"
 - **A retry can wait as long as the failure asks**, such as a server's `Retry-After` or an open circuit's time left, where it used to follow its backoff schedule.
+- **A generated HTTP client can retry only the calls that are safe to repeat**, so one client repeats its GETs and sends its POSTs once.
 - **A list or set that `Monoids` and `Semigroups` combine cannot be changed**, so a change to one no longer shows in every value that shares it.
 - **A configured HTTP status outside 100 to 999 stops the application at startup**, where it used to wait for the first response that needed it.
 - **The checker's `path-type-mismatch` note no longer suggests a call that does not compile**, where it used to write `()` after a conversion that needs an argument.
@@ -42,6 +43,7 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 
 ## Optics {#optics}
 
+- **Generated optics leave off type-use annotations the classpath's version cannot take** ([#1749](https://github.com/higher-kinded-j/higher-kinded-j/issues/1749)). One that leaves a member of a missing type to its default, or whose `@Target` no longer names `TYPE_USE`, used to fail the generated file. It is now left off, as one written against another version already was. See [Production Readiness](../optics/production_readiness.md#build-time-impact).
 - **`@GeneratePrisms` covers an enum whose constants have bodies** ([#1711](https://github.com/higher-kinded-j/higher-kinded-j/issues/1711)). A constant with a body makes its enum implicitly sealed, so the generated `XPrisms` class had no prisms at all. It now has one for each constant, as `@ImportOptics` already gave. `@GenerateErrorEnvelope` now refuses such an enum variant as an enum, rather than as a sub-hierarchy to flatten.
 
 ---
@@ -51,13 +53,16 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 - **A retry can wait as long as the failure asks** ([#800](https://github.com/higher-kinded-j/higher-kinded-j/issues/800)). `RetryPolicy.delayFrom(RetryAfterHint::read)` waits for a server's `Retry-After` or an open circuit's time left instead of the backoff, capped at `maxDelay`. A typed `withRetry` reads a wait from a `Left`, and `RetryEvent.delaySource()` tells a listener which set the wait. See [Letting the Failure Choose the Delay](../resilience/retry.md#letting-the-failure-choose-the-delay).
 - **A timeout keeps the last attempt's failure from a stopped retry** ([#1413](https://github.com/higher-kinded-j/higher-kinded-j/issues/1413)). A permit wait the timeout interrupts counts as part of the cancellation. Real failures from cleanup, such as a failed rollback, are kept. See [When a timeout stops a retry](../resilience/retry.md#timeout-during-back-off).
 - **`Par.traverse` no longer calls `toString()` on each item** ([#1729](https://github.com/higher-kinded-j/higher-kinded-j/issues/1729)). It built the message for a null task on every item, even when no task was null. An item whose `toString()` is costly or throws no longer slows or fails a traverse.
+- **A long chain of `IO.map`, or of `IOPath`'s `map`, `via` or `then`, runs without overflowing the stack** ([#1737](https://github.com/higher-kinded-j/higher-kinded-j/issues/1737)). Each step nested a call inside the one before, so a chain built in a loop overflowed at about 10,000 steps. A traverse over a long list into `IO` runs too.
 
 ---
 
 ## Spring {#spring}
 
+- **`Either`, `Validated`, `EitherOrBoth` and `NonEmptyList` can be written with a type id** ([#1537](https://github.com/higher-kinded-j/higher-kinded-j/issues/1537)). Under `activateDefaultTyping`, or a `@JsonTypeInfo` field, Jackson threw `InvalidDefinitionException` because the `HkjJacksonModule` serialisers did not implement `serializeWithType`. Each now writes a type id that names its interface, around the fields it already wrote.
 - **A `ResponseErrorDecodeException` keeps its status through serialisation** ([#1725](https://github.com/higher-kinded-j/higher-kinded-j/issues/1725)). Its `status()` came back null from a serialised copy. It now retains its original value.
-- **The HTTP client keeps the `Retry-After` of an error body it cannot decode** ([#800](https://github.com/higher-kinded-j/higher-kinded-j/issues/800)). `ResponseErrorDecodeException` carries the header, so `RetryPolicy.delayFrom(RetryAfterHint::read)` waits as long as the server asks, up to the policy's `maxDelay`. A custom decoder keeps it by building the exception with `new ResponseErrorDecodeException(response, cause)`. See [Resilience with `VTaskPath`](../spring/declarative_http_clients.md#resilience-with-vtaskpath).
+- **A generated HTTP client can retry only the calls that are safe to repeat** ([#1720](https://github.com/higher-kinded-j/higher-kinded-j/issues/1720)). `HkjHttpClients.withRetry(client, retryOn, policy)` gives a copy that repeats a GET, PUT or DELETE after a transport failure or a 503, say, and sends a POST once. `@Idempotent` corrects a method whose HTTP method misleads. See [Retrying What Is Safe to Repeat](../spring/declarative_http_clients.md#retrying-what-is-safe-to-repeat).
+- **The HTTP client keeps the `Retry-After` of an error body it cannot decode** ([#800](https://github.com/higher-kinded-j/higher-kinded-j/issues/800)). `ResponseErrorDecodeException` carries the header, so `RetryPolicy.delayFrom(RetryAfterHint::read)` waits as long as the server asks, up to the policy's `maxDelay`. A custom decoder keeps it by building the exception with `new ResponseErrorDecodeException(response, cause)`. See [Decoding Errors](../spring/declarative_http_clients.md#decoding-errors).
 - **A failed `@Valid` request gets the located 422** ([#801](https://github.com/higher-kinded-j/higher-kinded-j/issues/801)). A failed body, request value or `@Validated` parameter is written as the body and status a returned `Invalid` of `FieldError`s gets, not Spring's 400. `BindingResults.toValidated` keeps the failures as a `Validated` instead. See [Bean Validation and Views](../spring/bean_validation_and_views.md).
 - **A page controller returns its `Either`** ([#801](https://github.com/higher-kinded-j/higher-kinded-j/issues/801)). A `@Controller` method returning `Either<E, String>` renders the `Right`'s view. A `Left` gets its mapped status and headers, then the view it names through `ViewCarrier`, or `hkj.web.either.error-view`. See [View-returning controllers](../spring/bean_validation_and_views.md#view-returning-controllers).
 - **springdoc documents the responses the handlers write** ([#804](https://github.com/higher-kinded-j/higher-kinded-j/issues/804)). Add `hkj-spring-boot-openapi` beside springdoc. A controller returning `Either` then documents its `Right` value and one response per status its `Left` can take, and a `@Valid` parameter documents its 422. A custom resolver or strategy can answer for a type too, through the new `resolveType` or `statusCodeForType`. See [OpenAPI Documents](../spring/openapi.md).
@@ -81,11 +86,14 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 
 ## Documentation {#documentation}
 
+- **The Path Types page lists every Path** ([#1715](https://github.com/higher-kinded-j/higher-kinded-j/issues/1715)). Its Quick Reference, its list by category and its summary gain the eight it left out, from `CompletableFuturePath` to `WriterPath`. The glossary's Effect Path entry links to the Quick Reference, in place of a shorter table.
+
 ---
 
 ## Upgrading from 0.6.0 {#upgrading}
 
 ### Before you upgrade {#before-you-upgrade}
+
 
 ### What a running program can notice {#runtime-changes}
 
@@ -102,6 +110,8 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 - **`CircuitOpenException` and `RetryEvent` refuse a null** ([#800](https://github.com/higher-kinded-j/higher-kinded-j/issues/800)). Building either with a null argument now throws `NullPointerException`, naming the argument. The library never passes one, so only code that builds them itself can notice.
 - **A failed `@Valid` request answers 422, not 400** ([#801](https://github.com/higher-kinded-j/higher-kinded-j/issues/801)). With Bean Validation on the classpath, a handler that writes a body answers with the located 422. So does a `@Validated` controller's constrained parameter, which got Spring's 500. Your own `@ExceptionHandler` still wins. Set `hkj.web.bean-validation-bridge-enabled: false` to keep Spring's answer, or expect 422 in a test.
 - **A `@Controller` method returning `Either<E, String>` renders a view** ([#801](https://github.com/higher-kinded-j/higher-kinded-j/issues/801)). With no `@ResponseBody`, the string in an `Either` or an `EitherPath` is a view name, as Spring treats a returned `String`, where it used to be written as JSON. Add `@ResponseBody`, or use `@RestController`, to keep the JSON.
+- **`IOPath.map` and `IOPath.peek` refuse a null from an `IO` written by hand** ([#1737](https://github.com/higher-kinded-j/higher-kinded-j/issues/1737)). The function used to be given the null. Now the step fails with the message `unsafeRun()` gives, as `via` and `then` already did. Only an `IO` written as a lambda that returns null, wrapped with `Path.ioPath`, can notice.
+- **The parallel and race helpers on `IOPath` and `PathOps` report an interrupt as `withTimeout` does** ([#1462](https://github.com/higher-kinded-j/higher-kinded-j/issues/1462)). `parZipWith`, `race`, `parSequenceIO`, `parZip3`, `parZip4` and `raceIO` threw a plain `RuntimeException`. They now throw a `VTaskExecutionException` with the same message, whose cause is the `InterruptedException`, so a `VStream`'s `recover` lets it through. Catching `RuntimeException` still catches it.
 
 ### What stops a build that compiled {#build-changes}
 

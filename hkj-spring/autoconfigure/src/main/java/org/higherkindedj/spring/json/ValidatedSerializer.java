@@ -4,7 +4,10 @@ package org.higherkindedj.spring.json;
 
 import org.higherkindedj.hkt.validated.Validated;
 import tools.jackson.core.JsonGenerator;
+import tools.jackson.core.JsonToken;
+import tools.jackson.core.type.WritableTypeId;
 import tools.jackson.databind.SerializationContext;
+import tools.jackson.databind.jsontype.TypeSerializer;
 import tools.jackson.databind.ser.std.StdSerializer;
 
 /**
@@ -42,23 +45,35 @@ public class ValidatedSerializer extends StdSerializer<Validated<?, ?>> {
 
   @Override
   public void serialize(Validated<?, ?> value, JsonGenerator gen, SerializationContext ctxt) {
+    gen.writeStartObject();
+    writeFields(value, gen);
+    gen.writeEndObject();
+  }
+
+  @Override
+  public void serializeWithType(
+      Validated<?, ?> value, JsonGenerator gen, SerializationContext ctxt, TypeSerializer typeSer) {
+    WritableTypeId typeId =
+        typeSer.writeTypePrefix(
+            gen, ctxt, typeSer.typeId(value, Validated.class, JsonToken.START_OBJECT));
+    writeFields(value, gen);
+    typeSer.writeTypeSuffix(gen, ctxt, typeId);
+  }
+
+  private static void writeFields(Validated<?, ?> value, JsonGenerator gen) {
     value.fold(
         errors -> {
-          gen.writeStartObject();
           gen.writeName("valid");
           gen.writeBoolean(false);
           gen.writeName("errors");
           gen.writePOJO(errors);
-          gen.writeEndObject();
           return null;
         },
         valid -> {
-          gen.writeStartObject();
           gen.writeName("valid");
           gen.writeBoolean(true);
           gen.writeName("value");
           gen.writePOJO(valid);
-          gen.writeEndObject();
           return null;
         });
   }

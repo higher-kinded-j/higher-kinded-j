@@ -247,10 +247,14 @@ generic client can't be a singleton bean), so you instantiate the facade for a c
 non-generic client that extends a generic base with concrete type arguments is generated with its
 bean; see [Generic Clients](HTTP_CLIENT.md#generic-clients).
 
-**Retry-After.** A retry can wait as long as a server's `Retry-After` asks, up to its `maxDelay`. An error body that does
-not decode raises `ResponseErrorDecodeException`, which keeps the header for a policy given
-`delayFrom(RetryAfterHint::read)`. A decoded error's wait goes to the typed
-`withRetry(retryOn, delayHint, policy)`. See
+**Retrying what is safe to repeat.** `HkjHttpClients.withRetry(client, retryOn, policy)` gives a copy of a
+generated client that repeats its GET, HEAD, OPTIONS, TRACE, PUT and DELETE methods and sends the rest once;
+`@Idempotent` corrects a method whose HTTP method gives the wrong answer. See
+[Retrying What Is Safe to Repeat](HTTP_CLIENT.md#retrying-what-is-safe-to-repeat).
+
+**Retry-After.** A retry can wait as long as a server's `Retry-After` asks, up to its `maxDelay`. The copy from
+`withRetry` given `delayFrom(RetryAfterHint::read)` reads it from any response it repeats. A retry written around one call reads a decoded error's wait with the
+typed `withRetry(retryOn, delayHint, policy)`. See
 [Resilience and Retry-After](HTTP_CLIENT.md#resilience-and-retry-after).
 
 **Streaming (SSE).** A streaming endpoint that the server renders with a `VStreamPath`

@@ -10,6 +10,7 @@
 - [Per-Status Error Types (`@OnStatus`)](#per-status-error-types-onstatus)
 - [Global Status Mapping (config)](#global-status-mapping-config)
 - [Connection Configuration](#connection-configuration)
+- [Retrying What Is Safe to Repeat](#retrying-what-is-safe-to-repeat)
 - [Resilience and Retry-After](#resilience-and-retry-after)
 - [Streaming (SSE)](#streaming-sse)
 - [Generic Clients](#generic-clients)
@@ -102,7 +103,7 @@ signature, and sorted), so repeated builds produce byte-identical sources.
 | Declared return type | Folded into | Notes |
 | -------------------- | ----------- | ----- |
 | `EitherPath<E, T>` | `Right(body)` on 2xx, `Left(decoded)` on a 4xx/5xx envelope | Eager: the call runs when the method is invoked. |
-| `VTaskPath<Either<E, T>>` | the same `Either`, deferred on a virtual thread | Lazy: layer `withRetry` / `timeout` / `withCircuitBreaker` on the returned path before running it. |
+| `VTaskPath<Either<E, T>>` | the same `Either`, deferred on a virtual thread | Lazy: layer `timeout` / `withCircuitBreaker` on the returned path before running it. For retry, see [Retrying What Is Safe to Repeat](#retrying-what-is-safe-to-repeat). |
 | `MaybePath<T>` | `Just(body)` on 2xx, `Nothing` on 404 or empty body | Other failures propagate as the original exception. |
 | `EitherPath<E, Unit>`, `VTaskPath<Either<E, Unit>>` | `Right(Unit.INSTANCE)` on 2xx, whatever the body | For an endpoint that sends no body. The native method returns `ResponseEntity<Void>`; declaring `Void`, or a wildcard or type variable bounded by `Void`, is a compile error. |
 | `MaybePath<Unit>` | `Just(Unit.INSTANCE)` on 2xx, whatever the body, `Nothing` on 404 | For an endpoint that sends no body and may answer 404. |
@@ -211,6 +212,66 @@ target. The group key is the decapitalised interface name (`UserClientApi` → `
 you set `@HkjHttpClient(group = "...")`. See
 [CONFIGURATION.md](CONFIGURATION.md#springhttpserviceclientgroup) for the key reference.
 
+## Retrying What Is Safe to Repeat
+
+`HkjHttpClients.withRetry` gives a copy of a generated client that repeats only the methods that
+are safe to repeat, and sends every other method once:
+
+```java
+UserClientApi users =
+    HkjHttpClients.withRetry(
+        userClientApi,
+        response -> response.statusValue() == 429 || response.statusValue() == 503,
+        RetryPolicy.exponentialBackoffWithJitter(3, Duration.ofMillis(100))
+            .retryIf(HkjHttpClients::isTransportFailure)  // a dropped connection, say
+            .delayFrom(RetryAfterHint::read)              // as long as the server asks
+            .withMaxDelay(Duration.ofSeconds(30)));       // but never more than 30 seconds
+
+users.getUser("42");   // a GET: may be repeated
+users.create(body);    // a POST: sent once
+```
+
+- **The processor reads each method's HTTP method.** It reads the method's mapping annotation, or
+  else the type-level `@HttpExchange`. GET, HEAD, OPTIONS, TRACE, PUT and DELETE, idempotent by
+  RFC 9110, are repeated; any other method is sent once.
+- **`@Idempotent` and `@Idempotent(false)` correct the HTTP method.** Use them for a POST that only
+  reads, or a PUT that appends.
+- **A method whose HTTP method the processor cannot read is sent once.** It may name none, take
+  Spring's `HttpMethod` (or an `Optional` of one), or redefine it in its own composed annotation.
+- **An HTTP method changed on each call is invisible to the processor.** Your own
+  `HttpServiceArgumentResolver` or `HttpRequestValues.Processor` can change it, and the copy still
+  goes by the annotation. Mark such a method `@Idempotent(false)`.
+- **`retryOn` decides an error response, before it is decoded.** Once the attempts run out, the
+  last one is decoded as usual. A policy given `.delayFrom(RetryAfterHint::read)` waits as its
+  `Retry-After` asks, whatever its body.
+- **The policy's predicate decides every failure the exchange throws.** With no `retryIf` it
+  selects every one, a success body that is not valid JSON included.
+  `HkjHttpClients::isTransportFailure` selects a failure to reach the server or to read its answer,
+  and passes over that body.
+- **An error response's body is decoded outside the retry.** A failure to decode it is thrown as it
+  would be without the copy, and never repeated.
+- **A failure that reports an interrupt is never repeated.** That is one with an
+  `InterruptedException` in its chain, or a bare `InterruptedIOException`, as Jetty reports one
+  after clearing the interrupt status. A subclass reports a timeout, and is a transport failure.
+  Jetty also clears the status while it reads an error response's body, and Spring keeps no trace
+  of it, so an interrupt there leaves a selected response to be repeated.
+- **A thrown failure comes back wrapped once the attempts run out.** Catch
+  `RetryExhaustedException`, whose `getCause()` is the last failure.
+- **An `EitherPath` or `MaybePath` method waits on the calling thread.** Cap the wait with
+  `withMaxDelay`: the policy's maximum delay is five minutes by default.
+- **Each attempt sends the same arguments.** A body that can be read only once, such as an
+  `InputStreamResource`, needs `@Idempotent(false)`.
+- **The copy's retry sits inside the path's combinators.** A breaker on the result counts a call
+  once its attempts run out. A `withRetry` on a copy's `VTaskPath` multiplies the attempts.
+- **Make the copy once, where it is used.** It is as thread-safe as the client. A second bean of
+  the client's type needs a qualifier.
+- **The callbacks run on the thread that runs the exchange.** Make `retryOn` and the policy's
+  predicate, listener and hint safe to run on many threads at once.
+- **A client `withRetry` cannot copy comes back as it is.** That is a mock of the client's
+  interface, a fake, a decorator, or a proxy such as an aspect's. Give `withRetry` the generated
+  client, then decorate the copy. For a `@Lazy` injection point, inject an `ObjectProvider` of the
+  client, and make the copy from its `getObject()` on first use.
+
 ## Resilience and Retry-After
 
 A `VTaskPath<Either<E, T>>` method is deferred, so you can compose resilience before running it. A
@@ -224,40 +285,21 @@ Either<ApiError, UserDto> result =
         .unsafeRun();
 ```
 
-A retry can wait as long as a 429 or 503's `Retry-After` asks. Retry only a call that is safe to
-repeat, such as a GET. Where the wait ends up depends on whether the error body decodes:
+A copy from `withRetry` whose policy is given `.delayFrom(RetryAfterHint::read)` waits as any
+response it repeats asks, whatever its body.
+Write a retry around one call yourself only to decide on the decoded error, or to read a wait the
+body carries, and only around a call that is safe to repeat:
 
 - **A decoded error carries whatever the server sent.** An error such as
   `MfaThrottledError(int retryAfterSeconds)` brings its wait back as a field. Read it with the typed
   `withRetry(retryOn, delayHint, policy)`.
-- **A JSON object body usually decodes.** The decoder binds loosely, so a gateway's JSON 429 arrives
-  as a `Left` without its header. Keep the wait with a custom decoder.
 - **An `EitherPath` method's call goes in the static form.** Write
   `EitherPath.withRetry(() -> call, retryOn, delayHint, policy)`.
 - **A `VTaskPath<Either<E, T>>` method's result becomes a `VResultPath` first.** Write
   `Path.vresult(path.run()).withRetry(retryOn, delayHint, policy)`.
-- **An error body that does not decode keeps the header.** The default decoder raises
-  `ResponseErrorDecodeException`, a `RetryAfterHint` that carries it. Give the policy
-  `.delayFrom(RetryAfterHint::read)`, and cap the wait with `withMaxDelay`.
 - **A body that leaves the wait out needs a custom decoder.** `ClientErrorResponse.retryAfter()`
   parses the header (delta-seconds or HTTP-date), and the decoder copies it into the typed error.
-- **A `MaybePath` method's 429 or 503 carries no hint.** It propagates as Spring's
-  `RestClientResponseException`. Read its header with
-  `new ClientErrorResponse(e.getStatusCode(), null, e.getResponseHeaders()).retryAfter()`.
-
-For a body that does not decode, retry a GET as long as the server asks:
-
-```java
-EitherPath<ApiError, UserDto> user =
-    EitherPath.withRetry(
-        () -> userClientApi.getUser("42"),
-        RetryPolicy.exponentialBackoffWithJitter(3, Duration.ofMillis(100))
-            .retryIf(t -> t instanceof ResourceAccessException            // a transport failure,
-                || t instanceof ResponseErrorDecodeException e             // or a 429 or a 5xx
-                    && (e.status().value() == 429 || e.status().is5xxServerError()))
-            .delayFrom(RetryAfterHint::read)          // as long as the server asks
-            .withMaxDelay(Duration.ofSeconds(30)));   // but never more than 30 seconds
-```
+  A JSON object body usually decodes, so a gateway's JSON 429 needs one too.
 
 ## Streaming (SSE)
 

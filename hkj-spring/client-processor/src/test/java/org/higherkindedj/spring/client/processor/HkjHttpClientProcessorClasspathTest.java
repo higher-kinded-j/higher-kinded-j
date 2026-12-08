@@ -279,6 +279,36 @@ class HkjHttpClientProcessorClasspathTest {
   }
 
   @Test
+  @DisplayName("its @Idempotent decides what a retrying client repeats, as from a base alongside")
+  void idempotentCrossesTheBoundary() throws IOException {
+    String members =
+        """
+          @org.springframework.web.service.annotation.PostExchange("/search")
+          @org.higherkindedj.spring.client.Idempotent
+          EitherPath<ApiErr, UserDto> search();
+
+          @GetExchange("/{id}")
+          @org.higherkindedj.spring.client.Idempotent(false)
+          EitherPath<ApiErr, UserDto> getUser(@PathVariable String id);
+        """;
+    Compilation across = compiler(baseModule(members)).compile(CHILD);
+    assertThat(across).succeeded();
+    Compilation together =
+        compiler().compile(Stream.concat(baseSources(members).stream(), Stream.of(CHILD)).toList());
+    assertThat(together).succeeded();
+
+    // The POST is repeated and the GET is not only if each @Idempotent survives the class file
+    Assertions.assertThat(generatedSource(across, "com.downstream.ChildApiClient"))
+        .contains("this.retry.repeating(() -> this.http.search())")
+        .contains("HkjClientExchange.either(() -> this.http.getUser(id)");
+    for (String generated :
+        List.of("com.downstream.ChildApiClient", "com.downstream.ChildApiHttpExchange")) {
+      Assertions.assertThat(generatedSource(across, generated))
+          .isEqualTo(generatedSource(together, generated));
+    }
+  }
+
+  @Test
   @DisplayName("a generic base's methods are read as the client instantiates it")
   void genericBaseCrossesTheBoundary() throws IOException {
     String typeParameters = "<E, T, ID>";
@@ -383,13 +413,17 @@ class HkjHttpClientProcessorClasspathTest {
     // unknown enum constant, which -Werror makes fatal. A client that already says what Spring
     // reads must not have Tagged looked into. One that does not has it looked into, as Spring
     // would, and that warning is the cost. Tagged comes first, so the client's own is not met
-    // before it.
+    // before it. getAll leaves its HTTP method to the client's own, so reading whether it is safe
+    // to repeat reads the client's annotations too.
     Path base =
         baseModule(
             "",
             """
               @GetExchange("/{id}")
               EitherPath<ApiErr, UserDto> getUser(@PathVariable String id);
+
+              @org.springframework.web.service.annotation.HttpExchange("/all")
+              EitherPath<ApiErr, UserDto> getAll();
             """,
             JavaFileObjects.forSourceString(
                 "com.upstream.Level", "package com.upstream; public enum Level { LOW, HIGH }"),
@@ -451,7 +485,8 @@ class HkjHttpClientProcessorClasspathTest {
         compiler(base)
             .compile(
                 JavaFileObjects.forSourceString(
-                    "com.downstream.ChildApi", child.formatted("@HttpExchange(\"/users\")")));
+                    "com.downstream.ChildApi",
+                    child.formatted("@HttpExchange(url = \"/users\", method = \"GET\")")));
     Compilation none =
         compiler(base)
             .compile(
@@ -459,6 +494,8 @@ class HkjHttpClientProcessorClasspathTest {
 
     assertThat(own).succeeded();
     assertThat(own).hadWarningCount(0);
+    Assertions.assertThat(generatedSource(own, "com.downstream.ChildApiClient"))
+        .contains("this.retry.repeating(() -> this.http.getAll())");
     // The control: the same classpath warns once Tagged is looked into, so the count above means
     // something.
     assertThat(none).succeeded();

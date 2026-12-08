@@ -32,6 +32,7 @@ import org.higherkindedj.hkt.resilience.RetryPolicy;
 import org.higherkindedj.hkt.trymonad.Try;
 import org.higherkindedj.hkt.util.Cleanup;
 import org.higherkindedj.hkt.vtask.VTask;
+import org.higherkindedj.hkt.vtask.VTaskExecutionException;
 import org.higherkindedj.optics.focus.AffinePath;
 import org.higherkindedj.optics.focus.FocusPath;
 import org.jspecify.annotations.NonNull;
@@ -81,6 +82,9 @@ import org.jspecify.annotations.Nullable;
  */
 public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
 
+  private static final String NULL_RESULT =
+      "the IO returned null, and an IOPath always gives a value";
+
   private final IO<A> value;
 
   /**
@@ -105,12 +109,12 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    * {@inheritDoc}
    *
    * <p>An IOPath always gives a value, so an IO written by hand as a lambda that returns null fails
-   * here with a {@link NullPointerException}.
+   * with a {@link NullPointerException}: here, or at the first step, such as {@code map} or {@code
+   * via}, that receives the null.
    */
   @Override
   public A unsafeRun() {
-    return Objects.requireNonNull(
-        value.unsafeRunSync(), "the IO returned null, and an IOPath always gives a value");
+    return Objects.requireNonNull(value.unsafeRunSync(), NULL_RESULT);
   }
 
   // runSafe() uses the default implementation from Effectful interface
@@ -145,7 +149,11 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
   public <B> IOPath<B> map(Function<? super A, ? extends B> mapper) {
     Objects.requireNonNull(mapper, "mapper must not be null");
     return new IOPath<>(
-        value.map(a -> Objects.requireNonNull(mapper.apply(a), "mapper must not return null")));
+        value.map(
+            a -> {
+              Objects.requireNonNull(a, NULL_RESULT);
+              return Objects.requireNonNull(mapper.apply(a), "mapper must not return null");
+            }));
   }
 
   @Override
@@ -154,6 +162,7 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
     return new IOPath<>(
         value.map(
             a -> {
+              Objects.requireNonNull(a, NULL_RESULT);
               consumer.accept(a);
               return a;
             }));
@@ -227,10 +236,11 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
       Function<? super A, ? extends Chainable<? extends IOPath<?>, B>> mapper) {
     Objects.requireNonNull(mapper, "mapper must not be null");
 
+    // Through IO's flatMap, so a long chain of vias runs in its loop
     return new IOPath<>(
-        IO.delay(
-            () -> {
-              A a = this.unsafeRun();
+        value.flatMap(
+            a -> {
+              Objects.requireNonNull(a, NULL_RESULT);
               Chainable<? extends IOPath<?>, B> result = mapper.apply(a);
               Objects.requireNonNull(result, "mapper must not return null");
 
@@ -240,7 +250,7 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
 
               @SuppressWarnings("unchecked")
               IOPath<B> typedResult = (IOPath<B>) ioPath;
-              return typedResult.unsafeRun();
+              return typedResult.value;
             }));
   }
 
@@ -254,12 +264,12 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
   public <B> IOPath<B> then(Supplier<? extends Chainable<? extends IOPath<?>, B>> supplier) {
     Objects.requireNonNull(supplier, "supplier must not be null");
 
+    // Through IO's flatMap, so a long chain of thens runs in its loop
     return new IOPath<>(
-        IO.delay(
-            () -> {
-              // Execute this IO for its side effects
-              this.unsafeRun();
-
+        value.flatMap(
+            a -> {
+              // This IO ran for its side effects; its value is not used
+              Objects.requireNonNull(a, NULL_RESULT);
               Chainable<? extends IOPath<?>, B> result = supplier.get();
               Objects.requireNonNull(result, "supplier must not return null");
 
@@ -269,7 +279,7 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
 
               @SuppressWarnings("unchecked")
               IOPath<B> typedResult = (IOPath<B>) ioPath;
-              return typedResult.unsafeRun();
+              return typedResult.value;
             }));
   }
 
@@ -591,6 +601,10 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    * );
    * }</pre>
    *
+   * <p>If the calling thread is interrupted while it waits, the path fails with a {@link
+   * VTaskExecutionException} whose cause is the {@link InterruptedException}, with the interrupt
+   * status set.
+   *
    * @param other the other IOPath to execute in parallel; must not be null
    * @param combiner the function to combine results; must not be null, and must not return null
    * @param <B> the type of the other value
@@ -616,7 +630,7 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
                     combiner.apply(a, b), "combiner must not return null");
               } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-                throw new RuntimeException("Parallel execution interrupted", e);
+                throw new VTaskExecutionException("Parallel execution interrupted", e);
               } catch (ExecutionException e) {
                 Throwable cause = e.getCause();
                 if (cause instanceof RuntimeException re) {
@@ -640,6 +654,10 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    * <pre>{@code
    * IOPath<Config> config = loadFromCache.race(loadFromDisk);
    * }</pre>
+   *
+   * <p>If the calling thread is interrupted while it waits, the path fails with a {@link
+   * VTaskExecutionException} whose cause is the {@link InterruptedException}, with the interrupt
+   * status set.
    *
    * @param other the other IOPath to race against; must not be null
    * @return an IOPath that returns the first result
@@ -670,7 +688,7 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
                 return result;
               } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-                throw new RuntimeException("Race interrupted", e);
+                throw new VTaskExecutionException("Race interrupted", e);
               } catch (ExecutionException e) {
                 Throwable cause = e.getCause();
                 if (cause instanceof RuntimeException re) {

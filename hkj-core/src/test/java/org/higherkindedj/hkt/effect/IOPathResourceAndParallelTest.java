@@ -16,6 +16,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiFunction;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
+import org.higherkindedj.hkt.vtask.VTaskExecutionException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -861,8 +862,9 @@ class IOPathResourceAndParallelTest {
       interrupter.start();
 
       assertThatThrownBy(raceResult::unsafeRun)
-          .isInstanceOf(RuntimeException.class)
-          .hasMessageContaining("interrupted");
+          .isInstanceOf(VTaskExecutionException.class)
+          .hasMessageContaining("interrupted")
+          .hasCauseInstanceOf(InterruptedException.class);
       // race() restores the interrupt status: clear it, or interrupter.join can throw
       assertThat(Thread.interrupted()).isTrue();
 
@@ -1056,8 +1058,9 @@ class IOPathResourceAndParallelTest {
       interrupter.start();
 
       assertThatThrownBy(result::unsafeRun)
-          .isInstanceOf(RuntimeException.class)
-          .hasMessageContaining("interrupted");
+          .isInstanceOf(VTaskExecutionException.class)
+          .hasMessageContaining("interrupted")
+          .hasCauseInstanceOf(InterruptedException.class);
       // parZip3() restores the interrupt status: clear it, or interrupter.join can throw
       assertThat(Thread.interrupted()).isTrue();
 
@@ -1168,8 +1171,9 @@ class IOPathResourceAndParallelTest {
       interrupter.start();
 
       assertThatThrownBy(result::unsafeRun)
-          .isInstanceOf(RuntimeException.class)
-          .hasMessageContaining("interrupted");
+          .isInstanceOf(VTaskExecutionException.class)
+          .hasMessageContaining("interrupted")
+          .hasCauseInstanceOf(InterruptedException.class);
       // parZip4() restores the interrupt status: clear it, or interrupter.join can throw
       assertThat(Thread.interrupted()).isTrue();
 
@@ -1339,8 +1343,9 @@ class IOPathResourceAndParallelTest {
       interrupter.start();
 
       assertThatThrownBy(result::unsafeRun)
-          .isInstanceOf(RuntimeException.class)
-          .hasMessageContaining("interrupted");
+          .isInstanceOf(VTaskExecutionException.class)
+          .hasMessageContaining("interrupted")
+          .hasCauseInstanceOf(InterruptedException.class);
       // raceIO() restores the interrupt status: clear it, or interrupter.join can throw
       assertThat(Thread.interrupted()).isTrue();
 

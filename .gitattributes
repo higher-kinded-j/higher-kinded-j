@@ -1,0 +1,7 @@
+# Check out every text file with LF line endings, whatever the platform or
+# core.autocrlf says. Spotless expects LF (lineEndings in build.gradle.kts),
+# so a checkout with CRLF fails spotlessCheck on every file.
+* text=auto eol=lf
+
+# Windows batch files keep CRLF, as Gradle's wrapper task writes them.
+*.bat text eol=crlf

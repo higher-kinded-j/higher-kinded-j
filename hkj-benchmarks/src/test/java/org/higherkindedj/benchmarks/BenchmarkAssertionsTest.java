@@ -27,12 +27,19 @@ import org.junit.jupiter.api.Test;
  * <ul>
  *   <li>Relative performance: certain operations should be faster than others
  *   <li>Overhead ratios: abstraction overhead should stay within bounds
- *   <li>Sanity checks: all benchmarks should have positive throughput
+ *   <li>Scaling: ten times the input should cost about ten times as much
+ *   <li>Run quality: in a run of more than one iteration, no error margin reaches half its score
  * </ul>
+ *
+ * <p>Each test compares results or sets a floor. None checks only that a score is above zero: every
+ * benchmark that completes has one, and the jmh task fails on any that does not.
  *
  * <p>Run benchmarks first: {@code ./gradlew :hkj-benchmarks:jmh}
  *
- * <p>Then run these tests: {@code ./gradlew :hkj-benchmarks:test}
+ * <p>Then run these tests: {@code ./gradlew :hkj-benchmarks:test}. They run only when asked for by
+ * that path, or through {@code benchmarkValidation} or {@code releaseReadiness}, which run the
+ * whole suite first; any other build leaves them out, since a run with {@code -Pincludes} writes
+ * only part of the suite.
  *
  * <p>These tests <strong>fail</strong> if benchmark results are not available. Run benchmarks
  * before running these tests. This is intentional — silent skips hide missing quality gates.
@@ -126,21 +133,6 @@ class BenchmarkAssertionsTest {
   class SanityChecks {
 
     @Test
-    @DisplayName("All benchmarks should have positive throughput")
-    void allBenchmarksShouldHavePositiveThroughput() {
-      assertResultsAvailable();
-
-      results
-          .values()
-          .forEach(
-              result -> {
-                assertThat(result.score)
-                    .as("Benchmark %s should have positive throughput", result.name)
-                    .isPositive();
-              });
-    }
-
-    @Test
     @DisplayName("All benchmarks should have reasonable error margins (<50% of score)")
     void allBenchmarksShouldHaveReasonableErrorMargins() {
       assertResultsAvailable();
@@ -160,124 +152,6 @@ class BenchmarkAssertionsTest {
                         result.name, errorPercentage)
                     .isLessThan(50.0);
               });
-    }
-  }
-
-  // ========================================================================
-  // VTask Relative Performance
-  // ========================================================================
-
-  @Nested
-  @DisplayName("VTask Relative Performance")
-  class VTaskRelativePerformance {
-
-    @Test
-    @DisplayName("VTask.succeed should have measurable throughput")
-    void succeedShouldHaveMeasurableThroughput() {
-      assertResultsAvailable();
-
-      var succeed = get("VTaskBenchmark", "constructSucceed");
-      assertThat(succeed).isPresent();
-
-      // Sanity check: succeed should have positive throughput
-      assertThat(succeed.get().score)
-          .as("VTask.succeed should have positive throughput")
-          .isGreaterThan(0.0);
-    }
-
-    @Test
-    @DisplayName("VTask.of should have measurable throughput")
-    void ofShouldHaveMeasurableThroughput() {
-      assertResultsAvailable();
-
-      var of = get("VTaskBenchmark", "constructOf");
-      assertThat(of).isPresent();
-
-      // Sanity check: of should have positive throughput
-      assertThat(of.get().score).as("VTask.of should have positive throughput").isGreaterThan(0.0);
-    }
-
-    @Test
-    @DisplayName("Map construction should have measurable throughput")
-    void mapConstructionShouldHaveMeasurableThroughput() {
-      assertResultsAvailable();
-
-      var construction = get("VTaskBenchmark", "mapConstruction");
-      assertThat(construction).isPresent();
-
-      assertThat(construction.get().score)
-          .as("Map construction should have positive throughput")
-          .isGreaterThan(0.0);
-    }
-  }
-
-  // ========================================================================
-  // Par Combinator Performance
-  // ========================================================================
-
-  @Nested
-  @DisplayName("Par Combinator Performance")
-  class ParCombinatorPerformance {
-
-    @Test
-    @DisplayName("Par.zip should have measurable throughput")
-    void zipShouldHaveMeasurableThroughput() {
-      assertResultsAvailable();
-
-      var zip = get("VTaskParBenchmark", "zipTwoTasks");
-      assertThat(zip).isPresent();
-
-      // Zip involves StructuredTaskScope overhead, sanity check for positive throughput
-      assertThat(zip.get().score).as("Par.zip should have positive throughput").isGreaterThan(0.0);
-    }
-
-    @Test
-    @DisplayName("Par.map2 should have measurable throughput")
-    void map2ShouldHaveMeasurableThroughput() {
-      assertResultsAvailable();
-
-      var map2 = get("VTaskParBenchmark", "map2Tasks");
-      assertThat(map2).isPresent();
-
-      // Sanity check for positive throughput
-      assertThat(map2.get().score)
-          .as("Par.map2 should have positive throughput")
-          .isGreaterThan(0.0);
-    }
-  }
-
-  // ========================================================================
-  // VTask vs IO Comparison
-  // ========================================================================
-
-  @Nested
-  @DisplayName("VTask vs IO Overhead")
-  class VTaskVsIOOverhead {
-
-    @Test
-    @DisplayName("VTask construction should have measurable throughput")
-    void vtaskConstructionShouldHaveMeasurableThroughput() {
-      assertResultsAvailable();
-
-      var vtask = get("VTaskVsIOBenchmark", "vtask_construction");
-      assertThat(vtask).isPresent();
-
-      assertThat(vtask.get().score)
-          .as("VTask construction should have positive throughput")
-          .isGreaterThan(0.0);
-    }
-
-    @Test
-    @DisplayName("IO construction should have measurable throughput")
-    void ioConstructionShouldHaveMeasurableThroughput() {
-      assertResultsAvailable();
-
-      var io = get("VTaskVsIOBenchmark", "io_construction");
-      assertThat(io).isPresent();
-
-      assertThat(io.get().score)
-          .as("IO construction should have positive throughput")
-          .isGreaterThan(0.0);
     }
   }
 
@@ -342,20 +216,6 @@ class BenchmarkAssertionsTest {
   class FoldPlusPerformance {
 
     @Test
-    @DisplayName("Single fold should have measurable throughput")
-    void singleFoldShouldHaveMeasurableThroughput() {
-      assertResultsAvailable();
-      assertBenchmarkPresent("FoldPlusBenchmark");
-
-      var single = getParam("FoldPlusBenchmark", "singleFoldGetAll", "collectionSize=100");
-      assertThat(single).isPresent();
-
-      assertThat(single.get().score)
-          .as("Single fold getAll should have positive throughput")
-          .isGreaterThan(0.0);
-    }
-
-    @Test
     @DisplayName("Fold.sum should perform comparably to chained plus")
     void sumShouldPerformComparablyToChainedPlus() {
       assertResultsAvailable();
@@ -387,20 +247,6 @@ class BenchmarkAssertionsTest {
       assertThat(ratio)
           .as("Manual concat vs plus(2) ratio should be <10x overhead (was %.2f)", ratio)
           .isLessThan(10.0);
-    }
-
-    @Test
-    @DisplayName("foldMap should have measurable throughput on combined folds")
-    void foldMapShouldHaveMeasurableThroughput() {
-      assertResultsAvailable();
-      assertBenchmarkPresent("FoldPlusBenchmark");
-
-      var foldMap = getParam("FoldPlusBenchmark", "plusFiveFoldMap", "collectionSize=100");
-      assertThat(foldMap).isPresent();
-
-      assertThat(foldMap.get().score)
-          .as("plusFive foldMap should have positive throughput")
-          .isGreaterThan(0.0);
     }
   }
 
@@ -434,30 +280,6 @@ class BenchmarkAssertionsTest {
     }
 
     @Test
-    @DisplayName("Chain operations should have measurable throughput")
-    void chainOperationsShouldHaveMeasurableThroughput() {
-      assertResultsAvailable();
-      assertBenchmarkPresent("AbstractionOverheadBenchmark");
-
-      var rawChain = get("AbstractionOverheadBenchmark", "rawJava_chain");
-      var ioChain = get("AbstractionOverheadBenchmark", "io_chain");
-      var vtaskChain = get("AbstractionOverheadBenchmark", "vtask_chain");
-      assertThat(rawChain).isPresent();
-      assertThat(ioChain).isPresent();
-      assertThat(vtaskChain).isPresent();
-
-      assertThat(rawChain.get().score)
-          .as("Raw Java chain should have positive throughput")
-          .isGreaterThan(0.0);
-      assertThat(ioChain.get().score)
-          .as("IO chain should have positive throughput")
-          .isGreaterThan(0.0);
-      assertThat(vtaskChain.get().score)
-          .as("VTask chain should have positive throughput")
-          .isGreaterThan(0.0);
-    }
-
-    @Test
     @DisplayName("VTaskPath overhead should be bounded relative to VTask")
     void vtaskPathOverheadShouldBeBounded() {
       assertResultsAvailable();
@@ -473,62 +295,6 @@ class BenchmarkAssertionsTest {
       assertThat(ratio)
           .as("VTaskPath overhead vs VTask should be <50x (was %.2f)", ratio)
           .isLessThan(50.0);
-    }
-  }
-
-  // ========================================================================
-  // Concurrency Scaling
-  // ========================================================================
-
-  @Nested
-  @DisplayName("Concurrency Scaling")
-  class ConcurrencyScaling {
-
-    @Test
-    @DisplayName("VTask single thread should have measurable throughput")
-    void vtaskSingleThreadShouldHaveMeasurableThroughput() {
-      assertResultsAvailable();
-      assertBenchmarkPresent("ConcurrencyScalingBenchmark");
-
-      var single = get("ConcurrencyScalingBenchmark", "vtask_singleThread");
-      assertThat(single).isPresent();
-
-      assertThat(single.get().score)
-          .as("VTask single thread should have positive throughput")
-          .isGreaterThan(0.0);
-    }
-
-    @Test
-    @DisplayName("IO single thread should have measurable throughput")
-    void ioSingleThreadShouldHaveMeasurableThroughput() {
-      assertResultsAvailable();
-      assertBenchmarkPresent("ConcurrencyScalingBenchmark");
-
-      var single = get("ConcurrencyScalingBenchmark", "io_singleThread");
-      assertThat(single).isPresent();
-
-      assertThat(single.get().score)
-          .as("IO single thread should have positive throughput")
-          .isGreaterThan(0.0);
-    }
-
-    @Test
-    @DisplayName("Multi-threaded benchmarks should have positive throughput")
-    void multiThreadedShouldHavePositiveThroughput() {
-      assertResultsAvailable();
-      assertBenchmarkPresent("ConcurrencyScalingBenchmark");
-
-      var vtaskMax = get("ConcurrencyScalingBenchmark", "vtask_maxThreads");
-      var ioMax = get("ConcurrencyScalingBenchmark", "io_maxThreads");
-      assertThat(vtaskMax).isPresent();
-      assertThat(ioMax).isPresent();
-
-      assertThat(vtaskMax.get().score)
-          .as("VTask max threads should have positive throughput")
-          .isGreaterThan(0.0);
-      assertThat(ioMax.get().score)
-          .as("IO max threads should have positive throughput")
-          .isGreaterThan(0.0);
     }
   }
 
@@ -559,20 +325,6 @@ class BenchmarkAssertionsTest {
     }
 
     @Test
-    @DisplayName("IO deep recursion should complete (stack safe)")
-    void deepRecursionShouldComplete() {
-      assertResultsAvailable();
-      assertBenchmarkPresent("IOBenchmark");
-
-      var deep = getParam("IOBenchmark", "deepRecursion", "chainDepth=50");
-      assertThat(deep).isPresent();
-
-      assertThat(deep.get().score)
-          .as("IO deep recursion should have positive throughput (stack safe)")
-          .isGreaterThan(0.0);
-    }
-
-    @Test
     @DisplayName("IO map construction should be lazy (faster than execution)")
     void mapConstructionShouldBeLazy() {
       assertResultsAvailable();
@@ -600,20 +352,6 @@ class BenchmarkAssertionsTest {
   class IOPathPerformance {
 
     @Test
-    @DisplayName("IOPath construction should have measurable throughput")
-    void constructionShouldHaveMeasurableThroughput() {
-      assertResultsAvailable();
-      assertBenchmarkPresent("IOPathBenchmark");
-
-      var pure = getParam("IOPathBenchmark", "constructPure", "chainDepth=50");
-      assertThat(pure).isPresent();
-
-      assertThat(pure.get().score)
-          .as("IOPath pure construction should have positive throughput")
-          .isGreaterThan(0.0);
-    }
-
-    @Test
     @DisplayName("IOPath construction should be faster than execution")
     void constructionShouldBeFasterThanExecution() {
       assertResultsAvailable();
@@ -630,20 +368,6 @@ class BenchmarkAssertionsTest {
           .as("IOPath map construction should be comparable to or faster than execution")
           .isGreaterThan(execute.get().score * 0.2);
     }
-
-    @Test
-    @DisplayName("IOPath error handling should have measurable throughput")
-    void errorHandlingShouldHaveMeasurableThroughput() {
-      assertResultsAvailable();
-      assertBenchmarkPresent("IOPathBenchmark");
-
-      var handleError = getParam("IOPathBenchmark", "handleErrorNoError", "chainDepth=50");
-      assertThat(handleError).isPresent();
-
-      assertThat(handleError.get().score)
-          .as("IOPath handleError should have positive throughput")
-          .isGreaterThan(0.0);
-    }
   }
 
   // ========================================================================
@@ -653,20 +377,6 @@ class BenchmarkAssertionsTest {
   @Nested
   @DisplayName("VTaskPath Performance")
   class VTaskPathPerformance {
-
-    @Test
-    @DisplayName("VTaskPath construction should have measurable throughput")
-    void constructionShouldHaveMeasurableThroughput() {
-      assertResultsAvailable();
-      assertBenchmarkPresent("VTaskPathBenchmark");
-
-      var pure = getParam("VTaskPathBenchmark", "constructPure", "chainDepth=50");
-      assertThat(pure).isPresent();
-
-      assertThat(pure.get().score)
-          .as("VTaskPath pure construction should have positive throughput")
-          .isGreaterThan(0.0);
-    }
 
     @Test
     @DisplayName("VTaskPath construction should be faster than execution")
@@ -685,20 +395,6 @@ class BenchmarkAssertionsTest {
           .as("VTaskPath map construction should be comparable to or faster than execution")
           .isGreaterThan(execute.get().score * 0.2);
     }
-
-    @Test
-    @DisplayName("VTaskPath timeout construction should have measurable throughput")
-    void timeoutShouldHaveMeasurableThroughput() {
-      assertResultsAvailable();
-      assertBenchmarkPresent("VTaskPathBenchmark");
-
-      var timeout = getParam("VTaskPathBenchmark", "timeoutNoTrigger", "chainDepth=50");
-      assertThat(timeout).isPresent();
-
-      assertThat(timeout.get().score)
-          .as("VTaskPath timeout (not triggered) should have positive throughput")
-          .isGreaterThan(0.0);
-    }
   }
 
   // ========================================================================
@@ -708,27 +404,6 @@ class BenchmarkAssertionsTest {
   @Nested
   @DisplayName("VTaskPath vs IOPath")
   class VTaskPathVsIOPath {
-
-    @Test
-    @DisplayName("Both paths should have measurable simple execution throughput")
-    void bothPathsShouldHaveMeasurableThroughput() {
-      assertResultsAvailable();
-      assertBenchmarkPresent("VTaskPathVsIOPathBenchmark");
-
-      var ioPath =
-          getParam("VTaskPathVsIOPathBenchmark", "ioPath_simpleExecution", "chainDepth=50");
-      var vtaskPath =
-          getParam("VTaskPathVsIOPathBenchmark", "vtaskPath_simpleExecution", "chainDepth=50");
-      assertThat(ioPath).isPresent();
-      assertThat(vtaskPath).isPresent();
-
-      assertThat(ioPath.get().score)
-          .as("IOPath simple execution should have positive throughput")
-          .isGreaterThan(0.0);
-      assertThat(vtaskPath.get().score)
-          .as("VTaskPath simple execution should have positive throughput")
-          .isGreaterThan(0.0);
-    }
 
     @Test
     @DisplayName("Construction costs should be comparable between paths")
@@ -749,22 +424,6 @@ class BenchmarkAssertionsTest {
           .as("IOPath vs VTaskPath construction ratio should be bounded (was %.2f)", ratio)
           .isBetween(0.05, 20.0);
     }
-
-    @Test
-    @DisplayName("toIOPath conversion should have measurable throughput")
-    void toIOPathConversionShouldWork() {
-      assertResultsAvailable();
-      assertBenchmarkPresent("VTaskPathVsIOPathBenchmark");
-
-      var conversion =
-          getParam(
-              "VTaskPathVsIOPathBenchmark", "vtaskPath_toIOPath_simpleExecution", "chainDepth=50");
-      assertThat(conversion).isPresent();
-
-      assertThat(conversion.get().score)
-          .as("VTaskPath toIOPath conversion should have positive throughput")
-          .isGreaterThan(0.0);
-    }
   }
 
   // ========================================================================
@@ -774,20 +433,6 @@ class BenchmarkAssertionsTest {
   @Nested
   @DisplayName("ForPath VTask Performance")
   class ForPathVTaskPerformance {
-
-    @Test
-    @DisplayName("ForPath comprehension should have measurable throughput")
-    void forPathShouldHaveMeasurableThroughput() {
-      assertResultsAvailable();
-      assertBenchmarkPresent("ForPathVTaskBenchmark");
-
-      var twoStep = getParam("ForPathVTaskBenchmark", "forPath_twoStep", "chainDepth=50");
-      assertThat(twoStep).isPresent();
-
-      assertThat(twoStep.get().score)
-          .as("ForPath two-step should have positive throughput")
-          .isGreaterThan(0.0);
-    }
 
     @Test
     @DisplayName("ForPath overhead should be bounded vs direct chaining")
@@ -807,123 +452,6 @@ class BenchmarkAssertionsTest {
           .as("Direct vs ForPath ratio should be <20x (was %.2f)", ratio)
           .isLessThan(20.0);
     }
-
-    @Test
-    @DisplayName("ForPath parallel composition should have measurable throughput")
-    void parallelCompositionShouldHaveMeasurableThroughput() {
-      assertResultsAvailable();
-      assertBenchmarkPresent("ForPathVTaskBenchmark");
-
-      var par2 = getParam("ForPathVTaskBenchmark", "forPath_par2", "chainDepth=50");
-      assertThat(par2).isPresent();
-
-      assertThat(par2.get().score)
-          .as("ForPath par(2) should have positive throughput")
-          .isGreaterThan(0.0);
-    }
-  }
-
-  // ========================================================================
-  // Scope and Resource Performance
-  // ========================================================================
-
-  @Nested
-  @DisplayName("Scope and Resource Performance")
-  class ScopePerformance {
-
-    @Test
-    @DisplayName("Scope.allSucceed should have measurable throughput")
-    void allSucceedShouldHaveMeasurableThroughput() {
-      assertResultsAvailable();
-      assertBenchmarkPresent("ScopeBenchmark");
-
-      var allSucceed = getParam("ScopeBenchmark", "scope_allSucceed", "taskCount=10");
-      assertThat(allSucceed).isPresent();
-
-      assertThat(allSucceed.get().score)
-          .as("Scope.allSucceed should have positive throughput")
-          .isGreaterThan(0.0);
-    }
-
-    @Test
-    @DisplayName("Resource usage should have measurable throughput")
-    void resourceUsageShouldHaveMeasurableThroughput() {
-      assertResultsAvailable();
-      assertBenchmarkPresent("ScopeBenchmark");
-
-      var resource = getParam("ScopeBenchmark", "resource_simple_use", "taskCount=10");
-      assertThat(resource).isPresent();
-
-      assertThat(resource.get().score)
-          .as("Resource simple use should have positive throughput")
-          .isGreaterThan(0.0);
-    }
-
-    @Test
-    @DisplayName("Par.all should have measurable throughput for comparison")
-    void parAllShouldHaveMeasurableThroughput() {
-      assertResultsAvailable();
-      assertBenchmarkPresent("ScopeBenchmark");
-
-      var parAll = getParam("ScopeBenchmark", "par_all_direct", "taskCount=10");
-      assertThat(parAll).isPresent();
-
-      assertThat(parAll.get().score)
-          .as("Par.all direct should have positive throughput")
-          .isGreaterThan(0.0);
-    }
-  }
-
-  // ========================================================================
-  // Memory Footprint
-  // ========================================================================
-
-  @Nested
-  @DisplayName("Memory Footprint")
-  class MemoryFootprint {
-
-    @Test
-    @DisplayName("VTask bulk construction should have measurable throughput")
-    void vtaskBulkConstructionShouldHaveMeasurableThroughput() {
-      assertResultsAvailable();
-      assertBenchmarkPresent("MemoryFootprintBenchmark");
-
-      var vtask = getParam("MemoryFootprintBenchmark", "vtask_constructMany", "count=1000");
-      assertThat(vtask).isPresent();
-
-      assertThat(vtask.get().score)
-          .as("VTask bulk construction should have positive throughput")
-          .isGreaterThan(0.0);
-    }
-
-    @Test
-    @DisplayName("IO bulk construction should have measurable throughput")
-    void ioBulkConstructionShouldHaveMeasurableThroughput() {
-      assertResultsAvailable();
-      assertBenchmarkPresent("MemoryFootprintBenchmark");
-
-      var io = getParam("MemoryFootprintBenchmark", "io_constructMany", "count=1000");
-      assertThat(io).isPresent();
-
-      assertThat(io.get().score)
-          .as("IO bulk construction should have positive throughput")
-          .isGreaterThan(0.0);
-    }
-
-    @Test
-    @DisplayName("CompletableFuture baseline should have measurable throughput")
-    void completableFutureBaselineShouldHaveMeasurableThroughput() {
-      assertResultsAvailable();
-      assertBenchmarkPresent("MemoryFootprintBenchmark");
-
-      var cf =
-          getParam("MemoryFootprintBenchmark", "completableFuture_constructMany", "count=1000");
-      assertThat(cf).isPresent();
-
-      assertThat(cf.get().score)
-          .as("CompletableFuture bulk construction should have positive throughput")
-          .isGreaterThan(0.0);
-    }
   }
 
   // ========================================================================
@@ -933,23 +461,6 @@ class BenchmarkAssertionsTest {
   @Nested
   @DisplayName("VStream Performance")
   class VStreamPerformance {
-
-    @Test
-    @DisplayName("VStream map should have measurable throughput")
-    void mapShouldHaveMeasurableThroughput() {
-      assertResultsAvailable();
-      assertBenchmarkPresent("VStreamBenchmark");
-
-      var map = getParam("VStreamBenchmark", "mapExecution", "chainDepth=50,streamSize=50");
-      if (map.isEmpty()) {
-        map = getParam("VStreamBenchmark", "mapExecution", "streamSize=50,chainDepth=50");
-      }
-      assertThat(map).isPresent();
-
-      assertThat(map.get().score)
-          .as("VStream map execution should have positive throughput")
-          .isGreaterThan(0.0);
-    }
 
     @Test
     @DisplayName("VStream construction should be lazy (faster than execution)")
@@ -974,84 +485,6 @@ class BenchmarkAssertionsTest {
       assertThat(construct.get().score)
           .as("VStream map construction should be comparable to or faster than execution (lazy)")
           .isGreaterThan(execute.get().score * 0.2);
-    }
-
-    @Test
-    @DisplayName("Java Stream baseline should have measurable throughput")
-    void javaStreamBaselineShouldHaveMeasurableThroughput() {
-      assertResultsAvailable();
-      assertBenchmarkPresent("VStreamBenchmark");
-
-      var baseline =
-          getParam("VStreamBenchmark", "baselineJavaStreamMap", "chainDepth=50,streamSize=50");
-      if (baseline.isEmpty()) {
-        baseline =
-            getParam("VStreamBenchmark", "baselineJavaStreamMap", "streamSize=50,chainDepth=50");
-      }
-      assertThat(baseline).isPresent();
-
-      assertThat(baseline.get().score)
-          .as("Java Stream baseline should have positive throughput")
-          .isGreaterThan(0.0);
-    }
-  }
-
-  // ========================================================================
-  // VTask vs Platform Threads
-  // ========================================================================
-
-  @Nested
-  @DisplayName("VTask vs Platform Threads")
-  class VTaskVsPlatformThreads {
-
-    @Test
-    @DisplayName("VTask parallel execution should have measurable throughput")
-    void vtaskParallelShouldHaveMeasurableThroughput() {
-      assertResultsAvailable();
-      assertBenchmarkPresent("VTaskVsPlatformThreadsBenchmark");
-
-      var vtask = getParam("VTaskVsPlatformThreadsBenchmark", "vtask_parAll", "taskCount=100");
-      assertThat(vtask).isPresent();
-
-      assertThat(vtask.get().score)
-          .as("VTask Par.all should have positive throughput")
-          .isGreaterThan(0.0);
-    }
-
-    @Test
-    @DisplayName("Platform thread pool should have measurable throughput")
-    void platformThreadsShouldHaveMeasurableThroughput() {
-      assertResultsAvailable();
-      assertBenchmarkPresent("VTaskVsPlatformThreadsBenchmark");
-
-      var platform =
-          getParam("VTaskVsPlatformThreadsBenchmark", "platform_invokeAll", "taskCount=100");
-      assertThat(platform).isPresent();
-
-      assertThat(platform.get().score)
-          .as("Platform thread pool should have positive throughput")
-          .isGreaterThan(0.0);
-    }
-
-    @Test
-    @DisplayName("Sequential baselines should have measurable throughput")
-    void sequentialBaselinesShouldHaveMeasurableThroughput() {
-      assertResultsAvailable();
-      assertBenchmarkPresent("VTaskVsPlatformThreadsBenchmark");
-
-      var vtaskSeq =
-          getParam("VTaskVsPlatformThreadsBenchmark", "vtask_sequential", "taskCount=100");
-      var platformSeq =
-          getParam("VTaskVsPlatformThreadsBenchmark", "platform_sequential", "taskCount=100");
-      assertThat(vtaskSeq).isPresent();
-      assertThat(platformSeq).isPresent();
-
-      assertThat(vtaskSeq.get().score)
-          .as("VTask sequential should have positive throughput")
-          .isGreaterThan(0.0);
-      assertThat(platformSeq.get().score)
-          .as("Platform sequential should have positive throughput")
-          .isGreaterThan(0.0);
     }
   }
 
@@ -1079,20 +512,6 @@ class BenchmarkAssertionsTest {
       assertThat(construct.get().score)
           .as("Free deep chain construction should be comparable to or faster than execution")
           .isGreaterThan(execute.get().score * 0.2);
-    }
-
-    @Test
-    @DisplayName("Free stack safety stress test should complete")
-    void stackSafetyStressTestShouldComplete() {
-      assertResultsAvailable();
-      assertBenchmarkPresent("FreeBenchmark");
-
-      var stress = getParam("FreeBenchmark", "stackSafetyStressTest", "chainDepth=50");
-      assertThat(stress).isPresent();
-
-      assertThat(stress.get().score)
-          .as("Free stack safety stress test should have positive throughput")
-          .isGreaterThan(0.0);
     }
 
     @Test

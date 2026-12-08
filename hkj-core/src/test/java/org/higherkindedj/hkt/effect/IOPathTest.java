@@ -362,6 +362,47 @@ class IOPathTest {
   }
 
   @Nested
+  @DisplayName("Stack Safety (map, via, then)")
+  class StackSafetyTests {
+
+    private static final int STEPS = 100_000;
+
+    @Test
+    @DisplayName("a long chain of map() runs without overflowing the stack")
+    void longMapChainRuns() {
+      IOPath<Integer> path = Path.ioPure(0);
+      for (int i = 0; i < STEPS; i++) {
+        path = path.map(n -> n + 1);
+      }
+
+      assertThat(path.unsafeRun()).isEqualTo(STEPS);
+    }
+
+    @Test
+    @DisplayName("a long chain of via() runs without overflowing the stack")
+    void longViaChainRuns() {
+      IOPath<Integer> path = Path.ioPure(0);
+      for (int i = 0; i < STEPS; i++) {
+        path = path.via(n -> Path.ioPure(n + 1));
+      }
+
+      assertThat(path.unsafeRun()).isEqualTo(STEPS);
+    }
+
+    @Test
+    @DisplayName("a long chain of then() runs without overflowing the stack")
+    void longThenChainRuns() {
+      AtomicInteger runs = new AtomicInteger();
+      IOPath<Integer> path = Path.ioPure(0);
+      for (int i = 0; i < STEPS; i++) {
+        path = path.then(() -> Path.io(runs::incrementAndGet));
+      }
+
+      assertThat(path.unsafeRun()).isEqualTo(STEPS);
+    }
+  }
+
+  @Nested
   @DisplayName("Combinable Operations (zipWith)")
   class CombinableOperationsTests {
 
@@ -993,6 +1034,7 @@ class IOPathTest {
       CountDownLatch started = new CountDownLatch(1);
       CountDownLatch canProceed = new CountDownLatch(1);
       AtomicReference<Throwable> caught = new AtomicReference<>();
+      AtomicBoolean statusSet = new AtomicBoolean();
 
       IOPath<Integer> first = Path.ioPure(10);
       IOPath<Integer> second =
@@ -1017,6 +1059,7 @@ class IOPathTest {
                   result.unsafeRun();
                 } catch (Throwable t) {
                   caught.set(t);
+                  statusSet.set(Thread.currentThread().isInterrupted());
                 }
               });
 
@@ -1026,7 +1069,10 @@ class IOPathTest {
       testThread.join(5000);
 
       assertThat(testThread.isAlive()).isFalse();
-      assertThat(caught.get()).isInstanceOf(RuntimeException.class);
+      assertThat(caught.get())
+          .isInstanceOf(VTaskExecutionException.class)
+          .hasCauseInstanceOf(InterruptedException.class);
+      assertThat(statusSet).as("the interrupt status is set").isTrue();
     }
 
     @Test

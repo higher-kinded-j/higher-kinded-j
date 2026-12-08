@@ -164,6 +164,14 @@ own signatures, [generate a Path class for it with `@PathSource`](path_source.md
 | [`TrampolinePath<A>`](path_trampoline.md) | `Trampoline<A>` | None | **Deferred** | Stack-safe recursion |
 | [`FreePath<F, A>`](path_free.md) | `Free<F, A>` | None | Interpreted | DSL building |
 | [`FreeApPath<F, A>`](path_freeap.md) | `FreeAp<F, A>` | None | Interpreted | Applicative DSLs |
+| [`CompletableFuturePath<A>`](../monads/cf_monad.md#on-a-completablefuturepath) | `CompletableFuture<A>` | `Exception` | Already running | Async work from a `CompletableFuture` API |
+| [`LazyPath<A>`](../monads/lazy_monad.md#on-a-lazypath) | `Lazy<A>` | None | **Deferred**, then cached | A value computed once, on first use |
+| [`ReaderPath<R, A>`](../monads/reader_monad.md#on-a-readerpath) | `Reader<R, A>` | None | **Deferred** until given an environment | Dependency injection |
+| [`WithStatePath<S, A>`](../monads/state_monad.md#on-a-withstatepath) | `State<S, A>` | None | **Deferred** until given a start state | Stateful computation |
+| [`WriterPath<W, A>`](../monads/writer_monad.md#on-a-writerpath) | `Writer<W, A>` | None | Immediate | Logging and audit trails |
+| [`ListPath<A>`](../monads/list_monad.md#every-combination-or-position-by-position) | `List<A>` | None | Immediate | Batch processing, zipped by position |
+| [`NonDetPath<A>`](../monads/list_monad.md#every-way-to-ship-an-order) | `List<A>` | None | Immediate | Every combination of choices |
+| [`StreamPath<A>`](../monads/stream_monad.md#on-a-streampath) | `Stream<A>` | None | **Deferred**, and can run again | A sequence you can run more than once |
 
 ---
 
@@ -176,6 +184,7 @@ These types wrap values and evaluate operations immediately:
 - **[MaybePath](path_maybe.md)** - For values that might be absent
 - **[OptionalPath](path_optional.md)** - Bridge to Java's `Optional`
 - **[IdPath](path_id.md)** - Always contains a value (identity)
+- **[WriterPath](../monads/writer_monad.md#on-a-writerpath)** - A value with the log that produced it
 
 ### Error Handling (Immediate Evaluation)
 
@@ -185,6 +194,7 @@ These types handle failures with different strategies:
 - **[TryPath](path_try.md)** - Exception-based errors
 - **[ValidationPath](path_validation.md)** - Accumulate all errors
 - **[EitherOrBothPath](path_either_or_both.md)** - Success that can still carry non-fatal warnings
+- **[CompletableFuturePath](../monads/cf_monad.md#on-a-completablefuturepath)** - Async work already running, which fails with an exception
 
 ### Deferred Computation
 
@@ -195,6 +205,17 @@ These types describe computations without executing them:
 - **[VResultPath](path_vresult.md)** - Async work with a typed domain error (`VTask<Either<E, A>>`)
 - **[VStreamPath](path_vstream.md)** - Lazy pull-based streaming of effectful elements
 - **[TrampolinePath](path_trampoline.md)** - Stack-safe recursion
+- **[LazyPath](../monads/lazy_monad.md#on-a-lazypath)** - Computed once, on first use, then cached
+- **[ReaderPath](../monads/reader_monad.md#on-a-readerpath)** - Runs when given an environment
+- **[WithStatePath](../monads/state_monad.md#on-a-withstatepath)** - Runs from a start state, and threads it through each step
+
+### Sequences
+
+These types hold many values:
+
+- **[ListPath](../monads/list_monad.md#every-combination-or-position-by-position)** - A list, zipped by position
+- **[NonDetPath](../monads/list_monad.md#every-way-to-ship-an-order)** - A list of choices, combined in every way
+- **[StreamPath](../monads/stream_monad.md#on-a-streampath)** - A sequence that can run more than once
 
 ### DSL Building
 
@@ -222,6 +243,7 @@ These types support building domain-specific languages:
 | Async operation with a typed error | `VResultPath` | Virtual threads plus a typed error channel |
 | Lazy streaming of effectful elements | `VStreamPath` | Pull-based, infinite-safe, backpressure |
 | Need ALL validation errors | `ValidationPath` | Error accumulation |
+| Success that still carries warnings | `EitherOrBothPath` | Non-fatal warnings kept beside the value |
 | Bridging Java's Optional | `OptionalPath` | Stdlib compatibility |
 | Always succeeds, pure value | `IdPath` | Generic/testing contexts |
 | Custom monad | `GenericPath` | Universal escape hatch |
@@ -229,6 +251,14 @@ These types support building domain-specific languages:
 | Deep recursion without stack overflow | `TrampolinePath` | Stack-safe trampolining |
 | DSL with sequential operations | `FreePath` | Interpretable programs |
 | DSL with independent operations | `FreeApPath` | Static analysis, parallel |
+| Async work from a `CompletableFuture` API | `CompletableFuturePath` | Recovery and timeouts on a future already running |
+| A value to compute once, only if needed | `LazyPath` | Cached on first use |
+| Configuration that every step reads | `ReaderPath` | The environment is passed once, at the end |
+| State carried from step to step | `WithStatePath` | No mutable variable |
+| A log or audit trail beside the result | `WriterPath` | Output combined by a `Monoid` |
+| A list of results, zipped by position | `ListPath` | Batch processing |
+| Every combination of choices | `NonDetPath` | Non-deterministic search |
+| A sequence to run more than once | `StreamPath` | A fresh stream for each run |
 
 The choice isn't always obvious, and that's fine. You can convert between
 types as your needs evolve (`MaybePath` to `EitherPath` when you need error

@@ -103,6 +103,7 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
   private static final String HKJ_HTTP_CLIENT = "org.higherkindedj.spring.client.HkjHttpClient";
   private static final String ON_STATUS = "org.higherkindedj.spring.client.OnStatus";
   private static final String ON_STATUSES = "org.higherkindedj.spring.client.OnStatuses";
+  private static final String IDEMPOTENT = "org.higherkindedj.spring.client.Idempotent";
 
   /** How a type javac could not resolve is reported, as the processor's other diagnostics say. */
   private static final String NOT_ON_CLASSPATH =
@@ -116,6 +117,10 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
       ClassName.get("org.higherkindedj.spring.client", "HkjClientExchange");
   private static final ClassName DECODER_FACTORY =
       ClassName.get("org.higherkindedj.spring.client", "ResponseErrorDecoderFactory");
+  private static final ClassName EXCHANGE_RETRY =
+      ClassName.get("org.higherkindedj.spring.client", "ExchangeRetry");
+  private static final ClassName GENERATED_HTTP_CLIENT =
+      ClassName.get("org.higherkindedj.spring.client", "GeneratedHttpClient");
   private static final ClassName RESPONSE_ENTITY =
       ClassName.get("org.springframework.http", "ResponseEntity");
   private static final ClassName CONFIGURATION =
@@ -341,6 +346,15 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
         processingEnv.getElementUtils().getPackageOf(iface).getQualifiedName().toString();
     List<ReturnInfo> infos = new ArrayList<>();
     HttpExchanges.Inherited inherited = inheritedBy(iface);
+    // Spring reads the type-level @HttpExchange from the native interface, which carries the
+    // client's own type-level annotations and, where it has none, those of a base
+    List<AnnotationMirror> typeLevel =
+        Stream.concat(
+                copiedAnnotationsOf(iface).stream(),
+                inherited instanceof HttpExchanges.Found found
+                    ? found.annotations().stream()
+                    : Stream.empty())
+            .toList();
     List<List<ClientMethod>> groups =
         ClientMethods.inheritedBy(
             iface, processingEnv.getElementUtils(), processingEnv.getTypeUtils());
@@ -356,7 +370,7 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
         namesLost |= refusesLostBindingNames(iface, declaration);
       }
       // A lost name makes two declarations differ; its own refusal says why.
-      if (namesLost || refusesDivergentDeclarations(iface, declarations, packageName)) {
+      if (namesLost || refusesDivergentDeclarations(iface, declarations, typeLevel, packageName)) {
         valid = false;
       }
     }
@@ -403,15 +417,14 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
       return true;
     }
 
-    List<AnnotationMirror> inheritedExchange =
-        inherited instanceof HttpExchanges.Found found ? found.annotations() : List.of();
     if (!writeFile(
             packageName,
-            buildNativeInterface(iface, nativeName, typeVars, groups, infos, inheritedExchange),
+            buildNativeInterface(iface, nativeName, typeVars, groups, infos, typeLevel),
             iface)
         || !writeFile(
             packageName,
-            buildFacade(iface, nativeName, nativeType, facadeName, typeVars, groups, infos),
+            buildFacade(
+                iface, nativeName, nativeType, facadeName, typeVars, groups, infos, typeLevel),
             iface)) {
       return true;
     }
@@ -456,7 +469,7 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
       List<TypeVariableName> typeVars,
       List<List<ClientMethod>> groups,
       List<ReturnInfo> infos,
-      List<AnnotationMirror> inheritedExchange) {
+      List<AnnotationMirror> typeLevel) {
     String packageName = nativeName.packageName();
     TypeSpec.Builder builder =
         TypeSpec.interfaceBuilder(nativeName)
@@ -472,8 +485,6 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
     // Spring proxies the native interface, which extends nothing, so a client with no type-level
     // @HttpExchange of its own is given those Spring would have read from its bases.
     Elements elements = processingEnv.getElementUtils();
-    List<AnnotationMirror> typeLevel =
-        Stream.concat(copiedAnnotationsOf(iface).stream(), inheritedExchange.stream()).toList();
     builder.addAnnotations(
         AnnotationSpecs.copiesOf(typeLevel, packageName, elements, drawnByTypeParameters(iface)));
 
@@ -525,7 +536,8 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
       ClassName facadeName,
       List<TypeVariableName> typeVars,
       List<List<ClientMethod>> groups,
-      List<ReturnInfo> infos) {
+      List<ReturnInfo> infos,
+      List<AnnotationMirror> typeLevel) {
     String packageName = facadeName.packageName();
     Elements elements = processingEnv.getElementUtils();
     List<ClientMethod> methods = groups.stream().map(List::getFirst).toList();
@@ -538,23 +550,38 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
                 drawnByVarargsOverrides(iface, groups))
             .flatMap(Set::stream)
             .collect(Lint.inNameOrder());
+    TypeName facadeType = parameterise(facadeName, typeVars);
     TypeSpec.Builder builder =
         TypeSpec.classBuilder(facadeName)
             .addOriginatingElement(iface)
+            // The facade inherits the client's member types, so a top-level type it imports by the
+            // same simple name, such as a nested Objects, is written qualified
+            .avoidClashesWithNestedClasses(iface)
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
             .addAnnotation(GENERATED)
             .addAnnotations(AnnotationSpecs.suppressing(classDrawn, List.of()))
             .addTypeVariables(typeVars)
             .addSuperinterface(parameterise(ClassName.get(iface), typeVars))
+            .addSuperinterface(ParameterizedTypeName.get(GENERATED_HTTP_CLIENT, facadeType))
             .addJavadoc("Generated Effect-Path client. Do not edit.\n")
-            .addField(nativeType, "http", Modifier.PRIVATE, Modifier.FINAL);
+            .addField(nativeType, "http", Modifier.PRIVATE, Modifier.FINAL)
+            .addField(EXCHANGE_RETRY, "retry", Modifier.PRIVATE, Modifier.FINAL);
 
     MethodSpec.Builder constructor =
         MethodSpec.constructorBuilder()
             .addModifiers(Modifier.PUBLIC)
             .addParameter(nativeType, "http")
             .addParameter(DECODER_FACTORY, "decoderFactory")
-            .addStatement("this.http = http");
+            .addStatement("this.http = http")
+            .addStatement("this.retry = $T.none()", EXCHANGE_RETRY);
+    // A copy that repeats as a retry says shares every other field with the client it copies
+    MethodSpec.Builder copy =
+        MethodSpec.constructorBuilder()
+            .addModifiers(Modifier.PRIVATE)
+            .addParameter(facadeType, "client")
+            .addParameter(EXCHANGE_RETRY, "retry")
+            .addStatement("this.http = client.http")
+            .addStatement("this.retry = retry");
 
     // Decoders are constructor-initialised final fields so the (stateless, thread-safe)
     // facade does not rebuild the decoder chain on every HTTP call.
@@ -594,6 +621,7 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
         constructorDrawn.addAll(drawnByWriting(List.of(error)));
       }
       constructor.addStatement("this.$L = $L", fieldName, decoderExpression(error, overrides));
+      copy.addStatement("this.$L = client.$L", fieldName, fieldName);
       decoderFields.add(fieldName);
     }
 
@@ -601,10 +629,24 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
         constructor
             .addAnnotations(AnnotationSpecs.suppressing(constructorDrawn, List.of()))
             .build());
+    builder.addMethod(copy.build());
+    builder.addMethod(
+        MethodSpec.methodBuilder("withExchangeRetry")
+            .addAnnotation(Override.class)
+            .addModifiers(Modifier.PUBLIC)
+            .returns(facadeType)
+            .addParameter(EXCHANGE_RETRY, "retry")
+            .addStatement(
+                "return new $T(this, $T.requireNonNull(retry, $S))",
+                facadeType,
+                Objects.class,
+                "retry must not be null")
+            .build());
 
     for (int i = 0; i < methods.size(); i++) {
       builder.addMethod(
-          buildFacadeMethod(iface, groups.get(i), infos.get(i), decoderFields.get(i), packageName));
+          buildFacadeMethod(
+              iface, groups.get(i), infos.get(i), decoderFields.get(i), typeLevel, packageName));
     }
     return builder.build();
   }
@@ -643,6 +685,7 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
       List<ClientMethod> declarations,
       ReturnInfo info,
       @Nullable String decoderField,
+      List<AnnotationMirror> typeLevel,
       String packageName) {
     Elements elements = processingEnv.getElementUtils();
     ClientMethod clientMethod = declarations.getFirst();
@@ -675,7 +718,12 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
     }
     facadeMethod.varargs(varargs);
 
-    CodeBlock call = CodeBlock.of("() -> this.http.$L($L)", name, args);
+    // A method that is safe to repeat has its exchange repeated as the client's retry says
+    CodeBlock exchange = CodeBlock.of("() -> this.http.$L($L)", name, args);
+    CodeBlock call =
+        Idempotency.of(clientMethod, typeLevel, elements, processingEnv.getTypeUtils())
+            ? CodeBlock.of("this.retry.repeating($L)", exchange)
+            : exchange;
     facadeMethod.addStatement(
         switch (info.kind()) {
           case EITHER ->
@@ -1466,11 +1514,14 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
    * or promise one contract, and which one is the author's to say.
    */
   private boolean refusesDivergentDeclarations(
-      TypeElement iface, List<ClientMethod> declarations, String packageName) {
+      TypeElement iface,
+      List<ClientMethod> declarations,
+      List<AnnotationMirror> typeLevel,
+      String packageName) {
     ClientMethod first = declarations.getFirst();
-    Map<String, String> written = writtenParts(first, packageName);
+    Map<String, String> written = writtenParts(first, typeLevel, packageName);
     for (ClientMethod other : declarations.subList(1, declarations.size())) {
-      Map<String, String> otherWritten = writtenParts(other, packageName);
+      Map<String, String> otherWritten = writtenParts(other, typeLevel, packageName);
       Set<String> parts = new TreeSet<>(written.keySet());
       parts.addAll(otherWritten.keySet());
       Optional<String> differing =
@@ -1504,27 +1555,32 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
 
   /**
    * What the generated client writes for a method, part by part: its annotations, its
-   * {@code @OnStatus} overrides, its return type, its type parameters, and each parameter's type
-   * and annotations.
+   * {@code @OnStatus} overrides, whether a retrying client repeats it, its return type, its type
+   * parameters, and each parameter's type and annotations.
    *
    * <p>Each part is read as the generated client means it rather than as it is spelt. A parameter's
    * name counts only where the processor injects it into a binding annotation. The overrides count
    * as the status-to-error map the decoder builds, the last one for a status winning, whatever
-   * order they are written in, and not at all on a {@code MaybePath}, which builds no decoder. The
-   * method's own type variables count by position, so {@code <X> X get()} and {@code <Y> Y get()},
-   * one method to javac, are alike. Whether the last parameter is varargs is no part: the generated
-   * methods take varargs where any declaration does, as {@link ClientMethods#takesVarargs} says,
-   * and that accepts a call written for either. A {@code @SuppressWarnings} on the method or a
-   * parameter is no part, as an {@code @Override} is none: each generated declaration suppresses
-   * what it draws.
+   * order they are written in, and not at all on a {@code MaybePath}, which builds no decoder. An
+   * {@code @Idempotent} counts as what it makes of the method, so one that says what the HTTP
+   * method already does is no part. The method's own type variables count by position, so {@code
+   * <X> X get()} and {@code <Y> Y get()}, one method to javac, are alike. Whether the last
+   * parameter is varargs is no part: the generated methods take varargs where any declaration does,
+   * as {@link ClientMethods#takesVarargs} says, and that accepts a call written for either. A
+   * {@code @SuppressWarnings} on the method or a parameter is no part, as an {@code @Override} is
+   * none: each generated declaration suppresses what it draws.
    */
-  private Map<String, String> writtenParts(ClientMethod method, String packageName) {
+  private Map<String, String> writtenParts(
+      ClientMethod method, List<AnnotationMirror> typeLevel, String packageName) {
     Map<String, String> parts = new TreeMap<>();
     List<? extends AnnotationMirror> methodAnnotations =
         method.element().getAnnotationMirrors().stream()
             .filter(
                 mirror ->
-                    !isOverride(mirror) && !isSuppressWarnings(mirror) && !isStatusOverride(mirror))
+                    !isOverride(mirror)
+                        && !isSuppressWarnings(mirror)
+                        && !isStatusOverride(mirror)
+                        && !isIdempotent(mirror))
             .filter(mirror -> isCopied(mirror, method.element(), packageName))
             .toList();
     for (AnnotationMirror mirror : methodAnnotations) {
@@ -1537,11 +1593,14 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
       }
       parts.put("the method's @OnStatus overrides", overrides.toString());
     }
+    Elements elements = processingEnv.getElementUtils();
+    parts.put(
+        "whether a retrying client repeats the method",
+        String.valueOf(Idempotency.of(method, typeLevel, elements, processingEnv.getTypeUtils())));
     List<String> ownVariables =
         method.element().getTypeParameters().stream()
             .map(parameter -> parameter.getSimpleName().toString())
             .toList();
-    Elements elements = processingEnv.getElementUtils();
     parts.put(
         "the method's return type",
         positional(method.returnTypeName(packageName, elements), ownVariables));
@@ -1701,6 +1760,10 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
   /** A method as its interface declares it, such as {@code Repo.get(ID)}, for a diagnostic. */
   private static String qualifiedMethodName(ClientMethod method) {
     return method.declaring().getSimpleName() + "." + method.element();
+  }
+
+  private static boolean isIdempotent(AnnotationMirror mirror) {
+    return qualifiedName((DeclaredType) mirror.getAnnotationType()).equals(IDEMPOTENT);
   }
 
   private static boolean isOverride(AnnotationMirror mirror) {
@@ -2110,7 +2173,8 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
     String qualified = qualifiedName((DeclaredType) mirror.getAnnotationType());
     return qualified.equals(HKJ_HTTP_CLIENT)
         || qualified.equals(ON_STATUS)
-        || qualified.equals(ON_STATUSES);
+        || qualified.equals(ON_STATUSES)
+        || qualified.equals(IDEMPOTENT);
   }
 
   /**

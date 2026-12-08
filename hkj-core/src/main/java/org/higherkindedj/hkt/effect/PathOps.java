@@ -22,6 +22,7 @@ import org.higherkindedj.hkt.trymonad.Try;
 import org.higherkindedj.hkt.validated.Validated;
 import org.higherkindedj.hkt.vtask.Par;
 import org.higherkindedj.hkt.vtask.VTask;
+import org.higherkindedj.hkt.vtask.VTaskExecutionException;
 import org.higherkindedj.optics.Each;
 import org.higherkindedj.optics.util.Traversals;
 import org.jspecify.annotations.NonNull;
@@ -1085,6 +1086,10 @@ public final class PathOps {
    * <p>All IOPaths are executed concurrently using CompletableFuture. If any IOPath fails, the
    * result fails with that exception.
    *
+   * <p>If the calling thread is interrupted while it waits, the path fails with a {@link
+   * VTaskExecutionException} whose cause is the {@link InterruptedException}, with the interrupt
+   * status set.
+   *
    * @param paths the IOPaths to execute in parallel; must not be null or contain nulls, and is
    *     copied when this method is called
    * @param <A> the element type
@@ -1111,7 +1116,7 @@ public final class PathOps {
                 return futures.stream().map(CompletableFuture::join).toList();
               } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-                throw new RuntimeException("Parallel execution interrupted", e);
+                throw new VTaskExecutionException("Parallel execution interrupted", e);
               } catch (ExecutionException e) {
                 Throwable cause = e.getCause();
                 if (cause instanceof RuntimeException re) {
@@ -1140,6 +1145,10 @@ public final class PathOps {
 
   /**
    * Combines three IOPaths in parallel.
+   *
+   * <p>If the calling thread is interrupted while it waits, the path fails with a {@link
+   * VTaskExecutionException} whose cause is the {@link InterruptedException}, with the interrupt
+   * status set.
    *
    * @param first the first IOPath; must not be null
    * @param second the second IOPath; must not be null
@@ -1176,7 +1185,7 @@ public final class PathOps {
                     "combiner must not return null");
               } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-                throw new RuntimeException("Parallel execution interrupted", e);
+                throw new VTaskExecutionException("Parallel execution interrupted", e);
               } catch (ExecutionException e) {
                 Throwable cause = e.getCause();
                 if (cause instanceof RuntimeException re) {
@@ -1189,6 +1198,10 @@ public final class PathOps {
 
   /**
    * Combines four IOPaths in parallel.
+   *
+   * <p>If the calling thread is interrupted while it waits, the path fails with a {@link
+   * VTaskExecutionException} whose cause is the {@link InterruptedException}, with the interrupt
+   * status set.
    *
    * @param first the first IOPath; must not be null
    * @param second the second IOPath; must not be null
@@ -1230,7 +1243,7 @@ public final class PathOps {
                     "combiner must not return null");
               } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-                throw new RuntimeException("Parallel execution interrupted", e);
+                throw new VTaskExecutionException("Parallel execution interrupted", e);
               } catch (ExecutionException e) {
                 Throwable cause = e.getCause();
                 if (cause instanceof RuntimeException re) {
@@ -1249,6 +1262,10 @@ public final class PathOps {
    *
    * <p>When at least one path is statically known, prefer the {@link #raceIO(NonEmptyList)}
    * overload, which is total and never throws {@link IllegalArgumentException}.
+   *
+   * <p>If the calling thread is interrupted while it waits, the path fails with a {@link
+   * VTaskExecutionException} whose cause is the {@link InterruptedException}, with the interrupt
+   * status set.
    *
    * @param paths the IOPaths to race; must not be null, empty or contain nulls, and is copied when
    *     this method is called
@@ -1274,6 +1291,10 @@ public final class PathOps {
    *
    * <p>The {@link NonEmptyList} guarantees at least one path, so this overload is total: there is
    * no empty case to guard and it never throws {@link IllegalArgumentException}.
+   *
+   * <p>If the calling thread is interrupted while it waits, the path fails with a {@link
+   * VTaskExecutionException} whose cause is the {@link InterruptedException}, with the interrupt
+   * status set.
    *
    * @param paths the non-empty IOPaths to race; must not be null
    * @param <A> the element type
@@ -1326,7 +1347,7 @@ public final class PathOps {
                 return result.get();
               } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-                throw new RuntimeException("Race interrupted", e);
+                throw new VTaskExecutionException("Race interrupted", e);
               } catch (ExecutionException e) {
                 Throwable cause = e.getCause();
                 if (cause instanceof RuntimeException re) {

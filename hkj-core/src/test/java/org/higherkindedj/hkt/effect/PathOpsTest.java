@@ -12,6 +12,7 @@ import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
@@ -19,6 +20,7 @@ import java.util.stream.IntStream;
 import org.awaitility.Awaitility;
 import org.higherkindedj.hkt.Semigroup;
 import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
+import org.higherkindedj.hkt.vtask.VTaskExecutionException;
 import org.higherkindedj.optics.Each;
 import org.higherkindedj.optics.each.EachInstances;
 import org.higherkindedj.optics.util.Traversals;
@@ -1695,6 +1697,7 @@ class PathOpsTest {
       CountDownLatch started = new CountDownLatch(1);
       CountDownLatch canProceed = new CountDownLatch(1);
       AtomicReference<Throwable> caught = new AtomicReference<>();
+      AtomicBoolean statusSet = new AtomicBoolean();
 
       // Create an IOPath that blocks until we signal
       List<IOPath<Integer>> paths =
@@ -1720,6 +1723,7 @@ class PathOpsTest {
                   result.unsafeRun();
                 } catch (Throwable t) {
                   caught.set(t);
+                  statusSet.set(Thread.currentThread().isInterrupted());
                 }
               });
 
@@ -1730,7 +1734,10 @@ class PathOpsTest {
 
       assertThat(testThread.isAlive()).isFalse();
       // The exception should be propagated
-      assertThat(caught.get()).isInstanceOf(RuntimeException.class);
+      assertThat(caught.get())
+          .isInstanceOf(VTaskExecutionException.class)
+          .hasCauseInstanceOf(InterruptedException.class);
+      assertThat(statusSet).as("the interrupt status is set").isTrue();
     }
 
     @Test
