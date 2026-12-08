@@ -143,7 +143,12 @@ public interface IO<A> extends IOKind<A> {
    */
   default <B> IO<B> map(Function<? super A, ? extends B> f) {
     Validation.function().require(f, "f", MAP);
-    return () -> Objects.requireNonNull(f.apply(this.unsafeRunSync()), "f must not return null");
+    // Through flatMap, so a long chain of maps runs in FlatMappedIO's loop
+    return flatMap(
+        a -> {
+          B b = Objects.requireNonNull(f.apply(a), "f must not return null");
+          return () -> b;
+        });
   }
 
   /**

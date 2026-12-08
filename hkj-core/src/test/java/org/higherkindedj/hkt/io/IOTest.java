@@ -4,11 +4,18 @@ package org.higherkindedj.hkt.io;
 
 import static org.assertj.core.api.Assertions.*;
 import static org.higherkindedj.hkt.assertions.IOAssert.assertThatIO;
+import static org.higherkindedj.hkt.io.IOKindHelper.IO_OP;
+import static org.higherkindedj.hkt.list.ListKindHelper.LIST;
 
+import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.stream.IntStream;
+import org.higherkindedj.hkt.Kind;
 import org.higherkindedj.hkt.Unit;
 import org.higherkindedj.hkt.exception.KindUnwrapException;
+import org.higherkindedj.hkt.list.ListKind;
+import org.higherkindedj.hkt.list.ListTraverse;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -803,6 +810,32 @@ class IOTest {
       final IO<Integer> finalIo = io;
       // This will StackOverflow with the current implementation
       assertThat(finalIo.unsafeRunSync()).isEqualTo(20_000);
+    }
+
+    @Test
+    @DisplayName("deeply chained map should not StackOverflow")
+    void deepMapChainShouldNotOverflow() {
+      IO<Integer> io = IO.delay(() -> 0);
+      for (int i = 0; i < 100_000; i++) {
+        io = io.map(n -> n + 1);
+      }
+
+      assertThat(io.unsafeRunSync()).isEqualTo(100_000);
+    }
+
+    @Test
+    @DisplayName("traversing a long list into IO should not StackOverflow")
+    void longTraverseShouldNotOverflow() {
+      List<Integer> numbers = IntStream.range(0, 100_000).boxed().toList();
+
+      Kind<IOKind.Witness, Kind<ListKind.Witness, Integer>> traversed =
+          ListTraverse.INSTANCE.traverse(
+              IOMonad.INSTANCE, n -> IO_OP.widen(IO.delay(() -> n + 1)), LIST.widen(numbers));
+
+      assertThat(LIST.narrow(IO_OP.narrow(traversed).unsafeRunSync()))
+          .hasSize(100_000)
+          .startsWith(1, 2)
+          .endsWith(100_000);
     }
   }
 }
