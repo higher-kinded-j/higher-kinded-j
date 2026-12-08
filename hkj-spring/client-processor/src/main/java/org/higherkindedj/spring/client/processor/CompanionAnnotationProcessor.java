@@ -13,8 +13,8 @@ import javax.lang.model.element.TypeElement;
 
 /**
  * Claims the hkj annotations {@link HkjHttpClientProcessor} reads or writes without naming them:
- * {@code @OnStatus} and {@code @OnStatuses} on a client interface's methods, and the
- * {@code @Generated} marker on every client it generates.
+ * {@code @OnStatus}, {@code @OnStatuses} and {@code @Idempotent} on a client interface's methods,
+ * and the {@code @Generated} marker on every client it generates.
  *
  * <p>javac reports an annotation no processor claims under {@code -Xlint:processing}. Claiming
  * these keeps hkj's names out of that report; the Spring annotations a client carries, such as
@@ -25,6 +25,7 @@ import javax.lang.model.element.TypeElement;
 @AutoService(Processor.class)
 @SupportedAnnotationTypes({
   "org.higherkindedj.optics.annotations.Generated",
+  "org.higherkindedj.spring.client.Idempotent",
   "org.higherkindedj.spring.client.OnStatus",
   "org.higherkindedj.spring.client.OnStatuses"
 })

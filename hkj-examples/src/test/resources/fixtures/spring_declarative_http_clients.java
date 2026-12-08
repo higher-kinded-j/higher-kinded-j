@@ -15,6 +15,7 @@ import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import java.io.InputStream;
 import java.time.Duration;
+import org.higherkindedj.hkt.Unit;
 import org.higherkindedj.hkt.effect.EitherPath;
 import org.higherkindedj.hkt.effect.VStreamPath;
 import org.higherkindedj.hkt.effect.VTaskPath;
@@ -24,17 +25,18 @@ import org.higherkindedj.hkt.resilience.RetryAfterHint;
 import org.higherkindedj.hkt.resilience.RetryPolicy;
 import org.higherkindedj.spring.client.HkjClientExchange;
 import org.higherkindedj.spring.client.HkjHttpClient;
+import org.higherkindedj.spring.client.HkjHttpClients;
+import org.higherkindedj.spring.client.Idempotent;
 import org.higherkindedj.spring.client.OnStatus;
-import org.higherkindedj.spring.client.ResponseErrorDecodeException;
 import org.springframework.stereotype.Service;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
 import org.springframework.web.service.annotation.GetExchange;
 import org.springframework.web.service.annotation.HttpExchange;
 import org.springframework.web.service.annotation.PostExchange;
+import org.springframework.web.service.annotation.PutExchange;
 import tools.jackson.databind.json.JsonMapper;
 
 /** The reader's own DTO and the envelope error the generated client decodes into. */

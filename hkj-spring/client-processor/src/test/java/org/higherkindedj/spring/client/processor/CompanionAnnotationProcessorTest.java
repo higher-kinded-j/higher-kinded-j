@@ -41,10 +41,14 @@ class CompanionAnnotationProcessorTest {
   private static final List<String> HKJ_ANNOTATIONS =
       List.of(
           "org.higherkindedj.optics.annotations.Generated",
+          "org.higherkindedj.spring.client.Idempotent",
           "org.higherkindedj.spring.client.OnStatus",
           "org.higherkindedj.spring.client.OnStatuses");
 
-  /** One method overrides a status once, and one twice, which javac holds as the container. */
+  /**
+   * One method overrides a status once, and one twice, which javac holds as the container, and says
+   * it is not safe to repeat.
+   */
   private static final JavaFileObject USER_API =
       JavaFileObjects.forSourceString(
           "com.example.UserApi",
@@ -53,6 +57,7 @@ class CompanionAnnotationProcessorTest {
 
           import org.higherkindedj.hkt.effect.EitherPath;
           import org.higherkindedj.spring.client.HkjHttpClient;
+          import org.higherkindedj.spring.client.Idempotent;
           import org.higherkindedj.spring.client.OnStatus;
           import org.springframework.web.bind.annotation.PathVariable;
           import org.springframework.web.service.annotation.GetExchange;
@@ -66,6 +71,7 @@ class CompanionAnnotationProcessorTest {
             EitherPath<ApiErr, UserDto> getUser(@PathVariable String id);
 
             @GetExchange("/{id}/owner")
+            @Idempotent(false)
             @OnStatus(value = 404, error = NotFound.class)
             @OnStatus(value = 409, error = Conflict.class)
             EitherPath<ApiErr, UserDto> getOwner(@PathVariable String id);

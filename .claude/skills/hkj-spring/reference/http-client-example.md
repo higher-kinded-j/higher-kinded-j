@@ -152,7 +152,7 @@ Precedence: `@OnStatus` (per method) beats the global mapping beats the declared
 
 ## Resilience (the VTaskPath variant)
 
-`VTaskPath` defers the call onto a virtual thread, so the resilience combinators compose. A POST is not safe to repeat; to retry a GET as long as a server's `Retry-After` asks, see "Resilience, Retry-After, SSE" in the skill's SKILL.md:
+`VTaskPath` defers the call onto a virtual thread, so the resilience combinators compose. To retry a client's GETs and send its POSTs once, give it to `HkjHttpClients.withRetry`, as "Resilience, Retry-After, SSE" in the skill's SKILL.md shows. A POST is not safe to repeat, so this one gets a breaker and a timeout:
 
 <!-- verify -->
 ```java
