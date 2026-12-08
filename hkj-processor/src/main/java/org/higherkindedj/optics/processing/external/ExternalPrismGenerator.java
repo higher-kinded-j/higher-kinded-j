@@ -10,6 +10,7 @@ import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
 import javax.lang.model.util.Elements;
+import javax.lang.model.util.Types;
 import org.higherkindedj.optics.Prism;
 import org.higherkindedj.optics.processing.internal.GeneratedNames;
 import org.higherkindedj.optics.processing.internal.SubtypePrismGenerator;
@@ -27,17 +28,20 @@ public class ExternalPrismGenerator {
 
   private final ProcessingEnvironment env;
   private final Messager messager;
+  private final Types types;
   private final Elements elements;
 
   /**
    * Creates a new ExternalPrismGenerator.
    *
    * @param env the processing environment, whose filer writes the generated files, whose messager
-   *     reports diagnostics, and whose element utilities read whether a type-use annotation the
-   *     prisms restate is deprecated
+   *     reports diagnostics, whose element utilities read whether a type-use annotation the prisms
+   *     restate is deprecated, and whose type utilities read a class value against its member's
+   *     bound
    */
   public ExternalPrismGenerator(ProcessingEnvironment env) {
     this.env = env;
+    this.types = env.getTypeUtils();
     this.elements = env.getElementUtils();
     this.messager = env.getMessager();
   }
@@ -68,7 +72,7 @@ public class ExternalPrismGenerator {
     for (TypeElement subtype : analysis.permittedSubtypes()) {
       MethodSpec prism =
           SubtypePrismGenerator.prismMethodFor(
-              elements, messager, "@ImportOptics", sealedInterface, subtype, targetPackage);
+              types, elements, messager, "@ImportOptics", sealedInterface, subtype, targetPackage);
       if (prism != null) {
         prismsClassBuilder.addMethod(prism);
       }

@@ -1,0 +1,236 @@
+// Copyright (c) 2025 - 2026 Magnus Smith
+// Licensed under the MIT License. See LICENSE.md in the project root for license information.
+package org.higherkindedj.spring.client.processor;
+
+import com.palantir.javapoet.AnnotationSpec;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Stream;
+import javax.lang.model.element.AnnotationMirror;
+import javax.lang.model.element.Element;
+import javax.lang.model.element.TypeElement;
+import javax.lang.model.type.DeclaredType;
+import javax.lang.model.type.TypeKind;
+import javax.lang.model.util.Elements;
+import javax.lang.model.util.Types;
+import org.higherkindedj.spring.client.HkjHttpClient;
+import org.higherkindedj.spring.client.Idempotent;
+import org.higherkindedj.spring.client.OnStatus;
+import org.higherkindedj.spring.client.OnStatuses;
+
+/**
+ * What the generated client does with each annotation a declaration it restates carries, decided
+ * once for every place that asks: the copy onto the generated declaration, the refusal of a client
+ * that cannot have one, the wait for a later round, and the comparison of two declarations of one
+ * method, which counts what the copy writes.
+ *
+ * <p>The decision is read from four things: whether the package the client is generated in can
+ * write the annotation, as {@link AnnotationSpecs#writabilityIn} reads it; whether the processor
+ * reads the annotation's type in place of copying it, or has no use for a copy where it would go;
+ * whether Spring could read it; and whether the declaration carrying it, its writer, was read from
+ * source or from a class file, as {@link ClassFiles#readFrom} says. A later round can resolve only
+ * what source names, and javac reports in source a name it could not resolve.
+ *
+ * @param targetPackage the package the client is generated in
+ * @param elements the round's element utilities
+ * @param types the round's type utilities
+ */
+record Copying(String targetPackage, Elements elements, Types types) {
+
+  private static final LeaveOff LEAVE_OFF = new LeaveOff();
+
+  /**
+   * The HKJ client meta-annotations, which the generated client acts on in place of carrying: the
+   * group it is wired into, the statuses its decoder reads as errors, and whether a retrying client
+   * repeats a method.
+   */
+  private static final Set<String> READ_IN_PLACE =
+      Set.of(
+          HkjHttpClient.class.getCanonicalName(),
+          OnStatus.class.getCanonicalName(),
+          OnStatuses.class.getCanonicalName(),
+          Idempotent.class.getCanonicalName());
+
+  /** The compilation's class files, read through {@code elements}. */
+  ClassFiles classFiles() {
+    return new ClassFiles(elements);
+  }
+
+  /** What the generated client does with one annotation. */
+  sealed interface Decision permits Copy, LeaveOff, Refuse, Await {}
+
+  /**
+   * The annotation is written as it stands. Where a part of it is deprecated, the copy draws a
+   * warning the author never wrote, and {@code warnings} holds what it draws, in name order, which
+   * the generated declaration suppresses; it is empty for a clean copy.
+   */
+  record Copy(Set<Lint> warnings) implements Decision {
+
+    Copy {
+      warnings = warnings.stream().collect(Lint.inNameOrder());
+    }
+  }
+
+  /**
+   * The annotation is not written, and changes nothing Spring sends: the processor reads it in
+   * place of copying it, or has no use for a copy, as for an {@code @Override}; or it is one Spring
+   * never reads that the package cannot write, kept for the compiler alone.
+   */
+  record LeaveOff() implements Decision {}
+
+  /**
+   * The client is refused: Spring could read the annotation, so leaving it off would change the
+   * request, and the package cannot write it, for {@code reason}.
+   */
+  record Refuse(AnnotationSpecs.Refusable reason) implements Decision {}
+
+  /**
+   * The client waits for a later round to bring {@code name}, which the annotation names in source:
+   * a type javac could not resolve this round, or another version of one, or a value javac could
+   * not resolve. A copy read now would be left off, and an HKJ client meta-annotation, read in
+   * place of being copied, would give a wrong value: a group of {@code "<error>"}, or a status or
+   * an error class the processor cannot read.
+   *
+   * @param name what is waited for, as a report names it
+   * @param classValue whether it is a class set as a value, which javac hands over with no name, so
+   *     the name says only where it is set
+   */
+  record Await(String name, boolean classValue) implements Decision {}
+
+  /**
+   * What the generated client does with {@code annotation}, which {@code writer} carries and whose
+   * copy would be written at {@code place}. In order: one whose reading stops, in source, at
+   * something javac could not resolve, or at another version of a type, waits, whatever else is
+   * true of it; one the processor reads in place of copying is left off; one the package can write
+   * is copied; and one it cannot is refused where Spring could read it, and otherwise left off. The
+   * reading stops at the first part it cannot write, in the order {@link
+   * AnnotationSpecs#writabilityIn} reads them.
+   *
+   * <p>A type missing from the classpath, or another version of one, is the processor's to refuse
+   * only where a class file names it. So is a {@code @Target} constant this JDK lacks, which javac
+   * refuses itself where source carries it, so that one is left off there.
+   *
+   * @param annotation the annotation as the writer carries it
+   * @param place where its copy would be written
+   * @param writer the declaration that carries it: a type, or a method for the method and its
+   *     parameters
+   * @return the decision
+   */
+  Decision decide(AnnotationMirror annotation, AnnotationSpecs.Place place, Element writer) {
+    AnnotationSpecs.Writability writability =
+        AnnotationSpecs.writabilityIn(annotation, place, targetPackage, elements, types);
+    boolean fromSource = !classFiles().readFrom(writer);
+    return switch (writability) {
+      // javac hands over a value it could not resolve as this mark only in source; a class file
+      // holds what it names, resolved or not.
+      case AnnotationSpecs.Unresolved(String annotationType, String member, boolean takesClass) ->
+          new Await("a value of @" + annotationType + "'s " + member, takesClass);
+      case AnnotationSpecs.Missing(String named, Optional<String> _) when fromSource ->
+          new Await(named, false);
+      case AnnotationSpecs.Skewed(String type, String _) when fromSource -> new Await(type, false);
+      // javac refuses this one itself where the source carries it, and no round brings a constant.
+      case AnnotationSpecs.UnknownTargetKind _ when fromSource -> LEAVE_OFF;
+      case AnnotationSpecs.Writability _ when readInPlace(annotation, place) -> LEAVE_OFF;
+      case AnnotationSpecs.Writable(Set<Lint> warnings) -> new Copy(warnings);
+      case AnnotationSpecs.Refusable reason ->
+          seenBySpring(annotation, writer) ? new Refuse(reason) : LEAVE_OFF;
+    };
+  }
+
+  /**
+   * The annotations one generated declaration carries: each of {@code carried} that the client
+   * copies, written by {@code copy}. The warnings their deprecated parts would draw there are
+   * suppressed on the declaration, together with {@code drawn}, what the rest of it draws, such as
+   * a deprecated method it overrides or a deprecated type it names.
+   *
+   * <p>The suppression covers the whole declaration, as {@code @SuppressWarnings} does. A
+   * deprecation belongs where the annotation is written, as javac reports it there, so the copy
+   * keeps the annotation, which Spring reads, and drops only the warning. The declaration's own
+   * suppression, a {@code @SuppressWarnings} it already carries, takes the categories in, since a
+   * declaration can carry only one.
+   *
+   * <p>One the client leaves off is not written. One it refuses or waits for is never met here,
+   * since nothing is generated for that client this round; met, it stops the client with an
+   * internal error in place of a copy that would change the request.
+   */
+  List<AnnotationSpec> copiesOf(
+      List<Carried> carried,
+      AnnotationSpecs.Place place,
+      Function<AnnotationMirror, AnnotationSpec> copy,
+      Set<Lint> drawn) {
+    record Copied(AnnotationMirror annotation, Copy decision) {}
+    List<Copied> copied =
+        carried.stream()
+            .flatMap(
+                one ->
+                    switch (decide(one.annotation(), place, one.writer())) {
+                      case Copy decision -> Stream.of(new Copied(one.annotation(), decision));
+                      case LeaveOff _ -> Stream.empty();
+                      case Refuse _, Await _ ->
+                          throw new IllegalStateException(
+                              "@"
+                                  + one.annotation().getAnnotationType()
+                                  + " reached the copy of"
+                                  + " a client that is refused or waits");
+                    })
+            .toList();
+    // In name order, as the enum declares them, so the copy reads the same on every run.
+    Set<Lint> warnings =
+        Stream.concat(
+                drawn.stream(), copied.stream().flatMap(one -> one.decision().warnings().stream()))
+            .collect(Lint.inNameOrder());
+    return AnnotationSpecs.suppressing(
+        warnings, copied.stream().map(one -> copy.apply(one.annotation())).toList());
+  }
+
+  /** An annotation, with the declaration that carries it. */
+  record Carried(AnnotationMirror annotation, Element writer) {
+
+    /** Each of a declaration's annotations, with the declaration. */
+    static List<Carried> by(Element writer, List<? extends AnnotationMirror> annotations) {
+      return annotations.stream().map(annotation -> new Carried(annotation, writer)).toList();
+    }
+  }
+
+  /**
+   * Whether Spring could read {@code missing}, an annotation type javac could not resolve, that
+   * {@code writer}'s annotations name: the writer's class file says, as {@link
+   * ClassFiles#keepsForTheCompilerAlone} reads it. One retained for the compiler alone cannot be.
+   */
+  boolean springCouldRead(Element writer, DeclaredType missing) {
+    return !classFiles().keepsForTheCompilerAlone(writer, missing);
+  }
+
+  /**
+   * Whether the processor reads an annotation in place of copying it, or has no use for a copy at
+   * {@code place}: an HKJ client meta-annotation, which it acts on instead; an {@code @Override},
+   * which would not compile on the native interface, as that extends nothing; and, on a method or a
+   * parameter, a {@code @SuppressWarnings}. Each generated method suppresses what it draws itself,
+   * so a copy would only add categories it does not draw, and a base read from a jar has lost the
+   * annotation, which has source retention; leaving it off makes the generated sources the same
+   * whether the base is alongside or in a jar. The client's own type-level one is copied, and what
+   * the native interface draws is merged into it.
+   */
+  private static boolean readInPlace(AnnotationMirror annotation, AnnotationSpecs.Place place) {
+    String type =
+        ((TypeElement) annotation.getAnnotationType().asElement()).getQualifiedName().toString();
+    return READ_IN_PLACE.contains(type)
+        || type.equals(Override.class.getCanonicalName())
+        || (place != AnnotationSpecs.Place.TYPE
+            && type.equals(SuppressWarnings.class.getCanonicalName()));
+  }
+
+  /**
+   * Whether Spring could read an annotation {@code writer} carries: one whose type is retained at
+   * run time, which Spring reads by reflection, or, for a type javac could not resolve, one {@link
+   * #springCouldRead} says it could.
+   */
+  private boolean seenBySpring(AnnotationMirror annotation, Element writer) {
+    DeclaredType type = annotation.getAnnotationType();
+    return type.getKind() == TypeKind.ERROR
+        ? springCouldRead(writer, type)
+        : HttpExchanges.retainedAtRunTime((TypeElement) type.asElement());
+  }
+}

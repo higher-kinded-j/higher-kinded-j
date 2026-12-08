@@ -21,6 +21,7 @@ import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeVariable;
 import javax.lang.model.util.ElementFilter;
 import javax.lang.model.util.Elements;
+import javax.lang.model.util.Types;
 import org.higherkindedj.optics.Prism;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
 
@@ -99,6 +100,7 @@ public final class SubtypePrismGenerator {
    * declaration instead would name variables the method never declares. An inner class of a generic
    * class is named under its enclosing class's arguments as well, as {@link #nameUnder} explains.
    *
+   * @param types the round's type utilities, which read a class value against its member's bound
    * @param elements the round's element utilities, which read a deprecation
    * @param messager the round's messager, for a rejection
    * @param tag the annotation tag naming the caller, for the diagnostic
@@ -108,6 +110,7 @@ public final class SubtypePrismGenerator {
    * @return the factory method, or null when the subtype was rejected and an error reported
    */
   public static MethodSpec prismMethodFor(
+      Types types,
       Elements elements,
       Messager messager,
       String tag,
@@ -117,7 +120,8 @@ public final class SubtypePrismGenerator {
 
     String methodName = ProcessorUtils.toMethodName(subtype.getSimpleName().toString());
     DeclaredType namedSumType = ProcessorUtils.sumTypeAsNamedBy(sumType, subtype);
-    TypeName sourceTypeName = ProcessorUtils.typeNameOf(elements, namedSumType, targetPackage);
+    TypeName sourceTypeName =
+        ProcessorUtils.typeNameOf(types, elements, namedSumType, targetPackage);
     if (rejectsUnboundParameter(messager, tag, sumType, subtype, namedSumType)) {
       return null;
     }
@@ -135,7 +139,7 @@ public final class SubtypePrismGenerator {
       return null;
     }
     TypeName subTypeName =
-        nameUnder(elements, (DeclaredType) subtype.asType(), declared, targetPackage);
+        nameUnder(types, elements, (DeclaredType) subtype.asType(), declared, targetPackage);
 
     ParameterizedTypeName prismTypeName =
         ParameterizedTypeName.get(ClassName.get(Prism.class), sourceTypeName, subTypeName);
@@ -161,7 +165,7 @@ public final class SubtypePrismGenerator {
 
     for (TypeParameterElement typeParameter : declared) {
       methodBuilder.addTypeVariable(
-          ProcessorUtils.typeVariableOf(elements, typeParameter, targetPackage));
+          ProcessorUtils.typeVariableOf(types, elements, typeParameter, targetPackage));
     }
 
     return methodBuilder
@@ -190,6 +194,7 @@ public final class SubtypePrismGenerator {
    * Prism<Shape, Shapes<?>.Circle>}. javac proves both casts, so neither draws a warning. An
    * {@code @InstanceOf} target is named the same way, by {@code InstanceOfNarrowing}.
    *
+   * @param types the round's type utilities, which read a class value against its member's bound
    * @param elements the round's element utilities, which read a deprecation
    * @param type the subtype's own type, or one of its enclosing types, as {@code asType()} gives
    *     it, so that every argument is a type variable of the class it belongs to
@@ -198,6 +203,7 @@ public final class SubtypePrismGenerator {
    * @return the name, with a wildcard wherever the clause binds nothing
    */
   private static TypeName nameUnder(
+      Types types,
       Elements elements,
       DeclaredType type,
       List<TypeParameterElement> declared,
@@ -209,13 +215,13 @@ public final class SubtypePrismGenerator {
             .map(
                 parameter ->
                     declared.contains(parameter)
-                        ? ProcessorUtils.typeVariableOf(elements, parameter, targetPackage)
+                        ? ProcessorUtils.typeVariableOf(types, elements, parameter, targetPackage)
                         : WildcardTypeName.subtypeOf(Object.class))
             .toList();
     // A static member, like a top-level type, has no enclosing instance type: javac reports a
     // NoType for it, and the element's own name is the whole of it.
     if (type.getEnclosingType() instanceof DeclaredType enclosing
-        && nameUnder(elements, enclosing, declared, targetPackage)
+        && nameUnder(types, elements, enclosing, declared, targetPackage)
             instanceof ParameterizedTypeName outer) {
       return outer.nestedClass(rawType.simpleName(), arguments);
     }

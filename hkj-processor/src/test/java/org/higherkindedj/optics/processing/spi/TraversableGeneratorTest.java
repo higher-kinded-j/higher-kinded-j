@@ -23,6 +23,7 @@ import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.ElementFilter;
 import javax.lang.model.util.Elements;
+import javax.lang.model.util.Types;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -169,7 +170,7 @@ class TraversableGeneratorTest {
     private final RecordComponentElement component = unread(RecordComponentElement.class);
     private final ClassName holder = ClassName.get("com.example", "Holder");
     private final GenerationContext context =
-        new GenerationContext("com.away", unread(Elements.class));
+        new GenerationContext("com.away", unread(Elements.class), unread(Types.class));
 
     @Test
     @DisplayName("reaches a generator that implements only the form with no context")

@@ -4,8 +4,11 @@ package org.higherkindedj.hkt.resilience;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Collections;
+import java.util.IdentityHashMap;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -42,10 +45,11 @@ import org.jspecify.annotations.Nullable;
  * with no retry; {@link #execute(RetryPolicy, Supplier)}, whose {@code Supplier} declares no
  * checked exception, wraps it in a {@code RuntimeException} and sets the interrupt status. A thread
  * interrupted before the next attempt starts stops the retry too: the interrupt status is set, and
- * {@link RetryExhaustedException} is thrown with the last attempt's exception as its cause. {@link
- * #retryTaskWithFallback} still falls back from that, with the status set, and {@link
- * #retryTaskWithRecovery} throws it rather than start its recovery task: a cancelled retry starts
- * no new work.
+ * {@link RetryExhaustedException} is thrown with the last attempt's exception as its cause. So does
+ * an attempt whose exception holds an {@code InterruptedException} among its causes, though the
+ * attempt cleared the interrupt status: the status is set again. {@link #retryTaskWithFallback}
+ * still falls back from that, with the status set, and {@link #retryTaskWithRecovery} throws it
+ * rather than start its recovery task: a cancelled retry starts no new work.
  *
  * @see RetryPolicy
  * @see RetryExhaustedException
@@ -252,10 +256,15 @@ public final class Retry {
           throw t;
         }
         if (attempts >= policy.maxAttempts()) {
+          // The last attempt's wrapped interrupt sets the status again too, so no recovery starts
+          if (reportsInterrupt(t)) {
+            Thread.currentThread().interrupt();
+          }
           throw RetryExhaustedException.of(t, policy.maxAttempts());
         }
-        // An interrupted thread stops here, before a retry is announced or waited for
-        if (Thread.currentThread().isInterrupted()) {
+        // An interrupted thread stops here, before a retry is announced or waited for, and so does
+        // an attempt that wrapped an InterruptedException and cleared the status
+        if (Thread.currentThread().isInterrupted() || reportsInterrupt(t)) {
           throw retryInterrupted(t, attempts);
         }
 
@@ -286,6 +295,20 @@ public final class Retry {
         }
       }
     }
+  }
+
+  // Whether an InterruptedException is among a failure's causes. Each cause is read once, so
+  // a chain that loops ends
+  private static boolean reportsInterrupt(Throwable failure) {
+    Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
+    for (@Nullable Throwable cause = failure;
+        cause != null && seen.add(cause);
+        cause = cause.getCause()) {
+      if (cause instanceof InterruptedException) {
+        return true;
+      }
+    }
+    return false;
   }
 
   // Sets the interrupt status again, and reports the retry as stopped by it

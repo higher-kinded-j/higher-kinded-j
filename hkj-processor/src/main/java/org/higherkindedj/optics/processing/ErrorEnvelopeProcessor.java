@@ -453,7 +453,10 @@ public class ErrorEnvelopeProcessor extends AbstractProcessor {
       args.add(
           first ? "($T) null" : ", ($T) null",
           ProcessorUtils.typeNameOf(
-              processingEnv.getElementUtils(), component.asType(), packageName));
+              processingEnv.getTypeUtils(),
+              processingEnv.getElementUtils(),
+              component.asType(),
+              packageName));
       first = false;
     }
     return FieldSpec.builder(
@@ -494,7 +497,10 @@ public class ErrorEnvelopeProcessor extends AbstractProcessor {
       String name = component.getSimpleName().toString();
       method.addParameter(
           ProcessorUtils.typeNameOf(
-              processingEnv.getElementUtils(), component.asType(), packageName),
+              processingEnv.getTypeUtils(),
+              processingEnv.getElementUtils(),
+              component.asType(),
+              packageName),
           name);
       args.add(", $N", name);
     }
@@ -526,7 +532,10 @@ public class ErrorEnvelopeProcessor extends AbstractProcessor {
     for (RecordComponentElement component : domainComponents(variant)) {
       method.addParameter(
           ProcessorUtils.typeNameOf(
-              processingEnv.getElementUtils(), component.asType(), packageName),
+              processingEnv.getTypeUtils(),
+              processingEnv.getElementUtils(),
+              component.asType(),
+              packageName),
           component.getSimpleName().toString());
     }
     method.addStatement("$T.requireNonNull(time, $S)", OBJECTS, "time must not be null");
@@ -612,7 +621,10 @@ public class ErrorEnvelopeProcessor extends AbstractProcessor {
       String name = component.getSimpleName().toString();
       TypeName type =
           ProcessorUtils.typeNameOf(
-              processingEnv.getElementUtils(), component.asType(), packageName);
+              processingEnv.getTypeUtils(),
+              processingEnv.getElementUtils(),
+              component.asType(),
+              packageName);
       // The builder holds each context component's type and takes it in its setter.
       List<AnnotationSpec> componentRaw =
           ProcessorUtils.rawTypesSuppression(List.of(component.asType()));

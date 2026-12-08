@@ -131,7 +131,10 @@ public class FoldProcessor extends AbstractProcessor {
               .map(
                   parameter ->
                       ProcessorUtils.typeVariableOf(
-                          processingEnv.getElementUtils(), parameter, packageName))
+                          processingEnv.getTypeUtils(),
+                          processingEnv.getElementUtils(),
+                          parameter,
+                          packageName))
               .toList();
       return ParameterizedTypeName.get(
           ClassName.get(typeElement), typeVars.toArray(new TypeName[0]));
@@ -147,7 +150,11 @@ public class FoldProcessor extends AbstractProcessor {
 
     String componentName = component.getSimpleName().toString();
     TypeName componentTypeName =
-        ProcessorUtils.typeNameOf(processingEnv.getElementUtils(), component.asType(), packageName);
+        ProcessorUtils.typeNameOf(
+            processingEnv.getTypeUtils(),
+            processingEnv.getElementUtils(),
+            component.asType(),
+            packageName);
 
     // Check if this is an Iterable type (List, Set, etc.)
     boolean isIterable = isIterableType(component.asType());
@@ -240,7 +247,10 @@ public class FoldProcessor extends AbstractProcessor {
     for (TypeParameterElement typeParameter : recordElement.getTypeParameters()) {
       TypeVariableName typeVariable =
           ProcessorUtils.typeVariableOf(
-              processingEnv.getElementUtils(), typeParameter, packageName);
+              processingEnv.getTypeUtils(),
+              processingEnv.getElementUtils(),
+              typeParameter,
+              packageName);
       factory.addTypeVariable(typeVariable);
       implementation.addTypeVariable(typeVariable);
     }
@@ -279,6 +289,7 @@ public class FoldProcessor extends AbstractProcessor {
     DeclaredType containerType = (DeclaredType) component.asType();
     if (!containerType.getTypeArguments().isEmpty()) {
       return ProcessorUtils.resolvedTypeNameOf(
+              processingEnv.getTypeUtils(),
               processingEnv.getElementUtils(),
               containerType.getTypeArguments().getFirst(),
               packageName)

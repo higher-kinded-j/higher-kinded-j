@@ -11,6 +11,12 @@ import com.google.testing.compile.JavaFileObjects;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.classfile.Annotation;
+import java.lang.classfile.AnnotationElement;
+import java.lang.classfile.AnnotationValue;
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.attribute.RuntimeVisibleAnnotationsAttribute;
+import java.lang.constant.ClassDesc;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -235,6 +241,56 @@ class HkjHttpClientProcessorClasspathTest {
         Files.copy(in, target, StandardCopyOption.REPLACE_EXISTING);
       }
     }
+  }
+
+  /**
+   * Rewrites an annotation type's class file so that its {@code @Target} names these kinds, as a
+   * later JDK may write one naming a constant this JDK's {@code ElementType} lacks.
+   */
+  private static void retarget(Path classFile, String... kinds) throws IOException {
+    ClassDesc elementType = ClassDesc.of("java.lang.annotation.ElementType");
+    rewriteMeta(
+        classFile,
+        "java.lang.annotation.Target",
+        AnnotationValue.ofArray(
+            Stream.of(kinds)
+                .<AnnotationValue>map(kind -> AnnotationValue.ofEnum(elementType, kind))
+                .toList()));
+  }
+
+  /**
+   * Rewrites an annotation type's class file so that its {@code @Retention} names this policy, as a
+   * later JDK may write one naming a constant this JDK's {@code RetentionPolicy} lacks.
+   */
+  private static void retain(Path classFile, String policy) throws IOException {
+    rewriteMeta(
+        classFile,
+        "java.lang.annotation.Retention",
+        AnnotationValue.ofEnum(ClassDesc.of("java.lang.annotation.RetentionPolicy"), policy));
+  }
+
+  /** Rewrites the value of a meta-annotation an annotation type's class file carries. */
+  private static void rewriteMeta(Path classFile, String meta, AnnotationValue value)
+      throws IOException {
+    ClassDesc type = ClassDesc.of(meta);
+    AnnotationElement written = AnnotationElement.of("value", value);
+    ClassFile files = ClassFile.of();
+    byte[] rewritten =
+        files.transformClass(
+            files.parse(Files.readAllBytes(classFile)),
+            (builder, element) ->
+                builder.with(
+                    element instanceof RuntimeVisibleAnnotationsAttribute annotations
+                        ? RuntimeVisibleAnnotationsAttribute.of(
+                            annotations.annotations().stream()
+                                .map(
+                                    annotation ->
+                                        annotation.classSymbol().equals(type)
+                                            ? Annotation.of(type, written)
+                                            : annotation)
+                                .toList())
+                        : element));
+    Files.write(classFile, rewritten);
   }
 
   private static String generatedSource(Compilation compilation, String qualifiedName) {
@@ -700,6 +756,103 @@ class HkjHttpClientProcessorClasspathTest {
         .doesNotContain("Local");
   }
 
+  @Test
+  @DisplayName(
+      "a type-use annotation written against another version is left off the types it restates")
+  void aTypeUseAnnotationFromAnotherVersionIsLeftOff() throws IOException {
+    // Each was written against a version of its types the classpath here lacks. One leaves to its
+    // default a member whose type is gone, one names a class its member's bound no longer takes,
+    // and two have a @Target here that leaves out type uses, one naming FIELD alone and one naming
+    // nothing. Written into the client, each would fail its build. @KeptUse is the control.
+    Path base =
+        baseModule(
+            "",
+            """
+              @GetExchange("/{id}")
+              EitherPath<ApiErr, UserDto> getUser(
+                  @PathVariable @DefaultedUse @HandledUse(Plain.class) @MovedUse @UntargetedUse
+                      @KeptUse String id);
+            """,
+            JavaFileObjects.forSourceString(
+                "com.upstream.Plain", "package com.upstream; public class Plain {}"),
+            JavaFileObjects.forSourceString(
+                "com.upstream.Inner", "package com.upstream; public @interface Inner {}"),
+            typeUseAnnotation("DefaultedUse", "Inner inner() default @Inner;"),
+            typeUseAnnotation("HandledUse", "Class<?> value();"),
+            typeUseAnnotation("MovedUse", ""),
+            typeUseAnnotation("UntargetedUse", ""),
+            typeUseAnnotation("KeptUse", ""));
+    layOut(
+        compileAlone(
+            JavaFileObjects.forSourceString(
+                "com.upstream.HandledUse",
+                "package com.upstream; @java.lang.annotation.Target(java.lang.annotation.ElementType"
+                    + ".TYPE_USE) public @interface HandledUse { Class<? extends Handler> value(); }"
+                    + " interface Handler {}")),
+        base);
+    layOut(
+        compileAlone(
+            JavaFileObjects.forSourceString(
+                "com.upstream.MovedUse",
+                "package com.upstream; @java.lang.annotation.Target(java.lang.annotation.ElementType"
+                    + ".FIELD) public @interface MovedUse {}")),
+        base);
+    layOut(
+        compileAlone(
+            JavaFileObjects.forSourceString(
+                "com.upstream.UntargetedUse",
+                "package com.upstream; public @interface UntargetedUse {}")),
+        base);
+    Files.delete(base.resolve("com/upstream/Inner.class"));
+    Compilation compilation = compiler(base).compile(CHILD);
+
+    assertThat(compilation).succeeded();
+    for (String generated :
+        List.of("com.downstream.ChildApiClient", "com.downstream.ChildApiHttpExchange")) {
+      Assertions.assertThat(generatedSource(compilation, generated))
+          .contains("@KeptUse String id")
+          .doesNotContain("DefaultedUse")
+          .doesNotContain("HandledUse")
+          .doesNotContain("MovedUse")
+          .doesNotContain("UntargetedUse");
+    }
+  }
+
+  @Test
+  @DisplayName("a type-use annotation whose target names a constant this JDK lacks is left off")
+  void aTypeUseAnnotationTargetingAConstantThisJdkLacksIsLeftOff() throws IOException {
+    // As a later JDK may write it: @LaterUse names TYPE_USE beside a constant this JDK's
+    // ElementType lacks. javac refuses it where it checks the restated parameter, so written into
+    // the client it would fail its build. @KeptUse is the control.
+    Path base =
+        baseModule(
+            "",
+            """
+              @GetExchange("/{id}")
+              EitherPath<ApiErr, UserDto> getUser(@PathVariable @LaterUse @KeptUse String id);
+            """,
+            typeUseAnnotation("LaterUse", ""),
+            typeUseAnnotation("KeptUse", ""));
+    retarget(base.resolve("com/upstream/LaterUse.class"), "FUTURE_KIND", "TYPE_USE");
+    Compilation compilation = compiler(base).compile(CHILD);
+
+    assertThat(compilation).succeeded();
+    for (String generated :
+        List.of("com.downstream.ChildApiClient", "com.downstream.ChildApiHttpExchange")) {
+      Assertions.assertThat(generatedSource(compilation, generated))
+          .contains("@KeptUse String id")
+          .doesNotContain("LaterUse");
+    }
+  }
+
+  /** A type-use annotation type in the base's package, with the given members. */
+  private static JavaFileObject typeUseAnnotation(String name, String members) {
+    return JavaFileObjects.forSourceString(
+        "com.upstream." + name,
+        "package com.upstream; @java.lang.annotation.Target(java.lang.annotation.ElementType"
+            + ".TYPE_USE) public @interface %s { %s }".formatted(name, members));
+  }
+
   @Nested
   @DisplayName("a base whose class file records no parameter names")
   class WithoutParameterNames {
@@ -928,6 +1081,75 @@ class HkjHttpClientProcessorClasspathTest {
             JavaFileObjects.forSourceString(
                 "com.upstream.Hidden", "package com.upstream; class Hidden {}"),
             annotationType("Handled", "public @interface Handled { Class<?> value(); }"),
+            JavaFileObjects.forSourceString(
+                "com.upstream.Plain", "package com.upstream; public class Plain {}"),
+            annotationType("Inner", "public @interface Inner {}"),
+            annotationType(
+                "Tagged",
+                "public @interface Tagged { String value(); Inner inner() default @Inner; }"),
+            annotationType(
+                "Listed",
+                "public @interface Listed { String value(); Tier[] tiers() default {}; }"),
+            annotationType("Marker", "@Target(ElementType.METHOD) public @interface Marker {}"),
+            annotationType("Bound", "@Target(ElementType.PARAMETER) public @interface Bound {}"),
+            annotationType(
+                "TargetedExchange",
+                "@HttpExchange(\"/targeted\") @Target(ElementType.TYPE)"
+                    + " public @interface TargetedExchange {}"),
+            annotationType(
+                "Counted", "public @interface Counted { Class<?> value(); Class<?> unit(); }"),
+            JavaFileObjects.forSourceString(
+                "com.upstream.Handler", "package com.upstream; public interface Handler {}"),
+            JavaFileObjects.forSourceString(
+                "com.upstream.Middle",
+                "package com.upstream; public class Middle implements Handler {}"),
+            JavaFileObjects.forSourceString(
+                "com.upstream.Strong",
+                "package com.upstream; public class Strong extends Middle {}"),
+            annotationType(
+                "Bounded", "public @interface Bounded { Class<? extends Handler> value(); }"),
+            annotationType(
+                "Graded",
+                "public @interface Graded { String value(); Tier tier() default Tier.LOW; }"),
+            annotationType(
+                "Arrayed", "public @interface Arrayed { Class<? extends Handler[]> value(); }"),
+            annotationType("Kept", "@Target(ElementType.TYPE_USE) public @interface Kept {}"),
+            annotationType(
+                "Ranked",
+                "public @interface Ranked { String value(); Tier[] tiers() default {Tier.LOW}; }"),
+            JavaFileObjects.forSourceString(
+                "com.upstream.Extra", "package com.upstream; public interface Extra {}"),
+            JavaFileObjects.forSourceString(
+                "com.upstream.GoneBase", "package com.upstream; public class GoneBase {}"),
+            JavaFileObjects.forSourceString(
+                "com.upstream.Sub",
+                "package com.upstream; public class Sub extends GoneBase implements Handler {}"),
+            annotationType("ClassBounded", "public @interface ClassBounded { Class<?> value(); }"),
+            JavaFileObjects.forSourceString(
+                "com.upstream.Base3", "package com.upstream; public class Base3 {}"),
+            JavaFileObjects.forSourceString(
+                "com.upstream.Gone3", "package com.upstream; public class Gone3 extends Base3 {}"),
+            JavaFileObjects.forSourceString(
+                "com.upstream.Sub3", "package com.upstream; public class Sub3 extends Gone3 {}"),
+            annotationType("Supered", "public @interface Supered { Class<? super Sub3> value(); }"),
+            JavaFileObjects.forSourceString(
+                "com.upstream.Holder2", "package com.upstream; public interface Holder2<T> {}"),
+            JavaFileObjects.forSourceString(
+                "com.upstream.Gone2",
+                "package com.upstream; public interface Gone2 extends CharSequence {}"),
+            JavaFileObjects.forSourceString(
+                "com.upstream.Foo2",
+                "package com.upstream; public class Foo2 implements Holder2<Gone2> {}"),
+            annotationType(
+                "Generic2",
+                "public @interface Generic2 {"
+                    + " Class<? extends Holder2<? extends CharSequence>> value(); }"),
+            JavaFileObjects.forSourceString(
+                "com.upstream.Ordered",
+                "package com.upstream; public class Ordered implements Handler, Extra {}"),
+            JavaFileObjects.forSourceString(
+                "com.upstream.Reversed",
+                "package com.upstream; public class Reversed implements Extra, Handler {}"),
             annotationType(
                 "OldExchange",
                 "@Deprecated @HttpExchange(\"/old\") @Target(ElementType.TYPE)"
@@ -1064,18 +1286,43 @@ class HkjHttpClientProcessorClasspathTest {
               + " UsersApi: UsersApi carries @com.upstream.Wrapped, composed from"
               + " @com.upstream.AbsentExchange, which is not on this compilation's classpath; add"
               + " the dependency that declares it, or declare @HttpExchange on ChildApi as the"
-              + " client should have it.");
+              + " client should have it."),
+      TARGET_NARROWED(
+          "composed through an annotation the classpath's version no longer admits on a type",
+          "@TargetedExchange",
+          List.of(),
+          List.of(
+              annotationType(
+                  "TargetedExchange",
+                  "@HttpExchange(\"/targeted\") @Target(ElementType.METHOD)"
+                      + " public @interface TargetedExchange {}")),
+          "@HkjHttpClient cannot copy @com.upstream.TargetedExchange, the type-level @HttpExchange"
+              + " ChildApi inherits from UsersApi, onto ChildApiHttpExchange, the interface Spring"
+              + " proxies: com.upstream.TargetedExchange on this compilation's classpath no longer"
+              + " applies to a type; build against the version of it UsersApi was compiled with, or"
+              + " declare @HttpExchange on ChildApi as the client should have it.");
 
       private final String description;
       private final String annotations;
       private final List<String> deleted;
+      private final List<JavaFileObject> replaced;
       private final String message;
 
       TypeLevelRefusal(
           String description, String annotations, List<String> deleted, String message) {
+        this(description, annotations, deleted, List.of(), message);
+      }
+
+      TypeLevelRefusal(
+          String description,
+          String annotations,
+          List<String> deleted,
+          List<JavaFileObject> replaced,
+          String message) {
         this.description = description;
         this.annotations = annotations;
         this.deleted = deleted;
+        this.replaced = replaced;
         this.message = message;
       }
 
@@ -1091,6 +1338,9 @@ class HkjHttpClientProcessorClasspathTest {
     void aTypeLevelExchangeTheClientCannotCarryIsRefused(TypeLevelRefusal refusal)
         throws IOException {
       Path base = baseWith(GET_USER, usersApi(refusal.annotations));
+      for (JavaFileObject version : refusal.replaced) {
+        layOut(compileAlone(version), base);
+      }
       for (String type : refusal.deleted) {
         Files.delete(base.resolve("com/upstream/" + type + ".class"));
       }
@@ -1256,6 +1506,209 @@ class HkjHttpClientProcessorClasspathTest {
               + " this compilation's classpath declares value() as another type; build against the"
               + " version of it BaseApi was compiled with, or redeclare 'getUser' on ChildApi as the"
               + " client should have it."),
+      UNSET_MEMBER_MISSING(
+          "a method's annotation leaving to its default a member whose type the classpath lacks",
+          """
+            @GetExchange("/{id}")
+            @Tagged("t")
+            EitherPath<ApiErr, UserDto> getUser(@PathVariable String id);
+          """,
+          List.of("Inner"),
+          List.of(),
+          "'getUser', inherited from 'BaseApi': @HkjHttpClient cannot copy @com.upstream.Tagged"
+              + " onto ChildApiHttpExchange, the interface Spring proxies: com.upstream.Inner, in the"
+              + " type of inner(), which @com.upstream.Tagged leaves to its default, is not on this"
+              + " compilation's classpath; add the dependency that declares it, or redeclare"
+              + " 'getUser' on ChildApi as the client should have it."),
+      UNSET_ARRAY_MEMBER_MISSING(
+          "a method's annotation leaving to its default an array member whose component type the"
+              + " classpath lacks",
+          """
+            @GetExchange("/{id}")
+            @Listed("l")
+            EitherPath<ApiErr, UserDto> getUser(@PathVariable String id);
+          """,
+          List.of("Tier"),
+          List.of(),
+          "'getUser', inherited from 'BaseApi': @HkjHttpClient cannot copy @com.upstream.Listed"
+              + " onto ChildApiHttpExchange, the interface Spring proxies: com.upstream.Tier, in the"
+              + " type of tiers(), which @com.upstream.Listed leaves to its default, is not on this"
+              + " compilation's classpath; add the dependency that declares it, or redeclare"
+              + " 'getUser' on ChildApi as the client should have it."),
+      CLASS_BOUND_NARROWED(
+          "a method's annotation naming a class the bound of the classpath's version does not"
+              + " take",
+          """
+            @GetExchange("/{id}")
+            @Handled(Plain.class)
+            EitherPath<ApiErr, UserDto> getUser(@PathVariable String id);
+          """,
+          List.of(),
+          List.of(
+              annotationType(
+                  "Handled",
+                  "public @interface Handled { Class<? extends Handler> value(); }"
+                      + " interface Handler {}")),
+          "'getUser', inherited from 'BaseApi': @HkjHttpClient cannot copy @com.upstream.Handled"
+              + " onto ChildApiHttpExchange, the interface Spring proxies: com.upstream.Handled on"
+              + " this compilation's classpath declares value() as java.lang.Class<? extends"
+              + " com.upstream.Handler>, which does not take com.upstream.Plain.class; build against"
+              + " the version of it BaseApi was compiled with, or redeclare 'getUser' on ChildApi as"
+              + " the client should have it."),
+      SUPERTYPE_MISSING(
+          "a method's annotation naming a class whose supertype the classpath lacks, so its bound"
+              + " cannot be read",
+          """
+            @GetExchange("/{id}")
+            @Bounded(Strong.class)
+            EitherPath<ApiErr, UserDto> getUser(@PathVariable String id);
+          """,
+          List.of("Middle"),
+          List.of(),
+          "'getUser', inherited from 'BaseApi': @HkjHttpClient cannot copy @com.upstream.Bounded"
+              + " onto ChildApiHttpExchange, the interface Spring proxies: com.upstream.Middle, a"
+              + " supertype of com.upstream.Strong, is not on this compilation's classpath; add the"
+              + " dependency that declares it, or redeclare 'getUser' on ChildApi as the client"
+              + " should have it."),
+      INTERFACE_MISSING_FIRST(
+          "a method's annotation naming a class that implements an interface the classpath lacks"
+              + " before the one its member's bound names",
+          """
+            @GetExchange("/{id}")
+            @Bounded(Reversed.class)
+            EitherPath<ApiErr, UserDto> getUser(@PathVariable String id);
+          """,
+          List.of("Extra"),
+          List.of(),
+          "'getUser', inherited from 'BaseApi': @HkjHttpClient cannot copy @com.upstream.Bounded"
+              + " onto ChildApiHttpExchange, the interface Spring proxies: com.upstream.Extra, a"
+              + " supertype of com.upstream.Reversed, is not on this compilation's classpath; add the"
+              + " dependency that declares it, or redeclare 'getUser' on ChildApi as the client"
+              + " should have it."),
+      SUPERCLASS_MISSING_FIRST(
+          "a method's annotation naming a class whose missing superclass javac meets before the"
+              + " interface its member's bound names",
+          """
+            @GetExchange("/{id}")
+            @Bounded(Sub.class)
+            EitherPath<ApiErr, UserDto> getUser(@PathVariable String id);
+          """,
+          List.of("GoneBase"),
+          List.of(),
+          "'getUser', inherited from 'BaseApi': @HkjHttpClient cannot copy @com.upstream.Bounded"
+              + " onto ChildApiHttpExchange, the interface Spring proxies: com.upstream.GoneBase, a"
+              + " supertype of com.upstream.Sub, is not on this compilation's classpath; add the"
+              + " dependency that declares it, or redeclare 'getUser' on ChildApi as the client"
+              + " should have it."),
+      CLASS_BOUND_IGNORES_INTERFACES(
+          "a method's annotation naming a class its member's class bound does not take, whose"
+              + " missing interface javac never reads",
+          """
+            @GetExchange("/{id}")
+            @ClassBounded(Ordered.class)
+            EitherPath<ApiErr, UserDto> getUser(@PathVariable String id);
+          """,
+          List.of("Extra"),
+          List.of(
+              annotationType(
+                  "ClassBounded",
+                  "public @interface ClassBounded { Class<? extends Number> value(); }")),
+          "'getUser', inherited from 'BaseApi': @HkjHttpClient cannot copy"
+              + " @com.upstream.ClassBounded onto ChildApiHttpExchange, the interface Spring"
+              + " proxies: com.upstream.ClassBounded on this compilation's classpath declares"
+              + " value() as java.lang.Class<? extends java.lang.Number>, which does not take"
+              + " com.upstream.Ordered.class; build against the version of it BaseApi was compiled"
+              + " with, or redeclare 'getUser' on ChildApi as the client should have it."),
+      SUPER_BOUND_SUPERTYPE_MISSING(
+          "a method's annotation naming a class javac looks for among the supertypes of a super"
+              + " bound, one of which the classpath lacks",
+          """
+            @GetExchange("/{id}")
+            @Supered(Base3.class)
+            EitherPath<ApiErr, UserDto> getUser(@PathVariable String id);
+          """,
+          List.of("Gone3"),
+          List.of(),
+          "'getUser', inherited from 'BaseApi': @HkjHttpClient cannot copy @com.upstream.Supered"
+              + " onto ChildApiHttpExchange, the interface Spring proxies: com.upstream.Gone3, a"
+              + " supertype of com.upstream.Sub3, is not on this compilation's classpath; add the"
+              + " dependency that declares it, or redeclare 'getUser' on ChildApi as the client"
+              + " should have it."),
+      TYPE_ARGUMENT_MISSING(
+          "a method's annotation naming a class whose supertype's type argument the bound needs"
+              + " and the classpath lacks",
+          """
+            @GetExchange("/{id}")
+            @Generic2(Foo2.class)
+            EitherPath<ApiErr, UserDto> getUser(@PathVariable String id);
+          """,
+          List.of("Gone2"),
+          List.of(),
+          "'getUser', inherited from 'BaseApi': @HkjHttpClient cannot copy @com.upstream.Generic2"
+              + " onto ChildApiHttpExchange, the interface Spring proxies: com.upstream.Gone2, in a"
+              + " supertype of com.upstream.Foo2, is not on this compilation's classpath; add the"
+              + " dependency that declares it, or redeclare 'getUser' on ChildApi as the client"
+              + " should have it."),
+      ARRAY_SUPERTYPE_MISSING(
+          "a method's annotation naming an array of a class whose supertype the classpath lacks",
+          """
+            @GetExchange("/{id}")
+            @Arrayed(Strong[].class)
+            EitherPath<ApiErr, UserDto> getUser(@PathVariable String id);
+          """,
+          List.of("Middle"),
+          List.of(),
+          "'getUser', inherited from 'BaseApi': @HkjHttpClient cannot copy @com.upstream.Arrayed"
+              + " onto ChildApiHttpExchange, the interface Spring proxies: com.upstream.Middle, a"
+              + " supertype of com.upstream.Strong, is not on this compilation's classpath; add the"
+              + " dependency that declares it, or redeclare 'getUser' on ChildApi as the client"
+              + " should have it."),
+      BOUND_TYPE_MISSING(
+          "a method's annotation whose member the classpath's version bounds by a type it lacks",
+          """
+            @GetExchange("/{id}")
+            @Bounded(Strong.class)
+            EitherPath<ApiErr, UserDto> getUser(@PathVariable String id);
+          """,
+          List.of("Gone"),
+          List.of(
+              annotationType(
+                  "Bounded",
+                  "public @interface Bounded { Class<? extends Gone> value(); } interface Gone {}")),
+          "'getUser', inherited from 'BaseApi': @HkjHttpClient cannot copy @com.upstream.Bounded"
+              + " onto ChildApiHttpExchange, the interface Spring proxies: com.upstream.Gone, in the"
+              + " bound of value(), which @com.upstream.Bounded declares, is not on this"
+              + " compilation's classpath; add the dependency that declares it, or redeclare"
+              + " 'getUser' on ChildApi as the client should have it."),
+      TARGET_NARROWED(
+          "a method's annotation the classpath's version no longer admits on a method",
+          """
+            @GetExchange("/{id}")
+            @Marker
+            EitherPath<ApiErr, UserDto> getUser(@PathVariable String id);
+          """,
+          List.of(),
+          List.of(
+              annotationType("Marker", "@Target(ElementType.FIELD) public @interface Marker {}")),
+          "'getUser', inherited from 'BaseApi': @HkjHttpClient cannot copy @com.upstream.Marker"
+              + " onto ChildApiHttpExchange, the interface Spring proxies: com.upstream.Marker on"
+              + " this compilation's classpath no longer applies to a method; build against the"
+              + " version of it BaseApi was compiled with, or redeclare 'getUser' on ChildApi as the"
+              + " client should have it."),
+      PARAMETER_TARGET_NARROWED(
+          "a parameter's annotation the classpath's version no longer admits on a parameter",
+          """
+            @GetExchange("/{id}")
+            EitherPath<ApiErr, UserDto> getUser(@PathVariable @Bound String id);
+          """,
+          List.of(),
+          List.of(
+              annotationType("Bound", "@Target(ElementType.METHOD) public @interface Bound {}")),
+          "'getUser', inherited from 'BaseApi': @HkjHttpClient cannot copy @com.upstream.Bound on"
+              + " parameter 'id' onto ChildApiHttpExchange, the interface Spring proxies:"
+              + " com.upstream.Bound on this compilation's classpath no longer applies to a"
+              + " parameter; build against the version of it BaseApi was compiled with, or"
+              + " redeclare 'getUser' on ChildApi as the client should have it."),
       PARAMETER_NOT_PUBLIC(
           "a parameter's package-private annotation",
           """
@@ -1338,6 +1791,109 @@ class HkjHttpClientProcessorClasspathTest {
     }
 
     @Test
+    @DisplayName("a method's annotation whose target names a constant this JDK lacks is refused")
+    void aMethodAnnotationTargetingAConstantThisJdkLacksIsRefused() throws IOException {
+      // As a later JDK may write it: Marker names METHOD beside a constant this JDK's ElementType
+      // lacks. javac refuses it wherever it checks a declaration that carries it, so a copy on the
+      // generated interface's method would fail there.
+      Path base =
+          baseWith(
+              """
+                @GetExchange("/{id}")
+                @Marker
+                EitherPath<ApiErr, UserDto> getUser(@PathVariable String id);
+              """);
+      retarget(base.resolve("com/upstream/Marker.class"), "FUTURE_KIND", "METHOD");
+      Compilation compilation = compiler(base).compile(CHILD);
+
+      assertThat(compilation).failed();
+      assertThat(compilation)
+          .hadErrorContaining(
+              "'getUser', inherited from 'BaseApi': @HkjHttpClient cannot copy @com.upstream.Marker"
+                  + " onto ChildApiHttpExchange, the interface Spring proxies: com.upstream.Marker"
+                  + " names FUTURE_KIND in its @Target, an ElementType constant this JDK lacks;"
+                  + " build against a version of it made for this JDK, or redeclare 'getUser' on"
+                  + " ChildApi as the client should have it.")
+          .inFile(CHILD);
+      assertThat(compilation).hadErrorCount(1);
+    }
+
+    @Test
+    @DisplayName("one a base in source carries is javac's to refuse, and the client waits for none")
+    void aTargetConstantThisJdkLacksOnASourceBaseIsJavacsToRefuse() throws IOException {
+      // BaseApi is compiled beside the client this time, so javac checks @Marker where BaseApi
+      // carries it and refuses it there. The client adds no refusal of its own, leaves @Marker off
+      // its copy, and waits for no later round, since none can bring the constant.
+      String members =
+          """
+            @GetExchange("/{id}")
+            @Marker
+            EitherPath<ApiErr, UserDto> getUser(@PathVariable String id);
+          """;
+      Path base = baseWith(members);
+      retarget(base.resolve("com/upstream/Marker.class"), "FUTURE_KIND", "METHOD");
+      List<JavaFileObject> sources = baseSources(members);
+      JavaFileObject baseApi = sources.getLast();
+      Compilation compilation = compiler(base).compile(baseApi, CHILD);
+
+      assertThat(compilation).failed();
+      assertThat(compilation)
+          .hadErrorContaining("annotation @com.upstream.Marker has an unknown attribute named")
+          .inFile(baseApi);
+      assertThat(compilation).hadErrorCount(1);
+    }
+
+    @Test
+    @DisplayName("a retention policy this JDK lacks reads as CLASS, which Spring never reads")
+    void aRetentionPolicyThisJdkLacksReadsAsClass() throws IOException {
+      // As a later JDK may write it: Tiered's @Retention names a policy this JDK's RetentionPolicy
+      // lacks, which javac takes as CLASS. The client cannot write @Tiered, whose enum the
+      // classpath lacks, so it leaves it off, as for any annotation retained for the compiler
+      // alone, where it refuses one retained at run time.
+      Path base =
+          baseWith(
+              """
+                @GetExchange("/{id}")
+                @Tiered(Tier.HIGH)
+                EitherPath<ApiErr, UserDto> getUser(@PathVariable String id);
+              """);
+      retain(base.resolve("com/upstream/Tiered.class"), "FUTURE_POLICY");
+      Files.delete(base.resolve("com/upstream/Tier.class"));
+      Compilation compilation = compiler(base).compile(CHILD);
+
+      assertThat(compilation).succeeded();
+      Assertions.assertThat(generatedSource(compilation, "com.downstream.ChildApiHttpExchange"))
+          .doesNotContain("Tiered");
+    }
+
+    @Test
+    @DisplayName("without a file-object lookup, one from another version waits as in source")
+    void withoutAFileObjectLookupAnotherVersionWaits() throws IOException {
+      MethodRefusal skewed = MethodRefusal.TARGET_NARROWED;
+      Path base = baseWith(skewed.members);
+      for (JavaFileObject version : skewed.replaced) {
+        layOut(compileAlone(version), base);
+      }
+      Compilation compilation =
+          compiler(base)
+              .withProcessors(withoutFileObjectLookup(new HkjHttpClientProcessor()))
+              .compile(CHILD);
+
+      // Unable to confirm that BaseApi came from a class file, the processor reads it as source,
+      // where another version of a type is javac's to report: the client waits, as for a missing
+      // type, and the last round names the type, in place of a refusal that tells the author to
+      // build against the version a class file was compiled with.
+      assertThat(compilation).failed();
+      assertThat(compilation)
+          .hadErrorContaining(
+              "@HkjHttpClient generated nothing for ChildApi, as no round of this compilation"
+                  + " resolved what it names: com.upstream.Marker.")
+          .inFile(CHILD);
+      Assertions.assertThat(compilation.errors())
+          .noneMatch(error -> error.getMessage(null).contains("build against the version"));
+    }
+
+    @Test
     @DisplayName("one written against another version that javac takes as written is copied")
     void aValueJavacTakesAsWrittenIsCopied() throws IOException {
       // An int where the classpath's member is now a long, an int and a char that fit where it is
@@ -1364,6 +1920,91 @@ class HkjHttpClientProcessorClasspathTest {
       Assertions.assertThat(generatedSource(compilation, "com.downstream.ChildApiHttpExchange"))
           .containsPattern(
               "@Widened\\(\\s*n = 2,\\s*text = \"t\",\\s*small = 3,\\s*letter = 'c'\\s*\\)");
+    }
+
+    @Test
+    @DisplayName("one whose class values the classpath's version still takes is copied")
+    void aClassValueTheBoundStillTakesIsCopied() throws IOException {
+      // int.class is a Class<Integer>, which a member bounded by Number takes, and void.class a
+      // Class<Void>. A version that narrows a bound the values still meet changes nothing, and
+      // neither does one that keeps a type for each member left to its default.
+      Path base =
+          baseWith(
+              """
+                @GetExchange("/{id}")
+                @Counted(value = int.class, unit = void.class)
+                @Tagged("t")
+                EitherPath<ApiErr, UserDto> getUser(@PathVariable String id);
+              """);
+      layOut(
+          compileAlone(
+              annotationType(
+                  "Counted",
+                  "public @interface Counted { Class<? extends Number> value();"
+                      + " Class<? super Void> unit(); }")),
+          base);
+      Compilation compilation = compiler(base).compile(CHILD);
+
+      assertThat(compilation).succeeded();
+      Assertions.assertThat(generatedSource(compilation, "com.downstream.ChildApiHttpExchange"))
+          .containsPattern("@Counted\\(\\s*value = int.class,\\s*unit = void.class\\s*\\)")
+          .contains("@Tagged(\"t\")");
+    }
+
+    @Test
+    @DisplayName("a type-use annotation the client writes at type level is copied")
+    void aTypeUseAnnotationAtTypeLevelIsCopied() throws IOException {
+      // A TYPE_USE target admits a type declaration too, so the native interface carries it.
+      Path base = baseWith(GET_USER, usersApi("@HttpExchange(\"/users\")"));
+      Compilation compilation = compiler(base).compile(usersChild("@com.upstream.Kept"));
+
+      assertThat(compilation).succeeded();
+      Assertions.assertThat(generatedSource(compilation, "com.downstream.ChildApiHttpExchange"))
+          .contains("@Kept");
+    }
+
+    @Test
+    @DisplayName("one leaving to its default constants of an enum the classpath lacks is copied")
+    void aDefaultConstantOfAMissingEnumIsCopied() throws IOException {
+      // javac warns of each unknown constant where it reads Graded and Ranked, copied or not, and
+      // compiles the copy, so the client is not refused for them. An annotation, or an empty array,
+      // left to its default is refused instead, as javac cannot compile a copy whose member type it
+      // lacks.
+      Path base =
+          baseWith(
+              """
+                @GetExchange("/{id}")
+                @Graded("g")
+                @Ranked("r")
+                EitherPath<ApiErr, UserDto> getUser(@PathVariable String id);
+              """);
+      Files.delete(base.resolve("com/upstream/Tier.class"));
+      Compilation compilation = compiler(base).compile(CHILD);
+
+      assertThat(compilation).succeeded();
+      Assertions.assertThat(generatedSource(compilation, "com.downstream.ChildApiHttpExchange"))
+          .contains("@Graded(\"g\")")
+          .contains("@Ranked(\"r\")");
+    }
+
+    @Test
+    @DisplayName("one naming a class javac reaches its bound through before a missing interface")
+    void aClassThatMeetsItsBoundBeforeAMissingInterfaceIsCopied() throws IOException {
+      // javac looks for Handler among Ordered's interfaces in the order declared, and finds it
+      // before Extra, which the classpath lacks and which it then never reads.
+      Path base =
+          baseWith(
+              """
+                @GetExchange("/{id}")
+                @Bounded(Ordered.class)
+                EitherPath<ApiErr, UserDto> getUser(@PathVariable String id);
+              """);
+      Files.delete(base.resolve("com/upstream/Extra.class"));
+      Compilation compilation = compiler(base).compile(CHILD);
+
+      assertThat(compilation).succeeded();
+      Assertions.assertThat(generatedSource(compilation, "com.downstream.ChildApiHttpExchange"))
+          .contains("@Bounded(Ordered.class)");
     }
 
     @Test
@@ -1433,6 +2074,56 @@ class HkjHttpClientProcessorClasspathTest {
                       """));
 
       assertThat(compilation).succeeded();
+    }
+
+    @Test
+    @DisplayName("one a later declaration carries that the client cannot copy splits the two")
+    void aRefusedAnnotationOnALaterDeclarationSplitsTwoDeclarations() throws IOException {
+      // The client implements getUser once, following BaseApi's. LeftApi's carries a run-time
+      // annotation the classpath lacks, which Spring would read and the client cannot write, so it
+      // counts as one the client writes: the two are refused as different, not the annotation left
+      // off as one Spring never reads would be.
+      Path base =
+          baseWith(
+              GET_USER,
+              JavaFileObjects.forSourceString(
+                  "com.upstream.LeftApi",
+                  """
+                  package com.upstream;
+
+                  import org.higherkindedj.hkt.effect.EitherPath;
+                  import org.springframework.web.bind.annotation.PathVariable;
+                  import org.springframework.web.service.annotation.GetExchange;
+
+                  public interface LeftApi {
+                    @GetExchange("/{id}")
+                    @Absent
+                    EitherPath<ApiErr, UserDto> getUser(@PathVariable String id);
+                  }
+                  """));
+      Files.delete(base.resolve("com/upstream/Absent.class"));
+      JavaFileObject child =
+          JavaFileObjects.forSourceString(
+              "com.downstream.ChildApi",
+              """
+              package com.downstream;
+
+              import com.upstream.BaseApi;
+              import com.upstream.LeftApi;
+              import org.higherkindedj.spring.client.HkjHttpClient;
+              import org.springframework.web.service.annotation.HttpExchange;
+
+              @HttpExchange("/users")
+              @HkjHttpClient
+              public interface ChildApi extends BaseApi, LeftApi {}
+              """);
+      Compilation compilation = compiler(base).compile(child);
+
+      assertThat(compilation).failed();
+      assertThat(compilation)
+          .hadErrorContaining(
+              "which the generated client would write differently: the method's @Absent differs.")
+          .inFile(child);
     }
 
     @Test

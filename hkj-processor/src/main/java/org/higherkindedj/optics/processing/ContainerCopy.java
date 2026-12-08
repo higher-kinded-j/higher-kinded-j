@@ -25,6 +25,7 @@ import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.Elements;
+import javax.lang.model.util.Types;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
 
 /**
@@ -425,6 +426,7 @@ record ContainerCopy(ContainerCopy.Shape shape, ContainerCopy inner, TypeMirror 
    * type, and each row's, as their type argument, given through their class, {@code owner}, since a
    * cast would not reach the lambdas they are handed; any other copy is cast to it.
    *
+   * @param types the round's type utilities, which read a class value against its member's bound
    * @param elements the round's element utilities, which read a deprecation
    * @param copy the copy {@link #perApply} answers
    * @param value the name of the value the edit holds
@@ -434,6 +436,7 @@ record ContainerCopy(ContainerCopy.Shape shape, ContainerCopy inner, TypeMirror 
    * @return the value to hand over
    */
   static CodeBlock again(
+      Types types,
       Elements elements,
       ContainerCopy copy,
       CodeBlock value,
@@ -442,7 +445,7 @@ record ContainerCopy(ContainerCopy.Shape shape, ContainerCopy inner, TypeMirror 
       TypeName named) {
     boolean array = copy.shape == Shape.ARRAY;
     CodeBlock copied =
-        copy.on(value, taken, 0, new Emission(true, owner, array ? named : null, elements));
+        copy.on(value, taken, 0, new Emission(true, owner, array ? named : null, types, elements));
     return named == null || array ? copied : CodeBlock.of("($T) $L", named, copied);
   }
 
@@ -450,17 +453,19 @@ record ContainerCopy(ContainerCopy.Shape shape, ContainerCopy inner, TypeMirror 
    * How a copy is written out: made {@code again} for a sparse update's apply, or not, into the
    * class {@code owner}, and the type an array's helpers take as their type argument at this level,
    * {@code named}, or null where inference types them. A copy made again names types in {@code
-   * owner}'s package, read with the round's {@code elements}; a first copy names none.
+   * owner}'s package, read with the round's {@code types} and {@code elements}; a first copy names
+   * none.
    */
-  private record Emission(boolean again, ClassName owner, TypeName named, Elements elements) {
+  private record Emission(
+      boolean again, ClassName owner, TypeName named, Types types, Elements elements) {
 
-    static final Emission COPY = new Emission(false, null, null, null);
+    static final Emission COPY = new Emission(false, null, null, null, null);
 
     /** The same emission one level inside an array: the type its rows have. */
     Emission rows() {
       return named == null
           ? this
-          : new Emission(again, owner, ((ArrayTypeName) named).componentType(), elements);
+          : new Emission(again, owner, ((ArrayTypeName) named).componentType(), types, elements);
     }
 
     /** {@code helper} as the copy calls it: with its type argument, where one is named. */
@@ -510,6 +515,7 @@ record ContainerCopy(ContainerCopy.Shape shape, ContainerCopy inner, TypeMirror 
     if (mapped()) {
       TypeName bound =
           ProcessorUtils.typeNameOf(
+              emission.types(),
               emission.elements(),
               ProcessorUtils.resolveWildcard(element),
               emission.owner().packageName());

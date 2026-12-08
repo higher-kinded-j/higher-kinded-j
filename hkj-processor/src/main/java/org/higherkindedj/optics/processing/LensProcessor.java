@@ -139,7 +139,10 @@ public class LensProcessor extends AbstractProcessor {
               .map(
                   parameter ->
                       ProcessorUtils.typeVariableOf(
-                          processingEnv.getElementUtils(), parameter, packageName))
+                          processingEnv.getTypeUtils(),
+                          processingEnv.getElementUtils(),
+                          parameter,
+                          packageName))
               .toList();
       return ParameterizedTypeName.get(
           ClassName.get(typeElement), typeVars.toArray(new TypeName[0]));
@@ -154,7 +157,11 @@ public class LensProcessor extends AbstractProcessor {
 
     String componentName = component.getSimpleName().toString();
     TypeName componentTypeName =
-        ProcessorUtils.typeNameOf(processingEnv.getElementUtils(), component.asType(), packageName);
+        ProcessorUtils.typeNameOf(
+            processingEnv.getTypeUtils(),
+            processingEnv.getElementUtils(),
+            component.asType(),
+            packageName);
 
     ParameterizedTypeName lensTypeName =
         ParameterizedTypeName.get(
@@ -183,7 +190,11 @@ public class LensProcessor extends AbstractProcessor {
 
     for (TypeParameterElement typeParam : recordElement.getTypeParameters()) {
       methodBuilder.addTypeVariable(
-          ProcessorUtils.typeVariableOf(processingEnv.getElementUtils(), typeParam, packageName));
+          ProcessorUtils.typeVariableOf(
+              processingEnv.getTypeUtils(),
+              processingEnv.getElementUtils(),
+              typeParam,
+              packageName));
     }
 
     String constructorArgs = ProcessorUtils.rebuildArguments(recordElement, componentName);
@@ -212,7 +223,11 @@ public class LensProcessor extends AbstractProcessor {
 
     String componentName = component.getSimpleName().toString();
     TypeName componentTypeName =
-        ProcessorUtils.typeNameOf(processingEnv.getElementUtils(), component.asType(), packageName);
+        ProcessorUtils.typeNameOf(
+            processingEnv.getTypeUtils(),
+            processingEnv.getElementUtils(),
+            component.asType(),
+            packageName);
     String methodName = "with" + ProcessorUtils.capitalise(componentName);
     String parameterName = "new" + ProcessorUtils.capitalise(componentName);
     String lensesClassName = recordElement.getSimpleName().toString() + "Lenses";
@@ -243,7 +258,11 @@ public class LensProcessor extends AbstractProcessor {
     List<? extends TypeParameterElement> typeParameters = recordElement.getTypeParameters();
     for (TypeParameterElement typeParam : typeParameters) {
       methodBuilder.addTypeVariable(
-          ProcessorUtils.typeVariableOf(processingEnv.getElementUtils(), typeParam, packageName));
+          ProcessorUtils.typeVariableOf(
+              processingEnv.getTypeUtils(),
+              processingEnv.getElementUtils(),
+              typeParam,
+              packageName));
     }
 
     methodBuilder.addStatement(
