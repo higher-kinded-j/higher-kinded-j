@@ -364,7 +364,8 @@ constructor, for a deprecated error or `@OnStatus` error type. The facade and th
 suppress a deprecated bound of a generic client's type parameter. For a deprecated client, or one
 nested in a deprecated class, the facade and its configuration class suppress the warning that
 naming it draws. A type-use annotation deprecated by `@Deprecated` or by a javadoc `@deprecated` tag
-alone is left off the restated types, as is one written against another version of its jar.
+alone is left off the restated types, as is one written against another version of its jar that
+javac would not take as written.
 
 A varargs parameter is restated as varargs on both, as the client declares it. Where the client
 inherits one method from two bases, one varargs and one taking an array, both take varargs, which
