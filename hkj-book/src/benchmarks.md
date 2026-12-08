@@ -164,7 +164,7 @@ java --enable-preview -jar hkj-benchmarks/build/libs/hkj-benchmarks-<version>-jm
   -wi 3 -w 1s -i 5 -r 1s -f 4 -bm avgt -tu ns -jvmArgs "--enable-preview" -prof gc
 ```
 
-Run it on a quiet machine. Another build running at the same time shows up as forks that disagree with each other. A filtered Gradle run overwrites `build/reports/jmh/results.json`, and a later local build then runs the assertion tests against it and fails, because they expect every benchmark class. Delete the file, or run the whole suite, before building.
+Run it on a quiet machine. Another build running at the same time shows up as forks that disagree with each other.
 
 ### Formatted Report
 
@@ -290,34 +290,29 @@ If a workload is on a hot path and does not benefit from inspection or alternati
 
 ## Benchmark Assertion Tests
 
-The benchmark suite includes automated assertion tests that validate performance characteristics after each benchmark run. These are not just "did it finish?" checks; they verify relative performance, overhead ratios, and sanity bounds.
+The benchmark suite includes automated assertion tests that validate performance characteristics after a benchmark run. Each compares results or sets a floor: relative performance, overhead ratios, scaling, and minimum throughput. None checks only that a benchmark finished, since the `jmh` task already fails on one that does not.
 
 ~~~admonish warning title="Tests Fail If Benchmarks Haven't Run"
 The assertion tests **fail** (not skip) if benchmark results are missing. This is intentional. Run `./gradlew :hkj-benchmarks:jmh` before running `./gradlew :hkj-benchmarks:test`. Silent skips hide missing quality gates.
+
+They run only when asked for: by that path, or through `benchmarkValidation` or `releaseReadiness`, which run the whole suite first. Any other build leaves them out, so running part of the suite with `-Pincludes` cannot fail a later build.
 ~~~
 
 ### What the Tests Validate
 
 | Test Group | What It Checks |
 |------------|---------------|
-| **SanityChecks** | Every benchmark has positive throughput and bounded error margins |
-| **VTaskRelativePerformance** | VTask construction costs (succeed, of, map) are positive |
-| **ParCombinatorPerformance** | Par.zip and Par.map2 have positive throughput |
-| **VTaskVsIOOverhead** | Both VTask and IO construction perform within expected bounds |
-| **CoreTypePerformance** | Maybe, Either, and Trampoline operations have positive throughput |
+| **SanityChecks** | In a run of more than one iteration, no error margin reaches half its score |
+| **CoreTypePerformance** | `Maybe.just` and `Either.right` construction stay above 10 operations per microsecond, and Trampoline's factorial above 0.05 |
 | **FoldPlusPerformance** | Fold combination overhead is bounded; `sum` vs `plus` parity |
-| **AbstractionOverhead** | Raw Java > IO > VTask ordering; VTaskPath wrapper overhead bounded |
-| **ConcurrencyScaling** | Single and multi-threaded VTask/IO performance is positive |
-| **IOPerformance** | IO construction vs execution ratios; deep recursion completes (stack safety) |
-| **IOPathPerformance** | IOPath construction, map pipelines, and error handling overhead |
-| **VTaskPathPerformance** | VTaskPath construction, map pipelines, and timeout overhead |
-| **VTaskPathVsIOPath** | Cross-type comparison: construction ratios and conversion costs |
-| **ForPathVTaskPerformance** | For-comprehension overhead vs direct chaining; parallel step overhead |
-| **ScopePerformance** | Scope.allSucceed, Resource bracket, and Par.all throughput |
-| **MemoryFootprint** | Bulk construction rates for VTask, IO, and CompletableFuture |
-| **VStreamPerformance** | VStream map execution, construction vs execution, Java Stream baseline |
-| **VTaskVsPlatformThreads** | VTask Par.all vs platform thread pool at scale |
-| **FreeMonadPerformance** | Free monad construction, stack safety, and interpretation overhead |
+| **AbstractionOverhead** | Raw Java beats IO and VTask; VTaskPath wrapper overhead bounded |
+| **IOPerformance** | IO construction vs execution ratios |
+| **IOPathPerformance** | IOPath map pipeline construction vs execution |
+| **VTaskPathPerformance** | VTaskPath map pipeline construction vs execution |
+| **VTaskPathVsIOPath** | IOPath and VTaskPath construction within 20 times of each other |
+| **ForPathVTaskPerformance** | For-comprehension overhead vs direct chaining is bounded |
+| **VStreamPerformance** | VStream construction vs execution |
+| **FreeMonadPerformance** | Free construction vs execution; direct composition beats Free interpretation |
 | **AccumulationScaling** | Ten times the failures cost under 30 times as long, where copying every earlier failure would cost about 100 |
 | **EachRebuildScaling** | Ten times the elements cost under 30 times as long, where copying the list built so far at each element would cost about 100 |
 

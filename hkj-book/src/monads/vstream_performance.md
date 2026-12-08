@@ -80,7 +80,7 @@ That run is quick, with the defaults the [Options](../benchmarks.md#options) tab
   -Pjmh.warmupIterations=3 -Pjmh.iterations=5 -Pjmh.fork=2 -Pjmh.profilers=gc
 ```
 
-The results go to `hkj-benchmarks/build/reports/jmh/`. Each score is operations per microsecond, so higher is faster, as [Reading the Output](../benchmarks.md#reading-the-output) explains. A filtered run like these overwrites `results.json`, and the next build's benchmark tests then fail on it, so delete the file before you build.
+The results go to `hkj-benchmarks/build/reports/jmh/`. Each score is operations per microsecond, so higher is faster, as [Reading the Output](../benchmarks.md#reading-the-output) explains.
 
 | Benchmarks | What they compare |
 |---|---|
