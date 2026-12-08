@@ -1037,6 +1037,31 @@ class HkjHttpClientProcessorClasspathTest {
             JavaFileObjects.forSourceString(
                 "com.upstream.Extra", "package com.upstream; public interface Extra {}"),
             JavaFileObjects.forSourceString(
+                "com.upstream.GoneBase", "package com.upstream; public class GoneBase {}"),
+            JavaFileObjects.forSourceString(
+                "com.upstream.Sub",
+                "package com.upstream; public class Sub extends GoneBase implements Handler {}"),
+            annotationType("ClassBounded", "public @interface ClassBounded { Class<?> value(); }"),
+            JavaFileObjects.forSourceString(
+                "com.upstream.Base3", "package com.upstream; public class Base3 {}"),
+            JavaFileObjects.forSourceString(
+                "com.upstream.Gone3", "package com.upstream; public class Gone3 extends Base3 {}"),
+            JavaFileObjects.forSourceString(
+                "com.upstream.Sub3", "package com.upstream; public class Sub3 extends Gone3 {}"),
+            annotationType("Supered", "public @interface Supered { Class<? super Sub3> value(); }"),
+            JavaFileObjects.forSourceString(
+                "com.upstream.Holder2", "package com.upstream; public interface Holder2<T> {}"),
+            JavaFileObjects.forSourceString(
+                "com.upstream.Gone2",
+                "package com.upstream; public interface Gone2 extends CharSequence {}"),
+            JavaFileObjects.forSourceString(
+                "com.upstream.Foo2",
+                "package com.upstream; public class Foo2 implements Holder2<Gone2> {}"),
+            annotationType(
+                "Generic2",
+                "public @interface Generic2 {"
+                    + " Class<? extends Holder2<? extends CharSequence>> value(); }"),
+            JavaFileObjects.forSourceString(
                 "com.upstream.Ordered",
                 "package com.upstream; public class Ordered implements Handler, Extra {}"),
             JavaFileObjects.forSourceString(
@@ -1477,6 +1502,70 @@ class HkjHttpClientProcessorClasspathTest {
               + " supertype of com.upstream.Reversed, is not on this compilation's classpath; add the"
               + " dependency that declares it, or redeclare 'getUser' on ChildApi as the client"
               + " should have it."),
+      SUPERCLASS_MISSING_FIRST(
+          "a method's annotation naming a class whose missing superclass javac meets before the"
+              + " interface its member's bound names",
+          """
+            @GetExchange("/{id}")
+            @Bounded(Sub.class)
+            EitherPath<ApiErr, UserDto> getUser(@PathVariable String id);
+          """,
+          List.of("GoneBase"),
+          List.of(),
+          "'getUser', inherited from 'BaseApi': @HkjHttpClient cannot copy @com.upstream.Bounded"
+              + " onto ChildApiHttpExchange, the interface Spring proxies: com.upstream.GoneBase, a"
+              + " supertype of com.upstream.Sub, is not on this compilation's classpath; add the"
+              + " dependency that declares it, or redeclare 'getUser' on ChildApi as the client"
+              + " should have it."),
+      CLASS_BOUND_IGNORES_INTERFACES(
+          "a method's annotation naming a class its member's class bound does not take, whose"
+              + " missing interface javac never reads",
+          """
+            @GetExchange("/{id}")
+            @ClassBounded(Ordered.class)
+            EitherPath<ApiErr, UserDto> getUser(@PathVariable String id);
+          """,
+          List.of("Extra"),
+          List.of(
+              annotationType(
+                  "ClassBounded",
+                  "public @interface ClassBounded { Class<? extends Number> value(); }")),
+          "'getUser', inherited from 'BaseApi': @HkjHttpClient cannot copy"
+              + " @com.upstream.ClassBounded onto ChildApiHttpExchange, the interface Spring"
+              + " proxies: com.upstream.ClassBounded on this compilation's classpath declares"
+              + " value() as java.lang.Class<? extends java.lang.Number>, which does not take"
+              + " com.upstream.Ordered.class; build against the version of it BaseApi was compiled"
+              + " with, or redeclare 'getUser' on ChildApi as the client should have it."),
+      SUPER_BOUND_SUPERTYPE_MISSING(
+          "a method's annotation naming a class javac looks for among the supertypes of a super"
+              + " bound, one of which the classpath lacks",
+          """
+            @GetExchange("/{id}")
+            @Supered(Base3.class)
+            EitherPath<ApiErr, UserDto> getUser(@PathVariable String id);
+          """,
+          List.of("Gone3"),
+          List.of(),
+          "'getUser', inherited from 'BaseApi': @HkjHttpClient cannot copy @com.upstream.Supered"
+              + " onto ChildApiHttpExchange, the interface Spring proxies: com.upstream.Gone3, a"
+              + " supertype of com.upstream.Sub3, is not on this compilation's classpath; add the"
+              + " dependency that declares it, or redeclare 'getUser' on ChildApi as the client"
+              + " should have it."),
+      TYPE_ARGUMENT_MISSING(
+          "a method's annotation naming a class whose supertype's type argument the bound needs"
+              + " and the classpath lacks",
+          """
+            @GetExchange("/{id}")
+            @Generic2(Foo2.class)
+            EitherPath<ApiErr, UserDto> getUser(@PathVariable String id);
+          """,
+          List.of("Gone2"),
+          List.of(),
+          "'getUser', inherited from 'BaseApi': @HkjHttpClient cannot copy @com.upstream.Generic2"
+              + " onto ChildApiHttpExchange, the interface Spring proxies: com.upstream.Gone2, in a"
+              + " supertype of com.upstream.Foo2, is not on this compilation's classpath; add the"
+              + " dependency that declares it, or redeclare 'getUser' on ChildApi as the client"
+              + " should have it."),
       ARRAY_SUPERTYPE_MISSING(
           "a method's annotation naming an array of a class whose supertype the classpath lacks",
           """
@@ -1505,8 +1594,9 @@ class HkjHttpClientProcessorClasspathTest {
                   "public @interface Bounded { Class<? extends Gone> value(); } interface Gone {}")),
           "'getUser', inherited from 'BaseApi': @HkjHttpClient cannot copy @com.upstream.Bounded"
               + " onto ChildApiHttpExchange, the interface Spring proxies: com.upstream.Gone, in the"
-              + " bound of value(), is not on this compilation's classpath; add the dependency that"
-              + " declares it, or redeclare 'getUser' on ChildApi as the client should have it."),
+              + " bound of value(), which @com.upstream.Bounded declares, is not on this"
+              + " compilation's classpath; add the dependency that declares it, or redeclare"
+              + " 'getUser' on ChildApi as the client should have it."),
       TARGET_NARROWED(
           "a method's annotation the classpath's version no longer admits on a method",
           """

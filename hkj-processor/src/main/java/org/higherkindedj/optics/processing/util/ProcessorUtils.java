@@ -1977,12 +1977,16 @@ public final class ProcessorUtils {
       // javac cannot read the bound where it names a type this classpath lacks, nor where it meets
       // one among the class's supertypes before the class the bound names, and fails the generated
       // file there. Asking it first would throw where it completes the type; reading each kind
-      // completes nothing. An array's own supertypes are always present, so the class its
-      // innermost component names is what javac searches.
-      TypeMirror component = innermostComponentOf(literal);
+      // completes nothing.
       return partsOf(classType).noneMatch(part -> part.getKind() == TypeKind.ERROR)
-          && soughtIn(classType)
-              .flatMap(sought -> firstMet(component, sought, sought.getKind().isInterface()))
+          && searchFor(classType, literal)
+              .flatMap(
+                  search ->
+                      firstMet(
+                          search.from(),
+                          search.sought(),
+                          search.sought().getKind().isInterface(),
+                          new HashSet<>()))
               .filter(met -> met.getKind() == TypeKind.ERROR)
               .isEmpty()
           && types.isAssignable(
@@ -2001,11 +2005,6 @@ public final class ProcessorUtils {
                 argument instanceof WildcardType wildcard
                     && wildcard.getExtendsBound() == null
                     && wildcard.getSuperBound() == null);
-  }
-
-  /** The component an array type holds at its innermost, or the type itself. */
-  private static TypeMirror innermostComponentOf(TypeMirror type) {
-    return type instanceof ArrayType array ? innermostComponentOf(array.getComponentType()) : type;
   }
 
   /** A type and every type it is written with: its arguments, their bounds and components. */
@@ -2027,29 +2026,56 @@ public final class ProcessorUtils {
   }
 
   /**
-   * The class an extends bound names, read past any array: the one javac looks for among a class
-   * value's supertypes. A super bound, or an exact type argument, is checked another way.
+   * Where javac looks for one class among another's supertypes, to read a class value against its
+   * member's bound: for the class an extends bound names among the value's supertypes, or for the
+   * value among the supertypes of the class a super bound names. Each side is read past as many
+   * array levels as both have. It looks nowhere for an exact type argument, which it checks another
+   * way; nor for {@code Object}, which every class extends; nor where an array is left on the side
+   * searched, as an array's own supertypes are always present; nor where either side is a
+   * primitive.
    */
-  private static Optional<Element> soughtIn(DeclaredType declared) {
-    return declared.getTypeArguments().stream()
-        .findFirst()
-        .filter(argument -> argument.getKind() == TypeKind.WILDCARD)
-        .map(argument -> ((WildcardType) argument).getExtendsBound())
-        .map(ProcessorUtils::innermostComponentOf)
-        .filter(bound -> bound.getKind() == TypeKind.DECLARED)
-        .map(bound -> ((DeclaredType) bound).asElement());
+  private static Optional<ClassSearch> searchFor(DeclaredType declared, TypeMirror literal) {
+    Optional<WildcardType> wildcard =
+        declared.getTypeArguments().stream()
+            .findFirst()
+            .filter(argument -> argument.getKind() == TypeKind.WILDCARD)
+            .map(WildcardType.class::cast);
+    if (wildcard.isEmpty()) {
+      return Optional.empty();
+    }
+    TypeMirror extendsBound = wildcard.get().getExtendsBound();
+    TypeMirror superBound = wildcard.get().getSuperBound();
+    // The search runs from the lower type to the upper one. A wildcard that reaches here has a
+    // bound: an unbounded one takes any class, and is answered before.
+    TypeMirror from = extendsBound != null ? literal : superBound;
+    TypeMirror to = extendsBound != null ? extendsBound : literal;
+    while (from.getKind() == TypeKind.ARRAY && to.getKind() == TypeKind.ARRAY) {
+      from = ((ArrayType) from).getComponentType();
+      to = ((ArrayType) to).getComponentType();
+    }
+    if (from.getKind() != TypeKind.DECLARED || to.getKind() != TypeKind.DECLARED) {
+      return Optional.empty();
+    }
+    TypeElement sought = (TypeElement) ((DeclaredType) to).asElement();
+    return sought.getQualifiedName().contentEquals("java.lang.Object")
+        ? Optional.empty()
+        : Optional.of(new ClassSearch(from, sought));
   }
+
+  /** A search javac makes: for {@code sought} among the supertypes of {@code from}. */
+  private record ClassSearch(TypeMirror from, TypeElement sought) {}
 
   /**
    * What javac meets first, looking for {@code sought} among the supertypes of {@code type} in its
    * own order: the class itself, then its superclass's line, then, where {@code sought} is an
    * interface, each interface in the order declared. A type the classpath lacks is met where javac
    * would have to complete it, which fails the build; one past the class sought is never read.
-   * Nothing is met where the class is not among them at all. A class hierarchy has no cycle, so the
-   * walk ends.
+   * Nothing is met where the class is not among them at all. Each class is read once: one met again
+   * adds nothing it did not add the first time, and class files of two versions can form a cycle,
+   * which javac reports only after the processors run.
    */
   private static Optional<TypeMirror> firstMet(
-      TypeMirror type, Element sought, boolean interfaces) {
+      TypeMirror type, Element sought, boolean interfaces, Set<Element> visited) {
     if (type.getKind() == TypeKind.ERROR) {
       return Optional.of(type);
     }
@@ -2060,10 +2086,13 @@ public final class ProcessorUtils {
     if (element.equals(sought)) {
       return Optional.of(type);
     }
+    if (!visited.add(element)) {
+      return Optional.empty();
+    }
     return Stream.concat(
             Stream.of(element.getSuperclass()),
             interfaces ? element.getInterfaces().stream() : Stream.empty())
-        .map(supertype -> firstMet(supertype, sought, interfaces))
+        .map(supertype -> firstMet(supertype, sought, interfaces, visited))
         .flatMap(Optional::stream)
         .findFirst();
   }
@@ -2109,9 +2138,9 @@ public final class ProcessorUtils {
    * as written is kept: an {@code int} where the member is now a {@code long}, an {@code int} that
    * fits where it is now a {@code byte}, or a single value where it is now an array of its kind.
    *
-   * <p>So is one setting a class value its member's bound no longer takes, where {@code bounds}
-   * reads it: {@code bounds} says whether a member declared as its first type takes the class
-   * literal of its second.
+   * <p>One setting a class value its member's bound no longer takes is left off too, where {@code
+   * bounds} reads it: {@code bounds} says whether a member declared as its first type takes the
+   * class literal of its second.
    *
    * <p>hkj-spring's client processor keeps the same rules, with the reasons a refusal names, in its
    * {@code AnnotationSpecs}, apart from what it reads that this does not: the type of a member an

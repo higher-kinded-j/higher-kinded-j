@@ -1191,15 +1191,22 @@ class TypeUseAnnotationSurvivalTest {
     void aClassValueTheBoundNoLongerTakesIsLeftOff(@TempDir Path tmp) throws IOException {
       // Customer's class file was compiled against versions of these annotation types whose Class
       // members took any class, and the classpath here has versions that bound them. javac reads a
-      // class literal against the bound where it compiles the lens: Plain is no Handler, and Box is
-      // raw, so it is no Holder<?>, which no reading by erasure alone would tell. Gated's bound is
-      // missing, and so is Weak's superclass, so javac cannot read either, nor Weak[]; each is left
-      // off rather than asked about, which would throw. Extra is missing too: javac meets it before
-      // Handler among Reversed's interfaces, which is left off, but finds Handler first among
-      // Ordered's, which is kept. Strong is a Handler, int.class a
-      // Class<Integer>,
-      // void.class a Class<Void>, int[].class meets its own bound and Strong.class a Class<Strong>,
-      // and a raw Class takes any class, so those are kept.
+      // class literal against the bound where it compiles the lens: Plain is no Handler, Box is
+      // raw,
+      // so it is no Holder<?>, which no reading by erasure alone would tell, and Strong is no
+      // array.
+      //
+      // Some types are missing. javac meets each where it looks for the bound's class among a
+      // value's supertypes, superclass line first, and fails there: Gated's bound, Weak's and Sub's
+      // superclasses, so Weak[] too, and Extra before Handler among Reversed's interfaces. Those
+      // are left off rather than asked about, which would throw. So is Base3 against a super bound
+      // of Sub3, as javac looks for it among Sub3's supertypes and meets Gone3. CycleA's line loops
+      // through two versions, and is read once.
+      //
+      // Kept: Ordered, as javac finds Handler before Extra; Strong, a Handler; int.class, a
+      // Class<Integer>; void.class, a Class<Void>; int[].class against its own bound; Strong.class
+      // against Class<Strong>; any class against a raw Class; and, as javac reads no supertype for
+      // them, Weak[].class against Serializable and Weak.class against Object.
       List<JavaFileObject> shared =
           List.of(
               source("com.external.Handler", "package com.external; public interface Handler {}"),
@@ -1220,10 +1227,28 @@ class TypeUseAnnotationSurvivalTest {
                               typeUse("Gated", "Class<?> value();"),
                               typeUse("Weakly", "Class<? extends Handler> value();"),
                               typeUse("Arrayed", "Class<?> value();"),
+                              typeUse("ArrayOnly", "Class<?> value();"),
+                              typeUse("Supered", "Class<? super Sub3> value();"),
+                              source(
+                                  "com.external.Base3",
+                                  "package com.external; public class Base3 {}"),
+                              source(
+                                  "com.external.Gone3",
+                                  "package com.external; public class Gone3 extends Base3 {}"),
+                              source(
+                                  "com.external.Sub3",
+                                  "package com.external; public class Sub3 extends Gone3 {}"),
                               typeUse(
                                   "Counted",
                                   "Class<?> value(); Class<?> unit(); Class<?> arrays();"
-                                      + " Class raw(); Class<?> exact();"),
+                                      + " Class raw(); Class<?> exact(); Class<?> serial();"
+                                      + " Class<?> anything();"),
+                              source(
+                                  "com.external.GoneBase",
+                                  "package com.external; public class GoneBase {}"),
+                              source(
+                                  "com.external.Sub",
+                                  "package com.external; public class Sub extends GoneBase implements Handler {}"),
                               source(
                                   "com.external.Middle",
                                   "package com.external; public class Middle implements Handler {}"),
@@ -1239,6 +1264,12 @@ class TypeUseAnnotationSurvivalTest {
                               source(
                                   "com.external.Reversed",
                                   "package com.external; public class Reversed implements Extra, Handler {}"),
+                              source(
+                                  "com.external.CycleA",
+                                  "package com.external; public class CycleA extends CycleB {}"),
+                              source(
+                                  "com.external.CycleB",
+                                  "package com.external; public class CycleB {}"),
                               source(
                                   "com.external.Plain",
                                   "package com.external; public class Plain {}"),
@@ -1260,12 +1291,18 @@ class TypeUseAnnotationSurvivalTest {
                                       @Arrayed(Weak[].class) String arrayed,
                                       @Weakly(Ordered.class) String ordered,
                                       @Weakly(Reversed.class) String reversed,
+                                      @Bounded(CycleA.class) String cyclic,
+                                      @Weakly(Sub.class) String sub,
+                                      @ArrayOnly(Strong.class) String arrayOnly,
+                                      @Supered(Base3.class) String supered,
                                       @Counted(
                                               value = int.class,
                                               unit = void.class,
                                               arrays = int[].class,
                                               raw = Plain.class,
-                                              exact = Strong.class)
+                                              exact = Strong.class,
+                                              serial = Weak[].class,
+                                              anything = Weak.class)
                                           String counted) {}
                                   """)))
                       .toList());
@@ -1282,14 +1319,23 @@ class TypeUseAnnotationSurvivalTest {
                               typeUse("Bounded", "Class<? extends Handler> value();"),
                               typeUse("Gated", "Class<? extends Gone> value();"),
                               typeUse("Arrayed", "Class<? extends Handler[]> value();"),
+                              typeUse("ArrayOnly", "Class<? extends Object[]> value();"),
                               source(
                                   "com.external.Gone",
                                   "package com.external; public interface Gone {}"),
+                              source(
+                                  "com.external.CycleB",
+                                  "package com.external; public class CycleB extends CycleA {}"),
+                              source(
+                                  "com.external.CycleA",
+                                  "package com.external; public class CycleA {}"),
                               typeUse(
                                   "Counted",
                                   "Class<? extends Number> value(); Class<? super Void> unit();"
                                       + " Class<? extends int[]> arrays(); Class raw();"
-                                      + " Class<Strong> exact();")))
+                                      + " Class<Strong> exact();"
+                                      + " Class<? extends java.io.Serializable> serial();"
+                                      + " Class<? extends Object> anything();")))
                       .toList());
       assertThat(versions).succeeded();
 
@@ -1301,6 +1347,11 @@ class TypeUseAnnotationSurvivalTest {
       Files.delete(versionClasses.resolve("com/external/Gone.class"));
       Files.delete(libraryClasses.resolve("com/external/Middle.class"));
       Files.delete(libraryClasses.resolve("com/external/Extra.class"));
+      Files.delete(libraryClasses.resolve("com/external/GoneBase.class"));
+      Files.delete(libraryClasses.resolve("com/external/Gone3.class"));
+      // The library's CycleA extends CycleB, and the version of CycleB here extends CycleA: a cycle
+      // javac reports only after the processors run, which the walk must not follow for ever.
+      Files.delete(versionClasses.resolve("com/external/CycleA.class"));
       Compilation compilation =
           javac()
               .withClasspath(classpathWith(versionClasses, libraryClasses))
@@ -1317,7 +1368,18 @@ class TypeUseAnnotationSurvivalTest {
 
       assertThat(compilation).succeeded();
       for (String skewed :
-          List.of("handled", "listed", "held", "gated", "weakly", "arrayed", "reversed")) {
+          List.of(
+              "handled",
+              "listed",
+              "held",
+              "gated",
+              "weakly",
+              "arrayed",
+              "reversed",
+              "cyclic",
+              "sub",
+              "arrayOnly",
+              "supered")) {
         assertGeneratedCodeContains(
             compilation,
             "com.external.CustomerLenses",
@@ -1335,7 +1397,7 @@ class TypeUseAnnotationSurvivalTest {
           compilation,
           "com.external.CustomerLenses",
           "@Counted(value = int.class, unit = void.class, arrays = int[].class, raw = Plain.class,"
-              + " exact = Strong.class)");
+              + " exact = Strong.class, serial = Weak[].class, anything = Weak.class)");
     }
 
     @Test
