@@ -573,6 +573,34 @@ class RetryTest {
     }
 
     @Test
+    @DisplayName(
+        "execute() sets the status when the last attempt wraps an InterruptedException and clears it")
+    void executeSetsTheStatusWhenTheLastAttemptWrapsAnInterruptedException() {
+      AtomicInteger attempts = new AtomicInteger();
+      RuntimeException wrapped = new RuntimeException(new InterruptedException("cancelled"));
+
+      try {
+        assertThatThrownBy(
+                () ->
+                    Retry.execute(
+                        RetryPolicy.fixed(3, Duration.ZERO),
+                        () -> {
+                          if (attempts.incrementAndGet() < 3) {
+                            throw new IllegalStateException("transient");
+                          }
+                          throw wrapped;
+                        }))
+            .isInstanceOf(RetryExhaustedException.class)
+            .hasMessage("Retry exhausted after 3 attempts")
+            .satisfies(e -> assertThat(e.getCause()).isSameAs(wrapped));
+        assertThat(attempts).hasValue(3);
+        assertThat(Thread.currentThread().isInterrupted()).isTrue();
+      } finally {
+        Thread.interrupted();
+      }
+    }
+
+    @Test
     @Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
     @DisplayName("execute() repeats a failure whose causes loop, with no InterruptedException")
     void executeRepeatsAFailureWhoseCausesLoop() {

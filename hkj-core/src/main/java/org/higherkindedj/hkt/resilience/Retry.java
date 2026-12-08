@@ -256,6 +256,10 @@ public final class Retry {
           throw t;
         }
         if (attempts >= policy.maxAttempts()) {
+          // The last attempt's wrapped interrupt sets the status again too, so no recovery starts
+          if (reportsInterrupt(t)) {
+            Thread.currentThread().interrupt();
+          }
           throw RetryExhaustedException.of(t, policy.maxAttempts());
         }
         // An interrupted thread stops here, before a retry is announced or waited for, and so does
