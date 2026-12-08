@@ -14,6 +14,12 @@ import com.google.testing.compile.JavaFileObjects;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.io.Writer;
+import java.lang.classfile.Annotation;
+import java.lang.classfile.AnnotationElement;
+import java.lang.classfile.AnnotationValue;
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.attribute.RuntimeVisibleAnnotationsAttribute;
+import java.lang.constant.ClassDesc;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -1750,6 +1756,82 @@ class TypeUseAnnotationSurvivalTest {
           compilation,
           "com.external.CustomerLenses",
           "public static Lens<Customer, @Both String> both()");
+    }
+
+    @Test
+    @DisplayName("an annotation whose target names a kind this JDK lacks is left off")
+    void anAnnotationTargetingAKindThisJdkLacksIsLeftOff(@TempDir Path tmp) throws IOException {
+      Compilation library =
+          javac()
+              .compile(
+                  typeUse("Later", ""),
+                  typeUse("Elsewhere", ""),
+                  source(
+                      "com.external.Customer",
+                      """
+                      package com.external;
+
+                      public record Customer(@Later String later, @Elsewhere String elsewhere) {}
+                      """));
+      assertThat(library).succeeded();
+      Path classes = classDirectory(library, Files.createDirectory(tmp.resolve("library")));
+      // As a later JDK may write them: @Later names TYPE_USE beside a kind this JDK's ElementType
+      // lacks, and @Elsewhere names that kind alone. javac refuses @Later where it checks a
+      // declaration, such as the wither's parameter, and reading either as an enum would throw.
+      retarget(classes.resolve("com/external/Later.class"), "FUTURE_KIND", "TYPE_USE");
+      retarget(classes.resolve("com/external/Elsewhere.class"), "FUTURE_KIND");
+
+      Compilation compilation =
+          javac()
+              .withClasspath(classpathWith(classes))
+              .withProcessors(new ImportOpticsProcessor())
+              .compile(
+                  source(
+                      "com.external.package-info",
+                      """
+                      @ImportOptics({com.external.Customer.class})
+                      package com.external;
+
+                      import org.higherkindedj.optics.annotations.ImportOptics;
+                      """));
+
+      assertThat(compilation).succeeded();
+      for (String omitted : List.of("later", "elsewhere")) {
+        assertGeneratedCodeContains(
+            compilation,
+            "com.external.CustomerLenses",
+            "public static Lens<Customer, String> " + omitted + "()");
+      }
+    }
+
+    /** Rewrites an annotation type's class file so that its {@code @Target} names these kinds. */
+    private static void retarget(Path classFile, String... kinds) throws IOException {
+      ClassDesc target = ClassDesc.of("java.lang.annotation.Target");
+      ClassDesc elementType = ClassDesc.of("java.lang.annotation.ElementType");
+      AnnotationElement named =
+          AnnotationElement.of(
+              "value",
+              AnnotationValue.ofArray(
+                  Stream.of(kinds)
+                      .<AnnotationValue>map(kind -> AnnotationValue.ofEnum(elementType, kind))
+                      .toList()));
+      ClassFile files = ClassFile.of();
+      byte[] rewritten =
+          files.transformClass(
+              files.parse(Files.readAllBytes(classFile)),
+              (builder, element) ->
+                  builder.with(
+                      element instanceof RuntimeVisibleAnnotationsAttribute annotations
+                          ? RuntimeVisibleAnnotationsAttribute.of(
+                              annotations.annotations().stream()
+                                  .map(
+                                      annotation ->
+                                          annotation.classSymbol().equals(target)
+                                              ? Annotation.of(target, named)
+                                              : annotation)
+                                  .toList())
+                          : element));
+      Files.write(classFile, rewritten);
     }
 
     @Test

@@ -1149,10 +1149,13 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
     return switch (obstacle) {
       case AnnotationSpecs.NotPublic(String _, boolean inPackage) ->
           inPackage ? "make it package-private or public." : "make it public.";
-      // The client is source, where javac reports a name it cannot resolve, so none of these is
-      // ever reported on the client's own annotation; obstacleTo leaves an Unresolved one out
-      // before it asks for a remedy.
-      case AnnotationSpecs.Missing _, AnnotationSpecs.Unresolved _, AnnotationSpecs.Skewed _ ->
+      // The client is source, where javac reports a name it cannot resolve, or a @Target constant
+      // its JDK lacks, so none of these is ever reported on the client's own annotation; obstacleTo
+      // leaves an Unresolved one out before it asks for a remedy.
+      case AnnotationSpecs.Missing _,
+          AnnotationSpecs.Unresolved _,
+          AnnotationSpecs.Skewed _,
+          AnnotationSpecs.UnknownTargetKind _ ->
           "add the dependency it names.";
     };
   }
@@ -1189,8 +1192,9 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
    * Why the client's package cannot write an annotation that {@code writer} carries, ending with
    * the remedy, or nothing where it can, or where it need not: one Spring never reads, kept for the
    * compiler alone, is left out of the copy instead, which changes nothing Spring sends. A type
-   * missing from the classpath, or another version of one, is the processor's to report only where
-   * a class file names it: in source, javac reports a name it cannot resolve.
+   * missing from the classpath, another version of one, or a {@code @Target} constant this JDK
+   * lacks, is the processor's to report only where a class file carries it: in source, javac
+   * reports each itself.
    */
   private Optional<String> obstacleTo(
       TypeElement iface,
@@ -1239,6 +1243,17 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
                       + declaringTypeOf(writer).getSimpleName()
                       + " was compiled with, or "
                       + remedy.apply(skewed))
+              : Optional.empty();
+      // In source, javac refuses the annotation where the base carries it.
+      case AnnotationSpecs.UnknownTargetKind unknown ->
+          fromClassFile
+              ? Optional.of(
+                  unknown.type()
+                      + " names "
+                      + unknown.kind()
+                      + " in its @Target, an ElementType constant this JDK lacks; build against a"
+                      + " version of it made for this JDK, or "
+                      + remedy.apply(unknown))
               : Optional.empty();
     };
   }
@@ -1354,7 +1369,11 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
       case AnnotationSpecs.Unresolved unresolved ->
           Stream.of("a value of @" + unresolved.annotation() + "'s " + unresolved.member());
       case AnnotationSpecs.Skewed skewed -> Stream.of(skewed.type());
-      case AnnotationSpecs.NotPublic _, AnnotationSpecs.Writable _ -> Stream.empty();
+      // No later round brings an ElementType constant the JDK lacks.
+      case AnnotationSpecs.NotPublic _,
+          AnnotationSpecs.UnknownTargetKind _,
+          AnnotationSpecs.Writable _ ->
+          Stream.empty();
     };
   }
 

@@ -13,7 +13,6 @@ import com.palantir.javapoet.WildcardTypeName;
 import java.io.IOException;
 import java.io.InputStream;
 import java.lang.annotation.ElementType;
-import java.lang.annotation.Target;
 import java.lang.classfile.Attributes;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.MethodModel;
@@ -21,7 +20,6 @@ import java.net.URI;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Deque;
@@ -2109,11 +2107,44 @@ public final class ProcessorUtils {
     return writable(annotation, visible, deprecated, bounds) && appliesToTypeUse(annotation);
   }
 
-  /** Whether the current annotation type explicitly targets type uses (JLS 9.6.4.1). */
+  /**
+   * Whether the annotation type on this classpath admits a type use: its {@code @Target} names
+   * {@code TYPE_USE}, and only constants this JDK's {@code ElementType} has. One with no
+   * {@code @Target} admits none (JLS 9.6.4.1). javac fails a file that writes one naming a constant
+   * its JDK lacks, such as one a later JDK wrote, where it checks a declaration, so that one is
+   * left off. The constants are read by name, where reading them as an enum would throw.
+   */
   private static boolean appliesToTypeUse(AnnotationMirror annotation) {
-    Target target = annotation.getAnnotationType().asElement().getAnnotation(Target.class);
-    return target != null && Arrays.asList(target.value()).contains(ElementType.TYPE_USE);
+    AnnotationMirror target =
+        findAnnotation(annotation.getAnnotationType().asElement(), "java.lang.annotation.Target");
+    List<String> kinds =
+        target == null
+            ? List.of()
+            : target.getElementValues().values().stream()
+                .flatMap(value -> value.accept(KINDS, null).stream())
+                .toList();
+    return kinds.contains(ElementType.TYPE_USE.name()) && ELEMENT_TYPE_NAMES.containsAll(kinds);
   }
+
+  /** The names of this JDK's {@code ElementType} constants, the kinds its javac knows. */
+  private static final Set<String> ELEMENT_TYPE_NAMES =
+      Stream.of(ElementType.values())
+          .map(ElementType::name)
+          .collect(Collectors.toUnmodifiableSet());
+
+  /** The kinds a {@code @Target} value names, by constant name. */
+  private static final SimpleAnnotationValueVisitor14<List<String>, Void> KINDS =
+      new SimpleAnnotationValueVisitor14<>(List.of()) {
+        @Override
+        public List<String> visitArray(List<? extends AnnotationValue> values, Void unused) {
+          return values.stream().flatMap(value -> value.accept(this, null).stream()).toList();
+        }
+
+        @Override
+        public List<String> visitEnumConstant(VariableElement constant, Void unused) {
+          return List.of(constant.getSimpleName().toString());
+        }
+      };
 
   /**
    * Whether an element carries {@code @Deprecated}: a deprecation as a caller with no {@link
@@ -2142,10 +2173,13 @@ public final class ProcessorUtils {
    * bounds} reads it: {@code bounds} says whether a member declared as its first type takes the
    * class literal of its second.
    *
-   * <p>hkj-spring's client processor keeps the same rules, with the reasons a refusal names, in its
-   * {@code AnnotationSpecs}, apart from what it reads that this does not: the type of a member an
-   * annotation leaves to its default, and the annotation type's {@code @Target}. A change here
-   * belongs there too.
+   * <p>hkj-spring's client processor keeps the same rules in its {@code AnnotationSpecs}, and reads
+   * {@code @Target} as {@code writableTypeUse} does, apart from three differences: it gives the
+   * reason a refusal names, where this answers only yes or no; it checks that a member is declared,
+   * which this needs not, since a member javac made up has no type, which no value fits; and it
+   * keeps an annotation that leaves to its default a member typed as an enum this classpath lacks,
+   * as javac only warns of the constant, where this leaves it off. A change to one belongs in the
+   * other.
    */
   private static boolean writable(
       AnnotationMirror annotation,

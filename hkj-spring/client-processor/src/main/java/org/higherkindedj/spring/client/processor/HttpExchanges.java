@@ -11,6 +11,7 @@ import java.util.Set;
 import java.util.function.BiPredicate;
 import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.TypeElement;
+import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
@@ -194,11 +195,19 @@ final class HttpExchanges {
 
   /**
    * Whether an annotation type is retained at run time, where Spring reads it by reflection; one
-   * with no {@code @Retention} is not.
+   * with no {@code @Retention} is not. The policy is read by name, as javac reads it: reading one
+   * this JDK's {@code RetentionPolicy} lacks, from a class file a later JDK wrote, as an enum would
+   * throw, and javac takes such a policy as {@code CLASS}.
    */
   static boolean retainedAtRunTime(TypeElement annotation) {
-    Retention retention = annotation.getAnnotation(Retention.class);
-    return retention != null && retention.value() == RetentionPolicy.RUNTIME;
+    return annotation.getAnnotationMirrors().stream()
+        .filter(
+            meta -> annotationOf(meta).getQualifiedName().contentEquals(Retention.class.getName()))
+        .flatMap(meta -> meta.getElementValues().values().stream())
+        .anyMatch(
+            value ->
+                value.getValue() instanceof VariableElement policy
+                    && policy.getSimpleName().contentEquals(RetentionPolicy.RUNTIME.name()));
   }
 
   private static TypeElement annotationOf(AnnotationMirror mirror) {
