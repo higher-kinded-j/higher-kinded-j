@@ -17,10 +17,13 @@ import java.lang.annotation.Target;
  *
  * <pre>{@code
  * Lens.of(
- *     source -> source.getFieldName(),
+ *     source -> source.fieldName(),
  *     (source, newValue) -> source.withFieldName(newValue)
  * )
  * }</pre>
+ *
+ * <p>The getter defaults to the optic method's name. Use {@link #getter()} to name another
+ * accessor, such as {@code getFieldName} on a JavaBean-style source.
  *
  * <p>Wither methods are common in immutable classes, particularly in the {@code java.time} package
  * (e.g., {@code LocalDate.withYear()}, {@code LocalDate.withMonth()}).
