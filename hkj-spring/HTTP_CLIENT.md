@@ -395,6 +395,15 @@ error, and code that uses the generated types reports them missing too. javac it
 repeated `@OnStatus` whose status is such a constant (`expression not allowed as annotation
 value`); write the repeats inside `@OnStatuses({...})`.
 
+A class this processor generates is waited for like any other: another client's arrives the round
+after that client is generated. A client's own `…Client`, `…HttpExchange` or `…ClientConfiguration`
+never arrives while that client waits for it, nor does the class of a client that, in turn, waits for
+one of the first client's. The processor then reports that it generated nothing for the client. Where
+the client names such a class from its own package, or by its qualified name, the report says which
+client the class would come from and asks for another type in its place. A class set as an
+annotation's value reaches the processor with no name, so there the report lists the client's own
+generated classes the value might name.
+
 A generic `@HkjHttpClient` interface is supported **codegen-only**: the native interface and the
 facade carry the type parameters, but the `@ImportHttpServices`/`@Bean` wiring is skipped, because a
 generic client cannot be registered as a singleton bean. Instantiate the generated facade for a

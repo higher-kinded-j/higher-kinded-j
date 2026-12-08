@@ -1867,6 +1867,33 @@ class HkjHttpClientProcessorClasspathTest {
     }
 
     @Test
+    @DisplayName("without a file-object lookup, one from another version waits as in source")
+    void withoutAFileObjectLookupAnotherVersionWaits() throws IOException {
+      MethodRefusal skewed = MethodRefusal.TARGET_NARROWED;
+      Path base = baseWith(skewed.members);
+      for (JavaFileObject version : skewed.replaced) {
+        layOut(compileAlone(version), base);
+      }
+      Compilation compilation =
+          compiler(base)
+              .withProcessors(withoutFileObjectLookup(new HkjHttpClientProcessor()))
+              .compile(CHILD);
+
+      // Unable to confirm that BaseApi came from a class file, the processor reads it as source,
+      // where another version of a type is javac's to report: the client waits, as for a missing
+      // type, and the last round names the type, in place of a refusal that tells the author to
+      // build against the version a class file was compiled with.
+      assertThat(compilation).failed();
+      assertThat(compilation)
+          .hadErrorContaining(
+              "@HkjHttpClient generated nothing for ChildApi, as no round of this compilation"
+                  + " resolved what it names: com.upstream.Marker.")
+          .inFile(CHILD);
+      Assertions.assertThat(compilation.errors())
+          .noneMatch(error -> error.getMessage(null).contains("build against the version"));
+    }
+
+    @Test
     @DisplayName("one written against another version that javac takes as written is copied")
     void aValueJavacTakesAsWrittenIsCopied() throws IOException {
       // An int where the classpath's member is now a long, an int and a char that fit where it is
@@ -2047,6 +2074,56 @@ class HkjHttpClientProcessorClasspathTest {
                       """));
 
       assertThat(compilation).succeeded();
+    }
+
+    @Test
+    @DisplayName("one a later declaration carries that the client cannot copy splits the two")
+    void aRefusedAnnotationOnALaterDeclarationSplitsTwoDeclarations() throws IOException {
+      // The client implements getUser once, following BaseApi's. LeftApi's carries a run-time
+      // annotation the classpath lacks, which Spring would read and the client cannot write, so it
+      // counts as one the client writes: the two are refused as different, not the annotation left
+      // off as one Spring never reads would be.
+      Path base =
+          baseWith(
+              GET_USER,
+              JavaFileObjects.forSourceString(
+                  "com.upstream.LeftApi",
+                  """
+                  package com.upstream;
+
+                  import org.higherkindedj.hkt.effect.EitherPath;
+                  import org.springframework.web.bind.annotation.PathVariable;
+                  import org.springframework.web.service.annotation.GetExchange;
+
+                  public interface LeftApi {
+                    @GetExchange("/{id}")
+                    @Absent
+                    EitherPath<ApiErr, UserDto> getUser(@PathVariable String id);
+                  }
+                  """));
+      Files.delete(base.resolve("com/upstream/Absent.class"));
+      JavaFileObject child =
+          JavaFileObjects.forSourceString(
+              "com.downstream.ChildApi",
+              """
+              package com.downstream;
+
+              import com.upstream.BaseApi;
+              import com.upstream.LeftApi;
+              import org.higherkindedj.spring.client.HkjHttpClient;
+              import org.springframework.web.service.annotation.HttpExchange;
+
+              @HttpExchange("/users")
+              @HkjHttpClient
+              public interface ChildApi extends BaseApi, LeftApi {}
+              """);
+      Compilation compilation = compiler(base).compile(child);
+
+      assertThat(compilation).failed();
+      assertThat(compilation)
+          .hadErrorContaining(
+              "which the generated client would write differently: the method's @Absent differs.")
+          .inFile(child);
     }
 
     @Test
