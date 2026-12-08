@@ -543,6 +543,56 @@ class RetryTest {
         Thread.interrupted();
       }
     }
+
+    @Test
+    @DisplayName(
+        "execute() stops when an attempt wraps an InterruptedException and clears the status")
+    void executeStopsForAWrappedInterruptedException() {
+      AtomicInteger attempts = new AtomicInteger();
+      // Caught a cancellation and wrapped it twice, leaving the interrupt status cleared
+      RuntimeException wrapped =
+          new RuntimeException(new IllegalStateException(new InterruptedException("cancelled")));
+
+      try {
+        assertThatThrownBy(
+                () ->
+                    Retry.execute(
+                        RetryPolicy.fixed(3, Duration.ZERO),
+                        () -> {
+                          attempts.incrementAndGet();
+                          throw wrapped;
+                        }))
+            .isInstanceOf(RetryExhaustedException.class)
+            .hasMessage("Retry interrupted after 1 attempts")
+            .satisfies(e -> assertThat(e.getCause()).isSameAs(wrapped));
+        assertThat(attempts).hasValue(1);
+        assertThat(Thread.currentThread().isInterrupted()).isTrue();
+      } finally {
+        Thread.interrupted();
+      }
+    }
+
+    @Test
+    @Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    @DisplayName("execute() repeats a failure whose causes loop, with no InterruptedException")
+    void executeRepeatsAFailureWhoseCausesLoop() {
+      AtomicInteger attempts = new AtomicInteger();
+      IllegalStateException first = new IllegalStateException("first");
+      first.initCause(new IllegalStateException("second", first));
+
+      assertThatThrownBy(
+              () ->
+                  Retry.execute(
+                      RetryPolicy.fixed(3, Duration.ZERO),
+                      () -> {
+                        attempts.incrementAndGet();
+                        throw first;
+                      }))
+          .isInstanceOf(RetryExhaustedException.class)
+          .satisfies(e -> assertThat(e.getCause()).isSameAs(first));
+      assertThat(attempts).hasValue(3);
+      assertThat(Thread.currentThread().isInterrupted()).isFalse();
+    }
   }
 
   @Nested
