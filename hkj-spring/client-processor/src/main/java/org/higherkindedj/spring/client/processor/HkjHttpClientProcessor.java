@@ -291,6 +291,9 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
       if (info == null) {
         valid = false;
       }
+      if (refusesMissingTypes(iface, method, info)) {
+        valid = false;
+      }
       infos.add(info);
     }
     if (!valid) {
@@ -1065,6 +1068,80 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
         + NOT_ON_CLASSPATH
         + ", or "
         + remedy;
+  }
+
+  /**
+   * Reports each type a method restates that a class file names and this compilation's classpath
+   * lacks, as {@link Restating} decides, and returns whether it reported any: one its success type
+   * names, a parameter's type, or a bound of the method's own type parameter, at any depth. The
+   * generated client would name it, and fail to compile there. A type a class file binds a base's
+   * type variable to counts where the variable stands, as {@link ClientMethods#within} follows it.
+   * The error type is read on its own, as {@link #eitherInfo} reads it, and a type source names is
+   * one the client waits for.
+   *
+   * @param info the method's return type as the analysis matched it, or null where it did not, and
+   *     so no success type stands apart
+   */
+  private boolean refusesMissingTypes(
+      TypeElement iface, ClientMethod method, @Nullable ReturnInfo info) {
+    record Restated(String place, ClientMethods.Written type) {}
+    ExecutableElement element = method.element();
+    TypeElement declaring = method.declaring();
+    Stream<Restated> success =
+        info == null
+            ? Stream.empty()
+            : Stream.of(
+                new Restated(
+                    "the success type", ClientMethods.writtenAt(method, info.kind().successPath)));
+    Stream<Restated> parameters =
+        element.getParameters().stream()
+            .map(
+                parameter ->
+                    new Restated(
+                        "the type of parameter '" + parameter.getSimpleName() + "'",
+                        new ClientMethods.Written(parameter.asType(), declaring)));
+    Stream<Restated> bounds =
+        element.getTypeParameters().stream()
+            .flatMap(
+                parameter ->
+                    parameter.getBounds().stream()
+                        .map(
+                            bound ->
+                                new Restated(
+                                    "the bounds of type parameter " + parameter.getSimpleName(),
+                                    new ClientMethods.Written(bound, declaring))));
+    String redeclare =
+        "redeclare '"
+            + element.getSimpleName()
+            + "' on "
+            + iface.getSimpleName()
+            + " as the client should have it.";
+    Restating restating = restating();
+    List<String> refusals =
+        Stream.of(success, parameters, bounds)
+            .flatMap(restated -> restated)
+            .flatMap(
+                restated ->
+                    ClientMethods.within(method, restated.type())
+                        .flatMap(
+                            written ->
+                                switch (restating.decide(written.type(), written.writer())) {
+                                  case Restating.Refuse(DeclaredType missing) ->
+                                      Stream.of(
+                                          "@HkjHttpClient cannot restate "
+                                              + restated.place()
+                                              + ": "
+                                              + missing
+                                              + NOT_ON_CLASSPATH
+                                              + ", or "
+                                              + redeclare);
+                                  // In source the client waits for it.
+                                  case Restating.Await _, Restating.Restate _ -> Stream.empty();
+                                }))
+            .distinct()
+            .toList();
+    refusals.forEach(refusal -> error(refusal, iface, element));
+    return !refusals.isEmpty();
   }
 
   /**

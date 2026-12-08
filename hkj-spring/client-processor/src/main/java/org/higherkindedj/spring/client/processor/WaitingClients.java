@@ -9,7 +9,6 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.BiFunction;
@@ -18,14 +17,11 @@ import java.util.stream.Stream;
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.Element;
-import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.ModuleElement;
 import javax.lang.model.element.TypeElement;
-import javax.lang.model.type.ArrayType;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
-import javax.lang.model.type.WildcardType;
 import javax.lang.model.util.Elements;
 import javax.tools.Diagnostic;
 
@@ -431,37 +427,48 @@ final class WaitingClients {
 
     /**
      * What the types the client restates wait for: the bounds of its type parameters, every type
-     * each declaration of a method declares, and the type arguments of each clause of {@code
-     * fromSource}, which the client restates where it binds a base's type variables.
+     * each declaration of a method writes, read as {@link ClientMethods#writtenBy} reads it, and
+     * the type arguments of each clause of {@code fromSource}, which the client restates where it
+     * binds a base's type variables. Each type is read with what a type-use annotation on it names.
      *
-     * <p>A declaration read from a class file is read too, and waits for nothing: {@link Restating}
-     * waits only for a type source names, and {@link Copying} only for an annotation source
-     * carries, since javac hands over a value it could not resolve as a mark only there.
+     * <p>A declaration read from a class file is read too, and its types wait for nothing, nor do
+     * those a clause in a class file binds its variables to: {@link Restating} waits only for a
+     * type source names, and {@link Copying} only for an annotation source carries, since javac
+     * hands over a value it could not resolve as a mark only there. A clause in source that binds a
+     * variable a declaration names is read through it, wherever the clause stands in the hierarchy.
      */
     Stream<Awaited> restated(
         TypeElement client, List<ClientMethod> declarations, List<TypeElement> fromSource) {
       return Stream.of(
               client.getTypeParameters().stream()
                   .flatMap(parameter -> parameter.getBounds().stream())
-                  .flatMap(bound -> unresolvedIn(bound, client)),
-              declarations.stream()
-                  .flatMap(
-                      method ->
-                          restatedTypesOf(method.element())
-                              .flatMap(type -> unresolvedIn(type, method.element()))),
+                  .flatMap(bound -> ClientMethods.within(new ClientMethods.Written(bound, client))),
+              declarations.stream().flatMap(ClientMethods::writtenBy),
               fromSource.stream()
                   .flatMap(
                       type ->
-                          type.getInterfaces().stream().flatMap(clause -> within(clause, type))))
-          .flatMap(awaited -> awaited);
+                          type.getInterfaces().stream()
+                              .flatMap(
+                                  clause ->
+                                      ClientMethods.within(
+                                          new ClientMethods.Written(clause, type)))))
+          .flatMap(written -> written)
+          .flatMap(this::awaitedAt);
     }
 
     /**
-     * What a type written at {@code site}, and each type it is made of, names that javac could not
-     * resolve: the type itself, then what {@link #within} finds.
+     * What one type its writer names waits for: the type itself, where javac could not resolve it,
+     * and what a type-use annotation on it names, as its type or in a value.
      */
-    private Stream<Awaited> unresolvedIn(TypeMirror type, Element site) {
-      return Stream.concat(named(type, site).stream(), within(type, site));
+    private Stream<Awaited> awaitedAt(ClientMethods.Written written) {
+      return Stream.concat(
+          named(written.type(), written.writer()).stream(),
+          written.type().getAnnotationMirrors().stream()
+              .flatMap(
+                  annotation ->
+                      awaitedBy(
+                          copying.decide(
+                              annotation, AnnotationSpecs.Place.TYPE_USE, written.writer()))));
     }
 
     /**
@@ -476,36 +483,6 @@ final class WaitingClients {
         // No later round brings one a class file names.
         case Restating.Restate _, Restating.Refuse _ -> Optional.empty();
       };
-    }
-
-    /**
-     * What a type written at {@code site} names that javac could not resolve, apart from the type
-     * itself: what a type-use annotation on it names, as its type or in a value, and each type it
-     * is made of. javac keeps the type arguments of a type it could not resolve, so they are read
-     * too. A type variable's bounds are read where the variable is declared.
-     */
-    private Stream<Awaited> within(TypeMirror type, Element site) {
-      Stream<Awaited> annotations =
-          type.getAnnotationMirrors().stream()
-              .flatMap(
-                  annotation ->
-                      awaitedBy(copying.decide(annotation, AnnotationSpecs.Place.TYPE_USE, site)));
-      Stream<TypeMirror> parts =
-          switch (type.getKind()) {
-            case DECLARED, ERROR ->
-                Stream.concat(
-                    Stream.of(((DeclaredType) type).getEnclosingType())
-                        .filter(enclosing -> enclosing.getKind() == TypeKind.DECLARED),
-                    ((DeclaredType) type).getTypeArguments().stream().map(TypeMirror.class::cast));
-            case ARRAY -> Stream.of(((ArrayType) type).getComponentType());
-            case WILDCARD ->
-                Stream.of(
-                        ((WildcardType) type).getExtendsBound(),
-                        ((WildcardType) type).getSuperBound())
-                    .filter(Objects::nonNull);
-            default -> Stream.empty();
-          };
-      return Stream.concat(annotations, parts.flatMap(part -> unresolvedIn(part, site)));
     }
   }
 
@@ -561,16 +538,6 @@ final class WaitingClients {
       }
     }
     return found;
-  }
-
-  /** The types a method declares that the generated client restates. */
-  private static Stream<TypeMirror> restatedTypesOf(ExecutableElement method) {
-    return Stream.of(
-            Stream.of(method.getReturnType()),
-            method.getParameters().stream().map(Element::asType),
-            method.getTypeParameters().stream()
-                .flatMap(parameter -> parameter.getBounds().stream()))
-        .flatMap(types -> types);
   }
 
   /** How the client treats each annotation it restates, read in the package it is generated in. */

@@ -341,7 +341,9 @@ names a type the compile classpath lacks, or leaves to its default a member type
 default names enum constants, or was written against another version of one, such as a `Class`
 member whose bound no longer takes the class it names, or an annotation whose `@Target` no longer
 admits where it is copied. It refuses one whose `@Target` names an `ElementType` constant the
-compiling JDK lacks too.
+compiling JDK lacks too. It refuses a method whose signature a base's class file writes with a
+type the compile classpath lacks, at any depth: its error type, success type, a parameter's type or
+a bound.
 Redeclare the method on the client where a method or parameter annotation is refused, or declare
 `@HttpExchange` on it where a type-level one is, or add the missing dependency, at the version the
 base was compiled with. For an `ElementType` constant, build against a version of the annotation

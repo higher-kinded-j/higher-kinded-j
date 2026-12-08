@@ -728,6 +728,264 @@ class HkjHttpClientProcessorClasspathTest {
     assertThat(compilation).hadErrorCount(1);
   }
 
+  /**
+   * A type a jar's base method restates that the client's classpath lacks, at each place the client
+   * restates one, at the top and nested. The base module could see {@code
+   * com.upstream.errors.Gone}; each row deletes its class file. The error type is its own test
+   * above.
+   */
+  enum MissingType {
+    SUCCESS(
+        "the success type",
+        "EitherPath<ApiErr, com.upstream.errors.Gone> getUser(@PathVariable String id);",
+        "the success type"),
+    NESTED_SUCCESS(
+        "a type argument of the success type",
+        "EitherPath<ApiErr, java.util.List<com.upstream.errors.Gone>> getUser(@PathVariable String"
+            + " id);",
+        "the success type"),
+    WILDCARD_SUCCESS(
+        "a wildcard's bound in the success type",
+        "EitherPath<ApiErr, java.util.List<? extends com.upstream.errors.Gone>> getUser("
+            + "@PathVariable String id);",
+        "the success type"),
+    MAYBE_SUCCESS(
+        "a MaybePath's success type",
+        "MaybePath<com.upstream.errors.Gone> getUser(@PathVariable String id);",
+        "the success type"),
+    VTASK_SUCCESS(
+        "a VTaskPath's success type",
+        "org.higherkindedj.hkt.effect.VTaskPath<org.higherkindedj.hkt.either.Either<ApiErr,"
+            + " com.upstream.errors.Gone>> getUser(@PathVariable String id);",
+        "the success type"),
+    PARAMETER(
+        "a parameter's type",
+        "EitherPath<ApiErr, UserDto> getUser(@PathVariable com.upstream.errors.Gone id);",
+        "the type of parameter 'id'"),
+    NESTED_PARAMETER(
+        "a type argument of a parameter's type",
+        "EitherPath<ApiErr, UserDto> getUser("
+            + "@org.springframework.web.bind.annotation.RequestParam"
+            + " java.util.List<com.upstream.errors.Gone> id);",
+        "the type of parameter 'id'"),
+    ARRAY_PARAMETER(
+        "an array parameter's component",
+        "EitherPath<ApiErr, UserDto> getUser("
+            + "@org.springframework.web.bind.annotation.RequestParam com.upstream.errors.Gone[] id);",
+        "the type of parameter 'id'"),
+    BOUND(
+        "a bound of the method's type parameter",
+        "<X extends com.upstream.errors.Gone> EitherPath<ApiErr, UserDto> getUser(@PathVariable"
+            + " String id);",
+        "the bounds of type parameter X"),
+    NESTED_BOUND(
+        "a type argument of a bound",
+        "<X extends java.util.List<com.upstream.errors.Gone>> EitherPath<ApiErr, UserDto> getUser("
+            + "@PathVariable String id);",
+        "the bounds of type parameter X");
+
+    private final String description;
+    private final String method;
+    private final String place;
+
+    MissingType(String description, String method, String place) {
+      this.description = description;
+      this.method = method;
+      this.place = place;
+    }
+
+    @Override
+    public String toString() {
+      return description;
+    }
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @EnumSource(MissingType.class)
+  @DisplayName("an inherited method restating a type missing from the classpath is refused")
+  void anInheritedMethodRestatingAMissingTypeIsRefused(MissingType missing) throws IOException {
+    Path base = baseModule("  @GetExchange(\"/{id}\")\n  " + missing.method + "\n");
+    Files.delete(base.resolve("com/upstream/errors/Gone.class"));
+    Compilation compilation = compiler(base).compile(CHILD);
+
+    // One error, on the client, in place of errors inside generated code that name a class the
+    // author never wrote.
+    assertThat(compilation).failed();
+    assertThat(compilation)
+        .hadErrorContaining(
+            "'getUser', inherited from 'BaseApi': @HkjHttpClient cannot restate "
+                + missing.place
+                + ": com.upstream.errors.Gone is not on this compilation's classpath; add the"
+                + " dependency that declares it, or redeclare 'getUser' on ChildApi as the client"
+                + " should have it.")
+        .inFile(CHILD);
+    assertThat(compilation).hadErrorCount(1);
+  }
+
+  @Test
+  @DisplayName("a success type a jar's interface binds and the classpath lacks is refused")
+  void successTypeBoundInAJarAndMissingIsRefused() throws IOException {
+    // The jar's own UserBaseApi binds BaseApi's T: the class file names the type where the client
+    // restates T, though BaseApi's declaration writes only the variable.
+    Path base =
+        baseModule(
+            "<E, T>",
+            """
+              @GetExchange("/{id}")
+              EitherPath<E, T> getUser(@PathVariable String id);
+            """,
+            JavaFileObjects.forSourceString(
+                "com.upstream.UserBaseApi",
+                """
+                package com.upstream;
+
+                public interface UserBaseApi extends BaseApi<ApiErr, com.upstream.errors.Gone> {}
+                """));
+    Files.delete(base.resolve("com/upstream/errors/Gone.class"));
+    JavaFileObject child =
+        JavaFileObjects.forSourceString(
+            "com.downstream.ChildApi",
+            """
+            package com.downstream;
+
+            import com.upstream.UserBaseApi;
+            import org.higherkindedj.spring.client.HkjHttpClient;
+            import org.springframework.web.service.annotation.HttpExchange;
+
+            @HttpExchange("/users")
+            @HkjHttpClient
+            public interface ChildApi extends UserBaseApi {}
+            """);
+    Compilation compilation = compiler(base).compile(child);
+
+    assertThat(compilation).failed();
+    assertThat(compilation)
+        .hadErrorContaining(
+            "'getUser', inherited from 'BaseApi': @HkjHttpClient cannot restate the success type:"
+                + " com.upstream.errors.Gone is not on this compilation's classpath; add the"
+                + " dependency that declares it, or redeclare 'getUser' on ChildApi as the client"
+                + " should have it.")
+        .inFile(child);
+    assertThat(compilation).hadErrorCount(1);
+  }
+
+  @Test
+  @DisplayName("a type a jar's clauses bind, nested or in a parameter, is refused where it stands")
+  void aTypeAJarsClausesBindIsRefusedWhereItStands() throws IOException {
+    // UserBaseApi binds Middle's T to List<Gone>, and Middle hands it on to BaseApi's T, which
+    // stands inside the success type of one method and as the parameter of another. Each place is
+    // reached only by following both clauses into what the outer one writes.
+    Path base =
+        baseModule(
+            "<E, T>",
+            """
+              @GetExchange("/{id}")
+              EitherPath<E, java.util.List<T>> getUser(@PathVariable String id);
+
+              @org.springframework.web.service.annotation.PostExchange("/users")
+              EitherPath<E, UserDto> create(@org.springframework.web.bind.annotation.RequestBody T body);
+            """,
+            JavaFileObjects.forSourceString(
+                "com.upstream.Middle",
+                "package com.upstream; public interface Middle<T> extends BaseApi<ApiErr, T> {}"),
+            JavaFileObjects.forSourceString(
+                "com.upstream.UserBaseApi",
+                """
+                package com.upstream;
+
+                public interface UserBaseApi
+                    extends Middle<java.util.List<com.upstream.errors.Gone>> {}
+                """));
+    Files.delete(base.resolve("com/upstream/errors/Gone.class"));
+    JavaFileObject child =
+        JavaFileObjects.forSourceString(
+            "com.downstream.ChildApi",
+            """
+            package com.downstream;
+
+            import com.upstream.UserBaseApi;
+            import org.higherkindedj.spring.client.HkjHttpClient;
+            import org.springframework.web.service.annotation.HttpExchange;
+
+            @HttpExchange("/users")
+            @HkjHttpClient
+            public interface ChildApi extends UserBaseApi {}
+            """);
+    Compilation compilation = compiler(base).compile(child);
+
+    assertThat(compilation).failed();
+    assertThat(compilation)
+        .hadErrorContaining(
+            "'getUser', inherited from 'BaseApi': @HkjHttpClient cannot restate the success type:"
+                + " com.upstream.errors.Gone is not on this compilation's classpath")
+        .inFile(child);
+    assertThat(compilation)
+        .hadErrorContaining(
+            "'create', inherited from 'BaseApi': @HkjHttpClient cannot restate the type of"
+                + " parameter 'body': com.upstream.errors.Gone is not on this compilation's"
+                + " classpath")
+        .inFile(child);
+    assertThat(compilation).hadErrorCount(2);
+  }
+
+  @Test
+  @DisplayName("a type a source interface behind a jar's interface binds is waited for")
+  void aTypeASourceInterfaceBehindAJarBindsIsWaitedFor() throws IOException {
+    // The jar's UserBaseApi extends Middle, which this compilation has in source, and Middle binds
+    // BaseApi's E to a name no round resolves. The client restates it as its error type, so it
+    // waits for a round to bring it, as for any name source writes; the last round says none did,
+    // beside javac's own error on Middle.
+    JavaFileObject middle =
+        JavaFileObjects.forSourceString(
+            "com.upstream.Middle",
+            """
+            package com.upstream;
+
+            public interface Middle extends BaseApi<com.upstream.errors.Later, UserDto> {}
+            """);
+    Path base =
+        baseModule(
+            "<E, T>",
+            """
+              @GetExchange("/{id}")
+              EitherPath<E, T> getUser(@PathVariable String id);
+            """,
+            JavaFileObjects.forSourceString(
+                "com.upstream.errors.Later",
+                "package com.upstream.errors; public record Later(String m) implements"
+                    + " com.upstream.ApiErr {}"),
+            middle,
+            JavaFileObjects.forSourceString(
+                "com.upstream.UserBaseApi",
+                "package com.upstream; public interface UserBaseApi extends Middle {}"));
+    Files.delete(base.resolve("com/upstream/errors/Later.class"));
+    Files.delete(base.resolve("com/upstream/Middle.class"));
+    JavaFileObject child =
+        JavaFileObjects.forSourceString(
+            "com.downstream.ChildApi",
+            """
+            package com.downstream;
+
+            import com.upstream.UserBaseApi;
+            import org.higherkindedj.spring.client.HkjHttpClient;
+            import org.springframework.web.service.annotation.HttpExchange;
+
+            @HttpExchange("/users")
+            @HkjHttpClient
+            public interface ChildApi extends UserBaseApi {}
+            """);
+    Compilation compilation = compiler(base).compile(middle, child);
+
+    assertThat(compilation).failed();
+    assertThat(compilation)
+        .hadErrorContaining(
+            "@HkjHttpClient generated nothing for ChildApi, as no round of this compilation"
+                + " resolved what it names: com.upstream.errors.Later.")
+        .inFile(child);
+    assertThat(compilation).hadErrorContaining("cannot find symbol").inFile(middle);
+    assertThat(compilation).hadErrorCount(2);
+  }
+
   @Test
   @DisplayName(
       "an annotation the client could not write cleanly is left off the method it restates")
