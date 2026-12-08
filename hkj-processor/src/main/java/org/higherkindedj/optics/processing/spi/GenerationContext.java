@@ -22,9 +22,10 @@ import org.higherkindedj.optics.processing.util.ProcessorUtils;
  * annotation the author wrote on it is kept where the file can write it cleanly, and left off where
  * it cannot, such as one the target package cannot name, one missing from the classpath, or one
  * deprecated, by {@code @Deprecated} or by a javadoc {@code @deprecated} tag alone, since it would
- * draw a warning in the generated file that no one can suppress. So is one a class file wrote
- * against another version of its types, such as a class value its member's bound no longer takes; a
- * context made with the deprecated constructor, which hands over no {@link Types}, reads no bound.
+ * draw a warning in the generated file that no one can suppress. So is one javac would not take
+ * against the version of its types here, such as a class value its member's bound no longer takes;
+ * a context made with the deprecated constructor, which hands over no {@link Types}, reads no
+ * bound.
  *
  * <p>A context is a handle on one compilation, not a value: it has no equality of its own. Keep it
  * no longer than the call that hands it over.

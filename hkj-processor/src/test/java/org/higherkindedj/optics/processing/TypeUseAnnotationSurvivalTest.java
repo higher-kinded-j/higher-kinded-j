@@ -1191,17 +1191,17 @@ class TypeUseAnnotationSurvivalTest {
     void aClassValueTheBoundNoLongerTakesIsLeftOff(@TempDir Path tmp) throws IOException {
       // Customer's class file was compiled against versions of these annotation types whose Class
       // members took any class, and the classpath here has versions that bound them. javac reads a
-      // class literal against the bound where it compiles the lens: Plain is no Handler, Box is
-      // raw,
-      // so it is no Holder<?>, which no reading by erasure alone would tell, and Strong is no
+      // class literal against the bound where it compiles the lens. Plain is no Handler. Box is
+      // raw, so it is no Holder<?>, which no reading by erasure alone would tell. Strong is no
       // array.
       //
-      // Some types are missing. javac meets each where it looks for the bound's class among a
-      // value's supertypes, superclass line first, and fails there: Gated's bound, Weak's and Sub's
-      // superclasses, so Weak[] too, and Extra before Handler among Reversed's interfaces. Those
-      // are left off rather than asked about, which would throw. So is Base3 against a super bound
-      // of Sub3, as javac looks for it among Sub3's supertypes and meets Gone3. CycleA's line loops
-      // through two versions, and is read once.
+      // Some types are missing, and javac fails where it reads the bound or searches between the
+      // value and the bound, superclass line first: Gated's bound; Weak's and Sub's superclasses,
+      // so Weak[] too; Extra before Handler among Reversed's interfaces; Gone3 among the supertypes
+      // of Sub3, the super bound Base3 is read against; and Gone2, the type argument of the
+      // Holder2 that Foo2 implements. Those are left off rather than asked about, which would
+      // throw. CycleA, whose line loops through two versions, is read once and left off, as it
+      // is no Handler.
       //
       // Kept: Ordered, as javac finds Handler before Extra; Strong, a Handler; int.class, a
       // Class<Integer>; void.class, a Class<Void>; int[].class against its own bound; Strong.class
@@ -1229,6 +1229,18 @@ class TypeUseAnnotationSurvivalTest {
                               typeUse("Arrayed", "Class<?> value();"),
                               typeUse("ArrayOnly", "Class<?> value();"),
                               typeUse("Supered", "Class<? super Sub3> value();"),
+                              typeUse(
+                                  "Generic2",
+                                  "Class<? extends Holder2<? extends CharSequence>> value();"),
+                              source(
+                                  "com.external.Holder2",
+                                  "package com.external; public interface Holder2<T> {}"),
+                              source(
+                                  "com.external.Gone2",
+                                  "package com.external; public interface Gone2 extends CharSequence {}"),
+                              source(
+                                  "com.external.Foo2",
+                                  "package com.external; public class Foo2 implements Holder2<Gone2> {}"),
                               source(
                                   "com.external.Base3",
                                   "package com.external; public class Base3 {}"),
@@ -1295,6 +1307,7 @@ class TypeUseAnnotationSurvivalTest {
                                       @Weakly(Sub.class) String sub,
                                       @ArrayOnly(Strong.class) String arrayOnly,
                                       @Supered(Base3.class) String supered,
+                                      @Generic2(Foo2.class) String generic,
                                       @Counted(
                                               value = int.class,
                                               unit = void.class,
@@ -1349,6 +1362,7 @@ class TypeUseAnnotationSurvivalTest {
       Files.delete(libraryClasses.resolve("com/external/Extra.class"));
       Files.delete(libraryClasses.resolve("com/external/GoneBase.class"));
       Files.delete(libraryClasses.resolve("com/external/Gone3.class"));
+      Files.delete(libraryClasses.resolve("com/external/Gone2.class"));
       // The library's CycleA extends CycleB, and the version of CycleB here extends CycleA: a cycle
       // javac reports only after the processors run, which the walk must not follow for ever.
       Files.delete(versionClasses.resolve("com/external/CycleA.class"));
@@ -1379,7 +1393,8 @@ class TypeUseAnnotationSurvivalTest {
               "cyclic",
               "sub",
               "arrayOnly",
-              "supered")) {
+              "supered",
+              "generic")) {
         assertGeneratedCodeContains(
             compilation,
             "com.external.CustomerLenses",

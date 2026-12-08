@@ -295,7 +295,7 @@ The generated `…HttpExchange` is written into the client's package, so each an
 processor copies from a base, at type level, on a method or on a parameter, must be one that package
 can write. The processor refuses the client, with one error naming the base and the annotation,
 where the annotation, or a class or enum it names, is not public, or where a base's class file
-names a type the compile classpath lacks, or leaves to its default a member of one, unless that
+names a type the compile classpath lacks, or leaves to its default a member typed as one, unless that
 default names enum constants, or was written against another version of one, such as a `Class`
 member whose bound no longer takes the class it names, or an annotation whose `@Target` no longer
 admits where it is copied.

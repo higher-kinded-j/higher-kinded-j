@@ -418,7 +418,7 @@ The processor writes the generated `…HttpExchange` into the client's package. 
 | The base carries | What the processor does | What to do |
 |---|---|---|
 | An annotation, or a class or enum it names, that is not public and is in the base's own package | Refuses the client, saying it `is not public` | Redeclare the method on the client, or, for a type-level one, declare `@HttpExchange` there |
-| An annotation, read from a jar, naming a type the compile classpath lacks, or leaving to its default a member of one, unless that default names enum constants | Refuses the client, saying it `is not on this compilation's classpath` | Add the dependency that declares it, or redeclare as for one that is not public |
+| An annotation, read from a jar, naming a type the compile classpath lacks, or leaving to its default a member typed as one, unless that default names enum constants | Refuses the client, saying it `is not on this compilation's classpath` | Add the dependency that declares it, or redeclare as for one that is not public |
 | An annotation, read from a jar, written against another version of a type than the classpath has, where javac would not take it as written, such as through a narrowed `Class` bound or `@Target` | Refuses the client, saying how the type `on this compilation's classpath` differs | Build against the version the base was compiled with, or redeclare as for one that is not public |
 | A deprecated annotation, such as Spring 7's `org.springframework.lang.Nullable` | Copies it, and suppresses `deprecation`, or `removal`, on the generated declaration | Nothing: javac reports the deprecation where the annotation is written |
 
