@@ -8,7 +8,6 @@ import com.palantir.javapoet.CodeBlock;
 import java.lang.annotation.ElementType;
 import java.util.Collections;
 import java.util.EnumSet;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -187,7 +186,7 @@ final class AnnotationSpecs {
    * The annotation names {@code named}, a type javac could not resolve. A class file can name a
    * type its own module could see and this one cannot. Where the class file does not name it
    * itself, {@code where} says how the annotation reaches it, read between commas after its name:
-   * "in the type of inner(), which the annotation leaves to its default", "in the bound of
+   * "in the type of inner(), which @com.example.Tagged leaves to its default", "in the bound of
    * value()", or "a supertype of com.example.Strong".
    */
   record Missing(String named, Optional<String> where) implements Unwritable {
@@ -485,8 +484,8 @@ final class AnnotationSpecs {
      * annotation interface still, each member it declares with no default is set, and each member
      * left to its default has a type this classpath has. javac reads the type of every member, set
      * or not, where it compiles the copy, though a class file holds only the values set; one it
-     * lacks fails the build with no file or line to it. A member defaulting to a constant of an
-     * enum it lacks draws only a warning there, so {@link #missingIn} lets it through.
+     * lacks fails the build with no file or line to it. A member defaulting to constants of an enum
+     * it lacks draws only a warning there, so {@link #missingIn} lets it through.
      */
     private Writability shapeOf(DeclaredType type, AnnotationMirror annotation) {
       if (type.getKind() != TypeKind.DECLARED) {
@@ -516,15 +515,30 @@ final class AnnotationSpecs {
     private static Writability missingIn(ExecutableElement member) {
       TypeMirror type = member.getReturnType();
       TypeMirror component = type instanceof ArrayType array ? array.getComponentType() : type;
-      return component.getKind() == TypeKind.ERROR
-              && !(member.getDefaultValue().getValue() instanceof VariableElement)
+      return component.getKind() == TypeKind.ERROR && !namesConstants(member.getDefaultValue())
           ? new Missing(
               component.toString(),
               Optional.of(
                   "in the type of "
                       + member.getSimpleName()
-                      + "(), which the annotation leaves to its default"))
+                      + "(), which @"
+                      + nameOf(member.getEnclosingElement())
+                      + " leaves to its default"))
           : CLEAN;
+    }
+
+    /**
+     * Whether a default names enum constants alone: one, or an array of at least one. javac only
+     * warns of a constant of an enum it lacks; an empty array gives it nothing to read the type
+     * from, and fails.
+     */
+    private static boolean namesConstants(AnnotationValue value) {
+      return value.getValue() instanceof List<?> values
+          ? !values.isEmpty()
+              && values.stream()
+                  .allMatch(
+                      element -> ((AnnotationValue) element).getValue() instanceof VariableElement)
+          : value.getValue() instanceof VariableElement;
     }
 
     /**
@@ -741,8 +755,9 @@ final class AnnotationSpecs {
     }
 
     /**
-     * The first type this classpath lacks that {@code member} names in its bound, or that the class
-     * value names among its supertypes. Each is read by its kind, which completes nothing.
+     * The first type this classpath lacks that {@code member} names in its bound, or that javac
+     * meets among the class value's supertypes before the class its bound names. Each is read by
+     * its kind, which completes nothing.
      */
     private Optional<Missing> missingBehind(
         DeclaredType declared, TypeMirror type, ExecutableElement member) {
@@ -755,19 +770,58 @@ final class AnnotationSpecs {
                       new Missing(
                           part.toString(),
                           Optional.of("in the bound of " + member.getSimpleName() + "()")));
-      // An array's own supertypes are Object, Cloneable and Serializable, always present, and javac
-      // gives one of a class whose superclass is missing an endless line of arrays of none: the
-      // class the innermost component names is what to read.
+      if (inBound.isPresent()) {
+        return inBound;
+      }
+      // An array's own supertypes are Object, Cloneable and Serializable, always present, so the
+      // class its innermost component names is what javac searches.
       TypeMirror component = innermostComponentOf(literalOf(type));
-      return inBound.isPresent() || component.getKind() != TypeKind.DECLARED
-          ? inBound
-          : supertypesOf(component, new HashSet<>())
-              .filter(supertype -> supertype.getKind() == TypeKind.ERROR)
-              .findFirst()
-              .map(
-                  supertype ->
-                      new Missing(
-                          supertype.toString(), Optional.of("a supertype of " + component)));
+      return soughtIn(declared)
+          .flatMap(sought -> firstMet(component, sought, sought.getKind().isInterface()))
+          .filter(met -> met.getKind() == TypeKind.ERROR)
+          .map(met -> new Missing(met.toString(), Optional.of("a supertype of " + component)));
+    }
+
+    /**
+     * The class an extends bound names, read past any array: the one javac looks for among a class
+     * value's supertypes. A super bound, or an exact type argument, is checked another way.
+     */
+    private static Optional<Element> soughtIn(DeclaredType declared) {
+      return declared.getTypeArguments().stream()
+          .findFirst()
+          .filter(argument -> argument.getKind() == TypeKind.WILDCARD)
+          .map(argument -> ((WildcardType) argument).getExtendsBound())
+          .map(Walk::innermostComponentOf)
+          .filter(bound -> bound.getKind() == TypeKind.DECLARED)
+          .map(bound -> ((DeclaredType) bound).asElement());
+    }
+
+    /**
+     * What javac meets first, looking for {@code sought} among the supertypes of {@code type} in
+     * its own order: the class itself, then its superclass's line, then, where {@code sought} is an
+     * interface, each interface in the order declared. A type the classpath lacks is met where
+     * javac would have to complete it, which fails the build; one past the class sought is never
+     * read. Nothing is met where the class is not among them at all. A class hierarchy has no
+     * cycle, so the walk ends.
+     */
+    private static Optional<TypeMirror> firstMet(
+        TypeMirror type, Element sought, boolean interfaces) {
+      if (type.getKind() == TypeKind.ERROR) {
+        return Optional.of(type);
+      }
+      if (type.getKind() != TypeKind.DECLARED) {
+        return Optional.empty();
+      }
+      TypeElement element = (TypeElement) ((DeclaredType) type).asElement();
+      if (element.equals(sought)) {
+        return Optional.of(type);
+      }
+      return Stream.concat(
+              Stream.of(element.getSuperclass()),
+              interfaces ? element.getInterfaces().stream() : Stream.empty())
+          .map(supertype -> firstMet(supertype, sought, interfaces))
+          .flatMap(Optional::stream)
+          .findFirst();
     }
 
     /** The component an array type holds at its innermost, or the type itself. */
@@ -793,22 +847,6 @@ final class AnnotationSpecs {
             default -> Stream.empty();
           };
       return Stream.concat(Stream.of(type), inner.flatMap(Walk::partsOf));
-    }
-
-    /**
-     * A type and each of its supertypes, each class or interface once, stopping at one javac could
-     * not resolve. Each is told apart by its element, as two mirrors of one type need not be equal.
-     */
-    private Stream<TypeMirror> supertypesOf(TypeMirror type, Set<Element> seen) {
-      if (type.getKind() == TypeKind.DECLARED && !seen.add(((DeclaredType) type).asElement())) {
-        return Stream.empty();
-      }
-      return Stream.concat(
-          Stream.of(type),
-          type.getKind() == TypeKind.ERROR
-              ? Stream.empty()
-              : types.directSupertypes(type).stream()
-                  .flatMap(supertype -> supertypesOf(supertype, seen)));
     }
 
     /**

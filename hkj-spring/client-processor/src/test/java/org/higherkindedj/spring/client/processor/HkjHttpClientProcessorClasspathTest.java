@@ -1032,6 +1032,17 @@ class HkjHttpClientProcessorClasspathTest {
                 "Arrayed", "public @interface Arrayed { Class<? extends Handler[]> value(); }"),
             annotationType("Kept", "@Target(ElementType.TYPE_USE) public @interface Kept {}"),
             annotationType(
+                "Ranked",
+                "public @interface Ranked { String value(); Tier[] tiers() default {Tier.LOW}; }"),
+            JavaFileObjects.forSourceString(
+                "com.upstream.Extra", "package com.upstream; public interface Extra {}"),
+            JavaFileObjects.forSourceString(
+                "com.upstream.Ordered",
+                "package com.upstream; public class Ordered implements Handler, Extra {}"),
+            JavaFileObjects.forSourceString(
+                "com.upstream.Reversed",
+                "package com.upstream; public class Reversed implements Extra, Handler {}"),
+            annotationType(
                 "OldExchange",
                 "@Deprecated @HttpExchange(\"/old\") @Target(ElementType.TYPE)"
                     + " public @interface OldExchange {}"),
@@ -1398,7 +1409,7 @@ class HkjHttpClientProcessorClasspathTest {
           List.of(),
           "'getUser', inherited from 'BaseApi': @HkjHttpClient cannot copy @com.upstream.Tagged"
               + " onto ChildApiHttpExchange, the interface Spring proxies: com.upstream.Inner, in the"
-              + " type of inner(), which the annotation leaves to its default, is not on this"
+              + " type of inner(), which @com.upstream.Tagged leaves to its default, is not on this"
               + " compilation's classpath; add the dependency that declares it, or redeclare"
               + " 'getUser' on ChildApi as the client should have it."),
       UNSET_ARRAY_MEMBER_MISSING(
@@ -1413,7 +1424,7 @@ class HkjHttpClientProcessorClasspathTest {
           List.of(),
           "'getUser', inherited from 'BaseApi': @HkjHttpClient cannot copy @com.upstream.Listed"
               + " onto ChildApiHttpExchange, the interface Spring proxies: com.upstream.Tier, in the"
-              + " type of tiers(), which the annotation leaves to its default, is not on this"
+              + " type of tiers(), which @com.upstream.Listed leaves to its default, is not on this"
               + " compilation's classpath; add the dependency that declares it, or redeclare"
               + " 'getUser' on ChildApi as the client should have it."),
       CLASS_BOUND_NARROWED(
@@ -1449,6 +1460,21 @@ class HkjHttpClientProcessorClasspathTest {
           "'getUser', inherited from 'BaseApi': @HkjHttpClient cannot copy @com.upstream.Bounded"
               + " onto ChildApiHttpExchange, the interface Spring proxies: com.upstream.Middle, a"
               + " supertype of com.upstream.Strong, is not on this compilation's classpath; add the"
+              + " dependency that declares it, or redeclare 'getUser' on ChildApi as the client"
+              + " should have it."),
+      INTERFACE_MISSING_FIRST(
+          "a method's annotation naming a class that implements an interface the classpath lacks"
+              + " before the one its member's bound names",
+          """
+            @GetExchange("/{id}")
+            @Bounded(Reversed.class)
+            EitherPath<ApiErr, UserDto> getUser(@PathVariable String id);
+          """,
+          List.of("Extra"),
+          List.of(),
+          "'getUser', inherited from 'BaseApi': @HkjHttpClient cannot copy @com.upstream.Bounded"
+              + " onto ChildApiHttpExchange, the interface Spring proxies: com.upstream.Extra, a"
+              + " supertype of com.upstream.Reversed, is not on this compilation's classpath; add the"
               + " dependency that declares it, or redeclare 'getUser' on ChildApi as the client"
               + " should have it."),
       ARRAY_SUPERTYPE_MISSING(
@@ -1662,16 +1688,18 @@ class HkjHttpClientProcessorClasspathTest {
     }
 
     @Test
-    @DisplayName("one leaving to its default a constant of an enum the classpath lacks is copied")
+    @DisplayName("one leaving to its default constants of an enum the classpath lacks is copied")
     void aDefaultConstantOfAMissingEnumIsCopied() throws IOException {
-      // javac warns of the unknown constant where it reads Graded, copied or not, and compiles the
-      // copy, so the client is not refused for it. An annotation or an array left to its default is
-      // refused instead, as javac cannot compile a copy whose member type it lacks.
+      // javac warns of each unknown constant where it reads Graded and Ranked, copied or not, and
+      // compiles the copy, so the client is not refused for them. An annotation, or an empty array,
+      // left to its default is refused instead, as javac cannot compile a copy whose member type it
+      // lacks.
       Path base =
           baseWith(
               """
                 @GetExchange("/{id}")
                 @Graded("g")
+                @Ranked("r")
                 EitherPath<ApiErr, UserDto> getUser(@PathVariable String id);
               """);
       Files.delete(base.resolve("com/upstream/Tier.class"));
@@ -1679,7 +1707,28 @@ class HkjHttpClientProcessorClasspathTest {
 
       assertThat(compilation).succeeded();
       Assertions.assertThat(generatedSource(compilation, "com.downstream.ChildApiHttpExchange"))
-          .contains("@Graded(\"g\")");
+          .contains("@Graded(\"g\")")
+          .contains("@Ranked(\"r\")");
+    }
+
+    @Test
+    @DisplayName("one naming a class javac reaches its bound through before a missing interface")
+    void aClassThatMeetsItsBoundBeforeAMissingInterfaceIsCopied() throws IOException {
+      // javac looks for Handler among Ordered's interfaces in the order declared, and finds it
+      // before Extra, which the classpath lacks and which it then never reads.
+      Path base =
+          baseWith(
+              """
+                @GetExchange("/{id}")
+                @Bounded(Ordered.class)
+                EitherPath<ApiErr, UserDto> getUser(@PathVariable String id);
+              """);
+      Files.delete(base.resolve("com/upstream/Extra.class"));
+      Compilation compilation = compiler(base).compile(CHILD);
+
+      assertThat(compilation).succeeded();
+      Assertions.assertThat(generatedSource(compilation, "com.downstream.ChildApiHttpExchange"))
+          .contains("@Bounded(Ordered.class)");
     }
 
     @Test
