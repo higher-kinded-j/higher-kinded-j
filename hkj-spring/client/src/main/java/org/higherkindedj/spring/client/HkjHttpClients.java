@@ -1,0 +1,132 @@
+// Copyright (c) 2025 - 2026 Magnus Smith
+// Licensed under the MIT License. See LICENSE.md in the project root for license information.
+package org.higherkindedj.spring.client;
+
+import java.io.IOException;
+import java.lang.reflect.Proxy;
+import java.util.List;
+import java.util.Objects;
+import java.util.function.Predicate;
+import org.higherkindedj.hkt.resilience.RetryPolicy;
+import org.springframework.web.client.ResourceAccessException;
+
+/**
+ * Retry for a generated {@link HkjHttpClient} client, applied to the calls that are safe to repeat.
+ *
+ * <p>{@code withRetry} gives a copy of the client that repeats each method whose HTTP method makes
+ * it safe to repeat, and sends every other method once, as RFC 9110 section 9.2.2 defines it: GET,
+ * HEAD, OPTIONS, TRACE, PUT and DELETE are repeated, and POST and PATCH are not. {@link Idempotent}
+ * says otherwise for a method where the HTTP method gives the wrong answer. One client then serves
+ * both kinds of call, and none of them can be repeated by mistake:
+ *
+ * <pre>{@code
+ * OrderApi orders =
+ *     HkjHttpClients.withRetry(
+ *         orderApi,
+ *         response -> response.statusValue() == 429 || response.statusValue() == 503,
+ *         RetryPolicy.exponentialBackoffWithJitter(3, Duration.ofMillis(100))
+ *             .retryIf(HkjHttpClients::isTransportFailure)  // a dropped connection, say
+ *             .delayFrom(RetryAfterHint::read)              // as long as the server asks
+ *             .withMaxDelay(Duration.ofSeconds(30)));       // but never more than 30 seconds
+ *
+ * orders.find(id);      // a GET: repeated after a 503, or a transport failure
+ * orders.place(draft);  // a POST: sent once
+ * }</pre>
+ *
+ * <p>The copy repeats the HTTP exchange before an error response is decoded. A method returning a
+ * {@code VTaskPath} repeats it each time its task runs. A method returning an {@code EitherPath} or
+ * a {@code MaybePath} repeats it before it returns, waiting on the calling thread.
+ *
+ * <p>An error response is repeated only when {@code retryOn} selects it. Once the attempts run out,
+ * or an interrupt stops the wait, the last one is decoded as the client decodes any, into a {@code
+ * Left}, say. Any other failure the exchange throws is repeated as the policy's predicate says,
+ * which with no {@code retryIf} selects every one. Once the attempts run out, that failure is
+ * thrown in a {@code RetryExhaustedException}, whose cause it is. A failure that reports an
+ * interrupt is never repeated. Each attempt sends the same arguments, so a method whose body can be
+ * read once, such as an {@code InputStreamResource}, belongs under {@code @Idempotent(false)}.
+ *
+ * <p>The copy is as stateless and thread-safe as the client, and cheap to make, so make it once,
+ * where it is used. {@code retryOn} and the policy's predicate, listener and hint run on the thread
+ * that runs the exchange, so make them safe to run on many threads at once. A copy given to {@code
+ * withRetry} again takes the new retry in place of its own. The client given is left as it is.
+ *
+ * <p>A client {@code withRetry} cannot copy comes back unchanged. That is one the processor did not
+ * generate, such as a mock of the client's interface or a hand-written decorator, and a proxy, such
+ * as one Spring makes for a {@code @Lazy} injection point or an aspect. Give {@code withRetry} the
+ * generated client, then decorate the copy. For a {@code @Lazy} injection point, inject an {@code
+ * ObjectProvider} of the client, and make the copy from what its {@code getObject()} gives on first
+ * use.
+ */
+public final class HkjHttpClients {
+
+  private HkjHttpClients() {
+    throw new UnsupportedOperationException("Utility class");
+  }
+
+  /**
+   * A copy of the client that repeats a call that is safe to repeat when its exchange throws a
+   * failure the policy selects, or returns an error response {@code retryOn} selects. The policy's
+   * predicate is not asked about an error response. To repeat thrown failures alone, select no
+   * response: {@code withRetry(client, _ -> false, policy)}.
+   *
+   * @param client a generated client, as injected; must not be null
+   * @param retryOn selects the error responses worth repeating, such as a 429 or a 503; must not be
+   *     null
+   * @param policy how many attempts, how long between them, and which thrown failures to repeat:
+   *     every one unless narrowed, as {@link #isTransportFailure} narrows it; must not be null
+   * @param <C> the client's type
+   * @return a copy of a generated client, or {@code client} itself when {@code withRetry} cannot
+   *     copy it
+   * @throws NullPointerException if any argument is null
+   * @throws IllegalStateException if a {@link GeneratedHttpClient} the processor did not write,
+   *     such as a hand-written one or a mock of a generated class, gives back a copy that is not of
+   *     its own class
+   */
+  public static <C> C withRetry(
+      C client, Predicate<? super ClientErrorResponse> retryOn, RetryPolicy policy) {
+    Objects.requireNonNull(client, "client must not be null");
+    ExchangeRetry retry = ExchangeRetry.of(retryOn, policy);
+    // A proxy reaches the client inside it, whose copy would run without the proxy's advice
+    if (client instanceof GeneratedHttpClient<?> generated
+        && !Proxy.isProxyClass(client.getClass())) {
+      Object copy = generated.withExchangeRetry(retry);
+      if (!client.getClass().isInstance(copy)) {
+        throw new IllegalStateException(
+            client.getClass().getName()
+                + ".withExchangeRetry gave "
+                + (copy == null ? "null" : "a " + copy.getClass().getName())
+                + ", not a copy of its own class");
+      }
+      @SuppressWarnings("unchecked") // checked: the copy is of the client's own class
+      C typed = (C) copy;
+      return typed;
+    }
+    return client;
+  }
+
+  /**
+   * Whether a failure is a failure to reach the server or to read its answer: Spring's {@code
+   * ResourceAccessException}, or a failure caused by an {@code IOException} anywhere in its chain,
+   * such as a connection reset while a body is read. It is a predicate for a policy, {@code
+   * retryIf(HkjHttpClients::isTransportFailure)}.
+   *
+   * <p>A body that is not valid JSON is no transport failure, as Jackson 3 reports it unchecked,
+   * and nor is a failure that reports an interrupt, which the copy never repeats: one with an
+   * {@code InterruptedException} in its chain, or an {@code InterruptedIOException} of that class
+   * alone, as Jetty reports one, and not of a subclass, which reports a timeout. Some failures it
+   * selects fail again however often they are sent, such as a certificate the client does not
+   * trust, or a missing file a body names, so the policy's attempts bound what they cost.
+   *
+   * @param failure the failure an exchange threw; must not be null
+   * @return whether the failure is a transport failure
+   * @throws NullPointerException if failure is null
+   */
+  public static boolean isTransportFailure(Throwable failure) {
+    Objects.requireNonNull(failure, "failure must not be null");
+    List<Throwable> chain = Causes.of(failure);
+    return !Causes.reportsInterrupt(chain)
+        && chain.stream()
+            .anyMatch(
+                cause -> cause instanceof ResourceAccessException || cause instanceof IOException);
+  }
+}

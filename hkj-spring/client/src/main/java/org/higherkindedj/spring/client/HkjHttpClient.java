@@ -31,9 +31,15 @@ import java.lang.annotation.Target;
  * properties; the generated client autowires the proxied native interface rather than building a
  * {@code RestClientAdapter} by hand.
  *
+ * <p>{@link HkjHttpClients#withRetry} gives a copy of the generated client that repeats the methods
+ * that are safe to repeat, as each one's HTTP method, or its {@link Idempotent}, says.
+ *
  * <p>Kept in source alone. The processor is registered with Gradle as isolating, so Gradle reruns
  * it on a client only when it recompiles the client, and the processor reads the client from
  * source.
+ *
+ * @see HkjHttpClients#withRetry
+ * @see Idempotent
  */
 @Documented
 @Target(ElementType.TYPE)

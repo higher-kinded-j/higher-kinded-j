@@ -56,6 +56,7 @@ import org.higherkindedj.spring.autoconfigure.effect.EnableEffectBoundary;
 import org.higherkindedj.spring.autoconfigure.effect.Interpreter;
 import org.higherkindedj.spring.autoconfigure.test.EffectTest;
 import org.higherkindedj.spring.client.HkjHttpClient;
+import org.higherkindedj.spring.client.HkjHttpClients;
 import org.higherkindedj.spring.http.ErrorStatus;
 import org.higherkindedj.spring.web.returnvalue.ErrorStatusCodeMapper;
 import org.higherkindedj.spring.web.returnvalue.ErrorStatusCodeStrategy;

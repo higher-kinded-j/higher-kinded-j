@@ -105,7 +105,8 @@ public final class HkjClientExchange {
   /**
    * Folds an HTTP call into a {@link VTaskPath} deferred on a virtual thread, yielding {@code
    * Either<E, T>}. The call is not made until the task is run, so callers can layer {@code
-   * withRetry}/{@code withCircuitBreaker}/{@code timeout} on the returned path.
+   * withCircuitBreaker}/{@code timeout} on the returned path. To repeat a call that is safe to
+   * repeat, give the generated client to {@link HkjHttpClients#withRetry}.
    *
    * <p>A {@code Right} always holds a value, so a 2xx response with no body fails the task with an
    * {@link EmptyResponseBodyException}. For an endpoint that sends no body, use {@link
@@ -351,7 +352,7 @@ public final class HkjClientExchange {
         decoder.decode(toErrorResponse(ex)), "ResponseErrorDecoder returned null");
   }
 
-  private static ClientErrorResponse toErrorResponse(RestClientResponseException ex) {
+  static ClientErrorResponse toErrorResponse(RestClientResponseException ex) {
     return new ClientErrorResponse(
         ex.getStatusCode(), ex.getResponseBodyAsString(), ex.getResponseHeaders());
   }

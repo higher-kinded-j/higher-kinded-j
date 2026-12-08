@@ -6,7 +6,8 @@
 - How to declare an HTTP client that returns `EitherPath`, `VTaskPath`, or `MaybePath`
 - How to wire a client by configuration (base URL, timeouts) and autowire it by its own interface
 - How a response decodes back into a typed error, and the three ways to override the mapping: `@OnStatus`, `hkj.client.status-error-mappings`, and a custom decoder
-- How to add retries and circuit breakers, and wait as long as a server's `Retry-After` asks
+- How to retry only the calls that are safe to repeat, and wait as long as a server's `Retry-After` asks
+- How to add a circuit breaker and a timeout to a deferred call
 - How to consume Server-Sent Events into a `VStreamPath`
 ~~~
 
@@ -223,10 +224,10 @@ Each method picks how the call is run and what shape the result takes. (`Right`/
 | Return type | Evaluation | 2xx | non-2xx | Use when |
 |---|---|---|---|---|
 | `EitherPath<E, T>` | Eager, blocks the calling thread | `Right(body)` | `Left(decoded error)` | A straightforward request/response call |
-| `VTaskPath<Either<E, T>>` | Deferred onto a virtual thread | `Right(body)` | `Left(decoded error)` | You want retries, a circuit breaker, or a timeout |
+| `VTaskPath<Either<E, T>>` | Deferred onto a virtual thread | `Right(body)` | `Left(decoded error)` | You want a circuit breaker or a timeout, or to run the call later |
 | `MaybePath<T>` | Eager, blocks the calling thread | `Just(body)` | 404 → `Nothing` | Absence is normal and untyped (a lookup that may miss) |
 | `EitherPath<E, Unit>` | Eager, blocks the calling thread | `Right(Unit.INSTANCE)`, body ignored | `Left(decoded error)` | The endpoint sends no body, such as a `DELETE` answered with 204 |
-| `VTaskPath<Either<E, Unit>>` | Deferred onto a virtual thread | `Right(Unit.INSTANCE)`, body ignored | `Left(decoded error)` | As above, with retries or a timeout |
+| `VTaskPath<Either<E, Unit>>` | Deferred onto a virtual thread | `Right(Unit.INSTANCE)`, body ignored | `Left(decoded error)` | As above, with a circuit breaker or a timeout |
 | `MaybePath<Unit>` | Eager, blocks the calling thread | `Just(Unit.INSTANCE)`, body ignored | 404 → `Nothing` | The endpoint sends no body and may answer 404 |
 | `EitherPath<Unit, T>` or `VTaskPath<Either<Unit, T>>` | As `EitherPath<E, T>` or `VTaskPath<Either<E, T>>` | `Right(body)` | `Left(Unit.INSTANCE)`, body ignored | The caller needs to know only that the call failed |
 
@@ -320,6 +321,84 @@ For each method, a configured status whose type is **assignable** to that method
 
 ---
 
+## Retrying What Is Safe to Repeat {#retrying-what-is-safe-to-repeat}
+
+A retry sends a request again. That is safe for a GET and wrong for a POST: the first attempt can create an order and still time out on the way back, and the second creates another. `HkjHttpClients.withRetry` gives a copy of a generated client that repeats only the methods that are safe to repeat, and sends every other method once:
+
+<!-- verify -->
+```java
+UserClientApi users =
+    HkjHttpClients.withRetry(
+        userClientApi,
+        response -> response.statusValue() == 429 || response.statusValue() == 503,
+        RetryPolicy.exponentialBackoffWithJitter(3, Duration.ofMillis(100))
+            .retryIf(HkjHttpClients::isTransportFailure)  // a dropped connection, say
+            .delayFrom(RetryAfterHint::read)              // as long as the server asks
+            .withMaxDelay(Duration.ofSeconds(30)));       // but never more than 30 seconds
+
+EitherPath<ApiError, UserDto> user = users.getUser("42");           // a GET: may be repeated
+VTaskPath<Either<ApiError, UserDto>> created = users.create(body);  // a POST: sent once
+```
+
+One client then serves both kinds of call, and the client you autowired is left as it is. The processor decides which methods the copy repeats, from the HTTP method Spring sends each one with. It reads that from the method's `@GetExchange`, `@HttpExchange(method = ...)` or the like, or from the type-level `@HttpExchange` where the method's own annotation names none. Following RFC 9110's idempotent methods, the copy treats each method so:
+
+| The method | The copy |
+|---|---|
+| Sends `GET`, `HEAD`, `OPTIONS`, `TRACE`, `PUT` or `DELETE` | Repeats it |
+| Sends `POST`, `PATCH`, or any other | Sends it once |
+| Names no HTTP method, at either level | Sends it once |
+| Takes Spring's `HttpMethod` as a parameter, or an `Optional` of one, which picks the method on each call | Sends it once |
+| Carries an annotation of your own that declares an attribute for the HTTP method | Sends it once, as only Spring can read that attribute |
+| Carries `@Idempotent` | Repeats it, whatever its HTTP method |
+| Carries `@Idempotent(false)` | Sends it once, whatever its HTTP method |
+
+`@Idempotent` corrects a method whose HTTP method gives the wrong answer:
+
+<!-- verify -->
+```java
+@HttpExchange("/users")
+@HkjHttpClient
+interface UserSearchApi {
+
+  @PostExchange("/search")        // a query too large for a GET: safe to repeat
+  @Idempotent
+  EitherPath<ApiError, UserDto> search(@RequestBody UserDto example);
+
+  @PutExchange("/{id}/visits")    // counts a visit on every call: not safe to repeat
+  @Idempotent(false)
+  EitherPath<ApiError, Unit> visit(@PathVariable String id);
+}
+```
+
+The copy repeats the exchange before an error response is decoded. What it repeats, and what the call gives once the attempts run out, depends on how an attempt failed:
+
+| An attempt | The copy repeats it when | Once the attempts run out, the call gives |
+|---|---|---|
+| Answers with an error response, such as a 503 | `retryOn` selects it, whatever the policy's predicate says | The last response, decoded as the client decodes any, into a `Left`, say |
+| Throws, such as a dropped connection | The policy's predicate selects it, unless the failure reports an interrupt | `RetryExhaustedException`, whose cause is the last failure |
+| Answers with a success that has no body | Never | What the client gives without the copy |
+
+The `retryOn` argument reads the status before the body is decoded. So it selects a 503 whether the body is your error type, a gateway's JSON or a proxy's HTML page. A policy given `delayFrom(RetryAfterHint::read)` waits as a selected response's `Retry-After` asks, capped by its `maxDelay`. The policy's own predicate decides every thrown failure, and with no `retryIf` it selects every one, bad JSON included. `HkjHttpClients::isTransportFailure` selects a failure to reach the server or to read its answer, and passes over a body that is not valid JSON. A failure that reports an interrupt is never repeated, since some clients clear the interrupt status as they report one.
+
+- **Make the copy once, where it is used.** It is as thread-safe as the client, and cheap to make. A second bean of the client's type makes every injection of that type ambiguous, unless you qualify it.
+- **An `EitherPath` or `MaybePath` method waits on the calling thread.** Cap the wait with `withMaxDelay`, or a server's `Retry-After` can hold a request thread for the policy's whole maximum, five minutes by default.
+- **A thrown failure comes back wrapped once the attempts run out.** Catch `RetryExhaustedException`, not the failure inside it, which its `getCause()` gives.
+- **Each attempt sends the same arguments.** A body that can be read only once, such as an `InputStreamResource`, cannot be sent again, so mark its method `@Idempotent(false)`.
+- **The copy's retry sits inside the path's own combinators.** A `withCircuitBreaker` on the result counts a call once its attempts run out, and a `timeout` stops them all.
+- **A `withRetry` on a copy's `VTaskPath` multiplies the attempts.** Three attempts of three each send up to nine requests.
+- **The callbacks run on the thread that runs the exchange.** That is `retryOn` and the policy's predicate, listener and hint, so make them safe to run on many threads at once.
+
+`withRetry` copies only a client the processor generated, and gives back anything else as it is:
+
+| You give `withRetry` | It gives back |
+|---|---|
+| The generated client | A copy that repeats what is safe to repeat |
+| A mock of the client's interface, or a fake | The double, so a test can hand it to code that makes the copy |
+| A hand-written decorator, or a proxy such as an aspect's | The client, with no retry. Give `withRetry` the generated client, then decorate the copy |
+| A proxy for a `@Lazy` injection point | The proxy, with no retry. Inject an `ObjectProvider` of the client instead, and make the copy from its `getObject()` on first use |
+
+---
+
 ## Resilience with `VTaskPath`
 
 Because the `VTaskPath` variant defers the call onto a virtual thread, the standard resilience combinators compose directly on the result. A POST is not safe to repeat, so this one gets a breaker and a timeout, and no retry:
@@ -333,37 +412,17 @@ Either<ApiError, UserDto> result =
         .unsafeRun();
 ```
 
-A server that needs time to recover often says how long, with `Retry-After` on a 429 or a 503. Retry only a call that is safe to repeat, such as a GET. Where the wait ends up depends on whether the error body decodes:
+A copy from [`withRetry`](#retrying-what-is-safe-to-repeat) whose policy is given `delayFrom(RetryAfterHint::read)` waits as any response it repeats asks, whatever its body. Write a retry around one call yourself only to decide on the decoded error, or to read a wait the body carries, and only around a call that is safe to repeat.
 
-| The error body | It arrives as | The retry reads its wait with |
-|---|---|---|
-| Decodes into your error type | A `Left`, which carries whatever the body sent | The typed retry, with a function that reads the wait from the error |
-| Does not decode into your error type, such as an HTML 503 from a proxy | `ResponseErrorDecodeException`, which keeps the header | `RetryPolicy.delayFrom(RetryAfterHint::read)` |
-
-For the first, the wait usually comes back in the error itself. A server error such as [`MfaThrottledError(int retryAfterSeconds)`](spring_boot_integration.md#response-header-injection) sends it in the body, beside the header. The typed retry takes any function from the error to its wait, as [A Wait the Typed Error Carries](../resilience/retry.md#a-wait-the-typed-error-carries) shows:
+The wait usually comes back in the error itself. A server error such as [`MfaThrottledError(int retryAfterSeconds)`](spring_boot_integration.md#response-header-injection) sends it in the body, beside the header. The typed retry takes any function from the error to its wait, as [A Wait the Typed Error Carries](../resilience/retry.md#a-wait-the-typed-error-carries) shows:
 
 - **An `EitherPath` method's call goes in the static form.** Write `EitherPath.withRetry(() -> call, retryOn, delayHint, policy)`.
 - **A `VTaskPath<Either<E, T>>` method's result becomes a `VResultPath` first.** Write `Path.vresult(path.run()).withRetry(retryOn, delayHint, policy)`.
 
-Only an error whose body leaves the wait out needs a custom decoder, which copies `ClientErrorResponse.retryAfter()` into it. A JSON object body usually counts as decoding, since the decoder binds it loosely, so a gateway's JSON 429 arrives as a `Left` without its header and needs one too. A `MaybePath` method's 429 or 503 propagates as Spring's `RestClientResponseException`, which carries no hint.
-
-For the second, give the policy the hint, cap the wait, and retry only the statuses worth repeating:
-
-<!-- verify -->
-```java
-EitherPath<ApiError, UserDto> user =
-    EitherPath.withRetry(
-        () -> userClientApi.getUser("42"),
-        RetryPolicy.exponentialBackoffWithJitter(3, Duration.ofMillis(100))
-            .retryIf(t -> t instanceof ResourceAccessException            // a transport failure,
-                || t instanceof ResponseErrorDecodeException e             // or a 429 or a 5xx
-                    && (e.status().value() == 429 || e.status().is5xxServerError()))
-            .delayFrom(RetryAfterHint::read)          // as long as the server asks
-            .withMaxDelay(Duration.ofSeconds(30)));   // but never more than 30 seconds
-```
+An error whose body leaves the wait out needs a custom decoder, which copies `ClientErrorResponse.retryAfter()` into it.
 
 ~~~admonish info title="Hands-On Learning"
-The runnable [end-to-end test](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-spring/client-example/src/test/java/org/higherkindedj/spring/clientexample/UserClientApiEndToEndTest.java) drives the generated client against a `MockRestServiceServer`: a 200 becomes `Right`, a 404 envelope becomes `Left(ApiError)`, and the deferred `create` posts a body and yields `Right` when run.
+The runnable [end-to-end test](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-spring/client-example/src/test/java/org/higherkindedj/spring/clientexample/UserClientApiEndToEndTest.java) drives the generated client against a `MockRestServiceServer`: a 200 becomes `Right`, a 404 envelope becomes `Left(ApiError)`, and the deferred `create` posts a body and yields `Right` when run. The [retry test](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-spring/client-example/src/test/java/org/higherkindedj/spring/clientexample/UserClientApiWithRetryTest.java) gives the same client to `HkjHttpClients.withRetry`, and counts the requests: its GET is repeated after a 503, and its POST is sent once.
 ~~~
 
 ---
@@ -454,7 +513,7 @@ interface UserLookup {
 interface UserDirectoryApi extends CrudApi<ApiError, UserDto, String>, UserLookup {}
 ```
 
-Redeclare the method on the client as it should be, and the processor generates that one.
+Redeclare the method on the client as it should be, and the processor generates that one. Two declarations that differ only by an `@Idempotent` that changes whether a [retrying copy](#retrying-what-is-safe-to-repeat) repeats the method are refused too.
 
 A generic `@HkjHttpClient` interface is supported **codegen-only**: the native interface and facade carry the type parameters, but the `@ImportHttpServices`/`@Bean` wiring is skipped, because a generic client cannot be a singleton bean. Instantiate the facade for a concrete type argument yourself, or declare a non-generic `@HkjHttpClient` interface that extends the generic client with concrete type arguments; that interface gets a bean.
 

@@ -24,8 +24,7 @@ import javax.lang.model.type.TypeMirror;
  */
 final class HttpExchanges {
 
-  private static final String HTTP_EXCHANGE =
-      "org.springframework.web.service.annotation.HttpExchange";
+  static final String HTTP_EXCHANGE = "org.springframework.web.service.annotation.HttpExchange";
 
   private static final None NONE = new None();
 

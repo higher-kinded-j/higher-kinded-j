@@ -279,6 +279,36 @@ class HkjHttpClientProcessorClasspathTest {
   }
 
   @Test
+  @DisplayName("its @Idempotent decides what a retrying client repeats, as from a base alongside")
+  void idempotentCrossesTheBoundary() throws IOException {
+    String members =
+        """
+          @org.springframework.web.service.annotation.PostExchange("/search")
+          @org.higherkindedj.spring.client.Idempotent
+          EitherPath<ApiErr, UserDto> search();
+
+          @GetExchange("/{id}")
+          @org.higherkindedj.spring.client.Idempotent(false)
+          EitherPath<ApiErr, UserDto> getUser(@PathVariable String id);
+        """;
+    Compilation across = compiler(baseModule(members)).compile(CHILD);
+    assertThat(across).succeeded();
+    Compilation together =
+        compiler().compile(Stream.concat(baseSources(members).stream(), Stream.of(CHILD)).toList());
+    assertThat(together).succeeded();
+
+    // The POST is repeated and the GET is not only if each @Idempotent survives the class file
+    Assertions.assertThat(generatedSource(across, "com.downstream.ChildApiClient"))
+        .contains("this.retry.repeating(() -> this.http.search())")
+        .contains("HkjClientExchange.either(() -> this.http.getUser(id)");
+    for (String generated :
+        List.of("com.downstream.ChildApiClient", "com.downstream.ChildApiHttpExchange")) {
+      Assertions.assertThat(generatedSource(across, generated))
+          .isEqualTo(generatedSource(together, generated));
+    }
+  }
+
+  @Test
   @DisplayName("a generic base's methods are read as the client instantiates it")
   void genericBaseCrossesTheBoundary() throws IOException {
     String typeParameters = "<E, T, ID>";
