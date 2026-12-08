@@ -619,6 +619,18 @@ class NullSuccessContractTest {
       assertThatNullPointerException()
           .isThrownBy(() -> io.guarantee(() -> {}).unsafeRun())
           .withMessage(IO_GIVES);
+      assertThatNullPointerException()
+          .isThrownBy(() -> io.map(s -> "mapped").unsafeRun())
+          .withMessage(IO_GIVES);
+      assertThatNullPointerException()
+          .isThrownBy(() -> io.peek(s -> {}).unsafeRun())
+          .withMessage(IO_GIVES);
+      assertThatNullPointerException()
+          .isThrownBy(() -> Path.ioPure(1).via(n -> io).map(s -> "mapped").unsafeRun())
+          .withMessage(IO_GIVES);
+      assertThatNullPointerException()
+          .isThrownBy(() -> Path.ioPure(1).then(() -> io).peek(s -> {}).unsafeRun())
+          .withMessage(IO_GIVES);
       assertThat(io.asMaybe().unsafeRun().isNothing()).isTrue();
     }
 

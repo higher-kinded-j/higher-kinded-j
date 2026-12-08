@@ -108,7 +108,8 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    * {@inheritDoc}
    *
    * <p>An IOPath always gives a value, so an IO written by hand as a lambda that returns null fails
-   * here with a {@link NullPointerException}.
+   * with a {@link NullPointerException}: here, or at the first step, such as {@code map} or {@code
+   * via}, that receives the null.
    */
   @Override
   public A unsafeRun() {
@@ -147,7 +148,11 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
   public <B> IOPath<B> map(Function<? super A, ? extends B> mapper) {
     Objects.requireNonNull(mapper, "mapper must not be null");
     return new IOPath<>(
-        value.map(a -> Objects.requireNonNull(mapper.apply(a), "mapper must not return null")));
+        value.map(
+            a -> {
+              Objects.requireNonNull(a, NULL_RESULT);
+              return Objects.requireNonNull(mapper.apply(a), "mapper must not return null");
+            }));
   }
 
   @Override
@@ -156,6 +161,7 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
     return new IOPath<>(
         value.map(
             a -> {
+              Objects.requireNonNull(a, NULL_RESULT);
               consumer.accept(a);
               return a;
             }));
