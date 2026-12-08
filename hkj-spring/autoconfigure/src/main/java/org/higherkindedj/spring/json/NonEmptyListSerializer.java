@@ -6,10 +6,8 @@ import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
 import tools.jackson.core.JsonGenerator;
 import tools.jackson.core.JsonToken;
 import tools.jackson.core.type.WritableTypeId;
-import tools.jackson.databind.BeanProperty;
 import tools.jackson.databind.JavaType;
 import tools.jackson.databind.SerializationContext;
-import tools.jackson.databind.ValueSerializer;
 import tools.jackson.databind.jsontype.TypeSerializer;
 import tools.jackson.databind.ser.std.StdSerializer;
 
@@ -36,18 +34,9 @@ public class NonEmptyListSerializer extends StdSerializer<NonEmptyList<?>> {
   }
 
   @SuppressWarnings("unchecked")
-  private NonEmptyListSerializer(JavaType elementType) {
+  NonEmptyListSerializer(JavaType elementType) {
     super((Class<NonEmptyList<?>>) (Class<?>) NonEmptyList.class);
     this.elementType = elementType;
-  }
-
-  @Override
-  public ValueSerializer<?> createContextual(SerializationContext ctxt, BeanProperty property) {
-    JavaType type = HkjContentWriter.resolveTargetType(property, NonEmptyList.class);
-    if (type != null && type.containedTypeCount() == 1) {
-      return new NonEmptyListSerializer(type.containedType(0));
-    }
-    return this;
   }
 
   @Override

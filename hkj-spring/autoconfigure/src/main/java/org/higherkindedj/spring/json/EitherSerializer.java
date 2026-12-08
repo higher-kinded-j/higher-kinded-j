@@ -6,10 +6,8 @@ import org.higherkindedj.hkt.either.Either;
 import tools.jackson.core.JsonGenerator;
 import tools.jackson.core.JsonToken;
 import tools.jackson.core.type.WritableTypeId;
-import tools.jackson.databind.BeanProperty;
 import tools.jackson.databind.JavaType;
 import tools.jackson.databind.SerializationContext;
-import tools.jackson.databind.ValueSerializer;
 import tools.jackson.databind.jsontype.TypeSerializer;
 import tools.jackson.databind.ser.std.StdSerializer;
 
@@ -52,19 +50,10 @@ public class EitherSerializer extends StdSerializer<Either<?, ?>> {
   }
 
   @SuppressWarnings("unchecked")
-  private EitherSerializer(JavaType leftType, JavaType rightType) {
+  EitherSerializer(JavaType leftType, JavaType rightType) {
     super((Class<Either<?, ?>>) (Class<?>) Either.class);
     this.leftType = leftType;
     this.rightType = rightType;
-  }
-
-  @Override
-  public ValueSerializer<?> createContextual(SerializationContext ctxt, BeanProperty property) {
-    JavaType type = HkjContentWriter.resolveTargetType(property, Either.class);
-    if (type != null && type.containedTypeCount() == 2) {
-      return new EitherSerializer(type.containedType(0), type.containedType(1));
-    }
-    return this;
   }
 
   @Override

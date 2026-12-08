@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Named.named;
 import static org.junit.jupiter.params.provider.Arguments.arguments;
 
+import com.fasterxml.jackson.annotation.JsonSubTypes;
 import com.fasterxml.jackson.annotation.JsonTypeInfo;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -18,9 +19,11 @@ import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
 import org.higherkindedj.hkt.validated.Validated;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Named;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import tools.jackson.core.type.TypeReference;
 import tools.jackson.databind.DefaultTyping;
 import tools.jackson.databind.json.JsonMapper;
 import tools.jackson.databind.jsontype.BasicPolymorphicTypeValidator;
@@ -45,6 +48,20 @@ class TypedContentsJsonTest {
   record ListsInList(NonEmptyList<List<String>> value) {}
 
   record NestedEither(Either<String, NonEmptyList<String>> value) {}
+
+  @JsonTypeInfo(use = JsonTypeInfo.Id.SIMPLE_NAME, property = "kind")
+  @JsonSubTypes({@JsonSubTypes.Type(NotFound.class)})
+  sealed interface ApiError permits NotFound {}
+
+  record NotFound(String id) implements ApiError {}
+
+  record Problem(String field) {}
+
+  record Problems(Validated<NonEmptyList<Problem>, String> value) {}
+
+  record TypedProblems(Validated<NonEmptyList<ApiError>, String> value) {}
+
+  record EitherInEither(Either<String, Either<String, List<String>>> value) {}
 
   private static final JsonMapper PLAIN =
       JsonMapper.builder().addModule(new HkjJacksonModule()).build();
@@ -149,5 +166,66 @@ class TypedContentsJsonTest {
         .isEqualTo(lists);
     assertThat(mapper.readValue(mapper.writeValueAsString(nested), NestedEither.class))
         .isEqualTo(nested);
+  }
+
+  static Stream<Arguments> declaredRoots() {
+    return namedMappers()
+        .flatMap(
+            m ->
+                Stream.of(
+                    arguments(
+                        m,
+                        Either.right(list()),
+                        new TypeReference<Either<String, List<String>>>() {}),
+                    arguments(
+                        m,
+                        Validated.valid(map()),
+                        new TypeReference<Validated<String, Map<String, String>>>() {}),
+                    arguments(
+                        m,
+                        EitherOrBoth.both(list(), map()),
+                        new TypeReference<EitherOrBoth<List<String>, Map<String, String>>>() {}),
+                    arguments(
+                        m,
+                        NonEmptyList.of(list()),
+                        new TypeReference<NonEmptyList<List<String>>>() {})));
+  }
+
+  @ParameterizedTest(name = "{0}: {1}")
+  @MethodSource("declaredRoots")
+  @DisplayName("round-trips a root value written and read with its declared type")
+  void roundTripsDeclaredRoot(JsonMapper mapper, Object value, TypeReference<?> type) {
+    String json = mapper.writerFor(type).writeValueAsString(value);
+
+    assertThat(mapper.readValue(json, type)).isEqualTo(value);
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("mappers")
+  @DisplayName("round-trips declared contents one level down")
+  void roundTripsNestedDeclaredContents(JsonMapper mapper) {
+    var problems = new Problems(Validated.invalid(NonEmptyList.of(new Problem("name"))));
+    var nested = new EitherInEither(Either.right(Either.right(list())));
+
+    assertThat(mapper.readValue(mapper.writeValueAsString(problems), Problems.class))
+        .isEqualTo(problems);
+    assertThat(mapper.readValue(mapper.writeValueAsString(nested), EitherInEither.class))
+        .isEqualTo(nested);
+  }
+
+  @Test
+  @DisplayName("keeps a @JsonTypeInfo type id without default typing")
+  void keepsJsonTypeInfoWithoutDefaultTyping() {
+    var left = Either.<ApiError, String>left(new NotFound("a"));
+    var problems = new TypedProblems(Validated.invalid(NonEmptyList.of(new NotFound("a"))));
+    var leftType = new TypeReference<Either<ApiError, String>>() {};
+
+    assertThat(PLAIN.readValue(PLAIN.writeValueAsString(left), leftType)).isEqualTo(left);
+    assertThat(PLAIN.readValue(PLAIN.writerFor(leftType).writeValueAsString(left), leftType))
+        .isEqualTo(left);
+    assertThat(PLAIN.readValue(PLAIN.writeValueAsString(problems), TypedProblems.class))
+        .isEqualTo(problems);
+    assertThat(PLAIN.writeValueAsString(Map.of("errors", NonEmptyList.of(new NotFound("a")))))
+        .contains("\"kind\":\"NotFound\"");
   }
 }

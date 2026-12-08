@@ -4,48 +4,24 @@ package org.higherkindedj.spring.json;
 
 import org.jspecify.annotations.Nullable;
 import tools.jackson.core.JsonGenerator;
-import tools.jackson.databind.BeanProperty;
 import tools.jackson.databind.JavaType;
 import tools.jackson.databind.SerializationContext;
 import tools.jackson.databind.ValueSerializer;
 import tools.jackson.databind.jsontype.TypeSerializer;
 
-/**
- * Shared writing of the contents of the HKJ serialisers.
- *
- * <p>Under default typing, Jackson writes a type id for a value exactly where a reader of the same
- * declared type expects one. {@code JsonGenerator.writePOJO} never writes one, so a list or a map
- * held by an {@code Either} could not be read back. Each content value is written here as Jackson's
- * own collection serialisers write an element: with the type serialiser of its declared type, or of
- * {@code Object} when none is declared.
- */
+/** Shared writing of the contents of the HKJ serialisers. */
 final class HkjContentWriter {
 
   private HkjContentWriter() {}
 
   /**
-   * Finds the declared generic type for {@code rawClass} at the current binding site, looking
-   * through the content type of a collection or map holding it.
+   * Writes {@code value}, declared as {@code declared}, with the type id a reader of that declared
+   * type expects.
    *
-   * @param property the bean property, if any
-   * @param rawClass the HKJ type being serialised
-   * @return the matching parameterised type, or {@code null} when unresolvable (raw write)
-   */
-  static @Nullable JavaType resolveTargetType(@Nullable BeanProperty property, Class<?> rawClass) {
-    if (property == null) {
-      return null;
-    }
-    for (JavaType type = property.getType(); type != null; type = type.getContentType()) {
-      if (type.hasRawClass(rawClass)) {
-        return type;
-      }
-    }
-    return null;
-  }
-
-  /**
-   * Writes {@code value} with the type serialiser of {@code declared}, or of {@code Object} when
-   * {@code declared} is {@code null}.
+   * <p>A declared type is written as a bean property is: its type serialiser, and a serialiser
+   * built for the declared type narrowed to the value's class, so nested HKJ types keep their
+   * content types. An undeclared ({@code Object}) value takes {@code Object}'s type serialiser,
+   * which default typing gives, or else its own class's, such as one from {@code @JsonTypeInfo}.
    *
    * @param value the content value
    * @param declared its declared type, or {@code null} when unknown
@@ -61,9 +37,20 @@ final class HkjContentWriter {
       ctxt.defaultSerializeNullValue(gen);
       return;
     }
-    JavaType type = declared != null ? declared : ctxt.getTypeFactory().constructType(Object.class);
-    TypeSerializer typeSer = ctxt.findTypeSerializer(type);
-    ValueSerializer<Object> ser = ctxt.findContentValueSerializer(value.getClass(), null);
+    Class<?> cls = value.getClass();
+    JavaType type;
+    TypeSerializer typeSer;
+    if (declared == null || declared.isJavaLangObject()) {
+      type = ctxt.constructType(cls);
+      typeSer = ctxt.findTypeSerializer(ctxt.constructType(Object.class));
+      if (typeSer == null) {
+        typeSer = ctxt.findTypeSerializer(type);
+      }
+    } else {
+      type = declared.hasRawClass(cls) ? declared : ctxt.constructSpecializedType(declared, cls);
+      typeSer = ctxt.findTypeSerializer(declared);
+    }
+    ValueSerializer<Object> ser = ctxt.findContentValueSerializer(type, null);
     if (typeSer == null) {
       ser.serialize(value, gen, ctxt);
     } else {

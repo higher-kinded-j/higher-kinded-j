@@ -6,10 +6,8 @@ import org.higherkindedj.hkt.validated.Validated;
 import tools.jackson.core.JsonGenerator;
 import tools.jackson.core.JsonToken;
 import tools.jackson.core.type.WritableTypeId;
-import tools.jackson.databind.BeanProperty;
 import tools.jackson.databind.JavaType;
 import tools.jackson.databind.SerializationContext;
-import tools.jackson.databind.ValueSerializer;
 import tools.jackson.databind.jsontype.TypeSerializer;
 import tools.jackson.databind.ser.std.StdSerializer;
 
@@ -51,19 +49,10 @@ public class ValidatedSerializer extends StdSerializer<Validated<?, ?>> {
   }
 
   @SuppressWarnings("unchecked")
-  private ValidatedSerializer(JavaType errorType, JavaType valueType) {
+  ValidatedSerializer(JavaType errorType, JavaType valueType) {
     super((Class<Validated<?, ?>>) (Class<?>) Validated.class);
     this.errorType = errorType;
     this.valueType = valueType;
-  }
-
-  @Override
-  public ValueSerializer<?> createContextual(SerializationContext ctxt, BeanProperty property) {
-    JavaType type = HkjContentWriter.resolveTargetType(property, Validated.class);
-    if (type != null && type.containedTypeCount() == 2) {
-      return new ValidatedSerializer(type.containedType(0), type.containedType(1));
-    }
-    return this;
   }
 
   @Override
