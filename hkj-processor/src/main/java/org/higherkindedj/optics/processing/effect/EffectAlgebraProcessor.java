@@ -751,7 +751,12 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
     // Add parameters for all record components
     for (RecordComponentElement component : components) {
       builder.addParameter(
-          componentTypeIn(processingEnv.getElementUtils(), component, typeA, packageName),
+          componentTypeIn(
+              processingEnv.getTypeUtils(),
+              processingEnv.getElementUtils(),
+              component,
+              typeA,
+              packageName),
           component.getSimpleName().toString());
     }
 
@@ -848,6 +853,7 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
    * that type verbatim leaves a name with no declaration in scope, so the record's type variable is
    * rewritten to the generated one.
    *
+   * @param types the round's type utilities, which read a class value against its member's bound
    * @param elements the round's element utilities, which read a deprecation
    * @param component the record component whose type is being copied
    * @param resultType the type variable the generated method declares
@@ -855,12 +861,13 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
    * @return the component's type, expressed in the generated method's scope
    */
   private static TypeName componentTypeIn(
+      Types types,
       Elements elements,
       RecordComponentElement component,
       TypeVariableName resultType,
       String packageName) {
     return substituted(
-        ProcessorUtils.typeNameOf(elements, component.asType(), packageName), resultType);
+        ProcessorUtils.typeNameOf(types, elements, component.asType(), packageName), resultType);
   }
 
   /**
@@ -935,7 +942,12 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
     // Add parameters for record components
     for (RecordComponentElement component : components) {
       builder.addParameter(
-          componentTypeIn(processingEnv.getElementUtils(), component, typeA, packageName),
+          componentTypeIn(
+              processingEnv.getTypeUtils(),
+              processingEnv.getElementUtils(),
+              component,
+              typeA,
+              packageName),
           component.getSimpleName().toString());
     }
 

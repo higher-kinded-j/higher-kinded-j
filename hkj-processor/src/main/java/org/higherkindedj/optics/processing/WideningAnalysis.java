@@ -316,6 +316,7 @@ public final class WideningAnalysis {
   private final KindFieldAnalyser kindAnalyser;
   private final GeneratorRegistry generatorRegistry;
   private final String targetPackage;
+  private final Types types;
   private final Elements elements;
 
   /**
@@ -334,6 +335,7 @@ public final class WideningAnalysis {
     this.generatorRegistry =
         GeneratorRegistry.of(traversableGenerators, processingEnv.getMessager());
     this.targetPackage = targetPackage;
+    this.types = processingEnv.getTypeUtils();
     this.elements = processingEnv.getElementUtils();
   }
 
@@ -402,7 +404,7 @@ public final class WideningAnalysis {
     }
     return new Widening(
         tier(steps),
-        focusType(elements, componentType, steps, targetPackage),
+        focusType(types, elements, componentType, steps, targetPackage),
         List.copyOf(steps),
         declined);
   }
@@ -613,9 +615,13 @@ public final class WideningAnalysis {
 
   /** The type the widened path focuses on: what the last layer peeled unwraps to. */
   private static TypeName focusType(
-      Elements elements, TypeMirror componentType, List<Step> steps, String targetPackage) {
+      Types types,
+      Elements elements,
+      TypeMirror componentType,
+      List<Step> steps,
+      String targetPackage) {
     if (steps.isEmpty()) {
-      return ProcessorUtils.typeNameOf(elements, componentType, targetPackage).box();
+      return ProcessorUtils.typeNameOf(types, elements, componentType, targetPackage).box();
     }
     Step last = steps.getLast();
     return switch (last.kind()) {
@@ -624,7 +630,8 @@ public final class WideningAnalysis {
       // Affine<@Nullable A, A>: the widening is what makes the focus non-null, and repeating
       // @Nullable on it would describe a value the affine never yields.
       case NULLABLE ->
-          nullRuledOut(ProcessorUtils.typeNameOf(elements, componentType, targetPackage).box());
+          nullRuledOut(
+              ProcessorUtils.typeNameOf(types, elements, componentType, targetPackage).box());
       case KIND_EXACTLY_ONE, KIND_ZERO_OR_ONE, KIND_ZERO_OR_MORE -> last.kindInfo().elementType();
       case OPTIONAL,
           MAYBE,
@@ -634,7 +641,7 @@ public final class WideningAnalysis {
           SPI_ZERO_OR_ONE,
           SPI_ZERO_OR_MORE,
           NULLABLE_LAYER ->
-          elementOf(elements, last, targetPackage);
+          elementOf(types, elements, last, targetPackage);
     };
   }
 
@@ -705,7 +712,7 @@ public final class WideningAnalysis {
                 "$T.<$T, $T>of",
                 Lens.class,
                 recordTypeName,
-                ProcessorUtils.typeNameOf(elements, component.asType(), targetPackage).box())
+                ProcessorUtils.typeNameOf(types, elements, component.asType(), targetPackage).box())
             : CodeBlock.of("$T.of", Lens.class);
     return CodeBlock.of(
         "$T.of($L($L, (source, newValue) -> new $T($L)), $S)",
@@ -724,6 +731,7 @@ public final class WideningAnalysis {
    * .some(FocusPaths.optionalSome()).each(EachInstances.listEach())}, and {@code Either<E, Map<K,
    * V>>} produces {@code .some(Affines.eitherRight()).each(EachInstances.mapValuesEach())}.
    *
+   * @param types the round's type utilities, which read a class value against its member's bound
    * @param elements the round's element utilities, which read a deprecation
    * @param steps the layers to render
    * @param args the mutable list of JavaPoet arguments, appended to for SPI import resolution
@@ -731,7 +739,7 @@ public final class WideningAnalysis {
    * @return the chained expression, empty when nothing widens
    */
   public static String expression(
-      Elements elements, List<Step> steps, List<Object> args, String targetPackage) {
+      Types types, Elements elements, List<Step> steps, List<Object> args, String targetPackage) {
     StringBuilder expression = new StringBuilder();
     for (Step step : steps) {
       // Rendered as a value rather than appended arm by arm: the kinds are the whole enum,
@@ -740,6 +748,7 @@ public final class WideningAnalysis {
           switch (step.kind()) {
             case OPTIONAL ->
                 typedInstance(
+                    types,
                     elements,
                     "some",
                     AFFINE_CLASS,
@@ -750,6 +759,7 @@ public final class WideningAnalysis {
                     targetPackage);
             case MAYBE ->
                 typedInstance(
+                    types,
                     elements,
                     "some",
                     AFFINE_CLASS,
@@ -760,6 +770,7 @@ public final class WideningAnalysis {
                     targetPackage);
             case LIST ->
                 typedInstance(
+                    types,
                     elements,
                     "each",
                     EACH_CLASS,
@@ -770,6 +781,7 @@ public final class WideningAnalysis {
                     targetPackage);
             case SET ->
                 typedInstance(
+                    types,
                     elements,
                     "each",
                     EACH_CLASS,
@@ -780,6 +792,7 @@ public final class WideningAnalysis {
                     targetPackage);
             case COLLECTION ->
                 typedInstance(
+                    types,
                     elements,
                     "each",
                     EACH_CLASS,
@@ -793,8 +806,8 @@ public final class WideningAnalysis {
             case SPI_ZERO_OR_ONE -> ".some(" + opticExpression(step, args) + ")";
             case SPI_ZERO_OR_MORE -> ".each(" + opticExpression(step, args) + ")";
             case KIND_EXACTLY_ONE, KIND_ZERO_OR_ONE ->
-                traverseEach(elements, step, args, targetPackage) + ".headOption()";
-            case KIND_ZERO_OR_MORE -> traverseEach(elements, step, args, targetPackage);
+                traverseEach(types, elements, step, args, targetPackage) + ".headOption()";
+            case KIND_ZERO_OR_MORE -> traverseEach(types, elements, step, args, targetPackage);
           });
     }
     return expression.toString();
@@ -846,6 +859,7 @@ public final class WideningAnalysis {
    * is cast to the container as written.
    */
   private static String typedInstance(
+      Types types,
       Elements elements,
       String method,
       ClassName opticType,
@@ -857,8 +871,8 @@ public final class WideningAnalysis {
     if (step.undenotableContainer() == null) {
       return stockInstance(method, factories, factory, args);
     }
-    TypeName element = elementOf(elements, step, targetPackage);
-    String cast = castTo(elements, opticType, step, element, args, targetPackage);
+    TypeName element = elementOf(types, elements, step, targetPackage);
+    String cast = castTo(types, elements, opticType, step, element, args, targetPackage);
     args.addAll(List.of(factories, element));
     return "." + method + "(" + cast + "$T.<$T>" + factory + "())";
   }
@@ -870,6 +884,7 @@ public final class WideningAnalysis {
    * so the path this instance widens focuses on the container without it.
    */
   private static String castTo(
+      Types types,
       Elements elements,
       ClassName opticType,
       Step step,
@@ -880,7 +895,8 @@ public final class WideningAnalysis {
         List.of(
             opticType,
             nullRuledOut(
-                ProcessorUtils.typeNameOf(elements, step.undenotableContainer(), targetPackage)),
+                ProcessorUtils.typeNameOf(
+                    types, elements, step.undenotableContainer(), targetPackage)),
             element,
             opticType));
     return "($T<$T, $T>) ($T<?, ?>) ";
@@ -893,7 +909,7 @@ public final class WideningAnalysis {
    * element from. A wildcard element casts the instance to the {@code Kind} as written.
    */
   private static String traverseEach(
-      Elements elements, Step step, List<Object> args, String targetPackage) {
+      Types types, Elements elements, Step step, List<Object> args, String targetPackage) {
     KindFieldInfo kindInfo = step.kindInfo();
     String witnessType = kindInfo.witnessType();
     if (kindInfo.isParameterised() && !kindInfo.witnessTypeArgs().isEmpty()) {
@@ -902,7 +918,8 @@ public final class WideningAnalysis {
     String cast =
         step.undenotableContainer() == null
             ? ""
-            : castTo(elements, EACH_CLASS, step, kindInfo.elementType(), args, targetPackage);
+            : castTo(
+                types, elements, EACH_CLASS, step, kindInfo.elementType(), args, targetPackage);
     // Passed as arguments, not spliced into the format, which would read a '$' in a name as one
     // of its own.
     args.addAll(
@@ -938,11 +955,13 @@ public final class WideningAnalysis {
    * nullness annotation on that bound is left out: {@code Maybe<? extends @Nullable String>} holds
    * a {@code String}, and {@code Affines.just()} is typed for a non-null element.
    */
-  private static TypeName elementOf(Elements elements, Step step, String targetPackage) {
+  private static TypeName elementOf(
+      Types types, Elements elements, Step step, String targetPackage) {
     if (step.innerType() == null) {
       return ClassName.get(Object.class);
     }
-    TypeName element = ProcessorUtils.typeNameOf(elements, step.innerType(), targetPackage).box();
+    TypeName element =
+        ProcessorUtils.typeNameOf(types, elements, step.innerType(), targetPackage).box();
     return step.undenotableContainer() != null
             && (step.kind() == StepKind.OPTIONAL || step.kind() == StepKind.MAYBE)
         ? nullRuledOut(element)

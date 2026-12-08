@@ -246,7 +246,10 @@ public class PathProcessor extends AbstractProcessor {
             .map(
                 parameter ->
                     ProcessorUtils.typeVariableOf(
-                        processingEnv.getElementUtils(), parameter, packageName))
+                        processingEnv.getTypeUtils(),
+                        processingEnv.getElementUtils(),
+                        parameter,
+                        packageName))
             .toList();
     TypeName delegateType =
         interfaceVariables.isEmpty()
@@ -489,8 +492,8 @@ public class PathProcessor extends AbstractProcessor {
 
     // Each name the bridge writes is paired with the delegate's own declaration of it: reading the
     // method under the interface drops an annotation written on a type variable's use, and
-    // ProcessorUtils.typeNameOf(Elements, TypeMirror, TypeMirror, DeclaredType, String) puts it
-    // back.
+    // ProcessorUtils.typeNameOf(Types, Elements, TypeMirror, TypeMirror, DeclaredType, String) puts
+    // it back.
     List<TypeVariableName> typeVariables = new ArrayList<>();
     List<? extends TypeVariable> variables = asMember.getTypeVariables();
     for (int index = 0; index < variables.size(); index++) {
@@ -512,6 +515,7 @@ public class PathProcessor extends AbstractProcessor {
                   .mapToObj(
                       bound ->
                           ProcessorUtils.typeNameOf(
+                              types,
                               processingEnv.getElementUtils(),
                               bounds.get(bound),
                               bound >= offset
@@ -635,6 +639,7 @@ public class PathProcessor extends AbstractProcessor {
     TypeName[] effectArguments =
         ((ParameterizedTypeName)
                 ProcessorUtils.typeNameOf(
+                    processingEnv.getTypeUtils(),
                     processingEnv.getElementUtils(),
                     asMember.getReturnType(),
                     method.getReturnType(),
@@ -653,6 +658,7 @@ public class PathProcessor extends AbstractProcessor {
     for (int index = 0; index < thrown.size(); index++) {
       methodBuilder.addException(
           ProcessorUtils.typeNameOf(
+              processingEnv.getTypeUtils(),
               processingEnv.getElementUtils(),
               thrown.get(index),
               method.getThrownTypes().get(index),
@@ -693,6 +699,7 @@ public class PathProcessor extends AbstractProcessor {
       argumentNames.add(parameterName);
       methodBuilder.addParameter(
           ProcessorUtils.typeNameOf(
+              processingEnv.getTypeUtils(),
               processingEnv.getElementUtils(),
               parameterTypes.get(index),
               parameters.get(index).asType(),

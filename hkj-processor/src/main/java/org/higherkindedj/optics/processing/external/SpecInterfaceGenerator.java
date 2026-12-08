@@ -25,6 +25,7 @@ import javax.lang.model.element.TypeParameterElement;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.Elements;
+import javax.lang.model.util.Types;
 import org.higherkindedj.optics.Lens;
 import org.higherkindedj.optics.Prism;
 import org.higherkindedj.optics.Traversal;
@@ -52,6 +53,7 @@ public class SpecInterfaceGenerator {
 
   private final ProcessingEnvironment env;
   private final Messager messager;
+  private final Types types;
   private final Elements elements;
   private final CopyStrategyCodeGenerator copyStrategyGenerator;
   private final PrismCodeGenerator prismGenerator;
@@ -61,12 +63,14 @@ public class SpecInterfaceGenerator {
    * Creates a new SpecInterfaceGenerator.
    *
    * @param env the processing environment, whose filer writes the generated files, whose messager
-   *     reports diagnostics, and whose element utilities read whether a type-use annotation the
-   *     optics restate is deprecated
+   *     reports diagnostics, whose element utilities read whether a type-use annotation the optics
+   *     restate is deprecated, and whose type utilities read a class value against its member's
+   *     bound
    */
   public SpecInterfaceGenerator(ProcessingEnvironment env) {
     this.env = env;
     this.messager = env.getMessager();
+    this.types = env.getTypeUtils();
     this.elements = env.getElementUtils();
     this.copyStrategyGenerator = new CopyStrategyCodeGenerator();
     this.prismGenerator = new PrismCodeGenerator();
@@ -164,7 +168,7 @@ public class SpecInterfaceGenerator {
     var typeParameters = methodTypeParameters(specInterface, sourceType, focusType);
     for (TypeParameterElement typeParam : typeParameters) {
       methodBuilder.addTypeVariable(
-          ProcessorUtils.typeVariableOf(elements, typeParam, targetPackage));
+          ProcessorUtils.typeVariableOf(types, elements, typeParam, targetPackage));
     }
 
     // A THROUGH_FIELD traversal composed through the raw cast (an explicit traversal string, or a
@@ -404,6 +408,7 @@ public class SpecInterfaceGenerator {
     TypeName focusTypeName =
         ((ParameterizedTypeName)
                 ProcessorUtils.typeNameOf(
+                    types,
                     elements,
                     info.lens(),
                     info.lensDeclared(),
@@ -430,7 +435,8 @@ public class SpecInterfaceGenerator {
       OpticKind opticKind, TypeMirror sourceType, TypeMirror focusType, String targetPackage) {
 
     TypeName sourceTypeName = getParameterisedTypeName(sourceType, targetPackage);
-    TypeName focusTypeName = ProcessorUtils.typeNameOf(elements, focusType, targetPackage).box();
+    TypeName focusTypeName =
+        ProcessorUtils.typeNameOf(types, elements, focusType, targetPackage).box();
     ClassName opticClass = getOpticClass(opticKind);
 
     return ParameterizedTypeName.get(opticClass, sourceTypeName, focusTypeName);
@@ -483,7 +489,7 @@ public class SpecInterfaceGenerator {
     // The whole walk, not a rebuild of the parameterised case: naming the arguments through
     // typeNameOf but the head through ClassName.get(element) would keep an annotation on a type
     // argument and drop one on the type itself.
-    return ProcessorUtils.typeNameOf(elements, typeMirror, targetPackage);
+    return ProcessorUtils.typeNameOf(types, elements, typeMirror, targetPackage);
   }
 
   /**

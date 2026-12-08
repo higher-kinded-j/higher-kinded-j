@@ -16,6 +16,7 @@ import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.Elements;
+import javax.lang.model.util.Types;
 import org.higherkindedj.optics.processing.generator.basejdk.ArrayGenerator;
 import org.higherkindedj.optics.processing.generator.hkj.EitherGenerator;
 import org.higherkindedj.optics.processing.generator.pcollections.PBagGenerator;
@@ -144,10 +145,16 @@ class TypeExtractionFallbackTest {
     void fallsBackToObjectForNonArrayType() {
       var gen = new ArrayGenerator();
       var component = componentOf("items", nonDeclaredType());
-      // The fallback names no type, so the context's element utilities are never read.
+      // The fallback names no type, so the context's element and type utilities are never read.
       var unread =
           proxy(
               Elements.class,
+              (proxy, method, args) -> {
+                throw new UnsupportedOperationException(method.getName());
+              });
+      var unreadTypes =
+          proxy(
+              Types.class,
               (proxy, method, args) -> {
                 throw new UnsupportedOperationException(method.getName());
               });
@@ -156,7 +163,7 @@ class TypeExtractionFallbackTest {
               component,
               DUMMY_CLASS,
               List.of(component),
-              new GenerationContext("com.example", unread));
+              new GenerationContext("com.example", unread, unreadTypes));
       assertNotNull(code);
       assertTrue(code.toString().contains("Object"));
     }

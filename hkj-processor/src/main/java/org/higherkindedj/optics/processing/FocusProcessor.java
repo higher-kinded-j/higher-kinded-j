@@ -280,7 +280,10 @@ public class FocusProcessor extends AbstractProcessor {
               .map(
                   parameter ->
                       ProcessorUtils.typeVariableOf(
-                          processingEnv.getElementUtils(), parameter, packageName))
+                          processingEnv.getTypeUtils(),
+                          processingEnv.getElementUtils(),
+                          parameter,
+                          packageName))
               .toList();
       return ParameterizedTypeName.get(
           ClassName.get(typeElement), typeVars.toArray(new TypeName[0]));
@@ -348,7 +351,11 @@ public class FocusProcessor extends AbstractProcessor {
     // Add type parameters if the record is generic
     for (TypeParameterElement typeParam : recordElement.getTypeParameters()) {
       methodBuilder.addTypeVariable(
-          ProcessorUtils.typeVariableOf(processingEnv.getElementUtils(), typeParam, packageName));
+          ProcessorUtils.typeVariableOf(
+              processingEnv.getTypeUtils(),
+              processingEnv.getElementUtils(),
+              typeParam,
+              packageName));
     }
 
     // One expression per widening, built by the same analysis the return type came from, so the
@@ -366,7 +373,11 @@ public class FocusProcessor extends AbstractProcessor {
                     packageName)));
     String wideningExpression =
         WideningAnalysis.expression(
-            processingEnv.getElementUtils(), widening.steps(), args, packageName);
+            processingEnv.getTypeUtils(),
+            processingEnv.getElementUtils(),
+            widening.steps(),
+            args,
+            packageName);
     methodBuilder.addStatement("return $L" + wideningExpression, args.toArray());
 
     return methodBuilder.build();
