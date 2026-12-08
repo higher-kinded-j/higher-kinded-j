@@ -8,6 +8,7 @@ import com.palantir.javapoet.CodeBlock;
 import java.lang.annotation.ElementType;
 import java.util.Collections;
 import java.util.EnumSet;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -187,7 +188,8 @@ final class AnnotationSpecs {
    * type its own module could see and this one cannot. Where the class file does not name it
    * itself, {@code where} says how the annotation reaches it, read between commas after its name:
    * "in the type of inner(), which @com.example.Tagged leaves to its default", "in the bound of
-   * value()", or "a supertype of com.example.Strong".
+   * value(), which @com.example.Bounded declares", "a supertype of com.example.Strong", or "in a
+   * supertype of com.example.Strong", for one in a type argument of that supertype.
    */
   record Missing(String named, Optional<String> where) implements Unwritable {
 
@@ -509,8 +511,9 @@ final class AnnotationSpecs {
 
     /**
      * A member left to its default whose type, or array component, this classpath lacks. One that
-     * defaults to a single constant of an enum the classpath lacks is the exception: javac warns of
-     * it where it reads the annotation, copied or not, and compiles the copy.
+     * defaults to constants of an enum the classpath lacks, one or an array of them, is the
+     * exception: javac warns of them where it reads the annotation, copied or not, and compiles the
+     * copy.
      */
     private static Writability missingIn(ExecutableElement member) {
       TypeMirror type = member.getReturnType();
@@ -665,8 +668,14 @@ final class AnnotationSpecs {
               if (missing.isPresent()) {
                 return missing.get();
               }
-              return takesClassOf(classType, type)
-                  ? named
+              if (takesClassOf(classType, type)) {
+                return named;
+              }
+              // javac found the class, but cannot read a type argument of it the bound needs, as
+              // for Holder<Gone> against Holder<? extends CharSequence>; isAssignable answers no.
+              Optional<Missing> inArguments = missingInArgumentsBehind(classType, type);
+              return inArguments.isPresent()
+                  ? inArguments.get()
                   : new Skewed(
                       nameOf(member.getEnclosingElement()),
                       "declares "
@@ -769,43 +778,106 @@ final class AnnotationSpecs {
                   part ->
                       new Missing(
                           part.toString(),
-                          Optional.of("in the bound of " + member.getSimpleName() + "()")));
+                          Optional.of(
+                              "in the bound of "
+                                  + member.getSimpleName()
+                                  + "(), which @"
+                                  + nameOf(member.getEnclosingElement())
+                                  + " declares")));
       if (inBound.isPresent()) {
         return inBound;
       }
-      // An array's own supertypes are Object, Cloneable and Serializable, always present, so the
-      // class its innermost component names is what javac searches.
-      TypeMirror component = innermostComponentOf(literalOf(type));
-      return soughtIn(declared)
-          .flatMap(sought -> firstMet(component, sought, sought.getKind().isInterface()))
-          .filter(met -> met.getKind() == TypeKind.ERROR)
-          .map(met -> new Missing(met.toString(), Optional.of("a supertype of " + component)));
+      return searchFor(declared, literalOf(type))
+          .flatMap(
+              search ->
+                  firstMet(
+                          search.from(),
+                          search.sought(),
+                          search.sought().getKind().isInterface(),
+                          new HashSet<>())
+                      .filter(met -> met.getKind() == TypeKind.ERROR)
+                      .map(
+                          met ->
+                              new Missing(
+                                  met.toString(), Optional.of("a supertype of " + search.from()))));
     }
 
     /**
-     * The class an extends bound names, read past any array: the one javac looks for among a class
-     * value's supertypes. A super bound, or an exact type argument, is checked another way.
+     * The first type this classpath lacks among the type arguments of the supertype javac finds
+     * where it reads a class value against its member's bound.
      */
-    private static Optional<Element> soughtIn(DeclaredType declared) {
-      return declared.getTypeArguments().stream()
-          .findFirst()
-          .filter(argument -> argument.getKind() == TypeKind.WILDCARD)
-          .map(argument -> ((WildcardType) argument).getExtendsBound())
-          .map(Walk::innermostComponentOf)
-          .filter(bound -> bound.getKind() == TypeKind.DECLARED)
-          .map(bound -> ((DeclaredType) bound).asElement());
+    private Optional<Missing> missingInArgumentsBehind(DeclaredType declared, TypeMirror type) {
+      return searchFor(declared, literalOf(type))
+          .flatMap(
+              search ->
+                  firstMet(
+                          search.from(),
+                          search.sought(),
+                          search.sought().getKind().isInterface(),
+                          new HashSet<>())
+                      .flatMap(
+                          met ->
+                              partsOf(met)
+                                  .filter(part -> part.getKind() == TypeKind.ERROR)
+                                  .findFirst())
+                      .map(
+                          part ->
+                              new Missing(
+                                  part.toString(),
+                                  Optional.of("in a supertype of " + search.from()))));
     }
+
+    /**
+     * Where javac looks for one class among another's supertypes, to read a class value against its
+     * member's bound: for the class an extends bound names among the value's supertypes, or for the
+     * value among the supertypes of the class a super bound names. Each side is read past as many
+     * array levels as both have. It looks nowhere for an exact type argument, which it checks
+     * another way; nor for {@code Object}, which every class extends; nor where an array is left on
+     * the side searched, as an array's own supertypes are always present; nor where either side is
+     * a primitive.
+     */
+    private static Optional<ClassSearch> searchFor(DeclaredType declared, TypeMirror literal) {
+      Optional<WildcardType> wildcard =
+          declared.getTypeArguments().stream()
+              .findFirst()
+              .filter(argument -> argument.getKind() == TypeKind.WILDCARD)
+              .map(WildcardType.class::cast);
+      if (wildcard.isEmpty()) {
+        return Optional.empty();
+      }
+      TypeMirror extendsBound = wildcard.get().getExtendsBound();
+      TypeMirror superBound = wildcard.get().getSuperBound();
+      // The search runs from the lower type to the upper one. A wildcard that reaches here has a
+      // bound: an unbounded one takes any class, and is answered before.
+      TypeMirror from = extendsBound != null ? literal : superBound;
+      TypeMirror to = extendsBound != null ? extendsBound : literal;
+      while (from.getKind() == TypeKind.ARRAY && to.getKind() == TypeKind.ARRAY) {
+        from = ((ArrayType) from).getComponentType();
+        to = ((ArrayType) to).getComponentType();
+      }
+      if (from.getKind() != TypeKind.DECLARED || to.getKind() != TypeKind.DECLARED) {
+        return Optional.empty();
+      }
+      TypeElement sought = (TypeElement) ((DeclaredType) to).asElement();
+      return sought.getQualifiedName().contentEquals("java.lang.Object")
+          ? Optional.empty()
+          : Optional.of(new ClassSearch(from, sought));
+    }
+
+    /** A search javac makes: for {@code sought} among the supertypes of {@code from}. */
+    private record ClassSearch(TypeMirror from, TypeElement sought) {}
 
     /**
      * What javac meets first, looking for {@code sought} among the supertypes of {@code type} in
      * its own order: the class itself, then its superclass's line, then, where {@code sought} is an
      * interface, each interface in the order declared. A type the classpath lacks is met where
      * javac would have to complete it, which fails the build; one past the class sought is never
-     * read. Nothing is met where the class is not among them at all. A class hierarchy has no
-     * cycle, so the walk ends.
+     * read. Nothing is met where the class is not among them at all. Each class is read once: one
+     * met again adds nothing it did not add the first time, and class files of two versions can
+     * form a cycle, which javac reports only after the processors run.
      */
     private static Optional<TypeMirror> firstMet(
-        TypeMirror type, Element sought, boolean interfaces) {
+        TypeMirror type, Element sought, boolean interfaces, Set<Element> visited) {
       if (type.getKind() == TypeKind.ERROR) {
         return Optional.of(type);
       }
@@ -816,19 +888,15 @@ final class AnnotationSpecs {
       if (element.equals(sought)) {
         return Optional.of(type);
       }
+      if (!visited.add(element)) {
+        return Optional.empty();
+      }
       return Stream.concat(
               Stream.of(element.getSuperclass()),
               interfaces ? element.getInterfaces().stream() : Stream.empty())
-          .map(supertype -> firstMet(supertype, sought, interfaces))
+          .map(supertype -> firstMet(supertype, sought, interfaces, visited))
           .flatMap(Optional::stream)
           .findFirst();
-    }
-
-    /** The component an array type holds at its innermost, or the type itself. */
-    private static TypeMirror innermostComponentOf(TypeMirror type) {
-      return type instanceof ArrayType array
-          ? innermostComponentOf(array.getComponentType())
-          : type;
     }
 
     /** A type and every type it is written with: its arguments, their bounds and components. */
