@@ -2296,6 +2296,21 @@ class HkjHttpClientProcessorTest {
               """),
           ".on(410, UserError.class)",
           "a value of @org.higherkindedj.spring.client.OnStatus's value()"),
+      BASE_EXCHANGE(
+          "an annotation on a base through which Spring may read its @HttpExchange",
+          withBase(
+              """
+              @HkjHttpClient
+              public interface UserApi extends Base {}
+
+              @GenExchange
+              interface Base {
+                @GetExchange("/search")
+                EitherPath<UserError, UserDto> search();
+              }
+              """),
+          "@GenExchange",
+          "GenExchange"),
       GROUP(
           "a group constant",
           laterRoundClient(
@@ -2627,6 +2642,357 @@ class HkjHttpClientProcessorTest {
           .generatedSourceFile("com.example.KidHttpExchange")
           .contentsAsUtf8String()
           .contains("ResponseEntity<UserDto> m()");
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+        strings = {
+          "UserApiHttpExchange",
+          "UserApiClient",
+          "UserApiClientConfiguration",
+          "com.example.UserApiClient"
+        })
+    @DisplayName("a client whose signature names a class generated from it is told none arrives")
+    void aClientNamingItsOwnGeneratedClassIsToldWhy(String named) {
+      // Only the client's own generation writes the class, so no round brings it while the client
+      // waits; generated against javac's error type, the client would lose what the class says.
+      JavaFileObject client =
+          laterRoundClient(
+              "", "@GetExchange(\"/self\") EitherPath<UserError, " + named + "> self();");
+      Compilation compilation = compile(client, USER_DTO, USER_ERROR);
+
+      assertThat(compilation)
+          .hadErrorContaining(
+              "@HkjHttpClient generated nothing for UserApi, as no round of this compilation"
+                  + " resolved what it names: "
+                  + named
+                  + ". Correct each name or make it accessible, or add the dependency or the"
+                  + " processor that writes it. If "
+                  + named
+                  + " is the class generated from UserApi itself, no round brings it while UserApi"
+                  + " waits: name another type there.")
+          .inFile(client);
+      Assertions.assertThat(compilation.errors()).noneMatch(CopiedAnnotations::isInGeneratedSource);
+    }
+
+    @Test
+    @DisplayName("two clients whose signatures name each other's generated classes are told why")
+    void twoClientsNamingEachOthersGeneratedClassesAreToldWhy() {
+      JavaFileObject userApi = namingAnother("UserApi", "OrderApiClient");
+      JavaFileObject orderApi = namingAnother("OrderApi", "UserApiHttpExchange");
+      Compilation compilation = compile(userApi, orderApi, USER_DTO, USER_ERROR);
+
+      assertThat(compilation)
+          .hadErrorContaining(
+              "resolved what it names: OrderApiClient"
+                  + ". Correct each name or make it accessible, or add the dependency or the"
+                  + " processor that writes it. If OrderApiClient is the class generated from"
+                  + " OrderApi, no round brings it: OrderApi waits, in turn, for a class generated"
+                  + " from UserApi, so name another type in one of them.")
+          .inFile(userApi);
+      assertThat(compilation)
+          .hadErrorContaining(
+              "resolved what it names: UserApiHttpExchange"
+                  + ". Correct each name or make it accessible, or add the dependency or the"
+                  + " processor that writes it. If UserApiHttpExchange is the class generated"
+                  + " from UserApi, no round brings it: UserApi waits, in turn, for a class"
+                  + " generated from OrderApi, so name another type in one of them.")
+          .inFile(orderApi);
+      Assertions.assertThat(compilation.errors()).noneMatch(CopiedAnnotations::isInGeneratedSource);
+    }
+
+    /** A client in {@code com.example} whose one method returns {@code named}. */
+    private static JavaFileObject namingAnother(String client, String named) {
+      return JavaFileObjects.forSourceString(
+          "com.example." + client,
+          """
+          package com.example;
+
+          import org.higherkindedj.hkt.effect.EitherPath;
+          import org.higherkindedj.spring.client.HkjHttpClient;
+          import org.springframework.web.service.annotation.GetExchange;
+          import org.springframework.web.service.annotation.HttpExchange;
+
+          @HttpExchange("/%1$s")
+          @HkjHttpClient
+          public interface %1$s {
+            @GetExchange("/other")
+            EitherPath<UserError, %2$s> other();
+          }
+          """
+              .formatted(client, named));
+    }
+
+    @Test
+    @DisplayName("a client naming another client's generated class waits the round it takes")
+    void aClientNamingAnotherClientsGeneratedClassWaitsForIt() {
+      // OrderApi waits for nothing, so its classes come a round later; UserApi waits for them and
+      // reads the real type, which is no Map, so the processor names the unnamed binding.
+      Compilation compilation =
+          compile(
+              JavaFileObjects.forSourceString(
+                  "com.example.UserApi",
+                  """
+                  package com.example;
+
+                  import org.higherkindedj.hkt.effect.EitherPath;
+                  import org.higherkindedj.spring.client.HkjHttpClient;
+                  import org.springframework.web.bind.annotation.RequestParam;
+                  import org.springframework.web.service.annotation.GetExchange;
+                  import org.springframework.web.service.annotation.HttpExchange;
+
+                  @HttpExchange("/users")
+                  @HkjHttpClient
+                  public interface UserApi {
+                    @GetExchange("/by")
+                    EitherPath<UserError, UserDto> by(@RequestParam OrderApiClient order);
+                  }
+                  """),
+              namingAnother("OrderApi", "UserDto"),
+              USER_DTO,
+              USER_ERROR);
+
+      assertThat(compilation).succeeded();
+      assertThat(compilation)
+          .generatedSourceFile("com.example.UserApiHttpExchange")
+          .contentsAsUtf8String()
+          .contains("@RequestParam(\"order\") OrderApiClient order");
+    }
+
+    @Test
+    @DisplayName("a client whose extends clause binds a class generated from it is told why")
+    void aClientWhoseClauseBindsItsOwnGeneratedClassIsToldWhy() {
+      JavaFileObject client =
+          JavaFileObjects.forSourceString(
+              "com.example.UserApi",
+              """
+                  package com.example;
+
+                  import org.higherkindedj.hkt.effect.EitherPath;
+                  import org.higherkindedj.spring.client.HkjHttpClient;
+                  import org.springframework.web.service.annotation.GetExchange;
+                  import org.springframework.web.service.annotation.HttpExchange;
+
+                  @HttpExchange("/users")
+                  @HkjHttpClient
+                  public interface UserApi extends Repo<UserApiClient> {}
+
+                  interface Repo<T> {
+                    @GetExchange("/find")
+                    EitherPath<UserError, T> find();
+                  }
+                  """);
+      Compilation compilation = compile(client, USER_DTO, USER_ERROR);
+
+      assertThat(compilation)
+          .hadErrorContaining(
+              "resolved what it names: UserApiClient"
+                  + ". Correct each name or make it accessible, or add the dependency or the"
+                  + " processor that writes it. If UserApiClient is the class generated from"
+                  + " UserApi itself, no round brings it while UserApi waits: name another type"
+                  + " there.")
+          .inFile(client);
+    }
+
+    @Test
+    @DisplayName("a client extending an interface generated from it is told why")
+    void aClientExtendingItsOwnGeneratedInterfaceIsToldWhy() {
+      JavaFileObject client =
+          JavaFileObjects.forSourceString(
+              "com.example.UserApi",
+              """
+              package com.example;
+
+              import org.higherkindedj.spring.client.HkjHttpClient;
+              import org.springframework.web.service.annotation.HttpExchange;
+
+              @HttpExchange("/users")
+              @HkjHttpClient
+              public interface UserApi extends UserApiHttpExchange {}
+              """);
+      Compilation compilation = compile(client, USER_DTO, USER_ERROR);
+
+      assertThat(compilation)
+          .hadErrorContaining(
+              "resolved what it names: UserApiHttpExchange"
+                  + ". Correct each name or make it accessible, or add the dependency or the"
+                  + " processor that writes it. If UserApiHttpExchange is the class generated"
+                  + " from UserApi itself, no round brings it while UserApi waits: name another"
+                  + " type there.")
+          .inFile(client);
+      Assertions.assertThat(compilation.errors()).noneMatch(CopiedAnnotations::isInGeneratedSource);
+    }
+
+    @Test
+    @DisplayName("a client naming the class of a client that never resolves is told it waits too")
+    void aClientNamingAWaitingClientsClassIsToldItWaitsToo() {
+      // No round brings com.gen.Profile, so OrderApi is never generated, nor is its OrderApiClient.
+      JavaFileObject userApi = namingAnother("UserApi", "OrderApiClient");
+      Compilation compilation =
+          compile(userApi, namingAnother("OrderApi", "com.gen.Profile"), USER_DTO, USER_ERROR);
+
+      assertThat(compilation)
+          .hadErrorContaining(
+              "resolved what it names: OrderApiClient"
+                  + ". Correct each name or make it accessible, or add the dependency or the"
+                  + " processor that writes it. If OrderApiClient is the class generated from"
+                  + " OrderApi, it comes only once OrderApi is generated, and it waits too.")
+          .inFile(userApi);
+    }
+
+    @Test
+    @DisplayName("a client's report gives the class-value remedy only for a value that is a class")
+    void aClientsReportGivesTheClassValueRemedyOnlyForAClass() {
+      // com.gen.Codes.GROUP is a String constant no round brings: it can never name a class.
+      JavaFileObject client =
+          laterRoundClient(
+              "",
+              "",
+              "@HkjHttpClient(group = com.gen.Codes.GROUP)",
+              "@GetExchange(\"/search\") EitherPath<UserError, UserDto> search();");
+      Compilation compilation = compile(client, USER_DTO, USER_ERROR);
+
+      assertThat(compilation)
+          .hadErrorContaining(
+              "resolved what it names: a value of @org.higherkindedj.spring.client"
+                  + ".HkjHttpClient's group().")
+          .inFile(client);
+      Assertions.assertThat(compilation.errors())
+          .noneMatch(error -> error.getMessage(null).contains("If a class value"));
+    }
+
+    @Test
+    @DisplayName("three clients each naming the next one's class are told none arrives")
+    void threeClientsInARingAreToldNoneArrives() {
+      JavaFileObject userApi = namingAnother("UserApi", "OrderApiClient");
+      JavaFileObject orderApi = namingAnother("OrderApi", "StockApiClient");
+      JavaFileObject stockApi = namingAnother("StockApi", "UserApiClient");
+      Compilation compilation = compile(userApi, orderApi, stockApi, USER_DTO, USER_ERROR);
+
+      assertThat(compilation)
+          .hadErrorContaining(
+              "If OrderApiClient is the class generated from OrderApi, no round brings it:"
+                  + " OrderApi waits, in turn, for a class generated from UserApi, so name another"
+                  + " type in one of them.")
+          .inFile(userApi);
+      assertThat(compilation)
+          .hadErrorContaining(
+              "If UserApiClient is the class generated from UserApi, no round brings it: UserApi"
+                  + " waits, in turn, for a class generated from StockApi, so name another type in"
+                  + " one of them.")
+          .inFile(stockApi);
+    }
+
+    @Test
+    @DisplayName("a client's report names its interfaces, then the types it restates")
+    void aClientsReportNamesItsInterfacesThenItsTypes() {
+      JavaFileObject client =
+          JavaFileObjects.forSourceString(
+              "com.example.UserApi",
+              """
+              package com.example;
+
+              import org.higherkindedj.hkt.effect.EitherPath;
+              import org.higherkindedj.spring.client.HkjHttpClient;
+              import org.springframework.web.bind.annotation.RequestParam;
+              import org.springframework.web.service.annotation.GetExchange;
+              import org.springframework.web.service.annotation.HttpExchange;
+
+              @HttpExchange("/users")
+              @HkjHttpClient
+              public interface UserApi<T extends MissingBound> extends Repo<MissingArg>, MissingIface {
+                @GetExchange("/m")
+                EitherPath<UserError, MissingReturn> m();
+              }
+
+              interface Repo<X> {}
+              """);
+      Compilation compilation = compile(client, USER_DTO, USER_ERROR);
+
+      assertThat(compilation)
+          .hadErrorContaining(
+              "resolved what it names: MissingIface, MissingBound, MissingReturn, MissingArg.")
+          .inFile(client);
+    }
+
+    @Test
+    @DisplayName("a client still waits for a class of a generated name in another package")
+    void aClientWaitsForAGeneratedNameInAnotherPackage() {
+      // Only the client's own package holds what it is generated as, so com.other's UserApiClient
+      // is a type some other processor would have to write.
+      JavaFileObject client =
+          laterRoundClient(
+              "",
+              "@GetExchange(\"/other\") EitherPath<UserError, com.other.UserApiClient> other();");
+      Compilation compilation = compile(client, USER_DTO, USER_ERROR);
+
+      assertThat(compilation)
+          .hadErrorContaining(
+              "@HkjHttpClient generated nothing for UserApi, as no round of this compilation"
+                  + " resolved what it names: com.other.UserApiClient.")
+          .inFile(client);
+    }
+
+    @Test
+    @DisplayName("a generic client still waits for a configuration it is never generated with")
+    void aGenericClientWaitsForTheConfigurationItIsNotGenerated() {
+      // A generic client gets no configuration, as no bean can stand for every T, so the name is
+      // not one this processor writes.
+      JavaFileObject client =
+          JavaFileObjects.forSourceString(
+              "com.example.Repo",
+              """
+              package com.example;
+
+              import org.higherkindedj.hkt.effect.EitherPath;
+              import org.higherkindedj.spring.client.HkjHttpClient;
+              import org.springframework.web.service.annotation.GetExchange;
+              import org.springframework.web.service.annotation.HttpExchange;
+
+              @HttpExchange("/repo")
+              @HkjHttpClient
+              public interface Repo<T> {
+                @GetExchange("/config")
+                EitherPath<UserError, RepoClientConfiguration> config();
+              }
+              """);
+      Compilation compilation = compile(client, USER_DTO, USER_ERROR);
+
+      assertThat(compilation)
+          .hadErrorContaining(
+              "@HkjHttpClient generated nothing for Repo, as no round of this compilation"
+                  + " resolved what it names: RepoClientConfiguration.")
+          .inFile(client);
+    }
+
+    @Test
+    @DisplayName(
+        "a client whose annotation names a class generated from it waits, as javac names no class")
+    void aClientWhoseAnnotationNamesItsOwnGeneratedClassWaits() {
+      // javac hands the processor a class literal it could not resolve as a mark with no name, so
+      // the processor cannot tell the client's own class from any other, and could not write the
+      // value into the copy if it could.
+      JavaFileObject client =
+          laterRoundClient(
+              "@Handled(UserApiClientConfiguration.class)",
+              "@GetExchange(\"/search\") EitherPath<UserError, UserDto> search();");
+      Compilation compilation =
+          compile(
+              client,
+              annotationType(
+                  "com.example.Handled", "public @interface Handled { Class<?> value(); }"),
+              USER_DTO,
+              USER_ERROR);
+
+      assertThat(compilation)
+          .hadErrorContaining(
+              "@HkjHttpClient generated nothing for UserApi, as no round of this compilation"
+                  + " resolved what it names: a value of @com.example.Handled's value()."
+                  + " Correct each name or make it accessible, or add the dependency or the"
+                  + " processor that writes it. If a class value names UserApiHttpExchange,"
+                  + " UserApiClient or UserApiClientConfiguration, generated from UserApi itself,"
+                  + " it never resolves: name another class there.")
+          .inFile(client);
     }
 
     /**

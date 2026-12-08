@@ -14,7 +14,6 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
-import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.lang.model.element.AnnotationMirror;
@@ -47,11 +46,9 @@ import javax.lang.model.util.Types;
  *
  * <p>A client restates the methods it inherits, and a base interface in another package may have
  * annotated them with something only that package can name. {@link #writabilityIn} reads that from
- * the annotation alone, so each place that copies one decides from the same reading. {@link
- * #copiesOf} writes one declaration's annotations from it: those the package cannot write are left
- * out, and the warnings a deprecated one draws are suppressed. {@link #suppressing} merges into
- * them what the rest of the declaration draws, such as a deprecated method it overrides or a
- * deprecated type it names.
+ * the annotation alone, and {@link Copying} decides from that reading what the client does with
+ * each annotation. {@link #suppressing} merges the warnings a declaration draws into the
+ * {@code @SuppressWarnings} it carries.
  */
 final class AnnotationSpecs {
 
@@ -205,8 +202,15 @@ final class AnnotationSpecs {
   }
 
   /** The package cannot write the annotation, for the reason a part of it gives. */
-  sealed interface Unwritable extends Writability
-      permits Missing, Unresolved, Skewed, UnknownTargetKind, NotPublic {}
+  sealed interface Unwritable extends Writability permits Unresolved, Refusable {}
+
+  /**
+   * The package cannot write the annotation for a type, or a constant of one, that it names: a
+   * reason the processor can refuse a client for. Unlike an {@link Unresolved} value, javac's mark
+   * in source alone, each can be read from a class file as well as from source.
+   */
+  sealed interface Refusable extends Unwritable
+      permits Missing, Skewed, UnknownTargetKind, NotPublic {}
 
   /**
    * The annotation names {@code named}, a type javac could not resolve. A class file can name a
@@ -216,7 +220,7 @@ final class AnnotationSpecs {
    * value(), which @com.example.Bounded declares", "a supertype of com.example.Strong", or "in a
    * supertype of com.example.Strong", for one in a type argument of that supertype.
    */
-  record Missing(String named, Optional<String> where) implements Unwritable {
+  record Missing(String named, Optional<String> where) implements Refusable {
 
     Missing {
       Objects.requireNonNull(named, "named");
@@ -232,9 +236,10 @@ final class AnnotationSpecs {
   /**
    * In source, a value set on {@code member} of the annotation type {@code annotation} names a
    * class or a constant javac could not resolve. javac hands it over as a mark with no name, so the
-   * member is what can be named.
+   * member is what can be named. {@code takesClass} says whether the member takes a class, {@code
+   * Class} or an array of it, so the mark stands for a class, not a constant.
    */
-  record Unresolved(String annotation, String member) implements Unwritable {}
+  record Unresolved(String annotation, String member, boolean takesClass) implements Unwritable {}
 
   /**
    * The annotation was written against another version of {@code type} than this compilation's
@@ -245,21 +250,21 @@ final class AnnotationSpecs {
    * method", or "is no longer an annotation interface". A class value's own type may be the other
    * version, one that no longer extends the member's bound.
    */
-  record Skewed(String type, String differs) implements Unwritable {}
+  record Skewed(String type, String differs) implements Refusable {}
 
   /**
    * The {@code @Target} of {@code type} on this compilation's classpath names {@code kind}, a
    * constant this JDK's {@code ElementType} lacks, as a class file a later JDK wrote may. javac
    * refuses the annotation on any declaration, so no place admits it.
    */
-  record UnknownTargetKind(String type, String kind) implements Unwritable {}
+  record UnknownTargetKind(String type, String kind) implements Refusable {}
 
   /**
    * The annotation names {@code named}, a type or enum constant that is private, or not public and
    * in another package, so the package cannot name it. {@code inPackage} says whether it is
    * declared in the package, where package access would do.
    */
-  record NotPublic(String named, boolean inPackage) implements Unwritable {}
+  record NotPublic(String named, boolean inPackage) implements Refusable {}
 
   /** The annotation as written, each member in the order it was written. */
   static AnnotationSpec copyOf(AnnotationMirror annotation) {
@@ -309,79 +314,6 @@ final class AnnotationSpecs {
           }
         },
         null);
-  }
-
-  /**
-   * The annotations one generated declaration carries, each as written, with the warnings their
-   * deprecated parts would draw there suppressed, together with {@code drawn}, what the rest of the
-   * declaration draws, such as a deprecated method it overrides or a deprecated type it names.
-   */
-  static List<AnnotationSpec> copiesOf(
-      List<? extends AnnotationMirror> annotations,
-      Place place,
-      String targetPackage,
-      Elements elements,
-      Types types,
-      Set<Lint> drawn) {
-    return copiesOf(
-        annotations, place, targetPackage, elements, types, AnnotationSpecs::copyOf, drawn);
-  }
-
-  /**
-   * The annotations one generated declaration carries, each written by {@code copy}, with the
-   * warnings their deprecated parts would draw there suppressed on that declaration. The
-   * suppression covers the whole declaration, as {@code @SuppressWarnings} does. A deprecation
-   * belongs where the annotation is written, as javac reports it there, so the copy keeps the
-   * annotation, which Spring reads, and drops only the warning. A {@code @SuppressWarnings} the
-   * declaration already carries takes the categories in, since a declaration can carry only one.
-   *
-   * <p>An annotation the package cannot write is left out. The processor refuses the client first
-   * for one Spring could read, which would change the request; an annotation Spring never reads is
-   * the compiler's alone, and leaving it out changes nothing Spring sends. In source, an annotation
-   * javac could not resolve waits for the round that brings its type, so none is left out here that
-   * a later round would have resolved.
-   */
-  static List<AnnotationSpec> copiesOf(
-      List<? extends AnnotationMirror> annotations,
-      Place place,
-      String targetPackage,
-      Elements elements,
-      Types types,
-      Function<AnnotationMirror, AnnotationSpec> copy) {
-    return copiesOf(annotations, place, targetPackage, elements, types, copy, Set.of());
-  }
-
-  private static List<AnnotationSpec> copiesOf(
-      List<? extends AnnotationMirror> annotations,
-      Place place,
-      String targetPackage,
-      Elements elements,
-      Types types,
-      Function<AnnotationMirror, AnnotationSpec> copy,
-      Set<Lint> drawn) {
-    Walk walk = new Walk(targetPackage, elements, types);
-    record Reading(AnnotationMirror annotation, Writability writability) {}
-    List<Reading> readings =
-        annotations.stream()
-            .map(annotation -> new Reading(annotation, walk.at(place, annotation)))
-            .toList();
-    // In name order, as the enum declares them, so the copy reads the same on every run.
-    Set<Lint> warnings =
-        Stream.concat(
-                drawn.stream(),
-                readings.stream()
-                    .flatMap(
-                        reading ->
-                            reading.writability() instanceof Writable writable
-                                ? writable.warnings().stream()
-                                : Stream.empty()))
-            .collect(Lint.inNameOrder());
-    List<AnnotationSpec> copies =
-        readings.stream()
-            .filter(reading -> reading.writability() instanceof Writable)
-            .map(reading -> copy.apply(reading.annotation()))
-            .toList();
-    return suppressing(warnings, copies);
   }
 
   /**
@@ -624,7 +556,8 @@ final class AnnotationSpecs {
     private Writability ofValue(
         AnnotationValue value, ExecutableElement member, TypeMirror declared) {
       if (unresolvedMark(value)) {
-        return new Unresolved(nameOf(member.getEnclosingElement()), member.toString());
+        return new Unresolved(
+            nameOf(member.getEnclosingElement()), member.toString(), takesClass(declared));
       }
       if (declared instanceof ArrayType array && !(value.getValue() instanceof List)) {
         return ofValue(value, member, array.getComponentType());
@@ -1003,6 +936,13 @@ final class AnnotationSpecs {
     private Writability deprecationOf(Element element) {
       return new Writable(Deprecations.drawnBy(Stream.of(element), elements));
     }
+  }
+
+  /** Whether a member declared {@code declared} takes a class: {@code Class}, or an array of it. */
+  private static boolean takesClass(TypeMirror declared) {
+    TypeMirror component =
+        declared instanceof ArrayType array ? array.getComponentType() : declared;
+    return isNamed(component, "java.lang.Class");
   }
 
   private static boolean isNamed(TypeMirror type, String qualifiedName) {

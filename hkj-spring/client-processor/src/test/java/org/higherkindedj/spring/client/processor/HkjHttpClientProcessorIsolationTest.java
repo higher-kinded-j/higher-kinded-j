@@ -172,7 +172,7 @@ class HkjHttpClientProcessorIsolationTest {
         .as("name each new lookup's target, and check Gradle recompiles the client when it changes")
         .containsExactlyInAnyOrder(
             "HkjHttpClientProcessor.process",
-            "HkjHttpClientProcessor.lookUp",
+            "WaitingClients.lookUp",
             "HkjHttpClientProcessor.isMapType",
             // java.lang.Void, to read void.class against its member's bound. It is the JDK's,
             // which no change to the compilation's sources can move.
