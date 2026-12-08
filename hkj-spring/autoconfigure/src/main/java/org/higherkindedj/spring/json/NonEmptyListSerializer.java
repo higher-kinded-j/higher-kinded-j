@@ -6,7 +6,10 @@ import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
 import tools.jackson.core.JsonGenerator;
 import tools.jackson.core.JsonToken;
 import tools.jackson.core.type.WritableTypeId;
+import tools.jackson.databind.BeanProperty;
+import tools.jackson.databind.JavaType;
 import tools.jackson.databind.SerializationContext;
+import tools.jackson.databind.ValueSerializer;
 import tools.jackson.databind.jsontype.TypeSerializer;
 import tools.jackson.databind.ser.std.StdSerializer;
 
@@ -24,16 +27,33 @@ public class NonEmptyListSerializer extends StdSerializer<NonEmptyList<?>> {
 
   private static final long serialVersionUID = 1L;
 
+  /** Declared element type, or {@code null} when unknown (a raw write). */
+  private final JavaType elementType;
+
   /** Creates a new NonEmptyListSerializer for the NonEmptyList type. */
-  @SuppressWarnings("unchecked")
   public NonEmptyListSerializer() {
+    this(null);
+  }
+
+  @SuppressWarnings("unchecked")
+  private NonEmptyListSerializer(JavaType elementType) {
     super((Class<NonEmptyList<?>>) (Class<?>) NonEmptyList.class);
+    this.elementType = elementType;
+  }
+
+  @Override
+  public ValueSerializer<?> createContextual(SerializationContext ctxt, BeanProperty property) {
+    JavaType type = HkjContentWriter.resolveTargetType(property, NonEmptyList.class);
+    if (type != null && type.containedTypeCount() == 1) {
+      return new NonEmptyListSerializer(type.containedType(0));
+    }
+    return this;
   }
 
   @Override
   public void serialize(NonEmptyList<?> value, JsonGenerator gen, SerializationContext ctxt) {
     gen.writeStartArray();
-    writeElements(value, gen);
+    writeElements(value, gen, ctxt);
     gen.writeEndArray();
   }
 
@@ -43,13 +63,13 @@ public class NonEmptyListSerializer extends StdSerializer<NonEmptyList<?>> {
     WritableTypeId typeId =
         typeSer.writeTypePrefix(
             gen, ctxt, typeSer.typeId(value, NonEmptyList.class, JsonToken.START_ARRAY));
-    writeElements(value, gen);
+    writeElements(value, gen, ctxt);
     typeSer.writeTypeSuffix(gen, ctxt, typeId);
   }
 
-  private static void writeElements(NonEmptyList<?> value, JsonGenerator gen) {
+  private void writeElements(NonEmptyList<?> value, JsonGenerator gen, SerializationContext ctxt) {
     for (Object element : value.toJavaList()) {
-      gen.writePOJO(element);
+      HkjContentWriter.write(element, elementType, gen, ctxt);
     }
   }
 }

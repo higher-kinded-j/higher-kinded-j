@@ -6,7 +6,10 @@ import org.higherkindedj.hkt.eitherorboth.EitherOrBoth;
 import tools.jackson.core.JsonGenerator;
 import tools.jackson.core.JsonToken;
 import tools.jackson.core.type.WritableTypeId;
+import tools.jackson.databind.BeanProperty;
+import tools.jackson.databind.JavaType;
 import tools.jackson.databind.SerializationContext;
+import tools.jackson.databind.ValueSerializer;
 import tools.jackson.databind.jsontype.TypeSerializer;
 import tools.jackson.databind.ser.std.StdSerializer;
 
@@ -31,16 +34,36 @@ public class EitherOrBothSerializer extends StdSerializer<EitherOrBoth<?, ?>> {
 
   private static final long serialVersionUID = 1L;
 
+  /** Declared left/right types, or {@code null} when unknown (a raw write). */
+  private final JavaType leftType;
+
+  private final JavaType rightType;
+
   /** Creates a new serialiser for {@link EitherOrBoth} types. */
-  @SuppressWarnings("unchecked")
   public EitherOrBothSerializer() {
+    this(null, null);
+  }
+
+  @SuppressWarnings("unchecked")
+  private EitherOrBothSerializer(JavaType leftType, JavaType rightType) {
     super((Class<EitherOrBoth<?, ?>>) (Class<?>) EitherOrBoth.class);
+    this.leftType = leftType;
+    this.rightType = rightType;
+  }
+
+  @Override
+  public ValueSerializer<?> createContextual(SerializationContext ctxt, BeanProperty property) {
+    JavaType type = HkjContentWriter.resolveTargetType(property, EitherOrBoth.class);
+    if (type != null && type.containedTypeCount() == 2) {
+      return new EitherOrBothSerializer(type.containedType(0), type.containedType(1));
+    }
+    return this;
   }
 
   @Override
   public void serialize(EitherOrBoth<?, ?> value, JsonGenerator gen, SerializationContext ctxt) {
     gen.writeStartObject();
-    writeFields(value, gen);
+    writeFields(value, gen, ctxt);
     gen.writeEndObject();
   }
 
@@ -53,33 +76,33 @@ public class EitherOrBothSerializer extends StdSerializer<EitherOrBoth<?, ?>> {
     WritableTypeId typeId =
         typeSer.writeTypePrefix(
             gen, ctxt, typeSer.typeId(value, EitherOrBoth.class, JsonToken.START_OBJECT));
-    writeFields(value, gen);
+    writeFields(value, gen, ctxt);
     typeSer.writeTypeSuffix(gen, ctxt, typeId);
   }
 
-  private static void writeFields(EitherOrBoth<?, ?> value, JsonGenerator gen) {
+  private void writeFields(EitherOrBoth<?, ?> value, JsonGenerator gen, SerializationContext ctxt) {
     value.<Void>fold(
         left -> {
           gen.writeName("kind");
           gen.writeString("left");
           gen.writeName("left");
-          gen.writePOJO(left);
+          HkjContentWriter.write(left, leftType, gen, ctxt);
           return null;
         },
         right -> {
           gen.writeName("kind");
           gen.writeString("right");
           gen.writeName("right");
-          gen.writePOJO(right);
+          HkjContentWriter.write(right, rightType, gen, ctxt);
           return null;
         },
         (left, right) -> {
           gen.writeName("kind");
           gen.writeString("both");
           gen.writeName("left");
-          gen.writePOJO(left);
+          HkjContentWriter.write(left, leftType, gen, ctxt);
           gen.writeName("right");
-          gen.writePOJO(right);
+          HkjContentWriter.write(right, rightType, gen, ctxt);
           return null;
         });
   }
