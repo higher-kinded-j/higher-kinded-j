@@ -1974,18 +1974,17 @@ public final class ProcessorUtils {
               : type.getKind().isPrimitive()
                   ? types.boxedClass((PrimitiveType) type).asType()
                   : types.erasure(type);
-      // javac cannot read the bound where it, or the class's supertypes, name a type this
-      // classpath lacks, and fails the generated file there. Asking it first would throw where it
-      // completes the type; reading each kind completes nothing. An array's own supertypes are
-      // always present, and javac gives one of a class whose superclass is missing an endless line
-      // of arrays of none, so the class its innermost component names is what is read.
+      // javac cannot read the bound where it names a type this classpath lacks, nor where it meets
+      // one among the class's supertypes before the class the bound names, and fails the generated
+      // file there. Asking it first would throw where it completes the type; reading each kind
+      // completes nothing. An array's own supertypes are always present, so the class its
+      // innermost component names is what javac searches.
       TypeMirror component = innermostComponentOf(literal);
-      Stream<TypeMirror> supertypes =
-          component.getKind() == TypeKind.DECLARED
-              ? supertypesOf(types, component, new HashSet<>())
-              : Stream.empty();
-      return Stream.concat(partsOf(classType), supertypes)
-              .noneMatch(part -> part.getKind() == TypeKind.ERROR)
+      return partsOf(classType).noneMatch(part -> part.getKind() == TypeKind.ERROR)
+          && soughtIn(classType)
+              .flatMap(sought -> firstMet(component, sought, sought.getKind().isInterface()))
+              .filter(met -> met.getKind() == TypeKind.ERROR)
+              .isEmpty()
           && types.isAssignable(
               types.getDeclaredType((TypeElement) classType.asElement(), literal), classType);
     };
@@ -2028,19 +2027,45 @@ public final class ProcessorUtils {
   }
 
   /**
-   * A type and each of its supertypes, each class or interface once, stopping at one javac could
-   * not resolve. Each is told apart by its element, as two mirrors of one type need not be equal.
+   * The class an extends bound names, read past any array: the one javac looks for among a class
+   * value's supertypes. A super bound, or an exact type argument, is checked another way.
    */
-  private static Stream<TypeMirror> supertypesOf(Types types, TypeMirror type, Set<Element> seen) {
-    if (type.getKind() == TypeKind.DECLARED && !seen.add(((DeclaredType) type).asElement())) {
-      return Stream.empty();
+  private static Optional<Element> soughtIn(DeclaredType declared) {
+    return declared.getTypeArguments().stream()
+        .findFirst()
+        .filter(argument -> argument.getKind() == TypeKind.WILDCARD)
+        .map(argument -> ((WildcardType) argument).getExtendsBound())
+        .map(ProcessorUtils::innermostComponentOf)
+        .filter(bound -> bound.getKind() == TypeKind.DECLARED)
+        .map(bound -> ((DeclaredType) bound).asElement());
+  }
+
+  /**
+   * What javac meets first, looking for {@code sought} among the supertypes of {@code type} in its
+   * own order: the class itself, then its superclass's line, then, where {@code sought} is an
+   * interface, each interface in the order declared. A type the classpath lacks is met where javac
+   * would have to complete it, which fails the build; one past the class sought is never read.
+   * Nothing is met where the class is not among them at all. A class hierarchy has no cycle, so the
+   * walk ends.
+   */
+  private static Optional<TypeMirror> firstMet(
+      TypeMirror type, Element sought, boolean interfaces) {
+    if (type.getKind() == TypeKind.ERROR) {
+      return Optional.of(type);
+    }
+    if (type.getKind() != TypeKind.DECLARED) {
+      return Optional.empty();
+    }
+    TypeElement element = (TypeElement) ((DeclaredType) type).asElement();
+    if (element.equals(sought)) {
+      return Optional.of(type);
     }
     return Stream.concat(
-        Stream.of(type),
-        type.getKind() == TypeKind.ERROR
-            ? Stream.empty()
-            : types.directSupertypes(type).stream()
-                .flatMap(supertype -> supertypesOf(types, supertype, seen)));
+            Stream.of(element.getSuperclass()),
+            interfaces ? element.getInterfaces().stream() : Stream.empty())
+        .map(supertype -> firstMet(supertype, sought, interfaces))
+        .flatMap(Optional::stream)
+        .findFirst();
   }
 
   /**

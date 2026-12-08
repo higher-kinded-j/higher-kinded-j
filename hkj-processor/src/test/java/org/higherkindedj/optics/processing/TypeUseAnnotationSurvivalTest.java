@@ -1194,7 +1194,9 @@ class TypeUseAnnotationSurvivalTest {
       // class literal against the bound where it compiles the lens: Plain is no Handler, and Box is
       // raw, so it is no Holder<?>, which no reading by erasure alone would tell. Gated's bound is
       // missing, and so is Weak's superclass, so javac cannot read either, nor Weak[]; each is left
-      // off rather than asked about, which would throw. Strong is a Handler, int.class a
+      // off rather than asked about, which would throw. Extra is missing too: javac meets it before
+      // Handler among Reversed's interfaces, which is left off, but finds Handler first among
+      // Ordered's, which is kept. Strong is a Handler, int.class a
       // Class<Integer>,
       // void.class a Class<Void>, int[].class meets its own bound and Strong.class a Class<Strong>,
       // and a raw Class takes any class, so those are kept.
@@ -1229,6 +1231,15 @@ class TypeUseAnnotationSurvivalTest {
                                   "com.external.Weak",
                                   "package com.external; public class Weak extends Middle {}"),
                               source(
+                                  "com.external.Extra",
+                                  "package com.external; public interface Extra {}"),
+                              source(
+                                  "com.external.Ordered",
+                                  "package com.external; public class Ordered implements Handler, Extra {}"),
+                              source(
+                                  "com.external.Reversed",
+                                  "package com.external; public class Reversed implements Extra, Handler {}"),
+                              source(
                                   "com.external.Plain",
                                   "package com.external; public class Plain {}"),
                               source(
@@ -1247,6 +1258,8 @@ class TypeUseAnnotationSurvivalTest {
                                       @Gated(Strong.class) String gated,
                                       @Weakly(Weak.class) String weakly,
                                       @Arrayed(Weak[].class) String arrayed,
+                                      @Weakly(Ordered.class) String ordered,
+                                      @Weakly(Reversed.class) String reversed,
                                       @Counted(
                                               value = int.class,
                                               unit = void.class,
@@ -1287,6 +1300,7 @@ class TypeUseAnnotationSurvivalTest {
       Path libraryClasses = classDirectory(library, Files.createDirectory(tmp.resolve("library")));
       Files.delete(versionClasses.resolve("com/external/Gone.class"));
       Files.delete(libraryClasses.resolve("com/external/Middle.class"));
+      Files.delete(libraryClasses.resolve("com/external/Extra.class"));
       Compilation compilation =
           javac()
               .withClasspath(classpathWith(versionClasses, libraryClasses))
@@ -1302,7 +1316,8 @@ class TypeUseAnnotationSurvivalTest {
                       """));
 
       assertThat(compilation).succeeded();
-      for (String skewed : List.of("handled", "listed", "held", "gated", "weakly", "arrayed")) {
+      for (String skewed :
+          List.of("handled", "listed", "held", "gated", "weakly", "arrayed", "reversed")) {
         assertGeneratedCodeContains(
             compilation,
             "com.external.CustomerLenses",
@@ -1312,6 +1327,10 @@ class TypeUseAnnotationSurvivalTest {
           compilation,
           "com.external.CustomerLenses",
           "public static Lens<Customer, @Bounded(Strong.class) String> bounded()");
+      assertGeneratedCodeContains(
+          compilation,
+          "com.external.CustomerLenses",
+          "public static Lens<Customer, @Weakly(Ordered.class) String> ordered()");
       assertGeneratedCodeContains(
           compilation,
           "com.external.CustomerLenses",
