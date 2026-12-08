@@ -661,9 +661,10 @@ final class AnnotationSpecs {
               if (!(named instanceof Writable) || unbounded(classType)) {
                 return named;
               }
-              // javac cannot read the bound where it, or the class's supertypes, name a type this
-              // classpath lacks: it says that type is missing where it compiles the copy. Asking
-              // javac first would throw where it completes the type.
+              // javac cannot read the bound where it names a type this classpath lacks, or meets
+              // one
+              // in the search between the class value and its bound: it says that type is missing
+              // where it compiles the copy. Asking javac first would throw where it completes it.
               Optional<Missing> missing = missingBehind(classType, type, member);
               if (missing.isPresent()) {
                 return missing.get();
@@ -765,8 +766,8 @@ final class AnnotationSpecs {
 
     /**
      * The first type this classpath lacks that {@code member} names in its bound, or that javac
-     * meets among the class value's supertypes before the class its bound names. Each is read by
-     * its kind, which completes nothing.
+     * meets searching between the class value and its bound, before the class it looks for. Each is
+     * read by its kind, which completes nothing.
      */
     private Optional<Missing> missingBehind(
         DeclaredType declared, TypeMirror type, ExecutableElement member) {
@@ -790,11 +791,8 @@ final class AnnotationSpecs {
       return searchFor(declared, literalOf(type))
           .flatMap(
               search ->
-                  firstMet(
-                          search.from(),
-                          search.sought(),
-                          search.sought().getKind().isInterface(),
-                          new HashSet<>())
+                  search
+                      .firstMet()
                       .filter(met -> met.getKind() == TypeKind.ERROR)
                       .map(
                           met ->
@@ -804,17 +802,17 @@ final class AnnotationSpecs {
 
     /**
      * The first type this classpath lacks among the type arguments of the supertype javac finds
-     * where it reads a class value against its member's bound.
+     * where it reads a class value against its member's bound, for the reason a refusal gives once
+     * javac has answered no. It names the first, which is the one to add where the bound needs it,
+     * though in some generic shapes the bound turns on another argument. hkj-processor has no twin:
+     * it leaves the annotation off for either reason.
      */
     private Optional<Missing> missingInArgumentsBehind(DeclaredType declared, TypeMirror type) {
       return searchFor(declared, literalOf(type))
           .flatMap(
               search ->
-                  firstMet(
-                          search.from(),
-                          search.sought(),
-                          search.sought().getKind().isInterface(),
-                          new HashSet<>())
+                  search
+                      .firstMet()
                       .flatMap(
                           met ->
                               partsOf(met)
@@ -833,8 +831,8 @@ final class AnnotationSpecs {
      * value among the supertypes of the class a super bound names. Each side is read past as many
      * array levels as both have. It looks nowhere for an exact type argument, which it checks
      * another way; nor for {@code Object}, which every class extends; nor where an array is left on
-     * the side searched, as an array's own supertypes are always present; nor where either side is
-     * a primitive.
+     * one side only, which javac reads by an array's own supertypes, always present, or answers no
+     * to; nor where either side is a primitive.
      */
     private static Optional<ClassSearch> searchFor(DeclaredType declared, TypeMirror literal) {
       Optional<WildcardType> wildcard =
@@ -865,7 +863,13 @@ final class AnnotationSpecs {
     }
 
     /** A search javac makes: for {@code sought} among the supertypes of {@code from}. */
-    private record ClassSearch(TypeMirror from, TypeElement sought) {}
+    private record ClassSearch(TypeMirror from, TypeElement sought) {
+
+      /** What javac meets first in this search, as {@link Walk#firstMet} reads it. */
+      Optional<TypeMirror> firstMet() {
+        return Walk.firstMet(from, sought, sought.getKind().isInterface(), new HashSet<>());
+      }
+    }
 
     /**
      * What javac meets first, looking for {@code sought} among the supertypes of {@code type} in
@@ -874,7 +878,7 @@ final class AnnotationSpecs {
      * javac would have to complete it, which fails the build; one past the class sought is never
      * read. Nothing is met where the class is not among them at all. Each class is read once: one
      * met again adds nothing it did not add the first time, and class files of two versions can
-     * form a cycle, which javac reports only after the processors run.
+     * form a cycle, which javac reports, if at all, only after the processors run.
      */
     private static Optional<TypeMirror> firstMet(
         TypeMirror type, Element sought, boolean interfaces, Set<Element> visited) {

@@ -1975,18 +1975,12 @@ public final class ProcessorUtils {
                   ? types.boxedClass((PrimitiveType) type).asType()
                   : types.erasure(type);
       // javac cannot read the bound where it names a type this classpath lacks, nor where it meets
-      // one among the class's supertypes before the class the bound names, and fails the generated
-      // file there. Asking it first would throw where it completes the type; reading each kind
-      // completes nothing.
+      // one searching between the class value and its bound, before the class it looks for, and
+      // fails the generated file there. Asking it first would throw where it completes the type;
+      // reading each kind completes nothing.
       return partsOf(classType).noneMatch(part -> part.getKind() == TypeKind.ERROR)
           && searchFor(classType, literal)
-              .flatMap(
-                  search ->
-                      firstMet(
-                          search.from(),
-                          search.sought(),
-                          search.sought().getKind().isInterface(),
-                          new HashSet<>()))
+              .flatMap(ClassSearch::firstMet)
               .filter(met -> met.getKind() == TypeKind.ERROR)
               .isEmpty()
           && types.isAssignable(
@@ -2030,9 +2024,9 @@ public final class ProcessorUtils {
    * member's bound: for the class an extends bound names among the value's supertypes, or for the
    * value among the supertypes of the class a super bound names. Each side is read past as many
    * array levels as both have. It looks nowhere for an exact type argument, which it checks another
-   * way; nor for {@code Object}, which every class extends; nor where an array is left on the side
-   * searched, as an array's own supertypes are always present; nor where either side is a
-   * primitive.
+   * way; nor for {@code Object}, which every class extends; nor where an array is left on one side
+   * only, which javac reads by an array's own supertypes, always present, or answers no to; nor
+   * where either side is a primitive.
    */
   private static Optional<ClassSearch> searchFor(DeclaredType declared, TypeMirror literal) {
     Optional<WildcardType> wildcard =
@@ -2063,7 +2057,13 @@ public final class ProcessorUtils {
   }
 
   /** A search javac makes: for {@code sought} among the supertypes of {@code from}. */
-  private record ClassSearch(TypeMirror from, TypeElement sought) {}
+  private record ClassSearch(TypeMirror from, TypeElement sought) {
+
+    /** What javac meets first in this search, as {@link ProcessorUtils#firstMet} reads it. */
+    Optional<TypeMirror> firstMet() {
+      return ProcessorUtils.firstMet(from, sought, sought.getKind().isInterface(), new HashSet<>());
+    }
+  }
 
   /**
    * What javac meets first, looking for {@code sought} among the supertypes of {@code type} in its
@@ -2072,7 +2072,7 @@ public final class ProcessorUtils {
    * would have to complete it, which fails the build; one past the class sought is never read.
    * Nothing is met where the class is not among them at all. Each class is read once: one met again
    * adds nothing it did not add the first time, and class files of two versions can form a cycle,
-   * which javac reports only after the processors run.
+   * which javac reports, if at all, only after the processors run.
    */
   private static Optional<TypeMirror> firstMet(
       TypeMirror type, Element sought, boolean interfaces, Set<Element> visited) {
