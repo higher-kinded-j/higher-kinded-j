@@ -302,7 +302,7 @@ They run only when asked for: by that path, or through `benchmarkValidation` or 
 
 | Test Group | What It Checks |
 |------------|---------------|
-| **SanityChecks** | In a run of more than one iteration, no error margin reaches half its score |
+| **SanityChecks** | In a run of three or more measured iterations, counting every fork, no error margin reaches half its score |
 | **CoreTypePerformance** | `Maybe.just` and `Either.right` construction stay above 10 operations per microsecond, and Trampoline's factorial above 0.05 |
 | **FoldPlusPerformance** | Fold combination overhead is bounded; `sum` vs `plus` parity |
 | **AbstractionOverhead** | Raw Java beats IO and VTask; VTaskPath wrapper overhead bounded |

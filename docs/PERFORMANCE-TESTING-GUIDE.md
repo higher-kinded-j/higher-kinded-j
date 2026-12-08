@@ -48,8 +48,8 @@ Benchmarks live in `hkj-benchmarks/src/jmh/java/org/higherkindedj/benchmarks`, o
 
 - **State holds the inputs.** Build them in a `@Setup` method, so the measured method does only the work being measured. Read them from fields rather than literals, which the JIT could fold into a constant.
 - **Sizes are parameters.** A `@Param`, such as `chainDepth`, lets a run change the size with `-Pjmh.benchmarkParameters.chainDepth=1000`.
+- **A score is for one call.** A benchmark that works through a `@Param` number of elements reports the cost of the whole call at that size, which is what a scaling assertion compares. `@OperationsPerInvocation(N)` reports one element instead, but N must be a constant, so it suits only a loop of fixed length.
 - **The result escapes.** Return it, or pass it to a `Blackhole`, or the JIT can drop the work and report a figure no real call achieves.
-- **A loop reports one element.** When the method works through N elements, `@OperationsPerInvocation(N)` makes JMH report the cost of one.
 - **State is per thread unless shared on purpose.** `@State(Scope.Thread)` gives each thread its own inputs, and `@Threads` runs the method on several threads at once, as the concurrency scaling benchmark does. `@State(Scope.Benchmark)` shares one instance, such as the thread pool the platform-threads comparison uses.
 - **The mode suits the question.** Most benchmarks measure throughput, operations per unit of time, where higher is better. A few measure the average time per operation, where lower is better, or the time of a single run.
 - **Comparisons are like for like.** A benchmark against another library or plain Java does the same work on both sides. Before anything is timed, the mapping benchmark's `@Setup` checks that every approach maps the valid input to the same value and fails on the bad input as claimed.
@@ -77,11 +77,12 @@ By default the task runs one fork, with one warm-up iteration and one measured i
 
 The README's [Run with Custom Parameters](../hkj-benchmarks/README.md#run-with-custom-parameters) table lists every property. The results go to `hkj-benchmarks/build/reports/jmh/`, as `results.json` and `human.txt`.
 
-For an option the task has no property for, such as another mode or a bigger heap, build the jar and run it directly. Both the command and the forks need `--enable-preview`:
+For an option the task has no property for, such as another mode or a bigger heap, build the jar and run it directly. The jar's name carries the project's version, so the second line takes the newest jar in the folder. Both the command and the forks need `--enable-preview`:
 
 ```bash
 ./gradlew :hkj-benchmarks:jmhJar
-java --enable-preview -jar hkj-benchmarks/build/libs/hkj-benchmarks-<version>-jmh.jar '\.VTaskBenchmark\.' \
+jar=$(ls -t hkj-benchmarks/build/libs/*-jmh.jar | head -1)
+java --enable-preview -jar "$jar" '\.VTaskBenchmark\.' \
   -f 2 -wi 3 -i 5 -bm avgt -tu ns -prof gc -jvmArgs '-Xmx2G --enable-preview'
 ```
 
@@ -115,18 +116,18 @@ To see the noise on its own, give `HEAD` as the base with nothing uncommitted. T
 - overhead ratios
 - scaling: ten times the input should cost about ten times as much, not a hundred
 - throughput floors
-- in a run of more than one iteration, error margins under half the score: the check a busy machine fails
+- in a run of three or more measured iterations, counting every fork, error margins under half the score: the check a busy machine fails
 
 None checks only that a benchmark finished, since the `jmh` task already fails on one that does not.
 
-The tests run only when asked for: as `./gradlew :hkj-benchmarks:test`, or through `benchmarkValidation` or `releaseReadiness`, which run the whole suite first. Any other build leaves them out, so a run of part of the suite cannot fail a later build. Asked for with no results, they fail rather than skip, and asked for after a run of part of the suite, they fail on the benchmarks it left out.
+The tests run only when asked for: as `./gradlew :hkj-benchmarks:test`, or through `benchmarkValidation` or `releaseReadiness`, which run the whole suite first. Any other build leaves them out, so a run of part of the suite cannot fail a later build. Asked for with no results, they fail rather than skip. Asked for after a run of part of the suite, they fail on any benchmark they read that the run left out. They do not read every benchmark: `VTaskBenchmark`, for one, has no assertion.
 
 To guard a scaling property, give the benchmark a `@Param` with two sizes ten times apart, and assert that the larger costs under 30 times the smaller. Linear growth gives about 10, and a cost that copies everything built so far at each step about 100. The `AccumulationScaling` test is the model. Keep bounds loose: the release gate's run is one short iteration a benchmark. Where a unit test can count the same property, prefer it, since it runs on every pull request rather than at release.
 
 ## Read the Results
 
 - **Direction.** Throughput, in operations per unit of time, is better higher. Average time, in time per operation, is better lower.
-- **The error column.** With one iteration in one fork it is `NaN`. Otherwise it is a 99.9% interval over every measured iteration of every fork, taken as independent samples, so with few forks it understates how differently another JVM can settle.
+- **The error column.** With two measured iterations or fewer, counting every fork, it is `NaN`. Otherwise it is a 99.9% interval over every measured iteration of every fork, taken as independent samples, so with few forks it understates how differently another JVM can settle.
 - **Forks disagree.** JIT decisions and the core a thread lands on can move a whole fork by a quarter. Compare figures across several forks or rounds, never one fork against another.
 - **Bytes per operation.** The GC profiler's `gc.alloc.rate.norm` hardly varies between runs, so a change of a byte or more that holds in every run is real. Below a byte is the profiler's rounding.
 - **Warning signs.**
