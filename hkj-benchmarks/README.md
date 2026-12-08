@@ -38,6 +38,7 @@ Unlike unit tests which verify correctness, these benchmarks:
 | `VStreamBenchmark` | `VStream<A>` | Pull-based stream construction, combinators, pipelines |
 | `ConcurrencyScalingBenchmark` | VTask, IO | Thread scaling behaviour |
 | `MemoryFootprintBenchmark` | VTask, IO, CompletableFuture | Memory allocation patterns |
+| `ColdStartBenchmark` | VTask, IO, CompletableFuture | The first construction in a fresh JVM, run by `jmhColdStart` |
 | `AbstractionOverheadBenchmark` | VTask, IO vs raw Java | Abstraction cost measurement |
 | `AccumulationBenchmark` | `Validated`, `Edits` | Failure accumulation grows linearly with the failures |
 | `EachRebuildBenchmark` | Focus `.each(listEach())`, `arrayEach()` | List and array rebuilds grow linearly with the elements |
@@ -278,6 +279,16 @@ This shows allocation rates and GC pressure.
 | `-Pjmh.profilers` | none | JMH profilers, comma-separated, such as `gc` or `gc,stack` |
 | `-Pjmh.benchmarkParameters.<name>` | the `@Param` values | A `@Param`'s values, comma-separated, such as `-Pjmh.benchmarkParameters.chainDepth=1000` |
 | `-PbenchmarkMode=long` | short | `chainDepth` and `recursionDepth` of 10000 |
+
+### Run the Cold-Start Benchmarks
+
+```bash
+./gradlew :hkj-benchmarks:jmhColdStart
+```
+
+`ColdStartBenchmark` times each method's first call in a fresh JVM, with no warm-up, so the time includes loading the classes the call reaches. Each of its ten forks gives one sample. The `jmh` task leaves it out, since its warm-up and fork settings would override the benchmark's own. The results go to `build/reports/jmh/cold-start.json`. It takes `-Pincludes`, which still selects cold-start benchmarks only, `-Pjmh.fork`, `-Pjmh.benchmarkParameters.<name>` and `-Pjmh.profilers` from the table above, but not the warm-up and iteration settings.
+
+With `-Pjmh.profilers=gc`, the bytes are the same in every fork, unlike the times. They count everything the JVM allocates during the call, JMH's own first iteration included, so compare them between methods rather than read one alone.
 
 ### Run Long/Stress Benchmarks
 

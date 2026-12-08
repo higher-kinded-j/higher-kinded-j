@@ -97,12 +97,25 @@ fun valuesProperty(name: String): List<String>? =
     }
   }
 
+// The cold-start benchmarks time each method's first call in a fresh JVM, from their own
+// annotations. The jmh task's warm-up, iteration and fork settings would override those, and JMH
+// cannot apply settings to some benchmarks only, so the jmh task leaves them out and jmhColdStart
+// runs them on their own
+val coldStartBenchmarks = "\\.ColdStartBenchmark\\."
+
+// -Pjmh.benchmarkParameters.<name>=<values> sets a @Param, for both tasks
+val parameterPrefix = "jmh.benchmarkParameters."
+
+// The forks' JVM arguments, for both tasks: preview features for VTask, and a fixed heap
+val forkJvmArgs = listOf("-Xms512M", "-Xmx512M", "--enable-preview")
+
 jmh {
   // The plugin brings its own JMH for the bytecode generator; use the catalogue's, so the
   // generator and jmh-core cannot resolve at different versions
   jmhVersion = libs.versions.jmh.asProvider()
 
   textProperty("includes")?.let { includes.set(listOf(it)) }
+  excludes.add(coldStartBenchmarks)
 
   // Optimised for fast feedback (~1 minute total). For a rigorous run, pass
   // -Pjmh.iterations=5 -Pjmh.warmupIterations=3 -Pjmh.fork=2, and -Pjmh.timeOnIteration and
@@ -116,8 +129,7 @@ jmh {
   // -Pjmh.profilers=gc, or a comma-separated list such as gc,stack, adds JMH profilers
   valuesProperty("jmh.profilers")?.let { profilers.set(it) }
 
-  // JVM arguments for benchmarks (including preview features for VTask)
-  jvmArgs = listOf("-Xms512M", "-Xmx512M", "--enable-preview")
+  jvmArgs = forkJvmArgs
 
   // Output format
   resultFormat = "JSON"
@@ -142,7 +154,6 @@ jmh {
 
   // -Pjmh.benchmarkParameters.<name>=<values> sets a @Param, such as
   // -Pjmh.benchmarkParameters.chainDepth=1000, or 100,1000 for both; it wins over benchmarkMode
-  val parameterPrefix = "jmh.benchmarkParameters."
   project.properties
     .keys
     .filter { it.startsWith(parameterPrefix) }
@@ -191,6 +202,52 @@ tasks {
       println("Running LONG benchmarks (chainDepth=10000, recursionDepth=10000)")
       println("This will take longer but provides thorough stack-safety validation")
       println("Results will be in: build/reports/jmh/")
+    }
+  }
+
+  // Usage: ./gradlew :hkj-benchmarks:jmhColdStart. It takes -Pincludes, which still selects
+  // cold-start benchmarks only, -Pjmh.fork, -Pjmh.benchmarkParameters.<name> and -Pjmh.profilers.
+  // The warm-up and iteration settings would leave nothing cold, so it takes neither. The results
+  // go to their own file, so the results the benchmark assertions read stay as the last jmh run
+  // left them
+  register<JavaExec>("jmhColdStart") {
+    group = "benchmark"
+    description = "Run the cold-start benchmarks, which time each method's first call in a fresh JVM"
+    val results = layout.buildDirectory.file("reports/jmh/cold-start.json")
+    classpath(named<Jar>("jmhJar").flatMap { it.archiveFile })
+    mainClass = "org.openjdk.jmh.Main"
+    jvmArgs("--enable-preview")
+    args(
+      textProperty("includes") ?: coldStartBenchmarks,
+      // Leave out every benchmark outside the cold-start class, whatever -Pincludes selects
+      "-e", "^(?!.*$coldStartBenchmarks)",
+      "-jvmArgs", forkJvmArgs.joinToString(" "),
+      "-foe", "true",
+      "-rf", "json",
+      "-rff", results.get().asFile.path
+    )
+    textProperty("jmh.fork")?.let { args("-f", intProperty("jmh.fork", 0)) }
+    project.properties.keys.filter { it.startsWith(parameterPrefix) }.forEach { key ->
+      args("-p", "${key.removePrefix(parameterPrefix)}=${valuesProperty(key)!!.joinToString(",")}")
+    }
+    valuesProperty("jmh.profilers")?.forEach { args("-prof", it) }
+    outputs.file(results)
+    // A benchmark run measures the machine as it is now, so it is never up to date
+    outputs.upToDateWhen { false }
+    doFirst { results.get().asFile.parentFile.mkdirs() }
+  }
+
+  // A pattern that names the cold-start benchmarks is refused with a pointer to jmhColdStart,
+  // since the jmh task leaves them out: alone, it would fail with JMH's "Miss-spelled regexp?", and
+  // beside other benchmarks it would quietly drop them
+  val includesPattern = textProperty("includes")
+  named("jmh") {
+    doFirst {
+      if (includesPattern?.contains("ColdStart") == true) {
+        throw GradleException(
+          "The cold-start benchmarks run with :hkj-benchmarks:jmhColdStart, since the jmh " +
+            "task's warm-up would leave nothing cold to measure")
+      }
     }
   }
 
