@@ -88,6 +88,7 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 ## Documentation {#documentation}
 
 - **The Path Types page lists every Path** ([#1715](https://github.com/higher-kinded-j/higher-kinded-j/issues/1715)). Its Quick Reference, its list by category and its summary gain the eight it left out, from `CompletableFuturePath` to `WriterPath`. The glossary's Effect Path entry links to the Quick Reference, in place of a shorter table.
+- **`ConsoleProgram` in the examples gives each instruction a continuation** ([#1295](https://github.com/higher-kinded-j/higher-kinded-j/issues/1295)). Its functor's `map` ignored its function and returned the instruction unchanged, so its interpreters wrapped each result in `Free.pure` to make up for it. Now `map` composes onto the continuation, and the interpreters hand it their result, as for an `@EffectAlgebra` instruction set.
 
 ---
 
