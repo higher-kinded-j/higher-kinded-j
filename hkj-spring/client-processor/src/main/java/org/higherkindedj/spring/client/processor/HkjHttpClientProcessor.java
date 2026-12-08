@@ -205,9 +205,10 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
   }
 
   /**
-   * Processes each client this round can: one whose annotations, interfaces or signatures name a
-   * type javac could not resolve waits for the round that brings it, as {@link WaitingClients}
-   * says. Nothing is written in the last round, where a client still waiting is reported.
+   * Processes each client this round can: one whose annotations, interfaces or signatures name in
+   * source a type javac could not resolve waits for the round that brings it, as {@link
+   * WaitingClients} says. Nothing is written in the last round, where a client still waiting is
+   * reported.
    */
   @Override
   public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
@@ -715,8 +716,9 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
     for (OnStatus annotation : method.getAnnotationsByType(OnStatus.class)) {
       TypeMirror errorType = onStatusErrorType(annotation);
       // Checked first: the assignability check below would call a missing type not assignable.
-      if (isMissingFromClasspath(errorType, method)) {
-        error(notOnClasspath("@OnStatus", errorType), iface, method);
+      Optional<String> refusal = missingTypeRefusal("@OnStatus error type", errorType, method);
+      if (refusal.isPresent()) {
+        error(refusal.get(), iface, method);
         continue;
       }
       if (!isConcreteClass(errorType)) {
@@ -1007,15 +1009,18 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
                   base,
                   packageName,
                   _ -> declare);
-          // In source, javac reports the name it cannot resolve.
           case HttpExchanges.Unreadable(
                   TypeElement base,
                   AnnotationMirror annotation,
                   DeclaredType missing,
                   TypeElement writer) ->
-              classFiles().readFrom(writer)
-                  ? Stream.of(unreadableRefusal(iface, base, annotation, missing, writer, declare))
-                  : Stream.empty();
+              switch (restating().decide(missing, writer)) {
+                case Restating.Refuse _ ->
+                    Stream.of(unreadableRefusal(iface, base, annotation, missing, writer, declare));
+                // In source the client waits for it, and javac resolved nothing an Unreadable
+                // names.
+                case Restating.Await _, Restating.Restate _ -> Stream.empty();
+              };
         };
     List<String> refusals =
         Stream.concat(
@@ -1242,6 +1247,11 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
   /** The compilation's class files, as {@link ClassFiles} reads them. */
   private ClassFiles classFiles() {
     return new ClassFiles(processingEnv.getElementUtils());
+  }
+
+  /** How the client treats each type javac could not resolve. */
+  private Restating restating() {
+    return new Restating(classFiles());
   }
 
   /**
@@ -1610,8 +1620,13 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
     ExecutableElement method = clientMethod.element();
     TypeMirror error = typeAt(clientMethod.returnType(), kind.errorPath);
     TypeMirror success = typeAt(clientMethod.returnType(), kind.successPath);
-    if (isMissingFromClasspath(error, ClientMethods.writerOf(clientMethod, kind.errorPath))) {
-      error(notOnClasspath("@HkjHttpClient", error), iface, method);
+    Optional<String> refusal =
+        missingTypeRefusal(
+            "@HkjHttpClient error type",
+            error,
+            ClientMethods.writerOf(clientMethod, kind.errorPath));
+    if (refusal.isPresent()) {
+      error(refusal.get(), iface, method);
       return null;
     }
     if (error.getKind() == TypeKind.TYPEVAR) {
@@ -1719,22 +1734,20 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
   }
 
   /**
-   * Whether a type is absent from this compilation's classpath where only the processor can say so.
-   * A class file can name a type its own module could see and this one cannot, and javac reports
-   * nothing about it. In source, javac reports an unresolvable name itself, so a type written in
-   * source is never treated as missing here.
+   * The refusal of a type that {@code writer} names at {@code place}, where {@link Restating}
+   * refuses the client for it: a class file names it and this compilation's classpath lacks it.
+   * Empty where javac resolved the type, and where source names one it could not: the client waits
+   * for a round to bring that one where its search reaches the name, and javac reports the name if
+   * no round brings it.
    *
-   * @param type the type to check
-   * @param writer where the type was written: the method, for a type its annotations name, or the
-   *     interface whose method declaration or {@code extends} clause names it, as {@link
-   *     ClientMethods#writerOf} finds it
+   * @param place where the type stands, which the refusal opens with
    */
-  private boolean isMissingFromClasspath(TypeMirror type, Element writer) {
-    return type.getKind() == TypeKind.ERROR && classFiles().readFrom(writer);
-  }
-
-  private static String notOnClasspath(String annotation, TypeMirror type) {
-    return annotation + " error type " + type + NOT_ON_CLASSPATH + ".";
+  private Optional<String> missingTypeRefusal(String place, TypeMirror type, Element writer) {
+    return switch (restating().decide(type, writer)) {
+      case Restating.Refuse(DeclaredType missing) ->
+          Optional.of(place + " " + missing + NOT_ON_CLASSPATH + ".");
+      case Restating.Await _, Restating.Restate _ -> Optional.empty();
+    };
   }
 
   private @Nullable ReturnInfo unsupported(TypeElement iface, ExecutableElement method) {
