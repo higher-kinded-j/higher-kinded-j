@@ -1034,6 +1034,7 @@ class IOPathTest {
       CountDownLatch started = new CountDownLatch(1);
       CountDownLatch canProceed = new CountDownLatch(1);
       AtomicReference<Throwable> caught = new AtomicReference<>();
+      AtomicBoolean statusSet = new AtomicBoolean();
 
       IOPath<Integer> first = Path.ioPure(10);
       IOPath<Integer> second =
@@ -1058,6 +1059,7 @@ class IOPathTest {
                   result.unsafeRun();
                 } catch (Throwable t) {
                   caught.set(t);
+                  statusSet.set(Thread.currentThread().isInterrupted());
                 }
               });
 
@@ -1067,7 +1069,10 @@ class IOPathTest {
       testThread.join(5000);
 
       assertThat(testThread.isAlive()).isFalse();
-      assertThat(caught.get()).isInstanceOf(RuntimeException.class);
+      assertThat(caught.get())
+          .isInstanceOf(VTaskExecutionException.class)
+          .hasCauseInstanceOf(InterruptedException.class);
+      assertThat(statusSet).as("the interrupt status is set").isTrue();
     }
 
     @Test

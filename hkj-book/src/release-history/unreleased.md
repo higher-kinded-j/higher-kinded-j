@@ -112,6 +112,8 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 - **A `@Controller` method returning `Either<E, String>` renders a view** ([#801](https://github.com/higher-kinded-j/higher-kinded-j/issues/801)). With no `@ResponseBody`, the string in an `Either` or an `EitherPath` is a view name, as Spring treats a returned `String`, where it used to be written as JSON. Add `@ResponseBody`, or use `@RestController`, to keep the JSON.
 - **`IOPath.map` and `IOPath.peek` refuse a null from an `IO` written by hand** ([#1737](https://github.com/higher-kinded-j/higher-kinded-j/issues/1737)). The function used to be given the null. Now the step fails with the message `unsafeRun()` gives, as `via` and `then` already did. Only an `IO` written as a lambda that returns null, wrapped with `Path.ioPath`, can notice.
 
+- **The parallel and race helpers on `IOPath` and `PathOps` report an interrupt as `withTimeout` does** ([#1462](https://github.com/higher-kinded-j/higher-kinded-j/issues/1462)). `parZipWith`, `race`, `parSequenceIO`, `parZip3`, `parZip4` and `raceIO` threw a plain `RuntimeException`. They now throw a `VTaskExecutionException` with the same message, whose cause is the `InterruptedException`, so a `VStream`'s `recover` lets it through. Catching `RuntimeException` still catches it.
+
 ### What stops a build that compiled {#build-changes}
 
 | Area | Now fails the build | Do this | Issue |
