@@ -32,6 +32,7 @@ import org.higherkindedj.hkt.resilience.RetryPolicy;
 import org.higherkindedj.hkt.trymonad.Try;
 import org.higherkindedj.hkt.util.Cleanup;
 import org.higherkindedj.hkt.vtask.VTask;
+import org.higherkindedj.hkt.vtask.VTaskExecutionException;
 import org.higherkindedj.optics.focus.AffinePath;
 import org.higherkindedj.optics.focus.FocusPath;
 import org.jspecify.annotations.NonNull;
@@ -600,6 +601,10 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    * );
    * }</pre>
    *
+   * <p>If the calling thread is interrupted while it waits, the path fails with a {@link
+   * VTaskExecutionException} whose cause is the {@link InterruptedException}, with the interrupt
+   * status set.
+   *
    * @param other the other IOPath to execute in parallel; must not be null
    * @param combiner the function to combine results; must not be null, and must not return null
    * @param <B> the type of the other value
@@ -625,7 +630,7 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
                     combiner.apply(a, b), "combiner must not return null");
               } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-                throw new RuntimeException("Parallel execution interrupted", e);
+                throw new VTaskExecutionException("Parallel execution interrupted", e);
               } catch (ExecutionException e) {
                 Throwable cause = e.getCause();
                 if (cause instanceof RuntimeException re) {
@@ -649,6 +654,10 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    * <pre>{@code
    * IOPath<Config> config = loadFromCache.race(loadFromDisk);
    * }</pre>
+   *
+   * <p>If the calling thread is interrupted while it waits, the path fails with a {@link
+   * VTaskExecutionException} whose cause is the {@link InterruptedException}, with the interrupt
+   * status set.
    *
    * @param other the other IOPath to race against; must not be null
    * @return an IOPath that returns the first result
@@ -679,7 +688,7 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
                 return result;
               } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
-                throw new RuntimeException("Race interrupted", e);
+                throw new VTaskExecutionException("Race interrupted", e);
               } catch (ExecutionException e) {
                 Throwable cause = e.getCause();
                 if (cause instanceof RuntimeException re) {
