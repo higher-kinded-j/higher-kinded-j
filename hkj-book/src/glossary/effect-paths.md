@@ -167,16 +167,7 @@ public sealed interface ConsoleOp<A>
 
 **Definition:** The primary API in Higher-Kinded-J for working with effects. Effect Paths wrap core effect types (Either, Maybe, Try, IO, Validated) and provide a fluent, railway-oriented interface for composition. Each Path type offers consistent operations (`map`, `via`, `recover`, `run`) regardless of the underlying effect.
 
-**Available Path Types:**
-| Path Type | Underlying Effect | Purpose |
-|-----------|-------------------|---------|
-| `EitherPath<E, A>` | `Either<E, A>` | Typed error handling |
-| `MaybePath<A>` | `Maybe<A>` | Optional values |
-| `TryPath<A>` | `Try<A>` | Exception handling |
-| `IOPath<A>` | `IO<A>` | Deferred side effects |
-| `ValidationPath<E, A>` | `Validated<E, A>` | Error accumulation |
-| `TrampolinePath<A>` | `Trampoline<A>` | Stack-safe recursion |
-| `CompletableFuturePath<A>` | `CompletableFuture<A>` | Async operations |
+**Available Path Types:** the [Quick Reference](../effect/path_types.md#quick-reference) lists every one, with what it wraps, its error type and when it runs.
 
 **Example:**
 <!-- verify -->
