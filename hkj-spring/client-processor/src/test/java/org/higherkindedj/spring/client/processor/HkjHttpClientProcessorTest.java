@@ -2007,6 +2007,128 @@ class HkjHttpClientProcessorTest {
     }
 
     @Test
+    @DisplayName("an annotation private to where the client is nested is refused")
+    void anAnnotationPrivateToTheClientsEnclosingClassIsRefused() {
+      // The client can name Secret, nested privately beside it, but the interfaces generated
+      // beside Holder cannot, and javac reports nothing in the client's own source.
+      JavaFileObject holder =
+          JavaFileObjects.forSourceString(
+              "com.example.Holder",
+              """
+              package com.example;
+
+              import java.lang.annotation.Retention;
+              import java.lang.annotation.RetentionPolicy;
+              import org.higherkindedj.hkt.effect.EitherPath;
+              import org.higherkindedj.spring.client.HkjHttpClient;
+              import org.springframework.web.bind.annotation.PathVariable;
+              import org.springframework.web.service.annotation.GetExchange;
+              import org.springframework.web.service.annotation.HttpExchange;
+
+              public class Holder {
+                @Retention(RetentionPolicy.RUNTIME)
+                private @interface Secret {}
+
+                @Secret
+                @HttpExchange("/users")
+                @HkjHttpClient
+                public interface ChildApi {
+                  @GetExchange("/{id}")
+                  @Secret
+                  EitherPath<UserError, UserDto> getUser(@PathVariable @Secret String id);
+                }
+              }
+              """);
+      Compilation compilation = compile(holder, USER_DTO, USER_ERROR);
+
+      String cannotCopy = "@HkjHttpClient cannot copy @com.example.Holder.Secret";
+      String because =
+          " onto ChildApiHttpExchange, the interface Spring proxies: it is not public, so"
+              + " ChildApiHttpExchange cannot name it; make it package-private or public.";
+      assertThat(compilation).failed();
+      assertThat(compilation).hadErrorContaining(cannotCopy + because).inFile(holder);
+      assertThat(compilation)
+          .hadErrorContaining(cannotCopy + " on parameter 'id'" + because)
+          .inFile(holder);
+      assertThat(compilation).hadErrorCount(3);
+    }
+
+    @Test
+    @DisplayName(
+        "a deprecated annotation is copied with its warning suppressed beside the client's")
+    void deprecatedIsCopiedWithItsWarningSuppressed() {
+      JavaFileObject client =
+          JavaFileObjects.forSourceString(
+              "com.example.UserApi",
+              """
+              package com.example;
+
+              import org.higherkindedj.hkt.effect.EitherPath;
+              import org.higherkindedj.spring.client.HkjHttpClient;
+              import org.springframework.web.bind.annotation.PathVariable;
+              import org.springframework.web.service.annotation.GetExchange;
+
+              @SuppressWarnings("unchecked")
+              @OldExchange
+              @HkjHttpClient
+              public interface UserApi {
+                @GetExchange("/{id}")
+                @SuppressWarnings("deprecation")
+                @Retired
+                EitherPath<UserError, UserDto> getUser(
+                    @PathVariable @SuppressWarnings({}) @Doomed String id);
+              }
+              """);
+      Compilation compilation =
+          javac()
+              .withProcessors(new HkjHttpClientProcessor())
+              .withOptions("-Xlint:deprecation", "-Xlint:removal")
+              .compile(
+                  annotationType(
+                      "com.example.OldExchange",
+                      "@Deprecated @HttpExchange(\"/old\") @Target(ElementType.TYPE)"
+                          + " public @interface OldExchange {}"),
+                  annotationType(
+                      "com.example.Retired",
+                      "@Deprecated @Target(ElementType.METHOD) public @interface Retired {}"),
+                  annotationType(
+                      "com.example.Doomed",
+                      "@Deprecated(forRemoval = true) @Target(ElementType.PARAMETER)"
+                          + " public @interface Doomed {}"),
+                  client,
+                  USER_DTO,
+                  USER_ERROR);
+
+      // Where the client's own suppressions leave a deprecation reported, it is reported where it
+      // is written. A copy takes the categories into the suppression it carries, once each, so no
+      // generated file reports one again.
+      assertThat(compilation).succeeded();
+      assertThat(compilation)
+          .hadWarningContaining("OldExchange in com.example has been deprecated")
+          .inFile(client);
+      Assertions.assertThat(compilation.warnings())
+          .noneMatch(CopiedAnnotations::isInGeneratedSource);
+      assertThat(compilation)
+          .generatedSourceFile("com.example.UserApiHttpExchange")
+          .contentsAsUtf8String()
+          .containsMatch(
+              "@SuppressWarnings\\(\\{\\s*\"unchecked\",\\s*\"deprecation\"\\s*}\\)\\s+@OldExchange\\s+public");
+      assertThat(compilation)
+          .generatedSourceFile("com.example.UserApiHttpExchange")
+          .contentsAsUtf8String()
+          .containsMatch("@Retired\\s+@SuppressWarnings\\(\"deprecation\"\\)\\s+Response");
+      assertThat(compilation)
+          .generatedSourceFile("com.example.UserApiHttpExchange")
+          .contentsAsUtf8String()
+          .containsMatch("@Doomed\\s+@SuppressWarnings\\(\"removal\"\\)\\s+String id");
+    }
+  }
+
+  @Nested
+  @DisplayName("waits for the round that brings what a client names, and reports what never comes")
+  class Waiting {
+
+    @Test
     @DisplayName("a client whose annotations name a type a later round brings waits for it")
     void aClientWaitsForTheRoundThatBringsItsAnnotations() {
       // WritesTypes writes Tagged, Thing and GenExchange in the first round, so the client's
@@ -2037,9 +2159,9 @@ class HkjHttpClientProcessorTest {
           javac()
               .withProcessors(new WritesTypes(), new HkjHttpClientProcessor())
               .compile(
-                  annotationType(
+                  CopiedAnnotations.annotationType(
                       "com.example.Handled", "public @interface Handled { Class<?> value(); }"),
-                  usersApi(
+                  CopiedAnnotations.usersApi(
                       "com.example",
                       """
                       @HttpExchange("/base")
@@ -2979,7 +3101,7 @@ class HkjHttpClientProcessorTest {
       Compilation compilation =
           compile(
               client,
-              annotationType(
+              CopiedAnnotations.annotationType(
                   "com.example.Handled", "public @interface Handled { Class<?> value(); }"),
               USER_DTO,
               USER_ERROR);
@@ -3087,123 +3209,6 @@ class HkjHttpClientProcessorTest {
           throw new UncheckedIOException(e);
         }
       }
-    }
-
-    @Test
-    @DisplayName("an annotation private to where the client is nested is refused")
-    void anAnnotationPrivateToTheClientsEnclosingClassIsRefused() {
-      // The client can name Secret, nested privately beside it, but the interfaces generated
-      // beside Holder cannot, and javac reports nothing in the client's own source.
-      JavaFileObject holder =
-          JavaFileObjects.forSourceString(
-              "com.example.Holder",
-              """
-              package com.example;
-
-              import java.lang.annotation.Retention;
-              import java.lang.annotation.RetentionPolicy;
-              import org.higherkindedj.hkt.effect.EitherPath;
-              import org.higherkindedj.spring.client.HkjHttpClient;
-              import org.springframework.web.bind.annotation.PathVariable;
-              import org.springframework.web.service.annotation.GetExchange;
-              import org.springframework.web.service.annotation.HttpExchange;
-
-              public class Holder {
-                @Retention(RetentionPolicy.RUNTIME)
-                private @interface Secret {}
-
-                @Secret
-                @HttpExchange("/users")
-                @HkjHttpClient
-                public interface ChildApi {
-                  @GetExchange("/{id}")
-                  @Secret
-                  EitherPath<UserError, UserDto> getUser(@PathVariable @Secret String id);
-                }
-              }
-              """);
-      Compilation compilation = compile(holder, USER_DTO, USER_ERROR);
-
-      String cannotCopy = "@HkjHttpClient cannot copy @com.example.Holder.Secret";
-      String because =
-          " onto ChildApiHttpExchange, the interface Spring proxies: it is not public, so"
-              + " ChildApiHttpExchange cannot name it; make it package-private or public.";
-      assertThat(compilation).failed();
-      assertThat(compilation).hadErrorContaining(cannotCopy + because).inFile(holder);
-      assertThat(compilation)
-          .hadErrorContaining(cannotCopy + " on parameter 'id'" + because)
-          .inFile(holder);
-      assertThat(compilation).hadErrorCount(3);
-    }
-
-    @Test
-    @DisplayName(
-        "a deprecated annotation is copied with its warning suppressed beside the client's")
-    void deprecatedIsCopiedWithItsWarningSuppressed() {
-      JavaFileObject client =
-          JavaFileObjects.forSourceString(
-              "com.example.UserApi",
-              """
-              package com.example;
-
-              import org.higherkindedj.hkt.effect.EitherPath;
-              import org.higherkindedj.spring.client.HkjHttpClient;
-              import org.springframework.web.bind.annotation.PathVariable;
-              import org.springframework.web.service.annotation.GetExchange;
-
-              @SuppressWarnings("unchecked")
-              @OldExchange
-              @HkjHttpClient
-              public interface UserApi {
-                @GetExchange("/{id}")
-                @SuppressWarnings("deprecation")
-                @Retired
-                EitherPath<UserError, UserDto> getUser(
-                    @PathVariable @SuppressWarnings({}) @Doomed String id);
-              }
-              """);
-      Compilation compilation =
-          javac()
-              .withProcessors(new HkjHttpClientProcessor())
-              .withOptions("-Xlint:deprecation", "-Xlint:removal")
-              .compile(
-                  annotationType(
-                      "com.example.OldExchange",
-                      "@Deprecated @HttpExchange(\"/old\") @Target(ElementType.TYPE)"
-                          + " public @interface OldExchange {}"),
-                  annotationType(
-                      "com.example.Retired",
-                      "@Deprecated @Target(ElementType.METHOD) public @interface Retired {}"),
-                  annotationType(
-                      "com.example.Doomed",
-                      "@Deprecated(forRemoval = true) @Target(ElementType.PARAMETER)"
-                          + " public @interface Doomed {}"),
-                  client,
-                  USER_DTO,
-                  USER_ERROR);
-
-      // Where the client's own suppressions leave a deprecation reported, it is reported where it
-      // is written. A copy takes the categories into the suppression it carries, once each, so no
-      // generated file reports one again.
-      assertThat(compilation).succeeded();
-      assertThat(compilation)
-          .hadWarningContaining("OldExchange in com.example has been deprecated")
-          .inFile(client);
-      Assertions.assertThat(compilation.warnings())
-          .noneMatch(CopiedAnnotations::isInGeneratedSource);
-      assertThat(compilation)
-          .generatedSourceFile("com.example.UserApiHttpExchange")
-          .contentsAsUtf8String()
-          .containsMatch(
-              "@SuppressWarnings\\(\\{\\s*\"unchecked\",\\s*\"deprecation\"\\s*}\\)\\s+@OldExchange\\s+public");
-      assertThat(compilation)
-          .generatedSourceFile("com.example.UserApiHttpExchange")
-          .contentsAsUtf8String()
-          .containsMatch("@Retired\\s+@SuppressWarnings\\(\"deprecation\"\\)\\s+Response");
-      assertThat(compilation)
-          .generatedSourceFile("com.example.UserApiHttpExchange")
-          .contentsAsUtf8String()
-          .containsMatch("@Doomed\\s+@SuppressWarnings\\(\"removal\"\\)\\s+String id");
     }
   }
 
