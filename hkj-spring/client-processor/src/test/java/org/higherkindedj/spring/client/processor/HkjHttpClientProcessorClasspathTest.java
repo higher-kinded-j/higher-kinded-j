@@ -11,6 +11,12 @@ import com.google.testing.compile.JavaFileObjects;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.classfile.Annotation;
+import java.lang.classfile.AnnotationElement;
+import java.lang.classfile.AnnotationValue;
+import java.lang.classfile.ClassFile;
+import java.lang.classfile.attribute.RuntimeVisibleAnnotationsAttribute;
+import java.lang.constant.ClassDesc;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
@@ -235,6 +241,56 @@ class HkjHttpClientProcessorClasspathTest {
         Files.copy(in, target, StandardCopyOption.REPLACE_EXISTING);
       }
     }
+  }
+
+  /**
+   * Rewrites an annotation type's class file so that its {@code @Target} names these kinds, as a
+   * later JDK may write one naming a constant this JDK's {@code ElementType} lacks.
+   */
+  private static void retarget(Path classFile, String... kinds) throws IOException {
+    ClassDesc elementType = ClassDesc.of("java.lang.annotation.ElementType");
+    rewriteMeta(
+        classFile,
+        "java.lang.annotation.Target",
+        AnnotationValue.ofArray(
+            Stream.of(kinds)
+                .<AnnotationValue>map(kind -> AnnotationValue.ofEnum(elementType, kind))
+                .toList()));
+  }
+
+  /**
+   * Rewrites an annotation type's class file so that its {@code @Retention} names this policy, as a
+   * later JDK may write one naming a constant this JDK's {@code RetentionPolicy} lacks.
+   */
+  private static void retain(Path classFile, String policy) throws IOException {
+    rewriteMeta(
+        classFile,
+        "java.lang.annotation.Retention",
+        AnnotationValue.ofEnum(ClassDesc.of("java.lang.annotation.RetentionPolicy"), policy));
+  }
+
+  /** Rewrites the value of a meta-annotation an annotation type's class file carries. */
+  private static void rewriteMeta(Path classFile, String meta, AnnotationValue value)
+      throws IOException {
+    ClassDesc type = ClassDesc.of(meta);
+    AnnotationElement written = AnnotationElement.of("value", value);
+    ClassFile files = ClassFile.of();
+    byte[] rewritten =
+        files.transformClass(
+            files.parse(Files.readAllBytes(classFile)),
+            (builder, element) ->
+                builder.with(
+                    element instanceof RuntimeVisibleAnnotationsAttribute annotations
+                        ? RuntimeVisibleAnnotationsAttribute.of(
+                            annotations.annotations().stream()
+                                .map(
+                                    annotation ->
+                                        annotation.classSymbol().equals(type)
+                                            ? Annotation.of(type, written)
+                                            : annotation)
+                                .toList())
+                        : element));
+    Files.write(classFile, rewritten);
   }
 
   private static String generatedSource(Compilation compilation, String qualifiedName) {
@@ -759,6 +815,33 @@ class HkjHttpClientProcessorClasspathTest {
           .doesNotContain("HandledUse")
           .doesNotContain("MovedUse")
           .doesNotContain("UntargetedUse");
+    }
+  }
+
+  @Test
+  @DisplayName("a type-use annotation whose target names a constant this JDK lacks is left off")
+  void aTypeUseAnnotationTargetingAConstantThisJdkLacksIsLeftOff() throws IOException {
+    // As a later JDK may write it: @LaterUse names TYPE_USE beside a constant this JDK's
+    // ElementType lacks. javac refuses it where it checks the restated parameter, so written into
+    // the client it would fail its build. @KeptUse is the control.
+    Path base =
+        baseModule(
+            "",
+            """
+              @GetExchange("/{id}")
+              EitherPath<ApiErr, UserDto> getUser(@PathVariable @LaterUse @KeptUse String id);
+            """,
+            typeUseAnnotation("LaterUse", ""),
+            typeUseAnnotation("KeptUse", ""));
+    retarget(base.resolve("com/upstream/LaterUse.class"), "FUTURE_KIND", "TYPE_USE");
+    Compilation compilation = compiler(base).compile(CHILD);
+
+    assertThat(compilation).succeeded();
+    for (String generated :
+        List.of("com.downstream.ChildApiClient", "com.downstream.ChildApiHttpExchange")) {
+      Assertions.assertThat(generatedSource(compilation, generated))
+          .contains("@KeptUse String id")
+          .doesNotContain("LaterUse");
     }
   }
 
@@ -1705,6 +1788,82 @@ class HkjHttpClientProcessorClasspathTest {
       assertThat(compilation).failed();
       assertThat(compilation).hadErrorContaining(refusal.message).inFile(CHILD);
       assertThat(compilation).hadErrorCount(1);
+    }
+
+    @Test
+    @DisplayName("a method's annotation whose target names a constant this JDK lacks is refused")
+    void aMethodAnnotationTargetingAConstantThisJdkLacksIsRefused() throws IOException {
+      // As a later JDK may write it: Marker names METHOD beside a constant this JDK's ElementType
+      // lacks. javac refuses it wherever it checks a declaration that carries it, so a copy on the
+      // generated interface's method would fail there.
+      Path base =
+          baseWith(
+              """
+                @GetExchange("/{id}")
+                @Marker
+                EitherPath<ApiErr, UserDto> getUser(@PathVariable String id);
+              """);
+      retarget(base.resolve("com/upstream/Marker.class"), "FUTURE_KIND", "METHOD");
+      Compilation compilation = compiler(base).compile(CHILD);
+
+      assertThat(compilation).failed();
+      assertThat(compilation)
+          .hadErrorContaining(
+              "'getUser', inherited from 'BaseApi': @HkjHttpClient cannot copy @com.upstream.Marker"
+                  + " onto ChildApiHttpExchange, the interface Spring proxies: com.upstream.Marker"
+                  + " names FUTURE_KIND in its @Target, an ElementType constant this JDK lacks;"
+                  + " build against a version of it made for this JDK, or redeclare 'getUser' on"
+                  + " ChildApi as the client should have it.")
+          .inFile(CHILD);
+      assertThat(compilation).hadErrorCount(1);
+    }
+
+    @Test
+    @DisplayName("one a base in source carries is javac's to refuse, and the client waits for none")
+    void aTargetConstantThisJdkLacksOnASourceBaseIsJavacsToRefuse() throws IOException {
+      // BaseApi is compiled beside the client this time, so javac checks @Marker where BaseApi
+      // carries it and refuses it there. The client adds no refusal of its own, leaves @Marker off
+      // its copy, and waits for no later round, since none can bring the constant.
+      String members =
+          """
+            @GetExchange("/{id}")
+            @Marker
+            EitherPath<ApiErr, UserDto> getUser(@PathVariable String id);
+          """;
+      Path base = baseWith(members);
+      retarget(base.resolve("com/upstream/Marker.class"), "FUTURE_KIND", "METHOD");
+      List<JavaFileObject> sources = baseSources(members);
+      JavaFileObject baseApi = sources.getLast();
+      Compilation compilation = compiler(base).compile(baseApi, CHILD);
+
+      assertThat(compilation).failed();
+      assertThat(compilation)
+          .hadErrorContaining("annotation @com.upstream.Marker has an unknown attribute named")
+          .inFile(baseApi);
+      assertThat(compilation).hadErrorCount(1);
+    }
+
+    @Test
+    @DisplayName("a retention policy this JDK lacks reads as CLASS, which Spring never reads")
+    void aRetentionPolicyThisJdkLacksReadsAsClass() throws IOException {
+      // As a later JDK may write it: Tiered's @Retention names a policy this JDK's RetentionPolicy
+      // lacks, which javac takes as CLASS. The client cannot write @Tiered, whose enum the
+      // classpath lacks, so it leaves it off, as for any annotation retained for the compiler
+      // alone, where it refuses one retained at run time.
+      Path base =
+          baseWith(
+              """
+                @GetExchange("/{id}")
+                @Tiered(Tier.HIGH)
+                EitherPath<ApiErr, UserDto> getUser(@PathVariable String id);
+              """);
+      retain(base.resolve("com/upstream/Tiered.class"), "FUTURE_POLICY");
+      Files.delete(base.resolve("com/upstream/Tier.class"));
+      Compilation compilation = compiler(base).compile(CHILD);
+
+      assertThat(compilation).succeeded();
+      Assertions.assertThat(generatedSource(compilation, "com.downstream.ChildApiHttpExchange"))
+          .doesNotContain("Tiered");
     }
 
     @Test

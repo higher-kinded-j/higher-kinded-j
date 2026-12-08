@@ -340,10 +340,12 @@ where the annotation, or a class or enum it names, is not public, or where a bas
 names a type the compile classpath lacks, or leaves to its default a member typed as one, unless that
 default names enum constants, or was written against another version of one, such as a `Class`
 member whose bound no longer takes the class it names, or an annotation whose `@Target` no longer
-admits where it is copied.
+admits where it is copied. It refuses one whose `@Target` names an `ElementType` constant the
+compiling JDK lacks too.
 Redeclare the method on the client where a method or parameter annotation is refused, or declare
 `@HttpExchange` on it where a type-level one is, or add the missing dependency, at the version the
-base was compiled with. A value javac would take as written against the version
+base was compiled with. For an `ElementType` constant, build against a version of the annotation
+made for this JDK. A value javac would take as written against the version
 here, such as an `int` where a member is now a `long`, is copied.
 
 An annotation retained for the compiler alone, which Spring never reads, is left off instead. At

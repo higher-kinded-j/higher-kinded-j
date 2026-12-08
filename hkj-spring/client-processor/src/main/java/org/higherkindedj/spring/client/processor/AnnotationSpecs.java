@@ -71,7 +71,9 @@ final class AnnotationSpecs {
    * Where a copy is written, which the annotation type's {@code @Target} on this classpath has to
    * admit: a class file may have been compiled against a version that admitted it there, and the
    * version here may not. An annotation type with no {@code @Target} applies to every declaration
-   * and to no type use (JLS 9.6.4.1).
+   * and to no type use (JLS 9.6.4.1). One whose {@code @Target} names a constant this JDK's {@code
+   * ElementType} lacks is admitted at no place: javac refuses it on any declaration, and a copy
+   * cannot tell a type use on a declaration from one inside a type.
    *
    * <p>Only the copy itself is written there. An annotation nested as the value of another's member
    * is written where no target applies, so the walk reads the place at the top alone.
@@ -105,27 +107,43 @@ final class AnnotationSpecs {
     }
 
     /**
-     * Whether an annotation type admits this place: its {@code @Target} names a kind that covers
-     * it, or it has none and this is a declaration.
+     * Whether an annotation type admits this place, given the kinds its {@code @Target} names: one
+     * of them covers it and this JDK knows each, or it has none and this is a declaration.
+     */
+    private boolean admits(Optional<List<String>> kinds) {
+      return kinds
+          .map(named -> unknownIn(named).isEmpty() && named.stream().anyMatch(admitting::contains))
+          .orElse(this != TYPE_USE);
+    }
+
+    /** The first of these kinds that this JDK's {@code ElementType} lacks, if any. */
+    private static Optional<String> unknownIn(List<String> kinds) {
+      return kinds.stream().filter(kind -> !ELEMENT_TYPE_NAMES.contains(kind)).findFirst();
+    }
+
+    /**
+     * The kinds an annotation type's {@code @Target} names, by constant name, or nothing where it
+     * has none.
      *
      * <p>{@code @Target} is found among the type's annotations by its element's name alone, which
      * completes none of the others: one naming a type the classpath lacks would draw a warning that
-     * {@code -Werror} makes fatal. Its kinds are read by name too, so a constant this JDK's {@code
-     * ElementType} lacks, from a class file a later JDK wrote, admits nothing here, where reading
-     * it as an enum would throw.
+     * {@code -Werror} makes fatal. Its kinds are read by name too, as reading a constant this JDK's
+     * {@code ElementType} lacks, from a class file a later JDK wrote, as an enum would throw.
      */
-    private boolean admittedBy(Element annotationType) {
+    private static Optional<List<String>> targetOf(Element annotationType) {
       return annotationType.getAnnotationMirrors().stream()
           .filter(
               meta ->
                   meta.getAnnotationType().asElement() instanceof TypeElement type
                       && type.getQualifiedName().contentEquals(TARGET))
           .findFirst()
-          .map(target -> kindsOf(target).anyMatch(admitting::contains))
-          .orElse(this != TYPE_USE);
+          .map(target -> kindsOf(target).toList());
     }
 
-    /** The kinds a {@code @Target} names, by constant name. */
+    /**
+     * The kinds a {@code @Target} names, by constant name. A value that is no constant, one javac
+     * could not resolve in source, names none.
+     */
     private static Stream<String> kindsOf(AnnotationMirror target) {
       return target.getElementValues().values().stream()
           .flatMap(
@@ -133,15 +151,21 @@ final class AnnotationSpecs {
                   value.getValue() instanceof List<?> kinds
                       ? kinds.stream().map(AnnotationValue.class::cast)
                       : Stream.of(value))
-          .map(
+          .flatMap(
               kind ->
                   kind.getValue() instanceof VariableElement constant
-                      ? constant.getSimpleName().toString()
-                      : "");
+                      ? Stream.of(constant.getSimpleName().toString())
+                      : Stream.empty());
     }
   }
 
   private static final String TARGET = "java.lang.annotation.Target";
+
+  /** The names of this JDK's {@code ElementType} constants, the kinds its javac knows. */
+  private static final Set<String> ELEMENT_TYPE_NAMES =
+      Stream.of(ElementType.values())
+          .map(ElementType::name)
+          .collect(Collectors.toUnmodifiableSet());
 
   /**
    * Whether a package can write an annotation: its type, each member written, and every class, enum
@@ -181,7 +205,8 @@ final class AnnotationSpecs {
   }
 
   /** The package cannot write the annotation, for the reason a part of it gives. */
-  sealed interface Unwritable extends Writability permits Missing, Unresolved, Skewed, NotPublic {}
+  sealed interface Unwritable extends Writability
+      permits Missing, Unresolved, Skewed, UnknownTargetKind, NotPublic {}
 
   /**
    * The annotation names {@code named}, a type javac could not resolve. A class file can name a
@@ -221,6 +246,13 @@ final class AnnotationSpecs {
    * version, one that no longer extends the member's bound.
    */
   record Skewed(String type, String differs) implements Unwritable {}
+
+  /**
+   * The {@code @Target} of {@code type} on this compilation's classpath names {@code kind}, a
+   * constant this JDK's {@code ElementType} lacks, as a class file a later JDK wrote may. javac
+   * refuses the annotation on any declaration, so no place admits it.
+   */
+  record UnknownTargetKind(String type, String kind) implements Unwritable {}
 
   /**
    * The annotation names {@code named}, a type or enum constant that is private, or not public and
@@ -440,10 +472,12 @@ final class AnnotationSpecs {
    *
    * <p>hkj-processor's {@code ProcessorUtils.writable} keeps the same rules for the type-use
    * annotations generated optics restate, in the forms that take {@code Types} and {@code
-   * Elements}, apart from three differences: it answers only yes or no, where this gives the reason
-   * a refusal names; it needs no check that a member is declared, since a member javac made up has
-   * no type, which no value fits; and it reads neither the type of a member an annotation leaves to
-   * its default nor the annotation type's {@code @Target}. A change to one belongs in the other.
+   * Elements}, and its {@code writableTypeUse} reads {@code @Target} as {@link Place} does, apart
+   * from three differences: it answers only yes or no, where this gives the reason a refusal names;
+   * it needs no check that a member is declared, since a member javac made up has no type, which no
+   * value fits; and it leaves off an annotation that leaves to its default a member typed as an
+   * enum this classpath lacks, which {@code missingIn} lets through. A change to one belongs in the
+   * other.
    */
   private record Walk(String targetPackage, Elements elements, Types types) {
 
@@ -546,12 +580,24 @@ final class AnnotationSpecs {
 
     /**
      * Whether the annotation type on this classpath admits {@code place}. One javac could not
-     * resolve has no {@code @Target} to read, and is missing besides.
+     * resolve has no {@code @Target} to read, and is missing besides. One whose {@code @Target}
+     * names a constant this JDK's {@code ElementType} lacks admits no place, whichever else it
+     * names, and is reported for that constant.
      */
     private Writability placeOf(DeclaredType type, Place place) {
-      return type.getKind() != TypeKind.DECLARED || place.admittedBy(type.asElement())
-          ? CLEAN
-          : new Skewed(nameOf(type.asElement()), "no longer applies to " + place.described);
+      if (type.getKind() != TypeKind.DECLARED) {
+        return CLEAN;
+      }
+      Element element = type.asElement();
+      Optional<List<String>> kinds = Place.targetOf(element);
+      return kinds
+          .flatMap(Place::unknownIn)
+          .<Writability>map(kind -> new UnknownTargetKind(nameOf(element), kind))
+          .orElseGet(
+              () ->
+                  place.admits(kinds)
+                      ? CLEAN
+                      : new Skewed(nameOf(element), "no longer applies to " + place.described));
     }
 
     /**
