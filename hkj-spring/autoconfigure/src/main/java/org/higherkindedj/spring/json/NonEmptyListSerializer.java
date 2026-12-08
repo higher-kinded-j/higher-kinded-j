@@ -4,7 +4,10 @@ package org.higherkindedj.spring.json;
 
 import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
 import tools.jackson.core.JsonGenerator;
+import tools.jackson.core.JsonToken;
+import tools.jackson.core.type.WritableTypeId;
 import tools.jackson.databind.SerializationContext;
+import tools.jackson.databind.jsontype.TypeSerializer;
 import tools.jackson.databind.ser.std.StdSerializer;
 
 /**
@@ -30,9 +33,23 @@ public class NonEmptyListSerializer extends StdSerializer<NonEmptyList<?>> {
   @Override
   public void serialize(NonEmptyList<?> value, JsonGenerator gen, SerializationContext ctxt) {
     gen.writeStartArray();
+    writeElements(value, gen);
+    gen.writeEndArray();
+  }
+
+  @Override
+  public void serializeWithType(
+      NonEmptyList<?> value, JsonGenerator gen, SerializationContext ctxt, TypeSerializer typeSer) {
+    WritableTypeId typeId =
+        typeSer.writeTypePrefix(
+            gen, ctxt, typeSer.typeId(value, NonEmptyList.class, JsonToken.START_ARRAY));
+    writeElements(value, gen);
+    typeSer.writeTypeSuffix(gen, ctxt, typeId);
+  }
+
+  private static void writeElements(NonEmptyList<?> value, JsonGenerator gen) {
     for (Object element : value.toJavaList()) {
       gen.writePOJO(element);
     }
-    gen.writeEndArray();
   }
 }
