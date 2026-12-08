@@ -243,6 +243,7 @@ These types support building domain-specific languages:
 | Async operation with a typed error | `VResultPath` | Virtual threads plus a typed error channel |
 | Lazy streaming of effectful elements | `VStreamPath` | Pull-based, infinite-safe, backpressure |
 | Need ALL validation errors | `ValidationPath` | Error accumulation |
+| Success that still carries warnings | `EitherOrBothPath` | Non-fatal warnings kept beside the value |
 | Bridging Java's Optional | `OptionalPath` | Stdlib compatibility |
 | Always succeeds, pure value | `IdPath` | Generic/testing contexts |
 | Custom monad | `GenericPath` | Universal escape hatch |
