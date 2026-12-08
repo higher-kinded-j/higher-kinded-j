@@ -23,13 +23,13 @@ import java.util.function.BiFunction;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import javax.annotation.processing.AbstractProcessor;
+import javax.annotation.processing.ProcessingEnvironment;
 import javax.annotation.processing.RoundEnvironment;
 import javax.lang.model.SourceVersion;
 import javax.lang.model.element.RecordComponentElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.ElementFilter;
-import javax.lang.model.util.Elements;
 import javax.tools.JavaFileObject;
 import org.higherkindedj.optics.processing.spi.GenerationContext;
 import org.junit.jupiter.api.DisplayName;
@@ -109,7 +109,7 @@ class BaseTraversableGeneratorTest {
   @Test
   @DisplayName("getTypeArgumentName names each argument as the type it stands for")
   void namesEachArgumentAsTheTypeItStandsFor() {
-    assertThat(read(HOLDER, (component, elements) -> inContext(component, 0, elements)))
+    assertThat(read(HOLDER, (component, env) -> inContext(component, 0, env)))
         .containsOnly(
             entry("plain", ClassName.get(String.class)),
             entry("variable", TypeVariableName.get("T")),
@@ -129,16 +129,14 @@ class BaseTraversableGeneratorTest {
     assertThat(
             read(
                 TAGGED,
-                (component, elements) ->
-                    BASE.getTypeArgumentName(
-                        component, 0, new GenerationContext("com.example", elements))))
+                (component, env) ->
+                    BASE.getTypeArgumentName(component, 0, contextIn("com.example", env))))
         .containsOnly(entry("tags", ClassName.get(String.class).annotated(TAG)));
     assertThat(
             read(
                 TAGGED,
-                (component, elements) ->
-                    BASE.getTypeArgumentName(
-                        component, 0, new GenerationContext("com.away", elements))))
+                (component, env) ->
+                    BASE.getTypeArgumentName(component, 0, contextIn("com.away", env))))
         .containsOnly(entry("tags", ClassName.get(String.class)));
   }
 
@@ -157,12 +155,12 @@ class BaseTraversableGeneratorTest {
             public record Shapes(int primitive, List raw, List<String> one) {}
             """);
 
-    assertThat(read(shapes, (component, elements) -> inContext(component, 0, elements)))
+    assertThat(read(shapes, (component, env) -> inContext(component, 0, env)))
         .containsOnly(
             entry("primitive", ClassName.get(Object.class)),
             entry("raw", ClassName.get(Object.class)),
             entry("one", ClassName.get(String.class)));
-    assertThat(read(shapes, (component, elements) -> inContext(component, 1, elements)))
+    assertThat(read(shapes, (component, env) -> inContext(component, 1, env)))
         .containsOnly(
             entry("primitive", ClassName.get(Object.class)),
             entry("raw", ClassName.get(Object.class)),
@@ -235,15 +233,14 @@ class BaseTraversableGeneratorTest {
     assertThat(
             read(
                 dated,
-                (component, elements) -> BASE.getTypeArgumentName(component, 0, "com.example"),
+                (component, env) -> BASE.getTypeArgumentName(component, 0, "com.example"),
                 old))
         .containsOnly(entry("tags", ClassName.get(String.class).annotated(oldMark)));
     assertThat(
             read(
                 dated,
-                (component, elements) ->
-                    BASE.getTypeArgumentName(
-                        component, 0, new GenerationContext("com.example", elements)),
+                (component, env) ->
+                    BASE.getTypeArgumentName(component, 0, contextIn("com.example", env)),
                 old))
         .containsOnly(entry("tags", ClassName.get(String.class)));
   }
@@ -254,10 +251,25 @@ class BaseTraversableGeneratorTest {
   class FormsWithoutAContext {
 
     @Test
+    @DisplayName("a context made with no type utilities names as one made with them")
+    void aContextWithoutTypesNamesAsOneWithThem() {
+      assertThat(
+              read(
+                  TAGGED,
+                  (component, env) ->
+                      BASE.getTypeArgumentName(
+                          component,
+                          0,
+                          new GenerationContext("com.example", env.getElementUtils()))))
+          .isEqualTo(read(TAGGED, (component, env) -> inContext(component, 0, env)))
+          .containsOnly(entry("tags", ClassName.get(String.class).annotated(TAG)));
+    }
+
+    @Test
     @DisplayName("name each argument as the context form names it, where nothing is tag-deprecated")
     void nameAsTheContextFormNames() {
       final Map<String, TypeName> expected =
-          read(HOLDER, (component, elements) -> inContext(component, 0, elements));
+          read(HOLDER, (component, env) -> inContext(component, 0, env));
 
       assertThat(read(HOLDER, BASE::getGenericTypeName)).isEqualTo(expected);
       assertThat(read(HOLDER, component -> BASE.getTypeArgumentName(component, 0)))
@@ -278,35 +290,39 @@ class BaseTraversableGeneratorTest {
 
   /** The argument at {@code index}, named for a file written into the fixtures' package. */
   private static TypeName inContext(
-      final RecordComponentElement component, final int index, final Elements elements) {
-    return BASE.getTypeArgumentName(
-        component, index, new GenerationContext("com.example", elements));
+      final RecordComponentElement component, final int index, final ProcessingEnvironment env) {
+    return BASE.getTypeArgumentName(component, index, contextIn("com.example", env));
+  }
+
+  /** A context for a file written into {@code targetPackage}, with the round's utilities. */
+  private static GenerationContext contextIn(
+      final String targetPackage, final ProcessingEnvironment env) {
+    return new GenerationContext(targetPackage, env.getElementUtils(), env.getTypeUtils());
   }
 
   /** Compiles {@code source} and reads every record component in it through {@code reader}. */
   private static Map<String, TypeName> read(
       final JavaFileObject source, final Function<RecordComponentElement, TypeName> reader) {
-    return read(source, (component, elements) -> reader.apply(component));
+    return read(source, (component, env) -> reader.apply(component));
   }
 
   /**
    * Compiles {@code sources} and reads every record component in them through {@code reader}, which
-   * is handed the round's element utilities too.
+   * is handed the round's processing environment too.
    */
   private static Map<String, TypeName> read(
       final JavaFileObject source,
-      final BiFunction<RecordComponentElement, Elements, TypeName> reader,
+      final BiFunction<RecordComponentElement, ProcessingEnvironment, TypeName> reader,
       final JavaFileObject... others) {
     final Map<String, TypeName> names = new HashMap<>();
     eachTopLevelType(
         source,
-        (type, elements) ->
+        (type, env) ->
             type.getRecordComponents()
                 .forEach(
                     component ->
                         names.put(
-                            component.getSimpleName().toString(),
-                            reader.apply(component, elements))),
+                            component.getSimpleName().toString(), reader.apply(component, env))),
         others);
     return Map.copyOf(names);
   }
@@ -314,16 +330,16 @@ class BaseTraversableGeneratorTest {
   /** Compiles {@code source} and hands every type declared at its top level to {@code visit}. */
   private static void eachTopLevelType(
       final JavaFileObject source, final Consumer<TypeElement> visit) {
-    eachTopLevelType(source, (type, elements) -> visit.accept(type));
+    eachTopLevelType(source, (type, env) -> visit.accept(type));
   }
 
   /**
    * Compiles {@code source} beside {@code others}, and hands every type {@code source} declares at
-   * its top level to {@code visit}, with the round's element utilities.
+   * its top level to {@code visit}, with the round's processing environment.
    */
   private static void eachTopLevelType(
       final JavaFileObject source,
-      final BiConsumer<TypeElement, Elements> visit,
+      final BiConsumer<TypeElement, ProcessingEnvironment> visit,
       final JavaFileObject... others) {
     final class Reader extends AbstractProcessor {
       @Override
@@ -341,7 +357,7 @@ class BaseTraversableGeneratorTest {
           final Set<? extends TypeElement> annotations, final RoundEnvironment round) {
         ElementFilter.typesIn(round.getRootElements()).stream()
             .filter(type -> !isOther(type))
-            .forEach(type -> visit.accept(type, processingEnv.getElementUtils()));
+            .forEach(type -> visit.accept(type, processingEnv));
         return false;
       }
 

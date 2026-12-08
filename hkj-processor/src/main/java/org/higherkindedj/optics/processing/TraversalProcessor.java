@@ -192,7 +192,10 @@ public class TraversalProcessor extends AbstractProcessor {
     if (componentType instanceof ArrayType arrayType) {
       focusType =
           ProcessorUtils.typeNameOf(
-                  processingEnv.getElementUtils(), arrayType.getComponentType(), packageName)
+                  processingEnv.getTypeUtils(),
+                  processingEnv.getElementUtils(),
+                  arrayType.getComponentType(),
+                  packageName)
               .box();
     } else if (componentType instanceof DeclaredType declaredType) {
       if (declaredType.getTypeArguments().isEmpty()) {
@@ -254,6 +257,7 @@ public class TraversalProcessor extends AbstractProcessor {
       }
       focusType =
           ProcessorUtils.resolvedTypeNameOf(
+              processingEnv.getTypeUtils(),
               processingEnv.getElementUtils(),
               declaredType.getTypeArguments().get(typeArgumentIndex),
               packageName);
@@ -281,7 +285,8 @@ public class TraversalProcessor extends AbstractProcessor {
             component,
             recordClassName,
             recordElement.getRecordComponents(),
-            new GenerationContext(packageName, processingEnv.getElementUtils()));
+            new GenerationContext(
+                packageName, processingEnv.getElementUtils(), processingEnv.getTypeUtils()));
 
     // Create F extends WitnessArity<TypeArity.Unary>
     final ParameterizedTypeName witnessArityBound =
@@ -333,7 +338,10 @@ public class TraversalProcessor extends AbstractProcessor {
     for (TypeParameterElement typeParameter : recordElement.getTypeParameters()) {
       TypeVariableName typeVariable =
           ProcessorUtils.typeVariableOf(
-              processingEnv.getElementUtils(), typeParameter, packageName);
+              processingEnv.getTypeUtils(),
+              processingEnv.getElementUtils(),
+              typeParameter,
+              packageName);
       methodBuilder.addTypeVariable(typeVariable);
       implementation.addTypeVariable(typeVariable);
     }
@@ -383,7 +391,10 @@ public class TraversalProcessor extends AbstractProcessor {
             .map(
                 parameter ->
                     ProcessorUtils.typeVariableOf(
-                        processingEnv.getElementUtils(), parameter, packageName))
+                        processingEnv.getTypeUtils(),
+                        processingEnv.getElementUtils(),
+                        parameter,
+                        packageName))
             .toArray(TypeName[]::new));
   }
 

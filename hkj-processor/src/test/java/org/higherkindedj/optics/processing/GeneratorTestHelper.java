@@ -231,6 +231,22 @@ public final class GeneratorTestHelper {
   }
 
   /**
+   * A stub of {@code type} that fails a test where anything reads it, for an argument a call must
+   * not touch.
+   *
+   * @param type the interface to stub
+   * @param <T> the interface
+   * @return the stub
+   */
+  public static <T> T unread(final Class<T> type) {
+    return stub(
+        type,
+        (method, args) -> {
+          throw new AssertionError("nothing here reads it: " + method);
+        });
+  }
+
+  /**
    * A stub of {@code type} answering as {@code answer} does, with identity equality.
    *
    * @param type the interface to stub

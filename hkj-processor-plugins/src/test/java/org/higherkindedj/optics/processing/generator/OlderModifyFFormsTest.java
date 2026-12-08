@@ -129,7 +129,10 @@ class OlderModifyFFormsTest {
                           component,
                           holder,
                           components,
-                          new GenerationContext("com.example", processingEnv.getElementUtils()))
+                          new GenerationContext(
+                              "com.example",
+                              processingEnv.getElementUtils(),
+                              processingEnv.getTypeUtils()))
                       .toString();
               final String noPackage =
                   generator.generateModifyF(component, holder, components).toString();

@@ -1079,6 +1079,7 @@ public class MergeProcessor extends AbstractProcessor {
       Set<String> taken,
       String targetPackage) {
     return NullableArgumentCast.on(
+        processingEnv.getTypeUtils(),
         processingEnv.getElementUtils(),
         fill.copy(),
         sourceType(mergeMethod, fill),
@@ -1141,13 +1142,17 @@ public class MergeProcessor extends AbstractProcessor {
             .addModifiers(Modifier.PUBLIC)
             .returns(
                 ProcessorUtils.typeNameOf(
+                    processingEnv.getTypeUtils(),
                     processingEnv.getElementUtils(),
                     mergeMethod.getReturnType(),
                     specName.packageName()));
     for (VariableElement source : mergeMethod.getParameters()) {
       method.addParameter(
           ProcessorUtils.typeNameOf(
-              processingEnv.getElementUtils(), source.asType(), specName.packageName()),
+              processingEnv.getTypeUtils(),
+              processingEnv.getElementUtils(),
+              source.asType(),
+              specName.packageName()),
           source.getSimpleName().toString());
       method.addStatement(
           "$T.requireNonNull($L, $S)",
@@ -1208,6 +1213,7 @@ public class MergeProcessor extends AbstractProcessor {
       }
       List<TypeName> types =
           GuardedConstruction.parameterTypes(
+              processingEnv.getTypeUtils(),
               processingEnv.getElementUtils(),
               fills.stream().map(fill -> legType(mergeMethod, shape.target(), fill)).toList(),
               specName.packageName());

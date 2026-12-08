@@ -94,10 +94,11 @@ public abstract class BaseTraversableGenerator implements TraversableGenerator {
   /**
    * One type argument of a container-like record component, named for a file written where {@code
    * context} says, as {@link GenerationContext#typeNameOf} names it. A type-use annotation the file
-   * cannot write cleanly is left off: one its package cannot name, and one deprecated, by
-   * {@code @Deprecated} or by a javadoc {@code @deprecated} tag alone. A body written in {@link
-   * #generateModifyF(RecordComponentElement, ClassName, List, GenerationContext)} names its type
-   * arguments with this.
+   * cannot write cleanly is left off: one its package cannot name, one deprecated, by
+   * {@code @Deprecated} or by a javadoc {@code @deprecated} tag alone, and one a class file wrote
+   * against another version of its types, such as a class value its bound no longer takes. A body
+   * written in {@link #generateModifyF(RecordComponentElement, ClassName, List, GenerationContext)}
+   * names its type arguments with this.
    *
    * <p>A wildcard argument is resolved to the type it stands for: {@code ? extends T} is named as
    * {@code T} is, and {@code ?} or {@code ? super T} is named {@code Object}. A wildcard is not
@@ -108,7 +109,8 @@ public abstract class BaseTraversableGenerator implements TraversableGenerator {
    *
    * @param component The record component to inspect.
    * @param index The type argument to read.
-   * @param context Where the generated file is written, and the round's element utilities.
+   * @param context Where the generated file is written, and the round's utilities that read its
+   *     types.
    * @return The {@link TypeName} of that argument, or {@code Object} when the component has no such
    *     argument.
    * @since 0.6.0

@@ -43,7 +43,8 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 
 ## Optics {#optics}
 
-- **Generated optics leave off type-use annotations the classpath's version cannot take** ([#1749](https://github.com/higher-kinded-j/higher-kinded-j/issues/1749)). One that leaves a member of a missing type to its default, or whose `@Target` no longer names `TYPE_USE`, used to fail the generated file. It is now left off, as one written against another version already was. See [Production Readiness](../optics/production_readiness.md#build-time-impact).
+- **Generated optics leave off type-use annotations the classpath's version cannot take** ([#1749](https://github.com/higher-kinded-j/higher-kinded-j/issues/1749)). One leaving a member of a missing type to its default used to fail the generated file, as did one whose `@Target` leaves out `TYPE_USE` or names an `ElementType` constant this JDK lacks. Each is now left off. See [Production Readiness](../optics/production_readiness.md#build-time-impact).
+- **Generated optics leave off a type-use annotation whose class value its member no longer takes** ([#1585](https://github.com/higher-kinded-j/higher-kinded-j/issues/1585)). A record compiled against another version of the annotation, whose `Class` member now has a narrower bound, gave optics that did not compile. The annotation is now left off. A generator plugin gets the same through `GenerationContext`. See [Build-time impact](../optics/production_readiness.md#build-time-impact).
 - **`@GeneratePrisms` covers an enum whose constants have bodies** ([#1711](https://github.com/higher-kinded-j/higher-kinded-j/issues/1711)). A constant with a body makes its enum implicitly sealed, so the generated `XPrisms` class had no prisms at all. It now has one for each constant, as `@ImportOptics` already gave. `@GenerateErrorEnvelope` now refuses such an enum variant as an enum, rather than as a sub-hierarchy to flatten.
 
 ---
@@ -61,6 +62,8 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 ## Spring {#spring}
 
 - **`Either`, `Validated`, `EitherOrBoth` and `NonEmptyList` can be written with a type id** ([#1537](https://github.com/higher-kinded-j/higher-kinded-j/issues/1537)). Under `activateDefaultTyping`, or a `@JsonTypeInfo` field, Jackson threw `InvalidDefinitionException` because the `HkjJacksonModule` serialisers did not implement `serializeWithType`. Each now writes a type id that names its interface, around the fields it already wrote.
+- **A base's annotation from another version of a jar is refused or left off, where it failed inside generated code** ([#1585](https://github.com/higher-kinded-j/higher-kinded-j/issues/1585)). This covers a class value its bound refuses and a `@Target` no longer admitting the copy or naming a constant this JDK lacks. So does a default of a missing type, unless it names enum constants. See [Generic Clients](../spring/declarative_http_clients.md#generic-clients).
+- **A client that names its own generated class is told why it is never generated** ([#1582](https://github.com/higher-kinded-j/higher-kinded-j/issues/1582)). Naming the client's own `…Client`, `…HttpExchange` or `…ClientConfiguration`, or two clients naming each other's, reported only that no round resolved the name. The report now says which client such a class comes from, and asks for another type in its place.
 - **A `ResponseErrorDecodeException` keeps its status through serialisation** ([#1725](https://github.com/higher-kinded-j/higher-kinded-j/issues/1725)). Its `status()` came back null from a serialised copy. It now retains its original value.
 - **A generated HTTP client can retry only the calls that are safe to repeat** ([#1720](https://github.com/higher-kinded-j/higher-kinded-j/issues/1720)). `HkjHttpClients.withRetry(client, retryOn, policy)` gives a copy that repeats a GET, PUT or DELETE after a transport failure or a 503, say, and sends a POST once. `@Idempotent` corrects a method whose HTTP method misleads. See [Retrying What Is Safe to Repeat](../spring/declarative_http_clients.md#retrying-what-is-safe-to-repeat).
 - **The HTTP client keeps the `Retry-After` of an error body it cannot decode** ([#800](https://github.com/higher-kinded-j/higher-kinded-j/issues/800)). `ResponseErrorDecodeException` carries the header, so `RetryPolicy.delayFrom(RetryAfterHint::read)` waits as long as the server asks, up to the policy's `maxDelay`. A custom decoder keeps it by building the exception with `new ResponseErrorDecodeException(response, cause)`. See [Decoding Errors](../spring/declarative_http_clients.md#decoding-errors).
@@ -95,7 +98,6 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 
 ### Before you upgrade {#before-you-upgrade}
 
-
 ### What a running program can notice {#runtime-changes}
 
 - **`Par.traverse` only renders an item when its task is null** ([#1729](https://github.com/higher-kinded-j/higher-kinded-j/issues/1729)). A successful traversal no longer calls each item's `toString()`. Do not rely on that call for side effects. The null-task error message is unchanged.
@@ -124,6 +126,8 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 
 | Deprecated | Replacement | Recipe |
 |---|---|---|
+| `ProcessorUtils.typeNameOf`, `resolvedTypeNameOf` and `typeVariableOf`, in their forms that take `Elements` and no `Types` ([#1585](https://github.com/higher-kinded-j/higher-kinded-j/issues/1585)) | The same call with the round's `Types` first, which reads a class value against its member's bound. In a generator, `context.typeNameOf(type)`, `context.resolvedTypeNameOf(argument)` and `context.typeVariableOf(parameter)` make those calls | By hand |
+| `GenerationContext(targetPackage, elements)` ([#1585](https://github.com/higher-kinded-j/higher-kinded-j/issues/1585)) | `GenerationContext(targetPackage, elements, types)` | By hand |
 
 ---
 

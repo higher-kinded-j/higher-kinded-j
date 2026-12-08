@@ -1169,7 +1169,10 @@ public class NavigatorClassGenerator {
             .map(
                 parameter ->
                     ProcessorUtils.typeVariableOf(
-                        processingEnv.getElementUtils(), parameter, analysis.targetPackage()))
+                        processingEnv.getTypeUtils(),
+                        processingEnv.getElementUtils(),
+                        parameter,
+                        analysis.targetPackage()))
             .toList();
 
     // The navigator is a path of the component's own tier, and is built from the very path the
@@ -1183,7 +1186,10 @@ public class NavigatorClassGenerator {
                 element ->
                     targetTypeName.annotated(
                         ProcessorUtils.typeNameOf(
-                                processingEnv.getElementUtils(), element, analysis.targetPackage())
+                                processingEnv.getTypeUtils(),
+                                processingEnv.getElementUtils(),
+                                element,
+                                analysis.targetPackage())
                             .annotations()))
             .orElse(targetTypeName);
     ClassName pathClass = tier.pathClass();
@@ -1288,7 +1294,10 @@ public class NavigatorClassGenerator {
         .map(
             argument ->
                 ProcessorUtils.typeNameOf(
-                    processingEnv.getElementUtils(), argument, analysis.targetPackage()))
+                    processingEnv.getTypeUtils(),
+                    processingEnv.getElementUtils(),
+                    argument,
+                    analysis.targetPackage()))
         .toList();
   }
 
@@ -1955,6 +1964,7 @@ public class NavigatorClassGenerator {
         ? new FieldShape.Navigator(
             path.tier(),
             ProcessorUtils.typeNameOf(
+                processingEnv.getTypeUtils(),
                 processingEnv.getElementUtils(),
                 focusType,
                 declaredFocus,
@@ -2045,6 +2055,7 @@ public class NavigatorClassGenerator {
                 new FieldShape.Path(
                     tier,
                     ProcessorUtils.typeNameOf(
+                        processingEnv.getTypeUtils(),
                         processingEnv.getElementUtils(),
                         declared.getTypeArguments().get(1),
                         analysis.targetPackage())))
@@ -2787,7 +2798,10 @@ public class NavigatorClassGenerator {
     for (TypeParameterElement typeParam : recordElement.getTypeParameters()) {
       methodBuilder.addTypeVariable(
           ProcessorUtils.typeVariableOf(
-              processingEnv.getElementUtils(), typeParam, analysis.targetPackage()));
+              processingEnv.getTypeUtils(),
+              processingEnv.getElementUtils(),
+              typeParam,
+              analysis.targetPackage()));
     }
 
     // The path and its widening are the ones the static Focus method would have carried, from the
@@ -2810,7 +2824,11 @@ public class NavigatorClassGenerator {
                     analysis.targetPackage())));
     String wideningExpression =
         WideningAnalysis.expression(
-            processingEnv.getElementUtils(), declared.steps(), args, analysis.targetPackage());
+            processingEnv.getTypeUtils(),
+            processingEnv.getElementUtils(),
+            declared.steps(),
+            args,
+            analysis.targetPackage());
     methodBuilder.addStatement("return new $T($L" + wideningExpression + ")", args.toArray());
 
     return methodBuilder.build();

@@ -136,11 +136,12 @@ javac reports a deprecated type or member where your code uses it, and your own 
 
 A type-use annotation you write on a component, a bound or a type argument is copied onto the types generated code writes out, so a `@Nullable` still reads as nullable in a lens's focus or a mapping Impl's leaf. An annotation the generated file cannot write cleanly is left off instead of breaking the build:
 
-- **One missing from the compile classpath is left off.**
+- **One missing from the compile classpath is left off.** So is one leaving to its default a member whose type is missing there.
 - **One declared private, or inside a private class, is left off.**
 - **One package-private to another package is left off.** That is any package other than the one the file is written into.
 - **One that is deprecated, or sets a deprecated member, is left off.** It would draw a warning in the generated file that your own `@SuppressWarnings` cannot reach. A javadoc `@deprecated` tag alone deprecates it as `@Deprecated` does.
-- **One written against another version of its types is left off.** That is one javac would not take as written against the version on the compile classpath. Examples are a constant the enum there lacks, a member left to its default whose type is missing, and a `@Target` without `TYPE_USE`.
+- **One written against another version of its types is left off.** That holds where the compile classpath's version lacks a constant it names or a member it sets, types that member so its value no longer fits, or adds one with no default. So is one naming a class its member's bound no longer takes.
+- **One whose `@Target` on the compile classpath leaves out type uses is left off.** So is one whose `@Target` names an `ElementType` constant the compiling JDK lacks. javac still warns of that constant where it reads the annotation, which `-Werror` makes fatal.
 - **One naming a type a later round brings may be left off.** `@ImportOptics` and a `@GenerateMapping` leaf read it before that round, when a class or constant it names cannot be written yet. Generators such as `@GenerateLenses` [wait for that round](../tooling/manual_setup.md#optics-over-types-other-processors-generate) and write it, bar a record an [incremental build](../tooling/manual_setup.md#incremental-compilation) reads from its class file, or recompiles beside one.
 
 Inside a `@NullMarked` scope an unannotated type means non-null, so an annotation left off that way changes what the generated signature says: keep the nullness annotations generated code has to repeat public and current.
