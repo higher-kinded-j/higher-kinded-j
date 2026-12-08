@@ -158,6 +158,18 @@ class ExchangeRetryTest {
     }
 
     @Test
+    @DisplayName("that retryOn selects but that reports an interrupt is thrown at once")
+    void selectedReportingAnInterruptIsNotRepeated() {
+      // A client that cleared the interrupt status leaves only the cause to say so
+      RestClientResponseException unavailable = response(HttpStatus.SERVICE_UNAVAILABLE, "");
+      unavailable.initCause(new InterruptedIOException("interrupted"));
+      Exchange exchange = new Exchange(unavailable);
+
+      assertThatThrownBy(() -> retry(THREE_TIMES).repeating(exchange).get()).isSameAs(unavailable);
+      assertThat(exchange.calls()).isEqualTo(1);
+    }
+
+    @Test
     @DisplayName("is offered to the policy with its Retry-After as the hint, and as its cause")
     void selectedCarriesItsRetryAfter() {
       RestClientResponseException unavailable = response(HttpStatus.SERVICE_UNAVAILABLE, "30");

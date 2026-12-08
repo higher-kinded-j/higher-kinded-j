@@ -349,6 +349,7 @@ One client then serves both kinds of call, and the client you autowired is left 
 | Names no HTTP method, at either level | Sends it once |
 | Takes Spring's `HttpMethod` as a parameter, or an `Optional` of one, which picks the method on each call | Sends it once |
 | Carries an annotation of your own that declares an attribute for the HTTP method | Sends it once, as only Spring can read that attribute |
+| Has its HTTP method changed on each call by your own `HttpServiceArgumentResolver` or `HttpRequestValues.Processor` | Goes by its annotation, as the processor cannot see the change. Mark it `@Idempotent(false)` |
 | Carries `@Idempotent` | Repeats it, whatever its HTTP method |
 | Carries `@Idempotent(false)` | Sends it once, whatever its HTTP method |
 
@@ -374,11 +375,11 @@ The copy repeats the exchange before an error response is decoded. What it repea
 
 | An attempt | The copy repeats it when | Once the attempts run out, the call gives |
 |---|---|---|
-| Answers with an error response, such as a 503 | `retryOn` selects it, whatever the policy's predicate says | The last response, decoded as the client decodes any, into a `Left`, say |
+| Answers with an error response, such as a 503 | `retryOn` selects it, whatever the policy's predicate says, unless it reports an interrupt | The last response, decoded as the client decodes any, into a `Left`, say |
 | Throws, such as a dropped connection | The policy's predicate selects it, unless the failure reports an interrupt | `RetryExhaustedException`, whose cause is the last failure |
 | Answers with a success that has no body | Never | What the client gives without the copy |
 
-The `retryOn` argument reads the status before the body is decoded. So it selects a 503 whether the body is your error type, a gateway's JSON or a proxy's HTML page. A policy given `delayFrom(RetryAfterHint::read)` waits as a selected response's `Retry-After` asks, capped by its `maxDelay`. The policy's own predicate decides every thrown failure, and with no `retryIf` it selects every one, bad JSON included. `HkjHttpClients::isTransportFailure` selects a failure to reach the server or to read its answer, and passes over a body that is not valid JSON. A failure that reports an interrupt is never repeated, since some clients clear the interrupt status as they report one.
+The `retryOn` argument reads the status before the body is decoded. So it selects a 503 whether the body is your error type, a gateway's JSON or a proxy's HTML page. A policy given `delayFrom(RetryAfterHint::read)` waits as a selected response's `Retry-After` asks, capped by its `maxDelay`. The policy's own predicate decides every failure the exchange throws, and with no `retryIf` it selects every one, a success body that is not valid JSON included. `HkjHttpClients::isTransportFailure` selects a failure to reach the server or to read its answer, and passes over that body. An error response's body is decoded only once the copy is done with the response, so a failure to decode it is thrown as it would be without the copy, and never repeated. A failure that reports an interrupt is never repeated, since some clients clear the interrupt status as they report one.
 
 - **Make the copy once, where it is used.** It is as thread-safe as the client, and cheap to make. A second bean of the client's type makes every injection of that type ambiguous, unless you qualify it.
 - **An `EitherPath` or `MaybePath` method waits on the calling thread.** Cap the wait with `withMaxDelay`, or a server's `Retry-After` can hold a request thread for the policy's whole maximum, five minutes by default.

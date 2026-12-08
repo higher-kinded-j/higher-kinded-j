@@ -30,7 +30,9 @@ import org.higherkindedj.spring.client.Idempotent;
  * The processor reads it as Spring does, with two exceptions it cannot read and treats as not
  * idempotent: a method that takes Spring's {@code HttpMethod} as a parameter, or an {@code
  * Optional} of one, which chooses the method at run time, and a composed annotation that declares
- * an attribute of its own for the method, which only Spring's alias resolution can read.
+ * an attribute of its own for the method, which only Spring's alias resolution can read. A custom
+ * {@code HttpServiceArgumentResolver} or {@code HttpRequestValues.Processor} can change the method
+ * on each call, which no annotation shows, so {@code @Idempotent(false)} is how a client says so.
  */
 final class Idempotency {
 
@@ -122,10 +124,24 @@ final class Idempotency {
   }
 
   /**
-   * The HTTP method the first annotation that is, or is composed from, {@code @HttpExchange} sets.
+   * The HTTP method an {@code @HttpExchange} written directly sets, or else the first annotation
+   * composed from one. Spring refuses two that differ, so which is read changes nothing Spring
+   * accepts. Reading a direct one first looks into no annotation type, as {@code HttpExchanges}
+   * does, which spares a read of a type javac may warn it cannot complete.
    */
   private static Reading readingOf(
       List<? extends AnnotationMirror> annotations, Elements elements) {
+    Optional<? extends AnnotationMirror> direct =
+        annotations.stream()
+            .filter(
+                annotation ->
+                    ((TypeElement) annotation.getAnnotationType().asElement())
+                        .getQualifiedName()
+                        .contentEquals(HttpExchanges.HTTP_EXCHANGE))
+            .findFirst();
+    if (direct.isPresent()) {
+      return verbOf(direct.get(), elements);
+    }
     for (AnnotationMirror annotation : annotations) {
       Optional<Reading> reading = lookInto(annotation, elements, new HashSet<>());
       if (reading.isPresent()) {

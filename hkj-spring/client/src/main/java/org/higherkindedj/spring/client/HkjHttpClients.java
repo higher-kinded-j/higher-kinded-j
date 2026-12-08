@@ -43,7 +43,10 @@ import org.springframework.web.client.ResourceAccessException;
  * which with no {@code retryIf} selects every one. Once the attempts run out, that failure is
  * thrown in a {@code RetryExhaustedException}, whose cause it is. A failure that reports an
  * interrupt is never repeated. Each attempt sends the same arguments, so a method whose body can be
- * read once, such as an {@code InputStreamResource}, belongs under {@code @Idempotent(false)}.
+ * read once, such as an {@code InputStreamResource}, belongs under {@code @Idempotent(false)}. So
+ * does one whose HTTP method your own {@code HttpServiceArgumentResolver} or {@code
+ * HttpRequestValues.Processor} changes on each call, since the processor reads only its
+ * annotations.
  *
  * <p>The copy is as stateless and thread-safe as the client, and cheap to make, so make it once,
  * where it is used. {@code retryOn} and the policy's predicate, listener and hint run on the thread

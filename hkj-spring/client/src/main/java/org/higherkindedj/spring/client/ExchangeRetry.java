@@ -30,9 +30,10 @@ import org.springframework.web.client.RestClientResponseException;
  * decodes any. So is one a retry listener stops the retry with, by rethrowing the event's failure.
  * Every other failure the exchange throws is repeated as the policy's predicate says, which {@link
  * HkjHttpClients#isTransportFailure} narrows to a failure to reach the server or to read its
- * answer. A failure that reports an interrupt is never repeated, whatever the predicate says, since
- * a client may clear the interrupt status as it reports one: an {@code InterruptedException} in its
- * chain, or a bare {@code InterruptedIOException}, which is how Jetty reports one.
+ * answer. Nothing that reports an interrupt is repeated, whatever {@code retryOn} or the predicate
+ * says, since a client may clear the interrupt status as it reports one: an {@code
+ * InterruptedException} in its chain, or a bare {@code InterruptedIOException}, which is how Jetty
+ * reports one. An error response that reports one is thrown as the exchange threw it.
  */
 public final class ExchangeRetry {
 
@@ -43,15 +44,15 @@ public final class ExchangeRetry {
 
   private ExchangeRetry(Predicate<? super ClientErrorResponse> retryOn, RetryPolicy given) {
     this.retryOn = retryOn;
-    // retryOn alone decides an error response, and a reported interrupt stops the retry, so the
-    // policy's predicate sees neither
+    // A reported interrupt stops the retry, and retryOn alone decides any other error response, so
+    // the policy's predicate sees neither
     this.policy =
         given.retryIf(
             failure ->
-                failure instanceof SelectedResponse
-                    || (!(failure instanceof RestClientResponseException)
-                        && !Causes.reportsInterrupt(failure)
-                        && given.shouldRetry(failure)));
+                !Causes.reportsInterrupt(failure)
+                    && (failure instanceof SelectedResponse
+                        || (!(failure instanceof RestClientResponseException)
+                            && given.shouldRetry(failure))));
   }
 
   /**
@@ -97,7 +98,8 @@ public final class ExchangeRetry {
       }
       throw e;
     } catch (SelectedResponse escaped) {
-      // A listener rethrew the event's failure to stop the retry
+      // The response reports an interrupt, or a listener rethrew the event's failure to stop the
+      // retry
       throw escaped.response;
     }
   }

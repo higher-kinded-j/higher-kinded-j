@@ -28,6 +28,10 @@ import java.lang.annotation.Target;
  * EitherPath<ApiError, Unit> append(@RequestBody Line line);
  * }</pre>
  *
+ * <p>The processor reads the HTTP method from the method's annotations, so it cannot see one that
+ * your own {@code HttpServiceArgumentResolver} or {@code HttpRequestValues.Processor} changes on
+ * each call. A method whose HTTP method is changed so needs {@code @Idempotent(false)}.
+ *
  * <p>Retained in the class file, as {@link OnStatus} is, so that a client extending a base
  * interface from a jar keeps what the base says.
  */

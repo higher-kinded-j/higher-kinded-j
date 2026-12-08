@@ -238,12 +238,18 @@ users.create(body);    // a POST: sent once
   reads, or a PUT that appends.
 - **A method whose HTTP method the processor cannot read is sent once.** It may name none, take
   Spring's `HttpMethod` (or an `Optional` of one), or redefine it in its own composed annotation.
+- **An HTTP method changed on each call is invisible to the processor.** Your own
+  `HttpServiceArgumentResolver` or `HttpRequestValues.Processor` can change it, and the copy still
+  goes by the annotation. Mark such a method `@Idempotent(false)`.
 - **`retryOn` decides an error response, before it is decoded.** Once the attempts run out, the
   last one is decoded as usual. A policy given `.delayFrom(RetryAfterHint::read)` waits as its
   `Retry-After` asks, whatever its body.
-- **The policy's predicate decides every thrown failure.** With no `retryIf` it selects every one,
-  bad JSON included. `HkjHttpClients::isTransportFailure` selects a failure to reach the server or
-  to read its answer, and passes over a body that is not valid JSON.
+- **The policy's predicate decides every failure the exchange throws.** With no `retryIf` it
+  selects every one, a success body that is not valid JSON included.
+  `HkjHttpClients::isTransportFailure` selects a failure to reach the server or to read its answer,
+  and passes over that body.
+- **An error response's body is decoded outside the retry.** A failure to decode it is thrown as it
+  would be without the copy, and never repeated.
 - **A failure that reports an interrupt is never repeated.** That is one with an
   `InterruptedException` in its chain, or a bare `InterruptedIOException`, as Jetty reports one
   after clearing the interrupt status. A subclass reports a timeout, and is a transport failure.

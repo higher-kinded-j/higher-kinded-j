@@ -413,13 +413,17 @@ class HkjHttpClientProcessorClasspathTest {
     // unknown enum constant, which -Werror makes fatal. A client that already says what Spring
     // reads must not have Tagged looked into. One that does not has it looked into, as Spring
     // would, and that warning is the cost. Tagged comes first, so the client's own is not met
-    // before it.
+    // before it. getAll leaves its HTTP method to the client's own, so reading whether it is safe
+    // to repeat reads the client's annotations too.
     Path base =
         baseModule(
             "",
             """
               @GetExchange("/{id}")
               EitherPath<ApiErr, UserDto> getUser(@PathVariable String id);
+
+              @org.springframework.web.service.annotation.HttpExchange("/all")
+              EitherPath<ApiErr, UserDto> getAll();
             """,
             JavaFileObjects.forSourceString(
                 "com.upstream.Level", "package com.upstream; public enum Level { LOW, HIGH }"),
@@ -481,7 +485,8 @@ class HkjHttpClientProcessorClasspathTest {
         compiler(base)
             .compile(
                 JavaFileObjects.forSourceString(
-                    "com.downstream.ChildApi", child.formatted("@HttpExchange(\"/users\")")));
+                    "com.downstream.ChildApi",
+                    child.formatted("@HttpExchange(url = \"/users\", method = \"GET\")")));
     Compilation none =
         compiler(base)
             .compile(
@@ -489,6 +494,8 @@ class HkjHttpClientProcessorClasspathTest {
 
     assertThat(own).succeeded();
     assertThat(own).hadWarningCount(0);
+    Assertions.assertThat(generatedSource(own, "com.downstream.ChildApiClient"))
+        .contains("this.retry.repeating(() -> this.http.getAll())");
     // The control: the same classpath warns once Tagged is looked into, so the count above means
     // something.
     assertThat(none).succeeded();
