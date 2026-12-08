@@ -42,6 +42,7 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 
 ## Optics {#optics}
 
+- **Generated optics leave off type-use annotations the classpath's version cannot take** ([#1749](https://github.com/higher-kinded-j/higher-kinded-j/issues/1749)). One that leaves a member of a missing type to its default, or whose `@Target` no longer names `TYPE_USE`, used to fail the generated file. It is now left off, as one written against another version already was. See [Production Readiness](../optics/production_readiness.md#build-time-impact).
 - **`@GeneratePrisms` covers an enum whose constants have bodies** ([#1711](https://github.com/higher-kinded-j/higher-kinded-j/issues/1711)). A constant with a body makes its enum implicitly sealed, so the generated `XPrisms` class had no prisms at all. It now has one for each constant, as `@ImportOptics` already gave. `@GenerateErrorEnvelope` now refuses such an enum variant as an enum, rather than as a sub-hierarchy to flatten.
 
 ---
@@ -86,6 +87,7 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 ## Upgrading from 0.6.0 {#upgrading}
 
 ### Before you upgrade {#before-you-upgrade}
+
 
 ### What a running program can notice {#runtime-changes}
 

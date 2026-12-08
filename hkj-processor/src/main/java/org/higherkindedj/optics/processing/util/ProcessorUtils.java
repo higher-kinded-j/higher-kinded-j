@@ -12,6 +12,8 @@ import com.palantir.javapoet.TypeVariableName;
 import com.palantir.javapoet.WildcardTypeName;
 import java.io.IOException;
 import java.io.InputStream;
+import java.lang.annotation.ElementType;
+import java.lang.annotation.Target;
 import java.lang.classfile.Attributes;
 import java.lang.classfile.ClassFile;
 import java.lang.classfile.MethodModel;
@@ -19,6 +21,7 @@ import java.net.URI;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.Deque;
@@ -1780,7 +1783,7 @@ public final class ProcessorUtils {
    */
   private static boolean writableSomewhere(
       AnnotationMirror annotation, Predicate<Element> deprecated) {
-    return writable(
+    return writableTypeUse(
         annotation, element -> !element.getModifiers().contains(Modifier.PRIVATE), deprecated);
   }
 
@@ -1794,8 +1797,23 @@ public final class ProcessorUtils {
    */
   private static boolean writableFrom(
       AnnotationMirror annotation, String targetPackage, Predicate<Element> deprecated) {
-    return writable(
+    return writableTypeUse(
         annotation, element -> visibleFrom(element, packageOf(element), targetPackage), deprecated);
+  }
+
+  /**
+   * Checks whether the annotation and its values can be written on a generated type use. A class
+   * file compiled against another version can name an annotation whose target has since narrowed.
+   */
+  private static boolean writableTypeUse(
+      AnnotationMirror annotation, Predicate<Element> visible, Predicate<Element> deprecated) {
+    return writable(annotation, visible, deprecated) && appliesToTypeUse(annotation);
+  }
+
+  /** Whether the current annotation type explicitly targets type uses (JLS 9.6.4.1). */
+  private static boolean appliesToTypeUse(AnnotationMirror annotation) {
+    Target target = annotation.getAnnotationType().asElement().getAnnotation(Target.class);
+    return target != null && Arrays.asList(target.value()).contains(ElementType.TYPE_USE);
   }
 
   /**
@@ -1807,9 +1825,9 @@ public final class ProcessorUtils {
   }
 
   /**
-   * Whether an annotation can be written, given what counts as visible to the file writing it. Only
-   * the arguments written count, as javapoet writes no others. A deprecated member draws a warning
-   * where it is set, as a deprecated annotation does.
+   * Whether an annotation can be written, given what counts as visible to the file writing it.
+   * JavaPoet writes only the arguments the source sets. A deprecated member draws a warning where
+   * it is set, as a deprecated annotation does.
    *
    * <p>A class file may have been compiled against another version of a type its annotation names:
    * one whose annotation type lacks a member it sets, or declares the member as another type, or
@@ -1837,8 +1855,9 @@ public final class ProcessorUtils {
   }
 
   /**
-   * Whether the annotation type on this classpath takes the annotation as written: an annotation
-   * interface still, with each member it declares with no default set.
+   * Whether this classpath still declares an annotation interface whose members are each set or
+   * have a default and a type this classpath provides. javac checks each member's type when it
+   * compiles the generated file, although the original class file stores only the values it sets.
    */
   private static boolean shaped(AnnotationMirror annotation) {
     Element type = annotation.getAnnotationType().asElement();
@@ -1846,8 +1865,16 @@ public final class ProcessorUtils {
         && ElementFilter.methodsIn(type.getEnclosedElements()).stream()
             .allMatch(
                 member ->
-                    member.getDefaultValue() != null
-                        || annotation.getElementValues().containsKey(member));
+                    annotation.getElementValues().containsKey(member)
+                        || (member.getDefaultValue() != null
+                            && !missingType(member.getReturnType())));
+  }
+
+  /** Whether a member's type, or an array member's component type, is missing. */
+  private static boolean missingType(TypeMirror type) {
+    TypeMirror component =
+        type.getKind() == TypeKind.ARRAY ? ((ArrayType) type).getComponentType() : type;
+    return component.getKind() == TypeKind.ERROR;
   }
 
   /**
