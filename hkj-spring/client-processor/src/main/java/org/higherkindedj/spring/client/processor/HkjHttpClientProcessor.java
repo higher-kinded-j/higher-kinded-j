@@ -821,6 +821,27 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
   // ---- analysis helpers ---------------------------------------------------------------------
 
   /**
+   * Whether the type a parameter's name is written with carries this annotation already. javac
+   * reads one whose {@code @Target} names both {@code PARAMETER} and {@code TYPE_USE} as both at
+   * once, and puts the type annotation on the type written first: an array's element type, not the
+   * array. {@link TypeNames} writes it there only where it writes cleanly in the client's package,
+   * so a deprecated one it leaves off stays on the parameter, as the only copy.
+   */
+  private boolean writtenWithTheType(AnnotationMirror mirror, TypeMirror type, String packageName) {
+    TypeMirror first = type;
+    while (first.getKind() == TypeKind.ARRAY) {
+      first = ((ArrayType) first).getComponentType();
+    }
+    Types types = processingEnv.getTypeUtils();
+    return first.getAnnotationMirrors().stream()
+        .anyMatch(
+            onType ->
+                types.isSameType(onType.getAnnotationType(), mirror.getAnnotationType())
+                    && AnnotationSpecs.writesCleanlyIn(
+                        onType, packageName, processingEnv.getElementUtils(), types));
+  }
+
+  /**
    * Copies a parameter's type, name and binding annotations onto the native interface method. A
    * name-binding annotation ({@code @PathVariable}, {@code @RequestParam}, …) without an explicit
    * name gets one injected from the source parameter — the processor knows the name even when the
@@ -831,6 +852,7 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
   private ParameterSpec copyParameter(
       ClientMethod.Parameter parameter, ExecutableElement method, Copying copying) {
     String parameterName = parameter.name();
+    TypeMirror type = parameter.element().asType();
     return ParameterSpec.builder(
             parameter.typeName(
                 copying.targetPackage(),
@@ -839,7 +861,12 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
             parameterName)
         .addAnnotations(
             copying.copiesOf(
-                Copying.Carried.by(method, parameter.element().getAnnotationMirrors()),
+                Copying.Carried.by(
+                    method,
+                    parameter.element().getAnnotationMirrors().stream()
+                        .filter(
+                            mirror -> !writtenWithTheType(mirror, type, copying.targetPackage()))
+                        .toList()),
                 AnnotationSpecs.Place.PARAMETER,
                 mirror ->
                     needsExplicitName(mirror, parameter)

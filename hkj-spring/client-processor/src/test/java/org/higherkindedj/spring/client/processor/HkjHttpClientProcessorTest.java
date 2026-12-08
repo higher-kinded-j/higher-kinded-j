@@ -4037,6 +4037,93 @@ class HkjHttpClientProcessorTest {
     }
 
     @Test
+    @DisplayName("an annotation that fits a parameter and its type is written once")
+    void parameterAndTypeAnnotationWrittenOnce() {
+      Compilation both =
+          compile(
+              JavaFileObjects.forSourceLines(
+                  "com.example.Both",
+                  "package com.example;",
+                  "import java.lang.annotation.ElementType;",
+                  "import java.lang.annotation.Target;",
+                  "@Target({ElementType.PARAMETER, ElementType.TYPE_USE})",
+                  "public @interface Both {}"),
+              JavaFileObjects.forSourceLines(
+                  "com.example.BothApi",
+                  "package com.example;",
+                  "import org.higherkindedj.hkt.effect.EitherPath;",
+                  "import org.higherkindedj.spring.client.HkjHttpClient;",
+                  "import org.springframework.web.bind.annotation.PathVariable;",
+                  "import org.springframework.web.bind.annotation.RequestParam;",
+                  "import org.springframework.web.service.annotation.GetExchange;",
+                  "import org.springframework.web.service.annotation.HttpExchange;",
+                  "@HttpExchange(\"/users\")",
+                  "@HkjHttpClient",
+                  "public interface BothApi {",
+                  "  @GetExchange(\"/{id}\")",
+                  "  EitherPath<UserError, UserDto> get(",
+                  "      @Both @PathVariable String id, @Both @RequestParam String[] tags);",
+                  "}"),
+              USER_DTO,
+              USER_ERROR);
+
+      // javac reads @Both on a parameter as an annotation of the parameter and of its type at
+      // once, so copying it from both would repeat an annotation that is not repeatable.
+      assertThat(both).succeeded();
+      assertThat(both)
+          .generatedSourceFile("com.example.BothApiHttpExchange")
+          .contentsAsUtf8String()
+          .contains("@PathVariable(\"id\") @Both String id");
+      assertThat(both)
+          .generatedSourceFile("com.example.BothApiHttpExchange")
+          .contentsAsUtf8String()
+          .contains("@Both String[] tags");
+    }
+
+    @Test
+    @DisplayName("a deprecated one, which the type's name leaves off, stays on the parameter")
+    void deprecatedParameterAndTypeAnnotationStaysOnTheParameter() {
+      Compilation oldBoth =
+          javac()
+              .withProcessors(new HkjHttpClientProcessor())
+              .withOptions("-Xlint:deprecation")
+              .compile(
+                  JavaFileObjects.forSourceLines(
+                      "com.example.OldBoth",
+                      "package com.example;",
+                      "import java.lang.annotation.ElementType;",
+                      "import java.lang.annotation.Target;",
+                      "@Deprecated",
+                      "@Target({ElementType.PARAMETER, ElementType.TYPE_USE})",
+                      "public @interface OldBoth {}"),
+                  JavaFileObjects.forSourceLines(
+                      "com.example.OldBothApi",
+                      "package com.example;",
+                      "import org.higherkindedj.hkt.effect.EitherPath;",
+                      "import org.higherkindedj.spring.client.HkjHttpClient;",
+                      "import org.springframework.web.bind.annotation.PathVariable;",
+                      "import org.springframework.web.service.annotation.GetExchange;",
+                      "import org.springframework.web.service.annotation.HttpExchange;",
+                      "@HttpExchange(\"/users\")",
+                      "@HkjHttpClient",
+                      "@SuppressWarnings(\"deprecation\")",
+                      "public interface OldBothApi {",
+                      "  @GetExchange(\"/{id}\")",
+                      "  EitherPath<UserError, UserDto> get(@OldBoth @PathVariable String id);",
+                      "}"),
+                  USER_DTO,
+                  USER_ERROR);
+
+      // TypeNames leaves a deprecated type-use annotation off the type, so the parameter's copy,
+      // with its warning suppressed, is the only one, and must stay.
+      assertThat(oldBoth).succeededWithoutWarnings();
+      assertThat(oldBoth)
+          .generatedSourceFile("com.example.OldBothApiHttpExchange")
+          .contentsAsUtf8String()
+          .contains("@OldBoth");
+    }
+
+    @Test
     @DisplayName("the facade keeps it in the parameters and the return it mirrors")
     void facadeKeepsIt() {
       assertThat(compilation).succeeded();
