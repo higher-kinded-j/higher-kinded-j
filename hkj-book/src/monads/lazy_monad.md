@@ -70,7 +70,7 @@ Building the view does no work. The first `force()` works the quote out, and the
 
 `Lazy` keeps a failure as it keeps a value: if the work throws on the first `force()`, every later `force()` throws the same exception, without trying the work again. Forced from many threads at once, a `Lazy` still does its work once, and every thread gets the same result.
 
-The one failure it does not keep is running out of memory or stack, an `OutOfMemoryError` or a `StackOverflowError`, since the same work may succeed another time. `force()` throws it, and the next `force()` tries the work again. A thread already waiting does not get the error: it tries the work itself, usually at once, though it may take up to ten seconds to notice.
+It does not keep two kinds of failure, since the same work may succeed another time. One is running out of memory or stack, an `OutOfMemoryError` or a `StackOverflowError`. The other is a cancellation, as when a timeout or a shutdown interrupts the thread doing the work. A cancellation is an `InterruptedException`, one the work wrapped in an exception of its own, or any failure while the thread is interrupted. `force()` throws either, and the next `force()` tries the work again. A thread already waiting does not get the failure: it tries the work itself, usually at once, though after running out of memory or stack it may take up to ten seconds to notice.
 
 ## On a `LazyPath` {#on-a-lazypath}
 
