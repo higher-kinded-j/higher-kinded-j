@@ -1679,12 +1679,14 @@ public class SpecInterfaceAnalyser {
       }
     }
 
-    // Look for an accessor under any of its spellings, players(), getPlayers() or isPlayers(),
-    // declared or inherited, as the call binds it. Whether the generated class can call it is the
-    // lens's own check.
+    // Look for an accessor under any of its spellings, players(), getPlayers() or isPlayers(), then
+    // the JavaBeans geteMails() for eMails, declared or inherited, as the call binds it. Whether
+    // the
+    // generated class can call it is the lens's own check.
     List<ExecutableElement> methods =
         ElementFilter.methodsIn(elementUtils.getAllMembers(typeElement));
-    for (String spelling : NamingConvention.ACCESSOR.of(fieldName)) {
+    for (String spelling :
+        NamingConvention.ACCESSOR.of(fieldName, NamingConvention.accessorSuffix(fieldName))) {
       ExecutableElement accessor =
           CallableMembers.accessorNamed(typeUtils, declaredSource, methods, spelling);
       if (accessor != null) {

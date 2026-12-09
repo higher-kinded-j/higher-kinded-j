@@ -1261,7 +1261,7 @@ final class ConstructorOrderChecks {
                 NamingConvention.ACCESSOR
                     .of(
                         parameterName(constructor, at),
-                        ProcessorUtils.accessorSuffix(parameterName(constructor, at)))
+                        NamingConvention.accessorSuffix(parameterName(constructor, at)))
                     .stream()
                     .filter(
                         spelling ->

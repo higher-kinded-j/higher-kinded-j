@@ -103,6 +103,78 @@ class SpecJavaBeansSpellingTest {
   }
 
   @Test
+  @DisplayName("@ThroughField with no lens for a field read by geteMails() asks for the lens")
+  void throughFieldWithoutLensFindsBeanGetter() {
+    var contact =
+        source(
+            "com.external.Contact",
+            """
+            package com.external;
+            import java.util.List;
+            public final class Contact {
+                private final List<String> eMails;
+                public Contact(List<String> eMails) { this.eMails = eMails; }
+                public List<String> geteMails() { return eMails; }
+            }
+            """);
+    var spec =
+        source(
+            "com.test.ContactOpticsSpec",
+            "package com.test;\n"
+                + IMPORTS
+                + """
+                @ImportOptics
+                public interface ContactOpticsSpec extends OpticsSpec<Contact> {
+                    @ThroughField(field = "eMails")
+                    Traversal<Contact, String> eachMail();
+                }
+                """);
+
+    var compilation = javac().withProcessors(new ImportOpticsProcessor()).compile(contact, spec);
+
+    assertThat(compilation).failed();
+    assertThat(compilation)
+        .hadErrorContaining(
+            "composes through a lens named 'eMails', which the spec does not declare");
+  }
+
+  @Test
+  @DisplayName("a parameterOrder that leaves out a parameter eMail warns, naming geteMail()")
+  void orderLeavingOutBeanGetterWarns() {
+    var contact =
+        source(
+            "com.external.Contact",
+            """
+            package com.external;
+            public final class Contact {
+                private final String eMail;
+                private final String name;
+                public Contact(String name) { this("", name); }
+                public Contact(String eMail, String name) { this.eMail = eMail; this.name = name; }
+                public String geteMail() { return eMail; }
+                public String name() { return name; }
+            }
+            """);
+    var spec =
+        source(
+            "com.test.ContactSpec",
+            "package com.test;\n"
+                + IMPORTS
+                + """
+                @ImportOptics
+                public interface ContactSpec extends OpticsSpec<Contact> {
+                    @ViaConstructor(parameterOrder = {"name"})
+                    Lens<Contact, String> name();
+                }
+                """);
+
+    var compilation = javac().withProcessors(new ImportOpticsProcessor()).compile(contact, spec);
+
+    assertThat(compilation).succeeded();
+    assertThat(compilation).hadWarningContaining("passes nothing for 'geteMail()'");
+  }
+
+  @Test
   @DisplayName("a refusal offers geteMail for eMail")
   void refusalOffersBeanGetter() {
     var contact =

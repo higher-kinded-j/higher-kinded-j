@@ -3317,35 +3317,6 @@ public final class ProcessorUtils {
   }
 
   /**
-   * The part of an accessor's name after its prefix that the JavaBeans {@code decapitalize} rule
-   * reads back as {@code property}: {@code email} -> {@code Email}, {@code URL} -> {@code URL},
-   * {@code eMail} -> {@code eMail}. Capitalising alone is no inverse, since {@code getEMail} reads
-   * as {@code EMail}.
-   *
-   * @param property the property's name; must not be null
-   * @return the suffix a bean accessor or mutator spells it with
-   */
-  public static String accessorSuffix(String property) {
-    String capitalised = capitalise(property);
-    return beanDecapitalise(capitalised).equals(property) ? capitalised : property;
-  }
-
-  /**
-   * The JavaBeans {@code Introspector.decapitalize} rule: {@code URL} stays, {@code Email} drops.
-   */
-  private static String beanDecapitalise(String name) {
-    if (name.length() > 1
-        && Character.isUpperCase(name.charAt(0))
-        && Character.isUpperCase(name.charAt(1))) {
-      return name;
-    }
-    if (name.isEmpty()) {
-      return name;
-    }
-    return Character.toLowerCase(name.charAt(0)) + name.substring(1);
-  }
-
-  /**
    * The mirror of an annotation on an element, or null where it carries none of that type.
    *
    * @param element the annotated element; must not be null
