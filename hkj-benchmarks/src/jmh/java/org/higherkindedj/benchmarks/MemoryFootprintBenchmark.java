@@ -6,19 +6,15 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
-import java.util.stream.IntStream;
 import org.higherkindedj.hkt.io.IO;
 import org.higherkindedj.hkt.vtask.VTask;
 import org.openjdk.jmh.annotations.Benchmark;
 import org.openjdk.jmh.annotations.BenchmarkMode;
-import org.openjdk.jmh.annotations.Fork;
-import org.openjdk.jmh.annotations.Measurement;
 import org.openjdk.jmh.annotations.Mode;
 import org.openjdk.jmh.annotations.OutputTimeUnit;
 import org.openjdk.jmh.annotations.Param;
 import org.openjdk.jmh.annotations.Scope;
 import org.openjdk.jmh.annotations.State;
-import org.openjdk.jmh.annotations.Warmup;
 import org.openjdk.jmh.infra.Blackhole;
 
 /**
@@ -38,6 +34,8 @@ import org.openjdk.jmh.infra.Blackhole;
  *
  * <p>Run with GC profiling: {@code ./gradlew jmh -Pincludes=".*MemoryFootprintBenchmark.*"
  * -Pjmh.profilers=gc}
+ *
+ * <p>{@link ColdStartBenchmark} times the construction benchmarks' first call in a fresh JVM.
  */
 @BenchmarkMode(Mode.Throughput)
 @OutputTimeUnit(TimeUnit.MICROSECONDS)
@@ -120,59 +118,5 @@ public class MemoryFootprintBenchmark {
       IO<Integer> io = IO.delay(() -> val).map(x -> x + 1).map(x -> x * 2).map(x -> x - 1);
       bh.consume(io);
     }
-  }
-
-  // ========== Single Shot Memory Measurement ==========
-
-  /**
-   * VTask bulk allocation - single shot.
-   *
-   * <p>Measures memory used when creating a large batch of VTasks in one operation. Uses
-   * SingleShotTime mode for cold-start measurement.
-   */
-  @Benchmark
-  @BenchmarkMode(Mode.SingleShotTime)
-  @OutputTimeUnit(TimeUnit.MILLISECONDS)
-  @Warmup(iterations = 0)
-  @Measurement(iterations = 1)
-  @Fork(
-      value = 3,
-      jvmArgs = {"-Xms256M", "-Xmx256M", "--enable-preview"})
-  public List<VTask<Integer>> vtask_bulkAllocation() {
-    return IntStream.range(0, count).mapToObj(VTask::succeed).toList();
-  }
-
-  /**
-   * IO bulk allocation - single shot.
-   *
-   * <p>Measures memory used when creating a large batch of IOs in one operation.
-   */
-  @Benchmark
-  @BenchmarkMode(Mode.SingleShotTime)
-  @OutputTimeUnit(TimeUnit.MILLISECONDS)
-  @Warmup(iterations = 0)
-  @Measurement(iterations = 1)
-  @Fork(
-      value = 3,
-      jvmArgs = {"-Xms256M", "-Xmx256M", "--enable-preview"})
-  public List<IO<Integer>> io_bulkAllocation() {
-    return IntStream.range(0, count).mapToObj(i -> IO.delay(() -> i)).toList();
-  }
-
-  /**
-   * CompletableFuture bulk allocation - single shot.
-   *
-   * <p>Provides baseline for bulk allocation comparison.
-   */
-  @Benchmark
-  @BenchmarkMode(Mode.SingleShotTime)
-  @OutputTimeUnit(TimeUnit.MILLISECONDS)
-  @Warmup(iterations = 0)
-  @Measurement(iterations = 1)
-  @Fork(
-      value = 3,
-      jvmArgs = {"-Xms256M", "-Xmx256M", "--enable-preview"})
-  public List<CompletableFuture<Integer>> completableFuture_bulkAllocation() {
-    return IntStream.range(0, count).mapToObj(CompletableFuture::completedFuture).toList();
   }
 }
