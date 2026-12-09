@@ -326,6 +326,30 @@ Bytes per operation hardly vary between runs, so they show a change that timings
 - Give `HEAD` as the base, with nothing uncommitted, to see the noise on its own.
 - Run it on a quiet machine. Each run prints the load average.
 
+### Check Allocation
+
+```bash
+./gradlew :hkj-benchmarks:allocationCheck
+```
+
+`allocation-baseline.txt` records how many bytes each of a set of benchmarks allocates per operation, as the gc profiler reports them. The check runs those benchmarks, which takes about a minute and a half once the benchmark jar is built, and fails when one moves by more than 8 bytes or 0.1%, whichever is larger. CI runs it on every pull request.
+
+Unlike timings, these figures are the same from one machine to the next on a HotSpot JDK, such as Temurin. GraalVM's compiler removes other objects, so it reports other figures. Every benchmark in the file gave the same bytes on four CPU models from two makers, with 4 or 32 CPUs, and on two JDK 25 releases, apart from the odd JVM that the next paragraph describes. Each benchmark runs with the parameters its line names, whatever its `@Param` defaults say.
+
+Now and then a JVM reports a different figure though nothing changed, because the JIT compiler removed an object there that it kept elsewhere, or the reverse. A real change shows in every JVM. So a benchmark that moves runs again in two fresh JVMs, and the check fails only if all three disagree with the file. When one of the three agrees, the check passes and says which benchmark moved.
+
+When a change means to alter allocation, record the new figures and commit the file, so the review shows them:
+
+```bash
+./gradlew :hkj-benchmarks:allocationBaseline
+```
+
+It runs each benchmark in three JVMs and records the middle figure, so one JVM's stray figure cannot become the baseline. That takes about four minutes.
+
+Fewer bytes fail the check too, so the file records an improvement rather than hiding it.
+
+To add a benchmark, add a line with its name, `-` and `0`, and run the baseline task, which fills in its parameters and bytes. If the task says the benchmark ran with several values of a parameter, name one in the line, such as `recursionDepth=50`. Then run the check three times, and keep the line only if the check never reports it as moving. Some benchmarks often settle on a different figure from one JVM to the next: parallel ones, and some that build many small objects. Those stay out.
+
 ---
 
 ## Understanding Results
