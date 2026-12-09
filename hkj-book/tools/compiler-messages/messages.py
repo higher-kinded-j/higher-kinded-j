@@ -1251,7 +1251,7 @@ interface MerchantPatchMapping extends UpdateSpec<Merchant, MerchantPatchBean> {
              heading="bean property 'x' on 'Y' is a getter-only List, which a build cannot fill (not supported yet)",
              fragment="which a build cannot fill",
              meaning="A getter-only `List` is raw or has a wildcard, so the generated `addAll` that fills it cannot be written.",
-             fix="Declare the list's element type on the getter where the domain component names it, or give the property a setter where the component declares the same raw or wildcard type.",
+             fix="Return the domain component's type from the getter where that `List` names its element type, or give the property a setter where the component declares the same raw or wildcard type.",
              rule=("A getter-only `List` must name its element type", "rules.md#getter-only-list-element-type"),
              code="""record Wishlist(List<String> items) {}
 

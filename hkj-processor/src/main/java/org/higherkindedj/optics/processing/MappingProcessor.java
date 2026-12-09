@@ -2952,10 +2952,11 @@ public class MappingProcessor extends AbstractProcessor {
    *
    * <p>The fix offered is the one the domain component the property pairs with can take. A
    * component that declares the property's own type, a raw or wildcard {@code List}, is met by a
-   * setter, which takes the property as declared; the element type would differ from it. A
-   * component naming its element type, such as {@code List<String>}, is met by the element type on
-   * the getter; a setter taking the raw or wildcard type would differ from it. Where no component
-   * of that name says which, both fixes are offered.
+   * setter, which takes the property as declared; the element type would differ from it. A {@code
+   * List} component naming its element type, such as {@code List<String>}, is met by the getter
+   * returning that type, which the line names, since a wildcard's bound need not be the element the
+   * component holds; a setter taking the raw or wildcard type would differ from it. Where the
+   * component is neither, or no component has the property's name, both fixes are offered.
    */
   private void reportUnfillableCollectionGetter(
       TypeElement spec,
@@ -2967,20 +2968,16 @@ public class MappingProcessor extends AbstractProcessor {
     String setter = BeanPropertyAnalyser.setterName(property.name());
     TypeMirror component = componentTypeNamed(domain, property.name());
     boolean setterOnly =
-        component != null
-            && (processingEnv.getTypeUtils().isSameType(component, property.type())
-                || component.toString().equals(property.type().toString()));
+        component != null && processingEnv.getTypeUtils().isSameType(component, property.type());
+    // The same type as the property is raw or a wildcard too, so it never names its element.
     boolean elementOnly =
         component instanceof DeclaredType declared
-            && !setterOnly
             && isExactly(declared, "java.util.List")
             && hasProperArguments(declared);
     String declareFix =
         raw
-            ? "Declare the type arguments on '" + write.getter() + "()', for example List<T>"
-            : "Replace the wildcard on '"
-                + write.getter()
-                + "()' with the element type it stands for";
+            ? "Declare the type arguments on '" + write.getter() + "()'"
+            : "Replace the wildcard on '" + write.getter() + "()'";
     String setterFix =
         "give '"
             + property.name()
@@ -3000,12 +2997,18 @@ public class MappingProcessor extends AbstractProcessor {
                 + "' declares the same type."
             : elementOnly
                 ? declareFix
-                    + ", to match '"
+                    + " so it returns "
+                    + ProcessorUtils.simpleTypeName(component)
+                    + ", the type of '"
                     + property.name()
                     + "' on '"
                     + domain.getSimpleName()
                     + "'."
-                : declareFix + ", or " + setterFix + ".";
+                : declareFix
+                    + (raw ? ", for example List<T>" : " with the element type it stands for")
+                    + ", or "
+                    + setterFix
+                    + ".";
     Diagnostics.error(
         processingEnv.getMessager(),
         spec,

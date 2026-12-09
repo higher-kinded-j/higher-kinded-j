@@ -1879,7 +1879,7 @@ class MappingFixLineTest {
                   + " 'eMails' on 'Roster' declares the same type.");
       assertThat(compilation)
           .hadErrorContaining(
-              "Replace the wildcard on 'geteMails()' with the element type it stands for, to match"
+              "Replace the wildcard on 'geteMails()' so it returns List<String>, the type of"
                   + " 'eMails' on 'Contact'.");
       assertThat(compilation)
           .hadErrorContaining(

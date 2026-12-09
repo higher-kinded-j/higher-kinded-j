@@ -1206,7 +1206,8 @@ class MappingProcessorBeanTest {
       assertThat(compilation).hadErrorContaining("a raw List names none, so the call is unchecked");
       assertThat(compilation)
           .hadErrorContaining(
-              "Declare the type arguments on 'getTags()', for example List<T>, to match");
+              "Declare the type arguments on 'getTags()' so it returns List<String>, the type of"
+                  + " 'tags' on 'Doc'.");
       Assertions.assertThat(compilation.errors())
           .as("a List<String> component is not met by a setter taking the raw type")
           .noneMatch(error -> error.getMessage(null).contains("setter"));
@@ -1235,19 +1236,82 @@ class MappingProcessorBeanTest {
 
     @Test
     @DisplayName(
-        "a wildcard getter-only List facing a domain List<CharSequence> is offered the element type"
-            + " alone: a setter taking the wildcard would differ from the component")
+        "a wildcard getter-only List facing a domain List that names its element is offered that"
+            + " List alone, which need not be the wildcard's bound: a setter taking the wildcard"
+            + " would differ from the component")
     void elementTypeComponentIsOfferedTheElementTypeOnly() {
-      Compilation compilation =
+      for (String component : List.of("List<CharSequence>", "List<String>")) {
+        Compilation compilation =
+            compile(
+                docWith(component),
+                listGetterOnly("List<? extends CharSequence>"),
+                docMapping("DocDto"));
+        assertThat(compilation).failed();
+        assertThat(compilation)
+            .hadErrorContaining(
+                "Replace the wildcard on 'getTags()' so it returns "
+                    + component
+                    + ", the type of 'tags' on 'Doc'.");
+        Assertions.assertThat(compilation.errors())
+            .as("%s: a setter taking the wildcard would differ from the component", component)
+            .noneMatch(error -> error.getMessage(null).contains("setter"));
+      }
+    }
+
+    @Test
+    @DisplayName(
+        "a raw or wildcard getter-only List is offered both fixes where the domain component is"
+            + " another type, or no component has its name")
+    void otherOrMissingComponentIsOfferedBothFixes() {
+      Compilation rawAgainstWildcard =
+          compile(docWith("List<? extends String>"), listGetterOnly("List"), docMapping("DocDto"));
+      assertThat(rawAgainstWildcard)
+          .hadErrorContaining(
+              "Declare the type arguments on 'getTags()', for example List<T>, or give 'tags' a"
+                  + " setTags setter, which takes the property as declared.");
+
+      Compilation wildcardAgainstSet =
           compile(
-              docWith("List<CharSequence>"),
+              docWith("java.util.Set<CharSequence>"),
               listGetterOnly("List<? extends CharSequence>"),
               docMapping("DocDto"));
-      assertThat(compilation).failed();
-      assertThat(compilation)
-          .hadErrorContaining("Replace the wildcard on 'getTags()' with the element type");
-      Assertions.assertThat(compilation.errors())
-          .noneMatch(error -> error.getMessage(null).contains("setter"));
+      assertThat(wildcardAgainstSet)
+          .hadErrorContaining(
+              "Replace the wildcard on 'getTags()' with the element type it stands for, or give"
+                  + " 'tags' a setTags setter, which takes the property as declared.");
+
+      JavaFileObject renamedDomain =
+          JavaFileObjects.forSourceString(
+              "com.example.Doc",
+              """
+              package com.example;
+
+              import java.util.List;
+
+              public record Doc(String title, List<String> labels) {}
+              """);
+      JavaFileObject renamingSpec =
+          JavaFileObjects.forSourceString(
+              "com.example.DocMapping",
+              """
+              package com.example;
+
+              import java.util.List;
+              import org.higherkindedj.optics.annotations.GenerateMapping;
+              import org.higherkindedj.optics.annotations.MapField;
+              import org.higherkindedj.optics.annotations.MappingSpec;
+
+              @GenerateMapping
+              public interface DocMapping extends MappingSpec<Doc, DocDto> {
+                @MapField(to = "tags")
+                List<String> labels();
+              }
+              """);
+      Compilation renamed = compile(renamedDomain, listGetterOnly("List"), renamingSpec);
+      assertThat(renamed)
+          .hadErrorContaining(
+              "Declare the type arguments on 'getTags()', for example List<T>, or give 'tags' a"
+                  + " setTags setter, which takes the property as declared.");
     }
 
     @Test
@@ -1266,8 +1330,7 @@ class MappingProcessorBeanTest {
               "is a getter-only List<? extends CharSequence>, which a build cannot");
       assertThat(compilation)
           .hadErrorContaining("a wildcard argument is a fresh type at each mention");
-      assertThat(compilation)
-          .hadErrorContaining("Replace the wildcard on 'getTags()' with the element type");
+      assertThat(compilation).hadErrorContaining("Replace the wildcard on 'getTags()'");
       Assertions.assertThat(compilation.errors())
           .as("a wildcard author already has an argument, so must not be told to add one")
           .noneMatch(error -> error.getMessage(null).contains("Declare the type arguments"));

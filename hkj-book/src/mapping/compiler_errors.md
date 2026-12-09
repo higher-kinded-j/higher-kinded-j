@@ -2353,14 +2353,14 @@ interface MerchantPatchMapping extends UpdateSpec<Merchant, MerchantPatchBean> {
 
 A getter-only `List` is raw or has a wildcard, so the generated `addAll` that fills it cannot be written.
 
-**Fix.** Declare the list's element type on the getter where the domain component names it, or give the property a setter where the component declares the same raw or wildcard type.
+**Fix.** Return the domain component's type from the getter where that `List` names its element type, or give the property a setter where the component declares the same raw or wildcard type.
 
 ```
 @GenerateMapping: bean property 'items' on 'WishlistBean' is a getter-only List, which a build
 cannot fill (not supported yet). A getter-only List is filled by the JAXB convention,
 getItems().addAll(...), and addAll needs an element type it can name: a raw List names none, so
-the call is unchecked. Declare the type arguments on 'getItems()', for example List<T>, to match
-'items' on 'Wishlist'.
+the call is unchecked. Declare the type arguments on 'getItems()' so it returns List<String>,
+the type of 'items' on 'Wishlist'.
 ```
 
 The rule: [A getter-only `List` must name its element type](rules.md#getter-only-list-element-type).

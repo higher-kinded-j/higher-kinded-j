@@ -38,7 +38,7 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 ## Mapping {#mapping}
 
 - **`StandardCodecs.bigDecimal()` refuses a source longer than 1,000 characters** ([#1731](https://github.com/higher-kinded-j/higher-kinded-j/issues/1731)). Parsing a long number and rendering it back cost time that grows faster than its length, so a megabyte of digits kept a thread busy for seconds. A longer source is now a rejection, before it is parsed.
-- **A getter-only `List` refusal offers the fix its domain component can take** ([#1319](https://github.com/higher-kinded-j/higher-kinded-j/issues/1319)). For a raw or wildcard getter, the message offered both the element type and a setter, though one of them failed once followed. It now offers the element type for a `List<String>` component, and the setter for a component of the same raw or wildcard type.
+- **A getter-only `List` refusal offers the fix its domain component can take** ([#1319](https://github.com/higher-kinded-j/higher-kinded-j/issues/1319)). For a raw or wildcard getter, one of its two fixes failed once followed. It now names the component's type for the getter to return, such as `List<String>`, or offers a setter where the component has the same raw or wildcard type.
 
 ---
 
