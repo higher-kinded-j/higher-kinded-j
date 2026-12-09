@@ -1258,7 +1258,11 @@ final class ConstructorOrderChecks {
     return IntStream.range(0, parameters.size())
         .mapToObj(
             at ->
-                NamingConvention.ACCESSOR.of(parameterName(constructor, at)).stream()
+                NamingConvention.ACCESSOR
+                    .of(
+                        parameterName(constructor, at),
+                        ProcessorUtils.accessorSuffix(parameterName(constructor, at)))
+                    .stream()
                     .filter(
                         spelling ->
                             Optional.ofNullable(accessorOf(rebuild, spelling))

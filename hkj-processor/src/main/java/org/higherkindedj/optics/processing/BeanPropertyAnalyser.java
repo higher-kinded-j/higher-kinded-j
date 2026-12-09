@@ -1887,8 +1887,7 @@ final class BeanPropertyAnalyser {
    * eMail}. Capitalising alone is no inverse, since {@code getEMail} reads as {@code EMail}.
    */
   static String accessorSuffix(String property) {
-    String capitalised = ProcessorUtils.capitalise(property);
-    return decapitalise(capitalised).equals(property) ? capitalised : property;
+    return ProcessorUtils.accessorSuffix(property);
   }
 
   /**

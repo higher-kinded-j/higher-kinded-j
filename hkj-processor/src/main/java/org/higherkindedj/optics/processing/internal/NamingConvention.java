@@ -193,7 +193,8 @@ public enum NamingConvention {
         .anyMatch(
             root ->
                 spellings(root, ANY).contains(written)
-                    && spellings(root, prefixes).contains(candidate));
+                    && (spellings(root, prefixes).contains(candidate)
+                        || beanSpellings(root, prefixes).contains(candidate)));
   }
 
   /**
@@ -208,6 +209,18 @@ public enum NamingConvention {
   private static List<String> spellings(String name, List<String> prefixes) {
     return prefixes.stream()
         .map(prefix -> prefix.isEmpty() ? name : prefix + ProcessorUtils.capitalise(name))
+        .toList();
+  }
+
+  /**
+   * {@code name} spelt after each non-empty one of {@code prefixes} as the JavaBeans convention
+   * does, {@code geteMail} for {@code eMail}, where that differs from {@link #spellings}.
+   */
+  private static List<String> beanSpellings(String name, List<String> prefixes) {
+    String suffix = ProcessorUtils.accessorSuffix(name);
+    return prefixes.stream()
+        .filter(prefix -> !prefix.isEmpty())
+        .map(prefix -> prefix + suffix)
         .toList();
   }
 

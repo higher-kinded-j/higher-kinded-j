@@ -143,6 +143,8 @@ class NamingConventionTest {
           get       | getter isGetter | -
           ''        | get             | -
           url       | getURL          | -
+          eMail     | geteMail        | geteMail
+          eMail     | getEMail        | getEMail
           """)
   @DisplayName("an accessor is offered bare, or with a get or is prefix, else as a near miss")
   void accessor(String written, String names, String offered) {
