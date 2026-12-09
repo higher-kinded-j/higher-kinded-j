@@ -42,7 +42,7 @@ Unlike unit tests which verify correctness, these benchmarks:
 
 ### Benchmark Categories
 
-Benchmarks are organised into categories following the [Performance Testing Guide](../docs/PERFORMANCE-TESTING-GUIDE.md):
+Benchmarks are organised into these categories:
 
 #### Category 1: Construction (Lazy)
 Methods matching `construct*`, `*Construction`, `*constructionOnly`
@@ -509,9 +509,6 @@ Create new benchmark class in `src/jmh/java/org/higherkindedj/benchmarks/`:
 @BenchmarkMode(Mode.Throughput)
 @OutputTimeUnit(TimeUnit.MICROSECONDS)
 @State(Scope.Thread)
-@Warmup(iterations = 5, time = 1)
-@Measurement(iterations = 10, time = 1)
-@Fork(value = 2, jvmArgs = {"-Xms2G", "-Xmx2G", "--enable-preview"})
 public class MyBenchmark {
 
   @Benchmark
@@ -520,6 +517,8 @@ public class MyBenchmark {
   }
 }
 ```
+
+Leave out `@Fork`, `@Warmup` and `@Measurement`: the `jmh` task and the comparison script set forks, iterations and the forks' JVM arguments, which take precedence over them. The [Performance Testing Guide](../docs/PERFORMANCE-TESTING-GUIDE.md#write-a-benchmark) gives the conventions the benchmarks follow.
 
 ### Profiling Options
 
