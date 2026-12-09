@@ -127,12 +127,16 @@ final class WaitingClients {
    * <ul>
    *   <li>what an annotation the client or a base writes in source names, as {@link Copying#decide}
    *       decides, the HKJ client meta-annotations among them;
-   *   <li>an annotation through which a base in source may carry a type-level {@code @HttpExchange}
-   *       the search cannot see;
+   *   <li>an annotation through which a base may carry a type-level {@code @HttpExchange} the
+   *       search cannot see;
    *   <li>an interface the client extends, at any depth;
-   *   <li>a type the client restates from source, which its generated sources would write by a name
-   *       they cannot resolve, or what a type-use annotation on one names, which would be left off.
+   *   <li>a type the client restates, which its generated sources would write by a name they cannot
+   *       resolve, or what a type-use annotation on one names, which would be left off.
    * </ul>
+   *
+   * <p>An annotation's own names wait as {@link Copying#decide} decides, and the rest as {@link
+   * Restating#decide} decides: each where source names it, since no later round brings what a class
+   * file names.
    *
    * <p>Every declaration of each method counts, as the client may follow any of them. In the last
    * round javac reports a name its source wrote that is still unresolved, and nothing is written.
@@ -343,8 +347,11 @@ final class WaitingClients {
     Search search = new Search(copyingFor(client, env), classOf);
     Stream<Awaited> unreadable =
         inherited instanceof HttpExchanges.Unreadable found
-                && !search.copying().classFiles().readFrom(found.writer())
-            ? Stream.of(Awaited.of(found.missing().toString()))
+            ? switch (search.restating().decide(found.missing(), found.writer())) {
+              case Restating.Await(DeclaredType missing) ->
+                  Stream.of(Awaited.of(missing.toString()));
+              case Restating.Restate _, Restating.Refuse _ -> Stream.<Awaited>empty();
+            }
             : Stream.empty();
     List<TypeElement> fromSource = sourceHierarchyOf(client, search.copying().classFiles());
     return Stream.of(
@@ -364,6 +371,11 @@ final class WaitingClients {
    */
   private record Search(
       Copying copying, BiFunction<DeclaredType, Element, Optional<TypeElement>> classOf) {
+
+    /** How the client treats each type javac could not resolve, read as {@code copying} reads. */
+    Restating restating() {
+      return new Restating(copying.classFiles());
+    }
 
     /** What an annotation the client, a base or a declaration of a method carries waits for. */
     Stream<Awaited> annotations(
@@ -418,10 +430,13 @@ final class WaitingClients {
     }
 
     /**
-     * What the types the client restates from source wait for: the bounds of its type parameters,
-     * every type each declaration of a method in source declares, and the type arguments of each
-     * clause of {@code fromSource}, which the client restates where it binds a base's type
-     * variables.
+     * What the types the client restates wait for: the bounds of its type parameters, every type
+     * each declaration of a method declares, and the type arguments of each clause of {@code
+     * fromSource}, which the client restates where it binds a base's type variables.
+     *
+     * <p>A declaration read from a class file is read too, and waits for nothing: {@link Restating}
+     * waits only for a type source names, and {@link Copying} only for an annotation source
+     * carries, since javac hands over a value it could not resolve as a mark only there.
      */
     Stream<Awaited> restated(
         TypeElement client, List<ClientMethod> declarations, List<TypeElement> fromSource) {
@@ -430,7 +445,6 @@ final class WaitingClients {
                   .flatMap(parameter -> parameter.getBounds().stream())
                   .flatMap(bound -> unresolvedIn(bound, client)),
               declarations.stream()
-                  .filter(method -> !copying.classFiles().readFrom(method.declaring()))
                   .flatMap(
                       method ->
                           restatedTypesOf(method.element())
@@ -451,17 +465,17 @@ final class WaitingClients {
     }
 
     /**
-     * A type written at {@code site} that javac could not resolve, by the name javac gives it,
-     * without its type arguments.
+     * A type written at {@code site} that javac could not resolve and the client waits for, by the
+     * name javac gives it, without its type arguments.
      */
     private Optional<Awaited> named(TypeMirror type, Element site) {
-      return type.getKind() == TypeKind.ERROR
-          ? Optional.of(
-              new Awaited(
-                  ((DeclaredType) type).asElement().toString(),
-                  classOf.apply((DeclaredType) type, site),
-                  false))
-          : Optional.empty();
+      return switch (restating().decide(type, site)) {
+        case Restating.Await(DeclaredType missing) ->
+            Optional.of(
+                new Awaited(missing.asElement().toString(), classOf.apply(missing, site), false));
+        // No later round brings one a class file names.
+        case Restating.Restate _, Restating.Refuse _ -> Optional.empty();
+      };
     }
 
     /**
@@ -528,7 +542,8 @@ final class WaitingClients {
    * the order each clause names them. The walk stops at an interface read from a class file, as
    * hkj-processor's {@code WaitingSpecs} does: javac reports an interface one extends that the
    * classpath lacks while it reads the client, before any processor runs. An interface javac could
-   * not resolve has nothing to read beyond it.
+   * not resolve has nothing to read beyond it. Stopping bounds the walk and decides nothing: {@link
+   * Restating} waits for nothing a class file's clause names.
    */
   private static List<TypeElement> sourceHierarchyOf(TypeElement client, ClassFiles classFiles) {
     List<TypeElement> found = new ArrayList<>();

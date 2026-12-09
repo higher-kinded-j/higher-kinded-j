@@ -1,0 +1,73 @@
+// Copyright (c) 2025 - 2026 Magnus Smith
+// Licensed under the MIT License. See LICENSE.md in the project root for license information.
+package org.higherkindedj.spring.client.processor;
+
+import javax.lang.model.element.Element;
+import javax.lang.model.type.DeclaredType;
+import javax.lang.model.type.TypeKind;
+import javax.lang.model.type.TypeMirror;
+
+/**
+ * What the generated client does with a type javac could not resolve, decided once for every place
+ * that asks: the wait for a later round, and the refusal of a client that cannot have the type.
+ * {@link Copying} decides the same for each annotation a declaration the client restates carries.
+ *
+ * <p>The types are those the client restates in its signatures, and those it reads to restate the
+ * rest: an interface it extends, an annotation through which a base may carry the type-level
+ * {@code @HttpExchange} the native interface restates, and the class an {@code @OnStatus} maps a
+ * status to. javac hands over such a class written in source with no type when it could not resolve
+ * it, so there the wait is {@link Copying}'s, which reads the provenance the same way.
+ *
+ * <p>The decision is read from whether the declaration naming the type, its writer, was read from
+ * source or from a class file, as {@link ClassFiles#readFrom} says. A later round can resolve only
+ * what source names, and javac reports in source a name it could not resolve. A class file can name
+ * a type its own module could see and this compilation cannot, and javac reports nothing about it.
+ * The processor refuses the client for such a type where it reads one: the method's error type, an
+ * {@code @OnStatus} error type, and the annotation through which a base may carry
+ * {@code @HttpExchange}. One a class file names elsewhere in a signature is not refused yet.
+ *
+ * @param classFiles the compilation's class files
+ */
+record Restating(ClassFiles classFiles) {
+
+  private static final Restate RESTATE = new Restate();
+
+  /** What the generated client does with one type. */
+  sealed interface Decision permits Restate, Await, Refuse {}
+
+  /**
+   * javac resolved the type itself, so the client restates it, or reads it, as it stands. A type
+   * made of others, such as a parameterised type or an array, may still name one javac could not
+   * resolve, and a caller that restates the parts asks about each.
+   */
+  record Restate() implements Decision {}
+
+  /** The client waits for a later round to bring {@code missing}, which source names. */
+  record Await(DeclaredType missing) implements Decision {}
+
+  /**
+   * No round brings {@code missing}, which a class file names and this compilation's classpath
+   * lacks, so the client cannot have it.
+   */
+  record Refuse(DeclaredType missing) implements Decision {}
+
+  /**
+   * What the generated client does with {@code type} itself, which {@code writer} names: one javac
+   * resolved is restated; one it could not is waited for where the writer is source, and refused
+   * where the writer is a class file.
+   *
+   * @param type the type as its writer names it
+   * @param writer the declaration naming it: a method, for a type its signature or annotations
+   *     name; or a type, for one the bounds of its type parameters, its {@code extends} clause or
+   *     its annotations name, or one a method it declares names, as {@link ClientMethods#writerOf}
+   *     finds it
+   * @return the decision
+   */
+  Decision decide(TypeMirror type, Element writer) {
+    if (type.getKind() != TypeKind.ERROR) {
+      return RESTATE;
+    }
+    DeclaredType missing = (DeclaredType) type;
+    return classFiles.readFrom(writer) ? new Refuse(missing) : new Await(missing);
+  }
+}
