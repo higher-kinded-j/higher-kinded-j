@@ -38,6 +38,8 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 ## Mapping {#mapping}
 
 - **`StandardCodecs.bigDecimal()` refuses a source longer than 1,000 characters** ([#1731](https://github.com/higher-kinded-j/higher-kinded-j/issues/1731)). Parsing a long number and rendering it back cost time that grows faster than its length, so a megabyte of digits kept a thread busy for seconds. A longer source is now a rejection, before it is parsed.
+- **A spec naming another spec's `Impl` waits until that `Impl` is written** ([#1775](https://github.com/higher-kinded-j/higher-kinded-j/issues/1775)). A component or leaf of that type then maps as it would with the `Impl` on the classpath, or gets the processor's own message, rather than failing in generated code. Specs naming each other's `Impl` this way [stop the build](#build-changes). See [Mapping over types other processors generate](../tooling/manual_setup.md#mapping-over-types-other-processors-generate).
+- **A spec whose `static` or `private` method names a type another processor writes is generated in Gradle's incremental build** ([#1775](https://github.com/higher-kinded-j/higher-kinded-j/issues/1775)). The generated `Impl` does not inherit such a method, so the spec no longer waits for that type, which an incremental build never supplies to a spec it did not recompile. See [Mapping over types other processors generate](../tooling/manual_setup.md#mapping-over-types-other-processors-generate).
 
 ---
 
@@ -128,6 +130,7 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 | Area | Now fails the build | Do this | Issue |
 |---|---|---|---|
 | Effect Paths | A record pattern that takes `RetryEvent` apart into four components | Add a fifth, for `delaySource` | [#800](https://github.com/higher-kinded-j/higher-kinded-j/issues/800) |
+| Mapping | Specs naming each other's `Impl`, directly or through others, in a default method's signature or a type each maps | Use the spec interface as the type there, or move the name into a `static` method | [#1775](https://github.com/higher-kinded-j/higher-kinded-j/issues/1775) |
 
 ### Deprecated for removal in 0.8.0 {#deprecated}
 

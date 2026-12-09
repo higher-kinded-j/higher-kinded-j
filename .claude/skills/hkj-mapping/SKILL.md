@@ -691,7 +691,12 @@ matter: it maps build-only whatever its width, derived fields included.
   exists, and so is any spec nesting it. So is a `@GenerateMapping` spec whose
   `@MapField(to = ...)` or `@MapKey` names a constant such a type declares. If it never appears,
   the spec generates nothing: javac names what is missing, and code using the spec's `Impl`
-  reports the `Impl` missing too.
+  reports the `Impl` missing too. Another spec's `Impl` is waited for the same way where the
+  processor reads it, as in a record component or a default method's return or parameter type,
+  though a spec nesting the waiting one is not held back; a spec's own `Impl` is never waited
+  for, nor one named in a `static` or `private` method or a method body. Specs naming each
+  other's `Impl` there generate nothing and say so: use the spec interface as the type instead,
+  as in `default QuayMapping quays() { return QuayMappingImpl.INSTANCE; }`.
 - **No component ceiling** on `parse`, the validated `patch`, or `@GenerateMerge`'s fallible
   merge: each is assembled via `Validated.fields()` ladders, chunked and combined applicatively
   past 16 legs, so a flat 20-30 field DTO maps without nesting. Error semantics are identical to
