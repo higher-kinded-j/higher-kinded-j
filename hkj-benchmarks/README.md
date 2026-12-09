@@ -25,6 +25,7 @@ Unlike unit tests which verify correctness, these benchmarks:
 | `IOBenchmark` | `IO<A>` | Lazy construction, platform thread execution |
 | `VTaskBenchmark` | `VTask<A>` | Virtual thread execution |
 | `VTaskParBenchmark` | `Par` combinators | Parallel execution with StructuredTaskScope |
+| `ScopeBenchmark` | `Scope`, `Resource` | Joiner strategies and resource bracketing, against direct `Par` combinators |
 | `VTaskPathBenchmark` | `VTaskPath<A>` | Effect Path wrapper overhead |
 | `IOPathBenchmark` | `IOPath<A>` | Effect Path wrapper for IO |
 | `VTaskPathVsIOPathBenchmark` | VTaskPath vs IOPath | Wrapper comparison |
@@ -33,12 +34,17 @@ Unlike unit tests which verify correctness, these benchmarks:
 | `ForPathVTaskBenchmark` | ForPath with VTask | For-comprehension overhead, par() parallel composition |
 | `TrampolineBenchmark` | `Trampoline<A>` | Stack-safe recursion |
 | `FreeBenchmark` | `Free<F,A>` | Free monad overhead |
+| `FreeEffectBenchmark` | `Free`, `EitherF`, `Interpreters`, `ProgramAnalyser` | Effect handler overhead: composed interpretation, `translate`, `HandleError`, program analysis |
 | `VStreamBenchmark` | `VStream<A>` | Pull-based stream construction, combinators, pipelines |
 | `ConcurrencyScalingBenchmark` | VTask, IO | Thread scaling behaviour |
 | `MemoryFootprintBenchmark` | VTask, IO, CompletableFuture | Memory allocation patterns |
 | `AbstractionOverheadBenchmark` | VTask, IO vs raw Java | Abstraction cost measurement |
 | `AccumulationBenchmark` | `Validated`, `Edits` | Failure accumulation grows linearly with the failures |
 | `EachRebuildBenchmark` | Focus `.each(listEach())`, `arrayEach()` | List and array rebuilds grow linearly with the elements |
+| `NavigatorPathBenchmark` | Navigator paths, `LensFocusPath` | A navigator's get, set and modify against the lens path it wraps, directly and at a shared call site |
+| `FoldPlusBenchmark` | `Fold` | `plus` and `sum` combinations against `Stream.concat` |
+| `PCollectionsHktBenchmark` | `ListKind` | PCollections `PVector` against `ArrayList` through `ListMonad` and `ListTraverse` |
+| `MappingBenchmark` | `@GenerateMapping` mappers | The generated mapper's `build` and `parse` against a hand-written mapper, MapStruct, and MapStruct with Bean Validation |
 
 ### Benchmark Categories
 
