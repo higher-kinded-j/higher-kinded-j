@@ -206,7 +206,8 @@ tasks {
   }
 
   // Usage: ./gradlew :hkj-benchmarks:jmhColdStart. It takes -Pincludes, which still selects
-  // cold-start benchmarks only, -Pjmh.fork, -Pjmh.benchmarkParameters.<name> and -Pjmh.profilers.
+  // cold-start benchmarks only, -Pjmh.fork of at least 1, -Pjmh.benchmarkParameters.<name> and
+  // -Pjmh.profilers.
   // The warm-up and iteration settings would leave nothing cold, so it takes neither. The results
   // go to their own file, so the results the benchmark assertions read stay as the last jmh run
   // left them
@@ -226,7 +227,9 @@ tasks {
       "-rf", "json",
       "-rff", results.get().asFile.path
     )
-    textProperty("jmh.fork")?.let { args("-f", intProperty("jmh.fork", 0)) }
+    // Without -Pjmh.fork, the class's @Fork applies
+    val forks = textProperty("jmh.fork")?.let { intProperty("jmh.fork", 0) }
+    forks?.let { args("-f", it) }
     project.properties.keys.filter { it.startsWith(parameterPrefix) }.forEach { key ->
       args("-p", "${key.removePrefix(parameterPrefix)}=${valuesProperty(key)!!.joinToString(",")}")
     }
@@ -234,7 +237,17 @@ tasks {
     outputs.file(results)
     // A benchmark run measures the machine as it is now, so it is never up to date
     outputs.upToDateWhen { false }
-    doFirst { results.get().asFile.parentFile.mkdirs() }
+    doFirst {
+      // One fork gives one cold sample. With -f 0, JMH would run every case in this one JVM, each
+      // after the ones before it had loaded the classes. Refused here rather than while configuring,
+      // since -Pjmh.fork=0 is the jmh task's to take
+      if (forks != null && forks < 1) {
+        throw GradleException(
+          "-Pjmh.fork must be at least 1 for jmhColdStart, since each fork gives one cold sample, " +
+            "got: $forks")
+      }
+      results.get().asFile.parentFile.mkdirs()
+    }
   }
 
   // A pattern that names the cold-start benchmarks is refused with a pointer to jmhColdStart,

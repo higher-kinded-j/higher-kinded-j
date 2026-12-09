@@ -286,7 +286,7 @@ This shows allocation rates and GC pressure.
 ./gradlew :hkj-benchmarks:jmhColdStart
 ```
 
-`ColdStartBenchmark` times each method's first call in a fresh JVM, with no warm-up, so the time includes loading the classes the call reaches. Each of its ten forks gives one sample. The `jmh` task leaves it out, since its warm-up and fork settings would override the benchmark's own. The results go to `build/reports/jmh/cold-start.json`. It takes `-Pincludes`, which still selects cold-start benchmarks only, `-Pjmh.fork`, `-Pjmh.benchmarkParameters.<name>` and `-Pjmh.profilers` from the table above, but not the warm-up and iteration settings.
+`ColdStartBenchmark` times each method's first call in a fresh JVM, with no warm-up, so the time includes loading the classes the call reaches. Each of its ten forks gives one sample. The `jmh` task leaves it out, since its warm-up and fork settings would override the benchmark's own. The results go to `build/reports/jmh/cold-start.json`. It takes `-Pincludes`, which still selects cold-start benchmarks only, `-Pjmh.fork`, `-Pjmh.benchmarkParameters.<name>` and `-Pjmh.profilers` from the table above, but not the warm-up and iteration settings. A fork count below 1 is refused, since each fork gives one sample.
 
 With `-Pjmh.profilers=gc`, the bytes are the same in every fork, unlike the times. They count everything the JVM allocates during the call, JMH's own first iteration included, so compare them between methods rather than read one alone.
 
