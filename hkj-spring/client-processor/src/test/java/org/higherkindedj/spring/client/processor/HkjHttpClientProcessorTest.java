@@ -4124,6 +4124,57 @@ class HkjHttpClientProcessorTest {
     }
 
     @Test
+    @DisplayName("on a nested type, whose name carries it after the dot, it stays on the parameter")
+    void parameterAndTypeAnnotationOnANestedTypeStaysOnTheParameter() {
+      Compilation nested =
+          compile(
+              JavaFileObjects.forSourceLines(
+                  "com.example.Both",
+                  "package com.example;",
+                  "import java.lang.annotation.ElementType;",
+                  "import java.lang.annotation.Target;",
+                  "@Target({ElementType.PARAMETER, ElementType.TYPE_USE})",
+                  "public @interface Both {}"),
+              JavaFileObjects.forSourceLines(
+                  "com.example.Outer",
+                  "package com.example;",
+                  "public final class Outer {",
+                  "  public record Inner(String name) {}",
+                  "}"),
+              JavaFileObjects.forSourceLines(
+                  "com.example.NestedApi",
+                  "package com.example;",
+                  "import com.example.Outer.Inner;",
+                  "import org.higherkindedj.hkt.effect.EitherPath;",
+                  "import org.higherkindedj.spring.client.HkjHttpClient;",
+                  "import org.springframework.web.bind.annotation.RequestBody;",
+                  "import org.springframework.web.service.annotation.HttpExchange;",
+                  "import org.springframework.web.service.annotation.PostExchange;",
+                  "@HttpExchange(\"/users\")",
+                  "@HkjHttpClient",
+                  "public interface NestedApi {",
+                  "  @PostExchange",
+                  "  EitherPath<UserError, UserDto> create(@Both @RequestBody Inner body);",
+                  "  @PostExchange(\"/many\")",
+                  "  EitherPath<UserError, UserDto> createMany(@Both @RequestBody Inner[] bodies);",
+                  "}"),
+              USER_DTO,
+              USER_ERROR);
+
+      // The type's name is written Outer.@Both Inner, where javac reads @Both as the type's alone,
+      // so the parameter's copy is the only one that annotates the parameter.
+      assertThat(nested).succeededWithoutWarnings();
+      assertThat(nested)
+          .generatedSourceFile("com.example.NestedApiHttpExchange")
+          .contentsAsUtf8String()
+          .contains("create(@Both @RequestBody Outer.");
+      assertThat(nested)
+          .generatedSourceFile("com.example.NestedApiHttpExchange")
+          .contentsAsUtf8String()
+          .contains("createMany(@Both @RequestBody Outer.");
+    }
+
+    @Test
     @DisplayName("the facade keeps it in the parameters and the return it mirrors")
     void facadeKeepsIt() {
       assertThat(compilation).succeeded();

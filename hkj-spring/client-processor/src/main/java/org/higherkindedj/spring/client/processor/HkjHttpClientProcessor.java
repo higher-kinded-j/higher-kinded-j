@@ -825,12 +825,18 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
    * reads one whose {@code @Target} names both {@code PARAMETER} and {@code TYPE_USE} as both at
    * once, and puts the type annotation on the type written first: an array's element type, not the
    * array. {@link TypeNames} writes it there only where it writes cleanly in the client's package,
-   * so a deprecated one it leaves off stays on the parameter, as the only copy.
+   * so a deprecated one it leaves off stays on the parameter, as the only copy. A nested type's
+   * name carries it after the dot, as {@code Outer.@A Inner}, where javac reads it as the type's
+   * alone, so there too the parameter's copy stays.
    */
   private boolean writtenWithTheType(AnnotationMirror mirror, TypeMirror type, String packageName) {
     TypeMirror first = type;
     while (first.getKind() == TypeKind.ARRAY) {
       first = ((ArrayType) first).getComponentType();
+    }
+    if (first.getKind() == TypeKind.DECLARED
+        && ((DeclaredType) first).asElement().getEnclosingElement().getKind().isDeclaredType()) {
+      return false;
     }
     Types types = processingEnv.getTypeUtils();
     return first.getAnnotationMirrors().stream()
