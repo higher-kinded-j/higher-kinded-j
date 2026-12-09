@@ -68,24 +68,26 @@ import org.higherkindedj.optics.processing.util.ProcessorUtils;
  *
  * <p>Only a declaration in source makes a spec wait for a type. A type a later round can supply is
  * named from source; a dependency's class file naming a type missing from the classpath is a broken
- * dependency no round repairs. In Gradle's incremental build a type of this compilation is read
- * from a class file too, the generated types it names deleted, so a domain, wire or parent
- * interface that names one no longer holds a spec back there. A class file still names the types a
- * spec nests through, though, so its record components and permitted subtypes count towards the
- * specs a blocked mapping holds back (see {@link Waits}). A spec still waiting when processing ends
- * generates nothing. Everything it waits for is a source reference, which javac reports as {@code
- * cannot find symbol}, so it reports nothing more, unless what it names is another spec's Impl:
- * javac says only that the Impl cannot be found, so the spec says it waited for a spec that waited
- * too (see {@link #reportUnwritten}). Which file a type was read from is the compiler's to say (see
- * {@link ProcessorUtils#compiledFromSource}); a type it cannot place is read as a class file. A
- * spec's own declaration is read whatever the compiler says, the spec Gradle's incremental build
- * hands over by name as well as one met in source, so the spec still waits for a type it names
- * itself, and for a blocked spec it nests through a record component or a permitted subtype.
- * Another spec's Impl is the exception once a round has brought it (see {@link #bring}): javac may
- * never resolve one that a class file of this compilation named before a round wrote it, even where
- * a declaration in source names it, so the spec would wait for ever. It is classified against the
- * placeholder instead, as a spec is against a generated type named only inside a record, bean or
- * mix-in it reads.
+ * dependency no round repairs. An interface the spec extends through a class file is still read
+ * where it is declared in source, as its clauses bind the mix-in methods the spec inherits. In
+ * Gradle's incremental build a type of this compilation is read from a class file too, the
+ * generated types it names deleted, so a domain, wire or parent interface that names one no longer
+ * holds a spec back there. A class file still names the types a spec nests through, though, so its
+ * record components and permitted subtypes count towards the specs a blocked mapping holds back
+ * (see {@link Waits}). A spec still waiting when processing ends generates nothing. Everything it
+ * waits for is a source reference, which javac reports as {@code cannot find symbol}, so it reports
+ * nothing more, unless what it names is another spec's Impl: javac says only that the Impl cannot
+ * be found, so the spec says it waited for a spec that waited too (see {@link #reportUnwritten}).
+ * Which file a type was read from is the compiler's to say (see {@link
+ * ProcessorUtils#compiledFromSource}); a type it cannot place is read as a class file. A spec's own
+ * declaration is read whatever the compiler says, the spec Gradle's incremental build hands over by
+ * name as well as one met in source, so the spec still waits for a type it names itself, and for a
+ * blocked spec it nests through a record component or a permitted subtype. Another spec's Impl is
+ * the exception once a round has brought it (see {@link #bring}): javac may never resolve one that
+ * a class file of this compilation named before a round wrote it, even where a declaration in
+ * source names it, so the spec would wait for ever. It is classified against the placeholder
+ * instead, as a spec is against a generated type named only inside a record, bean or mix-in it
+ * reads.
  *
  * <p>The mapping and merge specs a compilation has met are kept here for both processors ({@link
  * #meetMappings}, {@link #meetMerges}), each recording both kinds every round: {@link
@@ -600,7 +602,7 @@ final class WaitingSpecs {
     /**
      * A spec, or an interface it extends that is declared in source: its type parameters, the
      * signatures of the methods the Impl inherits (see {@link #inherited}) and every supertype
-     * clause, the interfaces behind them included.
+     * clause, the interfaces behind them included (see {@link #behind}).
      */
     void declaration(TypeElement type) {
       type.getTypeParameters()
@@ -610,12 +612,29 @@ final class WaitingSpecs {
           .forEach(this::signature);
       for (TypeMirror parent : type.getInterfaces()) {
         type(parent, type);
-        declaredType(parent)
-            .map(declared -> (TypeElement) declared.asElement())
-            .filter(this::fromSource)
-            .filter(element -> opened.add(key(element)))
-            .ifPresent(this::declaration);
+        behind(parent);
       }
+    }
+
+    /**
+     * The interface a supertype clause names: read as a declaration where it is declared in source,
+     * once for this spec. Read from a class file, it is crossed to the interfaces it extends: its
+     * own clauses and signatures name nothing a later round supplies, but an interface declared in
+     * source behind it can bind a mix-in's type variable to a type not written yet, and the spec
+     * inherits that mix-in's methods at that type. Interfaces extend one another in no cycle, so
+     * the crossing ends.
+     */
+    private void behind(TypeMirror parent) {
+      declaredType(parent)
+          .map(declared -> (TypeElement) declared.asElement())
+          .ifPresent(
+              element -> {
+                if (!fromSource(element)) {
+                  element.getInterfaces().forEach(this::behind);
+                } else if (opened.add(key(element))) {
+                  declaration(element);
+                }
+              });
     }
 
     /**
