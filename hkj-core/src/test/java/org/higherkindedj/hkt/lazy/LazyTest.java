@@ -7,7 +7,9 @@ import static org.higherkindedj.hkt.assertions.LazyAssert.assertThatLazy;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.lang.reflect.Field;
+import java.nio.channels.ClosedByInterruptException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
@@ -582,6 +584,45 @@ class LazyTest extends LazyTestBase {
     }
 
     @Test
+    @DisplayName(
+        "A Lazy keeps no failure that wraps an interrupt or comes while its thread is interrupted")
+    void lazyKeepsNoCancellation() throws Throwable {
+      AtomicInteger wrappedRuns = new AtomicInteger(0);
+      AtomicInteger flaggedRuns = new AtomicInteger(0);
+      Lazy<Integer> wrapped =
+          Lazy.defer(
+              () -> {
+                if (wrappedRuns.incrementAndGet() == 1) {
+                  throw new IllegalStateException(new InterruptedException("cancelled"));
+                }
+                return 1;
+              });
+      Lazy<Integer> flagged =
+          Lazy.now(1)
+              .flatMap(
+                  n -> {
+                    if (flaggedRuns.incrementAndGet() == 1) {
+                      Thread.currentThread().interrupt(); // as an interruptible channel leaves it
+                      throw new UncheckedIOException(new ClosedByInterruptException());
+                    }
+                    return Lazy.now(n + 1);
+                  });
+
+      assertThatThrownBy(wrapped::force).hasCauseInstanceOf(InterruptedException.class);
+      assertThat(wrapped.isEvaluated()).isFalse();
+      assertThat(wrapped.force()).isEqualTo(1);
+      try {
+        assertThatThrownBy(flagged::force).hasCauseInstanceOf(ClosedByInterruptException.class);
+      } finally {
+        assertThat(Thread.interrupted()).isTrue();
+      }
+      assertThat(flagged.isEvaluated()).isFalse();
+      assertThat(flagged.force()).isEqualTo(2);
+      assertThat(wrappedRuns.get()).isEqualTo(2);
+      assertThat(flaggedRuns.get()).isEqualTo(2);
+    }
+
+    @Test
     @DisplayName("A Lazy keeps any other error, such as an InternalError, and does not run again")
     void lazyKeepsOtherErrors() {
       AtomicInteger runs = new AtomicInteger(0);
@@ -870,6 +911,117 @@ class LazyTest extends LazyTestBase {
       assertThat(value.get()).isEqualTo(2);
       assertThat(interrupted.get()).isTrue();
       assertThat(step.hasFailed()).isFalse();
+    }
+
+    @Test
+    @DisplayName("A thread waiting for a run that was cancelled works the Lazy out itself")
+    void cancelledRunIsNotKept() throws Throwable {
+      CountDownLatch running = new CountDownLatch(1);
+      AtomicInteger runs = new AtomicInteger(0);
+      Lazy<Integer> lazy =
+          Lazy.defer(
+              () -> {
+                if (runs.incrementAndGet() == 1) {
+                  running.countDown();
+                  Thread.sleep(10_000); // blocking work, cut short by the interrupt
+                }
+                return 1;
+              });
+      AtomicReference<@Nullable Throwable> cancelled = new AtomicReference<>();
+      Thread first = Thread.ofPlatform().start(() -> cancelled.set(catchThrowable(lazy::force)));
+      running.await();
+      AtomicReference<@Nullable Integer> waited = new AtomicReference<>();
+      Thread waiter = Thread.ofPlatform().start(() -> waited.set(forceUnchecked(lazy)));
+      try {
+        awaitWaiting(waiter);
+      } finally {
+        first.interrupt();
+      }
+      first.join();
+      waiter.join();
+
+      assertThat(cancelled.get()).isInstanceOf(InterruptedException.class);
+      assertThat(waited.get()).isEqualTo(1);
+      assertThat(lazy.force()).isEqualTo(1);
+      assertThat(runs.get()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("A thread waiting for a step whose run was cancelled works the step out itself")
+    void cancelledStepIsNotKept() throws Throwable {
+      CountDownLatch running = new CountDownLatch(1);
+      CountDownLatch never = new CountDownLatch(1);
+      AtomicInteger runs = new AtomicInteger(0);
+      Lazy<Integer> step =
+          Lazy.now(0)
+              .flatMap(
+                  n -> {
+                    if (runs.incrementAndGet() == 1) {
+                      running.countDown();
+                      await(never); // blocking work, cut short by the interrupt
+                    }
+                    return Lazy.now(n + 1);
+                  });
+      AtomicReference<@Nullable Throwable> cancelled = new AtomicReference<>();
+      Thread first = Thread.ofPlatform().start(() -> cancelled.set(catchThrowable(step::force)));
+      running.await();
+      AtomicReference<@Nullable Integer> waited = new AtomicReference<>();
+      Thread waiter = Thread.ofPlatform().start(() -> waited.set(forceUnchecked(step)));
+      try {
+        awaitWaiting(waiter);
+      } finally {
+        first.interrupt();
+      }
+      first.join();
+      waiter.join();
+
+      assertThat(cancelled.get()).hasCauseInstanceOf(InterruptedException.class);
+      assertThat(waited.get()).isEqualTo(1);
+      assertThat(step.force()).isEqualTo(1);
+      assertThat(runs.get()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName(
+        "An interrupt a waiter is given back fails its next step, which a later thread works out")
+    void interruptGivenBackIsNotKeptInNextStep() throws Throwable {
+      CountDownLatch sourceRunning = new CountDownLatch(1);
+      CountDownLatch release = new CountDownLatch(1);
+      AtomicInteger runs = new AtomicInteger(0);
+      Lazy<Integer> source =
+          Lazy.defer(
+              () -> {
+                sourceRunning.countDown();
+                await(release);
+                return 1;
+              });
+      Lazy<Integer> chain =
+          source.flatMap(
+              n ->
+                  Lazy.defer(
+                      () -> {
+                        runs.incrementAndGet();
+                        Thread.sleep(1); // fails at once if the thread is interrupted
+                        return n + 1;
+                      }));
+      CompletableFuture<Integer> runner = forceAsync(source);
+
+      sourceRunning.await();
+      AtomicReference<@Nullable Throwable> failure = new AtomicReference<>();
+      Thread waiter = Thread.ofPlatform().start(() -> failure.set(catchThrowable(chain::force)));
+      try {
+        awaitWaiting(waiter);
+        waiter.interrupt();
+        spinUntil(() -> !waiter.isInterrupted(), () -> "the wait never took the interrupt");
+      } finally {
+        release.countDown();
+      }
+      waiter.join();
+
+      assertThat(runner.get()).isEqualTo(1);
+      assertThat(failure.get()).isInstanceOf(InterruptedException.class);
+      assertThat(chain.force()).isEqualTo(2);
+      assertThat(runs.get()).isEqualTo(2);
     }
 
     @Test

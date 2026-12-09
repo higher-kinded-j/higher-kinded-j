@@ -205,9 +205,10 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
   }
 
   /**
-   * Processes each client this round can: one whose annotations, interfaces or signatures name a
-   * type javac could not resolve waits for the round that brings it, as {@link WaitingClients}
-   * says. Nothing is written in the last round, where a client still waiting is reported.
+   * Processes each client this round can: one whose annotations, interfaces or signatures name in
+   * source a type javac could not resolve waits for the round that brings it, as {@link
+   * WaitingClients} says. Nothing is written in the last round, where a client still waiting is
+   * reported.
    */
   @Override
   public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
@@ -288,6 +289,9 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
               ? null
               : analyseReturnType(iface, method);
       if (info == null) {
+        valid = false;
+      }
+      if (refusesMissingTypes(iface, method, info)) {
         valid = false;
       }
       infos.add(info);
@@ -715,8 +719,9 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
     for (OnStatus annotation : method.getAnnotationsByType(OnStatus.class)) {
       TypeMirror errorType = onStatusErrorType(annotation);
       // Checked first: the assignability check below would call a missing type not assignable.
-      if (isMissingFromClasspath(errorType, method)) {
-        error(notOnClasspath("@OnStatus", errorType), iface, method);
+      Optional<String> refusal = missingTypeRefusal("@OnStatus error type", errorType, method);
+      if (refusal.isPresent()) {
+        error(refusal.get(), iface, method);
         continue;
       }
       if (!isConcreteClass(errorType)) {
@@ -821,6 +826,33 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
   // ---- analysis helpers ---------------------------------------------------------------------
 
   /**
+   * Whether the type a parameter's name is written with carries this annotation already. javac
+   * reads one whose {@code @Target} names both {@code PARAMETER} and {@code TYPE_USE} as both at
+   * once, and puts the type annotation on the type written first: an array's element type, not the
+   * array. {@link TypeNames} writes it there only where it writes cleanly in the client's package,
+   * so a deprecated one it leaves off stays on the parameter, as the only copy. A nested type's
+   * name carries it after the dot, as {@code Outer.@A Inner}, where javac reads it as the type's
+   * alone, so there too the parameter's copy stays.
+   */
+  private boolean writtenWithTheType(AnnotationMirror mirror, TypeMirror type, String packageName) {
+    TypeMirror first = type;
+    while (first.getKind() == TypeKind.ARRAY) {
+      first = ((ArrayType) first).getComponentType();
+    }
+    if (first.getKind() == TypeKind.DECLARED
+        && ((DeclaredType) first).asElement().getEnclosingElement().getKind().isDeclaredType()) {
+      return false;
+    }
+    Types types = processingEnv.getTypeUtils();
+    return first.getAnnotationMirrors().stream()
+        .anyMatch(
+            onType ->
+                types.isSameType(onType.getAnnotationType(), mirror.getAnnotationType())
+                    && AnnotationSpecs.writesCleanlyIn(
+                        onType, packageName, processingEnv.getElementUtils(), types));
+  }
+
+  /**
    * Copies a parameter's type, name and binding annotations onto the native interface method. A
    * name-binding annotation ({@code @PathVariable}, {@code @RequestParam}, …) without an explicit
    * name gets one injected from the source parameter — the processor knows the name even when the
@@ -831,6 +863,7 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
   private ParameterSpec copyParameter(
       ClientMethod.Parameter parameter, ExecutableElement method, Copying copying) {
     String parameterName = parameter.name();
+    TypeMirror type = parameter.element().asType();
     return ParameterSpec.builder(
             parameter.typeName(
                 copying.targetPackage(),
@@ -839,7 +872,12 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
             parameterName)
         .addAnnotations(
             copying.copiesOf(
-                Copying.Carried.by(method, parameter.element().getAnnotationMirrors()),
+                Copying.Carried.by(
+                    method,
+                    parameter.element().getAnnotationMirrors().stream()
+                        .filter(
+                            mirror -> !writtenWithTheType(mirror, type, copying.targetPackage()))
+                        .toList()),
                 AnnotationSpecs.Place.PARAMETER,
                 mirror ->
                     needsExplicitName(mirror, parameter)
@@ -974,15 +1012,18 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
                   base,
                   packageName,
                   _ -> declare);
-          // In source, javac reports the name it cannot resolve.
           case HttpExchanges.Unreadable(
                   TypeElement base,
                   AnnotationMirror annotation,
                   DeclaredType missing,
                   TypeElement writer) ->
-              classFiles().readFrom(writer)
-                  ? Stream.of(unreadableRefusal(iface, base, annotation, missing, writer, declare))
-                  : Stream.empty();
+              switch (restating().decide(missing, writer)) {
+                case Restating.Refuse _ ->
+                    Stream.of(unreadableRefusal(iface, base, annotation, missing, writer, declare));
+                // In source the client waits for it, and javac resolved nothing an Unreadable
+                // names.
+                case Restating.Await _, Restating.Restate _ -> Stream.empty();
+              };
         };
     List<String> refusals =
         Stream.concat(
@@ -1027,6 +1068,67 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
         + NOT_ON_CLASSPATH
         + ", or "
         + remedy;
+  }
+
+  /**
+   * Reports each type a method restates that a class file names and this compilation's classpath
+   * lacks, as {@link Restating} decides, and returns whether it reported any: one its success type
+   * names, a parameter's type, or a bound of the method's own type parameter, at any depth. The
+   * generated client would name it, and fail to compile there. A type a class file binds a base's
+   * type variable to counts where the variable stands, as {@link ClientMethods#within(ClientMethod,
+   * ClientMethods.Written)} follows it. The error type is read on its own, as {@link #eitherInfo}
+   * reads it, and a type source names is one the client waits for. Each refusal names the method,
+   * the place and the missing type; the remedy is the dependency, as a redeclared method could not
+   * name the type either.
+   *
+   * @param info the method's return type as the analysis matched it, or null where it did not, and
+   *     so no success type stands apart
+   */
+  private boolean refusesMissingTypes(
+      TypeElement iface, ClientMethod method, @Nullable ReturnInfo info) {
+    record Restated(String place, ClientMethods.Written written) {}
+    ExecutableElement element = method.element();
+    TypeElement declaring = method.declaring();
+    Stream<Restated> success =
+        info == null
+            ? Stream.empty()
+            : Stream.of(
+                new Restated(
+                    "the success type", ClientMethods.writtenAt(method, info.kind().successPath)));
+    Stream<Restated> parameters =
+        element.getParameters().stream()
+            .map(
+                parameter ->
+                    new Restated(
+                        "the type of parameter '" + parameter.getSimpleName() + "'",
+                        new ClientMethods.Written(parameter.asType(), declaring)));
+    Stream<Restated> bounds =
+        element.getTypeParameters().stream()
+            .flatMap(
+                parameter ->
+                    parameter.getBounds().stream()
+                        .map(
+                            bound ->
+                                new Restated(
+                                    "a bound of type parameter " + parameter.getSimpleName(),
+                                    new ClientMethods.Written(bound, declaring))));
+    List<String> refusals =
+        Stream.of(success, parameters, bounds)
+            .flatMap(restated -> restated)
+            .flatMap(
+                restated ->
+                    ClientMethods.within(method, restated.written())
+                        .flatMap(
+                            written ->
+                                missingTypeRefusal(
+                                    "@HkjHttpClient cannot restate " + restated.place() + ":",
+                                    written.type(),
+                                    written.writer())
+                                    .stream()))
+            .distinct()
+            .toList();
+    refusals.forEach(refusal -> error(refusal, iface, element));
+    return !refusals.isEmpty();
   }
 
   /**
@@ -1209,6 +1311,11 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
   /** The compilation's class files, as {@link ClassFiles} reads them. */
   private ClassFiles classFiles() {
     return new ClassFiles(processingEnv.getElementUtils());
+  }
+
+  /** How the client treats each type javac could not resolve. */
+  private Restating restating() {
+    return new Restating(classFiles());
   }
 
   /**
@@ -1577,8 +1684,13 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
     ExecutableElement method = clientMethod.element();
     TypeMirror error = typeAt(clientMethod.returnType(), kind.errorPath);
     TypeMirror success = typeAt(clientMethod.returnType(), kind.successPath);
-    if (isMissingFromClasspath(error, ClientMethods.writerOf(clientMethod, kind.errorPath))) {
-      error(notOnClasspath("@HkjHttpClient", error), iface, method);
+    Optional<String> refusal =
+        missingTypeRefusal(
+            "@HkjHttpClient error type",
+            error,
+            ClientMethods.writerOf(clientMethod, kind.errorPath));
+    if (refusal.isPresent()) {
+      error(refusal.get(), iface, method);
       return null;
     }
     if (error.getKind() == TypeKind.TYPEVAR) {
@@ -1686,22 +1798,19 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
   }
 
   /**
-   * Whether a type is absent from this compilation's classpath where only the processor can say so.
-   * A class file can name a type its own module could see and this one cannot, and javac reports
-   * nothing about it. In source, javac reports an unresolvable name itself, so a type written in
-   * source is never treated as missing here.
+   * The refusal of a type that {@code writer} names at {@code place}, where {@link Restating}
+   * refuses the client for it: a class file names it and this compilation's classpath lacks it.
+   * Empty where javac resolved the type, and where source names one it could not, as the client
+   * then waits for a round to bring it.
    *
-   * @param type the type to check
-   * @param writer where the type was written: the method, for a type its annotations name, or the
-   *     interface whose method declaration or {@code extends} clause names it, as {@link
-   *     ClientMethods#writerOf} finds it
+   * @param place how the refusal opens, naming where the type stands
    */
-  private boolean isMissingFromClasspath(TypeMirror type, Element writer) {
-    return type.getKind() == TypeKind.ERROR && classFiles().readFrom(writer);
-  }
-
-  private static String notOnClasspath(String annotation, TypeMirror type) {
-    return annotation + " error type " + type + NOT_ON_CLASSPATH + ".";
+  private Optional<String> missingTypeRefusal(String place, TypeMirror type, Element writer) {
+    return switch (restating().decide(type, writer)) {
+      case Restating.Refuse(DeclaredType missing) ->
+          Optional.of(place + " " + missing + NOT_ON_CLASSPATH + ".");
+      case Restating.Await _, Restating.Restate _ -> Optional.empty();
+    };
   }
 
   private @Nullable ReturnInfo unsupported(TypeElement iface, ExecutableElement method) {

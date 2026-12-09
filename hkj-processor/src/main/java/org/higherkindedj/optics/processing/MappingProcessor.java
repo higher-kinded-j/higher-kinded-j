@@ -68,6 +68,7 @@ import javax.lang.model.util.Types;
 import org.higherkindedj.optics.annotations.ArityCeilings;
 import org.higherkindedj.optics.annotations.Flatten;
 import org.higherkindedj.optics.annotations.GenerateMapping;
+import org.higherkindedj.optics.annotations.GenerateMerge;
 import org.higherkindedj.optics.annotations.MapField;
 import org.higherkindedj.optics.annotations.MapKey;
 import org.higherkindedj.optics.annotations.OptionalBridge;
@@ -296,8 +297,9 @@ public class MappingProcessor extends AbstractProcessor {
 
   /**
    * Processes the specs that can be classified this round. A spec naming a type another processor
-   * has not written yet, or nesting a spec that does, waits for the round that brings it (see
-   * {@link WaitingSpecs}), and a declaration refused for its kind is refused where it stands.
+   * has not written yet, or another spec's Impl, waits for the round that brings it, and so does a
+   * spec nesting one waiting for such a type (see {@link WaitingSpecs}). A declaration refused for
+   * its kind is refused where it stands.
    */
   @Override
   public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
@@ -313,18 +315,38 @@ public class MappingProcessor extends AbstractProcessor {
     annotated.stream()
         .filter(element -> element.getKind() != ElementKind.INTERFACE)
         .forEach(element -> processSpec(element, List.of()));
+    WaitingSpecs.bring(elements, roundEnv);
     unprocessed.addAll(WaitingSpecs.interfaces(elements, annotated));
     List<TypeElement> specs = WaitingSpecs.meetMappings(elements, annotated);
-    // Nothing is written in the last round, which javac also makes of the round after a refusal: a
-    // spec still waiting then generates nothing.
-    if (roundEnv.processingOver() || unprocessed.isEmpty()) {
+    // Every merge spec the compilation has met, recorded here too, as this processor runs first in
+    // a round and has to tell a merge's Impl a spec names from a type another processor writes.
+    List<TypeElement> merges =
+        WaitingSpecs.meetMerges(elements, roundEnv.getElementsAnnotatedWith(GenerateMerge.class));
+    // Nothing is written in the last round, which javac also makes of the round after an error: a
+    // spec still waiting then generates nothing, and one waiting for another spec's Impl says why,
+    // unless an error, or a warning under -Werror, ended the rounds early, as that is the one to
+    // correct.
+    if (roundEnv.processingOver()) {
+      if (!roundEnv.errorRaised()) {
+        WaitingSpecs.reportUnwritten(
+            processingEnv.getMessager(),
+            TAG,
+            elements,
+            unprocessed.stream().map(spec -> spec.in(elements)).toList(),
+            specs,
+            merges);
+      }
       return true;
     }
-    Set<TypeKey> waiting = WaitingSpecs.among(elements, specs, List.of());
+    if (unprocessed.isEmpty()) {
+      return true;
+    }
+    WaitingSpecs.Waits waits = WaitingSpecs.among(elements, specs, List.of());
     List<RegisteredSpec> registry =
-        scanRegistry(processingEnv, specs, unprocessed.iterator().next().in(elements), waiting);
+        scanRegistry(
+            processingEnv, specs, unprocessed.iterator().next().in(elements), waits.blocked());
     for (TypeKey spec : List.copyOf(unprocessed)) {
-      if (!waiting.contains(spec)) {
+      if (!waits.waiting().contains(spec)) {
         unprocessed.remove(spec);
         ImplConstants.check(processingEnv, spec.in(elements), TAG);
         processSpec(spec.in(elements), registry);
@@ -334,11 +356,11 @@ public class MappingProcessor extends AbstractProcessor {
   }
 
   /**
-   * Registers the compilation's specs that are not waiting for a later round, then the classpath
-   * index's specs compiled into dependencies. Shared with {@link MergeProcessor}, whose nested
-   * fills resolve against the same specs, as sites that only parse. A record domain may pair with a
-   * record wire or a bean-shaped wire; each spec registers with the {@link Surface} its Impl
-   * carries.
+   * Registers the compilation's specs that are not blocked (see {@link WaitingSpecs.Waits}), then
+   * the classpath index's specs compiled into dependencies. Shared with {@link MergeProcessor},
+   * whose nested fills resolve against the same specs, as sites that only parse. A record domain
+   * may pair with a record wire or a bean-shaped wire; each spec registers with the {@link Surface}
+   * its Impl carries.
    *
    * <p>A classpath spec is read from its class file by the same rules as a spec in source; the
    * index only names it (see {@code MappingIndexes}). An entry naming a spec this compilation has
@@ -355,15 +377,16 @@ public class MappingProcessor extends AbstractProcessor {
    *
    * @param specs every {@code @GenerateMapping} interface this compilation has met
    * @param compiled any spec of this compilation, whose module is the one being compiled
-   * @param waiting the specs waiting for a later round, which do not register
+   * @param blocked the specs blocked for a later round, which do not register; one waiting only for
+   *     another spec's Impl registers (see {@link WaitingSpecs.Waits})
    */
   static List<RegisteredSpec> scanRegistry(
-      ProcessingEnvironment env, List<TypeElement> specs, Element compiled, Set<TypeKey> waiting) {
+      ProcessingEnvironment env, List<TypeElement> specs, Element compiled, Set<TypeKey> blocked) {
     List<RegisteredSpec> registry = new ArrayList<>();
     BeanPropertyAnalyser beanAnalyser = new BeanPropertyAnalyser(env);
     Elements elements = env.getElementUtils();
     for (TypeElement spec : specs) {
-      if (!waiting.contains(TypeKey.of(elements, spec))) {
+      if (!blocked.contains(TypeKey.of(elements, spec))) {
         register(env, beanAnalyser, spec, Origin.THIS_COMPILATION, registry);
       }
     }
