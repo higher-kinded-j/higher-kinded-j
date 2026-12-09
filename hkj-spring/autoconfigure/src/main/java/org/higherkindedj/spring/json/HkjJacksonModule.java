@@ -48,27 +48,30 @@ public class HkjJacksonModule extends SimpleModule {
 
     // Either serialisation/deserialisation
     // Raw type cast needed because Either<?, ?> is generic
-    addSerializer((Class) Either.class, new EitherSerializer());
     addDeserializer((Class) Either.class, new EitherDeserializer());
 
     // Validated serialisation/deserialisation
     // Raw type cast needed because Validated<?, ?> is generic
-    addSerializer((Class) Validated.class, new ValidatedSerializer());
     addDeserializer((Class) Validated.class, new ValidatedDeserializer());
 
     // EitherOrBoth (inclusive-or) serialisation/deserialisation
     // Raw type cast needed because EitherOrBoth<?, ?> is generic
-    addSerializer((Class) EitherOrBoth.class, new EitherOrBothSerializer());
     addDeserializer((Class) EitherOrBoth.class, new EitherOrBothDeserializer());
 
     // NonEmptyList serialisation/deserialisation
     // Raw type cast needed because NonEmptyList<?> is generic
-    addSerializer((Class) NonEmptyList.class, new NonEmptyListSerializer());
     addDeserializer((Class) NonEmptyList.class, new NonEmptyListDeserializer());
 
     // Unit serialisation/deserialisation, as JSON null
     addSerializer(Unit.class, new UnitSerializer());
     addDeserializer(Unit.class, new UnitDeserializer());
+  }
+
+  @Override
+  public void setupModule(SetupContext context) {
+    super.setupModule(context);
+    // Built per JavaType, so each serialiser knows the content types it writes
+    context.addSerializers(new HkjSerializers());
   }
 
   @Override

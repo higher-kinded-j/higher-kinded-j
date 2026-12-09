@@ -6,6 +6,7 @@ import org.higherkindedj.hkt.validated.Validated;
 import tools.jackson.core.JsonGenerator;
 import tools.jackson.core.JsonToken;
 import tools.jackson.core.type.WritableTypeId;
+import tools.jackson.databind.JavaType;
 import tools.jackson.databind.SerializationContext;
 import tools.jackson.databind.jsontype.TypeSerializer;
 import tools.jackson.databind.ser.std.StdSerializer;
@@ -37,16 +38,27 @@ public class ValidatedSerializer extends StdSerializer<Validated<?, ?>> {
 
   private static final long serialVersionUID = 1L;
 
+  /** Declared error/value types, or {@code null} when unknown (a raw write). */
+  private final JavaType errorType;
+
+  private final JavaType valueType;
+
   /** Creates a new ValidatedSerializer for the Validated type. */
-  @SuppressWarnings("unchecked")
   public ValidatedSerializer() {
+    this(null, null);
+  }
+
+  @SuppressWarnings("unchecked")
+  ValidatedSerializer(JavaType errorType, JavaType valueType) {
     super((Class<Validated<?, ?>>) (Class<?>) Validated.class);
+    this.errorType = errorType;
+    this.valueType = valueType;
   }
 
   @Override
   public void serialize(Validated<?, ?> value, JsonGenerator gen, SerializationContext ctxt) {
     gen.writeStartObject();
-    writeFields(value, gen);
+    writeFields(value, gen, ctxt);
     gen.writeEndObject();
   }
 
@@ -56,24 +68,24 @@ public class ValidatedSerializer extends StdSerializer<Validated<?, ?>> {
     WritableTypeId typeId =
         typeSer.writeTypePrefix(
             gen, ctxt, typeSer.typeId(value, Validated.class, JsonToken.START_OBJECT));
-    writeFields(value, gen);
+    writeFields(value, gen, ctxt);
     typeSer.writeTypeSuffix(gen, ctxt, typeId);
   }
 
-  private static void writeFields(Validated<?, ?> value, JsonGenerator gen) {
+  private void writeFields(Validated<?, ?> value, JsonGenerator gen, SerializationContext ctxt) {
     value.fold(
         errors -> {
           gen.writeName("valid");
           gen.writeBoolean(false);
           gen.writeName("errors");
-          gen.writePOJO(errors);
+          HkjContentWriter.write(errors, errorType, gen, ctxt);
           return null;
         },
         valid -> {
           gen.writeName("valid");
           gen.writeBoolean(true);
           gen.writeName("value");
-          gen.writePOJO(valid);
+          HkjContentWriter.write(valid, valueType, gen, ctxt);
           return null;
         });
   }
