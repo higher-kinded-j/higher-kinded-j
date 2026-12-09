@@ -24,6 +24,7 @@ Many performance properties are not timings. A test can count them, and a test t
 | Does the cost grow in proportion to the input? | A unit test that counts the work at two sizes, such as the entries a monoid of your own copies; or a scaling assertion over two benchmark sizes | Every build; `releaseReadiness` |
 | Does a change alter what a benchmark allocates? | The allocation check, for the benchmarks in its baseline | Every pull request |
 | How long does it take, and how much does it allocate? | A JMH benchmark, and the A/B script for a change | When you run it |
+| What does the first call cost, in a fresh JVM? | A method in `ColdStartBenchmark`, run by `jmhColdStart` | When you run it |
 
 The message test, for example, needs no clock:
 
@@ -58,6 +59,8 @@ Benchmarks live in `hkj-benchmarks/src/jmh/java/org/higherkindedj/benchmarks`, o
 
 Leave forks, warm-up, iterations and the forks' JVM arguments to whoever runs the benchmark. The `jmh` task and the A/B script set them, and those settings take precedence over `@Fork`, `@Warmup` and `@Measurement`. Each fork gets a 512 MB heap and `--enable-preview`.
 
+A first call is the exception, since any warm-up would leave nothing cold to measure. To time one, add a method to `ColdStartBenchmark`, whose annotations set no warm-up, one measured call and ten forks. The `jmh` task leaves that class out, and `jmhColdStart` runs it with those settings.
+
 Every build compiles the benchmarks, and JMH's annotation processor checks them as they compile. It refuses a benchmark that javac alone accepts, such as a `@Benchmark` method that is not public. So `./gradlew build` catches a benchmark that a change breaks. Add a new benchmark class to the coverage table in the module's README. If its bytes per operation hold steady from one JVM to the next, add it to the allocation baseline too, as [The Allocation Check](#the-allocation-check) describes.
 
 ## Run Benchmarks
@@ -77,6 +80,8 @@ By default the task runs one fork, with one warm-up iteration and one measured i
 ```
 
 The README's [Run with Custom Parameters](../hkj-benchmarks/README.md#run-with-custom-parameters) table lists every property. The results go to `hkj-benchmarks/build/reports/jmh/`, as `results.json` and `human.txt`.
+
+The cold-start benchmarks run apart, with `./gradlew :hkj-benchmarks:jmhColdStart`, and the `jmh` task refuses a pattern that names them. The README's [Run the Cold-Start Benchmarks](../hkj-benchmarks/README.md#run-the-cold-start-benchmarks) section lists the properties that task takes, and how to read its bytes.
 
 For an option the task has no property for, such as another mode or a bigger heap, build the jar and run it directly. The jar's name carries the project's version, so the second line takes the newest jar in the folder. Both the command and the forks need `--enable-preview`:
 
