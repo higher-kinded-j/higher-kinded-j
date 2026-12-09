@@ -181,6 +181,47 @@ public enum NamingConvention {
   }
 
   /**
+   * What follows a prefix where the JavaBeans convention spells {@code name} after one, which
+   * {@link #decapitalise} reads back as {@code name}: {@code Email} for {@code email}, {@code URL}
+   * for {@code URL}, and {@code eMail} for {@code eMail}, since {@code getEMail} reads back as
+   * {@code EMail}. Passed to {@link #of(String, String)}, it adds {@code geteMail} and {@code
+   * iseMail} to an accessor's spellings of {@code eMail}, and nothing for {@code name}.
+   *
+   * @param name the bare name, a field's, a property's or a constructor parameter's; must not be
+   *     null
+   * @return what a JavaBeans getter or setter spells the name with after its prefix (non-null)
+   * @since 0.7.0
+   */
+  public static String accessorSuffix(String name) {
+    String capitalised = ProcessorUtils.capitalise(Objects.requireNonNull(name, "name"));
+    return decapitalise(capitalised).equals(name) ? capitalised : name;
+  }
+
+  /**
+   * The JavaBeans {@code Introspector.decapitalize} rule, which reads a name back from what follows
+   * a prefix: {@code name} for {@code Name}, and {@code URL} for {@code URL}, whose second letter
+   * is a capital too.
+   *
+   * @param name what follows the prefix; must not be null
+   * @return the name it reads as (non-null)
+   * @since 0.7.0
+   */
+  public static String decapitalise(String name) {
+    Objects.requireNonNull(name, "name");
+    if (name.isEmpty()) {
+      return name;
+    }
+    if (name.length() > 1
+        && Character.isUpperCase(name.charAt(0))
+        && Character.isUpperCase(name.charAt(1))) {
+      return name;
+    }
+    char[] chars = name.toCharArray();
+    chars[0] = Character.toLowerCase(chars[0]);
+    return new String(chars);
+  }
+
+  /**
    * Whether some name has {@code written} among its spellings in any convention and {@code
    * candidate} among this one's. That name is one of the two, or what follows the prefix {@code
    * written} carries; an empty name spells nothing, or it would be every bare prefix.
@@ -193,7 +234,8 @@ public enum NamingConvention {
         .anyMatch(
             root ->
                 spellings(root, ANY).contains(written)
-                    && spellings(root, prefixes).contains(candidate));
+                    && (spellings(root, prefixes).contains(candidate)
+                        || beanSpellings(root, prefixes).contains(candidate)));
   }
 
   /**
@@ -208,6 +250,18 @@ public enum NamingConvention {
   private static List<String> spellings(String name, List<String> prefixes) {
     return prefixes.stream()
         .map(prefix -> prefix.isEmpty() ? name : prefix + ProcessorUtils.capitalise(name))
+        .toList();
+  }
+
+  /**
+   * {@code name} spelt after each non-empty one of {@code prefixes} as the JavaBeans convention
+   * does, {@code geteMail} for {@code eMail}, where that differs from {@link #spellings}.
+   */
+  private static List<String> beanSpellings(String name, List<String> prefixes) {
+    String suffix = accessorSuffix(name);
+    return prefixes.stream()
+        .filter(prefix -> !prefix.isEmpty())
+        .map(prefix -> prefix + suffix)
         .toList();
   }
 
