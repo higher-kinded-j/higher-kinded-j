@@ -35,6 +35,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Specs naming types another annotation processor writes. javac has no such type in the round that
@@ -1357,10 +1358,13 @@ class MappingProcessorRoundsTest {
             .contains("new BadgeDto(domain.id())");
       }
 
-      @Test
-      @DisplayName("specs naming each other's Impl in static or private helpers are each generated")
-      void specsNamingEachOthersImplInStaticOrPrivateHelpersAreGenerated() {
-        // The Impl inherits neither, so classification never reads what they name.
+      @ParameterizedTest(name = "{0}")
+      @ValueSource(strings = {"static", "private"})
+      @DisplayName(
+          "a spec naming in a static or private helper the Impl of one naming its own is generated")
+      void aSpecNamingInAStaticOrPrivateHelperTheImplOfOneNamingItsOwnIsGenerated(String modifier) {
+        // The Impl inherits neither, so classification never reads what the helper names; read,
+        // the two specs would wait for each other.
         Compilation compilation =
             compile(
                 Map.of(),
@@ -1371,7 +1375,7 @@ class MappingProcessorRoundsTest {
                     """
                     @GenerateMapping
                     public interface ContactMapping extends MappingSpec<Contact, ContactDto> {
-                      static BadgeMappingImpl badges() {
+                      default BadgeMappingImpl badges() {
                         return BadgeMappingImpl.INSTANCE;
                       }
                     }
@@ -1383,11 +1387,12 @@ class MappingProcessorRoundsTest {
                     """
                     @GenerateMapping
                     public interface BadgeMapping extends MappingSpec<Badge, BadgeDto> {
-                      private ContactMappingImpl contacts() {
+                      %s ContactMappingImpl contacts() {
                         return ContactMappingImpl.INSTANCE;
                       }
                     }
-                    """));
+                    """
+                        .formatted(modifier)));
 
         assertThat(compilation).succeededWithoutWarnings();
         Assertions.assertThat(generatedSource(compilation, "ContactMappingImpl"))
