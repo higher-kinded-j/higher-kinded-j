@@ -6,6 +6,7 @@ import org.higherkindedj.hkt.either.Either;
 import tools.jackson.core.JsonGenerator;
 import tools.jackson.core.JsonToken;
 import tools.jackson.core.type.WritableTypeId;
+import tools.jackson.databind.JavaType;
 import tools.jackson.databind.SerializationContext;
 import tools.jackson.databind.jsontype.TypeSerializer;
 import tools.jackson.databind.ser.std.StdSerializer;
@@ -38,16 +39,27 @@ public class EitherSerializer extends StdSerializer<Either<?, ?>> {
 
   private static final long serialVersionUID = 1L;
 
+  /** Declared left/right types, or {@code null} when unknown (a raw write). */
+  private final JavaType leftType;
+
+  private final JavaType rightType;
+
   /** Creates a new EitherSerializer for {@link Either} types. */
-  @SuppressWarnings("unchecked")
   public EitherSerializer() {
+    this(null, null);
+  }
+
+  @SuppressWarnings("unchecked")
+  EitherSerializer(JavaType leftType, JavaType rightType) {
     super((Class<Either<?, ?>>) (Class<?>) Either.class);
+    this.leftType = leftType;
+    this.rightType = rightType;
   }
 
   @Override
   public void serialize(Either<?, ?> value, JsonGenerator gen, SerializationContext ctxt) {
     gen.writeStartObject();
-    writeFields(value, gen);
+    writeFields(value, gen, ctxt);
     gen.writeEndObject();
   }
 
@@ -57,24 +69,24 @@ public class EitherSerializer extends StdSerializer<Either<?, ?>> {
     WritableTypeId typeId =
         typeSer.writeTypePrefix(
             gen, ctxt, typeSer.typeId(value, Either.class, JsonToken.START_OBJECT));
-    writeFields(value, gen);
+    writeFields(value, gen, ctxt);
     typeSer.writeTypeSuffix(gen, ctxt, typeId);
   }
 
-  private static void writeFields(Either<?, ?> value, JsonGenerator gen) {
+  private void writeFields(Either<?, ?> value, JsonGenerator gen, SerializationContext ctxt) {
     value.fold(
         left -> {
           gen.writeName("isRight");
           gen.writeBoolean(false);
           gen.writeName("left");
-          gen.writePOJO(left);
+          HkjContentWriter.write(left, leftType, gen, ctxt);
           return null;
         },
         right -> {
           gen.writeName("isRight");
           gen.writeBoolean(true);
           gen.writeName("right");
-          gen.writePOJO(right);
+          HkjContentWriter.write(right, rightType, gen, ctxt);
           return null;
         });
   }
