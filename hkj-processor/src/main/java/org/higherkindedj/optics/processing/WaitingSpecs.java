@@ -68,17 +68,17 @@ import org.higherkindedj.optics.processing.util.ProcessorUtils;
  *
  * <p>Only a declaration in source makes a spec wait for a type. A type a later round can supply is
  * named from source; a dependency's class file naming a type missing from the classpath is a broken
- * dependency no round repairs. An interface the spec extends through a class file is still read
- * where it is declared in source, as its clauses bind the mix-in methods the spec inherits. In
- * Gradle's incremental build a type of this compilation is read from a class file too, the
- * generated types it names deleted, so a domain, wire or parent interface that names one no longer
- * holds a spec back there. A class file still names the types a spec nests through, though, so its
- * record components and permitted subtypes count towards the specs a blocked mapping holds back
- * (see {@link Waits}). A spec still waiting when processing ends generates nothing. Everything it
- * waits for is a source reference, which javac reports as {@code cannot find symbol}, so it reports
- * nothing more, unless what it names is another spec's Impl: javac says only that the Impl cannot
- * be found, so the spec says it waited for a spec that waited too (see {@link #reportUnwritten}).
- * Which file a type was read from is the compiler's to say (see {@link
+ * dependency no round repairs. An interface declared in source is read even where the spec reaches
+ * it only through a class file, as its clauses can bind the type variable of a mix-in whose methods
+ * the spec inherits. In Gradle's incremental build a type of this compilation is read from a class
+ * file too, the generated types it names deleted, so a domain, wire or parent interface that names
+ * one no longer holds a spec back there. A class file still names the types a spec nests through,
+ * though, so its record components and permitted subtypes count towards the specs a blocked mapping
+ * holds back (see {@link Waits}). A spec still waiting when processing ends generates nothing.
+ * Everything it waits for is a source reference, which javac reports as {@code cannot find symbol},
+ * so it reports nothing more, unless what it names is another spec's Impl: javac says only that the
+ * Impl cannot be found, so the spec says it waited for a spec that waited too (see {@link
+ * #reportUnwritten}). Which file a type was read from is the compiler's to say (see {@link
  * ProcessorUtils#compiledFromSource}); a type it cannot place is read as a class file. A spec's own
  * declaration is read whatever the compiler says, the spec Gradle's incremental build hands over by
  * name as well as one met in source, so the spec still waits for a type it names itself, and for a
@@ -572,6 +572,9 @@ final class WaitingSpecs {
     private final Set<TypeKey> opened = new HashSet<>();
     private final Set<TypeKey> valued = new HashSet<>();
 
+    /** The interfaces read from a class file that the walk over supertypes has crossed. */
+    private final Set<TypeKey> crossed = new HashSet<>();
+
     /** Each unresolved type it names, read as the Impl it would be, its own Impl aside. */
     private final Set<Awaited> awaited = new LinkedHashSet<>();
 
@@ -617,24 +620,24 @@ final class WaitingSpecs {
     }
 
     /**
-     * The interface a supertype clause names: read as a declaration where it is declared in source,
-     * once for this spec. Read from a class file, it is crossed to the interfaces it extends: its
-     * own clauses and signatures name nothing a later round supplies, but an interface declared in
-     * source behind it can bind a mix-in's type variable to a type not written yet, and the spec
-     * inherits that mix-in's methods at that type. Interfaces extend one another in no cycle, so
-     * the crossing ends.
+     * The interfaces behind a supertype clause, from the one it names. Declared in source, that one
+     * is read as a declaration, once for this spec. Read from a class file, it holds nothing back
+     * itself, as no class file's types do (see the class description), but is crossed, once, to the
+     * interfaces it extends: one declared in source behind it can bind the type variable of a
+     * mix-in whose methods the spec inherits. A class file crossed is kept apart from {@link
+     * #opened}, so {@link #open} still names what a class-file type nests through.
      */
     private void behind(TypeMirror parent) {
-      declaredType(parent)
-          .map(declared -> (TypeElement) declared.asElement())
-          .ifPresent(
-              element -> {
-                if (!fromSource(element)) {
-                  element.getInterfaces().forEach(this::behind);
-                } else if (opened.add(key(element))) {
-                  declaration(element);
-                }
-              });
+      Optional<TypeElement> named =
+          declaredType(parent).map(declared -> (TypeElement) declared.asElement());
+      named
+          .filter(this::fromSource)
+          .filter(element -> opened.add(key(element)))
+          .ifPresent(this::declaration);
+      named
+          .filter(element -> !fromSource(element))
+          .filter(element -> crossed.add(key(element)))
+          .ifPresent(element -> element.getInterfaces().forEach(this::behind));
     }
 
     /**

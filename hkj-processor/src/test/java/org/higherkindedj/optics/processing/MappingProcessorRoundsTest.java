@@ -259,6 +259,11 @@ class MappingProcessorRoundsTest {
     }
   }
 
+  /** Each error's message, in the order reported. */
+  private static List<String> errorsOf(Compilation compilation) {
+    return compilation.errors().stream().map(error -> error.getMessage(Locale.ROOT)).toList();
+  }
+
   /**
    * Every error is the processor's own refusal: none is javac's, reached through generated code.
    */
@@ -741,105 +746,194 @@ class MappingProcessorRoundsTest {
             PKG + ".MemberMappingImpl");
   }
 
-  /** Binds the mix-in {@code Gen}'s variable to {@code Later}, which another processor writes. */
-  private static final JavaFileObject MID =
-      JavaFileObjects.forSourceString(
-          "com.library.Mid",
-          "package com.library;\n\npublic interface Mid extends Gen<" + PKG + ".Later> {}\n");
+  @Nested
+  @DisplayName("The interfaces a spec extends through a class file")
+  class ThroughAClassFile {
 
-  /**
-   * A library whose {@code Base} extends {@code Mid}, which extends the mix-in {@code Gen<X>}
-   * carrying {@code leaf}, laid out without {@code Mid} and {@code Later}: the compilation declares
-   * {@code Mid} in source, behind {@code Base}'s class file, and another processor writes {@code
-   * Later}.
-   */
-  private Path libraryBindingBehindBase(String leaf) throws IOException {
-    Compilation library =
-        javac()
-            .compile(
-                JavaFileObjects.forSourceString(
-                    PKG + ".Later", "package " + PKG + ";\n\npublic record Later(String v) {}\n"),
-                JavaFileObjects.forSourceString(
-                    "com.library.Gen",
-                    """
-                    package com.library;
+    private static final String LATER = "public record Later(String v) {}";
 
-                    import org.higherkindedj.optics.validated.ValidatedPrism;
+    /** Binds the mix-in {@code Gen}'s variable to {@code Later}. */
+    private static final JavaFileObject MID =
+        JavaFileObjects.forSourceString(
+            "com.library.Mid",
+            "package com.library;\n\npublic interface Mid extends Gen<" + PKG + ".Later> {}\n");
 
-                    public interface Gen<X> {
-                      %s
+    /**
+     * A spec extending {@code Api}, whose mix-in methods it inherits at the type {@code Mid} binds.
+     */
+    private static final JavaFileObject ORDER_MAPPING =
+        source(
+            "OrderMapping",
+            """
+            @GenerateMapping
+            public interface OrderMapping extends com.library.Api, MappingSpec<Order, OrderDto> {}
+            """);
+
+    private static final JavaFileObject ORDER =
+        source("Order", "public record Order(String id) {}");
+
+    private static final JavaFileObject ORDER_DTO =
+        source("OrderDto", "public record OrderDto(String id) {}");
+
+    /**
+     * A library whose {@code Api} extends {@code Base}, which extends {@code Mid}, which extends
+     * the mix-in {@code Gen<X>} carrying {@code leaf}, laid out without {@code Mid} and {@code
+     * Later}: the compilation declares {@code Mid} in source, two class files behind the spec's
+     * clause.
+     */
+    private Path library(String leaf) throws IOException {
+      Compilation library =
+          javac()
+              .compile(
+                  JavaFileObjects.forSourceString(
+                      PKG + ".Later", "package " + PKG + ";\n\n" + LATER),
+                  JavaFileObjects.forSourceString(
+                      "com.library.Gen",
+                      """
+                      package com.library;
+
+                      import org.higherkindedj.optics.validated.ValidatedPrism;
+
+                      public interface Gen<X> {
+                        %s
+                      }
+                      """
+                          .formatted(leaf)),
+                  MID,
+                  JavaFileObjects.forSourceString(
+                      "com.library.Base",
+                      "package com.library;\n\npublic interface Base extends Mid {}\n"),
+                  JavaFileObjects.forSourceString(
+                      "com.library.Api",
+                      "package com.library;\n\npublic interface Api extends Base {}\n"));
+      assertThat(library).succeeded();
+      return GeneratorTestHelper.classDirectoryWithout(
+          library, tmp.resolve("library"), "com.library.Mid", PKG + ".Later");
+    }
+
+    /**
+     * {@code sources} beside {@code Mid}, over the library, with another processor writing {@code
+     * Later}.
+     */
+    private static Compilation laterWritten(Path library, JavaFileObject... sources) {
+      return compile(
+          new TypeWriter(Map.of("Later", LATER)),
+          List.of(),
+          List.of(library),
+          Stream.concat(Stream.of(MID), Stream.of(sources)).toArray(JavaFileObject[]::new));
+    }
+
+    /** {@code sources} beside {@code Mid}, over the library, with {@code Later} written by hand. */
+    private static Compilation laterByHand(Path library, JavaFileObject... sources) {
+      return compile(
+          new TypeWriter(Map.of()),
+          List.of(),
+          List.of(library),
+          Stream.concat(Stream.of(MID, source("Later", LATER)), Stream.of(sources))
+              .toArray(JavaFileObject[]::new));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"ValidatedPrism<String, X>", "ValidatedPrism<X, String>"})
+    @DisplayName(
+        "a spec waits for a type an interface in source behind them binds its mix-in to, then maps"
+            + " as it would were the type written by hand")
+    void aSpecWaitsForATypeBoundBehindThem(String leaf) throws IOException {
+      Path library = library("default " + leaf + " id() { return null; }");
+      Compilation compilation = laterWritten(library, ORDER, ORDER_DTO, ORDER_MAPPING);
+      Compilation byHand = laterByHand(library, ORDER, ORDER_DTO, ORDER_MAPPING);
+
+      assertThat(compilation).succeededWithoutWarnings();
+      assertThat(byHand).succeededWithoutWarnings();
+      // Read against javac's placeholder, the leaf over Later would be taken for the id field.
+      Assertions.assertThat(generatedSource(compilation, "OrderMappingImpl"))
+          .isEqualTo(generatedSource(byHand, "OrderMappingImpl"))
+          .doesNotContain("id()::parse");
+    }
+
+    @Test
+    @DisplayName(
+        "a field a leaf over that type does not fit is refused as it would be were the type written"
+            + " by hand, with no javac error in the Impl")
+    void aFieldTheLeafDoesNotFitIsRefused() throws IOException {
+      Path library = library("default ValidatedPrism<String, X> total() { return null; }");
+      JavaFileObject[] sources = {
+        source("Money", "public record Money(String amount, String currency) {}"),
+        source("Order", "public record Order(String id, Money total) {}"),
+        source("OrderDto", "public record OrderDto(String id, String total) {}"),
+        ORDER_MAPPING
+      };
+      Compilation compilation = laterWritten(library, sources);
+
+      assertThat(compilation).failed();
+      assertOnlyRefusals(compilation);
+      assertThat(compilation)
+          .hadErrorContaining("target field 'OrderDto.total' has no usable source");
+      Assertions.assertThat(errorsOf(compilation))
+          .isEqualTo(errorsOf(laterByHand(library, sources)));
+    }
+
+    @Test
+    @DisplayName("a spec generates nothing where no round writes that type, leaving javac's error")
+    void aSpecGeneratesNothingWhereTheTypeNeverComes() throws IOException {
+      TypeWriter writer = new TypeWriter(Map.of());
+      Compilation compilation =
+          compile(
+              writer,
+              List.of(),
+              List.of(library("default ValidatedPrism<String, X> id() { return null; }")),
+              MID,
+              ORDER,
+              ORDER_DTO,
+              ORDER_MAPPING);
+
+      assertThat(compilation).failed();
+      Assertions.assertThat(compilation.errors())
+          .isNotEmpty()
+          .allSatisfy(
+              error ->
+                  Assertions.assertThat(error.getMessage(null)).contains("cannot find symbol"));
+      Assertions.assertThat(writer.roots()).doesNotContain(PKG + ".OrderMappingImpl");
+    }
+
+    @Test
+    @DisplayName(
+        "a mix-in Gradle's incremental build reads from its class file holds nothing back for a type"
+            + " its own method names")
+    void aClassFileMixInHoldsNothingBack() throws IOException {
+      // javac never resolves again a type a class file names, though a round writes it, so a spec
+      // waiting for one there would wait for ever.
+      Supplier<List<Processor>> writer =
+          () -> List.of(new TypeWriter(Map.of("Helper", "public final class Helper {}")));
+      List<JavaFileObject> sources =
+          List.of(
+              source("Badge", "public record Badge(String id) {}"),
+              source("BadgeDto", "public record BadgeDto(String id) {}"),
+              source(
+                  "BadgeHelpers",
+                  """
+                  public interface BadgeHelpers {
+                    default Helper helper() {
+                      return null;
                     }
-                    """
-                        .formatted(leaf)),
-                MID,
-                JavaFileObjects.forSourceString(
-                    "com.library.Base",
-                    "package com.library;\n\npublic interface Base extends Mid {}\n"));
-    assertThat(library).succeeded();
-    return GeneratorTestHelper.classDirectoryWithout(
-        library, tmp.resolve("library"), "com.library.Mid", PKG + ".Later");
-  }
+                  }
+                  """),
+              source(
+                  "BadgeMapping",
+                  """
+                  @GenerateMapping
+                  public interface BadgeMapping extends BadgeHelpers, MappingSpec<Badge, BadgeDto> {}
+                  """));
 
-  /**
-   * A spec extending {@code Base}, whose mix-in methods it inherits at the type {@code Mid} binds.
-   */
-  private static final JavaFileObject ORDER_MAPPING_OVER_BASE =
-      source(
-          "OrderMapping",
-          """
-          @GenerateMapping
-          public interface OrderMapping extends com.library.Base, MappingSpec<Order, OrderDto> {}
-          """);
+      Reprocessing.Run fromSource =
+          Reprocessing.fromSource(tmp.resolve("source"), sources, List.of(), writer);
+      Reprocessing.Run fromClassNames =
+          Reprocessing.fromClassNames(tmp.resolve("class-names"), sources, List.of(), writer);
 
-  /** Writes {@code Later} in the first round, standing in for the processor that generates it. */
-  private static TypeWriter laterWriter() {
-    return new TypeWriter(Map.of("Later", "public record Later(String v) {}"));
-  }
-
-  @ParameterizedTest(name = "{0}")
-  @ValueSource(strings = {"ValidatedPrism<String, X>", "ValidatedPrism<X, String>"})
-  @DisplayName(
-      "a spec waits for a type a source interface behind a class file binds a mix-in's leaf to")
-  void aSpecWaitsForATypeBoundBehindAClassFile(String leaf) throws IOException {
-    Path library = libraryBindingBehindBase("default " + leaf + " id() { return null; }");
-    Compilation compilation =
-        compile(
-            laterWriter(),
-            List.of(),
-            List.of(library),
-            MID,
-            source("Order", "public record Order(String id) {}"),
-            source("OrderDto", "public record OrderDto(String id) {}"),
-            ORDER_MAPPING_OVER_BASE);
-
-    // Read against javac's placeholder, the leaf over Later would be taken for the String pair.
-    assertThat(compilation).succeededWithoutWarnings();
-    Assertions.assertThat(generatedSource(compilation, "OrderMappingImpl"))
-        .contains("new OrderDto(domain.id())")
-        .doesNotContain("id()::parse");
-  }
-
-  @Test
-  @DisplayName(
-      "a leaf over a type bound behind a class file gets the processor's refusal, not javac's")
-  void aLeafOverATypeBoundBehindAClassFileIsRefused() throws IOException {
-    Path library =
-        libraryBindingBehindBase("default ValidatedPrism<String, X> total() { return null; }");
-    Compilation compilation =
-        compile(
-            laterWriter(),
-            List.of(),
-            List.of(library),
-            MID,
-            source("Money", "public record Money(String amount, String currency) {}"),
-            source("Order", "public record Order(String id, Money total) {}"),
-            source("OrderDto", "public record OrderDto(String id, String total) {}"),
-            ORDER_MAPPING_OVER_BASE);
-
-    assertThat(compilation).failed();
-    assertOnlyRefusals(compilation);
-    assertThat(compilation)
-        .hadErrorContaining("target field 'OrderDto.total' has no usable source");
+      Assertions.assertThat(fromSource.generated())
+          .containsKey(PKG_PATH + "/BadgeMappingImpl.java");
+      Assertions.assertThat(fromClassNames).isEqualTo(fromSource);
+    }
   }
 
   @Test
@@ -2149,10 +2243,6 @@ class MappingProcessorRoundsTest {
     private static JavaFileObject inPackage(String pkg, String simpleName, String body) {
       return JavaFileObjects.forSourceString(
           "com.example." + pkg + "." + simpleName, "package com.example." + pkg + ";\n\n" + body);
-    }
-
-    private static List<String> errorsOf(Compilation compilation) {
-      return compilation.errors().stream().map(error -> error.getMessage(Locale.ROOT)).toList();
     }
   }
 }
