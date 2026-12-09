@@ -280,7 +280,7 @@ final class ClientMethods {
     Map<Element, Binding> bindings = bindingsOf(clientOf(method));
     Written current = new Written(method.element().getReturnType(), method.declaring());
     for (int index : path) {
-      current = bound(current, bindings);
+      current = followed(current, bindings);
       if (current.type().getKind() != TypeKind.DECLARED) {
         return current;
       }
@@ -290,15 +290,16 @@ final class ClientMethods {
       }
       current = new Written(arguments.get(index), current.writer());
     }
-    return bound(current, bindings);
+    return followed(current, bindings);
   }
 
   /**
-   * Every type the declaration of a method writes, each with the declaration that wrote it: its
-   * return type, its parameter types and the bounds of its own type parameters, each read as {@link
-   * #within} reads it.
+   * Every type the client restates from a method's declaration, as the declaration writes it: the
+   * return type, the parameter types and the bounds of the method's own type parameters, each read
+   * as {@link #withinAsWritten} reads it. Where one names a type variable an {@code extends} clause
+   * binds, what the clause writes is the clause's own, read where the clause is.
    */
-  static Stream<Written> writtenBy(ClientMethod method) {
+  static Stream<Written> restatedBy(ClientMethod method) {
     ExecutableElement element = method.element();
     TypeElement declaring = method.declaring();
     return Stream.of(
@@ -307,7 +308,7 @@ final class ClientMethods {
             element.getTypeParameters().stream()
                 .flatMap(parameter -> parameter.getBounds().stream()))
         .flatMap(types -> types)
-        .flatMap(type -> within(method, new Written(type, declaring)));
+        .flatMap(type -> withinAsWritten(new Written(type, declaring)));
   }
 
   /**
@@ -324,10 +325,10 @@ final class ClientMethods {
 
   /**
    * A type, then each type it is made of, depth first, as {@link #within(ClientMethod, Written)}
-   * reads them, following no binding: for a type that names no variable a clause binds, such as the
-   * bound of a client's own type parameter or an argument an {@code extends} clause writes.
+   * reads them, but as the type is written, following no clause. A variable it names stands for
+   * what a clause nearer the client writes, which a caller reading every clause reads there.
    */
-  static Stream<Written> within(Written written) {
+  static Stream<Written> withinAsWritten(Written written) {
     return within(written, Map.of());
   }
 
@@ -336,39 +337,41 @@ final class ClientMethods {
         Stream.of(written),
         bindingOf(written, bindings)
             .map(next -> within(next, bindings))
-            .orElseGet(() -> partsOf(written).flatMap(part -> within(part, bindings))));
+            .orElseGet(
+                () ->
+                    partsOf(written.type())
+                        .flatMap(part -> within(new Written(part, written.writer()), bindings))));
   }
 
   /**
-   * The types a type is made of, each written by the same declaration: its enclosing type, its type
-   * arguments, an array's component, or a wildcard's bounds. javac keeps the type arguments of a
-   * type it could not resolve, so they are read too.
+   * The types a type is made of: its enclosing type, its type arguments, an array's component, a
+   * wildcard's bounds, or an intersection's arms. javac keeps the type arguments of a type it could
+   * not resolve, so they are read too. A type variable's bounds are not, as they belong to its
+   * declaration, and a recursive bound such as {@code <X extends Comparable<X>>} would lead back to
+   * it.
    */
-  private static Stream<Written> partsOf(Written written) {
-    TypeMirror type = written.type();
-    Stream<TypeMirror> parts =
-        switch (type.getKind()) {
-          case DECLARED, ERROR ->
-              Stream.concat(
-                  Stream.of(((DeclaredType) type).getEnclosingType())
-                      .filter(enclosing -> enclosing.getKind() == TypeKind.DECLARED),
-                  ((DeclaredType) type).getTypeArguments().stream().map(TypeMirror.class::cast));
-          case ARRAY -> Stream.of(((ArrayType) type).getComponentType());
-          case WILDCARD ->
-              Stream.of(
-                      ((WildcardType) type).getExtendsBound(),
-                      ((WildcardType) type).getSuperBound())
-                  .filter(Objects::nonNull);
-          default -> Stream.empty();
-        };
-    return parts.map(part -> new Written(part, written.writer()));
+  private static Stream<TypeMirror> partsOf(TypeMirror type) {
+    return switch (type.getKind()) {
+      case DECLARED, ERROR ->
+          Stream.concat(
+              Stream.of(((DeclaredType) type).getEnclosingType())
+                  .filter(enclosing -> enclosing.getKind() == TypeKind.DECLARED),
+              ((DeclaredType) type).getTypeArguments().stream().map(TypeMirror.class::cast));
+      case ARRAY -> Stream.of(((ArrayType) type).getComponentType());
+      case WILDCARD ->
+          Stream.of(((WildcardType) type).getExtendsBound(), ((WildcardType) type).getSuperBound())
+              .filter(Objects::nonNull);
+      case INTERSECTION ->
+          ((IntersectionType) type).getBounds().stream().map(TypeMirror.class::cast);
+      default -> Stream.empty();
+    };
   }
 
   /**
    * What stands in place of a type variable an {@code extends} clause binds, with the clause's
    * interface, following each binding to a variable in turn; any other type as it is.
    */
-  private static Written bound(Written written, Map<Element, Binding> bindings) {
+  private static Written followed(Written written, Map<Element, Binding> bindings) {
     Written current = written;
     for (Optional<Written> next = bindingOf(current, bindings);
         next.isPresent();
@@ -396,10 +399,10 @@ final class ClientMethods {
    * type parameter to, the first binding of a parameter kept. A raw clause binds nothing.
    *
    * <p>A clause names only the variables of the interface it belongs to, which a clause nearer the
-   * client binds in turn, so following the bindings from any variable ends; {@link #bound} needs no
-   * guard. The naming walk in {@link TypeNames} reads the same clauses and keeps the guard against
-   * a cycle that its original in {@code hkj-processor} has, where a spec's clauses can bind each
-   * way round.
+   * client binds in turn, so following the bindings from any variable ends; {@link #followed} needs
+   * no guard. The naming walk in {@link TypeNames} reads the same clauses and keeps the guard
+   * against a cycle that its original in {@code hkj-processor} has, where a spec's clauses can bind
+   * each way round.
    */
   private static Map<Element, Binding> bindingsOf(TypeElement client) {
     Map<Element, Binding> bindings = new HashMap<>();
@@ -459,32 +462,11 @@ final class ClientMethods {
         .findFirst();
   }
 
-  /**
-   * Every type variable a type names, at any depth: in its type arguments, its enclosing type, an
-   * array's component, a wildcard's bounds and an intersection's arms. A variable's own bounds are
-   * not followed, as they belong to its declaration, and a recursive bound such as {@code <X
-   * extends Comparable<X>>} would lead back to it.
-   */
+  /** Every type variable a type names, at any depth, through the parts {@link #partsOf} reads. */
   private static Stream<TypeVariable> typeVariablesIn(TypeMirror type) {
-    return switch (type.getKind()) {
-      case TYPEVAR -> Stream.of((TypeVariable) type);
-      case DECLARED -> {
-        DeclaredType declared = (DeclaredType) type;
-        yield Stream.concat(
-                Stream.of(declared.getEnclosingType()), declared.getTypeArguments().stream())
-            .flatMap(ClientMethods::typeVariablesIn);
-      }
-      case ARRAY -> typeVariablesIn(((ArrayType) type).getComponentType());
-      case WILDCARD -> {
-        WildcardType wildcard = (WildcardType) type;
-        yield Stream.of(wildcard.getExtendsBound(), wildcard.getSuperBound())
-            .filter(Objects::nonNull)
-            .flatMap(ClientMethods::typeVariablesIn);
-      }
-      case INTERSECTION ->
-          ((IntersectionType) type).getBounds().stream().flatMap(ClientMethods::typeVariablesIn);
-      default -> Stream.empty();
-    };
+    return type.getKind() == TypeKind.TYPEVAR
+        ? Stream.of((TypeVariable) type)
+        : partsOf(type).flatMap(ClientMethods::typeVariablesIn);
   }
 
   /** Whether a type variable is one a method declares, rather than a class or an interface. */

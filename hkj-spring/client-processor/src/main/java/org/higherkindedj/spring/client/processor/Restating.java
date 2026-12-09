@@ -60,7 +60,7 @@ record Restating(ClassFiles classFiles) {
    * @param type the type as its writer names it
    * @param writer the declaration naming it: a method, for a type its signature or annotations
    *     name; or a type, for one the bounds of its type parameters, its {@code extends} clause or
-   *     its annotations name, or one a method it declares names, as {@link ClientMethods#writerOf}
+   *     its annotations name, or one a method it declares names, as {@link ClientMethods#writtenAt}
    *     finds it
    * @return the decision
    */

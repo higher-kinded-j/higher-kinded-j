@@ -777,12 +777,12 @@ class HkjHttpClientProcessorClasspathTest {
         "a bound of the method's type parameter",
         "<X extends com.upstream.errors.Gone> EitherPath<ApiErr, UserDto> getUser(@PathVariable"
             + " String id);",
-        "the bounds of type parameter X"),
+        "a bound of type parameter X"),
     NESTED_BOUND(
         "a type argument of a bound",
         "<X extends java.util.List<com.upstream.errors.Gone>> EitherPath<ApiErr, UserDto> getUser("
             + "@PathVariable String id);",
-        "the bounds of type parameter X");
+        "a bound of type parameter X");
 
     private final String description;
     private final String method;
@@ -816,8 +816,7 @@ class HkjHttpClientProcessorClasspathTest {
             "'getUser', inherited from 'BaseApi': @HkjHttpClient cannot restate "
                 + missing.place
                 + ": com.upstream.errors.Gone is not on this compilation's classpath; add the"
-                + " dependency that declares it, or redeclare 'getUser' on ChildApi as the client"
-                + " should have it.")
+                + " dependency that declares it.")
         .inFile(CHILD);
     assertThat(compilation).hadErrorCount(1);
   }
@@ -863,8 +862,7 @@ class HkjHttpClientProcessorClasspathTest {
         .hadErrorContaining(
             "'getUser', inherited from 'BaseApi': @HkjHttpClient cannot restate the success type:"
                 + " com.upstream.errors.Gone is not on this compilation's classpath; add the"
-                + " dependency that declares it, or redeclare 'getUser' on ChildApi as the client"
-                + " should have it.")
+                + " dependency that declares it.")
         .inFile(child);
     assertThat(compilation).hadErrorCount(1);
   }
@@ -925,6 +923,112 @@ class HkjHttpClientProcessorClasspathTest {
                 + " parameter 'body': com.upstream.errors.Gone is not on this compilation's"
                 + " classpath")
         .inFile(child);
+    assertThat(compilation).hadErrorCount(2);
+  }
+
+  @Test
+  @DisplayName("an error type a jar binds on a base in source is refused, as the jar writes it")
+  void anErrorTypeAJarBindsOnABaseInSourceIsRefused() throws IOException {
+    // BaseApi is in source here, but the jar's UserBaseApi binds its E: the class file writes the
+    // type, so no round can bring it, though the declaration naming E is source.
+    Path base =
+        baseModule(
+            "<E, T>",
+            """
+              @GetExchange("/{id}")
+              EitherPath<E, T> getUser(@PathVariable String id);
+            """,
+            JavaFileObjects.forSourceString(
+                "com.upstream.UserBaseApi",
+                """
+                package com.upstream;
+
+                public interface UserBaseApi extends BaseApi<com.upstream.errors.Gone, UserDto> {}
+                """));
+    Files.delete(base.resolve("com/upstream/errors/Gone.class"));
+    Files.delete(base.resolve("com/upstream/BaseApi.class"));
+    JavaFileObject baseApi =
+        baseSources(
+                "<E, T>",
+                """
+                  @GetExchange("/{id}")
+                  EitherPath<E, T> getUser(@PathVariable String id);
+                """)
+            .getLast();
+    JavaFileObject child =
+        JavaFileObjects.forSourceString(
+            "com.downstream.ChildApi",
+            """
+            package com.downstream;
+
+            import com.upstream.UserBaseApi;
+            import org.higherkindedj.spring.client.HkjHttpClient;
+            import org.springframework.web.service.annotation.HttpExchange;
+
+            @HttpExchange("/users")
+            @HkjHttpClient
+            public interface ChildApi extends UserBaseApi {}
+            """);
+    Compilation compilation = compiler(base).compile(baseApi, child);
+
+    assertThat(compilation).failed();
+    assertThat(compilation)
+        .hadErrorContaining(
+            "'getUser', inherited from 'BaseApi': @HkjHttpClient error type"
+                + " com.upstream.errors.Gone is not on this compilation's classpath; add the"
+                + " dependency that declares it.")
+        .inFile(child);
+    assertThat(compilation).hadErrorCount(1);
+  }
+
+  @Test
+  @DisplayName("an interface a source interface behind a jar's interface extends is waited for")
+  void anInterfaceASourceInterfaceBehindAJarExtendsIsWaitedFor() throws IOException {
+    // The jar's UserBaseApi extends Middle, which this compilation has in source, and Middle
+    // extends an interface no round brings. The client would inherit its methods, so it waits for
+    // it, as for any name source writes.
+    JavaFileObject middle =
+        JavaFileObjects.forSourceString(
+            "com.upstream.Middle",
+            "package com.upstream; public interface Middle extends com.upstream.Later {}");
+    Path base =
+        baseModule(
+            "",
+            """
+              @GetExchange("/{id}")
+              EitherPath<ApiErr, UserDto> getUser(@PathVariable String id);
+            """,
+            JavaFileObjects.forSourceString(
+                "com.upstream.Later", "package com.upstream; public interface Later {}"),
+            middle,
+            JavaFileObjects.forSourceString(
+                "com.upstream.UserBaseApi",
+                "package com.upstream; public interface UserBaseApi extends BaseApi, Middle {}"));
+    Files.delete(base.resolve("com/upstream/Later.class"));
+    Files.delete(base.resolve("com/upstream/Middle.class"));
+    JavaFileObject child =
+        JavaFileObjects.forSourceString(
+            "com.downstream.ChildApi",
+            """
+            package com.downstream;
+
+            import com.upstream.UserBaseApi;
+            import org.higherkindedj.spring.client.HkjHttpClient;
+            import org.springframework.web.service.annotation.HttpExchange;
+
+            @HttpExchange("/users")
+            @HkjHttpClient
+            public interface ChildApi extends UserBaseApi {}
+            """);
+    Compilation compilation = compiler(base).compile(middle, child);
+
+    assertThat(compilation).failed();
+    assertThat(compilation)
+        .hadErrorContaining(
+            "@HkjHttpClient generated nothing for ChildApi, as no round of this compilation"
+                + " resolved what it names: com.upstream.Later.")
+        .inFile(child);
+    assertThat(compilation).hadErrorContaining("cannot find symbol").inFile(middle);
     assertThat(compilation).hadErrorCount(2);
   }
 
