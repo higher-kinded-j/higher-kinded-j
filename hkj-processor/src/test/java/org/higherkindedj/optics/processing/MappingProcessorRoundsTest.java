@@ -13,10 +13,12 @@ import java.io.Writer;
 import java.nio.file.Path;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.Supplier;
 import java.util.stream.Stream;
 import javax.annotation.processing.AbstractProcessor;
 import javax.annotation.processing.Processor;
@@ -45,6 +47,9 @@ import org.junit.jupiter.params.provider.EnumSource;
 class MappingProcessorRoundsTest {
 
   private static final String PKG = "com.example.rounds";
+
+  /** {@link #PKG} as a path, where a reprocessed build keys the sources it generated. */
+  private static final String PKG_PATH = PKG.replace('.', '/');
 
   private static final String IMPORTS =
       """
@@ -185,6 +190,27 @@ class MappingProcessorRoundsTest {
         name,
         "@GenerateMapping\npublic interface %s extends MappingSpec<%s, %s> {}\n"
             .formatted(name, domain, wire));
+  }
+
+  /**
+   * A spec mapping one pair, with a default helper whose return type is {@code named}: the Impl
+   * inherits it, so classification reads what it names.
+   */
+  private static JavaFileObject naming(String name, String domain, String wire, String named) {
+    return source(name, namingBody(name, domain, wire, named));
+  }
+
+  /** {@link #naming}'s declaration, for a source of its own imports. */
+  private static String namingBody(String name, String domain, String wire, String named) {
+    return """
+        @GenerateMapping
+        public interface %1$s extends MappingSpec<%2$s, %3$s> {
+          default %4$s helper() {
+            return null;
+          }
+        }
+        """
+        .formatted(name, domain, wire, named);
   }
 
   private static Compilation compile(Map<String, String> generated, JavaFileObject... sources) {
@@ -405,6 +431,39 @@ class MappingProcessorRoundsTest {
   }
 
   @Test
+  @DisplayName(
+      "a spec Gradle's incremental build hands over by name is generated as from source, naming in"
+          + " a static helper a type another processor writes")
+  void aHandedOverSpecNamingAWrittenTypeInAStaticHelperIsGenerated() throws IOException {
+    // javac never resolves again a type a class file names, though a round writes it; a static
+    // helper is not read, so the spec read from its class file does not wait for ever.
+    Supplier<List<Processor>> writer =
+        () -> List.of(new TypeWriter(Map.of("Helper", "public final class Helper {}")));
+    List<JavaFileObject> sources =
+        List.of(
+            source("Badge", "public record Badge(String id) {}"),
+            source("BadgeDto", "public record BadgeDto(String id) {}"),
+            source(
+                "BadgeMapping",
+                """
+                @GenerateMapping
+                public interface BadgeMapping extends MappingSpec<Badge, BadgeDto> {
+                  static Helper helper() {
+                    return null;
+                  }
+                }
+                """));
+
+    Reprocessing.Run fromSource =
+        Reprocessing.fromSource(tmp.resolve("source"), sources, List.of(), writer);
+    Reprocessing.Run fromClassNames =
+        Reprocessing.fromClassNames(tmp.resolve("class-names"), sources, List.of(), writer);
+
+    Assertions.assertThat(fromSource.generated()).containsKey(PKG_PATH + "/BadgeMappingImpl.java");
+    Assertions.assertThat(fromClassNames).isEqualTo(fromSource);
+  }
+
+  @Test
   @DisplayName("a merge naming a generated type, or nesting a mapping that waits, waits too")
   void aMergeWaits() {
     Compilation compilation =
@@ -500,8 +559,13 @@ class MappingProcessorRoundsTest {
                     return ContactMappingImpl.INSTANCE;
                   }
 
-                  // and by its qualified name
-                  static com.example.rounds.ContactMappingImpl qualified() {
+                  // and in default methods, which the Impl inherits, so the processor reads them,
+                  // by its simple name and by its qualified name
+                  default ContactMappingImpl same() {
+                    return ContactMappingImpl.INSTANCE;
+                  }
+
+                  default com.example.rounds.ContactMappingImpl qualified() {
                     return ContactMappingImpl.INSTANCE;
                   }
                 }
@@ -1066,6 +1130,923 @@ class MappingProcessorRoundsTest {
               });
       Assertions.assertThat(writer.roots())
           .doesNotContainAnyElementsOf(later.impls.stream().map(impl -> PKG + "." + impl).toList());
+    }
+  }
+
+  /**
+   * A place a spec's classification reads the type written there, set to the Impl another spec is
+   * generated as. Read before that Impl is written, javac's placeholder for it passes for any type,
+   * and an Impl generated against it would not compile.
+   */
+  enum ImplPlace {
+    DOMAIN_COMPONENT(
+        "a domain component, beside a String wire component",
+        Optional.empty(),
+        source("Holder", "public record Holder(String id, ContactMappingImpl m) {}"),
+        source("HolderDto", "public record HolderDto(String id, String m) {}"),
+        spec("HolderMapping", "Holder", "HolderDto")),
+    WIRE_COMPONENT(
+        "a wire component, beside a String domain component",
+        Optional.empty(),
+        source("Holder", "public record Holder(String id, String m) {}"),
+        source("HolderDto", "public record HolderDto(String id, ContactMappingImpl m) {}"),
+        spec("HolderMapping", "Holder", "HolderDto")),
+    LIST_ELEMENT(
+        "a domain list's element, beside a list of String",
+        Optional.empty(),
+        source("Holder", "public record Holder(String id, List<ContactMappingImpl> m) {}"),
+        source("HolderDto", "public record HolderDto(String id, List<String> m) {}"),
+        spec("HolderMapping", "Holder", "HolderDto")),
+    BEAN_PROPERTY(
+        "a wire bean's property, beside a String domain component",
+        Optional.empty(),
+        source("Holder", "public record Holder(String id, String m) {}"),
+        source(
+            "HolderDto",
+            """
+            public class HolderDto {
+              private String id;
+              private ContactMappingImpl m;
+
+              public String getId() {
+                return id;
+              }
+
+              public void setId(String id) {
+                this.id = id;
+              }
+
+              public ContactMappingImpl getM() {
+                return m;
+              }
+
+              public void setM(ContactMappingImpl m) {
+                this.m = m;
+              }
+            }
+            """),
+        spec("HolderMapping", "Holder", "HolderDto")),
+    LEAF_DOMAIN_SIDE(
+        "the domain side of a default leaf named after a String component",
+        Optional.of("BadgeMappingImpl"),
+        source("Badge", "public record Badge(String id) {}"),
+        source("BadgeDto", "public record BadgeDto(String id) {}"),
+        source(
+            "BadgeMapping",
+            """
+            @GenerateMapping
+            public interface BadgeMapping extends MappingSpec<Badge, BadgeDto> {
+              default ValidatedPrism<String, ContactMappingImpl> id() {
+                return null;
+              }
+            }
+            """)),
+    LEAF_WIRE_SIDE(
+        "the wire side of a default leaf named after a String component",
+        Optional.of("BadgeMappingImpl"),
+        source("Badge", "public record Badge(String id) {}"),
+        source("BadgeDto", "public record BadgeDto(String id) {}"),
+        source(
+            "BadgeMapping",
+            """
+            @GenerateMapping
+            public interface BadgeMapping extends MappingSpec<Badge, BadgeDto> {
+              default ValidatedPrism<ContactMappingImpl, String> id() {
+                return null;
+              }
+            }
+            """)),
+    PAIR_TYPE_ARGUMENT(
+        "a type argument of the spec's own pair, beside a spec over another instantiation",
+        Optional.empty(),
+        PAGE,
+        PAGE_DTO,
+        source(
+            "ImplPageMapping",
+            """
+            @GenerateMapping
+            public interface ImplPageMapping
+                extends MappingSpec<Page<ContactMappingImpl>, PageDto<ContactMappingImpl>> {}
+            """),
+        source("Catalog", "public record Catalog(String id, Page<String> page) {}"),
+        source("CatalogDto", "public record CatalogDto(String id, PageDto<String> page) {}"),
+        spec("CatalogMapping", "Catalog", "CatalogDto")),
+    MERGE_SOURCE_COMPONENT(
+        "a merge source's component, beside a String target component",
+        Optional.empty(),
+        NAMED,
+        source("Extra", "public record Extra(ContactMappingImpl m) {}"),
+        source("Label", "public record Label(String id, String m) {}"),
+        source(
+            "LabelAssembly",
+            """
+            @GenerateMerge
+            public interface LabelAssembly {
+              Validated<NonEmptyList<FieldError>, Label> assemble(Named named, Extra extra);
+            }
+            """));
+
+    private final String description;
+    private final Optional<String> generated;
+    private final List<JavaFileObject> sources;
+
+    /**
+     * @param generated the Impl the naming spec is generated as, where it is generated; where it is
+     *     not, the processor refuses the spec
+     */
+    ImplPlace(String description, Optional<String> generated, JavaFileObject... sources) {
+      this.description = description;
+      this.generated = generated;
+      this.sources = List.of(sources);
+    }
+
+    @Override
+    public String toString() {
+      return description;
+    }
+  }
+
+  @Nested
+  @DisplayName("A spec naming the Impl another spec is generated as")
+  class AnotherSpecsImpl {
+
+    /** The contact pair and its spec, generated as the {@code ContactMappingImpl} named here. */
+    private static final List<JavaFileObject> CONTACT_SPEC =
+        List.of(CONTACT, CONTACT_DTO, spec("ContactMapping", "Contact", "ContactDto"));
+
+    private static final JavaFileObject BADGE =
+        source("Badge", "public record Badge(String id) {}");
+
+    private static final JavaFileObject BADGE_DTO =
+        source("BadgeDto", "public record BadgeDto(String id) {}");
+
+    private static final JavaFileObject NOTE = source("Note", "public record Note(String note) {}");
+
+    private static final JavaFileObject LABEL =
+        source("Label", "public record Label(String id, String note) {}");
+
+    private static final JavaFileObject NAMED_DTO =
+        source("NamedDto", "public record NamedDto(String id) {}");
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(ImplPlace.class)
+    @DisplayName(
+        "a spec waits for the Impl, and is classified as it is with that Impl on the classpath")
+    void aSpecIsClassifiedAgainstTheWrittenImpl(ImplPlace place) throws IOException {
+      Compilation beside =
+          compile(
+              Map.of(),
+              Stream.concat(CONTACT_SPEC.stream(), place.sources.stream())
+                  .toArray(JavaFileObject[]::new));
+      Compilation library = compile(Map.of(), CONTACT_SPEC.toArray(JavaFileObject[]::new));
+      assertThat(library).succeededWithoutWarnings();
+      Compilation onClasspath =
+          compile(
+              new TypeWriter(Map.of()),
+              List.of(),
+              List.of(GeneratorTestHelper.classDirectory(library, tmp.resolve("library"))),
+              place.sources.toArray(JavaFileObject[]::new));
+
+      place.generated.ifPresentOrElse(
+          impl -> {
+            assertThat(beside).succeededWithoutWarnings();
+            assertThat(onClasspath).succeededWithoutWarnings();
+            Assertions.assertThat(generatedSource(beside, impl))
+                .isEqualTo(generatedSource(onClasspath, impl));
+          },
+          () ->
+              // the processor's own refusal, in place of javac's errors in an Impl generated
+              // against the placeholder
+              Assertions.assertThat(errorsOf(beside))
+                  .isNotEmpty()
+                  .allSatisfy(error -> Assertions.assertThat(error).startsWith("@Generate"))
+                  .isEqualTo(errorsOf(onClasspath)));
+    }
+
+    @Nested
+    @DisplayName("The specs generated, in the round after the Impl they wait for")
+    class Generated {
+      @Test
+      @DisplayName("a spec naming it in a helper waits a round, and is generated")
+      void aSpecNamingItInAHelperIsGenerated() {
+        Compilation compilation =
+            compile(
+                Map.of(),
+                CONTACT,
+                CONTACT_DTO,
+                spec("ContactMapping", "Contact", "ContactDto"),
+                BADGE,
+                BADGE_DTO,
+                source(
+                    "BadgeMapping",
+                    """
+                    @GenerateMapping
+                    public interface BadgeMapping extends MappingSpec<Badge, BadgeDto> {
+                      static ContactMappingImpl contacts() {
+                        return ContactMappingImpl.INSTANCE;
+                      }
+
+                      default ContactMappingImpl sameContacts() {
+                        return ContactMappingImpl.INSTANCE;
+                      }
+                    }
+                    """));
+
+        assertThat(compilation).succeededWithoutWarnings();
+        Assertions.assertThat(generatedSource(compilation, "BadgeMappingImpl"))
+            .contains("new BadgeDto(domain.id())");
+      }
+
+      @Test
+      @DisplayName("specs naming each other's Impl in static or private helpers are each generated")
+      void specsNamingEachOthersImplInStaticOrPrivateHelpersAreGenerated() {
+        // The Impl inherits neither, so classification never reads what they name.
+        Compilation compilation =
+            compile(
+                Map.of(),
+                CONTACT,
+                CONTACT_DTO,
+                source(
+                    "ContactMapping",
+                    """
+                    @GenerateMapping
+                    public interface ContactMapping extends MappingSpec<Contact, ContactDto> {
+                      static BadgeMappingImpl badges() {
+                        return BadgeMappingImpl.INSTANCE;
+                      }
+                    }
+                    """),
+                BADGE,
+                BADGE_DTO,
+                source(
+                    "BadgeMapping",
+                    """
+                    @GenerateMapping
+                    public interface BadgeMapping extends MappingSpec<Badge, BadgeDto> {
+                      private ContactMappingImpl contacts() {
+                        return ContactMappingImpl.INSTANCE;
+                      }
+                    }
+                    """));
+
+        assertThat(compilation).succeededWithoutWarnings();
+        Assertions.assertThat(generatedSource(compilation, "ContactMappingImpl"))
+            .contains("INSTANCE");
+        Assertions.assertThat(generatedSource(compilation, "BadgeMappingImpl"))
+            .contains("INSTANCE");
+      }
+
+      @Test
+      @DisplayName("a merge's static helper naming a mapping's Impl does not hold the merge back")
+      void aMergesStaticHelperDoesNotHoldItBack() {
+        // The mapping waits for the merge's Impl, which its default helper names, and the merge,
+        // whose static helper the Impl does not inherit, is generated first.
+        Compilation compilation =
+            compile(
+                Map.of(),
+                CONTACT,
+                CONTACT_DTO,
+                naming("ContactMapping", "Contact", "ContactDto", "LabelAssemblyImpl"),
+                NAMED,
+                NOTE,
+                LABEL,
+                source(
+                    "LabelAssembly",
+                    """
+                    @GenerateMerge
+                    public interface LabelAssembly {
+                      Label assemble(Named named, Note note);
+
+                      static ContactMappingImpl contacts() {
+                        return ContactMappingImpl.INSTANCE;
+                      }
+                    }
+                    """));
+
+        assertThat(compilation).succeededWithoutWarnings();
+        Assertions.assertThat(generatedSource(compilation, "ContactMappingImpl"))
+            .contains("INSTANCE");
+        Assertions.assertThat(generatedSource(compilation, "LabelAssemblyImpl"))
+            .contains("assemble");
+      }
+
+      @Test
+      @DisplayName("a spec naming the Impl of a spec nesting it is generated after that spec")
+      void aSpecNamingTheImplOfASpecNestingItIsGenerated() {
+        // The line mapping waits only for the order mapping's Impl, so it registers, and the order
+        // mapping nests it in the first round.
+        Compilation compilation =
+            compile(
+                Map.of(),
+                source("Line", "public record Line(String sku) {}"),
+                source("LineDto", "public record LineDto(String sku) {}"),
+                naming("LineMapping", "Line", "LineDto", "OrderMappingImpl"),
+                source("Order", "public record Order(String id, Line line) {}"),
+                source("OrderDto", "public record OrderDto(String id, LineDto line) {}"),
+                spec("OrderMapping", "Order", "OrderDto"));
+
+        assertThat(compilation).succeededWithoutWarnings();
+        Assertions.assertThat(generatedSource(compilation, "OrderMappingImpl"))
+            .contains("LineMappingImpl.INSTANCE.asValidatedPrism()");
+        Assertions.assertThat(generatedSource(compilation, "LineMappingImpl")).contains("INSTANCE");
+      }
+
+      @Test
+      @DisplayName("a mapping naming the Impl of a merge nesting it is generated after that merge")
+      void aMappingNamingTheImplOfAMergeNestingItIsGenerated() {
+        Compilation compilation =
+            compile(
+                Map.of(),
+                CONTACT,
+                CONTACT_DTO,
+                naming("ContactMapping", "Contact", "ContactDto", "CardAssemblyImpl"),
+                NAMED,
+                REACHED,
+                CARD,
+                source("CardAssembly", CARD_ASSEMBLY));
+
+        assertThat(compilation).succeededWithoutWarnings();
+        Assertions.assertThat(generatedSource(compilation, "CardAssemblyImpl"))
+            .contains("ContactMappingImpl.INSTANCE");
+        Assertions.assertThat(generatedSource(compilation, "ContactMappingImpl"))
+            .contains("INSTANCE");
+      }
+
+      @Test
+      @DisplayName(
+          "specs sharing a domain type do not wait for each other, one naming the other's Impl")
+      void specsSharingADomainTypeDoNotWaitForEachOther() {
+        // Each names its own domain, which the other maps too; neither nests the other.
+        Compilation compilation =
+            compile(
+                Map.of(),
+                source("Order", "public record Order(String id) {}"),
+                source("OrderSummary", "public record OrderSummary(String id) {}"),
+                source("OrderDetail", "public record OrderDetail(String id) {}"),
+                spec("OrderSummaryMapping", "Order", "OrderSummary"),
+                naming("OrderDetailMapping", "Order", "OrderDetail", "OrderSummaryMappingImpl"));
+
+        assertThat(compilation).succeededWithoutWarnings();
+        Assertions.assertThat(generatedSource(compilation, "OrderDetailMappingImpl"))
+            .contains("INSTANCE");
+      }
+
+      @Test
+      @DisplayName(
+          "specs chained through one type do not wait for each other, one naming the other's Impl")
+      void specsChainedThroughATypeDoNotWaitForEachOther() {
+        // One maps to the wire the other maps from; neither nests the other.
+        Compilation compilation =
+            compile(
+                Map.of(),
+                source("Order", "public record Order(String id) {}"),
+                source("OrderDto", "public record OrderDto(String id) {}"),
+                source("OrderView", "public record OrderView(String id) {}"),
+                naming("OrderMapping", "Order", "OrderDto", "OrderViewMappingImpl"),
+                spec("OrderViewMapping", "OrderDto", "OrderView"));
+
+        assertThat(compilation).succeededWithoutWarnings();
+        Assertions.assertThat(generatedSource(compilation, "OrderMappingImpl"))
+            .contains("INSTANCE");
+      }
+
+      @Test
+      @DisplayName(
+          "specs sharing a domain type do not wait for each other, one importing the other's Impl")
+      void specsSharingADomainTypeDoNotWaitForEachOtherAcrossPackages() {
+        // javac leaves the imported name unqualified, so it is taken for the other spec's Impl by
+        // its simple name, and the spec importing it holds no spec sharing its domain back.
+        Compilation compilation =
+            compile(
+                Map.of(),
+                inPackage("a", "Order", "public record Order(String id) {}"),
+                inPackage("a", "OrderSummary", "public record OrderSummary(String id) {}"),
+                inPackage(
+                    "a",
+                    "OrderSummaryMapping",
+                    """
+                    import org.higherkindedj.optics.annotations.GenerateMapping;
+                    import org.higherkindedj.optics.annotations.MappingSpec;
+
+                    @GenerateMapping
+                    public interface OrderSummaryMapping extends MappingSpec<Order, OrderSummary> {}
+                    """),
+                inPackage("b", "OrderDetail", "public record OrderDetail(String id) {}"),
+                inPackage(
+                    "b",
+                    "OrderDetailMapping",
+                    "import com.example.a.Order;\nimport com.example.a.OrderSummaryMappingImpl;\n"
+                        + namingSpec(
+                            "OrderDetailMapping",
+                            "Order",
+                            "OrderDetail",
+                            "OrderSummaryMappingImpl")));
+
+        assertThat(compilation).succeededWithoutWarnings();
+      }
+
+      @Test
+      @DisplayName(
+          "a spec importing its own Impl through a mix-in of another package does not wait")
+      void aSpecImportingItsOwnImplThroughAMixInDoesNotWait() {
+        Compilation compilation =
+            compile(
+                Map.of(),
+                inPackage("a", "Contact", "public record Contact(String name) {}"),
+                inPackage("a", "ContactDto", "public record ContactDto(String name) {}"),
+                inPackage(
+                    "c",
+                    "Contacts",
+                    """
+                    import com.example.a.ContactMappingImpl;
+
+                    public interface Contacts {
+                      default ContactMappingImpl same() {
+                        return null;
+                      }
+                    }
+                    """),
+                inPackage(
+                    "a",
+                    "ContactMapping",
+                    """
+                    import com.example.c.Contacts;
+                    import org.higherkindedj.optics.annotations.GenerateMapping;
+                    import org.higherkindedj.optics.annotations.MappingSpec;
+
+                    @GenerateMapping
+                    public interface ContactMapping extends Contacts, MappingSpec<Contact, ContactDto> {}
+                    """));
+
+        assertThat(compilation).succeededWithoutWarnings();
+      }
+
+      @Test
+      @DisplayName(
+          "a mapping naming a merge's Impl, met in the same round, blocks no spec nesting it")
+      void aMappingNamingAMergesImplBlocksNoSpecNestingIt() {
+        // The mapping processor runs first in a round, so it records the round's merges itself, to
+        // take the merge's Impl for one rather than a type another processor writes.
+        Compilation compilation =
+            compile(
+                Map.of(),
+                CONTACT,
+                CONTACT_DTO,
+                naming("ContactMapping", "Contact", "ContactDto", "LabelAssemblyImpl"),
+                NAMED,
+                NOTE,
+                LABEL,
+                source(
+                    "LabelAssembly",
+                    """
+                    @GenerateMerge
+                    public interface LabelAssembly {
+                      Label assemble(Named named, Note note);
+
+                      default CardMappingImpl cards() {
+                        return null;
+                      }
+                    }
+                    """),
+                CARD,
+                source("CardDto", "public record CardDto(String id, ContactDto contact) {}"),
+                spec("CardMapping", "Card", "CardDto"));
+
+        assertThat(compilation).succeededWithoutWarnings();
+        Assertions.assertThat(generatedSource(compilation, "CardMappingImpl"))
+            .contains("ContactMappingImpl.INSTANCE.asValidatedPrism()");
+      }
+
+      @Test
+      @DisplayName(
+          "a spec waiting for another spec's Impl is nested with the halves it is generated with")
+      void aWaitingSpecIsNestedWithItsHalves() {
+        // The line mapping registers while it waits, with the two halves the pet mapping's
+        // read-only id gives it, and the order mapping nests it so in the first round.
+        Compilation compilation =
+            compile(
+                Map.of(),
+                source("Pet", "public record Pet(Long id, String name) {}"),
+                source(
+                    "PetModel",
+                    """
+                    public class PetModel {
+                      private Long id;
+                      private String name;
+
+                      public Long getId() {
+                        return id;
+                      }
+
+                      public String getName() {
+                        return name;
+                      }
+
+                      public void setName(String name) {
+                        this.name = name;
+                      }
+                    }
+                    """),
+                source(
+                    "PetMapping",
+                    """
+                    import org.higherkindedj.optics.annotations.ReadOnly;
+
+                    @GenerateMapping
+                    public interface PetMapping extends MappingSpec<Pet, PetModel> {
+                      @ReadOnly
+                      Long id();
+                    }
+                    """),
+                source("Line", "public record Line(String sku, Pet pet) {}"),
+                source("LineDto", "public record LineDto(String sku, PetModel pet) {}"),
+                naming("LineMapping", "Line", "LineDto", "OrderMappingImpl"),
+                source("Order", "public record Order(String id, Line line) {}"),
+                source("OrderDto", "public record OrderDto(String id, LineDto line) {}"),
+                spec("OrderMapping", "Order", "OrderDto"));
+
+        assertThat(compilation).succeeded();
+        Assertions.assertThat(generatedSource(compilation, "OrderMappingImpl"))
+            .contains("LineMappingImpl.INSTANCE.asValidatedBuild()")
+            .contains("LineMappingImpl.INSTANCE.asValidatedParse()");
+        Assertions.assertThat(generatedSource(compilation, "LineMappingImpl"))
+            .contains("asValidatedBuild()")
+            .doesNotContain("asValidatedPrism()");
+      }
+    }
+
+    @Nested
+    @DisplayName("The specs that wait for each other, or for one never generated")
+    class Reported {
+      @Test
+      @DisplayName(
+          "specs naming each other's Impl generate nothing and say so, as does a spec naming theirs")
+      void specsNamingEachOthersImplSaySo() {
+        TypeWriter writer = new TypeWriter(Map.of());
+        Compilation compilation =
+            compile(
+                writer,
+                List.of(),
+                List.of(),
+                CONTACT,
+                CONTACT_DTO,
+                naming("ContactMapping", "Contact", "ContactDto", "BadgeMappingImpl"),
+                BADGE,
+                BADGE_DTO,
+                naming("BadgeMapping", "Badge", "BadgeDto", PKG + ".ContactMappingImpl"),
+                NAMED,
+                NAMED_DTO,
+                naming("NamedMapping", "Named", "NamedDto", "ContactMappingImpl"),
+                // a qualified name no spec's Impl has is javac's error alone
+                source("Gone", "public record Gone(String id) {}"),
+                source("GoneDto", "public record GoneDto(String id) {}"),
+                naming("GoneMapping", "Gone", "GoneDto", "com.example.gone.GoneMappingImpl"));
+
+        assertThat(compilation).failed();
+        assertThat(compilation)
+            .hadErrorContaining(
+                "@GenerateMapping: generated nothing for 'ContactMapping', which names"
+                    + " BadgeMappingImpl: no round wrote it, as BadgeMapping, the spec it is"
+                    + " generated from, cannot be generated before ContactMapping is.");
+        assertThat(compilation)
+            .hadErrorContaining(
+                "@GenerateMapping: generated nothing for 'BadgeMapping', which names"
+                    + " ContactMappingImpl: no round wrote it, as ContactMapping, the spec it is"
+                    + " generated from, cannot be generated before BadgeMapping is.");
+        assertThat(compilation)
+            .hadErrorContaining(
+                "@GenerateMapping: generated nothing for 'NamedMapping', which names"
+                    + " ContactMappingImpl: no round wrote it, as ContactMapping, the spec it is"
+                    + " generated from, waits too, and was never generated.");
+        Assertions.assertThat(errorsOf(compilation))
+            .noneMatch(error -> error.contains("generated nothing for 'GoneMapping'"));
+        Assertions.assertThat(writer.roots())
+            .doesNotContain(
+                PKG + ".ContactMappingImpl", PKG + ".BadgeMappingImpl", PKG + ".NamedMappingImpl");
+      }
+
+      @Test
+      @DisplayName("specs importing each other's Impl from another package say why they wait")
+      void specsImportingEachOthersImplSayWhy() {
+        Compilation compilation =
+            compile(
+                Map.of(),
+                inPackage("a", "Contact", "public record Contact(String name) {}"),
+                inPackage("a", "ContactDto", "public record ContactDto(String name) {}"),
+                inPackage(
+                    "a",
+                    "ContactMapping",
+                    "import com.example.b.BadgeMappingImpl;\n"
+                        + namingSpec(
+                            "ContactMapping", "Contact", "ContactDto", "BadgeMappingImpl")),
+                inPackage("b", "Badge", "public record Badge(String id) {}"),
+                inPackage("b", "BadgeDto", "public record BadgeDto(String id) {}"),
+                inPackage(
+                    "b",
+                    "BadgeMapping",
+                    "import com.example.a.ContactMappingImpl;\n"
+                        + namingSpec("BadgeMapping", "Badge", "BadgeDto", "ContactMappingImpl")));
+
+        assertThat(compilation).failed();
+        assertThat(compilation)
+            .hadErrorContaining(
+                "generated nothing for 'ContactMapping', which names BadgeMappingImpl: no round wrote"
+                    + " it, as BadgeMapping, the spec it is generated from, cannot be generated before"
+                    + " ContactMapping is.");
+        assertThat(compilation)
+            .hadErrorContaining(
+                "generated nothing for 'BadgeMapping', which names ContactMappingImpl: no round wrote"
+                    + " it, as ContactMapping, the spec it is generated from, cannot be generated"
+                    + " before BadgeMapping is.");
+      }
+
+      @Test
+      @DisplayName("a simple name two unwritten specs' Impls share is not taken for either")
+      void aSharedSimpleNameIsNotAttributed() {
+        Compilation compilation =
+            compile(
+                Map.of(),
+                inPackage("x", "Contact", "public record Contact(String name) {}"),
+                inPackage("x", "ContactDto", "public record ContactDto(String name) {}"),
+                inPackage(
+                    "x",
+                    "ContactMapping",
+                    namingSpec(
+                        "ContactMapping",
+                        "Contact",
+                        "ContactDto",
+                        "com.example.z.BadgeMappingImpl")),
+                inPackage("y", "Contact", "public record Contact(String name) {}"),
+                inPackage("y", "ContactDto", "public record ContactDto(String name) {}"),
+                inPackage(
+                    "y",
+                    "ContactMapping",
+                    namingSpec(
+                        "ContactMapping",
+                        "Contact",
+                        "ContactDto",
+                        "com.example.z.BadgeMappingImpl")),
+                inPackage("z", "Badge", "public record Badge(String id) {}"),
+                inPackage("z", "BadgeDto", "public record BadgeDto(String id) {}"),
+                inPackage(
+                    "z",
+                    "BadgeMapping",
+                    "import com.example.x.ContactMappingImpl;\n\n"
+                        + namingSpec("BadgeMapping", "Badge", "BadgeDto", "ContactMappingImpl")));
+
+        assertThat(compilation).failed();
+        Assertions.assertThat(errorsOf(compilation))
+            .filteredOn(error -> error.contains("generated nothing for 'ContactMapping'"))
+            .hasSize(2)
+            .allSatisfy(error -> Assertions.assertThat(error).contains("waits too"));
+        Assertions.assertThat(errorsOf(compilation))
+            .noneMatch(error -> error.contains("generated nothing for 'BadgeMapping'"));
+      }
+
+      @Test
+      @DisplayName(
+          "a merge and a mapping naming each other's Impl generate nothing, and each says so")
+      void aMergeAndAMappingNamingEachOthersImplSaySo() {
+        Compilation compilation =
+            compile(
+                Map.of(),
+                CONTACT,
+                CONTACT_DTO,
+                naming("ContactMapping", "Contact", "ContactDto", "LabelAssemblyImpl"),
+                NAMED,
+                NOTE,
+                LABEL,
+                source(
+                    "LabelAssembly",
+                    """
+                    @GenerateMerge
+                    public interface LabelAssembly {
+                      Label assemble(Named named, Note note);
+
+                      default ContactMappingImpl contacts() {
+                        return null;
+                      }
+                    }
+                    """));
+
+        assertThat(compilation).failed();
+        assertThat(compilation)
+            .hadErrorContaining(
+                "@GenerateMerge: generated nothing for 'LabelAssembly', which names"
+                    + " ContactMappingImpl: no round wrote it, as ContactMapping, the spec it is"
+                    + " generated from, cannot be generated before LabelAssembly is.");
+        assertThat(compilation)
+            .hadErrorContaining(
+                "@GenerateMapping: generated nothing for 'ContactMapping', which names"
+                    + " LabelAssemblyImpl: no round wrote it, as LabelAssembly, the spec it is"
+                    + " generated from, cannot be generated before ContactMapping is.");
+      }
+
+      @Test
+      @DisplayName("a refusal ending the rounds early is reported, and not the specs waiting on it")
+      void aRefusalEndingTheRoundsEarlyIsTheReport() {
+        Compilation compilation =
+            compile(
+                Map.of(),
+                CONTACT,
+                CONTACT_DTO,
+                naming("ContactMapping", "Contact", "ContactDto", "BadgeMappingImpl"),
+                BADGE,
+                BADGE_DTO,
+                naming("BadgeMapping", "Badge", "BadgeDto", "ContactMappingImpl"),
+                NAMED,
+                NOTE,
+                LABEL,
+                source(
+                    "LabelAssembly",
+                    """
+                    @GenerateMerge
+                    public interface LabelAssembly {
+                      Label assemble(Named named, Note note);
+
+                      default ContactMappingImpl contacts() {
+                        return null;
+                      }
+                    }
+                    """),
+                source("Broken", "public record Broken(String id, Integer count) {}"),
+                source("BrokenDto", "public record BrokenDto(String id, String count) {}"),
+                spec("BrokenMapping", "Broken", "BrokenDto"));
+
+        assertThat(compilation).failed();
+        assertThat(compilation)
+            .hadErrorContaining("target field 'BrokenDto.count' has no usable source");
+        Assertions.assertThat(errorsOf(compilation))
+            .noneMatch(error -> error.contains("generated nothing"));
+      }
+    }
+
+    @Nested
+    @DisplayName("Gradle's incremental build")
+    class IncrementalBuild {
+      @Test
+      @DisplayName(
+          "a spec Gradle's incremental build hands over by name is generated as from source, naming"
+              + " another spec's Impl")
+      void aHandedOverSpecNamingAnotherSpecsImplIsGenerated() throws IOException {
+        List<JavaFileObject> sources =
+            List.of(
+                CONTACT,
+                CONTACT_DTO,
+                spec("ContactMapping", "Contact", "ContactDto"),
+                BADGE,
+                BADGE_DTO,
+                naming("BadgeMapping", "Badge", "BadgeDto", "ContactMappingImpl"));
+
+        Reprocessing.Run fromSource =
+            Reprocessing.fromSource(tmp.resolve("source"), sources, List.of());
+        Reprocessing.Run fromClassNames =
+            Reprocessing.fromClassNames(tmp.resolve("class-names"), sources, List.of());
+
+        Assertions.assertThat(fromSource.generated())
+            .containsKey(PKG_PATH + "/BadgeMappingImpl.java");
+        Assertions.assertThat(fromClassNames).isEqualTo(fromSource);
+      }
+
+      @Test
+      @DisplayName(
+          "a spec recompiled beside one Gradle hands over by name is generated as from source, both"
+              + " naming another spec's Impl")
+      void aRecompiledSpecNamingAnImplAHandedOverSpecNamesIsGenerated() throws IOException {
+        // The handed-over spec's class file names the Impl before a round writes it, and javac
+        // never resolves it afterwards, in the recompiled spec either, though the round brings it.
+        JavaFileObject recompiled =
+            naming("NamedMapping", "Named", "NamedDto", "ContactMappingImpl");
+        List<JavaFileObject> sources =
+            List.of(
+                CONTACT,
+                CONTACT_DTO,
+                spec("ContactMapping", "Contact", "ContactDto"),
+                BADGE,
+                BADGE_DTO,
+                naming("BadgeMapping", "Badge", "BadgeDto", "ContactMappingImpl"),
+                NAMED,
+                NAMED_DTO,
+                recompiled);
+
+        Reprocessing.Run fromSource =
+            Reprocessing.fromSource(tmp.resolve("source"), sources, List.of());
+        Reprocessing.Run fromClassNames =
+            Reprocessing.fromClassNames(
+                tmp.resolve("class-names"), sources, List.of(recompiled), List.of(), List::of);
+
+        Assertions.assertThat(fromSource.generated())
+            .containsKey(PKG_PATH + "/NamedMappingImpl.java");
+        Assertions.assertThat(fromClassNames).isEqualTo(fromSource);
+      }
+
+      @Test
+      @DisplayName(
+          "a spec recompiled beside one Gradle hands over by name is generated as from source, both"
+              + " naming a merge's Impl")
+      void aRecompiledSpecNamingAMergesImplIsGenerated() throws IOException {
+        JavaFileObject recompiled =
+            naming("NamedMapping", "Named", "NamedDto", "LabelAssemblyImpl");
+        List<JavaFileObject> sources =
+            List.of(
+                BADGE,
+                BADGE_DTO,
+                naming("BadgeMapping", "Badge", "BadgeDto", "LabelAssemblyImpl"),
+                NAMED,
+                NAMED_DTO,
+                recompiled,
+                NOTE,
+                LABEL,
+                source(
+                    "LabelAssembly",
+                    """
+                    @GenerateMerge
+                    public interface LabelAssembly {
+                      Label assemble(Named named, Note note);
+                    }
+                    """));
+
+        Reprocessing.Run fromSource =
+            Reprocessing.fromSource(tmp.resolve("source"), sources, List.of("-parameters"));
+        Reprocessing.Run fromClassNames =
+            Reprocessing.fromClassNames(
+                tmp.resolve("class-names"),
+                sources,
+                List.of(recompiled),
+                List.of("-parameters"),
+                List::of);
+
+        Assertions.assertThat(fromSource.generated())
+            .containsKeys(PKG_PATH + "/BadgeMappingImpl.java", PKG_PATH + "/NamedMappingImpl.java");
+        Assertions.assertThat(fromClassNames).isEqualTo(fromSource);
+      }
+
+      @Test
+      @DisplayName(
+          "a spec recompiled beside one Gradle hands over by name is generated as from source, both"
+              + " importing another package's Impl")
+      void aRecompiledSpecImportingAnImplIsGenerated() throws IOException {
+        JavaFileObject recompiled =
+            inPackage(
+                "b",
+                "NamedMapping",
+                "import com.example.a.ContactMappingImpl;\n"
+                    + namingSpec("NamedMapping", "Named", "NamedDto", "ContactMappingImpl"));
+        List<JavaFileObject> sources =
+            List.of(
+                inPackage("a", "Contact", "public record Contact(String name) {}"),
+                inPackage("a", "ContactDto", "public record ContactDto(String name) {}"),
+                inPackage(
+                    "a",
+                    "ContactMapping",
+                    """
+                    import org.higherkindedj.optics.annotations.GenerateMapping;
+                    import org.higherkindedj.optics.annotations.MappingSpec;
+
+                    @GenerateMapping
+                    public interface ContactMapping extends MappingSpec<Contact, ContactDto> {}
+                    """),
+                inPackage("b", "Badge", "public record Badge(String id) {}"),
+                inPackage("b", "BadgeDto", "public record BadgeDto(String id) {}"),
+                inPackage(
+                    "b",
+                    "BadgeMapping",
+                    "import com.example.a.ContactMappingImpl;\n"
+                        + namingSpec("BadgeMapping", "Badge", "BadgeDto", "ContactMappingImpl")),
+                inPackage("b", "Named", "public record Named(String id) {}"),
+                inPackage("b", "NamedDto", "public record NamedDto(String id) {}"),
+                recompiled);
+
+        Reprocessing.Run fromSource =
+            Reprocessing.fromSource(tmp.resolve("source"), sources, List.of());
+        Reprocessing.Run fromClassNames =
+            Reprocessing.fromClassNames(
+                tmp.resolve("class-names"), sources, List.of(recompiled), List.of(), List::of);
+
+        Assertions.assertThat(fromSource.generated())
+            .containsKey("com/example/b/NamedMappingImpl.java");
+        Assertions.assertThat(fromClassNames).isEqualTo(fromSource);
+      }
+    }
+
+    /** A spec over one pair, with a default helper naming {@code named}, in its own package. */
+    private static String namingSpec(String name, String domain, String wire, String named) {
+      return """
+          import org.higherkindedj.optics.annotations.GenerateMapping;
+          import org.higherkindedj.optics.annotations.MappingSpec;
+
+          """
+          + namingBody(name, domain, wire, named);
+    }
+
+    /** A source in {@code com.example.<pkg>}. */
+    private static JavaFileObject inPackage(String pkg, String simpleName, String body) {
+      return JavaFileObjects.forSourceString(
+          "com.example." + pkg + "." + simpleName, "package com.example." + pkg + ";\n\n" + body);
+    }
+
+    private static List<String> errorsOf(Compilation compilation) {
+      return compilation.errors().stream().map(error -> error.getMessage(Locale.ROOT)).toList();
     }
   }
 }

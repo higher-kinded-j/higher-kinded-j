@@ -237,6 +237,17 @@ A mapping may name a type another annotation processor writes in the same compil
 
 If the type never appears, as when its processor is missing from the processor path, the spec generates nothing, nor does a spec nesting it. javac names what is missing, and code that uses the spec's `Impl` reports that `Impl` missing too; supply the type and both errors go.
 
+A spec may also name an `Impl` the mapping processors write, its own or another spec's:
+
+| A spec naming | What the mapping processors do |
+|---|---|
+| Its own `Impl` | Generate it without waiting, since nothing writes that `Impl` first |
+| Another spec's `Impl`, in a `static` or `private` method, or in a method body | Generate it without waiting, since the processor never reads those |
+| Another spec's `Impl`, in a default method's signature or a type the spec maps | Generate it once that `Impl` is written; a spec nesting it, or sharing a type with it, is generated meanwhile |
+| The `Impl` of a spec that names this one's there, directly or through other specs | Generate none of them, and [say so](../mapping/compiler_errors.md#names-a-waiting-specs-impl): use the spec interface as the type there instead |
+
+In Gradle's [incremental build](#incremental-compilation), javac may never resolve an `Impl` that a class file named before a round wrote it, so a spec waits for an `Impl` only until a round writes it. A component of that type is then read as javac leaves it, and may fail in the generated code where a clean build gives the processor's own message.
+
 ## Optics over types other processors generate {#optics-over-types-other-processors-generate}
 
 The optics generators wait in the same way. A type carrying `@GenerateLenses`, `@GenerateFocus`, `@GeneratePrisms`, `@GenerateGetters`, `@GenerateSetters`, `@GenerateFolds` or `@GenerateTraversals`, or a `@GenerateIsos` method, that names a type not written yet is generated once that type exists. So is one that reads a constant such a type declares, as `@GenerateLenses(targetPackage = Packages.OPTICS)` does. In a clean build, the generated class is exactly what it would be were the type written by hand.

@@ -46,8 +46,9 @@ import javax.tools.Diagnostic;
  * <p>Nothing is written in the last round. There a client still waiting is reported with what never
  * resolved, unless an error ended the rounds early: javac makes the round after one with an error
  * the last, and then the client is not generated for that error, which javac reports.
- * hkj-processor's mapping specs stay silent in the last round instead; this processor reports, as
- * it takes an element it cannot place as source (see {@link ClassFiles#readFrom}).
+ * hkj-processor's mapping specs stay silent in the last round instead, unless one waits for another
+ * spec's Impl; this processor reports, as it takes an element it cannot place as source (see {@link
+ * ClassFiles#readFrom}).
  */
 final class WaitingClients {
 

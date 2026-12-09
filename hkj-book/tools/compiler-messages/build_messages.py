@@ -74,6 +74,7 @@ SHORT = {
     "both-map-to-one-wire-component": "A rename targets a component already filled",
     "unmapped-names-a-mapped-property": "An `@Unmapped` marker names a paired property",
     "impl-constant-on-a-spec": "**Warning.** A spec or mix-in holds its Impl in a constant",
+    "names-a-waiting-specs-impl": "A spec names the Impl of a spec that is never generated",
     "unmapped-marker-on-a-one-way-bean": "An `@Unmapped` marker sits on a bean crossed one way",
     "add-optional-bridge": "A domain `Optional` faces a plain wire component",
     "bridges-to-a-primitive": "The bridged wire component is a primitive",
