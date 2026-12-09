@@ -7,7 +7,7 @@ The `hkj-benchmarks` module holds the JMH benchmarks for the library's types. It
 - what to measure
 - how to write and run a benchmark
 - how to compare two commits
-- what the benchmark assertions check
+- what the allocation check and the benchmark assertions check
 - how to read the results
 
 The aim is honest, reproducible numbers that inform a decision: catch a regression, guide an optimisation, or show what an abstraction costs. Chasing nanoseconds at the cost of clear code is not the aim, and neither are numbers chosen to flatter.
@@ -22,6 +22,7 @@ Many performance properties are not timings. A test can count them, and a test t
 | Does a traversal stop at the first failure? | A unit test that counts the calls to the function | Every build |
 | Is a message built only on failure? | A unit test whose items throw from `toString()` | Every build |
 | Does the cost grow in proportion to the input? | A unit test that counts the work at two sizes, such as the entries a monoid of your own copies; or a scaling assertion over two benchmark sizes | Every build; `releaseReadiness` |
+| Does a change alter what a benchmark allocates? | The allocation check, for the benchmarks in its baseline | Every pull request |
 | How long does it take, and how much does it allocate? | A JMH benchmark, and the A/B script for a change | When you run it |
 
 The message test, for example, needs no clock:
@@ -57,7 +58,7 @@ Benchmarks live in `hkj-benchmarks/src/jmh/java/org/higherkindedj/benchmarks`, o
 
 Leave forks, warm-up, iterations and the forks' JVM arguments to whoever runs the benchmark. The `jmh` task and the A/B script set them, and those settings take precedence over `@Fork`, `@Warmup` and `@Measurement`. Each fork gets a 512 MB heap and `--enable-preview`.
 
-Every build compiles the benchmarks, and JMH's annotation processor checks them as they compile. It refuses a benchmark that javac alone accepts, such as a `@Benchmark` method that is not public. So `./gradlew build` catches a benchmark that a change breaks. Add a new benchmark class to the coverage table in the module's README.
+Every build compiles the benchmarks, and JMH's annotation processor checks them as they compile. It refuses a benchmark that javac alone accepts, such as a `@Benchmark` method that is not public. So `./gradlew build` catches a benchmark that a change breaks. Add a new benchmark class to the coverage table in the module's README. If its bytes per operation hold steady from one JVM to the next, add it to the allocation baseline too, as [The Allocation Check](#the-allocation-check) describes.
 
 ## Run Benchmarks
 
@@ -107,6 +108,20 @@ Bytes per operation barely move between runs, so they show a change that timings
 | VTaskParBenchmark.traverseList listSize=50 | 0.0210 | 0.0210 | ops/us | -0.3% | 35.1% | within noise | **26,995 → 22,988** |
 
 To see the noise on its own, give `HEAD` as the base with nothing uncommitted. The README's [Compare Two Commits](../hkj-benchmarks/README.md#compare-two-commits) section lists the script's options.
+
+## The Allocation Check
+
+CI runs `./gradlew :hkj-benchmarks:allocationCheck` on every pull request. It runs the benchmarks that `hkj-benchmarks/allocation-baseline.txt` names, with the GC profiler, and fails when one allocates more or fewer bytes per operation than the file records, by more than 8 bytes or 0.1%. Unlike timings, these figures are the same on every machine with a HotSpot JDK, so a check can pass or fail a build on them. It takes about a minute and a half once the benchmark jar is built.
+
+Now and then one JVM keeps an object that the others remove, or the reverse, because the JIT compiler decided differently there. A real change shows in every JVM. So a benchmark that moves runs again in two fresh JVMs, and the check fails only if all three disagree with the file.
+
+When a change means to alter allocation, record the new figures and commit the file, so the review shows them next to the code:
+
+```bash
+./gradlew :hkj-benchmarks:allocationBaseline
+```
+
+An improvement fails the check too, until the file records it. The README's [Check Allocation](../hkj-benchmarks/README.md#check-allocation) section says how to add a benchmark to the file, and which benchmarks stay out.
 
 ## The Benchmark Assertions
 
