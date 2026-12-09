@@ -1199,13 +1199,55 @@ class MappingProcessorBeanTest {
             + " written over a raw receiver")
     void rawGetterOnlyListRejected() {
       Compilation compilation =
-          compile(docWith("List"), listGetterOnly("List"), docMapping("DocDto"));
+          compile(docWith("List<String>"), listGetterOnly("List"), docMapping("DocDto"));
       assertThat(compilation).failed();
       assertThat(compilation)
           .hadErrorContaining("is a getter-only List, which a build cannot fill");
       assertThat(compilation).hadErrorContaining("a raw List names none, so the call is unchecked");
       assertThat(compilation)
-          .hadErrorContaining("Declare the type arguments on 'getTags()', for example List<T>");
+          .hadErrorContaining(
+              "Declare the type arguments on 'getTags()', for example List<T>, to match");
+      Assertions.assertThat(compilation.errors())
+          .as("a List<String> component is not met by a setter taking the raw type")
+          .noneMatch(error -> error.getMessage(null).contains("setter"));
+    }
+
+    @Test
+    @DisplayName(
+        "a raw or wildcard getter-only List facing a domain List of the same type is offered the"
+            + " setter alone: the element type would differ from the component")
+    void sameTypeComponentIsOfferedTheSetterOnly() {
+      for (String listType : List.of("List", "List<? extends CharSequence>")) {
+        Compilation compilation =
+            compile(docWith(listType), listGetterOnly(listType), docMapping("DocDto"));
+        assertThat(compilation).failed();
+        assertThat(compilation)
+            .hadErrorContaining(
+                "Give 'tags' a setTags setter, which takes the property as declared");
+        Assertions.assertThat(compilation.errors())
+            .as("%s: the element type would not map against the same type", listType)
+            .noneMatch(
+                error ->
+                    error.getMessage(null).contains("Declare the type arguments")
+                        || error.getMessage(null).contains("Replace the wildcard"));
+      }
+    }
+
+    @Test
+    @DisplayName(
+        "a wildcard getter-only List facing a domain List<CharSequence> is offered the element type"
+            + " alone: a setter taking the wildcard would differ from the component")
+    void elementTypeComponentIsOfferedTheElementTypeOnly() {
+      Compilation compilation =
+          compile(
+              docWith("List<CharSequence>"),
+              listGetterOnly("List<? extends CharSequence>"),
+              docMapping("DocDto"));
+      assertThat(compilation).failed();
+      assertThat(compilation)
+          .hadErrorContaining("Replace the wildcard on 'getTags()' with the element type");
+      Assertions.assertThat(compilation.errors())
+          .noneMatch(error -> error.getMessage(null).contains("setter"));
     }
 
     @Test
@@ -1215,7 +1257,7 @@ class MappingProcessorBeanTest {
     void wildcardGetterOnlyListRejected() {
       Compilation compilation =
           compile(
-              docWith("List<? extends CharSequence>"),
+              docWith("List<CharSequence>"),
               listGetterOnly("List<? extends CharSequence>"),
               docMapping("DocDto"));
       assertThat(compilation).failed();

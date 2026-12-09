@@ -2932,11 +2932,12 @@ public class MappingProcessor extends AbstractProcessor {
    * shares the bean model but reads the property and never writes it, so the same bean maps there
    * untouched.
    */
-  private boolean checkCollectionGettersFillable(TypeElement spec, WireShape.BeanShape bean) {
+  private boolean checkCollectionGettersFillable(
+      TypeElement spec, TypeElement domain, WireShape.BeanShape bean) {
     for (WireShape.BeanProperty property : bean.properties()) {
       if (property.write().orElse(null) instanceof WireShape.WriteSite.CollectionAdd write
           && !hasProperArguments(property.type())) {
-        reportUnfillableCollectionGetter(spec, bean.element(), property, write);
+        reportUnfillableCollectionGetter(spec, domain, bean.element(), property, write);
         return false;
       }
     }
@@ -2947,16 +2948,64 @@ public class MappingProcessor extends AbstractProcessor {
    * The two causes read differently to the author who hit them, so they say different things: a raw
    * property names no element type at all, and a wildcard one names a bound that is a fresh type at
    * every mention. Only the raw author is told to add type arguments; the wildcard author already
-   * has one. Both are offered the setter, which takes the property's declared type whatever its
-   * arguments.
+   * has one.
+   *
+   * <p>The fix offered is the one the domain component the property pairs with can take. A
+   * component that declares the property's own type, a raw or wildcard {@code List}, is met by a
+   * setter, which takes the property as declared; the element type would differ from it. A
+   * component naming its element type, such as {@code List<String>}, is met by the element type on
+   * the getter; a setter taking the raw or wildcard type would differ from it. Where no component
+   * of that name says which, both fixes are offered.
    */
   private void reportUnfillableCollectionGetter(
       TypeElement spec,
+      TypeElement domain,
       TypeElement bean,
       WireShape.BeanProperty property,
       WireShape.WriteSite.CollectionAdd write) {
     boolean raw = ProcessorUtils.isRaw((DeclaredType) property.type());
     String setter = BeanPropertyAnalyser.setterName(property.name());
+    TypeMirror component = componentTypeNamed(domain, property.name());
+    boolean setterOnly =
+        component != null
+            && (processingEnv.getTypeUtils().isSameType(component, property.type())
+                || component.toString().equals(property.type().toString()));
+    boolean elementOnly =
+        component instanceof DeclaredType declared
+            && !setterOnly
+            && isExactly(declared, "java.util.List")
+            && hasProperArguments(declared);
+    String declareFix =
+        raw
+            ? "Declare the type arguments on '" + write.getter() + "()', for example List<T>"
+            : "Replace the wildcard on '"
+                + write.getter()
+                + "()' with the element type it stands for";
+    String setterFix =
+        "give '"
+            + property.name()
+            + "' a "
+            + setter
+            + " setter, which takes the property as declared";
+    String fix =
+        setterOnly
+            ? "Give '"
+                + property.name()
+                + "' a "
+                + setter
+                + " setter, which takes the property as declared, since '"
+                + property.name()
+                + "' on '"
+                + domain.getSimpleName()
+                + "' declares the same type."
+            : elementOnly
+                ? declareFix
+                    + ", to match '"
+                    + property.name()
+                    + "' on '"
+                    + domain.getSimpleName()
+                    + "'."
+                : declareFix + ", or " + setterFix + ".";
     Diagnostics.error(
         processingEnv.getMessager(),
         spec,
@@ -2976,18 +3025,16 @@ public class MappingProcessor extends AbstractProcessor {
                 : "a wildcard argument is a fresh type at each mention, so the receiver and the"
                     + " argument never meet")
             + ".",
-        (raw
-                ? "Declare the type arguments on '"
-                    + write.getter()
-                    + "()', for example List<T>, or"
-                : "Replace the wildcard on '"
-                    + write.getter()
-                    + "()' with the element type it stands for, or")
-            + " give '"
-            + property.name()
-            + "' a "
-            + setter
-            + " setter, which takes the property as declared.");
+        fix);
+  }
+
+  /** The declared type of the record component of {@code domain} named {@code name}, or null. */
+  private static TypeMirror componentTypeNamed(TypeElement domain, String name) {
+    return domain.getRecordComponents().stream()
+        .filter(component -> component.getSimpleName().contentEquals(name))
+        .map(component -> component.asType())
+        .findFirst()
+        .orElse(null);
   }
 
   /**
@@ -5389,7 +5436,7 @@ public class MappingProcessor extends AbstractProcessor {
         return Optional.empty();
       }
       readOnlyBound = readOnlyGetters(processingEnv.getElementUtils(), spec, domain, bean);
-      if (!checkCollectionGettersFillable(spec, bean.readingAlso(readOnlyBound))) {
+      if (!checkCollectionGettersFillable(spec, domain, bean.readingAlso(readOnlyBound))) {
         return Optional.empty();
       }
       if (bean.direction() != WireShape.Direction.BIDIRECTIONAL) {
@@ -5560,7 +5607,7 @@ public class MappingProcessor extends AbstractProcessor {
         // asked about the lists the read-only view never showed the fillability check.
         WireShape.BeanShape bean = (WireShape.BeanShape) wireShape;
         if (!checkAccessorsPair(spec, domain, bean, unmapped, () -> false)
-            || !checkCollectionGettersFillable(spec, bean)) {
+            || !checkCollectionGettersFillable(spec, domain, bean)) {
           return Optional.empty();
         }
         projected = wireShape;
