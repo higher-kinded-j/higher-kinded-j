@@ -2,7 +2,10 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.optics.processing;
 
+import com.palantir.javapoet.ClassName;
+import java.util.ArrayDeque;
 import java.util.Collections;
+import java.util.Deque;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -14,6 +17,8 @@ import java.util.Set;
 import java.util.WeakHashMap;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import javax.annotation.processing.Messager;
+import javax.annotation.processing.RoundEnvironment;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
@@ -28,6 +33,7 @@ import javax.lang.model.util.ElementFilter;
 import javax.lang.model.util.Elements;
 import org.higherkindedj.optics.annotations.MapField;
 import org.higherkindedj.optics.annotations.MapKey;
+import org.higherkindedj.optics.processing.internal.Diagnostics;
 import org.higherkindedj.optics.processing.internal.TypeKey;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
 
@@ -40,19 +46,20 @@ import org.higherkindedj.optics.processing.util.ProcessorUtils;
  * that round, a valid spec is refused for a reason that is not true, or given an Impl built against
  * the placeholder, which stops compiling once the real type is written. So a spec whose
  * classification would read an unresolved type waits, and so does a spec naming the domain or wire
- * type of a mapping that waits, since resolving its nesting without that mapping could name another
- * spec or none. javac supplies a generated type in the round after the one that writes it, and each
- * round asks again.
+ * type of a mapping that waits for such a type, since resolving its nesting without that mapping
+ * could name another spec or none. javac supplies a generated type in the round after the one that
+ * writes it, and each round asks again. The Impl of another spec is waited for too, but holds no
+ * other spec back, as what nests it is known (see {@link #among}).
  *
  * <p>A constant such a type declares is missing in that round too. Set as the value of a {@code
  * MapField} or {@code MapKey}, as {@code @MapField(to = Names.FULL)} does, it reaches the processor
  * as javac's mark for a value it could not resolve (see {@link ProcessorUtils#unresolvedMark}), and
  * reading the annotation's member through its proxy throws, which stops javac. So a mapping spec
  * also waits while one of the two, on a method of the spec or of an interface it extends, sets such
- * a mark; a merge spec's own methods carry neither, and a merge nesting a waiting mapping waits
- * with it. Every interface is read for this, whatever file the compiler says it came from: both
- * take a {@code String}, which a class file holds as a plain value, so a mark found is a source
- * one, even in an interface the compiler cannot place.
+ * a mark; a merge spec's own methods carry neither, and a merge nesting such a mapping waits with
+ * it. Every interface is read for this, whatever file the compiler says it came from: both take a
+ * {@code String}, which a class file holds as a plain value, so a mark found is a source one, even
+ * in an interface the compiler cannot place.
  *
  * <p>A spec is classified only once it holds no mark. Every member whose value the processor reads
  * through a proxy is declared on the spec or an interface it extends, each of which is read here,
@@ -65,20 +72,27 @@ import org.higherkindedj.optics.processing.util.ProcessorUtils;
  * from a class file too, the generated types it names deleted, so a domain, wire or parent
  * interface that names one no longer holds a spec back there. A class file still names the types a
  * spec nests through, though, so its record components and permitted subtypes count towards the
- * specs a waiting mapping holds back. A spec still waiting when processing ends generates nothing
- * and reports nothing: everything it waits for is a source reference, which javac reports as {@code
- * cannot find symbol}. Which file a type was read from is the compiler's to say (see {@link
- * ProcessorUtils#compiledFromSource}); a type it cannot place is read as a class file. A spec's own
- * declaration is read whatever the compiler says, the spec Gradle's incremental build hands over by
- * name as well as one met in source, so the spec still waits for a type it names itself, and for a
- * waiting spec it nests through a record component or a permitted subtype. A generated type named
- * only inside a record, bean or mix-in the spec reads no longer holds it back there, and the spec
- * is classified against the placeholder.
+ * specs a blocked mapping holds back (see {@link Waits}). A spec still waiting when processing ends
+ * generates nothing. Everything it waits for is a source reference, which javac reports as {@code
+ * cannot find symbol}, so it reports nothing more, unless what it names is another spec's Impl:
+ * javac says only that the Impl cannot be found, so the spec says it waited for a spec that waited
+ * too (see {@link #reportUnwritten}). Which file a type was read from is the compiler's to say (see
+ * {@link ProcessorUtils#compiledFromSource}); a type it cannot place is read as a class file. A
+ * spec's own declaration is read whatever the compiler says, the spec Gradle's incremental build
+ * hands over by name as well as one met in source, so the spec still waits for a type it names
+ * itself, and for a blocked spec it nests through a record component or a permitted subtype.
+ * Another spec's Impl is the exception once a round has brought it (see {@link #bring}): javac may
+ * never resolve one that a class file of this compilation named before a round wrote it, even where
+ * a declaration in source names it, so the spec would wait for ever. It is classified against the
+ * placeholder instead, as a spec is against a generated type named only inside a record, bean or
+ * mix-in it reads.
  *
- * <p>The mapping specs a compilation has met are kept here for both processors ({@link
- * #meetMappings}): {@link MergeProcessor} is first invoked only in a round carrying a {@code
- * GenerateMerge}, and a merge still has to see the mapping specs of every round before it, whether
- * processed or waiting.
+ * <p>The mapping and merge specs a compilation has met are kept here for both processors ({@link
+ * #meetMappings}, {@link #meetMerges}), each recording both kinds every round: {@link
+ * MergeProcessor} is first invoked only in a round carrying a {@code GenerateMerge}, and a merge
+ * still has to see the mapping specs of every round before it, whether processed or waiting, as a
+ * mapping spec has to tell a merge's Impl it names from a type another processor writes, whichever
+ * processor runs first.
  */
 final class WaitingSpecs {
 
@@ -88,6 +102,14 @@ final class WaitingSpecs {
    * processor unwrapped, and holding keys only, so a finished compilation is never kept reachable.
    */
   private static final Map<Elements, Set<TypeKey>> MAPPING_SPECS = new WeakHashMap<>();
+
+  /**
+   * The {@code @GenerateMerge} interfaces each compilation has met, kept as the mapping ones are.
+   */
+  private static final Map<Elements, Set<TypeKey>> MERGE_SPECS = new WeakHashMap<>();
+
+  /** The types each compilation's rounds have brought as root elements, kept as the specs are. */
+  private static final Map<Elements, Set<ImplName>> BROUGHT = new WeakHashMap<>();
 
   /**
    * The annotations whose values the mapping processor reads through a proxy: each takes one {@code
@@ -109,6 +131,29 @@ final class WaitingSpecs {
       var impl = MappingProcessor.implClassName(spec);
       return new ImplName(TypeKey.moduleOf(elements, spec), impl.packageName(), impl.simpleName());
     }
+
+    /** This Impl by its module and simple name, as a name imported from another package is left. */
+    Simple simple() {
+      return new Simple(module, simpleName);
+    }
+
+    /** An Impl's module and simple name, without its package. */
+    record Simple(String module, String simpleName) {}
+  }
+
+  /**
+   * An unresolved name a spec waits for, read as the Impl it would be, and whether the source wrote
+   * it qualified. One written simple may have been imported from another package, which javac does
+   * not keep.
+   */
+  private record Awaited(ImplName name, boolean qualified) {
+
+    /**
+     * Whether it may stand for {@code impl}: by its whole name, or its simple one if unqualified.
+     */
+    boolean standsFor(ImplName impl) {
+      return name.equals(impl) || (!qualified && name.simple().equals(impl.simple()));
+    }
   }
 
   /**
@@ -127,80 +172,380 @@ final class WaitingSpecs {
    * compilation has met, whichever processor met it first.
    */
   static List<TypeElement> meetMappings(Elements elements, Set<? extends Element> annotated) {
-    synchronized (MAPPING_SPECS) {
-      Set<TypeKey> met =
-          MAPPING_SPECS.computeIfAbsent(elements, compilation -> new LinkedHashSet<>());
-      met.addAll(interfaces(elements, annotated));
-      return met.stream().map(key -> key.in(elements)).toList();
-    }
+    return meet(MAPPING_SPECS, elements, annotated);
   }
 
   /**
-   * The specs that wait this round: those whose classification would read an unresolved type
-   * declared in source, then, until none joins, those naming the domain or wire type of a mapping
-   * spec that waits. Specs and the types they name are told apart by {@link TypeKey}, so a
-   * same-named type in another module neither holds a spec back nor lets it through. A merge spec
-   * is never nested, so only a mapping spec passes its waiting on. The Impl a spec is generated as
-   * never counts as unresolved, since the processors write it: a spec naming one would otherwise
-   * wait for itself. It is recognised by the module and package the name resolves to where it is
-   * written, never by its simple name alone, so a same-named type another processor writes into
-   * another package still waits.
+   * Records the {@code @GenerateMerge} interfaces a round brings, and answers every one the
+   * compilation has met.
    */
-  static Set<TypeKey> among(
+  static List<TypeElement> meetMerges(Elements elements, Set<? extends Element> annotated) {
+    return meet(MERGE_SPECS, elements, annotated);
+  }
+
+  /**
+   * Records the types a round brings as its root elements, each Impl written in the round before
+   * among them. Each processor records them before it asks which specs wait. javac may not resolve
+   * such an Impl even so, where a class file of this compilation named it before a round wrote it,
+   * as in Gradle's incremental build, so no spec waits for an Impl a round has brought (see {@link
+   * #writtenImpls}). A brought domain or wire type is still waited for: classified against javac's
+   * placeholder for it, the spec would be refused for a reason that is not true.
+   */
+  static void bring(Elements elements, RoundEnvironment roundEnv) {
+    List<ImplName> roots =
+        ElementFilter.typesIn(roundEnv.getRootElements()).stream()
+            .map(
+                type ->
+                    new ImplName(
+                        TypeKey.moduleOf(elements, type),
+                        elements.getPackageOf(type).getQualifiedName().toString(),
+                        type.getSimpleName().toString()))
+            .toList();
+    synchronized (BROUGHT) {
+      BROUGHT.computeIfAbsent(elements, compilation -> new HashSet<>()).addAll(roots);
+    }
+  }
+
+  /** The Impls of every spec the compilation has met, mapping and merge. */
+  private static Set<ImplName> metImpls(Elements elements) {
+    return Stream.concat(met(MAPPING_SPECS, elements), met(MERGE_SPECS, elements))
+        .map(spec -> ImplName.of(elements, spec))
+        .collect(Collectors.toUnmodifiableSet());
+  }
+
+  /** Those of {@code impls} a round has brought (see {@link #bring}). */
+  private static Set<ImplName> writtenImpls(Elements elements, Set<ImplName> impls) {
+    Set<ImplName> brought;
+    synchronized (BROUGHT) {
+      brought = Set.copyOf(BROUGHT.getOrDefault(elements, Set.of()));
+    }
+    return impls.stream().filter(brought::contains).collect(Collectors.toUnmodifiableSet());
+  }
+
+  private static List<TypeElement> meet(
+      Map<Elements, Set<TypeKey>> specs, Elements elements, Set<? extends Element> annotated) {
+    List<TypeKey> round = interfaces(elements, annotated);
+    synchronized (specs) {
+      specs.computeIfAbsent(elements, compilation -> new LinkedHashSet<>()).addAll(round);
+    }
+    return met(specs, elements).toList();
+  }
+
+  private static Stream<TypeElement> met(Map<Elements, Set<TypeKey>> specs, Elements elements) {
+    List<TypeKey> met;
+    synchronized (specs) {
+      met = List.copyOf(specs.getOrDefault(elements, Set.of()));
+    }
+    return met.stream().map(key -> key.in(elements));
+  }
+
+  /**
+   * The specs that wait this round, and those of them blocked from the registry (see {@link
+   * Waits}). A spec is blocked where its classification would read an unresolved type declared in
+   * source, other than another spec's Impl, and then, until none joins, where it names the domain
+   * or wire type of a mapping spec that is blocked. Specs and the types they name are told apart by
+   * {@link TypeKey}, so a same-named type in another module neither holds a spec back nor lets it
+   * through. A merge spec is never nested, so only a mapping spec passes its blocking on.
+   *
+   * <p>A spec's static and private methods are not read, nor are those of an interface it extends:
+   * the Impl does not inherit them, so classification never reads what they name.
+   *
+   * <p>The Impl a spec is generated as never counts as unresolved for that spec, since no round
+   * writes it before the spec is generated: a spec naming its own would otherwise wait for itself.
+   * The Impl of any other spec does, as classification would read it as any type at all: a
+   * component of that type would be copied into a {@code String} one, and a leaf over it taken for
+   * a leaf over another type, so the generated Impl would not compile where the processor would
+   * otherwise refuse the spec. The spec waits for the round after the one that writes that Impl,
+   * and no longer, even where javac still cannot resolve it then (see {@link #bring}). It is not
+   * blocked, though, so a spec it shares a type with does not wait with it, nor does one nesting
+   * it, which would otherwise wait for each other when it names theirs. An Impl is recognised by
+   * the module and package the name resolves to where it is written, so a same-named type another
+   * processor writes into another package still blocks; a name javac left unqualified, as it leaves
+   * one imported from another package, is also matched by its simple name.
+   */
+  static Waits among(
       Elements elements, List<TypeElement> mappingSpecs, List<TypeElement> mergeSpecs) {
-    Set<ImplName> impls =
-        Stream.concat(mappingSpecs.stream(), mergeSpecs.stream())
-            .map(spec -> ImplName.of(elements, spec))
-            .collect(Collectors.toSet());
-    Map<TypeKey, Reach> reaches = new LinkedHashMap<>();
-    Map<TypeKey, Set<TypeKey>> pairs = new LinkedHashMap<>();
-    for (TypeElement spec : mappingSpecs) {
-      Reach reach = new Reach(elements, impls);
-      reach.declaration(spec);
-      reach.values(spec);
-      Set<TypeKey> pair = new LinkedHashSet<>();
-      Stream.of(MappingProcessor.findMappingSpec(spec), MappingProcessor.findUpdateSpec(spec))
-          .filter(Objects::nonNull)
-          .flatMap(supertype -> supertype.getTypeArguments().stream())
-          .forEach(
-              side -> {
-                reach.shape(side, spec);
-                declaredType(side)
-                    .map(declared -> TypeKey.of(elements, declared.asElement()))
-                    .ifPresent(pair::add);
-              });
-      reaches.put(TypeKey.of(elements, spec), reach);
-      pairs.put(TypeKey.of(elements, spec), pair);
-    }
-    for (TypeElement spec : mergeSpecs) {
-      Reach reach = new Reach(elements, impls);
-      reach.declaration(spec);
-      for (ExecutableElement method : ElementFilter.methodsIn(spec.getEnclosedElements())) {
-        reach.shape(method.getReturnType(), spec);
-        method.getParameters().forEach(parameter -> reach.shape(parameter.asType(), spec));
-      }
-      reaches.put(TypeKey.of(elements, spec), reach);
-    }
-    Set<TypeKey> waiting =
+    Set<ImplName> impls = metImpls(elements);
+    Map<TypeKey, Reach> reaches =
+        reachesOf(elements, mappingSpecs, mergeSpecs, impls, writtenImpls(elements, impls));
+    Map<TypeKey, Set<TypeKey>> pairs = pairsOf(elements, mappingSpecs);
+    Set<TypeKey> blocked =
         reaches.entrySet().stream()
-            .filter(entry -> entry.getValue().unresolved)
+            .filter(entry -> entry.getValue().blocked)
             .map(Map.Entry::getKey)
             .collect(Collectors.toCollection(LinkedHashSet::new));
     List<TypeKey> joining;
     do {
-      Set<TypeKey> waitedFor =
-          waiting.stream()
+      Set<TypeKey> blockedPairs =
+          blocked.stream()
               .flatMap(key -> pairs.getOrDefault(key, Set.of()).stream())
               .collect(Collectors.toSet());
       joining =
           reaches.entrySet().stream()
-              .filter(entry -> !waiting.contains(entry.getKey()))
-              .filter(entry -> !Collections.disjoint(entry.getValue().names, waitedFor))
+              .filter(entry -> !blocked.contains(entry.getKey()))
+              .filter(entry -> !Collections.disjoint(entry.getValue().names, blockedPairs))
               .map(Map.Entry::getKey)
               .toList();
-      waiting.addAll(joining);
+      blocked.addAll(joining);
     } while (!joining.isEmpty());
-    return Set.copyOf(waiting);
+    Set<TypeKey> waiting = new LinkedHashSet<>(blocked);
+    reaches.forEach(
+        (key, reach) -> {
+          if (reach.unresolved) {
+            waiting.add(key);
+          }
+        });
+    return new Waits(waiting, blocked);
+  }
+
+  /**
+   * The specs that wait this round, and those of them that no spec may nest this round.
+   *
+   * @param waiting every spec that waits, which a later round classifies and generates
+   * @param blocked those waiting for a type or a constant, or naming the domain or wire type of a
+   *     mapping spec that does, which do not register for nesting, as what they nest may still
+   *     change. A spec waiting only for other specs' Impls registers, its pair being known, so a
+   *     spec nesting it is generated now, naming its Impl, which a later round writes. Its surface
+   *     is read then against javac's placeholder for the Impl it waits for, as it was before it
+   *     waited for one.
+   */
+  record Waits(Set<TypeKey> waiting, Set<TypeKey> blocked) {
+
+    Waits {
+      waiting = Set.copyOf(waiting);
+      blocked = Set.copyOf(blocked);
+    }
+  }
+
+  /**
+   * Reports each of {@code waiting}, still waiting in the last round, that names the Impl of
+   * another spec this compilation met and never wrote, since that spec waited too. javac's own
+   * error at the name says only that the Impl cannot be found. Where that spec names this one's
+   * Impl in turn, at any remove, the specs wait for each other, and the report says so.
+   *
+   * @param messager where the reports go
+   * @param tag the annotation the waiting specs carry, as a report names it
+   * @param elements the compilation's element utilities
+   * @param waiting the specs still waiting, each one of {@code mappingSpecs} or {@code mergeSpecs}
+   * @param mappingSpecs every mapping spec the compilation has met
+   * @param mergeSpecs every merge spec the compilation has met
+   */
+  static void reportUnwritten(
+      Messager messager,
+      String tag,
+      Elements elements,
+      List<TypeElement> waiting,
+      List<TypeElement> mappingSpecs,
+      List<TypeElement> mergeSpecs) {
+    if (waiting.isEmpty()) {
+      return;
+    }
+    Set<ImplName> impls = metImpls(elements);
+    Set<ImplName> written = writtenImpls(elements, impls);
+    Map<TypeKey, Reach> reaches = reachesOf(elements, mappingSpecs, mergeSpecs, impls, written);
+    Map<TypeKey, List<TypeElement>> named =
+        implsNamed(
+            elements,
+            reaches,
+            Stream.concat(mappingSpecs.stream(), mergeSpecs.stream())
+                .filter(spec -> !written.contains(ImplName.of(elements, spec)))
+                .toList());
+    Map<TypeKey, Set<TypeKey>> before = new LinkedHashMap<>();
+    named.forEach(
+        (key, specs) ->
+            before.put(
+                key,
+                specs.stream()
+                    .map(spec -> TypeKey.of(elements, spec))
+                    .collect(Collectors.toCollection(LinkedHashSet::new))));
+    for (TypeElement spec : waiting) {
+      TypeKey key = TypeKey.of(elements, spec);
+      for (TypeElement from : named.getOrDefault(key, List.of())) {
+        report(messager, tag, spec, from, waitsInTurn(before, TypeKey.of(elements, from), key));
+      }
+    }
+  }
+
+  /**
+   * The unwritten specs whose Impl each spec waits for, by spec (see {@link #specOf}).
+   *
+   * @param unwritten the specs met whose Impl no round has brought
+   */
+  private static Map<TypeKey, List<TypeElement>> implsNamed(
+      Elements elements, Map<TypeKey, Reach> reaches, List<TypeElement> unwritten) {
+    Map<ImplName, List<TypeElement>> byImpl =
+        unwritten.stream()
+            .collect(
+                Collectors.groupingBy(
+                    spec -> ImplName.of(elements, spec), LinkedHashMap::new, Collectors.toList()));
+    Map<ImplName.Simple, List<TypeElement>> bySimpleName =
+        unwritten.stream()
+            .collect(
+                Collectors.groupingBy(
+                    spec -> ImplName.of(elements, spec).simple(),
+                    LinkedHashMap::new,
+                    Collectors.toList()));
+    Map<TypeKey, List<TypeElement>> named = new LinkedHashMap<>();
+    reaches.forEach(
+        (key, reach) ->
+            named.put(
+                key,
+                reach.awaited.stream()
+                    .flatMap(awaited -> specOf(awaited, byImpl, bySimpleName).stream())
+                    .distinct()
+                    .toList()));
+    return named;
+  }
+
+  /**
+   * The spec an awaited name stands for: the one spec whose Impl it names, or, for a name javac
+   * left unqualified, as it leaves one imported from another package, the one whose Impl has that
+   * simple name. A name two specs' Impls share stands for neither.
+   */
+  private static Optional<TypeElement> specOf(
+      Awaited awaited,
+      Map<ImplName, List<TypeElement>> byImpl,
+      Map<ImplName.Simple, List<TypeElement>> bySimpleName) {
+    return onlyOne(byImpl.getOrDefault(awaited.name(), List.of()))
+        .or(
+            () ->
+                awaited.qualified()
+                    ? Optional.empty()
+                    : onlyOne(bySimpleName.getOrDefault(awaited.name().simple(), List.of())));
+  }
+
+  /** The one spec of {@code specs}, or empty where there are none or several. */
+  private static Optional<TypeElement> onlyOne(List<TypeElement> specs) {
+    return specs.size() == 1 ? Optional.of(specs.getFirst()) : Optional.empty();
+  }
+
+  /**
+   * Reports that {@code spec} generated nothing, as it names the Impl of {@code from}, which was
+   * never written: {@code inTurn} where {@code from} waits for {@code spec} in turn.
+   */
+  private static void report(
+      Messager messager, String tag, TypeElement spec, TypeElement from, boolean inTurn) {
+    String name = String.join(".", ClassName.get(spec).simpleNames());
+    String other = String.join(".", ClassName.get(from).simpleNames());
+    String impl = MappingProcessor.implClassName(from).simpleName();
+    String what =
+        "generated nothing for '"
+            + name
+            + "', which names "
+            + impl
+            + ": no round wrote it, as "
+            + other
+            + ", the spec it is generated from, ";
+    String why =
+        "A spec waits for the round that writes another spec's Impl it names, since the processor"
+            + " would read that Impl as any type at all before then";
+    if (inTurn) {
+      Diagnostics.error(
+          messager,
+          spec,
+          tag,
+          what + "cannot be generated before " + name + " is.",
+          why + ", so specs naming each other's Impl wait for each other.",
+          "Use the spec interface "
+              + other
+              + " as the type where "
+              + name
+              + " names "
+              + impl
+              + "; a method body may keep "
+              + impl
+              + ".");
+    } else {
+      Diagnostics.error(
+          messager,
+          spec,
+          tag,
+          what + "waits too, and was never generated.",
+          why + ".",
+          "Correct what "
+              + other
+              + " waits for, which javac or another of these errors names; "
+              + name
+              + " is then generated too.");
+    }
+  }
+
+  /** Whether {@code from} names, at any remove through {@code before}, the Impl of {@code spec}. */
+  private static boolean waitsInTurn(
+      Map<TypeKey, Set<TypeKey>> before, TypeKey from, TypeKey spec) {
+    Set<TypeKey> seen = new HashSet<>(Set.of(from));
+    Deque<TypeKey> pending = new ArrayDeque<>(List.of(from));
+    while (!pending.isEmpty()) {
+      for (TypeKey next : before.get(pending.pop())) {
+        if (next.equals(spec)) {
+          return true;
+        }
+        if (seen.add(next)) {
+          pending.add(next);
+        }
+      }
+    }
+    return false;
+  }
+
+  /** What each spec's classification reads, by spec, the mapping specs first. */
+  private static Map<TypeKey, Reach> reachesOf(
+      Elements elements,
+      List<TypeElement> mappingSpecs,
+      List<TypeElement> mergeSpecs,
+      Set<ImplName> impls,
+      Set<ImplName> written) {
+    Map<TypeKey, Reach> reaches = new LinkedHashMap<>();
+    for (TypeElement spec : mappingSpecs) {
+      Reach reach = new Reach(elements, ImplName.of(elements, spec), impls, written);
+      reach.declaration(spec);
+      reach.values(spec);
+      reach.sides(spec);
+      reaches.put(TypeKey.of(elements, spec), reach);
+    }
+    for (TypeElement spec : mergeSpecs) {
+      Reach reach = new Reach(elements, ImplName.of(elements, spec), impls, written);
+      reach.declaration(spec);
+      ElementFilter.methodsIn(spec.getEnclosedElements()).stream()
+          .filter(WaitingSpecs::inherited)
+          .forEach(
+              method -> {
+                reach.shape(method.getReturnType(), spec);
+                method.getParameters().forEach(parameter -> reach.shape(parameter.asType(), spec));
+              });
+      reaches.put(TypeKey.of(elements, spec), reach);
+    }
+    return reaches;
+  }
+
+  /** The domain and wire types of each mapping spec, by spec: what a spec nesting it names. */
+  private static Map<TypeKey, Set<TypeKey>> pairsOf(
+      Elements elements, List<TypeElement> mappingSpecs) {
+    Map<TypeKey, Set<TypeKey>> pairs = new LinkedHashMap<>();
+    for (TypeElement spec : mappingSpecs) {
+      pairs.put(
+          TypeKey.of(elements, spec),
+          sidesOf(spec)
+              .flatMap(side -> declaredType(side).stream())
+              .map(declared -> TypeKey.of(elements, declared.asElement()))
+              .collect(Collectors.toCollection(LinkedHashSet::new)));
+    }
+    return pairs;
+  }
+
+  /** The domain and wire types a mapping spec's {@code MappingSpec} and {@code UpdateSpec} name. */
+  private static Stream<TypeMirror> sidesOf(TypeElement spec) {
+    return Stream.of(MappingProcessor.findMappingSpec(spec), MappingProcessor.findUpdateSpec(spec))
+        .filter(Objects::nonNull)
+        .flatMap(supertype -> supertype.getTypeArguments().stream());
+  }
+
+  /**
+   * Whether the Impl inherits a spec's method, which is what classification reads of it: an
+   * interface's static and private methods stay behind, so what they name holds no spec back.
+   */
+  private static boolean inherited(ExecutableElement method) {
+    return Collections.disjoint(method.getModifiers(), Set.of(Modifier.STATIC, Modifier.PRIVATE));
   }
 
   /** A mirror as a declared type, or empty: an error type is not one, whatever it implements. */
@@ -212,31 +557,57 @@ final class WaitingSpecs {
 
   /**
    * What one spec's classification reads, as far as a later round can still change it: whether any
-   * of it is unresolved, and every type it names, which is how a spec nesting a waiting one is
-   * found.
+   * of it is unresolved, the unresolved names it waits for, and every type it names, which is how a
+   * spec nesting a waiting one is found.
    */
   private static final class Reach {
 
     private final Elements elements;
+    private final ImplName own;
     private final Set<ImplName> impls;
+    private final Set<ImplName> written;
     private final Set<TypeKey> names = new HashSet<>();
     private final Set<TypeKey> opened = new HashSet<>();
     private final Set<TypeKey> valued = new HashSet<>();
+
+    /** Each unresolved type it names, read as the Impl it would be, its own Impl aside. */
+    private final Set<Awaited> awaited = new LinkedHashSet<>();
+
+    /** Whether it names anything unresolved but its own Impl and those a round has brought. */
     private boolean unresolved;
 
-    Reach(Elements elements, Set<ImplName> impls) {
+    /**
+     * Whether any of that is not another spec's Impl, or is one in the spec's own pair (see {@link
+     * Waits#blocked}).
+     */
+    private boolean blocked;
+
+    /** Whether the types read now are the spec's own domain and wire, as its clauses name them. */
+    private boolean inSides;
+
+    /**
+     * @param own the Impl the spec is generated as
+     * @param impls the Impl of every spec the compilation has met
+     * @param written those a round has brought (see {@link #writtenImpls})
+     */
+    Reach(Elements elements, ImplName own, Set<ImplName> impls, Set<ImplName> written) {
       this.elements = elements;
+      this.own = own;
       this.impls = impls;
+      this.written = written;
     }
 
     /**
-     * A spec, or an interface it extends that is declared in source: its type parameters, its
-     * method signatures and every supertype clause, the interfaces behind them included.
+     * A spec, or an interface it extends that is declared in source: its type parameters, the
+     * signatures of the methods the Impl inherits (see {@link #inherited}) and every supertype
+     * clause, the interfaces behind them included.
      */
     void declaration(TypeElement type) {
       type.getTypeParameters()
           .forEach(parameter -> parameter.getBounds().forEach(bound -> type(bound, type)));
-      ElementFilter.methodsIn(type.getEnclosedElements()).forEach(this::signature);
+      ElementFilter.methodsIn(type.getEnclosedElements()).stream()
+          .filter(WaitingSpecs::inherited)
+          .forEach(this::signature);
       for (TypeMirror parent : type.getInterfaces()) {
         type(parent, type);
         declaredType(parent)
@@ -256,7 +627,7 @@ final class WaitingSpecs {
       if (!valued.add(key(type))) {
         return;
       }
-      unresolved |=
+      boolean marked =
           ElementFilter.methodsIn(type.getEnclosedElements()).stream()
               .flatMap(method -> method.getAnnotationMirrors().stream())
               .filter(
@@ -267,9 +638,28 @@ final class WaitingSpecs {
                               .toString()))
               .flatMap(mirror -> mirror.getElementValues().values().stream())
               .anyMatch(ProcessorUtils::unresolvedMark);
+      unresolved |= marked;
+      blocked |= marked;
       type.getInterfaces().stream()
           .flatMap(parent -> declaredType(parent).stream())
           .forEach(parent -> values((TypeElement) parent.asElement()));
+    }
+
+    /**
+     * The domain and wire types a mapping spec's clauses name, each read as {@link #shape} reads
+     * it. Another spec's Impl unresolved in them blocks the spec: its pair is not known until the
+     * Impl is, so it must not register for nesting, where a generic spec's use site could take it
+     * for any instantiation.
+     */
+    void sides(TypeElement spec) {
+      sidesOf(spec)
+          .forEach(
+              side -> {
+                inSides = true;
+                type(side, spec);
+                inSides = false;
+                open(side);
+              });
     }
 
     /**
@@ -348,7 +738,14 @@ final class WaitingSpecs {
      */
     private void type(TypeMirror mirror, Element site) {
       switch (mirror.getKind()) {
-        case ERROR -> unresolved |= !impls.contains(written(mirror, site));
+        case ERROR -> {
+          Awaited name = awaitedAs(mirror, site);
+          if (!exempt(name)) {
+            unresolved = true;
+            blocked |= inSides || !anImpl(name);
+            awaited.add(name);
+          }
+        }
         case DECLARED -> {
           DeclaredType declared = (DeclaredType) mirror;
           names.add(key(declared.asElement()));
@@ -370,22 +767,40 @@ final class WaitingSpecs {
     }
 
     /**
+     * Whether an unresolved name holds the spec back no more: its own Impl, which no round writes
+     * first, by its simple name too where javac left it unqualified, as it leaves one imported from
+     * another package; or an Impl a round has brought, which javac may then never resolve where a
+     * class file named it first. An import javac reads again each round, so an Impl imported from
+     * another package resolves once it is brought.
+     */
+    private boolean exempt(Awaited name) {
+      return name.standsFor(own) || written.contains(name.name());
+    }
+
+    /** Whether an unresolved name is a spec's Impl, by its simple name where javac left it so. */
+    private boolean anImpl(Awaited name) {
+      return impls.stream().anyMatch(name::standsFor);
+    }
+
+    /**
      * The Impl an unresolved type would be, as its site names it. javac leaves an unresolved simple
      * name unqualified, so it is read in the site's own package, where a spec's Impl is written; a
-     * qualified name is read as written. A simple name imported from another package therefore
-     * matches nothing, and its spec waits the one round until that Impl is written, rather than
-     * being classified against the placeholder.
+     * qualified name is read as written. A simple name imported from another package is then read
+     * in a package it is not in, which is why an unqualified name is also matched by its simple
+     * name.
      */
-    private ImplName written(TypeMirror unresolved, Element site) {
+    private Awaited awaitedAs(TypeMirror unresolved, Element site) {
       String name =
           ((TypeElement) ((DeclaredType) unresolved).asElement()).getQualifiedName().toString();
       int dot = name.lastIndexOf('.');
-      return new ImplName(
-          TypeKey.moduleOf(elements, site),
-          dot < 0
-              ? elements.getPackageOf(site).getQualifiedName().toString()
-              : name.substring(0, dot),
-          name.substring(dot + 1));
+      return new Awaited(
+          new ImplName(
+              TypeKey.moduleOf(elements, site),
+              dot < 0
+                  ? elements.getPackageOf(site).getQualifiedName().toString()
+                  : name.substring(0, dot),
+              name.substring(dot + 1)),
+          dot >= 0);
     }
 
     private TypeKey key(Element type) {

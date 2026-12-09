@@ -108,10 +108,10 @@ import org.higherkindedj.optics.processing.util.ProcessorUtils;
  * never resolved, beside javac's own error at each name its source wrote, unless an error ended the
  * rounds early: javac makes the round after one with an error the last, and that error is the one
  * to correct. The mapping specs stay silent there instead (see {@link WaitingSpecs}), as javac's
- * error names all a spec waits for. An element here may wait for a record it only reaches, whose
- * file holds the name, so the report names the element left without a companion, in full where it
- * was read from a class file, which gives it no position, and each name read in another declaration
- * is reported as in it.
+ * error names what a spec waits for; one waiting for another spec's Impl also says why that Impl
+ * never came. An element here may wait for a record it only reaches, whose file holds the name, so
+ * the report names the element left without a companion, in full where it was read from a class
+ * file, which gives it no position, and each name read in another declaration is reported as in it.
  *
  * <p>Elements a processor generates together, as {@code @GenerateIsos} writes every method of a
  * class into one class, wait together: where one waits, the rest are held with it, and only the one

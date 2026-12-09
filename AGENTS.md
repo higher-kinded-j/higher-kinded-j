@@ -80,6 +80,10 @@ about an API changes them too: see [The Claude Code skills](CONTRIBUTING.md#the-
 - **Generated code.** CI compares what hkj-processor generates with its golden files, through
   `./gradlew :hkj-processor:verifyGoldenFiles`. When a change alters that output on purpose, run
   `./gradlew :hkj-processor:updateGoldenFiles` and commit the regenerated files.
+- **Allocation.** CI checks that the benchmarks in `hkj-benchmarks/allocation-baseline.txt` allocate
+  the bytes per operation it records, through `./gradlew :hkj-benchmarks:allocationCheck`. When a
+  change alters allocation on purpose, run `./gradlew :hkj-benchmarks:allocationBaseline` and commit
+  the file.
 - **British spelling** in all prose: Markdown, Javadoc and comments, and test display names. Code
   keeps its own spelling.
 

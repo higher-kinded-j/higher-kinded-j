@@ -19,7 +19,8 @@ import org.higherkindedj.hkt.free.Free;
  * <p>This example shows how to:
  *
  * <ul>
- *   <li>Define a DSL using sealed interfaces
+ *   <li>Define a DSL using sealed interfaces, each instruction carrying a continuation to what the
+ *       program does next, as an {@code @EffectAlgebra} instruction set does
  *   <li>Build programs using the Free monad
  *   <li>Interpret Free programs in different ways (IO, Test)
  *   <li>Compose Free programs
@@ -47,11 +48,28 @@ import org.higherkindedj.hkt.free.Free;
  */
 public class ConsoleProgram {
 
-  /** Console DSL instructions. */
+  /**
+   * Console DSL instructions. Each carries a continuation {@code k}, from the instruction's result
+   * to whatever the program does next.
+   */
   public sealed interface ConsoleOp<A> {
-    record PrintLine(String text) implements ConsoleOp<Unit> {}
 
-    record ReadLine() implements ConsoleOp<String> {}
+    /** This instruction with {@code f} applied after its continuation, as the functor maps it. */
+    <B> ConsoleOp<B> mapK(Function<? super A, ? extends B> f);
+
+    record PrintLine<A>(String text, Function<Unit, A> k) implements ConsoleOp<A> {
+      @Override
+      public <B> ConsoleOp<B> mapK(Function<? super A, ? extends B> f) {
+        return new PrintLine<>(text, k.andThen(f));
+      }
+    }
+
+    record ReadLine<A>(Function<String, A> k) implements ConsoleOp<A> {
+      @Override
+      public <B> ConsoleOp<B> mapK(Function<? super A, ? extends B> f) {
+        return new ReadLine<>(k.andThen(f));
+      }
+    }
   }
 
   /** Unit type for operations that return void. */
@@ -86,14 +104,14 @@ public class ConsoleProgram {
   public static class ConsoleOps {
     /** Prints a line to the console. */
     public static Free<ConsoleOpKind.Witness, Unit> printLine(String text) {
-      ConsoleOp<Unit> op = new ConsoleOp.PrintLine(text);
+      ConsoleOp<Unit> op = new ConsoleOp.PrintLine<>(text, Function.identity());
       Kind<ConsoleOpKind.Witness, Unit> kindOp = ConsoleOpKindHelper.CONSOLE.widen(op);
       return Free.liftF(kindOp, new ConsoleOpFunctor());
     }
 
     /** Reads a line from the console. */
     public static Free<ConsoleOpKind.Witness, String> readLine() {
-      ConsoleOp<String> op = new ConsoleOp.ReadLine();
+      ConsoleOp<String> op = new ConsoleOp.ReadLine<>(Function.identity());
       Kind<ConsoleOpKind.Witness, String> kindOp = ConsoleOpKindHelper.CONSOLE.widen(op);
       return Free.liftF(kindOp, new ConsoleOpFunctor());
     }
@@ -104,18 +122,14 @@ public class ConsoleProgram {
     }
   }
 
-  /** Simple Functor for ConsoleOp. */
+  /** Functor for ConsoleOp: maps an instruction by composing onto its continuation. */
   public static class ConsoleOpFunctor implements Functor<ConsoleOpKind.Witness> {
     private static final ConsoleOpKindHelper CONSOLE = ConsoleOpKindHelper.CONSOLE;
 
     @Override
-    @SuppressWarnings("unchecked") // simplified example DSL: map returns the operation unchanged
     public <A, B> Kind<ConsoleOpKind.Witness, B> map(
         Function<? super A, ? extends B> f, Kind<ConsoleOpKind.Witness, A> fa) {
-      ConsoleOp<A> op = CONSOLE.narrow(fa);
-      // For this simple DSL, we create a mapped operation
-      // In a real implementation, you'd wrap the operation with the mapping
-      return (Kind<ConsoleOpKind.Witness, B>) fa;
+      return CONSOLE.widen(CONSOLE.narrow(fa).mapK(f));
     }
   }
 
@@ -130,22 +144,22 @@ public class ConsoleProgram {
       Function<Kind<ConsoleOpKind.Witness, ?>, Kind<IOKind.Witness, ?>> transform =
           kind -> {
             ConsoleOp<?> op = ConsoleOpKindHelper.CONSOLE.narrow(kind);
-            // Execute the instruction IMMEDIATELY and wrap the result in Free.pure
+            // Execute the instruction IMMEDIATELY and hand its result to the continuation
             // NOTE: Side effects happen here during interpretation, not deferred.
             // This is why we use a simple IO wrapper instead of the lazy core IO type.
-            Free<ConsoleOpKind.Witness, ?> freeResult =
+            Object next =
                 switch (op) {
-                  case ConsoleOp.PrintLine print -> {
+                  case ConsoleOp.PrintLine<?> print -> {
                     System.out.println(print.text()); // <-- Side effect executes NOW
-                    yield Free.pure(Unit.INSTANCE);
+                    yield print.k().apply(Unit.INSTANCE);
                   }
-                  case ConsoleOp.ReadLine read -> {
+                  case ConsoleOp.ReadLine<?> read -> {
                     String line = scanner.nextLine(); // <-- Side effect executes NOW
-                    yield Free.pure(line);
+                    yield read.k().apply(line);
                   }
                 };
-            // Wrap the Free result in the target monad (IO just holds the value)
-            return IOKindHelper.IO.widen(new IO<>(freeResult));
+            // Wrap what the continuation gave in the target monad (IO just holds the value)
+            return IOKindHelper.IO.widen(new IO<>(next));
           };
 
       Kind<IOKind.Witness, A> result = program.foldMap(transform, new IOMonad());
@@ -170,20 +184,20 @@ public class ConsoleProgram {
       Function<Kind<ConsoleOpKind.Witness, ?>, Kind<TestResultKind.Witness, ?>> transform =
           kind -> {
             ConsoleOp<?> op = ConsoleOpKindHelper.CONSOLE.narrow(kind);
-            // Execute the instruction and wrap the result in Free.pure
-            Free<ConsoleOpKind.Witness, ?> freeResult =
+            // Execute the instruction and hand its result to the continuation
+            Object next =
                 switch (op) {
-                  case ConsoleOp.PrintLine print -> {
+                  case ConsoleOp.PrintLine<?> print -> {
                     output.add(print.text());
-                    yield Free.pure(Unit.INSTANCE);
+                    yield print.k().apply(Unit.INSTANCE);
                   }
-                  case ConsoleOp.ReadLine read -> {
+                  case ConsoleOp.ReadLine<?> read -> {
                     String line = inputIndex < input.size() ? input.get(inputIndex++) : "";
-                    yield Free.pure(line);
+                    yield read.k().apply(line);
                   }
                 };
-            // Wrap the Free result in the target monad
-            return TestResultKindHelper.TEST.widen(new TestResult<>(freeResult));
+            // Wrap what the continuation gave in the target monad
+            return TestResultKindHelper.TEST.widen(new TestResult<>(next));
           };
 
       Kind<TestResultKind.Witness, A> result = program.foldMap(transform, new TestResultMonad());

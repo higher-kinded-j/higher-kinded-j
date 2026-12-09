@@ -627,8 +627,8 @@ public interface VTask<A> extends VTaskKind<A> {
    * }</pre>
    *
    * <p>A {@link org.higherkindedj.hkt.lazy.Lazy} does cache a failure, as its computation is pure,
-   * so running it again would fail again. Running out of memory or stack is the one failure it does
-   * not cache.
+   * so running it again would fail again. It does not cache running out of memory or stack, or a
+   * run that counts as cancelled by the rule below.
    *
    * <p><b>Cancellation.</b> A run that is waiting and is interrupted stops waiting and fails with
    * an {@link InterruptedException}, and the run it waited on carries on. If the run computing the

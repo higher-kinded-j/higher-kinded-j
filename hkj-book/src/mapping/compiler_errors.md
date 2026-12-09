@@ -53,6 +53,7 @@ When the processor cannot write correct code for a spec, it refuses at compile t
 | [`method '…' names '…', which cannot be reached from`](#cannot-be-reached) | A member names a type its package cannot see |
 | [`record component '…' of '…' names '…', which cannot be reached from`](#component-cannot-be-reached) | A mapped type is hidden from the spec's package |
 | [`holds the generated`](#impl-constant-on-a-spec) | **Warning.** A spec or mix-in holds its Impl in a constant |
+| [`generated nothing for '…', which names …Impl: no round wrote it`](#names-a-waiting-specs-impl) | A spec names the Impl of a spec that is never generated |
 
 **[Optional fields](#optional-fields)**
 
@@ -787,6 +788,50 @@ record WarehouseDto(String code, int bays) {}
 @GenerateMapping
 interface WarehouseMapping extends MappingSpec<Warehouse, WarehouseDto> {
   WarehouseMappingImpl MAPPER = WarehouseMappingImpl.INSTANCE;
+}
+```
+~~~
+
+### `generated nothing for 'X', which names YImpl: no round wrote it, as Y, the spec it is generated from, cannot be generated before X is` {#names-a-waiting-specs-impl}
+
+The spec names another spec's Impl where the processor reads it, such as a default method's return type, and that spec names this one's in turn, directly or through other specs. A spec waits for the round that writes such an Impl, since before then the processor would read it as any type at all, so neither is written. Where the other spec waits for something else that never came, the message says it `waits too`. javac also reports the named Impl as `cannot find symbol`. After an earlier error, or a warning under `-Werror`, the message is not given, since that ended the rounds.
+
+**Fix.** Use the spec interface as the type in place of its Impl, as in `default QuayMapping quays() { return QuayMappingImpl.INSTANCE; }`: no spec waits for what a method body names. A `static` or `private` method works too, as the Impl does not inherit it. Where the message says `waits too`, correct what that spec waits for, and both are generated.
+
+```
+@GenerateMapping: generated nothing for 'BerthMapping', which names QuayMappingImpl: no round
+wrote it, as QuayMapping, the spec it is generated from, cannot be generated before BerthMapping
+is. A spec waits for the round that writes another spec's Impl it names, since the processor
+would read that Impl as any type at all before then, so specs naming each other's Impl wait for
+each other. Use the spec interface QuayMapping as the type where BerthMapping names
+QuayMappingImpl; a method body may keep QuayMappingImpl.
+```
+
+The rule: [Mapping over types other processors generate](../tooling/manual_setup.md#mapping-over-types-other-processors-generate).
+
+~~~admonish example title="A declaration that produces it" collapsible=true
+<!-- verify:rejects "no round wrote it" -->
+```java
+record Berth(String code) {}
+
+record BerthDto(String code) {}
+
+@GenerateMapping
+interface BerthMapping extends MappingSpec<Berth, BerthDto> {
+  default QuayMappingImpl quays() {
+    return QuayMappingImpl.INSTANCE;
+  }
+}
+
+record Quay(String name) {}
+
+record QuayDto(String name) {}
+
+@GenerateMapping
+interface QuayMapping extends MappingSpec<Quay, QuayDto> {
+  default BerthMappingImpl berths() {
+    return BerthMappingImpl.INSTANCE;
+  }
 }
 ```
 ~~~
@@ -3526,7 +3571,7 @@ class OrderTracking {
 
 ### `cannot find symbol: class XMappingImpl` {#no-impl-class}
 
-The generated Impl does not exist. Most often the spec was refused, which writes no Impl, so every use of it reports this too. It is missing too where the spec waited for a type or constant another processor was to write, and it never came. javac then also reports that type or constant as `cannot find symbol`, as [Mapping over types other processors generate](../tooling/manual_setup.md#mapping-over-types-other-processors-generate) explains.
+The generated Impl does not exist. Most often the spec was refused, which writes no Impl, so every use of it reports this too. It is missing too where the spec waited for something that never came: a type or constant another processor was to write, or [another spec's Impl](#names-a-waiting-specs-impl). javac then also reports that type or constant as `cannot find symbol`, as [Mapping over types other processors generate](../tooling/manual_setup.md#mapping-over-types-other-processors-generate) explains.
 
 **Fix.** If the build also printed a `@GenerateMapping:` error, fix that first. If javac reports a type or constant the spec names as `cannot find symbol`, supply it, for example by adding the processor that writes it to the processor path. Otherwise annotate the spec, and check that `hkj-processor` is on the annotation processor path, not only the compile classpath. Called as `AuthorMappingImpl.INSTANCE.build(...)`, the same cause reads `package AuthorMappingImpl does not exist`.
 

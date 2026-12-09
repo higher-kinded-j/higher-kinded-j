@@ -114,8 +114,8 @@ public final class LazyPath<A> implements Chainable<LazyPath<?>, A>, Deferred<A>
    * Creates a LazyPath that defers computation until first access.
    *
    * <p>The supplier is called when the value is first requested, and not again unless that call
-   * runs out of memory or stack, which is not kept. A supplier that returns null fails the path
-   * with a {@link NullPointerException} when it is forced.
+   * runs out of memory or stack, or is cancelled, which is not kept. A supplier that returns null
+   * fails the path with a {@link NullPointerException} when it is forced.
    *
    * @param supplier the supplier for the value; must not be null, and must not return null
    * @param <A> the value type
@@ -132,8 +132,8 @@ public final class LazyPath<A> implements Chainable<LazyPath<?>, A>, Deferred<A>
    * Creates a LazyPath that defers computation which may throw.
    *
    * <p>The supplier is called when the value is first requested, and not again unless that call
-   * runs out of memory or stack, which is not kept. A supplier that returns null fails the path
-   * with a {@link NullPointerException} when it is forced.
+   * runs out of memory or stack, or is cancelled, which is not kept. A supplier that returns null
+   * fails the path with a {@link NullPointerException} when it is forced.
    *
    * @param supplier the supplier for the value; must not be null, and must not return null
    * @param <A> the value type
@@ -153,7 +153,9 @@ public final class LazyPath<A> implements Chainable<LazyPath<?>, A>, Deferred<A>
    *
    * <p>Subsequent calls return the cached value without recomputation. If the computation throws an
    * exception, it will be cached and re-thrown on subsequent calls, except an {@link
-   * OutOfMemoryError} or a {@link StackOverflowError}, which is thrown but not cached.
+   * OutOfMemoryError}, a {@link StackOverflowError} or a cancellation, which is thrown but not
+   * cached. A cancellation is an {@link InterruptedException}, as the failure or one of its causes,
+   * or any failure while the thread is interrupted.
    *
    * @return the computed value
    * @throws RuntimeException wrapping a checked exception the computation throws; an unchecked
