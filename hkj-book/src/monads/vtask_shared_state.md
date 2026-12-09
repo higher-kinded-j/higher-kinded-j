@@ -132,7 +132,7 @@ To keep a failure as well, as for a lookup that fails the same way every time, m
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/sharedstate/SharedStateBook.java:keep_failure}}
 ```
 
-A [Lazy](lazy_monad.md) does keep a failure, because its computation is pure, and running it again would fail again. Running out of memory or stack is the one failure it does not keep.
+A [Lazy](lazy_monad.md) does keep a failure, because its computation is pure, and running it again would fail again. It does not keep running out of memory or stack, or a cancellation, which it tells by the same rule as `memoize()`.
 
 ## On a `VTaskPath` {#on-a-vtaskpath}
 
