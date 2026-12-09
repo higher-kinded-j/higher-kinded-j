@@ -9,7 +9,6 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.BiFunction;
@@ -18,21 +17,18 @@ import java.util.stream.Stream;
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.Element;
-import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.ModuleElement;
 import javax.lang.model.element.TypeElement;
-import javax.lang.model.type.ArrayType;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
-import javax.lang.model.type.WildcardType;
 import javax.lang.model.util.Elements;
 import javax.tools.Diagnostic;
 
 /**
  * The {@code @HkjHttpClient} clients that wait for a later annotation-processing round, and what
- * each waits for. hkj-processor's {@code WaitingSpecs} keeps the mapping processor's specs the same
- * way; this processor does not depend on that module.
+ * each waits for. hkj-processor's {@code WaitingSpecs} holds the mapping processor's specs back
+ * likewise; this processor does not depend on that module.
  *
  * <p>A type another processor writes does not exist yet in the round that writes it, and javac
  * hands this processor an error type in its place. Read in that round, a copied annotation would be
@@ -353,12 +349,12 @@ final class WaitingClients {
               case Restating.Restate _, Restating.Refuse _ -> Stream.<Awaited>empty();
             }
             : Stream.empty();
-    List<TypeElement> fromSource = sourceHierarchyOf(client, search.copying().classFiles());
+    List<TypeElement> hierarchy = hierarchyOf(client);
     return Stream.of(
             search.annotations(client, inherited, declarations),
             unreadable,
-            search.interfaces(fromSource),
-            search.restated(client, declarations, fromSource))
+            search.interfaces(hierarchy),
+            search.restated(client, declarations, hierarchy))
         .flatMap(awaited -> awaited)
         .toList();
   }
@@ -380,18 +376,19 @@ final class WaitingClients {
     /** What an annotation the client, a base or a declaration of a method carries waits for. */
     Stream<Awaited> annotations(
         TypeElement client, HttpExchanges.Inherited inherited, List<ClientMethod> declarations) {
-      record Written(AnnotationMirror annotation, AnnotationSpecs.Place place, Element writer) {}
-      Stream<Written> typeLevel =
+      record Annotated(AnnotationMirror annotation, AnnotationSpecs.Place place, Element writer) {}
+      Stream<Annotated> typeLevel =
           Stream.concat(
               client.getAnnotationMirrors().stream()
-                  .map(annotation -> new Written(annotation, AnnotationSpecs.Place.TYPE, client)),
+                  .map(annotation -> new Annotated(annotation, AnnotationSpecs.Place.TYPE, client)),
               inherited
                       instanceof
                       HttpExchanges.Found(TypeElement base, List<AnnotationMirror> annotations)
                   ? annotations.stream()
-                      .map(annotation -> new Written(annotation, AnnotationSpecs.Place.TYPE, base))
+                      .map(
+                          annotation -> new Annotated(annotation, AnnotationSpecs.Place.TYPE, base))
                   : Stream.empty());
-      Stream<Written> onMethods =
+      Stream<Annotated> onMethods =
           declarations.stream()
               .flatMap(
                   method ->
@@ -399,7 +396,7 @@ final class WaitingClients {
                           method.element().getAnnotationMirrors().stream()
                               .map(
                                   annotation ->
-                                      new Written(
+                                      new Annotated(
                                           annotation,
                                           AnnotationSpecs.Place.METHOD,
                                           method.element())),
@@ -408,60 +405,76 @@ final class WaitingClients {
                                   parameter -> parameter.element().getAnnotationMirrors().stream())
                               .map(
                                   annotation ->
-                                      new Written(
+                                      new Annotated(
                                           annotation,
                                           AnnotationSpecs.Place.PARAMETER,
                                           method.element()))));
       return Stream.concat(typeLevel, onMethods)
           .flatMap(
-              written ->
+              annotated ->
                   awaitedBy(
-                      copying.decide(written.annotation(), written.place(), written.writer())));
+                      copying.decide(
+                          annotated.annotation(), annotated.place(), annotated.writer())));
     }
 
     /**
-     * The interfaces javac could not resolve that a clause of {@code fromSource} names, level by
-     * level in the order each clause names them.
+     * The interfaces javac could not resolve that a clause in {@code hierarchy} names, level by
+     * level in the order each clause names them, each waited for where source names it.
      */
-    Stream<Awaited> interfaces(List<TypeElement> fromSource) {
-      return fromSource.stream()
+    Stream<Awaited> interfaces(List<TypeElement> hierarchy) {
+      return hierarchy.stream()
           .flatMap(type -> type.getInterfaces().stream().map(clause -> named(clause, type)))
           .flatMap(Optional::stream);
     }
 
     /**
-     * What the types the client restates wait for: the bounds of its type parameters, every type
-     * each declaration of a method declares, and the type arguments of each clause of {@code
-     * fromSource}, which the client restates where it binds a base's type variables.
+     * What the types the client restates wait for, each as its writer writes it: the bounds of its
+     * type parameters, every type each declaration of a method writes, as {@link
+     * ClientMethods#restatedBy} reads it, and the type arguments of each clause in {@code
+     * hierarchy}, which the client restates where it binds a base's type variables. A clause is
+     * read where it stands, whether or not a declaration names the variable it binds. Each type is
+     * read with what a type-use annotation on it names.
      *
-     * <p>A declaration read from a class file is read too, and waits for nothing: {@link Restating}
-     * waits only for a type source names, and {@link Copying} only for an annotation source
-     * carries, since javac hands over a value it could not resolve as a mark only there.
+     * <p>A type a class file writes waits for nothing, whether a declaration or a clause writes it:
+     * {@link Restating} waits only for a type source names, and {@link Copying} only for an
+     * annotation source carries, since javac hands over a value it could not resolve as a mark only
+     * there. So a clause in source is read wherever it stands, even behind an interface read from a
+     * class file.
      */
     Stream<Awaited> restated(
-        TypeElement client, List<ClientMethod> declarations, List<TypeElement> fromSource) {
+        TypeElement client, List<ClientMethod> declarations, List<TypeElement> hierarchy) {
       return Stream.of(
               client.getTypeParameters().stream()
                   .flatMap(parameter -> parameter.getBounds().stream())
-                  .flatMap(bound -> unresolvedIn(bound, client)),
-              declarations.stream()
                   .flatMap(
-                      method ->
-                          restatedTypesOf(method.element())
-                              .flatMap(type -> unresolvedIn(type, method.element()))),
-              fromSource.stream()
+                      bound ->
+                          ClientMethods.withinAsWritten(new ClientMethods.Written(bound, client))),
+              declarations.stream().flatMap(ClientMethods::restatedBy),
+              hierarchy.stream()
                   .flatMap(
                       type ->
-                          type.getInterfaces().stream().flatMap(clause -> within(clause, type))))
-          .flatMap(awaited -> awaited);
+                          type.getInterfaces().stream()
+                              .flatMap(
+                                  clause ->
+                                      ClientMethods.withinAsWritten(
+                                          new ClientMethods.Written(clause, type)))))
+          .flatMap(written -> written)
+          .flatMap(this::awaitedAt);
     }
 
     /**
-     * What a type written at {@code site}, and each type it is made of, names that javac could not
-     * resolve: the type itself, then what {@link #within} finds.
+     * What one type its writer names waits for: the type itself, where javac could not resolve it,
+     * and what a type-use annotation on it names, as its type or in a value.
      */
-    private Stream<Awaited> unresolvedIn(TypeMirror type, Element site) {
-      return Stream.concat(named(type, site).stream(), within(type, site));
+    private Stream<Awaited> awaitedAt(ClientMethods.Written written) {
+      return Stream.concat(
+          named(written.type(), written.writer()).stream(),
+          written.type().getAnnotationMirrors().stream()
+              .flatMap(
+                  annotation ->
+                      awaitedBy(
+                          copying.decide(
+                              annotation, AnnotationSpecs.Place.TYPE_USE, written.writer()))));
     }
 
     /**
@@ -476,36 +489,6 @@ final class WaitingClients {
         // No later round brings one a class file names.
         case Restating.Restate _, Restating.Refuse _ -> Optional.empty();
       };
-    }
-
-    /**
-     * What a type written at {@code site} names that javac could not resolve, apart from the type
-     * itself: what a type-use annotation on it names, as its type or in a value, and each type it
-     * is made of. javac keeps the type arguments of a type it could not resolve, so they are read
-     * too. A type variable's bounds are read where the variable is declared.
-     */
-    private Stream<Awaited> within(TypeMirror type, Element site) {
-      Stream<Awaited> annotations =
-          type.getAnnotationMirrors().stream()
-              .flatMap(
-                  annotation ->
-                      awaitedBy(copying.decide(annotation, AnnotationSpecs.Place.TYPE_USE, site)));
-      Stream<TypeMirror> parts =
-          switch (type.getKind()) {
-            case DECLARED, ERROR ->
-                Stream.concat(
-                    Stream.of(((DeclaredType) type).getEnclosingType())
-                        .filter(enclosing -> enclosing.getKind() == TypeKind.DECLARED),
-                    ((DeclaredType) type).getTypeArguments().stream().map(TypeMirror.class::cast));
-            case ARRAY -> Stream.of(((ArrayType) type).getComponentType());
-            case WILDCARD ->
-                Stream.of(
-                        ((WildcardType) type).getExtendsBound(),
-                        ((WildcardType) type).getSuperBound())
-                    .filter(Objects::nonNull);
-            default -> Stream.empty();
-          };
-      return Stream.concat(annotations, parts.flatMap(part -> unresolvedIn(part, site)));
     }
   }
 
@@ -538,20 +521,18 @@ final class WaitingClients {
   }
 
   /**
-   * The client and each interface in its hierarchy written in source, each once, level by level in
-   * the order each clause names them. The walk stops at an interface read from a class file, as
-   * hkj-processor's {@code WaitingSpecs} does: javac reports an interface one extends that the
-   * classpath lacks while it reads the client, before any processor runs. An interface javac could
-   * not resolve has nothing to read beyond it. Stopping bounds the walk and decides nothing: {@link
-   * Restating} waits for nothing a class file's clause names.
+   * The client and each interface in its hierarchy, each once, level by level in the order each
+   * clause names them, those read from class files included: what a class file names waits for
+   * nothing, as {@link Restating} decides, and an interface in source behind one is read like any
+   * other. An interface javac could not resolve has nothing to read beyond it.
    */
-  private static List<TypeElement> sourceHierarchyOf(TypeElement client, ClassFiles classFiles) {
+  private static List<TypeElement> hierarchyOf(TypeElement client) {
     List<TypeElement> found = new ArrayList<>();
     Set<TypeElement> visited = new HashSet<>();
     List<TypeElement> pending = new ArrayList<>(List.of(client));
     while (!pending.isEmpty()) {
       TypeElement current = pending.removeFirst();
-      if (visited.add(current) && !classFiles.readFrom(current)) {
+      if (visited.add(current)) {
         found.add(current);
         for (TypeMirror parent : current.getInterfaces()) {
           if (parent.getKind() == TypeKind.DECLARED) {
@@ -561,16 +542,6 @@ final class WaitingClients {
       }
     }
     return found;
-  }
-
-  /** The types a method declares that the generated client restates. */
-  private static Stream<TypeMirror> restatedTypesOf(ExecutableElement method) {
-    return Stream.of(
-            Stream.of(method.getReturnType()),
-            method.getParameters().stream().map(Element::asType),
-            method.getTypeParameters().stream()
-                .flatMap(parameter -> parameter.getBounds().stream()))
-        .flatMap(types -> types);
   }
 
   /** How the client treats each annotation it restates, read in the package it is generated in. */

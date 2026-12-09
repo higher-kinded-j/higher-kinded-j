@@ -291,6 +291,9 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
       if (info == null) {
         valid = false;
       }
+      if (refusesMissingTypes(iface, method, info)) {
+        valid = false;
+      }
       infos.add(info);
     }
     if (!valid) {
@@ -1068,6 +1071,67 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
   }
 
   /**
+   * Reports each type a method restates that a class file names and this compilation's classpath
+   * lacks, as {@link Restating} decides, and returns whether it reported any: one its success type
+   * names, a parameter's type, or a bound of the method's own type parameter, at any depth. The
+   * generated client would name it, and fail to compile there. A type a class file binds a base's
+   * type variable to counts where the variable stands, as {@link ClientMethods#within(ClientMethod,
+   * ClientMethods.Written)} follows it. The error type is read on its own, as {@link #eitherInfo}
+   * reads it, and a type source names is one the client waits for. Each refusal names the method,
+   * the place and the missing type; the remedy is the dependency, as a redeclared method could not
+   * name the type either.
+   *
+   * @param info the method's return type as the analysis matched it, or null where it did not, and
+   *     so no success type stands apart
+   */
+  private boolean refusesMissingTypes(
+      TypeElement iface, ClientMethod method, @Nullable ReturnInfo info) {
+    record Restated(String place, ClientMethods.Written written) {}
+    ExecutableElement element = method.element();
+    TypeElement declaring = method.declaring();
+    Stream<Restated> success =
+        info == null
+            ? Stream.empty()
+            : Stream.of(
+                new Restated(
+                    "the success type", ClientMethods.writtenAt(method, info.kind().successPath)));
+    Stream<Restated> parameters =
+        element.getParameters().stream()
+            .map(
+                parameter ->
+                    new Restated(
+                        "the type of parameter '" + parameter.getSimpleName() + "'",
+                        new ClientMethods.Written(parameter.asType(), declaring)));
+    Stream<Restated> bounds =
+        element.getTypeParameters().stream()
+            .flatMap(
+                parameter ->
+                    parameter.getBounds().stream()
+                        .map(
+                            bound ->
+                                new Restated(
+                                    "a bound of type parameter " + parameter.getSimpleName(),
+                                    new ClientMethods.Written(bound, declaring))));
+    List<String> refusals =
+        Stream.of(success, parameters, bounds)
+            .flatMap(restated -> restated)
+            .flatMap(
+                restated ->
+                    ClientMethods.within(method, restated.written())
+                        .flatMap(
+                            written ->
+                                missingTypeRefusal(
+                                    "@HkjHttpClient cannot restate " + restated.place() + ":",
+                                    written.type(),
+                                    written.writer())
+                                    .stream()))
+            .distinct()
+            .toList();
+    refusals.forEach(refusal -> error(refusal, iface, element));
+    return !refusals.isEmpty();
+  }
+
+  /**
    * Reports each annotation a method carries, on itself or on a parameter, that its native
    * counterpart cannot carry, and returns whether it reported any. Spring reads each one retained
    * at run time on the request, so none of those can be left off. A method the client declares is
@@ -1736,11 +1800,10 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
   /**
    * The refusal of a type that {@code writer} names at {@code place}, where {@link Restating}
    * refuses the client for it: a class file names it and this compilation's classpath lacks it.
-   * Empty where javac resolved the type, and where source names one it could not: the client waits
-   * for a round to bring that one where its search reaches the name, and javac reports the name if
-   * no round brings it.
+   * Empty where javac resolved the type, and where source names one it could not, as the client
+   * then waits for a round to bring it.
    *
-   * @param place where the type stands, which the refusal opens with
+   * @param place how the refusal opens, naming where the type stands
    */
   private Optional<String> missingTypeRefusal(String place, TypeMirror type, Element writer) {
     return switch (restating().decide(type, writer)) {

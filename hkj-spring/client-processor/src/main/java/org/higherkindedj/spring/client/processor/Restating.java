@@ -22,9 +22,10 @@ import javax.lang.model.type.TypeMirror;
  * source or from a class file, as {@link ClassFiles#readFrom} says. A later round can resolve only
  * what source names, and javac reports in source a name it could not resolve. A class file can name
  * a type its own module could see and this compilation cannot, and javac reports nothing about it.
- * The processor refuses the client for such a type where it reads one: the method's error type, an
- * {@code @OnStatus} error type, and the annotation through which a base may carry
- * {@code @HttpExchange}. One a class file names elsewhere in a signature is not refused yet.
+ * The processor refuses the client for such a type wherever it reads one: the method's error type,
+ * an {@code @OnStatus} error type, a type the success type, a parameter's type or a bound of the
+ * method's own type parameter names at any depth, and the annotation through which a base may carry
+ * {@code @HttpExchange}. The generated client would otherwise fail to compile.
  *
  * @param classFiles the compilation's class files
  */
@@ -59,7 +60,7 @@ record Restating(ClassFiles classFiles) {
    * @param type the type as its writer names it
    * @param writer the declaration naming it: a method, for a type its signature or annotations
    *     name; or a type, for one the bounds of its type parameters, its {@code extends} clause or
-   *     its annotations name, or one a method it declares names, as {@link ClientMethods#writerOf}
+   *     its annotations name, or one a method it declares names, as {@link ClientMethods#writtenAt}
    *     finds it
    * @return the decision
    */
