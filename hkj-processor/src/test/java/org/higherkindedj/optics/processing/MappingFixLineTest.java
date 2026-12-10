@@ -1875,7 +1875,12 @@ class MappingFixLineTest {
       assertThat(compilation).hadErrorContaining("Give 'eMails' a seteMails setter, and let");
       assertThat(compilation)
           .hadErrorContaining(
-              "give 'eMails' a seteMails setter, which takes the property as declared.");
+              "Give 'eMails' a seteMails setter, which takes the property as declared, since"
+                  + " 'eMails' on 'Roster' declares the same type.");
+      assertThat(compilation)
+          .hadErrorContaining(
+              "Replace the wildcard on 'geteMails()' so it returns List<String>, the type of"
+                  + " 'eMails' on 'Contact'.");
       assertThat(compilation)
           .hadErrorContaining(
               "would never reach 'Config.defaultValue' (renamed to 'default'), and nothing would"

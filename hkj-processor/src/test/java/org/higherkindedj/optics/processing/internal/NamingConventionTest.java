@@ -58,6 +58,26 @@ class NamingConventionTest {
     assertThatNullPointerException().isThrownBy(() -> NamingConvention.hasPrefix("getName", null));
     assertThatNullPointerException()
         .isThrownBy(() -> NamingConvention.ACCESSOR.withoutPrefix(null));
+    assertThatNullPointerException().isThrownBy(() -> NamingConvention.accessorSuffix(null));
+    assertThatNullPointerException().isThrownBy(() -> NamingConvention.decapitalise(null));
+  }
+
+  @ParameterizedTest(name = "{0} follows a JavaBeans prefix as {1}")
+  @CsvSource(
+      delimiter = '|',
+      textBlock =
+          """
+          email | Email
+          URL   | URL
+          eMail | eMail
+          x     | X
+          ''    | ''
+          """)
+  @DisplayName(
+      "a name follows a JavaBeans prefix capitalised, unless its second letter is a capital")
+  void accessorSuffix(String name, String suffix) {
+    assertThat(NamingConvention.accessorSuffix(name)).isEqualTo(suffix);
+    assertThat(NamingConvention.decapitalise(suffix)).isEqualTo(name);
   }
 
   @ParameterizedTest(name = "{0} has the prefix {1}: {2}")
@@ -143,6 +163,8 @@ class NamingConventionTest {
           get       | getter isGetter | -
           ''        | get             | -
           url       | getURL          | -
+          eMail     | geteMail        | geteMail
+          eMail     | getEMail        | getEMail
           """)
   @DisplayName("an accessor is offered bare, or with a get or is prefix, else as a near miss")
   void accessor(String written, String names, String offered) {
