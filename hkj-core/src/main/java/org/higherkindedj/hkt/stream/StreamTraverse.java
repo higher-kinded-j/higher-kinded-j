@@ -5,9 +5,7 @@ package org.higherkindedj.hkt.stream;
 import static org.higherkindedj.hkt.stream.StreamKindHelper.STREAM;
 import static org.higherkindedj.hkt.util.validation.Operation.*;
 
-import java.util.List;
 import java.util.function.Function;
-import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.higherkindedj.hkt.Applicative;
 import org.higherkindedj.hkt.Foldable;
@@ -351,7 +349,9 @@ public enum StreamTraverse implements Traverse<StreamKind.Witness> {
    * @param f A function to map each element of type {@code A} to the Monoidal type {@code M}. Must
    *     not be null.
    * @param fa The {@code Kind<StreamKind.Witness, A>} representing the stream to fold. Must not be
-   *     null. This stream will be consumed.
+   *     null. This stream will be consumed: {@code combineAll} is handed a view of it, which
+   *     applies {@code f} as it is read and can be read only once. A {@code combineAll} that reads
+   *     it a second time gets an {@link IllegalStateException}.
    * @return The aggregated result of type {@code M}. Never null.
    * @throws NullPointerException if monoid, f, or fa is null.
    * @throws org.higherkindedj.hkt.exception.KindUnwrapException if fa cannot be unwrapped.
@@ -362,17 +362,8 @@ public enum StreamTraverse implements Traverse<StreamKind.Witness> {
 
     Validation.function().validateFoldMap(monoid, f, fa);
 
-    // Collect mapped values first to avoid wildcard capture issues with stream reduce.
-    // The function f returns ? extends M, which makes map(f) return Stream<? extends M>.
-    // Java's reduce operation requires exact type match, so we collect and fold manually.
-    List<?> mappedValues = STREAM.narrow(fa).map(f).collect(Collectors.toList());
-
-    M result = monoid.empty();
-    for (Object value : mappedValues) {
-      @SuppressWarnings("unchecked")
-      M m = (M) value; // Safe: values are of type ? extends M, covariant-safe to read as M
-      result = monoid.combine(result, m);
-    }
-    return result;
+    // A stream can be read once, so combineAll gets a view that can be read once too.
+    Iterable<A> elements = STREAM.narrow(fa)::iterator;
+    return monoid.combineMapped(elements, f);
   }
 }

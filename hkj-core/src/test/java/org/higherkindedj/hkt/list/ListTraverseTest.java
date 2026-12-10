@@ -9,19 +9,23 @@ import static org.higherkindedj.hkt.maybe.MaybeKindHelper.MAYBE;
 
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
 import java.util.function.Function;
+import java.util.stream.IntStream;
 import org.higherkindedj.hkt.Applicative;
 import org.higherkindedj.hkt.Foldable;
 import org.higherkindedj.hkt.Kind;
 import org.higherkindedj.hkt.Monoid;
 import org.higherkindedj.hkt.Monoids;
 import org.higherkindedj.hkt.Traverse;
+import org.higherkindedj.hkt.Update;
 import org.higherkindedj.hkt.instances.Instances;
 import org.higherkindedj.hkt.laws.TraverseLaws;
 import org.higherkindedj.hkt.maybe.Maybe;
 import org.higherkindedj.hkt.maybe.MaybeKind;
 import org.higherkindedj.hkt.test.contract.Category;
 import org.higherkindedj.hkt.test.contract.TypeClassContract;
+import org.higherkindedj.hkt.test.fixtures.CountingListMonoid;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -157,6 +161,31 @@ class ListTraverseTest extends ListTestBase {
       String result = listFoldable.foldMap(stringMonoid, i -> "i" + i, numbers);
 
       assertThat(result).isEqualTo("i1i2i3");
+    }
+
+    @Test
+    @DisplayName("foldMap combines through combineAll once, and never calls combine")
+    void foldMap_combinesThroughCombineAll() {
+      CountingListMonoid<Integer> monoid = new CountingListMonoid<>();
+
+      List<Integer> result =
+          listFoldable.foldMap(monoid, List::of, LIST.widen(Arrays.asList(1, 2, 3)));
+
+      assertThat(result).containsExactly(1, 2, 3);
+      assertThat(monoid.combineAllCalls()).isEqualTo(1);
+      assertThat(monoid.combineCalls()).isZero();
+    }
+
+    @Test
+    @DisplayName("foldMap with Monoids.update() over 100,000 elements applies without overflowing")
+    void foldMap_updateOverManyElementsDoesNotOverflow() {
+      Kind<ListKind.Witness, Integer> elements =
+          LIST.widen(IntStream.range(0, 100_000).boxed().toList());
+
+      Update<Integer> all =
+          listFoldable.foldMap(Monoids.<Integer>update(), i -> x -> x + 1, elements);
+
+      assertThat(all.apply(0)).isEqualTo(100_000);
     }
   }
 }

@@ -541,6 +541,11 @@ public final class StreamPath<A> implements Chainable<StreamPath<?>, A>, Deferre
    * <p>Returns {@code monoid.empty()} for an empty stream. This is the {@link
    * org.higherkindedj.hkt.Foldable Foldable}-style fold and matches {@code VStreamPath.foldMap}.
    *
+   * <p>The mapped elements are combined through {@link Monoid#combineMapped}, so a monoid with a
+   * linear {@link Monoid#combineAll}, such as {@code Monoids.list()}, folds in linear time. {@code
+   * combineAll} is handed a view that calls {@link #run()} each time it is read: a {@code
+   * combineAll} that reads it twice runs the stream twice and applies {@code f} twice.
+   *
    * <pre>{@code
    * String csv = StreamPath.of(1, 2, 3).foldMap(Monoids.string(), i -> i + ",");
    * }</pre>
@@ -554,7 +559,8 @@ public final class StreamPath<A> implements Chainable<StreamPath<?>, A>, Deferre
   public <M> M foldMap(Monoid<M> monoid, Function<? super A, ? extends M> f) {
     Objects.requireNonNull(monoid, "monoid must not be null");
     Objects.requireNonNull(f, "f must not be null");
-    return run().<M>map(f).reduce(monoid.empty(), monoid::combine);
+    Iterable<A> elements = () -> run().iterator();
+    return monoid.combineMapped(elements, f);
   }
 
   // ===== Conversions =====

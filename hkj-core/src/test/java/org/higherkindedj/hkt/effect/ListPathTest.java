@@ -8,6 +8,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.higherkindedj.hkt.Monoids;
+import org.higherkindedj.hkt.test.fixtures.CountingListMonoid;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -560,6 +561,18 @@ class ListPathTest {
       ListPath<Integer> path = ListPath.empty();
 
       assertThat(path.foldMap(Monoids.integerAddition(), i -> i)).isEqualTo(0);
+    }
+
+    @Test
+    @DisplayName("foldMap() combines through combineAll once, and never calls combine")
+    void foldMapCombinesThroughCombineAll() {
+      CountingListMonoid<Integer> monoid = new CountingListMonoid<>();
+
+      List<Integer> result = ListPath.of(1, 2, 3).foldMap(monoid, List::of);
+
+      assertThat(result).containsExactly(1, 2, 3);
+      assertThat(monoid.combineAllCalls()).isEqualTo(1);
+      assertThat(monoid.combineCalls()).isZero();
     }
 
     @Test

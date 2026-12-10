@@ -2,7 +2,9 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.hkt;
 
+import java.util.Iterator;
 import java.util.Objects;
+import java.util.function.Function;
 import org.jspecify.annotations.NullMarked;
 
 /**
@@ -82,6 +84,16 @@ public interface Monoid<A> extends Semigroup<A> {
    *
    * <p>If the iterable is empty, returns the empty value.
    *
+   * <p>This default combines one element at a time, left to right. The library's folds, such as
+   * {@code foldMap}, combine through this method by way of {@link #combineMapped}, so a monoid
+   * whose {@code combine} copies, such as one over lists, can override it to combine in linear
+   * time, as {@link Monoids#list()} does. Without an override, such a monoid copies everything
+   * gathered so far at every element, and a fold takes time that grows with the square of its
+   * length.
+   *
+   * <p>When a fold calls this method, {@code elements} is a view that applies the fold's function
+   * to each element as it is read. An override that reads it twice applies the function twice.
+   *
    * @param elements The iterable of elements to combine (non-null).
    * @return The combined value (non-null).
    */
@@ -91,6 +103,50 @@ public interface Monoid<A> extends Semigroup<A> {
       result = combine(result, element);
     }
     return result;
+  }
+
+  /**
+   * Maps each element with {@code f} and combines the results with {@link #combineAll}, in element
+   * order.
+   *
+   * <p>{@code combineAll} is handed a view, not a copy: {@code f} is applied to each element as the
+   * view is read, so a {@code combineAll} that reads it once applies {@code f} once per element, in
+   * order, and one that reads it twice applies {@code f} twice. A monoid whose {@code combineAll}
+   * is linear, such as {@link Monoids#list()}, therefore folds in linear time.
+   *
+   * <pre>{@code
+   * Monoid<List<String>> log = Monoids.list();
+   * List<String> names = log.combineMapped(orders, order -> List.of(order.customer()));
+   * }</pre>
+   *
+   * <p>The library's {@code foldMap} implementations, and the folds the optics processor generates,
+   * combine through this method.
+   *
+   * @param <B> The type of the elements.
+   * @param elements The elements to map and combine (non-null).
+   * @param f The function from an element to a value of this monoid (non-null).
+   * @return The combined value, or {@link #empty()} if there are no elements (non-null).
+   * @throws NullPointerException if {@code elements} or {@code f} is null.
+   */
+  default <B> A combineMapped(
+      final Iterable<? extends B> elements, final Function<? super B, ? extends A> f) {
+    Objects.requireNonNull(elements, "elements must not be null");
+    Objects.requireNonNull(f, "f must not be null");
+    return combineAll(
+        () ->
+            new Iterator<A>() {
+              private final Iterator<? extends B> source = elements.iterator();
+
+              @Override
+              public boolean hasNext() {
+                return source.hasNext();
+              }
+
+              @Override
+              public A next() {
+                return f.apply(source.next());
+              }
+            });
   }
 
   /**
