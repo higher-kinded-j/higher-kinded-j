@@ -760,28 +760,6 @@ class ReaderTest extends ReaderTestBase {
     }
 
     @Test
-    @DisplayName("Reader composition is stack-safe")
-    void readerCompositionIsStackSafe() {
-      Reader<TestConfig, Integer> start = Reader.constant(0);
-
-      // Create a long chain
-      Reader<TestConfig, Integer> result = start;
-      for (int i = 0; i < 1000; i++) {
-        result = result.map(x -> x + 1);
-      }
-
-      assertThatReader(result).whenRunWith(TEST_CONFIG).produces(1000);
-
-      // flatMap chains
-      Reader<TestConfig, Integer> flatMapResult = start;
-      for (int i = 0; i < 500; i++) {
-        flatMapResult = flatMapResult.flatMap(x -> Reader.constant(x + 1));
-      }
-
-      assertThatReader(flatMapResult).whenRunWith(TEST_CONFIG).produces(500);
-    }
-
-    @Test
     @DisplayName("Unit operations work correctly with concurrent execution")
     void unitOperationsWorkCorrectlyWithConcurrentExecution() throws Exception {
       AtomicInteger executionCount = new AtomicInteger(0);
@@ -1142,6 +1120,52 @@ class ReaderTest extends ReaderTestBase {
                 String result2 = r2.run(TEST_CONFIG);
                 assertThat(result1).isEqualTo(result2);
               });
+    }
+  }
+
+  @Nested
+  @DisplayName("Stack Safety")
+  class StackSafety {
+
+    // Far deeper than the default thread stack holds when each step nests the previous run
+    private static final int DEPTH = 100_000;
+
+    @Test
+    @DisplayName("a long chain of map calls runs without overflowing the stack")
+    void deepMapChainShouldNotOverflow() {
+      Reader<TestConfig, Integer> reader = Reader.constant(0);
+      for (int i = 0; i < DEPTH; i++) {
+        reader = reader.map(n -> n + 1);
+      }
+
+      assertThatReader(reader).whenRunWith(TEST_CONFIG).produces(DEPTH);
+    }
+
+    @Test
+    @DisplayName("a long chain of flatMap calls reads the environment at every step")
+    void deepFlatMapChainShouldNotOverflow() {
+      Reader<TestConfig, Integer> reader = Reader.constant(0);
+      for (int i = 0; i < DEPTH; i++) {
+        reader = reader.flatMap(n -> Reader.of(config -> n + config.maxConnections()));
+      }
+
+      assertThatReader(reader).whenRunWith(TEST_CONFIG).produces(DEPTH * DEFAULT_MAX_CONNECTIONS);
+    }
+
+    @Test
+    @DisplayName("map and flatMap calls interleaved run without overflowing the stack")
+    void interleavedMapAndFlatMapShouldNotOverflow() {
+      Reader<TestConfig, Integer> reader = Reader.constant(0);
+      for (int i = 0; i < DEPTH; i++) {
+        reader =
+            i % 2 == 0
+                ? reader.map(n -> n + 1)
+                : reader.flatMap(n -> Reader.of(config -> n + config.maxConnections()));
+      }
+
+      assertThatReader(reader)
+          .whenRunWith(TEST_CONFIG)
+          .produces(DEPTH / 2 + DEPTH / 2 * DEFAULT_MAX_CONNECTIONS);
     }
   }
 }

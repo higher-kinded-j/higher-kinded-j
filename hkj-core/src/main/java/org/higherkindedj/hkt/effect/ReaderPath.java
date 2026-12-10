@@ -160,9 +160,8 @@ public final class ReaderPath<R, A> implements Chainable<ReaderPath<? super R, ?
   public ReaderPath<R, A> peek(Consumer<? super A> consumer) {
     Objects.requireNonNull(consumer, "consumer must not be null");
     return new ReaderPath<>(
-        Reader.of(
-            env -> {
-              A value = reader.run(env);
+        reader.map(
+            value -> {
               consumer.accept(value);
               return value;
             }));
@@ -185,12 +184,12 @@ public final class ReaderPath<R, A> implements Chainable<ReaderPath<? super R, ?
     ReaderPath<R, B> typedOther = (ReaderPath<R, B>) otherReader;
 
     return new ReaderPath<>(
-        Reader.of(
-            env -> {
-              A a = this.reader.run(env);
-              B b = typedOther.reader.run(env);
-              return Objects.requireNonNull(combiner.apply(a, b), "combiner must not return null");
-            }));
+        reader.flatMap(
+            a ->
+                typedOther.reader.map(
+                    b ->
+                        Objects.requireNonNull(
+                            combiner.apply(a, b), "combiner must not return null"))));
   }
 
   /**
@@ -212,15 +211,19 @@ public final class ReaderPath<R, A> implements Chainable<ReaderPath<? super R, ?
     Objects.requireNonNull(third, "third must not be null");
     Objects.requireNonNull(combiner, "combiner must not be null");
 
+    @SuppressWarnings("unchecked") // a Reader only reads its environment
+    Reader<R, B> secondReader = (Reader<R, B>) second.reader;
+    @SuppressWarnings("unchecked") // a Reader only reads its environment
+    Reader<R, C> thirdReader = (Reader<R, C>) third.reader;
     return new ReaderPath<>(
-        Reader.of(
-            env -> {
-              A a = this.reader.run(env);
-              B b = second.reader.run(env);
-              C c = third.reader.run(env);
-              return Objects.requireNonNull(
-                  combiner.apply(a, b, c), "combiner must not return null");
-            }));
+        reader.flatMap(
+            a ->
+                secondReader.flatMap(
+                    b ->
+                        thirdReader.map(
+                            c ->
+                                Objects.requireNonNull(
+                                    combiner.apply(a, b, c), "combiner must not return null")))));
   }
 
   // ===== Chainable implementation =====
@@ -259,12 +262,8 @@ public final class ReaderPath<R, A> implements Chainable<ReaderPath<? super R, ?
     Objects.requireNonNull(supplier, "supplier must not be null");
 
     return new ReaderPath<>(
-        Reader.of(
-            env -> {
-              // Run this reader for its effect (though Reader has no side effects, this maintains
-              // consistency)
-              this.reader.run(env);
-
+        reader.flatMap(
+            _ -> {
               Chainable<? extends ReaderPath<? super R, ?>, B> result = supplier.get();
               Objects.requireNonNull(result, "supplier must not return null");
 
@@ -274,7 +273,7 @@ public final class ReaderPath<R, A> implements Chainable<ReaderPath<? super R, ?
 
               @SuppressWarnings("unchecked") // a Reader only reads its environment
               ReaderPath<R, B> typedResult = (ReaderPath<R, B>) readerPath;
-              return typedResult.reader.run(env);
+              return typedResult.reader;
             }));
   }
 
