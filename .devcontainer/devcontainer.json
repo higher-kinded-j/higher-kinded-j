@@ -12,9 +12,10 @@
     "HKJ_BOOK_OPEN": "0",
     "HKJ_BOOK_HOST": "0.0.0.0"
   },
-  "forwardPorts": [3000],
+  "forwardPorts": [3000, 8082],
   "portsAttributes": {
-    "3000": { "label": "Book preview", "onAutoForward": "notify" }
+    "3000": { "label": "Book preview", "onAutoForward": "notify" },
+    "8082": { "label": "Thymeleaf and htmx showcase", "onAutoForward": "notify" }
   },
   "postStartCommand": "cd hkj-book && setsid -f ./serve.sh >/tmp/hkj-book-serve.log 2>&1 </dev/null",
   "customizations": {

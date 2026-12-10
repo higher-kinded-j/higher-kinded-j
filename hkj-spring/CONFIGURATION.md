@@ -11,14 +11,15 @@ This document provides a complete reference for all configuration properties ava
 5. [Virtual Thread Configuration](#virtual-thread-configuration)
 6. [Effect Boundary Configuration](#effect-boundary-configuration)
 7. [OpenAPI Configuration](#openapi-configuration)
-8. [Client HTTP Configuration](#client-http-configuration)
-9. [Complete Example](#complete-example)
-10. [Disabling Features](#disabling-features)
-11. [Declared Error Statuses](#declared-error-statuses)
-12. [Error Status Resolver Beans](#error-status-resolver-beans)
-13. [Error Status Code Strategy Bean](#error-status-code-strategy-bean)
-14. [HTTP Header Injection on Errors](#http-header-injection-on-errors)
-15. [Known Limitations](#known-limitations)
+8. [Thymeleaf Configuration](#thymeleaf-configuration)
+9. [Client HTTP Configuration](#client-http-configuration)
+10. [Complete Example](#complete-example)
+11. [Disabling Features](#disabling-features)
+12. [Declared Error Statuses](#declared-error-statuses)
+13. [Error Status Resolver Beans](#error-status-resolver-beans)
+14. [Error Status Code Strategy Bean](#error-status-code-strategy-bean)
+15. [HTTP Header Injection on Errors](#http-header-injection-on-errors)
+16. [Known Limitations](#known-limitations)
 
 ## Quick Start
 
@@ -635,6 +636,26 @@ resolver with `ErrorStatusResolver.forType`, or implement `resolveType(Class)`; 
 
 springdoc registers model converters with swagger-core once per JVM, so two application contexts
 in one JVM, such as two test contexts, share the converter of whichever started last.
+
+## Thymeleaf Configuration
+
+This property applies when `hkj-spring-boot-thymeleaf` is on the classpath beside Thymeleaf's
+Spring integration, which `spring-boot-starter-thymeleaf` brings. The module registers
+`HkjDialect`, which gives every template the Higher-Kinded-J expression objects, such as `#maybe`.
+See the book's
+[Thymeleaf and htmx](https://higher-kinded-j.github.io/latest/spring/thymeleaf_and_htmx.html)
+page.
+
+### `hkj.thymeleaf.enabled`
+
+- **Type:** `boolean`
+- **Default:** `true`
+- **Effect:** When `false`, the module registers no `HkjDialect`, so a template that writes
+  `#maybe` fails to render. An application that declares its own `HkjDialect` bean keeps it,
+  switched on or off.
+
+Spring Boot adds every dialect bean to the template engine it configures. An application that
+builds its own template engine adds the dialect to it with `engine.addDialect(new HkjDialect())`.
 
 ## Client HTTP Configuration
 
