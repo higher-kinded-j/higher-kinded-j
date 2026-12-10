@@ -123,6 +123,9 @@ public interface Reader<R, A> extends ReaderKind<R, A> {
    *
    * <p>Equivalent to: {@code r -> f.apply(this.run(r))}
    *
+   * <p>It runs in the same iterative loop as {@link #flatMap}, so a long chain of {@code map} calls
+   * is stack-safe.
+   *
    * @param f The non-null function to apply to the result of this {@code Reader}. It takes a value
    *     of type {@code A} and returns a value of type {@code B}, and must not return null.
    * @param <B> The type of the value produced by the mapping function and thus by the new {@code
@@ -134,7 +137,11 @@ public interface Reader<R, A> extends ReaderKind<R, A> {
    */
   default <B> Reader<R, B> map(Function<? super A, ? extends B> f) {
     Validation.function().require(f, "f", MAP);
-    return (R r) -> requireNonNull(f.apply(this.run(r)), "f must not return null");
+    return flatMap(
+        value -> {
+          B newValue = requireNonNull(f.apply(value), "f must not return null");
+          return r -> newValue;
+        });
   }
 
   /**
@@ -148,6 +155,8 @@ public interface Reader<R, A> extends ReaderKind<R, A> {
    *
    * <p>Equivalent to: {@code r -> f.apply(this.run(r)).run(r)}
    *
+   * <p>A chain of {@code flatMap} calls runs in one loop, so a long chain is stack-safe.
+   *
    * @param f The non-null function to apply to the result of this {@code Reader}. It takes a value
    *     of type {@code A} and returns a {@code Reader<R, ? extends B>}. The returned {@code Reader}
    *     must not be null.
@@ -160,12 +169,7 @@ public interface Reader<R, A> extends ReaderKind<R, A> {
    */
   default <B> Reader<R, B> flatMap(Function<? super A, ? extends Reader<R, ? extends B>> f) {
     Validation.function().require(f, "f", FLAT_MAP);
-    return (R r) -> {
-      A a = this.run(r);
-      Reader<R, ? extends B> readerB = f.apply(a);
-      Validation.function().requireNonNullResult(readerB, "f", FLAT_MAP);
-      return readerB.run(r);
-    };
+    return new FlatMappedReader<>(this, f);
   }
 
   /**

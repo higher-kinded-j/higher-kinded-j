@@ -426,4 +426,37 @@ class ReaderApplicativeTest extends ReaderTestBase {
       assertThatReader(reader).isPureWhenRunWith(TEST_CONFIG);
     }
   }
+
+  @Nested
+  @DisplayName("Stack Safety")
+  class StackSafety {
+
+    // Far deeper than the default thread stack holds when each step nests the previous run
+    private static final int DEPTH = 100_000;
+
+    @Test
+    @DisplayName("a long chain of ap calls runs without overflowing the stack")
+    void deepApChainShouldNotOverflow() {
+      Kind<ReaderKind.Witness<TestConfig>, Function<Integer, Integer>> addOne =
+          applicative.of(n -> n + 1);
+      Kind<ReaderKind.Witness<TestConfig>, Integer> count = applicative.of(0);
+      for (int i = 0; i < DEPTH; i++) {
+        count = applicative.ap(addOne, count);
+      }
+
+      assertThatReader(READER.narrow(count)).whenRunWith(TEST_CONFIG).produces(DEPTH);
+    }
+
+    @Test
+    @DisplayName("a long chain of map2 calls runs without overflowing the stack")
+    void deepMap2ChainShouldNotOverflow() {
+      Kind<ReaderKind.Witness<TestConfig>, Integer> sum = applicative.of(0);
+      Kind<ReaderKind.Witness<TestConfig>, Integer> one = applicative.of(1);
+      for (int i = 0; i < DEPTH; i++) {
+        sum = applicative.map2(sum, one, Integer::sum);
+      }
+
+      assertThatReader(READER.narrow(sum)).whenRunWith(TEST_CONFIG).produces(DEPTH);
+    }
+  }
 }

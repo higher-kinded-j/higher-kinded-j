@@ -82,17 +82,12 @@ public class ReaderApplicative<R> extends ReaderFunctor<R>
     Reader<R, ? extends Function<A, B>> readerF = READER.narrow(ff);
     Reader<R, A> readerA = READER.narrow(fa);
 
+    // Through flatMap and map, so a long chain of ap calls runs in Reader's iterative loop
     Reader<R, B> readerB =
-        (R r) -> {
-          Function<A, B> func = readerF.run(r);
-          A val = readerA.run(r);
-
-          if (func == null) {
-            throw new NullPointerException("Function extracted from Reader for 'ap' was null");
-          }
-
-          return requireNonNull(func.apply(val), "f must not return null");
-        };
+        readerF.flatMap(
+            func ->
+                readerA.map(
+                    requireNonNull(func, "Function extracted from Reader for 'ap' was null")));
 
     return READER.widen(readerB);
   }

@@ -5,6 +5,7 @@ package org.higherkindedj.hkt.effect;
 import static org.assertj.core.api.Assertions.*;
 
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.higherkindedj.hkt.reader.Reader;
 import org.higherkindedj.optics.Getter;
 import org.higherkindedj.optics.Lens;
@@ -569,6 +570,76 @@ class ReaderPathTest {
                                           debug -> host + ":" + port + (debug ? " [DEBUG]" : ""))));
 
       assertThat(combined.run(TEST_CONFIG)).isEqualTo("localhost:8080 [DEBUG]");
+    }
+  }
+
+  @Nested
+  @DisplayName("Stack Safety")
+  class StackSafetyTests {
+
+    // Far deeper than the default thread stack holds when each step nests the previous run
+    private static final int DEPTH = 100_000;
+
+    @Test
+    @DisplayName("a long chain of map calls runs without overflowing the stack")
+    void deepMapChainShouldNotOverflow() {
+      ReaderPath<Config, Integer> path = Path.readerPure(0);
+      for (int i = 0; i < DEPTH; i++) {
+        path = path.map(n -> n + 1);
+      }
+
+      assertThat(path.run(TEST_CONFIG)).isEqualTo(DEPTH);
+    }
+
+    @Test
+    @DisplayName("a long chain of via calls runs without overflowing the stack")
+    void deepViaChainShouldNotOverflow() {
+      ReaderPath<Config, Integer> path = Path.readerPure(0);
+      for (int i = 0; i < DEPTH; i++) {
+        path = path.via(n -> Path.reader(Reader.of(config -> n + config.port())));
+      }
+
+      assertThat(path.run(TEST_CONFIG)).isEqualTo(DEPTH * TEST_CONFIG.port());
+    }
+
+    @Test
+    @DisplayName("a long chain of then calls runs without overflowing the stack")
+    void deepThenChainShouldNotOverflow() {
+      ReaderPath<Config, Integer> path = Path.readerPure(0);
+      for (int i = 0; i < DEPTH; i++) {
+        int step = i + 1;
+        path = path.then(() -> Path.readerPure(step));
+      }
+
+      assertThat(path.run(TEST_CONFIG)).isEqualTo(DEPTH);
+    }
+
+    @Test
+    @DisplayName("a long chain of peek calls sees every step without overflowing the stack")
+    void deepPeekChainShouldNotOverflow() {
+      AtomicInteger seen = new AtomicInteger();
+      ReaderPath<Config, Integer> path = Path.readerPure(0);
+      for (int i = 0; i < DEPTH; i++) {
+        path = path.peek(_ -> seen.incrementAndGet());
+      }
+
+      assertThat(path.run(TEST_CONFIG)).isZero();
+      assertThat(seen).hasValue(DEPTH);
+    }
+
+    @Test
+    @DisplayName("a long chain of zipWith and zipWith3 calls runs without overflowing the stack")
+    void deepZipChainShouldNotOverflow() {
+      ReaderPath<Config, Integer> one = Path.readerPure(1);
+      ReaderPath<Config, Integer> path = Path.readerPure(0);
+      for (int i = 0; i < DEPTH; i++) {
+        path =
+            i % 2 == 0
+                ? path.zipWith(one, Integer::sum)
+                : path.zipWith3(one, one, (a, b, c) -> a + b + c);
+      }
+
+      assertThat(path.run(TEST_CONFIG)).isEqualTo(DEPTH / 2 + DEPTH / 2 * 2);
     }
   }
 }
