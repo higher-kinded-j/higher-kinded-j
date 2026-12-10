@@ -44,8 +44,8 @@ final class ClassFiles {
   /**
    * Whether an element was read from a class file. {@code Elements.getFileObjectOf} may be
    * unsupported outside javac; there the element is taken as source, so a type it names that javac
-   * could not resolve is not reported as a missing dependency the processor could not confirm. An
-   * annotation naming one waits a round, as one in source does, and the last round reports a client
+   * could not resolve is not reported as a missing dependency the processor could not confirm. A
+   * client naming one waits a round, as for one in source, and the last round reports a client
    * still waiting. hkj-processor's {@code ProcessorUtils.compiledFromSource} makes the opposite
    * choice, reading a type it cannot place as a class file; here waiting, then the report, keeps
    * the client from vanishing either way.

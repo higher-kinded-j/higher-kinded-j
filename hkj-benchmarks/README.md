@@ -25,6 +25,7 @@ Unlike unit tests which verify correctness, these benchmarks:
 | `IOBenchmark` | `IO<A>` | Lazy construction, platform thread execution |
 | `VTaskBenchmark` | `VTask<A>` | Virtual thread execution |
 | `VTaskParBenchmark` | `Par` combinators | Parallel execution with StructuredTaskScope |
+| `ScopeBenchmark` | `Scope`, `Resource` | Joiner strategies and resource bracketing, against direct `Par` combinators |
 | `VTaskPathBenchmark` | `VTaskPath<A>` | Effect Path wrapper overhead |
 | `IOPathBenchmark` | `IOPath<A>` | Effect Path wrapper for IO |
 | `VTaskPathVsIOPathBenchmark` | VTaskPath vs IOPath | Wrapper comparison |
@@ -33,16 +34,22 @@ Unlike unit tests which verify correctness, these benchmarks:
 | `ForPathVTaskBenchmark` | ForPath with VTask | For-comprehension overhead, par() parallel composition |
 | `TrampolineBenchmark` | `Trampoline<A>` | Stack-safe recursion |
 | `FreeBenchmark` | `Free<F,A>` | Free monad overhead |
+| `FreeEffectBenchmark` | `Free`, `EitherF`, `Interpreters`, `ProgramAnalyser` | Effect handler overhead: composed interpretation, `translate`, `HandleError`, program analysis |
 | `VStreamBenchmark` | `VStream<A>` | Pull-based stream construction, combinators, pipelines |
 | `ConcurrencyScalingBenchmark` | VTask, IO | Thread scaling behaviour |
 | `MemoryFootprintBenchmark` | VTask, IO, CompletableFuture | Memory allocation patterns |
+| `ColdStartBenchmark` | VTask, IO, CompletableFuture | The first construction in a fresh JVM, run by `jmhColdStart` |
 | `AbstractionOverheadBenchmark` | VTask, IO vs raw Java | Abstraction cost measurement |
 | `AccumulationBenchmark` | `Validated`, `Edits` | Failure accumulation grows linearly with the failures |
 | `EachRebuildBenchmark` | Focus `.each(listEach())`, `arrayEach()` | List and array rebuilds grow linearly with the elements |
+| `NavigatorPathBenchmark` | Navigator paths, `LensFocusPath` | A navigator's get, set and modify against the lens path it wraps, directly and at a shared call site |
+| `FoldPlusBenchmark` | `Fold` | `plus` and `sum` combinations against `Stream.concat` |
+| `PCollectionsHktBenchmark` | `ListKind` | PCollections `PVector` against `ArrayList` through `ListMonad` and `ListTraverse` |
+| `MappingBenchmark` | `@GenerateMapping` mappers | The generated mapper's `build` and `parse` against a hand-written mapper, MapStruct, and MapStruct with Bean Validation |
 
 ### Benchmark Categories
 
-Benchmarks are organised into categories following the [Performance Testing Guide](../docs/PERFORMANCE-TESTING-GUIDE.md):
+Benchmarks are organised into these categories:
 
 #### Category 1: Construction (Lazy)
 Methods matching `construct*`, `*Construction`, `*constructionOnly`
@@ -273,6 +280,16 @@ This shows allocation rates and GC pressure.
 | `-Pjmh.benchmarkParameters.<name>` | the `@Param` values | A `@Param`'s values, comma-separated, such as `-Pjmh.benchmarkParameters.chainDepth=1000` |
 | `-PbenchmarkMode=long` | short | `chainDepth` and `recursionDepth` of 10000 |
 
+### Run the Cold-Start Benchmarks
+
+```bash
+./gradlew :hkj-benchmarks:jmhColdStart
+```
+
+`ColdStartBenchmark` times each method's first call in a fresh JVM, with no warm-up, so the time includes loading the classes the call reaches. Each of its ten forks gives one sample. The `jmh` task leaves it out, since its warm-up and fork settings would override the benchmark's own. The results go to `build/reports/jmh/cold-start.json`. It takes `-Pincludes`, which still selects cold-start benchmarks only, `-Pjmh.fork`, `-Pjmh.benchmarkParameters.<name>` and `-Pjmh.profilers` from the table above, but not the warm-up and iteration settings. A fork count below 1 is refused, since each fork gives one sample.
+
+With `-Pjmh.profilers=gc`, the bytes are the same in every fork, unlike the times. They count everything the JVM allocates during the call, JMH's own first iteration included, so compare them between methods rather than read one alone.
+
 ### Run Long/Stress Benchmarks
 
 ```bash
@@ -308,6 +325,30 @@ Bytes per operation hardly vary between runs, so they show a change that timings
 - Options after `--` replace the default JMH options, `-f 1 -wi 3 -i 5 -w 300ms -r 300ms`.
 - Give `HEAD` as the base, with nothing uncommitted, to see the noise on its own.
 - Run it on a quiet machine. Each run prints the load average.
+
+### Check Allocation
+
+```bash
+./gradlew :hkj-benchmarks:allocationCheck
+```
+
+`allocation-baseline.txt` records how many bytes each of a set of benchmarks allocates per operation, as the gc profiler reports them. The check runs those benchmarks, which takes about a minute and a half once the benchmark jar is built, and fails when one moves by more than 8 bytes or 0.1%, whichever is larger. CI runs it on every pull request.
+
+Unlike timings, these figures are the same from one machine to the next on a HotSpot JDK, such as Temurin. GraalVM's compiler removes other objects, so it reports other figures. Every benchmark in the file gave the same bytes on four CPU models from two makers, with 4 or 32 CPUs, and on two JDK 25 releases, apart from the odd JVM that the next paragraph describes. Each benchmark runs with the parameters its line names, whatever its `@Param` defaults say.
+
+Now and then a JVM reports a different figure though nothing changed, because the JIT compiler removed an object there that it kept elsewhere, or the reverse. A real change shows in every JVM. So a benchmark that moves runs again in two fresh JVMs, and the check fails only if all three disagree with the file. When one of the three agrees, the check passes and says which benchmark moved.
+
+When a change means to alter allocation, record the new figures and commit the file, so the review shows them:
+
+```bash
+./gradlew :hkj-benchmarks:allocationBaseline
+```
+
+It runs each benchmark in three JVMs and records the middle figure, so one JVM's stray figure cannot become the baseline. That takes about four minutes.
+
+Fewer bytes fail the check too, so the file records an improvement rather than hiding it.
+
+To add a benchmark, add a line with its name, `-` and `0`, and run the baseline task, which fills in its parameters and bytes. If the task says the benchmark ran with several values of a parameter, name one in the line, such as `recursionDepth=50`. Then run the check three times, and keep the line only if the check never reports it as moving. Some benchmarks often settle on a different figure from one JVM to the next: parallel ones, and some that build many small objects. Those stay out.
 
 ---
 
@@ -509,9 +550,6 @@ Create new benchmark class in `src/jmh/java/org/higherkindedj/benchmarks/`:
 @BenchmarkMode(Mode.Throughput)
 @OutputTimeUnit(TimeUnit.MICROSECONDS)
 @State(Scope.Thread)
-@Warmup(iterations = 5, time = 1)
-@Measurement(iterations = 10, time = 1)
-@Fork(value = 2, jvmArgs = {"-Xms2G", "-Xmx2G", "--enable-preview"})
 public class MyBenchmark {
 
   @Benchmark
@@ -520,6 +558,8 @@ public class MyBenchmark {
   }
 }
 ```
+
+Leave out `@Fork`, `@Warmup` and `@Measurement`: the `jmh` task and the comparison script set forks, iterations and the forks' JVM arguments, which take precedence over them. The [Performance Testing Guide](../docs/PERFORMANCE-TESTING-GUIDE.md#write-a-benchmark) gives the conventions the benchmarks follow.
 
 ### Profiling Options
 

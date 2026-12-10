@@ -246,7 +246,25 @@ final class ClientMethods {
   }
 
   /**
-   * The interface that wrote the type at one position of a method's return type.
+   * A type as one declaration writes it, with that declaration: the interface that declares a
+   * method, or the one whose {@code extends} clause binds a type variable to it.
+   */
+  record Written(TypeMirror type, TypeElement writer) {}
+
+  /**
+   * The interface that wrote the type at one position of a method's return type, as {@link
+   * #writtenAt} finds it.
+   *
+   * @param path the type-argument index at each level from the return type to the position,
+   *     outermost first
+   */
+  static TypeElement writerOf(ClientMethod method, List<Integer> path) {
+    return writtenAt(method, path).writer();
+  }
+
+  /**
+   * The type at one position of a method's return type, as the declaration that wrote it names it,
+   * with that declaration.
    *
    * <p>Where the method's declaration names a type there, the method's own interface wrote it.
    * Where it names a type variable, the {@code extends} clause that binds the variable wrote what
@@ -258,29 +276,122 @@ final class ClientMethods {
    * @param path the type-argument index at each level from the return type to the position,
    *     outermost first
    */
-  static TypeElement writerOf(ClientMethod method, List<Integer> path) {
-    return writerOf(
-        method.element().getReturnType(),
-        path,
-        method.declaring(),
-        bindingsOf((TypeElement) method.owner().asElement()));
+  static Written writtenAt(ClientMethod method, List<Integer> path) {
+    Map<Element, Binding> bindings = bindingsOf(clientOf(method));
+    Written current = new Written(method.element().getReturnType(), method.declaring());
+    for (int index : path) {
+      current = followed(current, bindings);
+      if (current.type().getKind() != TypeKind.DECLARED) {
+        return current;
+      }
+      List<? extends TypeMirror> arguments = ((DeclaredType) current.type()).getTypeArguments();
+      if (index >= arguments.size()) {
+        return current;
+      }
+      current = new Written(arguments.get(index), current.writer());
+    }
+    return followed(current, bindings);
   }
 
-  private static TypeElement writerOf(
-      TypeMirror type, List<Integer> path, TypeElement writer, Map<Element, Binding> bindings) {
-    if (type.getKind() == TypeKind.TYPEVAR) {
-      Binding binding = bindings.get(((TypeVariable) type).asElement());
-      return binding == null
-          ? writer
-          : writerOf(binding.argument(), path, binding.writer(), bindings);
+  /**
+   * Every type the client restates from a method's declaration, as the declaration writes it: the
+   * return type, the parameter types and the bounds of the method's own type parameters, each read
+   * as {@link #withinAsWritten} reads it. Where one names a type variable an {@code extends} clause
+   * binds, what the clause writes is the clause's own, read where the clause is.
+   */
+  static Stream<Written> restatedBy(ClientMethod method) {
+    ExecutableElement element = method.element();
+    TypeElement declaring = method.declaring();
+    return Stream.of(
+            Stream.of(element.getReturnType()),
+            element.getParameters().stream().map(Element::asType),
+            element.getTypeParameters().stream()
+                .flatMap(parameter -> parameter.getBounds().stream()))
+        .flatMap(types -> types)
+        .flatMap(type -> withinAsWritten(new Written(type, declaring)));
+  }
+
+  /**
+   * A type a method's declaration writes, then each type it is made of, depth first, each with the
+   * declaration that wrote it: the type's enclosing type, its type arguments, an array's component
+   * and a wildcard's bounds. Where it names a type variable an {@code extends} clause binds, the
+   * variable comes first, as a type-use annotation on it is the declaration's own, and then what
+   * the clause writes in its place, as {@link #writtenAt} follows it. A type variable of the
+   * method's own is not followed: its bounds are written where it is declared.
+   */
+  static Stream<Written> within(ClientMethod method, Written written) {
+    return within(written, bindingsOf(clientOf(method)));
+  }
+
+  /**
+   * A type, then each type it is made of, depth first, as {@link #within(ClientMethod, Written)}
+   * reads them, but as the type is written, following no clause. A variable it names stands for
+   * what a clause nearer the client writes, which a caller reading every clause reads there.
+   */
+  static Stream<Written> withinAsWritten(Written written) {
+    return within(written, Map.of());
+  }
+
+  private static Stream<Written> within(Written written, Map<Element, Binding> bindings) {
+    return Stream.concat(
+        Stream.of(written),
+        bindingOf(written, bindings)
+            .map(next -> within(next, bindings))
+            .orElseGet(
+                () ->
+                    partsOf(written.type())
+                        .flatMap(part -> within(new Written(part, written.writer()), bindings))));
+  }
+
+  /**
+   * The types a type is made of: its enclosing type, its type arguments, an array's component, a
+   * wildcard's bounds, or an intersection's arms. javac keeps the type arguments of a type it could
+   * not resolve, so they are read too. A type variable's bounds are not, as they belong to its
+   * declaration, and a recursive bound such as {@code <X extends Comparable<X>>} would lead back to
+   * it.
+   */
+  private static Stream<TypeMirror> partsOf(TypeMirror type) {
+    return switch (type.getKind()) {
+      case DECLARED, ERROR ->
+          Stream.concat(
+              Stream.of(((DeclaredType) type).getEnclosingType())
+                  .filter(enclosing -> enclosing.getKind() == TypeKind.DECLARED),
+              ((DeclaredType) type).getTypeArguments().stream().map(TypeMirror.class::cast));
+      case ARRAY -> Stream.of(((ArrayType) type).getComponentType());
+      case WILDCARD ->
+          Stream.of(((WildcardType) type).getExtendsBound(), ((WildcardType) type).getSuperBound())
+              .filter(Objects::nonNull);
+      case INTERSECTION ->
+          ((IntersectionType) type).getBounds().stream().map(TypeMirror.class::cast);
+      default -> Stream.empty();
+    };
+  }
+
+  /**
+   * What stands in place of a type variable an {@code extends} clause binds, with the clause's
+   * interface, following each binding to a variable in turn; any other type as it is.
+   */
+  private static Written followed(Written written, Map<Element, Binding> bindings) {
+    Written current = written;
+    for (Optional<Written> next = bindingOf(current, bindings);
+        next.isPresent();
+        next = bindingOf(current, bindings)) {
+      current = next.get();
     }
-    if (path.isEmpty() || type.getKind() != TypeKind.DECLARED) {
-      return writer;
-    }
-    List<? extends TypeMirror> arguments = ((DeclaredType) type).getTypeArguments();
-    return path.getFirst() < arguments.size()
-        ? writerOf(arguments.get(path.getFirst()), path.subList(1, path.size()), writer, bindings)
-        : writer;
+    return current;
+  }
+
+  /** What one {@code extends} clause binds a type variable to, if the type is one it binds. */
+  private static Optional<Written> bindingOf(Written written, Map<Element, Binding> bindings) {
+    return written.type().getKind() == TypeKind.TYPEVAR
+        ? Optional.ofNullable(bindings.get(((TypeVariable) written.type()).asElement()))
+            .map(binding -> new Written(binding.argument(), binding.writer()))
+        : Optional.empty();
+  }
+
+  /** The client interface a method is read as a member of. */
+  private static TypeElement clientOf(ClientMethod method) {
+    return (TypeElement) method.owner().asElement();
   }
 
   /**
@@ -288,7 +399,7 @@ final class ClientMethods {
    * type parameter to, the first binding of a parameter kept. A raw clause binds nothing.
    *
    * <p>A clause names only the variables of the interface it belongs to, which a clause nearer the
-   * client binds in turn, so following the bindings from any variable ends; {@link #writerOf} needs
+   * client binds in turn, so following the bindings from any variable ends; {@link #followed} needs
    * no guard. The naming walk in {@link TypeNames} reads the same clauses and keeps the guard
    * against a cycle that its original in {@code hkj-processor} has, where a spec's clauses can bind
    * each way round.
@@ -351,32 +462,11 @@ final class ClientMethods {
         .findFirst();
   }
 
-  /**
-   * Every type variable a type names, at any depth: in its type arguments, its enclosing type, an
-   * array's component, a wildcard's bounds and an intersection's arms. A variable's own bounds are
-   * not followed, as they belong to its declaration, and a recursive bound such as {@code <X
-   * extends Comparable<X>>} would lead back to it.
-   */
+  /** Every type variable a type names, at any depth, through the parts {@link #partsOf} reads. */
   private static Stream<TypeVariable> typeVariablesIn(TypeMirror type) {
-    return switch (type.getKind()) {
-      case TYPEVAR -> Stream.of((TypeVariable) type);
-      case DECLARED -> {
-        DeclaredType declared = (DeclaredType) type;
-        yield Stream.concat(
-                Stream.of(declared.getEnclosingType()), declared.getTypeArguments().stream())
-            .flatMap(ClientMethods::typeVariablesIn);
-      }
-      case ARRAY -> typeVariablesIn(((ArrayType) type).getComponentType());
-      case WILDCARD -> {
-        WildcardType wildcard = (WildcardType) type;
-        yield Stream.of(wildcard.getExtendsBound(), wildcard.getSuperBound())
-            .filter(Objects::nonNull)
-            .flatMap(ClientMethods::typeVariablesIn);
-      }
-      case INTERSECTION ->
-          ((IntersectionType) type).getBounds().stream().flatMap(ClientMethods::typeVariablesIn);
-      default -> Stream.empty();
-    };
+    return type.getKind() == TypeKind.TYPEVAR
+        ? Stream.of((TypeVariable) type)
+        : partsOf(type).flatMap(ClientMethods::typeVariablesIn);
   }
 
   /** Whether a type variable is one a method declares, rather than a class or an interface. */

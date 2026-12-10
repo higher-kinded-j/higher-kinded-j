@@ -68,6 +68,7 @@ import javax.lang.model.util.Types;
 import org.higherkindedj.optics.annotations.ArityCeilings;
 import org.higherkindedj.optics.annotations.Flatten;
 import org.higherkindedj.optics.annotations.GenerateMapping;
+import org.higherkindedj.optics.annotations.GenerateMerge;
 import org.higherkindedj.optics.annotations.MapField;
 import org.higherkindedj.optics.annotations.MapKey;
 import org.higherkindedj.optics.annotations.OptionalBridge;
@@ -296,8 +297,9 @@ public class MappingProcessor extends AbstractProcessor {
 
   /**
    * Processes the specs that can be classified this round. A spec naming a type another processor
-   * has not written yet, or nesting a spec that does, waits for the round that brings it (see
-   * {@link WaitingSpecs}), and a declaration refused for its kind is refused where it stands.
+   * has not written yet, or another spec's Impl, waits for the round that brings it, and so does a
+   * spec nesting one waiting for such a type (see {@link WaitingSpecs}). A declaration refused for
+   * its kind is refused where it stands.
    */
   @Override
   public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
@@ -313,18 +315,38 @@ public class MappingProcessor extends AbstractProcessor {
     annotated.stream()
         .filter(element -> element.getKind() != ElementKind.INTERFACE)
         .forEach(element -> processSpec(element, List.of()));
+    WaitingSpecs.bring(elements, roundEnv);
     unprocessed.addAll(WaitingSpecs.interfaces(elements, annotated));
     List<TypeElement> specs = WaitingSpecs.meetMappings(elements, annotated);
-    // Nothing is written in the last round, which javac also makes of the round after a refusal: a
-    // spec still waiting then generates nothing.
-    if (roundEnv.processingOver() || unprocessed.isEmpty()) {
+    // Every merge spec the compilation has met, recorded here too, as this processor runs first in
+    // a round and has to tell a merge's Impl a spec names from a type another processor writes.
+    List<TypeElement> merges =
+        WaitingSpecs.meetMerges(elements, roundEnv.getElementsAnnotatedWith(GenerateMerge.class));
+    // Nothing is written in the last round, which javac also makes of the round after an error: a
+    // spec still waiting then generates nothing, and one waiting for another spec's Impl says why,
+    // unless an error, or a warning under -Werror, ended the rounds early, as that is the one to
+    // correct.
+    if (roundEnv.processingOver()) {
+      if (!roundEnv.errorRaised()) {
+        WaitingSpecs.reportUnwritten(
+            processingEnv.getMessager(),
+            TAG,
+            elements,
+            unprocessed.stream().map(spec -> spec.in(elements)).toList(),
+            specs,
+            merges);
+      }
       return true;
     }
-    Set<TypeKey> waiting = WaitingSpecs.among(elements, specs, List.of());
+    if (unprocessed.isEmpty()) {
+      return true;
+    }
+    WaitingSpecs.Waits waits = WaitingSpecs.among(elements, specs, List.of());
     List<RegisteredSpec> registry =
-        scanRegistry(processingEnv, specs, unprocessed.iterator().next().in(elements), waiting);
+        scanRegistry(
+            processingEnv, specs, unprocessed.iterator().next().in(elements), waits.blocked());
     for (TypeKey spec : List.copyOf(unprocessed)) {
-      if (!waiting.contains(spec)) {
+      if (!waits.waiting().contains(spec)) {
         unprocessed.remove(spec);
         ImplConstants.check(processingEnv, spec.in(elements), TAG);
         processSpec(spec.in(elements), registry);
@@ -334,11 +356,11 @@ public class MappingProcessor extends AbstractProcessor {
   }
 
   /**
-   * Registers the compilation's specs that are not waiting for a later round, then the classpath
-   * index's specs compiled into dependencies. Shared with {@link MergeProcessor}, whose nested
-   * fills resolve against the same specs, as sites that only parse. A record domain may pair with a
-   * record wire or a bean-shaped wire; each spec registers with the {@link Surface} its Impl
-   * carries.
+   * Registers the compilation's specs that are not blocked (see {@link WaitingSpecs.Waits}), then
+   * the classpath index's specs compiled into dependencies. Shared with {@link MergeProcessor},
+   * whose nested fills resolve against the same specs, as sites that only parse. A record domain
+   * may pair with a record wire or a bean-shaped wire; each spec registers with the {@link Surface}
+   * its Impl carries.
    *
    * <p>A classpath spec is read from its class file by the same rules as a spec in source; the
    * index only names it (see {@code MappingIndexes}). An entry naming a spec this compilation has
@@ -355,15 +377,16 @@ public class MappingProcessor extends AbstractProcessor {
    *
    * @param specs every {@code @GenerateMapping} interface this compilation has met
    * @param compiled any spec of this compilation, whose module is the one being compiled
-   * @param waiting the specs waiting for a later round, which do not register
+   * @param blocked the specs blocked for a later round, which do not register; one waiting only for
+   *     another spec's Impl registers (see {@link WaitingSpecs.Waits})
    */
   static List<RegisteredSpec> scanRegistry(
-      ProcessingEnvironment env, List<TypeElement> specs, Element compiled, Set<TypeKey> waiting) {
+      ProcessingEnvironment env, List<TypeElement> specs, Element compiled, Set<TypeKey> blocked) {
     List<RegisteredSpec> registry = new ArrayList<>();
     BeanPropertyAnalyser beanAnalyser = new BeanPropertyAnalyser(env);
     Elements elements = env.getElementUtils();
     for (TypeElement spec : specs) {
-      if (!waiting.contains(TypeKey.of(elements, spec))) {
+      if (!blocked.contains(TypeKey.of(elements, spec))) {
         register(env, beanAnalyser, spec, Origin.THIS_COMPILATION, registry);
       }
     }
@@ -2932,11 +2955,12 @@ public class MappingProcessor extends AbstractProcessor {
    * shares the bean model but reads the property and never writes it, so the same bean maps there
    * untouched.
    */
-  private boolean checkCollectionGettersFillable(TypeElement spec, WireShape.BeanShape bean) {
+  private boolean checkCollectionGettersFillable(
+      TypeElement spec, TypeElement domain, WireShape.BeanShape bean) {
     for (WireShape.BeanProperty property : bean.properties()) {
       if (property.write().orElse(null) instanceof WireShape.WriteSite.CollectionAdd write
           && !hasProperArguments(property.type())) {
-        reportUnfillableCollectionGetter(spec, bean.element(), property, write);
+        reportUnfillableCollectionGetter(spec, domain, bean.element(), property, write);
         return false;
       }
     }
@@ -2947,16 +2971,67 @@ public class MappingProcessor extends AbstractProcessor {
    * The two causes read differently to the author who hit them, so they say different things: a raw
    * property names no element type at all, and a wildcard one names a bound that is a fresh type at
    * every mention. Only the raw author is told to add type arguments; the wildcard author already
-   * has one. Both are offered the setter, which takes the property's declared type whatever its
-   * arguments.
+   * has one.
+   *
+   * <p>The fix offered is the one the domain component the property pairs with can take. A
+   * component that declares the property's own type, a raw or wildcard {@code List}, is met by a
+   * setter, which takes the property as declared; the element type would differ from it. A {@code
+   * List} component naming its element type, such as {@code List<String>}, is met by the getter
+   * returning that type, which the line names, since a wildcard's bound need not be the element the
+   * component holds; a setter taking the raw or wildcard type would differ from it. Where the
+   * component is neither, or no component has the property's name, both fixes are offered.
    */
   private void reportUnfillableCollectionGetter(
       TypeElement spec,
+      TypeElement domain,
       TypeElement bean,
       WireShape.BeanProperty property,
       WireShape.WriteSite.CollectionAdd write) {
     boolean raw = ProcessorUtils.isRaw((DeclaredType) property.type());
     String setter = BeanPropertyAnalyser.setterName(property.name());
+    TypeMirror component = componentTypeNamed(domain, property.name());
+    boolean setterOnly =
+        component != null && processingEnv.getTypeUtils().isSameType(component, property.type());
+    // The same type as the property is raw or a wildcard too, so it never names its element.
+    boolean elementOnly =
+        component instanceof DeclaredType declared
+            && isExactly(declared, "java.util.List")
+            && hasProperArguments(declared);
+    String declareFix =
+        raw
+            ? "Declare the type arguments on '" + write.getter() + "()'"
+            : "Replace the wildcard on '" + write.getter() + "()'";
+    String setterFix =
+        "give '"
+            + property.name()
+            + "' a "
+            + setter
+            + " setter, which takes the property as declared";
+    String fix =
+        setterOnly
+            ? "Give '"
+                + property.name()
+                + "' a "
+                + setter
+                + " setter, which takes the property as declared, since '"
+                + property.name()
+                + "' on '"
+                + domain.getSimpleName()
+                + "' declares the same type."
+            : elementOnly
+                ? declareFix
+                    + " so it returns "
+                    + ProcessorUtils.simpleTypeName(component)
+                    + ", the type of '"
+                    + property.name()
+                    + "' on '"
+                    + domain.getSimpleName()
+                    + "'."
+                : declareFix
+                    + (raw ? ", for example List<T>" : " with the element type it stands for")
+                    + ", or "
+                    + setterFix
+                    + ".";
     Diagnostics.error(
         processingEnv.getMessager(),
         spec,
@@ -2976,18 +3051,16 @@ public class MappingProcessor extends AbstractProcessor {
                 : "a wildcard argument is a fresh type at each mention, so the receiver and the"
                     + " argument never meet")
             + ".",
-        (raw
-                ? "Declare the type arguments on '"
-                    + write.getter()
-                    + "()', for example List<T>, or"
-                : "Replace the wildcard on '"
-                    + write.getter()
-                    + "()' with the element type it stands for, or")
-            + " give '"
-            + property.name()
-            + "' a "
-            + setter
-            + " setter, which takes the property as declared.");
+        fix);
+  }
+
+  /** The declared type of the record component of {@code domain} named {@code name}, or null. */
+  private static TypeMirror componentTypeNamed(TypeElement domain, String name) {
+    return domain.getRecordComponents().stream()
+        .filter(component -> component.getSimpleName().contentEquals(name))
+        .map(component -> component.asType())
+        .findFirst()
+        .orElse(null);
   }
 
   /**
@@ -5389,7 +5462,7 @@ public class MappingProcessor extends AbstractProcessor {
         return Optional.empty();
       }
       readOnlyBound = readOnlyGetters(processingEnv.getElementUtils(), spec, domain, bean);
-      if (!checkCollectionGettersFillable(spec, bean.readingAlso(readOnlyBound))) {
+      if (!checkCollectionGettersFillable(spec, domain, bean.readingAlso(readOnlyBound))) {
         return Optional.empty();
       }
       if (bean.direction() != WireShape.Direction.BIDIRECTIONAL) {
@@ -5560,7 +5633,7 @@ public class MappingProcessor extends AbstractProcessor {
         // asked about the lists the read-only view never showed the fillability check.
         WireShape.BeanShape bean = (WireShape.BeanShape) wireShape;
         if (!checkAccessorsPair(spec, domain, bean, unmapped, () -> false)
-            || !checkCollectionGettersFillable(spec, bean)) {
+            || !checkCollectionGettersFillable(spec, domain, bean)) {
           return Optional.empty();
         }
         projected = wireShape;

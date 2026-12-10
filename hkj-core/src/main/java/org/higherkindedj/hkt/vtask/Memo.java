@@ -5,6 +5,7 @@ package org.higherkindedj.hkt.vtask;
 import java.util.Objects;
 import org.higherkindedj.hkt.Pair;
 import org.higherkindedj.hkt.Unit;
+import org.higherkindedj.hkt.util.Cancellation;
 
 /**
  * The cache behind {@link VTask#memoize()}, built from the two primitives: a {@link Ref} that says
@@ -94,7 +95,8 @@ final class Memo<A> {
         // A failure is not cached, so the next run computes the value again. The cache is emptied
         // first, so that no later run waits on a Promise nothing will complete.
         empty.execute();
-        (cancelled(failure) ? abandon : mine.complete(new Failed<>(failure))).execute();
+        (Cancellation.cancelled(failure) ? abandon : mine.complete(new Failed<>(failure)))
+            .execute();
         throw failure;
       }
       // Cached first, so a run woken by the Promise and every later run see the same value
@@ -115,37 +117,5 @@ final class Memo<A> {
                   case Failed<A>(Throwable cause) -> VTask.fail(cause);
                   case Abandoned<A> _ -> run();
                 });
-  }
-
-  /**
-   * Whether a run failed because it was cancelled: its thread is interrupted, or an {@link
-   * InterruptedException} is the failure or one of its causes, at any depth, as when the task wraps
-   * it in an exception of its own. That interrupt is not the waiting runs' own, so one of them
-   * computes the value instead of failing with it.
-   */
-  private static boolean cancelled(Throwable failure) {
-    // Brent's cycle finding, as a chain of causes may loop back on itself: the mark jumps to the
-    // current cause at each power of two, so a loop brings the walk back to the mark once every
-    // cause in it has been checked. It allocates nothing, so a failure near the stack's limit
-    // still settles.
-    Throwable mark = failure;
-    int sinceMark = 0;
-    int window = 1;
-    Throwable cause = failure;
-    while (cause != null) {
-      if (cause instanceof InterruptedException) {
-        return true;
-      }
-      cause = cause.getCause();
-      if (cause == mark) {
-        break;
-      }
-      if (++sinceMark == window) {
-        mark = cause;
-        sinceMark = 0;
-        window *= 2;
-      }
-    }
-    return Thread.currentThread().isInterrupted();
   }
 }

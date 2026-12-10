@@ -1,0 +1,48 @@
+# The bytes each benchmark allocates per operation, as JMH's gc profiler reports them. CI runs
+# ./gradlew :hkj-benchmarks:allocationCheck on every pull request, and it fails when one of these
+# moves by more than 8 bytes or 0.1%, whichever is larger, in three JVMs in a row.
+#
+# After a change that means to alter allocation, run ./gradlew :hkj-benchmarks:allocationBaseline
+# and commit this file. To add a benchmark, add a line with its name, - and 0, and run that task,
+# naming a value for any parameter it asks about. Add only a benchmark whose bytes hold steady from
+# one JVM to the next: see Check Allocation in the README.
+#
+# Each line: a benchmark, its parameters (name=value, comma-separated, or -), its bytes.
+EitherBenchmark.rightLongChain chainDepth=50 800
+EitherBenchmark.leftLongChain chainDepth=50 0
+EitherBenchmark.realWorldPattern chainDepth=50 80
+MaybeBenchmark.justLongChain chainDepth=50 800
+MaybeBenchmark.nothingLongChain chainDepth=50 0
+IOBenchmark.longChainExecution chainDepth=50 3384
+IOBenchmark.deepRecursion chainDepth=50 3400
+IOPathBenchmark.longViaChainExecution chainDepth=50 4984
+IOPathBenchmark.handleErrorWithExecution chainDepth=50 768
+VTaskBenchmark.longChainExecution chainDepth=50,recursionDepth=50 1200
+VTaskBenchmark.runSucceed chainDepth=50,recursionDepth=50 0
+VTaskBenchmark.errorRecovery chainDepth=50,recursionDepth=50 728
+VTaskBenchmark.deepRecursion chainDepth=50,recursionDepth=50 1216
+VTaskPathBenchmark.longMapChainExecution chainDepth=50 2800
+VTaskPathBenchmark.longViaChainExecution chainDepth=50 2000
+VTaskPathBenchmark.handleErrorWithExecution chainDepth=50 728
+ForPathVTaskBenchmark.forPath_withLet chainDepth=50 120
+TrampolineBenchmark.fibonacciTrampoline chainDepth=50,recursionDepth=100 10352
+TrampolineBenchmark.mutualRecursionTrampoline chainDepth=50,recursionDepth=100 3216
+FreeBenchmark.deepChainExecution chainDepth=50 4056
+FreeBenchmark.sequentialInterpretation chainDepth=50 456
+FreeEffectBenchmark.singleEffectFoldMap chainDepth=50 3640
+FreeEffectBenchmark.handleErrorFoldMap chainDepth=50 3640
+FreeEffectBenchmark.composedEffectFoldMap chainDepth=50 6440
+VStreamBenchmark.mapExecution chainDepth=50,streamSize=50 9856
+VStreamBenchmark.filterExecution chainDepth=50,streamSize=50 9128
+VStreamBenchmark.flatMapExecution chainDepth=50,streamSize=50 30712
+VStreamBenchmark.foldLeftExecution chainDepth=50,streamSize=50 4912
+VStreamBenchmark.pipelineFilterMap chainDepth=50,streamSize=50 13456
+VStreamBenchmark.realWorldTransformPipeline chainDepth=50,streamSize=50 18448
+EachRebuildBenchmark.focusEach elements=10000 727058
+EachRebuildBenchmark.arrayEach elements=10000 1096299
+NavigatorPathBenchmark.setNavigator - 24
+NavigatorPathBenchmark.modifyNavigator - 24
+FoldPlusBenchmark.plusTwoGetAll collectionSize=100 3064
+PCollectionsHktBenchmark.traversePVector size=100 10288
+AccumulationBenchmark.editsAccumulate failures=10000 449154
+AccumulationBenchmark.traverseValidated failures=10000 3790635

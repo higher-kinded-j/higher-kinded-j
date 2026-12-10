@@ -28,7 +28,8 @@ import org.junit.jupiter.api.Test;
  *   <li>Relative performance: certain operations should be faster than others
  *   <li>Overhead ratios: abstraction overhead should stay within bounds
  *   <li>Scaling: ten times the input should cost about ten times as much
- *   <li>Run quality: in a run of more than one iteration, no error margin reaches half its score
+ *   <li>Run quality: in a run of three or more measured iterations, counting every fork, no error
+ *       margin reaches half its score
  * </ul>
  *
  * <p>Each test compares results or sets a floor. None checks only that a score is above zero: every
@@ -141,7 +142,7 @@ class BenchmarkAssertionsTest {
           .values()
           .forEach(
               result -> {
-                // Skip NaN error margins (occurs with single iteration benchmarks)
+                // Skip NaN error margins: JMH gives none for two measured iterations or fewer
                 if (Double.isNaN(result.scoreError)) {
                   return;
                 }
@@ -641,7 +642,7 @@ class BenchmarkAssertionsTest {
       if (value instanceof Number) {
         return ((Number) value).doubleValue();
       }
-      // Handle NaN/Infinity as strings (JMH outputs these for single iteration)
+      // Handle NaN/Infinity as strings (JMH writes an error of NaN for two iterations or fewer)
       String str = value.toString();
       if ("NaN".equalsIgnoreCase(str)) {
         return Double.NaN;

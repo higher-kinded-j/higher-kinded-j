@@ -28,7 +28,7 @@ The suite is designed around three principles:
 
 ## What Is Measured
 
-The `hkj-benchmarks` module contains 24 benchmark classes covering every major type in the library:
+The `hkj-benchmarks` module's benchmark classes cover every major type in the library:
 
 ### Core Types
 
@@ -69,6 +69,7 @@ The `hkj-benchmarks` module contains 24 benchmark classes covering every major t
 | `AbstractionOverheadBenchmark` | HKJ abstractions vs raw Java |
 | `ConcurrencyScalingBenchmark` | Thread scaling under concurrent load |
 | `MemoryFootprintBenchmark` | Allocation rates for VTask, IO, CompletableFuture |
+| `ColdStartBenchmark` | The first VTask, IO and CompletableFuture values a fresh JVM builds, class loading included |
 | `PCollectionsHktBenchmark` | PCollections `PVector` against `ArrayList` through `ListMonad` and `ListTraverse` |
 
 ### Mapping
@@ -147,6 +148,16 @@ Runs with `chainDepth=10000` and `recursionDepth=10000` for thorough stack-safet
 ```bash
 ./gradlew :hkj-benchmarks:longBenchmark
 ```
+
+### Cold Start
+
+`ColdStartBenchmark` times the first calls that build VTask, IO and CompletableFuture values in a fresh JVM, so the time includes loading the classes they reach. It has its own task, since the `jmh` task's warm-up would leave nothing cold to measure:
+
+```bash
+./gradlew :hkj-benchmarks:jmhColdStart
+```
+
+Add `-Pjmh.profilers=gc` for the bytes the JVM allocates during each first call. Unlike the times, they are the same in every fork. They include JMH's own first iteration, so compare them between methods rather than read one alone.
 
 ### The Mapping Benchmark {#the-mapping-benchmark}
 
@@ -302,7 +313,7 @@ They run only when asked for: by that path, or through `benchmarkValidation` or 
 
 | Test Group | What It Checks |
 |------------|---------------|
-| **SanityChecks** | In a run of more than one iteration, no error margin reaches half its score |
+| **SanityChecks** | In a run of three or more measured iterations, counting every fork, no error margin reaches half its score |
 | **CoreTypePerformance** | `Maybe.just` and `Either.right` construction stay above 10 operations per microsecond, and Trampoline's factorial above 0.05 |
 | **FoldPlusPerformance** | Fold combination overhead is bounded; `sum` vs `plus` parity |
 | **AbstractionOverhead** | Raw Java beats IO and VTask; VTaskPath wrapper overhead bounded |
@@ -387,7 +398,7 @@ For everything else, the type safety, composability, and testability benefits fa
 ~~~admonish tip title="See Also"
 - [Production Readiness](effect/production_readiness.md) - stack traces, allocation analysis, and stack safety for Effect Path types
 - [hkj-benchmarks README](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-benchmarks/README.md) - full method reference for the benchmark classes
-- [Performance Testing Guide](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/docs/PERFORMANCE-TESTING-GUIDE.md) - benchmark categories and CI integration
+- [Performance Testing Guide](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/docs/PERFORMANCE-TESTING-GUIDE.md) - what to measure, comparing two commits, and the benchmark assertions
 ~~~
 
 ---

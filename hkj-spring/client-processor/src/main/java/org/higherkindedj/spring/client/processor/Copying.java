@@ -24,7 +24,8 @@ import org.higherkindedj.spring.client.OnStatuses;
  * What the generated client does with each annotation a declaration it restates carries, decided
  * once for every place that asks: the copy onto the generated declaration, the refusal of a client
  * that cannot have one, the wait for a later round, and the comparison of two declarations of one
- * method, which counts what the copy writes.
+ * method, which counts what the copy writes. {@link Restating} decides the same for a type javac
+ * could not resolve.
  *
  * <p>The decision is read from four things: whether the package the client is generated in can
  * write the annotation, as {@link AnnotationSpecs#writabilityIn} reads it; whether the processor
