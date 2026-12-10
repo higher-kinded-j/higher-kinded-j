@@ -43,6 +43,46 @@ class VStreamReactiveTest {
   @DisplayName("fromPublisher terminal delivery with a full queue")
   class FullQueueTerminalTests {
 
+    @Test
+    @DisplayName("an asynchronous publisher's last element is read before its completion")
+    void asynchronousLastElementPrecedesCompletion() {
+      assertTimeoutPreemptively(
+          Duration.ofSeconds(10),
+          () -> {
+            for (int run = 0; run < 1_000; run++) {
+              CountDownLatch subscribed = new CountDownLatch(1);
+              try (SubmissionPublisher<Integer> publisher = new SubmissionPublisher<>()) {
+                Thread sender =
+                    Thread.startVirtualThread(
+                        () -> {
+                          try {
+                            subscribed.await();
+                            publisher.submit(1);
+                            publisher.close();
+                          } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                          }
+                        });
+                try {
+                  Flow.Publisher<Integer> source =
+                      subscriber -> {
+                        publisher.subscribe(subscriber);
+                        subscribed.countDown();
+                      };
+                  assertThat(VStreamReactive.fromPublisher(source, 1).toList().run())
+                      .as("run %s keeps its last element", run)
+                      .containsExactly(1);
+                  sender.join(Duration.ofSeconds(1));
+                  assertThat(sender.isAlive()).isFalse();
+                } finally {
+                  sender.interrupt();
+                  sender.join(Duration.ofSeconds(1));
+                }
+              }
+            }
+          });
+    }
+
     @ParameterizedTest(name = "issue 1574, row {0}")
     @ValueSource(ints = {1, 2, 3, 4, 5, 6, 7, 8, 9, 11})
     @DisplayName("keeps the buffered elements and the first terminal signal")

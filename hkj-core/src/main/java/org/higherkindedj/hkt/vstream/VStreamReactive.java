@@ -105,6 +105,10 @@ public final class VStreamReactive {
    * publisher is asked for one more. So a publisher that keeps to its demand never sends more than
    * the queue holds, and never waits for the stream to make room.
    *
+   * <p>The first completion or failure is kept even when the queue is full. The run reads the
+   * elements sent before it, then ends with that signal. Recording the end never waits for queue
+   * space, including when the publisher completes on the reading thread.
+   *
    * <p>Closing the tail a run holds cancels that run's subscription, so a run that stops early,
    * through {@link VStream#take(long)} or {@link VStream#headOption()} for example, stops the
    * publisher, and a pull waiting for an element gives {@code Done}. A run whose first pull fails
@@ -268,7 +272,12 @@ public final class VStreamReactive {
         return signal;
       }
       Signal<A> ended = queue.terminal.get();
-      return ended != null ? ended : pollOrTake(queue);
+      if (ended != null) {
+        // Seeing the end also sees earlier sends, so recheck for an element sent after our poll.
+        Signal<A> buffered = queue.poll();
+        return buffered != null ? buffered : ended;
+      }
+      return pollOrTake(queue);
     }
 
     @Override
@@ -316,8 +325,9 @@ public final class VStreamReactive {
    *
    * <p>The Flow rules forbid {@code request} and {@code cancel} to throw. A {@code request} that
    * throws all the same fails the run with what it threw, after the elements already sent,
-   * whichever thread made the call, and the subscription is cancelled. A {@code cancel} that throws
-   * is thrown to the thread that made the call.
+   * whichever thread made the call, and the subscription is cancelled. A failure is kept even when
+   * the queue is full; an end already recorded is never replaced. A {@code cancel} that throws is
+   * thrown to the thread that made the call.
    */
   private static final class Upstream {
 
