@@ -652,9 +652,10 @@ page.
 - **Default:** `true`
 - **Effect:** When `false`, the module registers no `HkjDialect`, so a template that writes
   `#maybe` fails to render. An application that declares its own `HkjDialect` bean keeps it,
-  switched on or off.
+  whatever `hkj.thymeleaf.enabled` says.
 
-Spring Boot adds every dialect bean to the template engine it configures. An application that
+Spring Boot adds every dialect bean to the template engine it configures, in a `@WebMvcTest` or
+`@WebFluxTest` slice too. An application that
 builds its own template engine adds the dialect to it with `engine.addDialect(new HkjDialect())`.
 
 ## Client HTTP Configuration

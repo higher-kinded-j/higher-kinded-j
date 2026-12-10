@@ -1,15 +1,17 @@
 // Copyright (c) 2025 - 2026 Magnus Smith
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
-package org.higherkindedj.spring.thymeleaf.example;
+package org.higherkindedj.spring.thymeleafexample;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import org.higherkindedj.spring.thymeleafexample.tour.Tour;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 
 /** Renders every page and panel of the tour, as a browser and htmx ask for them. */
@@ -18,9 +20,15 @@ import org.springframework.test.web.servlet.assertj.MockMvcTester;
 @DisplayName("The tour")
 class TourPagesTest {
 
-  private static final String PARTIAL = "HX-Request-Type";
+  private static final String REQUEST_TYPE = "HX-Request-Type";
 
   @Autowired private MockMvcTester mvc;
+
+  @Autowired private Tour tour;
+
+  private String of() {
+    return " of " + tour.size();
+  }
 
   @Test
   @DisplayName("Starts at the first step")
@@ -37,41 +45,57 @@ class TourPagesTest {
     void firstStep() {
       assertThat(mvc.get().uri("/steps/1"))
           .hasStatusOk()
+          .hasHeader(HttpHeaders.VARY, REQUEST_TYPE)
           .bodyText()
-          .contains("<html lang=\"en\">", "Step 1 of 4", "A page that knows where it is")
+          .contains("<html lang=\"en\">", "Step 1" + of(), "A page that knows where it is")
+          .contains("<h1>A tour in " + tour.size() + " steps</h1>")
           .containsPattern("src=\"/webjars/htmx\\.org/4\\.[0-9.]+/dist/htmx\\.min\\.js\"")
           .contains("href=\"/steps/2\" hx-get=\"/steps/2\"")
-          .doesNotContain("class=\"previous\"");
+          .doesNotContain("class=\"previous\"", "class=\"demo\"");
     }
 
     @Test
-    @DisplayName("A middle step links back and on")
+    @DisplayName("A middle step links back and on, and shows its demo")
     void middleStep() {
       assertThat(mvc.get().uri("/steps/2"))
           .hasStatusOk()
           .bodyText()
-          .contains("Step 2 of 4")
+          .contains("Step 2" + of())
           .contains("href=\"/steps/1\" hx-get=\"/steps/1\"")
-          .contains("href=\"/steps/3\" hx-get=\"/steps/3\"");
+          .contains("href=\"/steps/3\" hx-get=\"/steps/3\"")
+          .contains("<div class=\"demo\"><dl>")
+          .contains("<dd>Ada</dd>", "<dd>no nickname</dd>", "<dd>true</dd>");
     }
 
     @Test
     @DisplayName("The last step links back, and not on")
     void lastStep() {
-      assertThat(mvc.get().uri("/steps/4"))
+      int last = tour.size();
+      assertThat(mvc.get().uri("/steps/{n}", last))
           .hasStatusOk()
           .bodyText()
-          .contains("Step 4 of 4", "href=\"/steps/3\" hx-get=\"/steps/3\"")
+          .contains("Step " + last + of())
+          .contains("href=\"/steps/" + (last - 1) + "\" hx-get=\"/steps/" + (last - 1) + "\"")
           .doesNotContain("class=\"next\"");
+    }
+
+    @Test
+    @DisplayName("Offers the step after the last, which the tour does not have")
+    void offersAMissingStep() {
+      int missing = tour.size() + 1;
+      assertThat(mvc.get().uri("/steps/1"))
+          .bodyText()
+          .contains("href=\"/steps/" + missing + "\" hx-get=\"/steps/" + missing + "\"")
+          .contains(">step " + missing + "</a>");
     }
 
     @Test
     @DisplayName("A history restore, which htmx asks for in full, gets the whole page")
     void historyRestore() {
-      assertThat(mvc.get().uri("/steps/3").header(PARTIAL, "full"))
+      assertThat(mvc.get().uri("/steps/3").header(REQUEST_TYPE, "full"))
           .hasStatusOk()
           .bodyText()
-          .contains("<html lang=\"en\">", "Step 3 of 4");
+          .contains("<html lang=\"en\">", "Step 3" + of());
     }
   }
 
@@ -80,13 +104,14 @@ class TourPagesTest {
   class Panel {
 
     @Test
-    @DisplayName("A partial request gets only the panel")
+    @DisplayName("A partial request gets only the panel, which varies with the request type")
     void panelAlone() {
-      assertThat(mvc.get().uri("/steps/2").header(PARTIAL, "partial"))
+      assertThat(mvc.get().uri("/steps/2").header(REQUEST_TYPE, "partial"))
           .hasStatusOk()
+          .hasHeader(HttpHeaders.VARY, REQUEST_TYPE)
           .bodyText()
           .startsWith("<section id=\"panel\" class=\"panel\">")
-          .contains("Step 2 of 4", "Reading a Maybe in a template")
+          .contains("Step 2" + of(), "Reading a Maybe in a template", "<dd>Ada</dd>")
           .doesNotContain("<html");
     }
   }
@@ -98,20 +123,23 @@ class TourPagesTest {
     @Test
     @DisplayName("Rendered in the whole page at 404, the status its class name gives it")
     void wholePage() {
-      assertThat(mvc.get().uri("/steps/9"))
+      int missing = tour.size() + 1;
+      assertThat(mvc.get().uri("/steps/{n}", missing))
           .hasStatus(404)
+          .hasHeader(HttpHeaders.VARY, REQUEST_TYPE)
           .bodyText()
-          .contains("<html lang=\"en\">", "404 Not Found", "There is no step 9");
+          .contains("<html lang=\"en\">", "404 Not Found", "There is no step " + missing);
     }
 
     @Test
     @DisplayName("Rendered in the panel alone for htmx, which swaps a 404 in")
     void panelAlone() {
-      assertThat(mvc.get().uri("/steps/9").header(PARTIAL, "partial"))
+      int missing = tour.size() + 1;
+      assertThat(mvc.get().uri("/steps/{n}", missing).header(REQUEST_TYPE, "partial"))
           .hasStatus(404)
           .bodyText()
           .startsWith("<section id=\"panel\" class=\"panel\">")
-          .contains("There is no step 9", "href=\"/steps/1\" hx-get=\"/steps/1\"")
+          .contains("There is no step " + missing, "href=\"/steps/1\" hx-get=\"/steps/1\"")
           .doesNotContain("<html");
     }
   }

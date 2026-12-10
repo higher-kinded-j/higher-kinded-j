@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<body>
+<!--/*
+  One fragment for each feature the tour shows working. A step names its fragment in Tour.java,
+  and the fragment reads the values in Samples.java. To show a new feature, add a value to
+  Samples, a fragment here, and a step that names it.
+*/-->
+
+<!--/* ANCHOR: maybe_demo */-->
+<dl th:fragment="maybe">
+  <dt><code>#maybe.orElse(samples.nickname, 'no nickname')</code></dt>
+  <dd th:text="${#maybe.orElse(samples.nickname, 'no nickname')}">Ada</dd>
+  <dt><code>#maybe.orElse(samples.noNickname, 'no nickname')</code></dt>
+  <dd th:text="${#maybe.orElse(samples.noNickname, 'no nickname')}">no nickname</dd>
+  <dt><code>#maybe.isNothing(samples.noNickname)</code></dt>
+  <dd th:text="${#maybe.isNothing(samples.noNickname)}">true</dd>
+</dl>
+<!--/* ANCHOR_END: maybe_demo */-->
+</body>
+</html>

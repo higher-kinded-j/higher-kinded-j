@@ -1,6 +1,6 @@
 // Copyright (c) 2025 - 2026 Magnus Smith
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
-package org.higherkindedj.spring.thymeleaf.example.tour;
+package org.higherkindedj.spring.thymeleafexample.tour;
 
 import org.higherkindedj.spring.http.ViewCarrier;
 

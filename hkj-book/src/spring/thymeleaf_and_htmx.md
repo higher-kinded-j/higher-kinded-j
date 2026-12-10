@@ -17,8 +17,8 @@ how the starter renders the `Either` a page controller returns.
 
 ~~~admonish example title="See Example Code"
 The [Thymeleaf and htmx showcase](https://github.com/higher-kinded-j/higher-kinded-j/tree/main/hkj-spring/thymeleaf-example)
-is a tour in four steps to run and open in a browser.
-[TourPagesTest](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-spring/thymeleaf-example/src/test/java/org/higherkindedj/spring/thymeleaf/example/TourPagesTest.java)
+is a short tour to run and open in a browser.
+[TourPagesTest](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-spring/thymeleaf-example/src/test/java/org/higherkindedj/spring/thymeleafexample/TourPagesTest.java)
 renders every page and panel of it.
 ~~~
 
@@ -44,15 +44,32 @@ the model, and the template is back to the null checks the `Maybe` was there to 
 
 ## Add the module {#add-the-module}
 
-Add it beside Spring Boot's Thymeleaf starter. `hkj-bom` manages its version:
+Add it beside the starter and Spring Boot's Thymeleaf starter:
 
-```kotlin
-implementation("io.github.higher-kinded-j:hkj-spring-boot-thymeleaf")
-implementation("org.springframework.boot:spring-boot-starter-thymeleaf")
+```gradle
+// build.gradle.kts, with the hkj-bom platform imported
+dependencies {
+    implementation("io.github.higher-kinded-j:hkj-spring-boot-starter")
+    implementation("io.github.higher-kinded-j:hkj-spring-boot-thymeleaf")
+    implementation("org.springframework.boot:spring-boot-starter-thymeleaf")
+}
 ```
 
-Its auto-configuration registers `HkjDialect`, and Spring Boot adds that dialect to the template
-engine it configures. There is nothing else to set up.
+Or with Maven, with the `hkj-bom` imported to supply the version:
+
+```xml
+<dependency>
+    <groupId>io.github.higher-kinded-j</groupId>
+    <artifactId>hkj-spring-boot-thymeleaf</artifactId>
+</dependency>
+<dependency>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-thymeleaf</artifactId>
+</dependency>
+```
+
+There is nothing else to set up. The module's auto-configuration registers `HkjDialect`, and Spring
+Boot adds that dialect to the template engine it configures, in a `@WebMvcTest` slice too.
 
 ## Read a `Maybe` with `#maybe` {#read-a-maybe}
 
@@ -60,7 +77,7 @@ The showcase's page holds a step and the steps either side of it. The first step
 step and the last has no next, so each neighbour is a `Maybe`:
 
 ```java
-{{#include ../../../hkj-spring/thymeleaf-example/src/main/java/org/higherkindedj/spring/thymeleaf/example/tour/StepPage.java:step_page}}
+{{#include ../../../hkj-spring/thymeleaf-example/src/main/java/org/higherkindedj/spring/thymeleafexample/tour/StepPage.java:step_page}}
 ```
 
 The template binds each neighbour once, on a `th:block`, and renders its link only where there is a
@@ -76,47 +93,73 @@ step to go to:
 |---|---|
 | `#maybe.isJust(m)` | `true` when `m` holds a value |
 | `#maybe.isNothing(m)` | `true` when `m` holds none |
-| `#maybe.orNull(m)` | The value, or `null`, for SpEL's `?.` and a `th:if` to read |
+| `#maybe.orNull(m)` | The value, or `null` when there is none |
 | `#maybe.orElse(m, fallback)` | The value, or `fallback` when there is none |
 
-`orNull` is the one way to `null`, and SpEL's `?.` reads into the value through it, as in
-`${#maybe.orNull(page.previous)?.title}`.
+`orNull` is the only method that answers `null`, as Guava's `Optional.orNull()` does. SpEL's `?.`
+reads into the value through it, as in `${#maybe.orNull(page.previous)?.title}`. The tour's second
+step shows `orElse` and `isNothing` working:
 
-~~~admonish warning title="Bind on an enclosing element"
+```html
+{{#include ../../../hkj-spring/thymeleaf-example/src/main/resources/templates/demos.html:maybe_demo}}
+```
+
+Reading an `Either`, a `Validated` or a `Try` in a template is not supported yet.
+
+~~~admonish warning title="Test the bound value with != null"
 Thymeleaf runs `th:if` before `th:with` on the same element. So
-`<a th:with="prev=${#maybe.orNull(page.previous)}" th:if="${prev}">` never sees `prev`, and renders
-nothing even when there is a previous step. Bind on an enclosing `th:block`, as the showcase does.
+`<a th:with="prev=${#maybe.orNull(page.previous)}" th:if="${prev != null}">` never sees `prev`, and
+renders nothing even when there is a previous step. Bind on an enclosing `th:block`, as the showcase
+does. Test the value with `!= null`, not a bare `th:if="${prev}"`, which takes `0`, `false` or
+`"off"` for no value.
 ~~~
 
 ## Return an `Either`, and let htmx swap it {#either-and-htmx}
+
+htmx is a small JavaScript library that swaps HTML from the server into the page, as its `hx-*`
+attributes ask. The showcase serves it from its webjar, which needs two runtime dependencies,
+`org.webjars.npm:htmx.org` and `org.webjars:webjars-locator-lite`, and one line in the page:
+
+```html
+{{#include ../../../hkj-spring/thymeleaf-example/src/main/resources/templates/tour.html:htmx}}
+```
+
+The panel is one element, `<section id="panel" th:fragment="panel">`. Each link asks for it with
+`hx-get`, and `hx-target="#panel" hx-swap="outerHTML"` replaces it. `th:hx-get` lets Thymeleaf
+write the `@{...}` URL into `hx-get`.
 
 The controller asks the tour for the page and returns an `Either`. A step the tour does not have is
 a `Left`:
 
 ```java
-{{#include ../../../hkj-spring/thymeleaf-example/src/main/java/org/higherkindedj/spring/thymeleaf/example/tour/TourController.java:tour_controller}}
+{{#include ../../../hkj-spring/thymeleaf-example/src/main/java/org/higherkindedj/spring/thymeleafexample/tour/TourController.java:tour_controller}}
 ```
 
 Two handlers serve one URL. A visit, a reload, or a link followed without JavaScript gets the whole
 page. htmx 4 sends `HX-Request-Type: partial` when it wants part of a page, and that request gets
-the panel alone. Each link carries the same URL in `href` and `hx-get`, so it works either way.
-htmx swaps the panel into the page and pushes the URL, so the back button and a reload still work.
+the panel alone. Both set `Vary: HX-Request-Type`, so a cache keeps the page and the panel apart.
+Each link carries the same URL in `href` and `hx-get`, so it works either way. htmx swaps the panel
+in and pushes the URL, so the back button and a reload still work. This page uses htmx 4; on htmx 2,
+map the panel and let a 404 through as [the fine print](#the-fine-print) shows.
 
 The starter renders the `Either` as it renders any page controller's. A `Right` renders its view.
-A `Left` takes the status its error gives it, and `StepNotFound` gets 404 from its class name. It
-renders in the view it names through
-[`ViewCarrier`](bean_validation_and_views.md#view-carrier), with the error in the model as `left`:
+A `Left` takes the status its error gives it, and `StepNotFound` gets 404 from the `NotFound` in
+its class name. It renders in the view it names through
+[`ViewCarrier`](bean_validation_and_views.md#view-carrier). The controller gives it the view the
+`Right` would have had, so a visit gets the whole page and htmx gets the panel:
 
 ```java
-{{#include ../../../hkj-spring/thymeleaf-example/src/main/java/org/higherkindedj/spring/thymeleaf/example/tour/StepNotFound.java:step_not_found}}
+{{#include ../../../hkj-spring/thymeleaf-example/src/main/java/org/higherkindedj/spring/thymeleafexample/tour/StepNotFound.java:step_not_found}}
 ```
+
+The model holds the error as `left`, beside the response's `status` and its reason, `error`:
 
 ```html
 {{#include ../../../hkj-spring/thymeleaf-example/src/main/resources/templates/tour.html:missing}}
 ```
 
-htmx 4 swaps every response but a 204 and a 304, so the panel for step 9 arrives at 404 and is
-swapped in like any other.
+htmx 4 swaps every response but a 204 and a 304, so the panel for a missing step arrives at 404 and
+is swapped in like any other.
 
 ## Run the showcase {#run-the-showcase}
 
@@ -124,8 +167,8 @@ swapped in like any other.
 ./gradlew :hkj-spring:thymeleaf-example:bootRun
 ```
 
-Open `http://localhost:8082`, click through the tour, then ask for step 9. In a GitHub Codespace,
-the dev container forwards port 8082.
+Open `http://localhost:8082`, click through the tour, then ask for the step after the last. In a
+GitHub Codespace, the dev container forwards port 8082.
 
 ~~~admonish tip title="You can ship now"
 A template reads a `Maybe` with `#maybe`, and a page controller returns its `Either` for htmx to
@@ -138,28 +181,34 @@ swap in, a `Left` included. The rest of the page is for when you need it.
 
 - **A `null` in place of the `Maybe` fails the template.** Each method names itself, as in
   `#maybe.isJust needs a Maybe, not null`, and Thymeleaf adds the template and the line.
-- **`orElse` refuses a `null` fallback, as `Maybe.orElse` does.** The message is
+- **`orElse` refuses a `null` fallback, as `Maybe.orElse`'s contract asks.** The message is
   `#maybe.orElse needs a fallback, not null: use #maybe.orNull for null`.
+- **A fallback may be of another type than the value.** SpEL calls `orElse` without its type
+  arguments, so `#maybe.orElse(page.previous, 'none')` answers a `Step` or the `String`.
 - **There is no `map` or `fold`.** Thymeleaf evaluates expressions with SpEL under Spring, and SpEL
   has no lambda syntax, so a template cannot pass a function. `orNull` with `?.` reads into a value
   instead.
+- **Without the dialect, `#maybe` is `null`.** A template then fails with SpEL's
+  `EL1011E: Method call: Attempted to call method isJust(...) on null context object`, which does
+  not name the module.
+  Check that the module is on the classpath and that `hkj.thymeleaf.enabled` is not `false`.
+- **An application that builds its own template engine adds the dialect itself.** Call
+  `engine.addDialect(new HkjDialect())`.
 - **Spring's SpEL reads some of a `Maybe` without the module.** `${page.previous.just}` reads
   `isJust()` as a property. `${page.previous.toOptional()?.title ?: 'none'}` works too, since
   Spring 7's `?.` and `?:` unwrap an `Optional`.
 - **htmx 2 holds a 4xx response back.** Allow it in htmx's
   [`responseHandling`](https://htmx.org/docs/#response-handling), or the `Left`'s panel never
   reaches the page.
-- **htmx 2 sends no `HX-Request-Type`.** Map the panel's handler on `HX-Request=true` and
-  `!HX-History-Restore-Request` instead, so a history restore still gets the whole page.
-- **An application that builds its own template engine adds the dialect itself.** Call
-  `engine.addDialect(new HkjDialect())`.
-- **`hkj.thymeleaf.enabled=false` registers no dialect.** A template that writes `#maybe` then fails
-  to render.
-- **Built and tested on Thymeleaf 3.1.5 with Spring Boot 4.1, and htmx 4.0.2, today.**
+- **htmx 2 sends no `HX-Request-Type`.** Map the panel's handler with
+  `headers = {"HX-Request=true", "!HX-History-Restore-Request"}` instead, which leaves a history
+  restore to the whole page.
+
+- **Built and tested on Thymeleaf 3.1.5 and htmx 4.0.2 today**, with Spring Boot 4.1.
 
 ~~~admonish tip title="See Also"
 - [Bean Validation and Views](bean_validation_and_views.md): how the starter renders a page controller's `Either`, and how a `Left` names its view
-- [Spring Boot Integration](spring_boot_integration.md#error-status-mapping): every rule that gives a `Left` its status
+- [Error Status Mapping](spring_boot_integration.md#error-status-mapping): every rule that gives a `Left` its status
 - [Maybe](../monads/maybe_monad.md): the type `#maybe` reads
 ~~~
 

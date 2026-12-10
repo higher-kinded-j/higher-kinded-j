@@ -1,13 +1,16 @@
 // Copyright (c) 2025 - 2026 Magnus Smith
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
-package org.higherkindedj.spring.thymeleaf.example.tour;
+package org.higherkindedj.spring.thymeleafexample.tour;
 
+import jakarta.servlet.http.HttpServletResponse;
+import java.util.Map;
 import org.higherkindedj.hkt.either.Either;
+import org.springframework.http.HttpHeaders;
 import org.springframework.stereotype.Controller;
-import org.springframework.ui.Model;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.servlet.ModelAndView;
 
 /**
  * Serves the tour, a whole page for a visit and the panel alone for htmx.
@@ -40,6 +43,16 @@ public class TourController {
   }
 
   /**
+   * The values the demos read, for every view.
+   *
+   * @return the demos' values
+   */
+  @ModelAttribute("samples")
+  public Samples samples() {
+    return Samples.TOUR;
+  }
+
+  /**
    * Starts the tour.
    *
    * @return a redirect to the first step
@@ -54,12 +67,13 @@ public class TourController {
    * A step as a whole page, for a visit, a reload, or a link followed without htmx.
    *
    * @param number the step's place in the tour
-   * @param model the model the view renders with
-   * @return the page's view, or the step that is not there
+   * @param response the response, which varies with the request's {@code HX-Request-Type}
+   * @return the page, or the step that is not there
    */
   @GetMapping("/steps/{number}")
-  public Either<StepNotFound, String> page(@PathVariable int number, Model model) {
-    return show(number, model, "tour");
+  public Either<StepNotFound, ModelAndView> page(
+      @PathVariable int number, HttpServletResponse response) {
+    return show(number, "tour", response);
   }
 
   /**
@@ -67,22 +81,21 @@ public class TourController {
    * HX-Request-Type} header.
    *
    * @param number the step's place in the tour
-   * @param model the model the view renders with
-   * @return the panel's view, or the step that is not there
+   * @param response the response, which varies with the request's {@code HX-Request-Type}
+   * @return the panel, or the step that is not there
    */
   @GetMapping(value = "/steps/{number}", headers = "HX-Request-Type=partial")
-  public Either<StepNotFound, String> panel(@PathVariable int number, Model model) {
-    return show(number, model, "tour :: panel");
+  public Either<StepNotFound, ModelAndView> panel(
+      @PathVariable int number, HttpServletResponse response) {
+    return show(number, "tour :: panel", response);
   }
 
-  private Either<StepNotFound, String> show(int number, Model model, String view) {
+  private Either<StepNotFound, ModelAndView> show(
+      int number, String view, HttpServletResponse response) {
+    response.addHeader(HttpHeaders.VARY, "HX-Request-Type");
     return tour.page(number)
         .toEither(new StepNotFound(number, view))
-        .map(
-            page -> {
-              model.addAttribute("page", page);
-              return view;
-            });
+        .map(page -> new ModelAndView(view, Map.of("page", page)));
   }
   // ANCHOR_END: tour_controller
 }

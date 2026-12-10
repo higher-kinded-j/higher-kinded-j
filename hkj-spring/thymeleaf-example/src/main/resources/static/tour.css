@@ -76,3 +76,22 @@ aside a {
   color: var(--error);
   font-weight: 600;
 }
+
+.demo dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.35rem 1rem;
+  margin: 1rem 0 0;
+  padding: 0.9rem 1rem;
+  border-radius: 0.5rem;
+  background: var(--paper);
+}
+
+.demo dt code {
+  font-size: 0.85rem;
+}
+
+.demo dd {
+  margin: 0;
+  font-weight: 600;
+}

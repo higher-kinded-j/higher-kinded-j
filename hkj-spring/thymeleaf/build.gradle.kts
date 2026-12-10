@@ -7,6 +7,9 @@ plugins {
 // compileOnly: an application brings its own through spring-boot-starter-thymeleaf, and the
 // auto-configuration stays off without it.
 dependencies {
+  // Built on the starter's auto-configuration, as hkj-spring-boot-openapi is, so the dialect works
+  // beside the starter's view handling and adding the module never changes which of the
+  // starter's auto-configurations run.
   api(project(":hkj-spring:autoconfigure"))
 
   compileOnly(platform(libs.spring.boot.bom))
@@ -43,8 +46,8 @@ mavenPublishing {
   pom {
     name.set("Higher-Kinded-J Spring Boot Thymeleaf")
     description.set(
-      "A Thymeleaf dialect for Higher-Kinded-J types in Spring Boot templates, starting with " +
-        "the #maybe expression object")
+      "A Thymeleaf dialect that lets Spring Boot templates read Higher-Kinded-J types, such as " +
+        "a Maybe through #maybe")
     url.set("https://github.com/higher-kinded-j/higher-kinded-j")
 
     licenses {

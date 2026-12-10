@@ -5,29 +5,34 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>A tour of Higher-Kinded-J with Thymeleaf and htmx</title>
   <link rel="stylesheet" th:href="@{/tour.css}">
+  <!--/* ANCHOR: htmx */-->
   <script th:src="@{/webjars/htmx.org/dist/htmx.min.js}" defer></script>
+  <!--/* ANCHOR_END: htmx */-->
 </head>
 <body>
 <header>
   <p class="kicker">Higher-Kinded-J &middot; Thymeleaf &middot; htmx</p>
-  <h1>A tour in four steps</h1>
+  <h1 th:text="|A tour in ${size} steps|">A short tour</h1>
 </header>
 <main>
   <section id="panel" class="panel" th:fragment="panel">
-    <th:block th:if="${page}">
+    <th:block th:if="${page != null}">
       <p class="label" th:text="|Step ${page.step.number} of ${size}|">Step 1 of 4</p>
       <h2 th:text="${page.step.title}">Title</h2>
       <p th:text="${page.step.text}">What the step says.</p>
+      <th:block th:with="demo=${#maybe.orNull(page.step.demo)}">
+        <div th:if="${demo != null}" class="demo" th:insert="~{demos :: __${demo}__}"></div>
+      </th:block>
       <!--/* ANCHOR: neighbours */-->
       <nav>
         <th:block th:with="prev=${#maybe.orNull(page.previous)}">
-          <a th:if="${prev}" class="previous"
+          <a th:if="${prev != null}" class="previous"
              th:href="@{/steps/{n}(n=${prev.number})}" th:hx-get="@{/steps/{n}(n=${prev.number})}"
              hx-target="#panel" hx-swap="outerHTML" hx-push-url="true"
              th:text="|&larr; ${prev.title}|">Previous</a>
         </th:block>
         <th:block th:with="next=${#maybe.orNull(page.next)}">
-          <a th:if="${next}" class="next"
+          <a th:if="${next != null}" class="next"
              th:href="@{/steps/{n}(n=${next.number})}" th:hx-get="@{/steps/{n}(n=${next.number})}"
              hx-target="#panel" hx-swap="outerHTML" hx-push-url="true"
              th:text="|${next.title} &rarr;|">Next</a>
@@ -36,9 +41,9 @@
       <!--/* ANCHOR_END: neighbours */-->
     </th:block>
     <!--/* ANCHOR: missing */-->
-    <th:block th:if="${left}">
+    <th:block th:if="${left != null}">
       <p class="label error" th:text="|${status} ${error}|">404 Not Found</p>
-      <h2 th:text="|There is no step ${left.number}|">There is no step 9</h2>
+      <h2 th:text="|There is no step ${left.number}|">There is no step 5</h2>
       <p>The controller's Either was a Left. The starter rendered it in the view it names, at the
         status its class name gives it.</p>
       <nav>
@@ -48,10 +53,11 @@
     </th:block>
     <!--/* ANCHOR_END: missing */-->
   </section>
-  <aside>
+  <aside th:with="missing=${size + 1}">
     Ask for a step the tour does not have:
-    <a th:href="@{/steps/9}" th:hx-get="@{/steps/9}"
-       hx-target="#panel" hx-swap="outerHTML" hx-push-url="true">step 9</a>
+    <a th:href="@{/steps/{n}(n=${missing})}" th:hx-get="@{/steps/{n}(n=${missing})}"
+       hx-target="#panel" hx-swap="outerHTML" hx-push-url="true"
+       th:text="|step ${missing}|">step 5</a>
   </aside>
 </main>
 </body>

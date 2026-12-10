@@ -12,7 +12,8 @@ import org.jspecify.annotations.Nullable;
  *
  * <pre>{@code
  * <th:block th:with="prev=${#maybe.orNull(page.previous)}">
- *   <a th:if="${prev}" th:href="@{/steps/{n}(n=${prev.number})}" th:text="${prev.title}">Back</a>
+ *   <a th:if="${prev != null}" th:href="@{/steps/{n}(n=${prev.number})}"
+ *      th:text="${prev.title}">Back</a>
  * </th:block>
  * <span th:text="${#maybe.orElse(page.subtitle, 'Untitled')}">Subtitle</span>
  * }</pre>
@@ -22,8 +23,9 @@ import org.jspecify.annotations.Nullable;
  * {@code ?.} reads into a value instead.
  *
  * <p>Every method rejects a {@code null} in place of the {@code Maybe}, which Thymeleaf reports
- * with the template and the line. {@link #orNull} is the one method that answers {@code null}, for
- * SpEL's {@code ?.} and a {@code th:if} to read.
+ * with the template and the line. {@link #orNull} is the only method that answers {@code null}, for
+ * SpEL's {@code ?.} to read through. Test what it answers with {@code != null}: a bare {@code
+ * th:if} also treats a value such as {@code 0}, {@code false} or {@code "off"} as absent.
  *
  * <p>The object holds no state, so one instance serves every template.
  */
@@ -52,8 +54,8 @@ public final class MaybeExpressions {
   }
 
   /**
-   * The value the {@code Maybe} holds, or {@code null} when it holds none, for SpEL's {@code ?.}
-   * and a {@code th:if} to read.
+   * The value the {@code Maybe} holds, or {@code null} when it holds none, for SpEL's {@code ?.} to
+   * read through, or a {@code th:if} to test with {@code != null}.
    *
    * @param maybe the value to read; never {@code null}
    * @param <T> the type of the value
@@ -67,16 +69,20 @@ public final class MaybeExpressions {
   /**
    * The value the {@code Maybe} holds, or {@code fallback} when it holds none.
    *
+   * <p>A template's fallback may be of another type than the value, such as a {@code String} in
+   * place of a missing record, since SpEL calls this method without its type arguments.
+   *
    * @param maybe the value to read; never {@code null}
-   * @param fallback the value to answer when there is none; never {@code null}, as with {@link
-   *     Maybe#orElse}: use {@link #orNull} to answer {@code null}
-   * @param <T> the type of the value
+   * @param fallback the value to answer when there is none; never {@code null}, as {@link
+   *     Maybe#orElse} asks: use {@link #orNull} to answer {@code null}
+   * @param <T> the type of the answer: the value's type, or a supertype of it
    * @return the value, or {@code fallback} when there is none
    */
-  public <T> T orElse(Maybe<T> maybe, T fallback) {
+  public <T> T orElse(Maybe<? extends T> maybe, T fallback) {
+    Maybe<? extends T> read = present(maybe, "orElse");
     Objects.requireNonNull(
         fallback, "#maybe.orElse needs a fallback, not null: use #maybe.orNull for null");
-    return present(maybe, "orElse").orElse(fallback);
+    return read.isJust() ? read.get() : fallback;
   }
 
   private static <T> Maybe<T> present(@Nullable Maybe<T> maybe, String method) {

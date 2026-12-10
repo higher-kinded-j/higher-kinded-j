@@ -16,8 +16,9 @@ import org.thymeleaf.spring6.SpringTemplateEngine;
  *
  * <p>Active when Thymeleaf's Spring integration is present, unless {@code hkj.thymeleaf.enabled} is
  * {@code false}. Spring Boot adds every dialect bean to the template engine it configures, servlet
- * and reactive alike. An application that declares its own {@link HkjDialect} bean keeps it, and
- * one that builds its own template engine adds the dialect to it by hand.
+ * and reactive alike, and the dialect joins {@code @WebMvcTest} and {@code @WebFluxTest} slices as
+ * Spring Boot's Thymeleaf support does. An application that declares its own {@link HkjDialect}
+ * bean keeps it, and one that builds its own template engine adds the dialect to it by hand.
  */
 @AutoConfiguration
 @ConditionalOnClass(SpringTemplateEngine.class)

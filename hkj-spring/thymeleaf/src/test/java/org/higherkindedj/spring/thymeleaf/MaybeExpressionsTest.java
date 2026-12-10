@@ -5,14 +5,13 @@ package org.higherkindedj.spring.thymeleaf;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.List;
 import org.higherkindedj.hkt.maybe.Maybe;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
-import org.thymeleaf.context.Context;
 import org.thymeleaf.exceptions.TemplateProcessingException;
 import org.thymeleaf.spring6.SpringTemplateEngine;
-import org.thymeleaf.templateresolver.StringTemplateResolver;
 
 /**
  * Renders {@code #maybe} through a Spring template engine, so each expression is evaluated by SpEL
@@ -21,25 +20,13 @@ import org.thymeleaf.templateresolver.StringTemplateResolver;
 @DisplayName("#maybe in a template")
 class MaybeExpressionsTest {
 
-  /** A value a template reads through a {@code Maybe}. */
-  public record Link(String title) {}
-
   private static final Maybe<Link> JUST = Maybe.just(new Link("Intro"));
   private static final Maybe<Link> NOTHING = Maybe.nothing();
 
-  private final SpringTemplateEngine engine = engine();
+  private final SpringTemplateEngine engine = Templates.withDialect();
 
-  private static SpringTemplateEngine engine() {
-    SpringTemplateEngine engine = new SpringTemplateEngine();
-    engine.setTemplateResolver(new StringTemplateResolver());
-    engine.addDialect(new HkjDialect());
-    return engine;
-  }
-
-  private String render(String template, Maybe<Link> link) {
-    Context context = new Context();
-    context.setVariable("link", link);
-    return engine.process(template, context).trim();
+  private String render(String template, Maybe<?> link) {
+    return Templates.render(engine, template, "link", link);
   }
 
   @Nested
@@ -88,17 +75,30 @@ class MaybeExpressionsTest {
     void bindsOnce() {
       String template =
           "<th:block th:with=\"prev=${#maybe.orNull(link)}\">"
-              + "<a th:if=\"${prev}\" th:text=\"${prev.title}\">Back</a>"
+              + "<a th:if=\"${prev != null}\" th:text=\"${prev.title}\">Back</a>"
               + "</th:block>";
       assertThat(render(template, JUST)).isEqualTo("<a>Intro</a>");
       assertThat(render(template, NOTHING)).isEmpty();
     }
 
     @Test
+    @DisplayName("Is tested with != null, as a bare th:if takes 0 or false for no value")
+    void presenceIsTestedAgainstNull() {
+      String bare =
+          "<th:block th:with=\"v=${#maybe.orNull(link)}\"><b th:if=\"${v}\">shown</b></th:block>";
+      String tested =
+          "<th:block th:with=\"v=${#maybe.orNull(link)}\"><b th:if=\"${v != null}\">shown</b></th:block>";
+      for (Maybe<?> falsy : List.of(Maybe.just(0), Maybe.just(false), Maybe.just("off"))) {
+        assertThat(render(bare, falsy)).isEmpty();
+        assertThat(render(tested, falsy)).isEqualTo("<b>shown</b>");
+      }
+    }
+
+    @Test
     @DisplayName("Is not bound for a th:if on the same element, which Thymeleaf runs first")
     void thIfRunsBeforeThWith() {
       String template =
-          "<a th:with=\"prev=${#maybe.orNull(link)}\" th:if=\"${prev}\""
+          "<a th:with=\"prev=${#maybe.orNull(link)}\" th:if=\"${prev != null}\""
               + " th:text=\"${prev.title}\">Back</a>";
       assertThat(render(template, JUST)).isEmpty();
     }
@@ -115,6 +115,13 @@ class MaybeExpressionsTest {
       assertThat(render(template, NOTHING)).isEqualTo("<b>none</b>");
       assertThat(render("<b th:text=\"${#maybe.orElse(link, 'none').title}\">x</b>", JUST))
           .isEqualTo("<b>Intro</b>");
+    }
+
+    @Test
+    @DisplayName("Checks the Maybe before the fallback, in argument order")
+    void checksTheMaybeFirst() {
+      assertThatThrownBy(() -> render("<b th:text=\"${#maybe.orElse(null, null)}\">x</b>", JUST))
+          .hasRootCauseMessage("#maybe.orElse needs a Maybe, not null");
     }
 
     @Test

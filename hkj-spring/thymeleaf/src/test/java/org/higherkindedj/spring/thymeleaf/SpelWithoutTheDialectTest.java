@@ -3,13 +3,12 @@
 package org.higherkindedj.spring.thymeleaf;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import org.higherkindedj.hkt.maybe.Maybe;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.thymeleaf.context.Context;
 import org.thymeleaf.spring6.SpringTemplateEngine;
-import org.thymeleaf.templateresolver.StringTemplateResolver;
 
 /**
  * What a template reads from a {@code Maybe} through Spring's SpEL alone, with no dialect added, as
@@ -18,21 +17,10 @@ import org.thymeleaf.templateresolver.StringTemplateResolver;
 @DisplayName("A Maybe in a template without the dialect")
 class SpelWithoutTheDialectTest {
 
-  /** A value a template reads through a {@code Maybe}. */
-  public record Link(String title) {}
-
-  private final SpringTemplateEngine engine = engine();
-
-  private static SpringTemplateEngine engine() {
-    SpringTemplateEngine engine = new SpringTemplateEngine();
-    engine.setTemplateResolver(new StringTemplateResolver());
-    return engine;
-  }
+  private final SpringTemplateEngine engine = Templates.withoutDialect();
 
   private String render(String template, Maybe<Link> link) {
-    Context context = new Context();
-    context.setVariable("link", link);
-    return engine.process(template, context).trim();
+    return Templates.render(engine, template, "link", link);
   }
 
   @Test
@@ -49,5 +37,15 @@ class SpelWithoutTheDialectTest {
     String template = "<b th:text=\"${link.toOptional()?.title ?: 'none'}\">x</b>";
     assertThat(render(template, Maybe.just(new Link("Intro")))).isEqualTo("<b>Intro</b>");
     assertThat(render(template, Maybe.nothing())).isEqualTo("<b>none</b>");
+  }
+
+  @Test
+  @DisplayName("Without the dialect, #maybe is null, and SpEL says so without naming the dialect")
+  void withoutTheDialect() {
+    assertThatThrownBy(() -> render("<b th:text=\"${#maybe.isJust(link)}\">x</b>", Maybe.nothing()))
+        .rootCause()
+        .hasMessageContaining(
+            "Method call: Attempted to call method isJust(org.higherkindedj.hkt.maybe.Nothing) on"
+                + " null context object");
   }
 }

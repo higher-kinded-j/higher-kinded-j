@@ -1,1 +1,1 @@
-<th:block th:with="prev=${#maybe.orNull(previous)}"><a th:if="${prev}" th:text="${prev}">Back</a></th:block>
+<th:block th:with="prev=${#maybe.orNull(previous)}"><a th:if="${prev != null}" th:text="${prev}">Back</a></th:block>

@@ -4,6 +4,7 @@ package org.higherkindedj.spring.thymeleaf;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.lang.reflect.Modifier;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.thymeleaf.context.ExpressionContext;
@@ -29,7 +30,7 @@ class HkjDialectTest {
   @Test
   @DisplayName("Offers #maybe")
   void offersMaybe() {
-    assertThat(expressionObjects.getAllExpressionObjectNames()).containsExactly("maybe");
+    assertThat(expressionObjects.getAllExpressionObjectNames()).containsExactlyInAnyOrder("maybe");
     assertThat(expressionObjects.buildObject(CONTEXT, "maybe"))
         .isInstanceOf(MaybeExpressions.class);
   }
@@ -43,8 +44,20 @@ class HkjDialectTest {
   }
 
   @Test
+  @DisplayName("Offers only final classes named *Expressions, which the architecture rules check")
+  void offersOnlyExpressionObjects() {
+    assertThat(expressionObjects.getAllExpressionObjectNames())
+        .allSatisfy(
+            name -> {
+              Class<?> type = expressionObjects.buildObject(CONTEXT, name).getClass();
+              assertThat(type.getSimpleName()).endsWith("Expressions");
+              assertThat(Modifier.isFinal(type.getModifiers())).isTrue();
+            });
+  }
+
+  @Test
   @DisplayName("Builds nothing for a name it does not offer")
   void unknownName() {
-    assertThat(expressionObjects.buildObject(CONTEXT, "either")).isNull();
+    assertThat(expressionObjects.buildObject(CONTEXT, "notAnExpressionObject")).isNull();
   }
 }
