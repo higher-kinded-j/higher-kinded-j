@@ -264,12 +264,11 @@ public final class Edits {
    * Compares two full values field by field: one {@link Change} for each of {@code fields} whose
    * focus differs between {@code prior} and {@code next}, in field order.
    *
-   * <p>Where a sparse request carries only the touched fields, a writer holding two full values (a
-   * record re-read and then merged, or a default and a newly created value) has no such list. This
-   * derives it. Each {@code Change} is a pure {@link Edit} writing the field's value in {@code
-   * next}, so the list goes to {@link #combine(List)} or {@link #accumulate(List)} as a sparse
-   * capture's edits do, and it also records the path and both values, which is the line an audit
-   * history keeps:
+   * <p>Where a sparse request carries only the touched fields, a writer holding two full values,
+   * such as a record re-read and then merged, has no such list. This derives it. Each {@code
+   * Change} is a pure {@link Edit} writing the field's value in {@code next}, so the list goes to
+   * {@link #combine(List)} or {@link #accumulate(List)} as a sparse capture's edits do, and it also
+   * records the path and both values, which is the line an audit history keeps:
    *
    * <pre>{@code
    * List<Change<LineItem, ?>> changes = Edits.diff(stored, submitted, SKU, QUANTITY, PRICE);
@@ -280,16 +279,23 @@ public final class Edits {
    * update.apply(reRead);    // only the quantity written: another writer's price survives
    * }</pre>
    *
-   * <p>For fields that are lawful and do not overlap, the folded update {@code u} obeys:
+   * <p>For fields that are lawful, whose foci have value equality, the folded update {@code u}
+   * obeys:
    *
    * <ul>
    *   <li><b>Replay.</b> Every listed field of {@code u.apply(prior)} reads as it does in {@code
    *       next}. When the fields cover every component, {@code u.apply(prior)} equals {@code next}.
    *   <li><b>Identity.</b> {@code diff(s, s, fields)} is empty, and its update returns its source
    *       as it is.
-   *   <li><b>Locality.</b> On any source, {@code u} writes each field that differs and leaves every
-   *       other field, listed or not, as the source has it.
+   *   <li><b>Locality.</b> On any source, {@code u} writes each field that differs and leaves
+   *       everything that field does not contain as the source has it. A path writes its whole
+   *       focus: {@code OrderFocus.customer()} writes the customer {@code next} has, over an email
+   *       the source changed since.
    * </ul>
+   *
+   * <p>A component missing from {@code fields} is neither compared nor written, and nothing reports
+   * it. Keep the list beside the record, and hold it with a test that {@code
+   * Edits.combine(Edits.diff(a, b, fields)).apply(a)} equals {@code b}.
    *
    * <p>Locality is what separates a diff from a sparse capture of the same request. A capture
    * writes every field the request touched, including one resubmitted unchanged; a diff does not
@@ -297,11 +303,16 @@ public final class Edits {
    * field has moved since.
    *
    * <p>Two foci are compared with {@link Objects#equals(Object, Object)}, so a nullable focus may
-   * be {@code null} on either side, an array compares by identity, and a {@code BigDecimal} by
-   * scale as well as value. The depth of the comparison is the depth of the paths: {@code
-   * OrderFocus.customer()} reports a customer that differs as one change, while {@code
-   * OrderFocus.customer().email()} reports the email alone. A collection is one focus, compared
-   * whole.
+   * be {@code null} on either side, and a {@code BigDecimal} compares by scale as well as value. A
+   * focus without value equality, such as an array, differs unless both sides hand back the same
+   * object, so a getter that copies reports a change between two equal values. The depth of the
+   * comparison is the depth of the paths: {@code OrderFocus.customer()} reports a customer that
+   * differs as one change, while {@code OrderFocus.customer().email()} reports the email alone.
+   *
+   * <p>A field is a {@link FocusPath}, which reads exactly one value. The path a generated
+   * companion gives a {@code List}, an {@code Optional} or a nullable component reaches inside it,
+   * and is not a {@code FocusPath}. To compare such a component whole, wrap its lens with its name:
+   * {@code FocusPath.of(lens, "lines")}. Without the name the change has no path to report.
    *
    * <p>The writes go one field at a time, so a record whose constructor checks its fields against
    * each other can refuse a value the fold passes through. Compare the foci instead, and write them
@@ -310,8 +321,9 @@ public final class Edits {
    *
    * @param prior the value to compare from; must not be null
    * @param next the value to compare to, whose fields the changes write; must not be null
-   * @param fields the fields to compare, each reported at most once, in the given order; must not
-   *     be null or contain null
+   * @param fields the fields to compare, in the given order; each entry gives at most one change,
+   *     so a field listed twice, or two fields that overlap, can report one difference twice; must
+   *     not be null or contain null
    * @param <S> the type of the values being compared
    * @return the changes, in field order (non-null, immutable, empty when no field differs)
    * @throws NullPointerException if {@code prior}, {@code next} or {@code fields} is null, or
@@ -329,8 +341,8 @@ public final class Edits {
    *
    * @param prior the value to compare from; must not be null
    * @param next the value to compare to, whose fields the changes write; must not be null
-   * @param fields the fields to compare, each reported at most once, in list order; must not be
-   *     null or contain null
+   * @param fields the fields to compare, in list order, each entry giving at most one change; must
+   *     not be null or contain null
    * @param <S> the type of the values being compared
    * @return the changes, in field order (non-null, immutable, empty when no field differs)
    * @throws NullPointerException if {@code prior}, {@code next} or {@code fields} is null, or

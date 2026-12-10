@@ -127,11 +127,12 @@ When the request DTO's fields line up one-to-one with a domain record, the commo
 ```mermaid
 flowchart TD
     accTitle: How combine and accumulate tell the edits apart
-    accDescr: parseIfPresent makes a FallibleEdit, which may fail. set, modify and the IfPresent forms make an Edit, which cannot fail, and every Edit is also a FallibleEdit. Edits.combine takes only Edits, so a FallibleEdit there is a compile error; Edits.accumulate takes both.
+    accDescr: parseIfPresent makes a FallibleEdit, which may fail. set, modify and the IfPresent forms make an Edit, which cannot fail, and every Edit is also a FallibleEdit. Edits.diff makes a Change, which is an Edit too. Edits.combine takes only Edits, so a FallibleEdit there is a compile error; Edits.accumulate takes both.
     FE["FallibleEdit&lt;S&gt;<br/>may fail: carries Validated&lt;NEL&lt;FieldError&gt;, Update&lt;S&gt;&gt;"]
     ED["Edit&lt;S&gt;<br/>cannot fail: carries the Update&lt;S&gt; directly"]
     P["FallibleEdit.Parsed<br/>from parseIfPresent"] --> FE
     I["Edit.Infallible<br/>from set, modify, …IfPresent"] --> ED
+    CH["Change<br/>from Edits.diff"] --> ED
     ED --> FE
 
     C["Edits.combine(Edit…)<br/>only pure edits fit:<br/>a FallibleEdit is a compile error"]
@@ -141,7 +142,7 @@ flowchart TD
 
     classDef tier fill:#a6d189,stroke:#40a02b,color:#232634
     classDef out fill:#a6d189,stroke:#40a02b,color:#232634
-    class FE,ED,P,I tier
+    class FE,ED,P,I,CH tier
     class C,A out
 ```
 
@@ -244,7 +245,7 @@ Where this lives: [Semantics: validate everything, then write once](#semantics-v
 
 ## From two full values: `Edits.diff` {#from-two-full-values-editsdiff}
 
-A sparse request names the fields to write. Some writers have no such request. An import builds a whole line, and a merge re-reads the stored line and works out a new one. Each holds two full values, and still wants what the PATCH has: one update that writes only what changed, and a list of the changes for the history.
+A sparse request names the fields to write. Some writers have no such request. A form submits a whole line, and a merge re-reads the stored line and works out a new one. Each holds two full values, and still wants what the PATCH has: one update that writes only what changed, and a list of the changes for the history.
 
 `Edits.diff(prior, next, fields...)` compares the two values at each path you list. It returns one `Change` for each field that differs, in the order you listed them. Here a form submits a whole line, with a new quantity and price. Meanwhile another writer has renamed the stored line, so `reRead` carries a new SKU:
 
@@ -254,21 +255,29 @@ A sparse request names the fields to write. Some writers have no such request. A
 
 A `Change` is two things at once:
 
-- **It records what changed.** `pathString()`, `before()` and `after()` are the line a history keeps, and `toString()` joins them as `quantity: 1 -> 4`.
-- **It is a pure `Edit`** that sets `after` at its path. A list of changes goes to `Edits.combine` or `Edits.accumulate` as hand-written edits do, so every writer shares one write-back.
+- **It records what changed.** `pathString()`, `before()` and `after()` are the line a history keeps, and `toString()` joins them as `quantity: 1 -> 4`. In a list over several fields the two values read as `Object`, since each change has its own type.
+- **It is a pure `Edit`** that sets `after` at its path. A list of changes goes to `Edits.combine` or `Edits.accumulate` as hand-written edits do.
 
-Three rules hold for paths that do not overlap:
+A sparse PATCH gets the same history by comparing the stored line with the patched one. A create has no stored value to compare with. Compare it with a default value, and expect no change for a field the default already holds.
+
+Three rules hold for the changes:
 
 | Rule | What it says |
 |---|---|
 | Replay | Applied to `prior`, the changes give every listed field its value in `next`. List every field and the result equals `next` |
 | Identity | Two equal values give no changes, and nothing is written |
-| Locality | Applied to any other value, the changes write the fields that differed and leave the rest as that value has them |
+| Locality | Applied to any other value, the changes write the fields that differed and leave what those fields do not contain as that value has it |
+
+A field you leave out of the list is neither compared nor written, and nothing reports it. Keep the list beside the record, and hold it with a test that replays one value onto another.
 
 Locality is where a comparison and a sparse request part. A request that sends the SKU back unchanged still writes it with `setIfPresent`, over the rename. The comparison sees no difference in the SKU and leaves the rename alone.
 
 ~~~admonish note title="How deep, and how equal"
-The paths you list set the depth. `OrderFocus.customer()` reports a customer that differs as one change, and `OrderFocus.customer().email()` reports the email alone. A list or a map is one field, compared whole. Two values are compared with `equals`, so `40.0` and `40.00` are different `BigDecimal` prices, and a field that may be `null` can change to `null`.
+The paths you list set the depth. `OrderFocus.customer()` reports a customer that differs as one change, and writes the whole customer. `OrderFocus.customer().email()` reports and writes the email alone.
+
+Each path is a `FocusPath`, which reads one value. The generated path for a `List`, an `Optional` or a nullable field reaches inside it, so it does not fit. To compare such a field whole, wrap its lens and name it, as in `FocusPath.of(lens, "lines")`. Without the name, the change has no path to report.
+
+Two values are compared with `equals`, so `40.0` and `40.00` are different `BigDecimal` prices. An array has no `equals` of its own, so keep a `List` where a field is compared.
 ~~~
 
 The writes still go one field at a time. For fields a constructor checks together, compare the two unchecked values instead, such as two `Bounds`, and pass the changes to [`Edits.accumulate(focus, …)`](#fields-a-constructor-checks-together).
@@ -304,7 +313,7 @@ The edits' errors are located relative to the focus. Where the focus is a nested
 ~~~
 
 ~~~admonish info title="Hands-On Learning"
-Practise the whole model in [Tutorial 24: Multi-Edit and Sparse Updates](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/test/java/org/higherkindedj/tutorial/optics/Tutorial24_MultiEdit.java) (5 exercises): pure folds, sparse patches, and the all-errors-at-once validated PATCH.
+Practise combined edits, sparse patches and the validated PATCH in [Tutorial 24: Multi-Edit and Sparse Updates](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/test/java/org/higherkindedj/tutorial/optics/Tutorial24_MultiEdit.java) (5 exercises): pure folds, sparse patches, and the all-errors-at-once validated PATCH.
 ~~~
 
 ~~~admonish tip title="See Also"

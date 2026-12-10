@@ -10,6 +10,7 @@ import net.jqwik.api.Arbitraries;
 import net.jqwik.api.Arbitrary;
 import net.jqwik.api.Combinators;
 import net.jqwik.api.ForAll;
+import net.jqwik.api.Label;
 import net.jqwik.api.Property;
 import net.jqwik.api.Provide;
 import org.higherkindedj.hkt.Update;
@@ -60,12 +61,14 @@ class EditsDiffLawsPropertyTest {
   }
 
   @Property(tries = 50)
+  @Label("Replay: combine(diff(prior, next, every field)).apply(prior) == next")
   void replayRebuildsNextWhenEveryComponentIsListed(
       @ForAll("orders") Order prior, @ForAll("orders") Order next) {
     assertThat(Edits.combine(Edits.diff(prior, next, EVERY_FIELD)).apply(prior)).isEqualTo(next);
   }
 
   @Property(tries = 50)
+  @Label("Replay: on prior, each listed field reads as in next and each unlisted one as in prior")
   void replayGivesEveryListedFieldItsValueInNext(
       @ForAll("orders") Order prior,
       @ForAll("orders") Order next,
@@ -79,12 +82,14 @@ class EditsDiffLawsPropertyTest {
   }
 
   @Property(tries = 50)
+  @Label("Identity: diff(s, s, fields) is empty")
   void identityHasNoChanges(
       @ForAll("orders") Order order, @ForAll("fields") List<FocusPath<Order, ?>> fields) {
     assertThat(Edits.diff(order, order, fields)).isEmpty();
   }
 
   @Property(tries = 50)
+  @Label("Locality: on any source, only the fields that differ are written")
   void localityWritesOnlyWhatDiffersOnAnySource(
       @ForAll("orders") Order prior,
       @ForAll("orders") Order next,
@@ -101,6 +106,7 @@ class EditsDiffLawsPropertyTest {
   }
 
   @Property(tries = 50)
+  @Label("A change records its field's value on each side, and the two differ")
   void changesRecordBothSidesOfEachFieldThatDiffers(
       @ForAll("orders") Order prior, @ForAll("orders") Order next) {
     for (Change<Order, ?> change : Edits.diff(prior, next, EVERY_FIELD)) {

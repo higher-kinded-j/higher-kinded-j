@@ -1,6 +1,6 @@
 ---
 name: hkj-optics
-description: "Generate and compose HKJ optics: @GenerateLenses, @GenerateFocus, @GenerateTraversals, @GeneratePrisms, @ImportOptics, @OpticsSpec. Focus DSL navigation, FocusPath, AffinePath, TraversalPath, Lens, Prism, Iso, deep immutable record updates, collection navigation. Also: ValidatedPrism (parse-don't-validate smart constructors), Edits multi-edit builder and REST PATCH, Update and Monoids.update(), optic-path labelling (segments()/pathString())"
+description: "Generate and compose HKJ optics: @GenerateLenses, @GenerateFocus, @GenerateTraversals, @GeneratePrisms, @ImportOptics, @OpticsSpec. Focus DSL navigation, FocusPath, AffinePath, TraversalPath, Lens, Prism, Iso, deep immutable record updates, collection navigation. Also: ValidatedPrism (parse-don't-validate smart constructors), Edits multi-edit builder and REST PATCH, Edits.diff (compare two values into a located change list, audit history), Update and Monoids.update(), optic-path labelling (segments()/pathString())"
 ---
 
 # Higher-Kinded-J Optics
@@ -242,12 +242,15 @@ The split to understand:
 | `Edits.accumulate(focus, ...)` | `FallibleEdit<A>` | `Edits.Accumulated<S>` | The same, written onto a `Lens<S, A>` focus that is set back once: a constructor checking fields against each other sees only the final values, and its refusal is an `Invalid` |
 | `Edits.diff(prior, next, paths...)` | `FocusPath<S, ?>` | `List<Change<S, ?>>` | Two full values compared: one `Change` per path whose value differs. A `Change` is an `Edit<S>` that sets the new value, and records `pathString()`, `before()` and `after()` |
 
-`Edits.diff` is for a writer holding two full values and no sparse request (a create, a merge
-after a re-read): `Edits.combine(Edits.diff(stored, submitted, LineItemFocus.sku(),
-LineItemFocus.quantity()))` writes only the fields that differ, and the same list is the audit
-history. It compares with `equals` at the depth of each path, and a collection whole.
+`Edits.diff` is for a writer holding two full values and no sparse request (a merge after a
+re-read; a create only against a default value): `Edits.combine(Edits.diff(stored, submitted,
+LineItemFocus.sku(), LineItemFocus.quantity()))` writes only the fields that differ, and the same
+list is the audit history. It compares with `equals` at the depth of each path. A field is a
+`FocusPath`: the generated path for a `List`, `Optional` or nullable component is a traversal or an
+affine and does not fit, so wrap that component's lens with its name, `FocusPath.of(lens, "lines")`.
+A field left out of the list is silently neither compared nor written.
 
-The two builders live on `Edits`; the **leaves live on `Edit`** (there is no `Edits.modify`). Either
+The builders and `diff` live on `Edits`; the **leaves live on `Edit`** (there is no `Edits.modify`). Either
 qualify them, as below, or `import static org.higherkindedj.optics.edit.Edit.*;`.
 
 <!-- verify -->

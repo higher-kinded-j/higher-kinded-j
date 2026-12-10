@@ -33,13 +33,19 @@ import org.jspecify.annotations.Nullable;
  * then clears it: a comparison of two full values has no absent field, unlike the {@code
  * …IfPresent} factories.
  *
- * <p>Two changes are equal when their values are equal and their paths are the same object. A
- * generated companion builds a new path on each call, so compare changes by {@link #pathString()}
- * and their values rather than by {@code equals}.
+ * <p>A change holds both values as the path read them, without a copy, so a change over a mutable
+ * value is only as stable as that value. In a list of changes over different fields, {@code
+ * before()} and {@code after()} read as {@code Object}, since each change has its own type; where
+ * inference needs telling, write {@code .<Object>map(Change::before)}.
+ *
+ * <p>Two changes are equal when their values and their paths are equal. A generated companion
+ * builds a new path on each call, and those are not equal, so compare changes by {@link
+ * #pathString()} and their values rather than by {@code equals}.
  *
  * @param path where the field sits; never null
- * @param before the field's value in the prior value
- * @param after the field's value in the next value, which the edit writes
+ * @param before the field's value in the prior value; null where the focus is nullable and empty
+ * @param after the field's value in the next value, which the edit writes; null where the focus is
+ *     nullable and empty
  * @param <S> the type of the value being edited
  * @param <A> the type at the path
  * @see Edits#diff(Object, Object, FocusPath[])
@@ -63,7 +69,21 @@ public record Change<S, A extends @Nullable Object>(FocusPath<S, A> path, A befo
    */
   @Override
   public Update<S> toUpdate() {
-    return source -> path.set(after, source);
+    // Locals, so the update holds the path and the value it writes and not this change's before.
+    FocusPath<S, A> target = path;
+    A value = after;
+    return source -> target.set(value, source);
+  }
+
+  /**
+   * {@inheritDoc}
+   *
+   * <p>A change carries no errors, so this returns {@code this}, still a {@code Change}.
+   */
+  @Override
+  public Change<S, A> at(String label) {
+    Objects.requireNonNull(label, "label must not be null");
+    return this;
   }
 
   /**
@@ -91,6 +111,7 @@ public record Change<S, A extends @Nullable Object>(FocusPath<S, A> path, A befo
 
   /**
    * The change as one line: {@code "quantity: 1 -> 4"}, or {@code "1 -> 4"} for an unlabelled path.
+   * Each value renders with its own {@code toString}, so an array renders as its identity.
    *
    * @return the rendered change
    */

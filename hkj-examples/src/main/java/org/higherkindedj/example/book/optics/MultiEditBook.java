@@ -138,11 +138,16 @@ public final class MultiEditBook {
     List<Change<LineItem, ?>> changes = Edits.diff(stored, submitted, SKU, QUANTITY, PRICE);
     // [quantity: 1 -> 4, price: 40.00 -> 45.00]
 
+    // each change names its field, for a history row
+    List<String> changed = changes.stream().map(Change::pathString).toList();
+    // [quantity, price]
+
     // each change is an edit: on a line renamed since it was read, only those two are written
     LineItem saved = Edits.combine(changes).apply(reRead);
     // LineItem[sku=LAMP-B, quantity=4, price=45.00]
     // ANCHOR_END: diff
     System.out.println(changes);
+    System.out.println(changed);
     System.out.println(saved);
   }
 }

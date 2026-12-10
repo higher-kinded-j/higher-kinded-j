@@ -9,9 +9,7 @@ import static org.higherkindedj.optics.edit.Edit.parseIfPresent;
 import static org.higherkindedj.optics.edit.Edit.setIfPresent;
 
 import java.math.BigDecimal;
-import java.util.List;
 import org.higherkindedj.example.book.optics.cast.OrderFocus;
-import org.higherkindedj.optics.edit.Change;
 import org.higherkindedj.optics.edit.Edits;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -58,42 +56,6 @@ class MultiEditBookTest {
             .apply(lamp);
 
     assertThat(patched).hasToString("Invalid(NonEmptyList[sku: not a SKU, price: not a price])");
-  }
-
-  @Test
-  @DisplayName("a change names its path and both values, and equal values make no changes")
-  void changesRecordWhatDiffers() {
-    LineItem stored = new LineItem("LAMP", 1, new BigDecimal("40.00"));
-    LineItem submitted = new LineItem("LAMP", 4, new BigDecimal("40.00"));
-
-    List<Change<LineItem, ?>> changes =
-        Edits.diff(
-            stored, submitted, MultiEditBook.SKU, MultiEditBook.QUANTITY, MultiEditBook.PRICE);
-
-    assertThat(changes)
-        .singleElement()
-        .satisfies(
-            change -> {
-              assertThat(change.pathString()).isEqualTo("quantity");
-              assertThat((Object) change.before()).isEqualTo(1);
-              assertThat((Object) change.after()).isEqualTo(4);
-            });
-    assertThat(Edits.diff(stored, stored, MultiEditBook.SKU, MultiEditBook.QUANTITY)).isEmpty();
-  }
-
-  @Test
-  @DisplayName("with every field listed, the changes take the first value to the second")
-  void changesRebuildTheSecondValue() {
-    LineItem stored = new LineItem("LAMP", 1, new BigDecimal("40.00"));
-    LineItem submitted = new LineItem("LAMP-2", 4, new BigDecimal("45.00"));
-
-    var changes =
-        Edits.diff(
-            stored, submitted, MultiEditBook.SKU, MultiEditBook.QUANTITY, MultiEditBook.PRICE);
-
-    assertThat(Edits.combine(changes).apply(stored)).isEqualTo(submitted);
-    assertThat(Edits.accumulate(changes).apply(stored))
-        .hasToString("Valid(LineItem[sku=LAMP-2, quantity=4, price=45.00])");
   }
 
   @Test

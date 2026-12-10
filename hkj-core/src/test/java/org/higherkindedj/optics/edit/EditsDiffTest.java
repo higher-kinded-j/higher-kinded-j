@@ -8,9 +8,12 @@ import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.higherkindedj.hkt.assertions.ValidatedAssert.assertThatValidated;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import org.higherkindedj.hkt.Update;
+import org.higherkindedj.hkt.validated.FieldError;
+import org.higherkindedj.hkt.validated.Validated;
 import org.higherkindedj.optics.Lens;
 import org.higherkindedj.optics.focus.FocusPath;
 import org.jspecify.annotations.Nullable;
@@ -54,7 +57,7 @@ class EditsDiffTest {
 
   @Nested
   @DisplayName("Edits.diff - which fields it reports")
-  class WhichFields {
+  class DiffReportTests {
 
     @Test
     @DisplayName("should report one change per field that differs, in field order")
@@ -128,12 +131,26 @@ class EditsDiffTest {
     }
 
     @Test
-    @DisplayName("should return an immutable list")
+    @DisplayName("should return an immutable list that the caller's field list cannot change")
     void shouldReturnImmutableList() {
-      List<Change<Order, ?>> changes =
-          Edits.diff(PRIOR, new Order(PRIOR.contact(), "X", 1, PRIOR.tags()), SKU);
+      List<FocusPath<Order, ?>> fields = new ArrayList<>(List.of(SKU));
 
+      List<Change<Order, ?>> changes =
+          Edits.diff(PRIOR, new Order(PRIOR.contact(), "X", 1, PRIOR.tags()), fields);
+      fields.clear();
+
+      assertThat(changes).singleElement().hasToString("sku: LAMP -> X");
       assertThatThrownBy(changes::clear).isInstanceOf(UnsupportedOperationException.class);
+    }
+
+    @Test
+    @DisplayName("should report a field listed twice, twice")
+    void shouldReportAFieldListedTwiceTwice() {
+      Order next = new Order(PRIOR.contact(), "X", 1, PRIOR.tags());
+
+      assertThat(Edits.diff(PRIOR, next, SKU, SKU))
+          .extracting(Change::toString)
+          .containsExactly("sku: LAMP -> X", "sku: LAMP -> X");
     }
 
     @Test
@@ -159,36 +176,7 @@ class EditsDiffTest {
 
   @Nested
   @DisplayName("Edits.diff - what its changes write")
-  class WhatItWrites {
-
-    @Test
-    @DisplayName("should rebuild next from prior when the fields cover every component")
-    void shouldRebuildNextFromPrior() {
-      Order next = new Order(new Contact("b@example.com", null), "LAMP-2", 4, List.of());
-
-      assertThat(Edits.combine(Edits.diff(PRIOR, next, EVERY_FIELD)).apply(PRIOR)).isEqualTo(next);
-    }
-
-    @Test
-    @DisplayName("should leave an unlisted field as the source has it")
-    void shouldLeaveUnlistedFieldAlone() {
-      Order next = new Order(PRIOR.contact(), "LAMP-2", 4, PRIOR.tags());
-
-      assertThat(Edits.combine(Edits.diff(PRIOR, next, QUANTITY)).apply(PRIOR))
-          .isEqualTo(new Order(PRIOR.contact(), "LAMP", 4, PRIOR.tags()));
-    }
-
-    @Test
-    @DisplayName("should write only what differs onto a source that has moved since")
-    void shouldWriteOnlyWhatDiffersOntoAnotherSource() {
-      Order next = new Order(PRIOR.contact(), "LAMP", 4, PRIOR.tags());
-      Order reRead = new Order(PRIOR.contact(), "LAMP-B", 2, List.of("sale"));
-
-      Update<Order> fromDiff = Edits.combine(Edits.diff(PRIOR, next, EVERY_FIELD));
-
-      assertThat(fromDiff.apply(reRead))
-          .isEqualTo(new Order(PRIOR.contact(), "LAMP-B", 4, List.of("sale")));
-    }
+  class DiffWriteTests {
 
     @Test
     @DisplayName("should agree with a sparse capture on prior, and differ where a field has moved")
@@ -211,10 +199,32 @@ class EditsDiffTest {
     @DisplayName("should feed accumulate, alone or beside fallible edits")
     void shouldFeedAccumulate() {
       Order next = new Order(PRIOR.contact(), "LAMP-2", 4, PRIOR.tags());
+      List<Change<Order, ?>> changes = Edits.diff(PRIOR, next, EVERY_FIELD);
+      List<FallibleEdit<Order>> withGoodEmail = new ArrayList<>(changes);
+      withGoodEmail.add(Edit.parseIfPresent(CONTACT_EMAIL, "b@example.com", Validated::validNel));
+      List<FallibleEdit<Order>> withBadEmail = new ArrayList<>(changes);
+      withBadEmail.add(
+          Edit.parseIfPresent(
+              CONTACT_EMAIL, "nobody", _ -> Validated.invalidNel(FieldError.of("not an address"))));
 
-      assertThatValidated(Edits.accumulate(Edits.diff(PRIOR, next, EVERY_FIELD)).apply(PRIOR))
+      assertThatValidated(Edits.accumulate(changes).apply(PRIOR)).isValid().hasValue(next);
+      assertThatValidated(Edits.accumulate(withGoodEmail).apply(PRIOR))
           .isValid()
-          .hasValue(next);
+          .hasValue(new Order(new Contact("b@example.com", "555"), "LAMP-2", 4, PRIOR.tags()));
+      assertThat(Edits.accumulate(withBadEmail).apply(PRIOR))
+          .hasToString("Invalid(NonEmptyList[contact.email: not an address])");
+    }
+
+    @Test
+    @DisplayName("should write a listed path's whole focus, over what the source changed inside it")
+    void shouldWriteWholeFocusOfACoarsePath() {
+      Order next = new Order(new Contact("b@example.com", "555"), "LAMP", 1, PRIOR.tags());
+      Order reRead = new Order(new Contact("a@example.com", "999"), "LAMP", 1, PRIOR.tags());
+
+      assertThat(Edits.combine(Edits.diff(PRIOR, next, CONTACT)).apply(reRead).contact())
+          .isEqualTo(new Contact("b@example.com", "555"));
+      assertThat(Edits.combine(Edits.diff(PRIOR, next, CONTACT_EMAIL)).apply(reRead).contact())
+          .isEqualTo(new Contact("b@example.com", "999"));
     }
 
     @Test
@@ -230,7 +240,7 @@ class EditsDiffTest {
 
   @Nested
   @DisplayName("Edits.diff - fields a constructor checks together")
-  class CoupledFields {
+  class DiffCoupledFieldsTests {
 
     record Range(int lo, int hi) {
       Range {
@@ -298,7 +308,11 @@ class EditsDiffTest {
     @DisplayName("should be a pure edit: always valid, and at() leaves it as it is")
     void shouldBeAPureEdit() {
       assertThatValidated(QUANTITY_CHANGE.toValidated()).isValid();
-      assertThat(QUANTITY_CHANGE.at("order")).isSameAs(QUANTITY_CHANGE);
+      Change<Order, Integer> located = QUANTITY_CHANGE.at("order");
+      assertThat(located).isSameAs(QUANTITY_CHANGE);
+      assertThatNullPointerException()
+          .isThrownBy(() -> QUANTITY_CHANGE.at(null))
+          .withMessage("label must not be null");
       assertThat(Edits.combine(QUANTITY_CHANGE).apply(PRIOR).quantity()).isEqualTo(4);
     }
 
