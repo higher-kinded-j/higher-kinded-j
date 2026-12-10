@@ -240,6 +240,12 @@ The split to understand:
 | `Edits.combine(...)` | `Edit<S>` | `Update<S>` | Infallible: just a composed `S -> S` |
 | `Edits.accumulate(...)` | `FallibleEdit<S>` | `Edits.Accumulated<S>` | Each edit may fail; **all** failures collected |
 | `Edits.accumulate(focus, ...)` | `FallibleEdit<A>` | `Edits.Accumulated<S>` | The same, written onto a `Lens<S, A>` focus that is set back once: a constructor checking fields against each other sees only the final values, and its refusal is an `Invalid` |
+| `Edits.diff(prior, next, paths...)` | `FocusPath<S, ?>` | `List<Change<S, ?>>` | Two full values compared: one `Change` per path whose value differs. A `Change` is an `Edit<S>` that sets the new value, and records `pathString()`, `before()` and `after()` |
+
+`Edits.diff` is for a writer holding two full values and no sparse request (a create, a merge
+after a re-read): `Edits.combine(Edits.diff(stored, submitted, LineItemFocus.sku(),
+LineItemFocus.quantity()))` writes only the fields that differ, and the same list is the audit
+history. It compares with `equals` at the depth of each path, and a collection whole.
 
 The two builders live on `Edits`; the **leaves live on `Edit`** (there is no `Edits.modify`). Either
 qualify them, as below, or `import static org.higherkindedj.optics.edit.Edit.*;`.

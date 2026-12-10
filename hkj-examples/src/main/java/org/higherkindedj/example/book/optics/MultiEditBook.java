@@ -9,12 +9,14 @@ import static org.higherkindedj.optics.edit.Edit.setIfPresent;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.util.List;
 import org.higherkindedj.hkt.Update;
 import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
 import org.higherkindedj.hkt.validated.FieldError;
 import org.higherkindedj.hkt.validated.Validated;
 import org.higherkindedj.optics.Lens;
 import org.higherkindedj.optics.annotations.GenerateFocus;
+import org.higherkindedj.optics.edit.Change;
 import org.higherkindedj.optics.edit.Edit;
 import org.higherkindedj.optics.edit.Edits;
 import org.higherkindedj.optics.focus.FocusPath;
@@ -127,6 +129,21 @@ public final class MultiEditBook {
     //      the record's own constructor refuses, and the refusal would arrive as an error.
     // ANCHOR_END: focus
     System.out.println(moved);
+
+    LineItem stored = new LineItem("LAMP", 1, new BigDecimal("40.00"));
+    LineItem submitted = new LineItem("LAMP", 4, new BigDecimal("45.00"));
+    LineItem reRead = new LineItem("LAMP-B", 1, new BigDecimal("40.00"));
+
+    // ANCHOR: diff
+    List<Change<LineItem, ?>> changes = Edits.diff(stored, submitted, SKU, QUANTITY, PRICE);
+    // [quantity: 1 -> 4, price: 40.00 -> 45.00]
+
+    // each change is an edit: on a line renamed since it was read, only those two are written
+    LineItem saved = Edits.combine(changes).apply(reRead);
+    // LineItem[sku=LAMP-B, quantity=4, price=45.00]
+    // ANCHOR_END: diff
+    System.out.println(changes);
+    System.out.println(saved);
   }
 }
 
