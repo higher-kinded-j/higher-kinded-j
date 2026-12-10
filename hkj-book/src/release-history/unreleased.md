@@ -21,6 +21,14 @@ public Either<DomainError, User> signup(@Valid @RequestBody SignupRequest reques
 With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a `User` at 200, its errors at 400 and 404, and the 422 a failed `@Valid` body gets, not as an `Either` no client receives.
 
 </div>
+<div class="hkj-spotlight-card">
+<span class="hkj-spotlight-chip">Thymeleaf</span>
+
+**[A Thymeleaf template reads a `Maybe` with `#maybe`](../spring/thymeleaf_and_htmx.md)**
+
+`#maybe.orNull(page.previous)?.title` reads a value that may not be there, with no controller unwrapping it to `null`. The `hkj-spring/thymeleaf-example` tour shows it in a browser, with htmx.
+
+</div>
 </section>
 
 ~~~admonish info title="At a glance"
