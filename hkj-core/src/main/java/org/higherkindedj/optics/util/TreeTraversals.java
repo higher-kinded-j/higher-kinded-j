@@ -1,0 +1,328 @@
+// Copyright (c) 2025 - 2026 Magnus Smith
+// Licensed under the MIT License. See LICENSE.md in the project root for license information.
+package org.higherkindedj.optics.util;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Iterator;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.IntStream;
+import org.higherkindedj.hkt.Applicative;
+import org.higherkindedj.hkt.Kind;
+import org.higherkindedj.hkt.Monoid;
+import org.higherkindedj.hkt.TypeArity;
+import org.higherkindedj.hkt.WitnessArity;
+import org.higherkindedj.optics.Fold;
+import org.higherkindedj.optics.Lens;
+import org.higherkindedj.optics.Traversal;
+import org.jspecify.annotations.NullMarked;
+
+/**
+ * A final utility class providing static factory methods for optics over trees: structures whose
+ * parts have the same type as the whole.
+ *
+ * <p>A tree reaches a program in one of three shapes, and each has its own factory:
+ *
+ * <ul>
+ *   <li>{@link #nested(Lens)}: the children are a component of the node, as in a record with a
+ *       {@code List<Self>} field. A {@link Traversal} over every node.
+ *   <li>{@link #rows(Function, Function)}: the nodes are a flat list and each names its parent, as
+ *       in rows read from a table with a parent id column. A {@link Traversal} over every row, in
+ *       depth-first order.
+ *   <li>{@link #reachable(Function, Function)}: the children are found by a lookup that the node
+ *       does not hold, as in a registry or a query. A read-only {@link Fold} over every node the
+ *       lookup reaches.
+ * </ul>
+ *
+ * <p>The third is a {@code Fold} and not a {@code Traversal} because a lookup can read a node's
+ * children and has nowhere to write them back.
+ *
+ * <p>Example usage:
+ *
+ * <pre>{@code
+ * record Category(String name, List<Category> children) {}
+ *
+ * Lens<Category, List<Category>> children =
+ *     Lens.of(Category::children, (category, kids) -> new Category(category.name(), kids));
+ * Lens<Category, String> name =
+ *     Lens.of(Category::name, (category, n) -> new Category(n, category.children()));
+ *
+ * Traversal<Category, String> everyName = TreeTraversals.nested(children).andThen(name);
+ *
+ * List<String> names = Traversals.getAll(everyName, root);           // parents before children
+ * Category shouted = Traversals.modify(everyName, String::toUpperCase, root);
+ * }</pre>
+ */
+@NullMarked
+public final class TreeTraversals {
+
+  /** Private constructor to prevent instantiation. */
+  private TreeTraversals() {}
+
+  /**
+   * Creates a {@code Traversal} that focuses on every node of a tree whose children are a component
+   * of the node: the node it is given, then each child and that child's descendants, parents before
+   * children and siblings in list order.
+   *
+   * <p>The function passed to {@code modifyF} is given each node as the source holds it, and what
+   * it returns supplies the node's own data. The children of the rebuilt node are always the
+   * traversed children of the original, so a function that adds, removes or reorders children has
+   * that part of its answer replaced. To change the shape of a tree, modify through the {@code
+   * children} lens itself.
+   *
+   * <p>The traversal laws hold for functions that leave a node's children out of their answer:
+   * functions that neither read the children to decide the other components nor change them.
+   * Composing with a lens onto another component, as in {@code nested(children).andThen(name)},
+   * gives a traversal for which the laws hold for every function.
+   *
+   * <p>The walk keeps its own stack, so a deep tree cannot overflow the thread's. The children of
+   * each rebuilt node are an unmodifiable list.
+   *
+   * @param children A lens onto a node's immediate children.
+   * @param <A> The node type.
+   * @return A {@code Traversal} over a node and all of its descendants.
+   * @throws NullPointerException if {@code children} is null.
+   */
+  public static <A> Traversal<A, A> nested(final Lens<A, List<A>> children) {
+    Objects.requireNonNull(children, "children must not be null");
+    final Traversal<List<A>, A> inOrder = Traversals.forList();
+    return new Traversal<>() {
+      @Override
+      public <F extends WitnessArity<TypeArity.Unary>> Kind<F, A> modifyF(
+          final Function<A, Kind<F, A>> f, final A source, final Applicative<F> applicative) {
+        final List<A> parentsFirst = new ArrayList<>();
+        final List<Integer> childCounts = new ArrayList<>();
+        final Deque<A> pending = new ArrayDeque<>();
+        pending.push(source);
+        while (!pending.isEmpty()) {
+          final A node = pending.pop();
+          final List<A> kids = children.get(node);
+          parentsFirst.add(node);
+          childCounts.add(kids.size());
+          for (final A kid : kids.reversed()) {
+            pending.push(kid);
+          }
+        }
+        return applicative.map(
+            modified -> rebuild(modified, childCounts, children),
+            inOrder.modifyF(f, parentsFirst, applicative));
+      }
+    };
+  }
+
+  /**
+   * Reassembles a tree from its nodes listed parents first and the number of children each had.
+   * Working from the last node back, the children of a node are the subtrees most recently built.
+   */
+  private static <A> A rebuild(
+      final List<A> parentsFirst,
+      final List<Integer> childCounts,
+      final Lens<A, List<A>> children) {
+    final Deque<A> built = new ArrayDeque<>();
+    for (int index = parentsFirst.size() - 1; index >= 0; index--) {
+      final int count = childCounts.get(index);
+      final List<A> kids = new ArrayList<>(count);
+      for (int child = 0; child < count; child++) {
+        kids.add(built.pop());
+      }
+      built.push(children.set(Collections.unmodifiableList(kids), parentsFirst.get(index)));
+    }
+    return built.pop();
+  }
+
+  /**
+   * Creates a {@code Traversal} that focuses on every row of a flat list in which each row names
+   * its parent, visiting the rows depth-first: a parent before its children, and siblings in the
+   * order the list holds them.
+   *
+   * <p>A row starts a tree when {@code parentKey} gives it no parent, or names a parent that is not
+   * in the list. The second case is what makes a loaded subtree work: its top row still names the
+   * parent it has in the table, and is treated as a root here.
+   *
+   * <p>Every row is focused exactly once, whatever the list holds. Rows that no root reaches, which
+   * happens when parent keys form a cycle, are visited after the trees, in list order, each
+   * followed by those of its descendants not yet visited. When two rows share a key, the first to
+   * be visited is followed by the rows naming that key as their parent.
+   *
+   * <p>Each row is written back to the position it was read from, so the rebuilt list has the
+   * source's order and size, and is unmodifiable. For a pure {@code modify} the result is therefore
+   * the one {@link Traversals#forList()} gives; the depth-first order shows in {@code getAll}, in
+   * the order effects run, and in combinators that depend on order such as {@link
+   * Traversals#partsOf(Traversal)}. The traversal laws hold for every function.
+   *
+   * <p>The walk keeps its own stack, so a deep tree cannot overflow the thread's.
+   *
+   * @param key Gives the key that identifies a row.
+   * @param parentKey Gives the key of a row's parent, or empty for a row that has none.
+   * @param <K> The key type, compared with {@code equals} and {@code hashCode}.
+   * @param <A> The row type.
+   * @return A {@code Traversal} over the rows of a list, in depth-first order.
+   * @throws NullPointerException if {@code key} or {@code parentKey} is null.
+   */
+  public static <K, A> Traversal<List<A>, A> rows(
+      final Function<? super A, ? extends K> key,
+      final Function<? super A, Optional<K>> parentKey) {
+    Objects.requireNonNull(key, "key must not be null");
+    Objects.requireNonNull(parentKey, "parentKey must not be null");
+    final Traversal<List<A>, A> inOrder = Traversals.forList();
+    return new Traversal<>() {
+      @Override
+      public <F extends WitnessArity<TypeArity.Unary>> Kind<F, List<A>> modifyF(
+          final Function<A, Kind<F, A>> f, final List<A> source, final Applicative<F> applicative) {
+        final int[] order = depthFirstOrder(source, key, parentKey);
+        final int[] visitOf = new int[order.length];
+        for (int visit = 0; visit < order.length; visit++) {
+          visitOf[order[visit]] = visit;
+        }
+        final List<A> depthFirst = Arrays.stream(order).mapToObj(source::get).toList();
+        return applicative.map(
+            modified ->
+                IntStream.range(0, visitOf.length)
+                    .mapToObj(position -> modified.get(visitOf[position]))
+                    .toList(),
+            inOrder.modifyF(f, depthFirst, applicative));
+      }
+    };
+  }
+
+  /**
+   * Creates a read-only {@code Fold} that focuses on a node and every node reachable from it
+   * through a lookup of children, with no limit on depth. Equivalent to {@link #reachable(Function,
+   * Function, int)} with a depth of {@link Integer#MAX_VALUE}.
+   *
+   * @param key Gives the key that identifies a node.
+   * @param children Looks up a node's immediate children.
+   * @param <K> The key type, compared with {@code equals} and {@code hashCode}.
+   * @param <A> The node type.
+   * @return A {@code Fold} over the start node and every node reachable from it.
+   * @throws NullPointerException if {@code key} or {@code children} is null.
+   */
+  public static <K, A> Fold<A, A> reachable(
+      final Function<? super A, ? extends K> key,
+      final Function<? super A, ? extends List<? extends A>> children) {
+    return reachable(key, children, Integer.MAX_VALUE);
+  }
+
+  /**
+   * Creates a read-only {@code Fold} that focuses on a node and every node reachable from it
+   * through a lookup of children, no more than {@code maxDepth} steps away: the start node, then
+   * each child and that child's descendants, parents before children and siblings in the order the
+   * lookup returns them.
+   *
+   * <p>Each key is visited once. A node whose key has already been visited is skipped along with
+   * its children, so a lookup that loops back on itself ends the walk there, and a node that two
+   * parents share is visited under the first.
+   *
+   * <p>The start node is at depth zero. A node at {@code maxDepth} is visited and its children are
+   * not looked up. Depth is counted along the path the walk takes, so when a node can be reached by
+   * two paths of different length it is the first path, in depth-first order, that decides whether
+   * the node's children are within the limit.
+   *
+   * <p>The lookup is called once for each node visited above the depth limit, and only when the
+   * fold is run. The walk keeps its own stack, so a deep chain cannot overflow the thread's.
+   *
+   * @param key Gives the key that identifies a node.
+   * @param children Looks up a node's immediate children.
+   * @param maxDepth The greatest number of steps from the start node at which a node is visited.
+   * @param <K> The key type, compared with {@code equals} and {@code hashCode}.
+   * @param <A> The node type.
+   * @return A {@code Fold} over the start node and the nodes reachable from it within the limit.
+   * @throws NullPointerException if {@code key} or {@code children} is null.
+   * @throws IllegalArgumentException if {@code maxDepth} is negative.
+   */
+  public static <K, A> Fold<A, A> reachable(
+      final Function<? super A, ? extends K> key,
+      final Function<? super A, ? extends List<? extends A>> children,
+      final int maxDepth) {
+    Objects.requireNonNull(key, "key must not be null");
+    Objects.requireNonNull(children, "children must not be null");
+    if (maxDepth < 0) {
+      throw new IllegalArgumentException("maxDepth must not be negative: " + maxDepth);
+    }
+    return new Fold<>() {
+      @Override
+      public <M> M foldMap(
+          final Monoid<M> monoid, final Function<? super A, ? extends M> f, final A source) {
+        final Set<K> visited = new HashSet<>();
+        final Deque<Iterator<? extends A>> path = new ArrayDeque<>();
+        path.push(List.of(source).iterator());
+        M result = monoid.empty();
+        while (!path.isEmpty()) {
+          final Iterator<? extends A> siblings = path.peek();
+          if (!siblings.hasNext()) {
+            path.pop();
+          } else {
+            final A node = siblings.next();
+            if (visited.add(key.apply(node))) {
+              result = monoid.combine(result, f.apply(node));
+              if (path.size() <= maxDepth) {
+                path.push(children.apply(node).iterator());
+              }
+            }
+          }
+        }
+        return result;
+      }
+    };
+  }
+
+  /**
+   * Orders the positions of a list of rows depth-first: each root and its descendants in turn, then
+   * whatever no root reaches. Every position appears exactly once.
+   */
+  private static <K, A> int[] depthFirstOrder(
+      final List<A> rows,
+      final Function<? super A, ? extends K> key,
+      final Function<? super A, Optional<K>> parentKey) {
+    final int size = rows.size();
+    final List<K> keys = new ArrayList<>(size);
+    for (final A row : rows) {
+      keys.add(key.apply(row));
+    }
+    final Set<K> present = new HashSet<>(keys);
+    final Map<K, List<Integer>> childrenOf = new HashMap<>();
+    final List<Integer> starts = new ArrayList<>(size);
+    for (int position = 0; position < size; position++) {
+      final int child = position;
+      parentKey
+          .apply(rows.get(position))
+          .filter(present::contains)
+          .ifPresentOrElse(
+              parent -> childrenOf.computeIfAbsent(parent, _ -> new ArrayList<>()).add(child),
+              () -> starts.add(child));
+    }
+    for (int position = 0; position < size; position++) {
+      starts.add(position);
+    }
+
+    final int[] order = new int[size];
+    final boolean[] visited = new boolean[size];
+    final Deque<Integer> pending = new ArrayDeque<>();
+    int count = 0;
+    for (final int start : starts) {
+      pending.push(start);
+      while (!pending.isEmpty()) {
+        final int position = pending.pop();
+        if (!visited[position]) {
+          visited[position] = true;
+          order[count++] = position;
+          final List<Integer> children = childrenOf.getOrDefault(keys.get(position), List.of());
+          for (final Integer child : children.reversed()) {
+            pending.push(child);
+          }
+        }
+      }
+    }
+    return order;
+  }
+}

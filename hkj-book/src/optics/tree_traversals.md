@@ -1,0 +1,135 @@
+# Tree Traversals: Every Node of a Tree
+
+_Read or rewrite every node of a tree, whether it is nested in a record, flat in a table, or behind a lookup._
+
+~~~admonish info title="What You'll Learn"
+- Choose between `nested`, `rows` and `reachable` from the shape your tree arrives in
+- Rewrite one component of every node of a nested record with `TreeTraversals.nested`
+- List flat rows depth-first, and rewrite a loaded subtree, with `TreeTraversals.rows`
+- Walk children found by a lookup with `TreeTraversals.reachable`, safe against a loop and limited in depth
+- Predict what each walk does with a cycle, a shared key and a very deep tree
+~~~
+
+A tree is a structure whose parts have the type of the whole: a category holds categories. [Traversals](traversals.md) reach every element of a list, and stop there. A hand-written walk of a tree has to settle three things each time: where the children are, what stops a loop, and how deep to go. `TreeTraversals` settles them once, for each of the three shapes a tree reaches a program in.
+
+| The tree arrives as | Use | You get |
+|---|---|---|
+| A record holding a list of its own type | `nested(children)` | A `Traversal` over every node |
+| A flat list of rows, each naming its parent | `rows(key, parentKey)` | A `Traversal` over every row, depth-first |
+| A start node and a lookup of children | `reachable(key, children)` | A read-only `Fold` over every node reached |
+
+The examples on this page use these imports:
+
+``` java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/optics/trees/TreesBook.java:imports}}
+```
+
+---
+
+## A tree nested in a record
+
+A category that holds its sub-categories is the nested shape:
+
+``` java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/optics/trees/Category.java:category}}
+```
+
+Give `nested` the lens onto a node's children, and it returns a traversal over the node and every descendant. Compose it with a lens onto another component, here the name, to read or rewrite that component across the whole tree:
+
+``` java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/optics/trees/TreesBook.java:nested}}
+```
+
+The walk visits a parent before its children, and siblings in list order. A write rebuilds the tree in the same shape, so `nested` changes what nodes hold and never how many there are. To add, remove or reorder children, modify through the `children` lens itself.
+
+---
+
+## Rows that name their parent
+
+A table stores the same tree flat: one row for each category, with its parent's code and the list of its ancestors.
+
+``` java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/optics/trees/CategoryRow.java:category_row}}
+```
+
+Give `rows` a function for a row's key and one for its parent's key. The traversal it returns focuses every row of a list, a parent before its children, whatever order the list is in. Reading through it is the depth-first listing:
+
+``` java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/optics/trees/TreesBook.java:rows}}
+```
+
+A row starts a tree when it has no parent, or when its parent is not in the list. The second case is a loaded subtree: its top row still names the parent it has in the table. Moving a category means rewriting the ancestors of every row under it, which is one `modify` over the rows you loaded:
+
+``` java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/optics/trees/TreesBook.java:move}}
+```
+
+A write puts each row back where it was read, so the list keeps its order and size. For a plain `modify` the result is therefore what `Traversals.forList()` gives. The depth-first order shows in `getAll`, in the order effects run under `modifyF`, and in order-sensitive tools such as `Traversals.partsOf`.
+
+---
+
+## Children behind a lookup
+
+Sometimes a node does not hold its children and no list holds the whole tree: the children come from a query, a registry or a map. `reachable` takes a function for a node's key and the lookup, and returns a [Fold](folds.md) from a start node over everything the lookup reaches:
+
+``` java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/optics/trees/TreesBook.java:reachable}}
+```
+
+It is a `Fold` because a lookup can read a node's children and has nowhere to write them back. Each key is visited once, so a lookup that loops ends that branch instead of the program. The optional third argument limits the depth: the start node is at depth zero, and `reachable` never looks up the children of a node at the limit.
+
+~~~admonish tip title="You can ship now"
+You can list or rewrite every node of a nested record, list table rows depth-first and rewrite a loaded subtree, and walk a lookup without fear of a loop. The rest of this page is for when you need the precise contracts.
+~~~
+
+---
+
+## The fine print
+
+### What does the function passed to `nested` see, and keep? {#nested-function-contract}
+
+- **The function sees each node as the source holds it.** Its children are the original children, not rewritten ones.
+- **The function's answer supplies the node's own data.** The rebuilt node's children are always the traversed originals, so children the function adds or removes are replaced.
+- **The laws hold for functions that leave the children out of their answer.** That means a function that neither changes the children nor reads them to decide another component. `nested(children).andThen(lens)` onto another component is lawful for every function.
+
+### What does `rows` do with a cycle or a shared key? {#rows-irregular-input}
+
+| The list holds | What `rows` does |
+|---|---|
+| Rows whose parent keys form a cycle | Visits them after the trees, in list order, each followed by its unvisited descendants |
+| A row that names itself as its parent | Visits it once, as the cycle of one that it is |
+| Two rows with the same key | Puts the rows naming that key as parent under the first of the two it visits |
+
+Every row is focused exactly once whatever the list holds, so the traversal laws hold for every function. `rows` does not report a cycle. Where a cycle is an error, check for it before the walk.
+
+### How is depth counted when two paths reach a node? {#reachable-depth}
+
+`reachable` counts depth along the path it takes, and it walks depth-first. A node with two parents is visited under the first, at that path's depth. If that depth is the limit, its children are not looked up, even where the other path is shorter. On a tree, where each node has one parent, the question does not arise.
+
+### How deep can a tree be? {#tree-depth}
+
+All three walks keep their own stack, so the depth of a tree is bounded by memory and not by the thread's stack. A nested record's own `equals`, `hashCode` and `toString` still recurse, so comparing or printing a very deep tree can overflow where walking it does not.
+
+### Which lists come back? {#tree-lists}
+
+`nested` gives each rebuilt node an unmodifiable list of children, and `rows` returns an unmodifiable list, as `Traversals.forList()` does.
+
+---
+
+~~~admonish info title="Key Takeaways"
+* **The shape of the tree picks the factory**: `nested` for a record, `rows` for a flat list, `reachable` for a lookup
+* **`nested` and `rows` write as well as read**: a write keeps the tree's shape and the list's order
+* **`reachable` only reads**: a lookup has nowhere to write children back, so its type is `Fold`
+* **No walk loops or overflows**: `rows` focuses each row once, `reachable` visits each key once, and all three keep their own stack
+~~~
+
+~~~admonish tip title="See Also"
+- [Traversals](traversals.md): the optic `nested` and `rows` return, and what its laws ask
+- [Folds](folds.md): the queries and aggregates a `reachable` fold supports
+- [Common Data Structures](common_data_structure_traversals.md): `forList` and the other ready-made traversals
+~~~
+
+---
+
+**Previous:** [List Decomposition](list_decomposition.md)
+**Next:** [Precision and Filtering](ch3_intro.md)

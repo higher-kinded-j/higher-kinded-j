@@ -1,0 +1,83 @@
+// Copyright (c) 2025 - 2026 Magnus Smith
+// Licensed under the MIT License. See LICENSE.md in the project root for license information.
+package org.higherkindedj.example.book.optics.trees;
+
+import static org.assertj.core.api.Assertions.assertThat;
+
+import java.util.List;
+import org.higherkindedj.optics.util.Traversals;
+import org.higherkindedj.optics.util.TreeTraversals;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+/**
+ * Holds the claims the Tree Traversals page makes: the order each walk visits in, what a write
+ * keeps, and where a lookup that loops or a depth limit ends a walk.
+ */
+@DisplayName("the Tree Traversals page: each shape of tree, read and written")
+class TreesBookTest {
+
+  @Test
+  @DisplayName("nested reads parents before children and rewrites every name in place")
+  void nested() {
+    TreesBook.Nested nested = TreesBook.nested();
+
+    assertThat(nested.names())
+        .containsExactly("all", "garden", "tools", "seeds", "home", "lighting");
+    assertThat(
+            Traversals.getAll(
+                TreeTraversals.nested(CategoryLenses.children()).andThen(CategoryLenses.name()),
+                nested.shouted()))
+        .containsExactly("ALL", "GARDEN", "TOOLS", "SEEDS", "HOME", "LIGHTING");
+    assertThat(nested.shouted().children()).hasSize(2);
+    assertThat(nested.shouted().children().getFirst().children()).hasSize(2);
+  }
+
+  @Test
+  @DisplayName("rows lists unordered rows depth-first, siblings in list order")
+  void rows() {
+    TreesBook.Listing listing = TreesBook.rows();
+
+    assertThat(listing.depthFirst())
+        .extracting(CategoryRow::code)
+        .containsExactly("all", "home", "garden", "seeds", "tools");
+  }
+
+  @Test
+  @DisplayName("rows treats the top of a loaded subtree as a root and writes rows back in place")
+  void move() {
+    TreesBook.Move move = TreesBook.move();
+
+    assertThat(move.moved())
+        .extracting(CategoryRow::code)
+        .containsExactly("spades", "tools", "forks");
+    assertThat(move.moved())
+        .extracting(CategoryRow::ancestors)
+        .containsExactly(
+            List.of("all", "home", "tools"),
+            List.of("all", "home"),
+            List.of("all", "home", "tools"));
+    assertThat(
+            Traversals.getAll(
+                TreeTraversals.rows(CategoryRow::code, CategoryRow::parentCode), move.source()))
+        .extracting(CategoryRow::code)
+        .containsExactly("tools", "spades", "forks");
+    assertThat(move.moved())
+        .as("a pure modify through rows gives what forList gives")
+        .isEqualTo(
+            Traversals.modify(
+                Traversals.<CategoryRow>forList().andThen(CategoryRowLenses.ancestors()),
+                ancestors ->
+                    ancestors.stream().map(code -> code.equals("garden") ? "home" : code).toList(),
+                move.source()));
+  }
+
+  @Test
+  @DisplayName("reachable skips a step back to a visited key, and stops at its depth limit")
+  void reachable() {
+    TreesBook.Reached reached = TreesBook.reachable();
+
+    assertThat(reached.everything()).containsExactly("all", "garden", "tools", "seeds", "home");
+    assertThat(reached.oneStep()).containsExactly("all", "garden", "home");
+  }
+}

@@ -377,4 +377,4 @@ Practise list decomposition patterns in [Tutorial 15: List Prisms](https://githu
 ---
 
 **Previous:** [Limiting Traversals](limiting_traversals.md)
-**Next:** [Precision and Filtering](ch3_intro.md)
+**Next:** [Tree Traversals](tree_traversals.md)
