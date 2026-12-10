@@ -131,9 +131,9 @@ public class CompletableFuturePathReturnValueHandler
       return;
     }
 
-    // Create a DeferredResult for async processing
-    DeferredResult<Void> deferredResult =
-        timeoutMillis > 0 ? new DeferredResult<>(timeoutMillis) : new DeferredResult<>();
+    // Always pass the timeout: the container reads 0 or less as none, while a DeferredResult
+    // without one takes the MVC default or the container's own
+    DeferredResult<Void> deferredResult = new DeferredResult<>(timeoutMillis);
 
     // Exactly one of the timeout callback and the completion callback may write the response:
     // after a timeout the container completes (and may recycle) the request, so a late

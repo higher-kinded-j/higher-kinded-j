@@ -20,6 +20,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.core.MethodParameter;
@@ -282,24 +284,22 @@ class CompletableFuturePathReturnValueHandlerTest {
   @DisplayName("Timeout Configuration Tests")
   class TimeoutConfigurationTests {
 
-    @Test
-    @DisplayName("Should create handler with no timeout when timeoutMillis is 0")
-    void shouldCreateHandlerWithNoTimeoutWhenZero() {
-      CompletableFuturePathReturnValueHandler noTimeoutHandler =
-          new CompletableFuturePathReturnValueHandler(jsonMapper, 500, false, 0);
+    @ParameterizedTest(name = "a timeout of {0} ms gives the request {1}")
+    @CsvSource({"0, 0", "60000, 60000"})
+    @DisplayName("The configured timeout replaces the MVC default, 0 meaning none")
+    void configuredTimeoutReplacesTheMvcDefault(long configured, long expected) throws Exception {
+      StandardServletAsyncWebRequest asyncWebRequest =
+          new StandardServletAsyncWebRequest(mockRequest, mockResponse);
+      // As spring.mvc.async.request-timeout sets it for every async request
+      asyncWebRequest.setTimeout(750L);
+      WebAsyncUtils.getAsyncManager(webRequest).setAsyncWebRequest(asyncWebRequest);
+      CompletableFuturePathReturnValueHandler timed =
+          new CompletableFuturePathReturnValueHandler(jsonMapper, 500, false, configured);
 
-      // Handler should be created successfully
-      assertThat(noTimeoutHandler).isNotNull();
-    }
+      timed.handleReturnValue(
+          Path.future(new CompletableFuture<String>()), returnType, mavContainer, webRequest);
 
-    @Test
-    @DisplayName("Should create handler with custom timeout")
-    void shouldCreateHandlerWithCustomTimeout() {
-      CompletableFuturePathReturnValueHandler customTimeoutHandler =
-          new CompletableFuturePathReturnValueHandler(jsonMapper, 500, false, 60000);
-
-      // Handler should be created successfully
-      assertThat(customTimeoutHandler).isNotNull();
+      assertThat(mockRequest.getAsyncContext().getTimeout()).isEqualTo(expected);
     }
   }
 

@@ -13,6 +13,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.io.PrintWriter;
 import java.time.Duration;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -39,6 +40,7 @@ import org.springframework.web.context.request.async.StandardServletAsyncWebRequ
 import org.springframework.web.context.request.async.WebAsyncManager;
 import org.springframework.web.context.request.async.WebAsyncUtils;
 import org.springframework.web.method.support.ModelAndViewContainer;
+import tools.jackson.databind.SerializationFeature;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -227,6 +229,33 @@ class VStreamPathReturnValueHandlerTest {
                       .contains("data: 1\n\n", "event: error", "element 2 failed")
                       .doesNotContain("data: 3", "event: complete"));
     }
+
+    @Test
+    @DisplayName("An indenting JsonMapper still writes each event's JSON on its data: line")
+    void indentingMapperKeepsEachEventOnItsDataLine() throws Exception {
+      VStreamPathReturnValueHandler indenting =
+          new VStreamPathReturnValueHandler(
+              JsonMapper.builder().enable(SerializationFeature.INDENT_OUTPUT).build(),
+              HttpStatus.INTERNAL_SERVER_ERROR.value(),
+              true,
+              30000,
+              metricsService);
+      VStreamPath<Map<String, Integer>> path =
+          Path.vstream(
+              VStream.of(Map.of("count", 1))
+                  .concat(VStream.fail(new IllegalStateException("upstream went away"))));
+
+      indenting.handleReturnValue(path, returnType, mavContainer, webRequest);
+
+      await()
+          .atMost(Duration.ofSeconds(2))
+          .pollInterval(Duration.ofMillis(10))
+          .untilAsserted(
+              () -> assertThat(mockResponse.getContentAsString()).contains("upstream went away"));
+      assertThat(mockResponse.getContentAsString()).startsWith("data: {\"count\":1}\n\n");
+      assertThat(mockResponse.getContentAsString().lines().filter(line -> !line.isEmpty()))
+          .allMatch(line -> line.startsWith("data: ") || line.startsWith("event: "));
+    }
   }
 
   @Nested
@@ -326,6 +355,27 @@ class VStreamPathReturnValueHandlerTest {
 
       await().atMost(Duration.ofSeconds(2)).untilTrue(finalised);
       assertThat(mockResponse.getStatus()).isEqualTo(HttpStatus.GATEWAY_TIMEOUT.value());
+    }
+
+    @Test
+    @DisplayName("A timeout of 0 runs the stream with none, in place of the MVC default")
+    void zeroTimeoutRunsWithNone() throws Exception {
+      StandardServletAsyncWebRequest asyncWebRequest =
+          new StandardServletAsyncWebRequest(mockRequest, mockResponse);
+      // As spring.mvc.async.request-timeout sets it for every async request
+      asyncWebRequest.setTimeout(750L);
+      WebAsyncUtils.getAsyncManager(webRequest).setAsyncWebRequest(asyncWebRequest);
+      VStreamPathReturnValueHandler noTimeout =
+          new VStreamPathReturnValueHandler(
+              JsonMapper.builder().build(),
+              HttpStatus.INTERNAL_SERVER_ERROR.value(),
+              true,
+              0,
+              metricsService);
+
+      noTimeout.handleReturnValue(Path.vstreamOf(1), returnType, mavContainer, webRequest);
+
+      assertThat(mockRequest.getAsyncContext().getTimeout()).isZero();
     }
   }
 

@@ -182,5 +182,23 @@ class VTaskPathReturnValueHandlerTest {
         released.countDown();
       }
     }
+
+    @Test
+    @DisplayName("A timeout of 0 runs the task with none, in place of the MVC default")
+    void zeroTimeoutRunsWithNone() throws Exception {
+      // As spring.mvc.async.request-timeout sets it for every async request
+      asyncWebRequest.setTimeout(750L);
+      VTaskPathReturnValueHandler noTimeout =
+          new VTaskPathReturnValueHandler(
+              JsonMapper.builder().build(),
+              HttpStatus.INTERNAL_SERVER_ERROR.value(),
+              false,
+              0,
+              null);
+
+      noTimeout.handleReturnValue(Path.vtaskPure("done"), returnType, mavContainer, webRequest);
+
+      assertThat(mockRequest.getAsyncContext().getTimeout()).isZero();
+    }
   }
 }

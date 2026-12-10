@@ -946,7 +946,10 @@ public class HkjProperties {
    * not create an executor; applications define their own bean when they need one.
    */
   public static class Async {
-    /** Default timeout for async operations (milliseconds). Default: 30000 (30 seconds) */
+    /**
+     * Default timeout for async operations (milliseconds). Default: 30000 (30 seconds). Set to 0
+     * for no timeout.
+     */
     private long defaultTimeoutMs = 30000;
 
     /** Creates a new Async configuration with default values. */
@@ -1178,7 +1181,10 @@ public class HkjProperties {
    */
   public static class VirtualThreads {
 
-    /** Default timeout for VTaskPath responses in milliseconds. Default: 30000 (30 seconds) */
+    /**
+     * Default timeout for VTaskPath responses in milliseconds. Default: 30000 (30 seconds). Set to
+     * 0 for no timeout.
+     */
     private long defaultTimeoutMs = 30000;
 
     /**

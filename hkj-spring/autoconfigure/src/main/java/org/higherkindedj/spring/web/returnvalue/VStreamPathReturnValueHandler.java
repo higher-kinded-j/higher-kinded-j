@@ -27,6 +27,7 @@ import org.springframework.web.context.request.async.WebAsyncUtils;
 import org.springframework.web.method.support.AsyncHandlerMethodReturnValueHandler;
 import org.springframework.web.method.support.ModelAndViewContainer;
 import tools.jackson.databind.ObjectWriter;
+import tools.jackson.databind.SerializationFeature;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -88,6 +89,7 @@ public class VStreamPathReturnValueHandler
   private static final Logger log = LoggerFactory.getLogger(VStreamPathReturnValueHandler.class);
 
   private final ObjectWriter objectWriter;
+  private final ObjectWriter eventWriter;
   private final int failureStatus;
   private final boolean includeExceptionDetails;
   private final long timeoutMillis;
@@ -109,6 +111,8 @@ public class VStreamPathReturnValueHandler
       long timeoutMillis,
       @Nullable HkjMetricsService metricsService) {
     this.objectWriter = jsonMapper.writer();
+    // An SSE data: field ends at a line break, so an event's JSON stays on one line
+    this.eventWriter = objectWriter.without(SerializationFeature.INDENT_OUTPUT);
     this.failureStatus = failureStatus;
     this.includeExceptionDetails = includeExceptionDetails;
     this.timeoutMillis = timeoutMillis;
@@ -155,9 +159,9 @@ public class VStreamPathReturnValueHandler
       return;
     }
 
-    // Create a DeferredResult for async processing
-    DeferredResult<Void> deferredResult =
-        timeoutMillis > 0 ? new DeferredResult<>(timeoutMillis) : new DeferredResult<>();
+    // Always pass the timeout: the container reads 0 or less as none, while a DeferredResult
+    // without one takes the MVC default or the container's own
+    DeferredResult<Void> deferredResult = new DeferredResult<>(timeoutMillis);
 
     // Signals the pull loop to stop (timeout or request completion, incl. client disconnect).
     AtomicBoolean aborted = new AtomicBoolean(false);
@@ -356,7 +360,7 @@ public class VStreamPathReturnValueHandler
         case VStream.Step.Emit<?> emit -> {
           String json;
           try {
-            json = objectWriter.writeValueAsString(emit.value());
+            json = eventWriter.writeValueAsString(emit.value());
           } catch (Exception e) {
             throw new RuntimeException("Failed to serialise stream element", e);
           }
@@ -479,7 +483,7 @@ public class VStreamPathReturnValueHandler
       } else {
         errorBody = Map.of("error", "Stream processing failed");
       }
-      String json = objectWriter.writeValueAsString(errorBody);
+      String json = eventWriter.writeValueAsString(errorBody);
       writer.write("event: error\ndata: " + json + "\n\n");
       writer.flush();
     } catch (Exception writeError) {
