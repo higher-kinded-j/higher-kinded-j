@@ -6,7 +6,7 @@ import java.util.List;
 import org.higherkindedj.optics.annotations.GenerateLenses;
 
 /** A product category that holds its sub-categories: the nested shape of a tree. */
-// ANCHOR: category
+// ANCHOR: category_node
 @GenerateLenses
-public record Category(String name, List<Category> children) {}
-// ANCHOR_END: category
+public record CategoryNode(String name, List<CategoryNode> children) {}
+// ANCHOR_END: category_node

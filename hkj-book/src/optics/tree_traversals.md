@@ -31,7 +31,7 @@ The examples on this page use these imports:
 A category that holds its sub-categories is the nested shape:
 
 ``` java
-{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/optics/trees/Category.java:category}}
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/optics/trees/CategoryNode.java:category_node}}
 ```
 
 Give `nested` the lens onto a node's children, and it returns a traversal over the node and every descendant. Compose it with a lens onto another component, here the name, to read or rewrite that component across the whole tree:
@@ -40,7 +40,17 @@ Give `nested` the lens onto a node's children, and it returns a traversal over t
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/optics/trees/TreesBook.java:nested}}
 ```
 
-The walk visits a parent before its children, and siblings in list order. A write rebuilds the tree in the same shape, so `nested` changes what nodes hold and never how many there are. To add, remove or reorder children, modify through the `children` lens itself.
+The walk visits a parent before its children, and siblings in list order. A write rebuilds the tree in the same shape, so `nested` changes what nodes hold and never how many there are.
+
+~~~admonish warning title="A function cannot change a node's children through `nested`"
+The compiler accepts a function that prunes or adds children, and `nested` replaces that part of its answer with the children it walked:
+
+``` java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/optics/trees/TreesBook.java:discarded}}
+```
+
+To change the children of one node, modify through the `children` lens. `TreeTraversals` has no rewrite of a tree's shape at every level, so that stays a recursion you write.
+~~~
 
 ---
 
@@ -52,7 +62,7 @@ A table stores the same tree flat: one row for each category, with its parent's 
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/optics/trees/CategoryRow.java:category_row}}
 ```
 
-Give `rows` a function for a row's key and one for its parent's key. The traversal it returns focuses every row of a list, a parent before its children, whatever order the list is in. Reading through it is the depth-first listing:
+Give `rows` a function for a row's key and one for its parent's key, as an `Optional`. Where the parent id may be null, pass `row -> Optional.ofNullable(row.parentId())`. The traversal it returns focuses every row of a list, a parent before its children, whatever order the list is in. Reading through it is the depth-first listing:
 
 ``` java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/optics/trees/TreesBook.java:rows}}
@@ -64,7 +74,9 @@ A row starts a tree when it has no parent, or when its parent is not in the list
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/optics/trees/TreesBook.java:move}}
 ```
 
-A write puts each row back where it was read, so the list keeps its order and size. For a plain `modify` the result is therefore what `Traversals.forList()` gives. The depth-first order shows in `getAll`, in the order effects run under `modifyF`, and in order-sensitive tools such as `Traversals.partsOf`.
+A write puts each row back where it was read, so the list keeps its order and size. For a plain `modify` the result is therefore what `Traversals.forList()` gives. The depth-first order shows in `getAll`, in the order effects run under `modifyF`, and in order-sensitive tools such as `Traversals.partsOf`. Choose `rows` over `forList()` when a parent must be read, validated or logged before its children.
+
+Neither traversal passes a node's depth to your function. Here a row's depth is the length of its `ancestors`.
 
 ---
 
@@ -76,7 +88,9 @@ Sometimes a node does not hold its children and no list holds the whole tree: th
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/optics/trees/TreesBook.java:reachable}}
 ```
 
-It is a `Fold` because a lookup can read a node's children and has nowhere to write them back. Each key is visited once, so a lookup that loops ends that branch instead of the program. The optional third argument limits the depth: the start node is at depth zero, and `reachable` never looks up the children of a node at the limit.
+It is a `Fold` because a lookup can read a node's children and has nowhere to write them back. Each key is visited once, so a lookup that loops ends that branch instead of the program. The optional third argument limits the depth: the start node is at depth zero, and `reachable` never looks up the children of a node at the limit. A search such as `find` or `exists` stops the walk, and its lookups, at the answer.
+
+The lookup can lead anywhere, not only down: one that returns a type's supertype walks an inheritance chain upwards.
 
 ~~~admonish tip title="You can ship now"
 You can list or rewrite every node of a nested record, list table rows depth-first and rewrite a loaded subtree, and walk a lookup without fear of a loop. The rest of this page is for when you need the precise contracts.
@@ -90,7 +104,8 @@ You can list or rewrite every node of a nested record, list table rows depth-fir
 
 - **The function sees each node as the source holds it.** Its children are the original children, not rewritten ones.
 - **The function's answer supplies the node's own data.** The rebuilt node's children are always the traversed originals, so children the function adds or removes are replaced.
-- **The laws hold for functions that leave the children out of their answer.** That means a function that neither changes the children nor reads them to decide another component. `nested(children).andThen(lens)` onto another component is lawful for every function.
+- **The laws hold for functions that leave a node's children alone.** That means a function that neither changes the children nor reads them to decide another component. `nested(children).andThen(lens)` onto another component is lawful for every function.
+- **The nodes must form a tree.** `nested` has no guard against children that lead back to an ancestor, which a mutable node can be made to do and a record cannot.
 
 ### What does `rows` do with a cycle or a shared key? {#rows-irregular-input}
 
@@ -100,11 +115,15 @@ You can list or rewrite every node of a nested record, list table rows depth-fir
 | A row that names itself as its parent | Visits it once, as the cycle of one that it is |
 | Two rows with the same key | Puts the rows naming that key as parent under the first of the two it visits |
 
-Every row is focused exactly once whatever the list holds, so the traversal laws hold for every function. `rows` does not report a cycle. Where a cycle is an error, check for it before the walk.
+Every row is focused exactly once whatever the list holds. `rows` does not report a cycle. Where a cycle is an error, check for it before the walk.
+
+`rows` works the order out from the rows as it reads them. A function that changes a row's key or its parent's therefore changes the order of the next walk, and the traversal laws hold for functions that leave both alone. `rows(key, parentKey).andThen(lens)` onto another component is lawful for every function.
 
 ### How is depth counted when two paths reach a node? {#reachable-depth}
 
 `reachable` counts depth along the path it takes, and it walks depth-first. A node with two parents is visited under the first, at that path's depth. If that depth is the limit, its children are not looked up, even where the other path is shorter. On a tree, where each node has one parent, the question does not arise.
+
+`reachable` does not report a key it skipped or a limit it reached, so a walk cut short reads like a complete one. What the lookup returns must not change while the fold runs.
 
 ### How deep can a tree be? {#tree-depth}
 
@@ -120,7 +139,7 @@ All three walks keep their own stack, so the depth of a tree is bounded by memor
 * **The shape of the tree picks the factory**: `nested` for a record, `rows` for a flat list, `reachable` for a lookup
 * **`nested` and `rows` write as well as read**: a write keeps the tree's shape and the list's order
 * **`reachable` only reads**: a lookup has nowhere to write children back, so its type is `Fold`
-* **No walk loops or overflows**: `rows` focuses each row once, `reachable` visits each key once, and all three keep their own stack
+* **No walk overflows, and neither flat walk loops**: `rows` focuses each row once, `reachable` visits each key once, and all three keep their own stack
 ~~~
 
 ~~~admonish tip title="See Also"

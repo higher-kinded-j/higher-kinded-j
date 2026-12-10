@@ -24,7 +24,7 @@ public final class TreesBook {
   private TreesBook() {}
 
   /** The nested example's tree, the names read from it, and the tree with every name rewritten. */
-  record Nested(Category source, List<String> names, Category shouted) {}
+  record Nested(CategoryNode source, List<String> names, CategoryNode shouted) {}
 
   /** The rows example's rows as the query returned them, and as the traversal lists them. */
   record Listing(List<CategoryRow> source, List<CategoryRow> depthFirst) {}
@@ -37,25 +37,39 @@ public final class TreesBook {
 
   static Nested nested() {
     // ANCHOR: nested
-    Category catalogue =
-        new Category(
+    CategoryNode catalogue =
+        new CategoryNode(
             "all",
             List.of(
-                new Category(
+                new CategoryNode(
                     "garden",
-                    List.of(new Category("tools", List.of()), new Category("seeds", List.of()))),
-                new Category("home", List.of(new Category("lighting", List.of())))));
+                    List.of(
+                        new CategoryNode("tools", List.of()),
+                        new CategoryNode("seeds", List.of()))),
+                new CategoryNode("home", List.of(new CategoryNode("lighting", List.of())))));
 
-    Traversal<Category, String> everyName =
-        TreeTraversals.nested(CategoryLenses.children()).andThen(CategoryLenses.name());
+    Traversal<CategoryNode, String> everyName =
+        TreeTraversals.nested(CategoryNodeLenses.children()).andThen(CategoryNodeLenses.name());
 
     List<String> names = Traversals.getAll(everyName, catalogue);
     // all, garden, tools, seeds, home, lighting: a parent before its children
 
-    Category shouted = Traversals.modify(everyName, String::toUpperCase, catalogue);
+    CategoryNode shouted = Traversals.modify(everyName, String::toUpperCase, catalogue);
     // every name in capitals, in a tree of the same shape
     // ANCHOR_END: nested
     return new Nested(catalogue, names, shouted);
+  }
+
+  static CategoryNode discarded(CategoryNode catalogue) {
+    // ANCHOR: discarded
+    // the function empties each node's children, and nested puts the walked children back
+    CategoryNode unchanged =
+        Traversals.modify(
+            TreeTraversals.nested(CategoryNodeLenses.children()),
+            node -> new CategoryNode(node.name(), List.of()),
+            catalogue);
+    // ANCHOR_END: discarded
+    return unchanged;
   }
 
   static Listing rows() {

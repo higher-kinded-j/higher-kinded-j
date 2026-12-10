@@ -42,7 +42,12 @@ import org.higherkindedj.optics.internal.MapEntries;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
-/** A final utility class providing static helper methods for working with {@link Traversal}s. */
+/**
+ * A final utility class providing static helper methods for working with {@link Traversal}s.
+ *
+ * @see ListTraversals
+ * @see TreeTraversals
+ */
 @NullMarked
 public final class Traversals {
   /** Private constructor to prevent instantiation. */

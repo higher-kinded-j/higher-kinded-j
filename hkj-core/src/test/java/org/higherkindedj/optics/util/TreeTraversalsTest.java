@@ -8,12 +8,16 @@ import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.ArrayList;
+import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.IntStream;
 import org.higherkindedj.hkt.Kind;
+import org.higherkindedj.hkt.list.ListKindHelper;
+import org.higherkindedj.hkt.list.ListMonad;
 import org.higherkindedj.hkt.optional.OptionalKind;
 import org.higherkindedj.hkt.optional.OptionalKindHelper;
 import org.higherkindedj.hkt.optional.OptionalMonad;
@@ -219,6 +223,28 @@ class TreeTraversalsTest {
     }
 
     @Test
+    @DisplayName("builds every result separately under an applicative with several outcomes")
+    void buildsEveryOutcomeSeparately() {
+      Category small = Category.of("a", Category.leaf("b"));
+
+      List<Category> outcomes =
+          ListKindHelper.LIST.narrow(
+              NODES.modifyF(
+                  category ->
+                      ListKindHelper.LIST.widen(
+                          List.of(category, NAME.modify(String::toUpperCase, category))),
+                  small,
+                  ListMonad.INSTANCE));
+
+      assertThat(outcomes)
+          .containsExactly(
+              Category.of("a", Category.leaf("b")),
+              Category.of("a", Category.leaf("B")),
+              Category.of("A", Category.leaf("b")),
+              Category.of("A", Category.leaf("B")));
+    }
+
+    @Test
     @DisplayName("rejects a null lens")
     void rejectsANullLens() {
       assertThatNullPointerException()
@@ -368,12 +394,77 @@ class TreeTraversalsTest {
     }
 
     @Test
-    @DisplayName("obeys the traversal laws for a function that moves rows between parents")
-    void obeysTheLawsWhenRowsMove() {
+    @DisplayName("keeps identity and fusion for a plain modify that moves rows between parents")
+    void keepsIdentityAndFusionWhenRowsMove() {
       Function<Row, Row> reparent = row -> new Row(row.id(), Optional.of("a"), row.label());
       Function<Row, Row> rekey = row -> new Row(row.id() + "'", row.parentId(), row.label());
 
       TraversalLaws.assertTraversalLaws(ROWS, SHUFFLED, reparent, rekey);
+    }
+
+    @Test
+    @DisplayName("walks in a new order after a function moves a row to another parent")
+    void walksInANewOrderAfterARowMoves() {
+      List<Row> rows = List.of(Row.root("a"), Row.under("a", "b"), Row.under("a", "c"));
+
+      List<Row> moved =
+          Traversals.modify(ROWS, row -> row.id().equals("b") ? Row.under("c", "b") : row, rows);
+
+      assertThat(ids(moved)).containsExactly("a", "b", "c");
+      assertThat(ids(Traversals.getAll(ROWS, moved))).containsExactly("a", "c", "b");
+    }
+
+    @Test
+    @DisplayName("builds every result separately under an applicative with several outcomes")
+    void buildsEveryOutcomeSeparately() {
+      List<Row> rows = List.of(Row.under("a", "b"), Row.root("a"));
+
+      List<List<Row>> outcomes =
+          ListKindHelper.LIST.narrow(
+              ROWS.modifyF(
+                  row ->
+                      ListKindHelper.LIST.widen(
+                          List.of(row, LABEL.modify(String::toUpperCase, row))),
+                  rows,
+                  ListMonad.INSTANCE));
+
+      assertThat(outcomes)
+          .extracting(outcome -> outcome.stream().map(Row::label).toList())
+          .containsExactly(
+              List.of("b", "a"), List.of("B", "a"), List.of("b", "A"), List.of("B", "A"));
+    }
+
+    @Test
+    @DisplayName("visits fifty thousand rows that share one key and name it as their parent")
+    void visitsManyRowsSharingAKeyTheyNameAsParent() {
+      List<Row> rows =
+          IntStream.range(0, 50_000)
+              .mapToObj(i -> new Row("", Optional.of(""), String.valueOf(i)))
+              .toList();
+
+      List<Row> read = Traversals.getAll(ROWS, rows);
+
+      assertThat(read).hasSize(50_000);
+      assertThat(read.getFirst().label()).isEqualTo("0");
+      assertThat(read.getLast().label()).isEqualTo("49999");
+    }
+
+    @Test
+    @DisplayName("reads a list that has no random access")
+    void readsALinkedList() {
+      assertThat(ids(Traversals.getAll(ROWS, new LinkedList<>(SHUFFLED))))
+          .containsExactly("a", "c", "f", "b", "d", "e");
+    }
+
+    @Test
+    @DisplayName("takes a key wider than the parent key")
+    void takesAKeyWiderThanTheParentKey() {
+      record Wide(CharSequence id, Optional<String> parentId) {}
+      Function<Wide, Optional<String>> parentId = Wide::parentId;
+      Traversal<List<Wide>, Wide> wide = TreeTraversals.rows(Wide::id, parentId);
+      List<Wide> rows = List.of(new Wide("b", Optional.of("a")), new Wide("a", Optional.empty()));
+
+      assertThat(Traversals.getAll(wide, rows)).extracting(Wide::id).containsExactly("a", "b");
     }
 
     @Test
@@ -506,11 +597,37 @@ class TreeTraversalsTest {
     }
 
     @Test
+    @DisplayName("stops looking up once a search has its answer")
+    void stopsLookingUpOnceASearchHasItsAnswer() {
+      List<String> lookedUp = new ArrayList<>();
+      Fold<String, String> fold =
+          TreeTraversals.reachable(
+              Function.identity(),
+              type -> {
+                lookedUp.add(type);
+                return childrenOf(type);
+              });
+
+      assertThat(fold.exists("d"::equals, "a")).isTrue();
+      assertThat(lookedUp).containsExactly("a", "b");
+    }
+
+    @Test
+    @DisplayName("takes a lookup that returns a set")
+    void takesALookupThatReturnsASet() {
+      Map<String, Set<String>> edges = Map.of("a", Set.of("b"));
+      Fold<String, String> fold =
+          TreeTraversals.reachable(Function.identity(), type -> edges.getOrDefault(type, Set.of()));
+
+      assertThat(fold.getAll("a")).containsExactly("a", "b");
+    }
+
+    @Test
     @DisplayName("walks a chain a hundred thousand nodes deep")
     void walksADeepChain() {
       Fold<Integer, Integer> fold =
           TreeTraversals.reachable(
-              Function.identity(), n -> n < 99_999 ? List.of(n + 1) : List.<Integer>of());
+              Function.identity(), n -> n < 99_999 ? List.of(n + 1) : List.of());
 
       assertThat(fold.length(0)).isEqualTo(100_000);
     }

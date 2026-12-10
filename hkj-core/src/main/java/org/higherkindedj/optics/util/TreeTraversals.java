@@ -80,10 +80,12 @@ public final class TreeTraversals {
    * that part of its answer replaced. To change the shape of a tree, modify through the {@code
    * children} lens itself.
    *
-   * <p>The traversal laws hold for functions that leave a node's children out of their answer:
-   * functions that neither read the children to decide the other components nor change them.
-   * Composing with a lens onto another component, as in {@code nested(children).andThen(name)},
-   * gives a traversal for which the laws hold for every function.
+   * <p>The traversal laws hold for functions that neither change a node's children nor read them to
+   * decide its other components. Composing with a lens onto another component, as in {@code
+   * nested(children).andThen(name)}, gives a traversal for which the laws hold for every function.
+   *
+   * <p>The nodes must form a tree. Nothing here guards against children that lead back to an
+   * ancestor, which a mutable node can be made to do and a record cannot.
    *
    * <p>The walk keeps its own stack, so a deep tree cannot overflow the thread's. The children of
    * each rebuilt node are an unmodifiable list.
@@ -142,8 +144,8 @@ public final class TreeTraversals {
 
   /**
    * Creates a {@code Traversal} that focuses on every row of a flat list in which each row names
-   * its parent, visiting the rows depth-first: a parent before its children, and siblings in the
-   * order the list holds them.
+   * its parent, visiting the rows depth-first: a parent before its children, and both roots and
+   * siblings in the order the list holds them.
    *
    * <p>A row starts a tree when {@code parentKey} gives it no parent, or names a parent that is not
    * in the list. The second case is what makes a loaded subtree work: its top row still names the
@@ -158,9 +160,27 @@ public final class TreeTraversals {
    * source's order and size, and is unmodifiable. For a pure {@code modify} the result is therefore
    * the one {@link Traversals#forList()} gives; the depth-first order shows in {@code getAll}, in
    * the order effects run, and in combinators that depend on order such as {@link
-   * Traversals#partsOf(Traversal)}. The traversal laws hold for every function.
+   * Traversals#partsOf(Traversal)}.
+   *
+   * <p>The order is worked out from the rows as they are read, so a function that changes a row's
+   * key or its parent's changes the order of the next walk. The traversal laws hold for functions
+   * that leave both alone. Composing with a lens onto another component, as in {@code rows(key,
+   * parentKey).andThen(label)}, gives a traversal for which the laws hold for every function.
    *
    * <p>The walk keeps its own stack, so a deep tree cannot overflow the thread's.
+   *
+   * <p>Example:
+   *
+   * <pre>{@code
+   * record Row(String id, Optional<String> parentId, String label) {}
+   *
+   * Traversal<List<Row>, Row> depthFirst = TreeTraversals.rows(Row::id, Row::parentId);
+   *
+   * List<Row> listing = Traversals.getAll(depthFirst, rows);   // each parent, then its children
+   *
+   * // a parent id that may be null
+   * TreeTraversals.rows(Row::id, row -> Optional.ofNullable(row.parentId()));
+   * }</pre>
    *
    * @param key Gives the key that identifies a row.
    * @param parentKey Gives the key of a row's parent, or empty for a row that has none.
@@ -171,7 +191,7 @@ public final class TreeTraversals {
    */
   public static <K, A> Traversal<List<A>, A> rows(
       final Function<? super A, ? extends K> key,
-      final Function<? super A, Optional<K>> parentKey) {
+      final Function<? super A, ? extends Optional<? extends K>> parentKey) {
     Objects.requireNonNull(key, "key must not be null");
     Objects.requireNonNull(parentKey, "parentKey must not be null");
     final Traversal<List<A>, A> inOrder = Traversals.forList();
@@ -179,12 +199,13 @@ public final class TreeTraversals {
       @Override
       public <F extends WitnessArity<TypeArity.Unary>> Kind<F, List<A>> modifyF(
           final Function<A, Kind<F, A>> f, final List<A> source, final Applicative<F> applicative) {
-        final int[] order = depthFirstOrder(source, key, parentKey);
+        final List<A> rows = new ArrayList<>(source);
+        final int[] order = depthFirstOrder(rows, key, parentKey);
         final int[] visitOf = new int[order.length];
         for (int visit = 0; visit < order.length; visit++) {
           visitOf[order[visit]] = visit;
         }
-        final List<A> depthFirst = Arrays.stream(order).mapToObj(source::get).toList();
+        final List<A> depthFirst = Arrays.stream(order).mapToObj(rows::get).toList();
         return applicative.map(
             modified ->
                 IntStream.range(0, visitOf.length)
@@ -209,7 +230,7 @@ public final class TreeTraversals {
    */
   public static <K, A> Fold<A, A> reachable(
       final Function<? super A, ? extends K> key,
-      final Function<? super A, ? extends List<? extends A>> children) {
+      final Function<? super A, ? extends Iterable<? extends A>> children) {
     return reachable(key, children, Integer.MAX_VALUE);
   }
 
@@ -228,8 +249,24 @@ public final class TreeTraversals {
    * two paths of different length it is the first path, in depth-first order, that decides whether
    * the node's children are within the limit.
    *
-   * <p>The lookup is called once for each node visited above the depth limit, and only when the
-   * fold is run. The walk keeps its own stack, so a deep chain cannot overflow the thread's.
+   * <p>The lookup is called once for each node visited short of the depth limit, and only when the
+   * fold is run. A search such as {@code find} or {@code exists} stops the walk, and the lookups,
+   * at its answer. What a lookup returns must not change while the fold runs. The walk keeps its
+   * own stack, so a deep chain cannot overflow the thread's.
+   *
+   * <p>The fold does not report a key it skipped or a limit it reached. The lookup may lead
+   * anywhere, not only to children: one that gives a type's supertype walks an inheritance chain
+   * upwards.
+   *
+   * <p>Example:
+   *
+   * <pre>{@code
+   * Fold<Category, Category> subtree =
+   *     TreeTraversals.reachable(Category::id, category -> repository.childrenOf(category.id()), 5);
+   *
+   * List<Category> found = subtree.getAll(root);     // the root, then its descendants to depth 5
+   * boolean anyHidden = subtree.exists(Category::hidden, root);
+   * }</pre>
    *
    * @param key Gives the key that identifies a node.
    * @param children Looks up a node's immediate children.
@@ -242,7 +279,7 @@ public final class TreeTraversals {
    */
   public static <K, A> Fold<A, A> reachable(
       final Function<? super A, ? extends K> key,
-      final Function<? super A, ? extends List<? extends A>> children,
+      final Function<? super A, ? extends Iterable<? extends A>> children,
       final int maxDepth) {
     Objects.requireNonNull(key, "key must not be null");
     Objects.requireNonNull(children, "children must not be null");
@@ -283,7 +320,7 @@ public final class TreeTraversals {
   private static <K, A> int[] depthFirstOrder(
       final List<A> rows,
       final Function<? super A, ? extends K> key,
-      final Function<? super A, Optional<K>> parentKey) {
+      final Function<? super A, ? extends Optional<? extends K>> parentKey) {
     final int size = rows.size();
     final List<K> keys = new ArrayList<>(size);
     for (final A row : rows) {
@@ -316,9 +353,11 @@ public final class TreeTraversals {
         if (!visited[position]) {
           visited[position] = true;
           order[count++] = position;
-          final List<Integer> children = childrenOf.getOrDefault(keys.get(position), List.of());
-          for (final Integer child : children.reversed()) {
-            pending.push(child);
+          final List<Integer> children = childrenOf.remove(keys.get(position));
+          if (children != null) {
+            for (final Integer child : children.reversed()) {
+              pending.push(child);
+            }
           }
         }
       }

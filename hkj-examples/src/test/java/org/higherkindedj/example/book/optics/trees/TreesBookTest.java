@@ -26,11 +26,20 @@ class TreesBookTest {
         .containsExactly("all", "garden", "tools", "seeds", "home", "lighting");
     assertThat(
             Traversals.getAll(
-                TreeTraversals.nested(CategoryLenses.children()).andThen(CategoryLenses.name()),
+                TreeTraversals.nested(CategoryNodeLenses.children())
+                    .andThen(CategoryNodeLenses.name()),
                 nested.shouted()))
         .containsExactly("ALL", "GARDEN", "TOOLS", "SEEDS", "HOME", "LIGHTING");
     assertThat(nested.shouted().children()).hasSize(2);
     assertThat(nested.shouted().children().getFirst().children()).hasSize(2);
+  }
+
+  @Test
+  @DisplayName("nested replaces what the function does to a node's children")
+  void discarded() {
+    CategoryNode catalogue = TreesBook.nested().source();
+
+    assertThat(TreesBook.discarded(catalogue)).isEqualTo(catalogue);
   }
 
   @Test
