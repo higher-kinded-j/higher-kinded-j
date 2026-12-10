@@ -65,6 +65,8 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 ---
 
 ## Spring {#spring}
+- **A handler timeout of 0 means no timeout** ([#1804](https://github.com/higher-kinded-j/higher-kinded-j/issues/1804)). `hkj.virtual-threads.stream-timeout-ms`, `hkj.virtual-threads.default-timeout-ms` and `hkj.async.default-timeout-ms` set to 0 used to fall back to the server's async timeout, 30 seconds in Tomcat, so a stream meant to run until it ended was cut off. Each handler now gives the request its own timeout, 0 included.
+- **A `VStreamPath` event stays on its `data:` line when the `JsonMapper` indents** ([#1805](https://github.com/higher-kinded-j/higher-kinded-j/issues/1805)). With `spring.jackson.serialization.indent-output: true`, each event's JSON spread over several lines, and a browser's `EventSource` read only the first. Events are now written without indentation; other JSON responses keep the setting.
 
 - **`Either`, `Validated`, `EitherOrBoth` and `NonEmptyList` can be written with a type id** ([#1537](https://github.com/higher-kinded-j/higher-kinded-j/issues/1537)). Under `activateDefaultTyping`, or a `@JsonTypeInfo` field, Jackson threw `InvalidDefinitionException` because the `HkjJacksonModule` serialisers did not implement `serializeWithType`. Each now writes a type id that names its interface, around the fields it already wrote.
 - **A base's annotation from another version of a jar is refused or left off, where it failed inside generated code** ([#1585](https://github.com/higher-kinded-j/higher-kinded-j/issues/1585)). This covers a class value its bound refuses and a `@Target` no longer admitting the copy or naming a constant this JDK lacks. So does a default of a missing type, unless it names enum constants. See [Generic Clients](../spring/declarative_http_clients.md#generic-clients).
@@ -109,6 +111,7 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 ### Before you upgrade {#before-you-upgrade}
 
 ### What a running program can notice {#runtime-changes}
+- **A stream or task with a timeout of 0 runs until it ends** ([#1804](https://github.com/higher-kinded-j/higher-kinded-j/issues/1804)). It used to stop at the server's async timeout, or at `spring.mvc.async.request-timeout` when that was set. To keep a limit, set the timeout to it.
 
 - **`Par.traverse` only renders an item when its task is null** ([#1729](https://github.com/higher-kinded-j/higher-kinded-j/issues/1729)). A successful traversal no longer calls each item's `toString()`. Do not rely on that call for side effects. The null-task error message is unchanged.
 - **A list or set that `Monoids.list()`, `Monoids.set()`, `Semigroups.list()` or `Semigroups.set()` combines cannot be changed** ([#1700](https://github.com/higher-kinded-j/higher-kinded-j/issues/1700)). A change to one, such as `path.written().add(...)` after a `via`, showed in every value that shared it. It now throws `UnsupportedOperationException`, as does the set from `SelectiveAnalyzer.collectPossibleEffects`. Copy first, or append with `tell`.
