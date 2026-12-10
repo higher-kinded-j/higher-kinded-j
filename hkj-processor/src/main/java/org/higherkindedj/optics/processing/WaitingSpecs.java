@@ -93,8 +93,8 @@ import org.higherkindedj.optics.processing.util.ProcessorUtils;
  * from a class file. Any other type javac hides is one classification cannot do without: read
  * against the placeholder, the spec would be refused for a reason that is not true. So the spec
  * does not wait for it, and is refused, saying what javac hides and why (see {@link
- * #refusedHidden}). A processor first called in a round after the one that brought such a type
- * cannot tell it from one never written, so the spec waits there as for a missing class.
+ * #refusedHidden}), unless its processor was first called after the round that brought the type,
+ * where it waits as for a missing class (see {@link HiddenTypes}).
  *
  * <p>The mapping and merge specs a compilation has met are kept here for both processors ({@link
  * #meetMappings}, {@link #meetMerges}), each recording both kinds every round: {@link
@@ -132,7 +132,8 @@ final class WaitingSpecs {
 
   /**
    * A generated Impl, by the module and package it is written into and its simple name: the parts
-   * an unresolved name has to agree with before it is taken for one.
+   * an unresolved name has to agree with before it is taken for one. A root type a round brings is
+   * kept by the same parts (see {@link #bring}).
    */
   private record ImplName(String module, String packageName, String simpleName) {
 
@@ -339,7 +340,11 @@ final class WaitingSpecs {
     Waits {
       waiting = Set.copyOf(waiting);
       blocked = Set.copyOf(blocked);
-      hidden = Map.copyOf(hidden);
+      hidden =
+          hidden.entrySet().stream()
+              .collect(
+                  Collectors.toUnmodifiableMap(
+                      Map.Entry::getKey, entry -> List.copyOf(entry.getValue())));
     }
 
     /** The specs no spec may nest this round: the blocked ones, and those reading a hidden type. */
@@ -351,12 +356,12 @@ final class WaitingSpecs {
 
   /**
    * Refuses a spec whose classification would read a type javac hides from the processors though a
-   * round brought it (see {@link HiddenTypes}): its domain, its wire, a merge's source, or a type
-   * one of those or the spec names in source. Classified against javac's placeholder, which shows
-   * neither supertypes nor methods and passes for any type, the spec would be refused for a reason
-   * that is not true, or given an Impl that does not compile. Each hidden type is reported with the
-   * spec named in full, as one Gradle hands over by name is read from its class file, which gives
-   * it no position.
+   * round brought it (see {@link HiddenTypes}): its domain, its wire, a merge's source or target,
+   * an interface it extends, or a type one of those or the spec names in source. Classified against
+   * javac's placeholder, which shows neither supertypes nor methods and passes for any type, the
+   * spec would be refused for a reason that is not true, or given an Impl that does not compile.
+   * Each hidden type is reported with the spec named in full, as one Gradle hands over by name is
+   * read from its class file, which gives it no position.
    *
    * @param messager where the refusal goes
    * @param tag the annotation the spec carries, as the refusal names it
@@ -374,9 +379,9 @@ final class WaitingSpecs {
           spec,
           tag,
           "the Impl of '" + spec.getQualifiedName() + "' cannot be generated in this compilation.",
-          "javac shows annotation processors none of the supertypes or methods of '"
+          "The spec names, or reads through a type it names, '"
               + type.getQualifiedName()
-              + "', which the spec names or reads through a type it names. "
+              + "', and javac shows annotation processors none of its supertypes or methods. "
               + HiddenTypes.BECAUSE,
           HiddenTypes.fix("the spec", type));
     }
@@ -839,10 +844,11 @@ final class WaitingSpecs {
       switch (mirror.getKind()) {
         case ERROR -> {
           Awaited name = awaitedAs(mirror, site);
+          boolean exempt = exempt(name);
           Optional<TypeElement> hides =
-              exempt(name) ? Optional.empty() : HiddenTypes.hiding(mirror, this::broughtByARound);
+              exempt ? Optional.empty() : HiddenTypes.hiding(mirror, this::broughtByARound);
           hides.ifPresent(hidden::add);
-          if (!exempt(name) && hides.isEmpty()) {
+          if (!exempt && hides.isEmpty()) {
             unresolved = true;
             blocked |= inSides || !anImpl(name);
             awaited.add(name);

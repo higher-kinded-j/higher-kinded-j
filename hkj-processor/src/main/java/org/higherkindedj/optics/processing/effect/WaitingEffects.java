@@ -60,9 +60,7 @@ import org.higherkindedj.optics.processing.util.ProcessorUtils;
  * <p>javac can also hide a type a round has brought (see {@link HiddenTypes}). No later round shows
  * it, so nothing waits for it (see {@link #stale}). A processor reads what it keeps, leaves to
  * javac's compile a check it cannot make without the rest, and says why where it cannot generate
- * without it. A processor first called in a round after the one that brought such a type cannot
- * tell it from one never written, as javac calls a processor only once its annotation appears, so
- * it waits there as for a missing class.
+ * without it.
  *
  * <p>Nothing is written in the last round, which javac also makes of the round after an error. A
  * type still waiting there generates nothing and reports nothing. What a declaration in source
@@ -157,8 +155,7 @@ final class WaitingEffects {
    *     itself where none encloses it
    */
   boolean broughtByARound(TypeElement type) {
-    return brought.contains(
-        ((TypeElement) HiddenTypes.outermost(type)).getQualifiedName().toString());
+    return brought.contains(HiddenTypes.outermost(type).getQualifiedName().toString());
   }
 
   /**

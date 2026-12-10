@@ -10,6 +10,7 @@ import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.ArrayType;
 import javax.lang.model.type.DeclaredType;
+import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.ElementFilter;
 import org.higherkindedj.optics.processing.internal.Diagnostics;
@@ -117,8 +118,10 @@ final class ImplConstants {
     if (!interfaces.add(type)) {
       return;
     }
-    // A superinterface mirror is a declared or an error type, both DeclaredType.
-    type.getInterfaces()
+    // An interface javac could not resolve declares no constant it shows, and was read from no
+    // file a processor may ask about.
+    type.getInterfaces().stream()
+        .filter(parent -> parent.getKind() == TypeKind.DECLARED)
         .forEach(parent -> collect((TypeElement) ((DeclaredType) parent).asElement(), interfaces));
   }
 

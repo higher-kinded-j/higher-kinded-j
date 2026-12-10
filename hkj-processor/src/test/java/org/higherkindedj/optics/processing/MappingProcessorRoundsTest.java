@@ -2285,6 +2285,22 @@ class MappingProcessorRoundsTest {
                     Full assemble(Tag tag, Extra extra);
                   }
                   """))),
+      MERGE_TARGET(
+          "@GenerateMerge",
+          "Full",
+          "public record Full(String id, String note) {}",
+          "TagAssembly",
+          List.of(
+              source("Tag", TAG),
+              source("Extra", "public record Extra(String note) {}"),
+              source(
+                  "TagAssembly",
+                  """
+                  @GenerateMerge
+                  public interface TagAssembly {
+                    Full assemble(Tag tag, Extra extra);
+                  }
+                  """))),
       INHERITED_HELPER(
           "@GenerateMapping",
           "Tag",
@@ -2321,11 +2337,11 @@ class MappingProcessorRoundsTest {
 
     /** The refusal of {@code spec}, reading the hidden {@code type}, as a build reports it. */
     private static String refusal(String annotation, String spec, String type) {
-      return "ERROR: %1$s: the Impl of '%2$s.%3$s' cannot be generated in this compilation. javac"
+      return "ERROR: %s: the Impl of '%s.%s' cannot be generated in this compilation. The spec"
               .formatted(annotation, PKG, spec)
-          + " shows annotation processors none of the supertypes or methods of '%s.%s', which the"
+          + " names, or reads through a type it names, '%s.%s', and javac shows annotation"
               .formatted(PKG, type)
-          + " spec names or reads through a type it names. A class file this compilation read,"
+          + " processors none of its supertypes or methods. A class file this compilation read,"
           + " such as one Gradle did not recompile, names it, and another processor writes it."
           + " javac looked the name up as the file was written, found nothing, and keeps that"
           + " answer for every processor until the compilation ends. Build from clean, which"
@@ -2430,7 +2446,40 @@ class MappingProcessorRoundsTest {
     }
 
     @Test
-    @DisplayName("a refused spec is not nested, so no Impl names the one it never gets")
+    @DisplayName(
+        "a spec is generated as from source where a mix-in read from a class file extends an"
+            + " interface javac hides")
+    void aSpecBehindAClassFileMixInExtendingAHiddenInterfaceIsGenerated() throws IOException {
+      // A class file holds no spec back, so the spec is classified before a round brings the
+      // interface; javac names no file for it, and the processor asks for none.
+      List<JavaFileObject> sources =
+          List.of(
+              source("Badge", "public record Badge(String id) {}"),
+              source("BadgeDto", "public record BadgeDto(String id) {}"),
+              source("Mixin", "public interface Mixin extends Marker {}"),
+              source(
+                  "BadgeMapping",
+                  """
+                  @GenerateMapping
+                  public interface BadgeMapping extends Mixin, MappingSpec<Badge, BadgeDto> {}
+                  """));
+      Supplier<List<Processor>> writer =
+          () -> List.of(new TypeWriter(Map.of("Marker", "public interface Marker {}")));
+
+      Reprocessing.Run fromSource =
+          Reprocessing.fromSource(tmp.resolve("source"), sources, List.of(), writer);
+      Reprocessing.Run fromClassNames =
+          Reprocessing.fromClassNames(tmp.resolve("class-names"), sources, List.of(), writer);
+
+      Assertions.assertThat(fromSource.generated())
+          .containsKey(PKG_PATH + "/BadgeMappingImpl.java");
+      Assertions.assertThat(fromClassNames).isEqualTo(fromSource);
+    }
+
+    @Test
+    @DisplayName(
+        "a refused spec is not nested, so no Impl names the one it never gets, and the spec"
+            + " nesting its pair is refused for want of it")
     void aRefusedSpecIsNotNested() throws IOException {
       // javac's placeholder for the hidden domain passes for any type, so the refused spec would
       // otherwise register as mapping the pair the order nests.
@@ -2454,7 +2503,11 @@ class MappingProcessorRoundsTest {
       Assertions.assertThat(fromClassNames.generated())
           .doesNotContainKey(PKG_PATH + "/OrderMappingImpl.java");
       Assertions.assertThat(fromClassNames.diagnostics())
-          .contains(refusal("@GenerateMapping", "TagMapping", "Tag"));
+          .hasSize(2)
+          .contains(refusal("@GenerateMapping", "TagMapping", "Tag"))
+          .anySatisfy(
+              error ->
+                  Assertions.assertThat(error).contains("'OrderDto.tag' has no usable source"));
     }
   }
 }

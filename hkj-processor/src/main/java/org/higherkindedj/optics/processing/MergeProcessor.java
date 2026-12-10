@@ -111,7 +111,8 @@ public class MergeProcessor extends AbstractProcessor {
   /**
    * Processes the merges that can be classified this round: a merge naming a type another processor
    * has not written yet, or another spec's Impl, waits for the round that brings it, and so does a
-   * merge nesting a mapping waiting for such a type (see {@link WaitingSpecs}).
+   * merge nesting a mapping waiting for such a type (see {@link WaitingSpecs}). A merge reading a
+   * type javac hides is refused (see {@link WaitingSpecs#refusedHidden}).
    */
   @Override
   public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {

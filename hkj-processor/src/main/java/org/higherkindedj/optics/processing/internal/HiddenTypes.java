@@ -4,7 +4,6 @@ package org.higherkindedj.optics.processing.internal;
 
 import java.util.Optional;
 import java.util.function.Predicate;
-import javax.lang.model.element.Element;
 import javax.lang.model.element.PackageElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.DeclaredType;
@@ -27,6 +26,10 @@ import javax.lang.model.type.TypeMirror;
  * wait for one. It reads what the type keeps, leaves to javac's compile a check it cannot make
  * without the rest, and says why where it cannot generate without it ({@link #BECAUSE}, {@link
  * #fix}).
+ *
+ * <p>A processor first called in a round after the one that brought such a type cannot tell it from
+ * one never written, as javac calls a processor only once its annotation appears, so it waits there
+ * as for a missing class.
  *
  * @since 0.7.0
  */
@@ -58,8 +61,8 @@ public final class HiddenTypes {
     if (type.getKind() != TypeKind.ERROR) {
       return Optional.empty();
     }
-    // Cast, not a pattern: an error type's element is a type, and so is what encloses one.
-    TypeElement outermost = (TypeElement) outermost(((DeclaredType) type).asElement());
+    // Cast, not a pattern: an error type's element is a type.
+    TypeElement outermost = outermost((TypeElement) ((DeclaredType) type).asElement());
     return outermost.getEnclosingElement() instanceof PackageElement
             && outermost.asType().getKind() == TypeKind.ERROR
             && broughtByARound.test(outermost)
@@ -86,15 +89,15 @@ public final class HiddenTypes {
   }
 
   /**
-   * The outermost type enclosing an element, or the element itself where no type encloses it.
-   * Walked by hand: javac's {@code Elements.getOutermostTypeElement} casts the owner of a name it
-   * could not find, which is no class, to one.
+   * The outermost type enclosing a type, or the type itself where no type encloses it. Walked by
+   * hand: javac's {@code Elements.getOutermostTypeElement} casts the owner of a name it could not
+   * find, which is no class, to one.
    *
-   * @param element a type, or a member of one; must not be null
+   * @param type a type; must not be null
    * @return the outermost type (non-null)
    */
-  public static Element outermost(Element element) {
-    Element outermost = element;
+  public static TypeElement outermost(TypeElement type) {
+    TypeElement outermost = type;
     while (outermost.getEnclosingElement() instanceof TypeElement enclosing) {
       outermost = enclosing;
     }
