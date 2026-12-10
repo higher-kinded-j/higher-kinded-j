@@ -699,7 +699,8 @@ matter: it maps build-only whatever its width, derived fields included.
   as in `default QuayMapping quays() { return QuayMappingImpl.INSTANCE; }`. In Gradle's
   incremental build javac hides a type another processor writes once an unchanged class file
   names it, so a spec reading one is refused there (`the Impl of '...' cannot be generated in
-  this compilation`): build from clean, or declare that type in source.
+  this compilation`): build from clean, declare that type in source, or have its processor
+  write it in a source set of its own.
 - **No component ceiling** on `parse`, the validated `patch`, or `@GenerateMerge`'s fallible
   merge: each is assembled via `Validated.fields()` ladders, chunked and combined applicatively
   past 16 legs, so a flat 20-30 field DTO maps without nesting. Error semantics are identical to

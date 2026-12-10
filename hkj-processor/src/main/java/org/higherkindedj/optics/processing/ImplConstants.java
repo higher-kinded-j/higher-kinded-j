@@ -107,7 +107,7 @@ final class ImplConstants {
             + "\").");
   }
 
-  /** {@code spec} and every interface it extends, each once, the spec first. */
+  /** {@code spec} and every interface it extends that javac resolves, each once, the spec first. */
   private static Set<TypeElement> declaringInterfaces(TypeElement spec) {
     Set<TypeElement> interfaces = new LinkedHashSet<>();
     collect(spec, interfaces);

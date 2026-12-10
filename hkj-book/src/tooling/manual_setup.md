@@ -252,11 +252,11 @@ A type another processor writes is not read that way. Once a class file of that 
 
 | Where the type is named | What the mapping processors do in an incremental build |
 |---|---|
-| A spec's domain or wire type, a merge's source or target, an interface the spec extends, or a method the `Impl` inherits | Refuse the spec: `the Impl of '…' cannot be generated in this compilation`, naming the type |
-| A record or bean the spec reads, which Gradle recompiled | Refuse the spec the same way |
-| A record or bean the spec reads from its class file | Generate the spec where the component is only copied across. One needing a nested spec is refused as having `no usable source`, since that spec is itself refused |
+| A spec's domain or wire type, a merge's source or target, an interface the spec itself extends, or a method the spec declares | Refuse the spec: `the Impl of '…' cannot be generated in this compilation`, naming the type |
+| A record, bean or mix-in the spec reads, which Gradle recompiled | Refuse the spec the same way |
+| A record, bean or mix-in the spec reads from its class file | Read it as javac leaves it. A component only copied across maps as in a clean build. One needing a nested spec is refused as having `no usable source`, since that spec is itself refused. A bean whose superclass or builder is the hidden type can map fewer properties, or one way only, with no message |
 
-A clean build compiles every type from source, and generates them all. To keep building incrementally, do one of these:
+A clean build compiles every type from source, and generates them all. To avoid a clean build after each change, do one of these:
 
 - **Have the other processor write the type in a source set or module of its own.** The mapping's compilation then reads it from the classpath, as it reads any dependency.
 - **Declare the type in source**, where it is one you could write by hand.

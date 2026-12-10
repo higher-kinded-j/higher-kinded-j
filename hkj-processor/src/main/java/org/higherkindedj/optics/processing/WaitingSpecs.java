@@ -87,12 +87,12 @@ import org.higherkindedj.optics.processing.util.ProcessorUtils;
  *
  * <p>A type a round has brought is the exception, as javac may never resolve one that a class file
  * of this compilation named before a round wrote it, even where a declaration in source names it
- * (see {@link HiddenTypes}), so the spec would wait for ever. Another spec's Impl it stops waiting
- * for once a round has brought it (see {@link #bring}), and is classified against the placeholder
- * instead, as a spec is against a generated type named only inside a record, bean or mix-in read
- * from a class file. Any other type javac hides is one classification cannot do without: read
- * against the placeholder, the spec would be refused for a reason that is not true. So the spec
- * does not wait for it, and is refused, saying what javac hides and why (see {@link
+ * (see {@link HiddenTypes}), so the spec would wait for ever. The spec stops waiting for another
+ * spec's Impl once a round has brought it (see {@link #bring}), and is classified against the
+ * placeholder instead, as a spec is against a generated type named only inside a record, bean or
+ * mix-in read from a class file. Any other type javac hides is one classification cannot do
+ * without: read against the placeholder, the spec would be refused for a reason that is not true.
+ * So the spec does not wait for it, and is refused, saying what javac hides and why (see {@link
  * #refusedHidden}), unless its processor was first called after the round that brought the type,
  * where it waits as for a missing class (see {@link HiddenTypes}).
  *
@@ -254,12 +254,13 @@ final class WaitingSpecs {
   }
 
   /**
-   * The specs that wait this round, and those of them blocked from the registry (see {@link
-   * Waits}). A spec is blocked where its classification would read an unresolved type declared in
-   * source, other than another spec's Impl, and then, until none joins, where it names the domain
-   * or wire type of a mapping spec that is blocked. Specs and the types they name are told apart by
-   * {@link TypeKey}, so a same-named type in another module neither holds a spec back nor lets it
-   * through. A merge spec is never nested, so only a mapping spec passes its blocking on.
+   * The specs that wait this round, those of them blocked from the registry, and the hidden types
+   * each spec reads (see {@link Waits}). A spec is blocked where its classification would read an
+   * unresolved type declared in source, other than another spec's Impl, and then, until none joins,
+   * where it names the domain or wire type of a mapping spec that is blocked. Specs and the types
+   * they name are told apart by {@link TypeKey}, so a same-named type in another module neither
+   * holds a spec back nor lets it through. A merge spec is never nested, so only a mapping spec
+   * passes its blocking on.
    *
    * <p>A type javac hides though a round has brought it (see {@link HiddenTypes}) makes no spec
    * wait, as no round shows it. A spec whose classification would read one is refused once it waits
