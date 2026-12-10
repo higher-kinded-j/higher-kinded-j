@@ -29,8 +29,9 @@ public final class WrittenType {
    * A type and every type it is written from: each type argument, with those of a type javac could
    * not resolve, which it keeps; the enclosing type; an array's component; and a wildcard's bound.
    * Every part is among them, whatever its kind, so a caller reading the type-use annotations on
-   * each part meets those on a primitive or a type variable too. A type variable's bounds are read
-   * where it is declared, so they are not among them.
+   * each part meets those on a primitive or a type variable too, and meets the enclosing type of a
+   * type nothing encloses, which is of kind {@code NONE}. A type variable's bounds are read where
+   * it is declared, so they are not among them.
    *
    * <p>The parts are read as they are asked for, so a caller looking for one part stops at it.
    *
