@@ -2245,4 +2245,216 @@ class MappingProcessorRoundsTest {
           "com.example." + pkg + "." + simpleName, "package com.example." + pkg + ";\n\n" + body);
     }
   }
+
+  @Nested
+  @DisplayName("A type javac hides in Gradle's incremental build")
+  class HiddenByJavac {
+
+    private static final String TAG = "public record Tag(String id) {}";
+
+    private static final JavaFileObject TAG_DTO =
+        source("TagDto", "public record TagDto(String id) {}");
+
+    private static final JavaFileObject TAG_MAPPING = spec("TagMapping", "Tag", "TagDto");
+
+    private static final JavaFileObject ORDER =
+        source("Order", "public record Order(String id, Tag tag) {}");
+
+    /** A spec, or a merge, naming one type another processor writes in each build. */
+    enum Naming {
+      DOMAIN("@GenerateMapping", "Tag", TAG, "TagMapping", List.of(TAG_DTO, TAG_MAPPING)),
+      WIRE(
+          "@GenerateMapping",
+          "TagDto",
+          "public record TagDto(String id) {}",
+          "TagMapping",
+          List.of(source("Tag", TAG), TAG_MAPPING)),
+      MERGE_SOURCE(
+          "@GenerateMerge",
+          "Extra",
+          "public record Extra(String note) {}",
+          "TagAssembly",
+          List.of(
+              source("Tag", TAG),
+              source("Full", "public record Full(String id, String note) {}"),
+              source(
+                  "TagAssembly",
+                  """
+                  @GenerateMerge
+                  public interface TagAssembly {
+                    Full assemble(Tag tag, Extra extra);
+                  }
+                  """))),
+      INHERITED_HELPER(
+          "@GenerateMapping",
+          "Tag",
+          TAG,
+          "BadgeMapping",
+          List.of(
+              source("Badge", "public record Badge(String id) {}"),
+              source("BadgeDto", "public record BadgeDto(String id) {}"),
+              naming("BadgeMapping", "Badge", "BadgeDto", "Tag")));
+
+      private final String annotation;
+      private final String written;
+      private final String body;
+      private final String spec;
+      private final List<JavaFileObject> sources;
+
+      Naming(
+          String annotation,
+          String written,
+          String body,
+          String spec,
+          List<JavaFileObject> sources) {
+        this.annotation = annotation;
+        this.written = written;
+        this.body = body;
+        this.spec = spec;
+        this.sources = sources;
+      }
+
+      Supplier<List<Processor>> writer() {
+        return () -> List.of(new TypeWriter(Map.of(written, body)));
+      }
+    }
+
+    /** The refusal of {@code spec}, reading the hidden {@code type}, as a build reports it. */
+    private static String refusal(String annotation, String spec, String type) {
+      return "ERROR: %1$s: the Impl of '%2$s.%3$s' cannot be generated in this compilation. javac"
+              .formatted(annotation, PKG, spec)
+          + " shows annotation processors none of the supertypes or methods of '%s.%s', which the"
+              .formatted(PKG, type)
+          + " spec names or reads through a type it names. A class file this compilation read,"
+          + " such as one Gradle did not recompile, names it, and another processor writes it."
+          + " javac looked the name up as the file was written, found nothing, and keeps that"
+          + " answer for every processor until the compilation ends. Build from clean, which"
+          + " compiles every type from source; each incremental build after a change refuses the"
+          + " spec again. To build incrementally, declare '%s' in source rather than have a"
+              .formatted(type)
+          + " processor write it.";
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(Naming.class)
+    @DisplayName(
+        "a spec Gradle's incremental build hands over by name is refused, saying what javac hides,"
+            + " where it names a type another processor writes")
+    void aHandedOverSpecNamingAWrittenTypeIsRefused(Naming naming) throws IOException {
+      Reprocessing.Run fromSource =
+          Reprocessing.fromSource(
+              tmp.resolve("source"), naming.sources, List.of(), naming.writer());
+      Reprocessing.Run fromClassNames =
+          Reprocessing.fromClassNames(
+              tmp.resolve("class-names"), naming.sources, List.of(), naming.writer());
+
+      String impl = PKG_PATH + "/" + naming.spec + "Impl.java";
+      Assertions.assertThat(fromSource.succeeded()).isTrue();
+      Assertions.assertThat(fromSource.generated()).containsKey(impl);
+      Assertions.assertThat(fromClassNames.succeeded()).isFalse();
+      Assertions.assertThat(fromClassNames.generated()).doesNotContainKey(impl);
+      Assertions.assertThat(fromClassNames.diagnostics())
+          .containsExactly(refusal(naming.annotation, naming.spec, naming.written));
+    }
+
+    @Test
+    @DisplayName(
+        "a spec recompiled beside one Gradle hands over by name is refused as that one is, both"
+            + " naming a type another processor writes")
+    void aRecompiledSpecNamingAHiddenTypeIsRefused() throws IOException {
+      // The handed-over spec's class file names the type before a round writes it, and javac
+      // never resolves it afterwards, in the recompiled spec either, though its source names it.
+      JavaFileObject recompiled = spec("OtherMapping", "Tag", "OtherDto");
+      List<JavaFileObject> sources =
+          List.of(
+              TAG_DTO,
+              TAG_MAPPING,
+              source("OtherDto", "public record OtherDto(String id) {}"),
+              recompiled);
+      Supplier<List<Processor>> writer = () -> List.of(new TypeWriter(Map.of("Tag", TAG)));
+
+      Reprocessing.Run fromClassNames =
+          Reprocessing.fromClassNames(
+              tmp.resolve("class-names"), sources, List.of(recompiled), List.of(), writer);
+
+      Assertions.assertThat(fromClassNames.succeeded()).isFalse();
+      Assertions.assertThat(fromClassNames.diagnostics())
+          .containsExactly(
+              refusal("@GenerateMapping", "OtherMapping", "Tag"),
+              refusal("@GenerateMapping", "TagMapping", "Tag"));
+    }
+
+    @Test
+    @DisplayName(
+        "a spec is refused where a record it maps, recompiled from source, has a component of a"
+            + " type javac hides")
+    void aSpecReadingAHiddenTypeThroughARecompiledRecordIsRefused() throws IOException {
+      // The wire's class file names the type; the domain names it from source, where the spec
+      // would otherwise wait for it for ever.
+      List<JavaFileObject> sources =
+          List.of(
+              ORDER,
+              source("OrderDto", "public record OrderDto(String id, Tag tag) {}"),
+              spec("OrderMapping", "Order", "OrderDto"));
+      Supplier<List<Processor>> writer = () -> List.of(new TypeWriter(Map.of("Tag", TAG)));
+
+      Reprocessing.Run fromClassNames =
+          Reprocessing.fromClassNames(
+              tmp.resolve("class-names"), sources, List.of(ORDER), List.of(), writer);
+
+      Assertions.assertThat(fromClassNames.succeeded()).isFalse();
+      Assertions.assertThat(fromClassNames.diagnostics())
+          .containsExactly(refusal("@GenerateMapping", "OrderMapping", "Tag"));
+    }
+
+    @Test
+    @DisplayName(
+        "a spec is generated as from source where only records read from class files have a"
+            + " component of a type javac hides, copied as it is")
+    void aSpecCopyingAHiddenTypeBetweenClassFileRecordsIsGenerated() throws IOException {
+      List<JavaFileObject> sources =
+          List.of(
+              ORDER,
+              source("OrderDto", "public record OrderDto(String id, Tag tag) {}"),
+              spec("OrderMapping", "Order", "OrderDto"));
+      Supplier<List<Processor>> writer = () -> List.of(new TypeWriter(Map.of("Tag", TAG)));
+
+      Reprocessing.Run fromSource =
+          Reprocessing.fromSource(tmp.resolve("source"), sources, List.of(), writer);
+      Reprocessing.Run fromClassNames =
+          Reprocessing.fromClassNames(tmp.resolve("class-names"), sources, List.of(), writer);
+
+      Assertions.assertThat(fromSource.generated())
+          .containsKey(PKG_PATH + "/OrderMappingImpl.java");
+      Assertions.assertThat(fromClassNames).isEqualTo(fromSource);
+    }
+
+    @Test
+    @DisplayName("a refused spec is not nested, so no Impl names the one it never gets")
+    void aRefusedSpecIsNotNested() throws IOException {
+      // javac's placeholder for the hidden domain passes for any type, so the refused spec would
+      // otherwise register as mapping the pair the order nests.
+      List<JavaFileObject> sources =
+          List.of(
+              TAG_DTO,
+              TAG_MAPPING,
+              ORDER,
+              source("OrderDto", "public record OrderDto(String id, TagDto tag) {}"),
+              spec("OrderMapping", "Order", "OrderDto"));
+      Supplier<List<Processor>> writer = () -> List.of(new TypeWriter(Map.of("Tag", TAG)));
+
+      Reprocessing.Run fromSource =
+          Reprocessing.fromSource(tmp.resolve("source"), sources, List.of(), writer);
+      Reprocessing.Run fromClassNames =
+          Reprocessing.fromClassNames(tmp.resolve("class-names"), sources, List.of(), writer);
+
+      Assertions.assertThat(fromSource.generated().get(PKG_PATH + "/OrderMappingImpl.java"))
+          .contains("TagMappingImpl.INSTANCE");
+      Assertions.assertThat(fromClassNames.succeeded()).isFalse();
+      Assertions.assertThat(fromClassNames.generated())
+          .doesNotContainKey(PKG_PATH + "/OrderMappingImpl.java");
+      Assertions.assertThat(fromClassNames.diagnostics())
+          .contains(refusal("@GenerateMapping", "TagMapping", "Tag"));
+    }
+  }
 }

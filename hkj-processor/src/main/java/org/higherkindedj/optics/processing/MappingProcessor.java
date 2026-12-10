@@ -344,12 +344,15 @@ public class MappingProcessor extends AbstractProcessor {
     WaitingSpecs.Waits waits = WaitingSpecs.among(elements, specs, List.of());
     List<RegisteredSpec> registry =
         scanRegistry(
-            processingEnv, specs, unprocessed.iterator().next().in(elements), waits.blocked());
+            processingEnv, specs, unprocessed.iterator().next().in(elements), waits.unregistered());
     for (TypeKey spec : List.copyOf(unprocessed)) {
       if (!waits.waiting().contains(spec)) {
         unprocessed.remove(spec);
-        ImplConstants.check(processingEnv, spec.in(elements), TAG);
-        processSpec(spec.in(elements), registry);
+        if (!WaitingSpecs.refusedHidden(
+            processingEnv.getMessager(), TAG, elements, spec.in(elements), waits)) {
+          ImplConstants.check(processingEnv, spec.in(elements), TAG);
+          processSpec(spec.in(elements), registry);
+        }
       }
     }
     return true;
@@ -377,8 +380,9 @@ public class MappingProcessor extends AbstractProcessor {
    *
    * @param specs every {@code @GenerateMapping} interface this compilation has met
    * @param compiled any spec of this compilation, whose module is the one being compiled
-   * @param blocked the specs blocked for a later round, which do not register; one waiting only for
-   *     another spec's Impl registers (see {@link WaitingSpecs.Waits})
+   * @param blocked the specs that do not register: those blocked for a later round, and those
+   *     reading a type javac hides; one waiting only for another spec's Impl registers (see {@link
+   *     WaitingSpecs.Waits})
    */
   static List<RegisteredSpec> scanRegistry(
       ProcessingEnvironment env, List<TypeElement> specs, Element compiled, Set<TypeKey> blocked) {

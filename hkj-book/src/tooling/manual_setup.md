@@ -248,6 +248,16 @@ A spec may also name an `Impl` the mapping processors write, its own or another 
 
 In Gradle's [incremental build](#incremental-compilation), javac may never resolve an `Impl` that a class file named before a round wrote it, so a spec waits for an `Impl` only until a round writes it. A component of that type is then read as javac leaves it, and may fail in the generated code where a clean build gives the processor's own message.
 
+A type another processor writes is not read that way. Once a class file of that build names it, as an unchanged spec's does, javac shows the processors none of its supertypes or methods, in that round or any later one. The mapping processors then refuse each spec that would read it, rather than wait for a type that never comes and leave the `Impl` missing with no message:
+
+| Where the type is named | In an incremental build |
+|---|---|
+| A spec's domain or wire type, a merge's source or target, or a method the `Impl` inherits | Refused: `the Impl of '…' cannot be generated in this compilation`, naming the type |
+| A record or bean the spec reads, which Gradle recompiled | Refused the same way |
+| A record or bean the spec reads from its class file | Generated where the component is only copied across; a component needing a nested spec fails, as that spec is refused |
+
+The remedy is a clean build, which compiles every type from source. To keep building incrementally, declare the type in source rather than have a processor write it.
+
 ## Optics over types other processors generate {#optics-over-types-other-processors-generate}
 
 The optics generators wait in the same way. A type carrying `@GenerateLenses`, `@GenerateFocus`, `@GeneratePrisms`, `@GenerateGetters`, `@GenerateSetters`, `@GenerateFolds` or `@GenerateTraversals`, or a `@GenerateIsos` method, that names a type not written yet is generated once that type exists. So is one that reads a constant such a type declares, as `@GenerateLenses(targetPackage = Packages.OPTICS)` does. In a clean build, the generated class is exactly what it would be were the type written by hand.
