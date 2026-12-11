@@ -37,10 +37,17 @@ class WrittenTypeTest {
     return new Part(kind, written);
   }
 
-  /** Captures the parts of each field's type, and the first part alone, keyed by field name. */
+  /**
+   * Captures the parts of each field's type, those of a walk opening no unresolved type, and the
+   * first part alone, keyed by field name.
+   */
   private static final class CapturingProcessor extends AbstractProcessor {
     private final Map<String, List<Part>> parts = new LinkedHashMap<>();
+    private final Map<String, List<Part>> resolvedOpened = new LinkedHashMap<>();
     private final Map<String, Part> first = new LinkedHashMap<>();
+
+    /** One field's type as javac's own mirror, for a call only its arguments' checks read. */
+    private TypeMirror sample;
 
     @Override
     public Set<String> getSupportedAnnotationTypes() {
@@ -60,9 +67,15 @@ class WrittenTypeTest {
             .forEach(
                 field -> {
                   String name = field.getSimpleName().toString();
+                  sample = field.asType();
                   parts.put(
                       name,
                       WrittenType.partsOf(field.asType()).map(CapturingProcessor::read).toList());
+                  resolvedOpened.put(
+                      name,
+                      WrittenType.partsOf(field.asType(), part -> part.getKind() != TypeKind.ERROR)
+                          .map(CapturingProcessor::read)
+                          .toList());
                   first.put(
                       name,
                       WrittenType.partsOf(field.asType())
@@ -205,10 +218,27 @@ class WrittenTypeTest {
   }
 
   @Test
-  @DisplayName("a null type is rejected")
+  @DisplayName("a part the caller does not open is handed over, and nothing written inside it")
+  void aPartNotOpenedIsHandedOverAlone() {
+    assertThat(CAPTURED.resolvedOpened.get("unresolved"))
+        .containsExactly(part(TypeKind.ERROR, "Missing<java.lang.String,Absent>"));
+    assertThat(CAPTURED.resolvedOpened.get("within"))
+        .extracting(Part::kind)
+        .containsExactly(TypeKind.DECLARED, TypeKind.ARRAY, TypeKind.ERROR, TypeKind.NONE);
+    assertThat(CAPTURED.resolvedOpened.get("nested")).isEqualTo(partsOf("nested"));
+  }
+
+  @Test
+  @DisplayName("a null type or a null rule for opening a part is rejected")
   void aNullTypeIsRejected() {
     assertThatNullPointerException()
         .isThrownBy(() -> WrittenType.partsOf(null))
         .withMessage("type");
+    assertThatNullPointerException()
+        .isThrownBy(() -> WrittenType.partsOf(null, part -> true))
+        .withMessage("type");
+    assertThatNullPointerException()
+        .isThrownBy(() -> WrittenType.partsOf(CAPTURED.sample, null))
+        .withMessage("opens");
   }
 }

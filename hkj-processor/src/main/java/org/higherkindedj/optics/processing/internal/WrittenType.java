@@ -3,6 +3,7 @@
 package org.higherkindedj.optics.processing.internal;
 
 import java.util.Objects;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 import javax.lang.model.type.ArrayType;
 import javax.lang.model.type.DeclaredType;
@@ -17,9 +18,9 @@ import javax.lang.model.type.WildcardType;
  * hands the processors an error type in its place, wherever in a written type its name stands. Each
  * processor that waits for such a type asks the same question of every type it reads, and differs
  * only in what it does with the answer: which unresolved names it takes for a class it generates
- * itself, whether it reads the type-use annotations on a part, and what it does with a declared
- * type it meets. So the walk is here once, and hands each part over; the rules stay with the
- * processor that reads them.
+ * itself, whether it reads the type-use annotations on a part, what it does with a declared type it
+ * meets, and whether it reads inside a type that does not resolve. So the walk is here once, and
+ * hands each part over; the rules stay with the processor that reads them.
  */
 public final class WrittenType {
 
@@ -40,7 +41,30 @@ public final class WrittenType {
    *     before its enclosing type (non-null)
    */
   public static Stream<TypeMirror> partsOf(TypeMirror type) {
+    return partsOf(type, part -> true);
+  }
+
+  /**
+   * A type and every type it is written from, as {@link #partsOf(TypeMirror)} reads them, opening
+   * only the parts {@code opens} holds for: a part it does not hold for is among them, and nothing
+   * written inside it is. A caller that reads what is written inside a type javac could not resolve
+   * only once it resolves opens every part but such a type.
+   *
+   * @param type a type a processor reads, as a declaration writes it
+   * @param opens whether the types a part is written from are among them, asked of each part
+   * @return the type and its parts, in the order {@link #partsOf(TypeMirror)} hands them over
+   *     (non-null)
+   */
+  public static Stream<TypeMirror> partsOf(TypeMirror type, Predicate<? super TypeMirror> opens) {
     Objects.requireNonNull(type, "type");
+    Objects.requireNonNull(opens, "opens");
+    return walk(type, opens);
+  }
+
+  private static Stream<TypeMirror> walk(TypeMirror type, Predicate<? super TypeMirror> opens) {
+    if (!opens.test(type)) {
+      return Stream.of(type);
+    }
     // Dispatched on the kind, not on the interface a mirror implements: an error type is a
     // declared type to instanceof.
     Stream<TypeMirror> inner =
@@ -58,6 +82,6 @@ public final class WrittenType {
           }
           default -> Stream.empty();
         };
-    return Stream.concat(Stream.of(type), inner.flatMap(WrittenType::partsOf));
+    return Stream.concat(Stream.of(type), inner.flatMap(part -> walk(part, opens)));
   }
 }

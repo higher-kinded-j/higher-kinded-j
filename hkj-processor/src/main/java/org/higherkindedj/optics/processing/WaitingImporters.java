@@ -287,10 +287,12 @@ final class WaitingImporters {
 
   /**
    * Whether a type, or a type it is written from (see {@link WrittenType#partsOf}), does not
-   * resolve, other than a class this processor generates.
+   * resolve, other than a class this processor generates. Nothing written inside an unresolved type
+   * is read: the processor can read nothing more of that type before it resolves, so the importer
+   * waits for nothing inside a class it generates itself.
    */
   private boolean unresolved(TypeMirror type) {
-    return WrittenType.partsOf(type)
+    return WrittenType.partsOf(type, part -> part.getKind() != TypeKind.ERROR)
         .filter(part -> part.getKind() == TypeKind.ERROR)
         // An unresolved type keeps the name it was written with, simple or qualified.
         .map(part -> ((TypeElement) ((DeclaredType) part).asElement()).getQualifiedName())

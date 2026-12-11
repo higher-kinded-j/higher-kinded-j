@@ -845,9 +845,15 @@ final class WaitingSpecs {
      * One type as written in the declaration {@code site}: unresolved if any part of it is, its
      * enclosing type included, naming every declared type in it. A part javac hides is not
      * unresolved, as no round resolves it, and is kept apart (see {@link #hidden}).
+     *
+     * <p>An unresolved part is not opened: what is written inside it is read once it resolves, as
+     * classification would read it. Named sooner, a type written there would block the spec with a
+     * blocked spec mapping that type, though the spec waits for that part alone, or, where the part
+     * is its own Impl, for nothing.
      */
     private void type(TypeMirror mirror, Element site) {
-      WrittenType.partsOf(mirror).forEach(part -> part(part, site));
+      WrittenType.partsOf(mirror, part -> part.getKind() != TypeKind.ERROR)
+          .forEach(part -> part(part, site));
     }
 
     /** One part of a type written in {@code site} (see {@link WrittenType#partsOf}). */
