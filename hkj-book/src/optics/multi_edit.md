@@ -7,6 +7,7 @@ _Apply several edits as one update, or check a REST `PATCH` and report every bad
 - Write a sparse update, where a `null` field means "leave it alone", with no `if` per field
 - Check every field of a REST `PATCH` with `Edits.accumulate`, and report all the bad ones together
 - Edit fields a record's constructor checks together, so it sees only the final values
+- Compare two full values with `Edits.diff`, and get edits that also say what changed
 ~~~
 
 ~~~admonish example title="See Example Code"
@@ -36,7 +37,7 @@ The `org.higherkindedj.optics.edit` package folds all of that into two operation
 | `Edits.combine(...)` | every edit is always safe (no validation) | one reusable `Update<S>` |
 | `Edits.accumulate(...)` | some edits validate their input (a REST `PATCH`) | a patch you apply to get `Validated<NonEmptyList<FieldError>, S>` |
 
-Those are the whole API, with one more form of `accumulate` for [fields a constructor checks together](#fields-a-constructor-checks-together). The rest of this page is how each one behaves, and how the compiler keeps a validating edit from slipping into `combine` by accident.
+Those are the whole API for a request, with one more form of `accumulate` for [fields a constructor checks together](#fields-a-constructor-checks-together). When you hold two full values and no request, [`Edits.diff`](#from-two-full-values-editsdiff) makes the edits that either entry point takes. The rest of this page is how each one behaves, and how the compiler keeps a validating edit from slipping into `combine` by accident.
 
 ---
 
@@ -126,11 +127,12 @@ When the request DTO's fields line up one-to-one with a domain record, the commo
 ```mermaid
 flowchart TD
     accTitle: How combine and accumulate tell the edits apart
-    accDescr: parseIfPresent makes a FallibleEdit, which may fail. set, modify and the IfPresent forms make an Edit, which cannot fail, and every Edit is also a FallibleEdit. Edits.combine takes only Edits, so a FallibleEdit there is a compile error; Edits.accumulate takes both.
+    accDescr: parseIfPresent makes a FallibleEdit, which may fail. set, modify and the IfPresent forms make an Edit, which cannot fail, and every Edit is also a FallibleEdit. Edits.diff makes a Change, which is an Edit too. Edits.combine takes only Edits, so a FallibleEdit there is a compile error; Edits.accumulate takes both.
     FE["FallibleEdit&lt;S&gt;<br/>may fail: carries Validated&lt;NEL&lt;FieldError&gt;, Update&lt;S&gt;&gt;"]
     ED["Edit&lt;S&gt;<br/>cannot fail: carries the Update&lt;S&gt; directly"]
     P["FallibleEdit.Parsed<br/>from parseIfPresent"] --> FE
     I["Edit.Infallible<br/>from set, modify, …IfPresent"] --> ED
+    CH["Change<br/>from Edits.diff"] --> ED
     ED --> FE
 
     C["Edits.combine(Edit…)<br/>only pure edits fit:<br/>a FallibleEdit is a compile error"]
@@ -140,7 +142,7 @@ flowchart TD
 
     classDef tier fill:#a6d189,stroke:#40a02b,color:#232634
     classDef out fill:#a6d189,stroke:#40a02b,color:#232634
-    class FE,ED,P,I tier
+    class FE,ED,P,I,CH tier
     class C,A out
 ```
 
@@ -241,6 +243,33 @@ Where this lives: [Semantics: validate everything, then write once](#semantics-v
 
 ---
 
+## From two full values: `Edits.diff` {#from-two-full-values-editsdiff}
+
+A sparse request names the fields to write. Some writers have no such request. A form submits a whole line, and a merge re-reads the stored line and works out a new one. Each holds two full values, and still wants what the PATCH has: one update that writes only what changed, and a list of the changes for the history.
+
+`Edits.diff(prior, next, fields...)` compares the two values at each path you list. It returns one `Change` for each field that differs, in the order you listed them. Here `stored` is the line a form loaded, and `submitted` is what it sends back, with a new quantity and price. Meanwhile another writer has renamed the line, so `reRead` carries a new SKU:
+
+``` java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/optics/MultiEditBook.java:diff}}
+```
+
+A `Change` is two things at once:
+
+- **It records what changed.** `pathString()`, `before()` and `after()` are the line a history keeps, and `toString()` joins them as `quantity: 1 -> 4`. In a list over several fields the two values read as `Object`, since each change has its own type.
+- **It is a pure `Edit`** that sets `after` at its path. A list of changes goes to `Edits.combine` or `Edits.accumulate` as hand-written edits do.
+
+A sparse PATCH gets the same history by comparing the stored line with the patched one. A create has no stored value to compare with. Compare it with a default value, and expect no change for a field the default already holds.
+
+A field you leave out of the list is neither compared nor written, and nothing reports it. Keep the list beside the record, and hold it with a test that replays one value onto another.
+
+A comparison and a sparse request part on a field sent back unchanged. A request that resubmits the SKU still writes it with `setIfPresent`, over the rename. The comparison sees no difference in the SKU and leaves the rename alone.
+
+The writes still go one field at a time. For fields a constructor checks together, compare the unchecked value on each side, `bounds.get(prior)` and `bounds.get(next)`. Pass those changes to [`Edits.accumulate(bounds, …)`](#fields-a-constructor-checks-together), which builds the record once.
+
+[What a comparison promises](#what-a-comparison-promises) has its rules, and says which paths fit.
+
+---
+
 ## The fine print {#the-fine-print}
 
 ### When the constructor refuses {#when-the-constructor-refuses}
@@ -257,6 +286,22 @@ The edits validate exactly as they do in `accumulate`, and their errors are repo
 
 The edits' errors are located relative to the focus. Where the focus is a nested component rather than the source's own fields, add the component's name to each edit with `.at("band")`, so their errors and the source agree on where they are.
 
+### What a comparison promises {#what-a-comparison-promises}
+
+Three rules hold for the changes [`Edits.diff`](#from-two-full-values-editsdiff) returns. They assume paths over separate parts of the value, or one inside another. A path computed from several parts, such as a total, can compare equal while one of its terms differs, and writing that term then changes the total.
+
+| Rule | What it says |
+|---|---|
+| Replay | Applied to `prior`, the changes give every listed field its value in `next`. List every field and the result equals `next` |
+| Identity | Where every listed field compares equal there are no changes, and nothing is written |
+| Locality | Applied to any other value, the changes write the fields that differed and leave everything outside them as that value has it |
+
+The paths you list set the depth. `OrderFocus.customer()` reports a customer that differs as one change, and writes the whole customer. `OrderFocus.customer().email()` reports and writes the email alone.
+
+Each path is a `FocusPath`, which reads one value. The generated path for a collection such as a `List` or a `Set`, for an `Optional` or a `Maybe`, or for a `@Nullable` field reaches inside it, so it does not fit. Nor does the path for any other container the companion steps into, such as an `Either`. To compare such a field whole, wrap its lens from the `Lenses` class and name it, as in `FocusPath.of(OrderLenses.lines(), "lines")`. Add `@GenerateLenses` if the record lacks it. Without the name, the change has no path to report.
+
+Two values are compared with `equals`, so `40.0` and `40.00` are different `BigDecimal` prices. An array has no `equals` of its own, so keep a `List` where a field is compared.
+
 ---
 
 ~~~admonish info title="Key Takeaways"
@@ -266,10 +311,11 @@ The edits' errors are located relative to the focus. Where the focus is a nested
 * **A patch validates first, then writes once.** Validation never sees the source, and the writes run left to right only when every edit passed.
 * **Overlapping paths see earlier writes.** Fields that must change together belong in one atomic edit, such as `Lens.paired`.
 * **`Edits.accumulate(focus, …)` builds the record once.** A constructor that checks fields against each other sees only the final values, and its refusal is an `Invalid`.
+* **`Edits.diff` turns two full values into edits.** Each `Change` writes one field that differs, and records its path and both values.
 ~~~
 
 ~~~admonish info title="Hands-On Learning"
-Practise the whole model in [Tutorial 24: Multi-Edit and Sparse Updates](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/test/java/org/higherkindedj/tutorial/optics/Tutorial24_MultiEdit.java) (5 exercises): pure folds, sparse patches, and the all-errors-at-once validated PATCH.
+Practise combined edits, sparse patches and the all-errors-at-once validated PATCH in [Tutorial 24: Multi-Edit and Sparse Updates](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/test/java/org/higherkindedj/tutorial/optics/Tutorial24_MultiEdit.java) (5 exercises).
 ~~~
 
 ~~~admonish tip title="See Also"

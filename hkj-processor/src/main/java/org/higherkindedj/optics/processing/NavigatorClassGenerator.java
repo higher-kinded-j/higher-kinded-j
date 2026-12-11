@@ -20,11 +20,9 @@ import javax.lang.model.element.Modifier;
 import javax.lang.model.element.RecordComponentElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.TypeParameterElement;
-import javax.lang.model.type.ArrayType;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
-import javax.lang.model.type.WildcardType;
 import javax.lang.model.util.ElementFilter;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
@@ -36,6 +34,7 @@ import org.higherkindedj.optics.processing.WideningAnalysis.Tier;
 import org.higherkindedj.optics.processing.WideningAnalysis.Widening;
 import org.higherkindedj.optics.processing.internal.Diagnostics;
 import org.higherkindedj.optics.processing.internal.Reachability;
+import org.higherkindedj.optics.processing.internal.WrittenType;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
 
 /**
@@ -2065,25 +2064,7 @@ public class NavigatorClassGenerator {
 
   /** The first part of a type javac could not resolve, if it has one. */
   private static Optional<TypeMirror> unresolvedPart(TypeMirror type) {
-    return switch (type.getKind()) {
-      case ERROR -> Optional.of(type);
-      case DECLARED ->
-          ((DeclaredType) type)
-              .getTypeArguments().stream()
-                  .map(NavigatorClassGenerator::unresolvedPart)
-                  .flatMap(Optional::stream)
-                  .findFirst();
-      case ARRAY -> unresolvedPart(((ArrayType) type).getComponentType());
-      case WILDCARD -> {
-        WildcardType wildcard = (WildcardType) type;
-        TypeMirror bound =
-            wildcard.getExtendsBound() != null
-                ? wildcard.getExtendsBound()
-                : wildcard.getSuperBound();
-        yield bound == null ? Optional.empty() : unresolvedPart(bound);
-      }
-      default -> Optional.empty();
-    };
+    return WrittenType.partsOf(type).filter(part -> part.getKind() == TypeKind.ERROR).findFirst();
   }
 
   /**

@@ -1873,6 +1873,75 @@ class MappingProcessorRoundsTest {
             .contains("asValidatedBuild()")
             .doesNotContain("asValidatedPrism()");
       }
+
+      @Test
+      @DisplayName(
+          "a spec naming its own Impl over a type a blocked spec maps is not held back with it")
+      void aSpecNamingItsOwnImplOverABlockedSpecsTypeIsGenerated() {
+        // The box mapping reads its own Impl as written and nothing inside it, so the stamp DTO
+        // there names no pair of the stamp mapping, blocked on that Impl in its domain. The box
+        // mapping is generated in the first round, and the stamp mapping in the next.
+        Compilation compilation =
+            compile(
+                Map.of(),
+                source("Box", "public record Box<T>(String id) {}"),
+                source("BoxWire", "public record BoxWire<T>(String id) {}"),
+                source(
+                    "BoxMapping",
+                    """
+                    @GenerateMapping
+                    public interface BoxMapping<T> extends MappingSpec<Box<T>, BoxWire<T>> {
+                      default BoxMappingImpl<StampDto> helper() {
+                        return null;
+                      }
+                    }
+                    """),
+                source("Stamp", "public record Stamp<T>(String id) {}"),
+                source("StampDto", "public record StampDto(String id) {}"),
+                spec("StampMapping", "Stamp<BoxMappingImpl<StampDto>>", "StampDto"));
+
+        assertThat(compilation).succeededWithoutWarnings();
+        Assertions.assertThat(generatedSource(compilation, "BoxMappingImpl"))
+            .contains("class BoxMappingImpl<T>");
+        Assertions.assertThat(generatedSource(compilation, "StampMappingImpl"))
+            .contains("new StampDto(domain.id())");
+      }
+
+      @Test
+      @DisplayName(
+          "a spec waiting for an Impl over a type a blocked spec maps blocks no spec nesting it")
+      void aSpecWaitingForAnImplOverABlockedSpecsTypeBlocksNoSpecNestingIt() {
+        // The crate mapping waits for the slip mapping's Impl, and reads nothing inside it until
+        // that is written, so the ticket there names no pair of the slip mapping, blocked on the
+        // parcel mapping's Impl in its domain. The parcel mapping nests the crate mapping in the
+        // first round, the slip mapping is generated in the next, and the crate mapping last.
+        Compilation compilation =
+            compile(
+                Map.of(),
+                source("Slip", "public record Slip<A, B>(String id) {}"),
+                source("Ticket", "public record Ticket(String id) {}"),
+                source(
+                    "SlipMapping",
+                    """
+                    @GenerateMapping
+                    public interface SlipMapping<T>
+                        extends MappingSpec<Slip<ParcelMappingImpl, T>, Ticket> {}
+                    """),
+                source("Crate", "public record Crate(String id) {}"),
+                source("CrateDto", "public record CrateDto(String id) {}"),
+                naming("CrateMapping", "Crate", "CrateDto", "SlipMappingImpl<Ticket>"),
+                source("Parcel", "public record Parcel(String id, Crate crate) {}"),
+                source("ParcelDto", "public record ParcelDto(String id, CrateDto crate) {}"),
+                spec("ParcelMapping", "Parcel", "ParcelDto"));
+
+        assertThat(compilation).succeededWithoutWarnings();
+        Assertions.assertThat(generatedSource(compilation, "ParcelMappingImpl"))
+            .contains("CrateMappingImpl.INSTANCE.asValidatedPrism()");
+        Assertions.assertThat(generatedSource(compilation, "SlipMappingImpl"))
+            .contains("class SlipMappingImpl<T>");
+        Assertions.assertThat(generatedSource(compilation, "CrateMappingImpl"))
+            .contains("INSTANCE");
+      }
     }
 
     @Nested

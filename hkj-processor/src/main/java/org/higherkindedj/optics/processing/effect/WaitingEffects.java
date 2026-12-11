@@ -9,7 +9,6 @@ import java.util.Deque;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Stream;
 import javax.annotation.processing.RoundEnvironment;
@@ -17,15 +16,14 @@ import javax.lang.model.AnnotatedConstruct;
 import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.TypeElement;
-import javax.lang.model.type.ArrayType;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
-import javax.lang.model.type.WildcardType;
 import javax.lang.model.util.ElementFilter;
 import javax.lang.model.util.Elements;
 import org.higherkindedj.optics.processing.internal.HiddenTypes;
 import org.higherkindedj.optics.processing.internal.TypeKey;
+import org.higherkindedj.optics.processing.internal.WrittenType;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
 
 /**
@@ -170,33 +168,15 @@ final class WaitingEffects {
   }
 
   /**
-   * Every type a type names as written: the type itself, the type of each type-use annotation on
-   * it, then the parts of each type argument and enclosing type, of an array's component and of a
-   * wildcard's bound. A type variable's bounds are read where it is declared, so they are not among
-   * them.
+   * Every type a type names as written: each of its parts (see {@link WrittenType#partsOf}), with
+   * the type of each type-use annotation on that part after it.
    *
    * @param type a type a processor reads
-   * @return the type and its parts, outermost first (non-null)
+   * @return the type and its parts, each before the parts it is written from (non-null)
    */
   static Stream<TypeMirror> partsOf(TypeMirror type) {
-    Stream<TypeMirror> inner =
-        switch (type.getKind()) {
-          // javac keeps the type arguments of a type it could not resolve.
-          case DECLARED, ERROR ->
-              Stream.concat(
-                  Stream.of(((DeclaredType) type).getEnclosingType()),
-                  ((DeclaredType) type).getTypeArguments().stream());
-          case ARRAY -> Stream.of(((ArrayType) type).getComponentType());
-          case WILDCARD ->
-              Stream.of(
-                      ((WildcardType) type).getExtendsBound(),
-                      ((WildcardType) type).getSuperBound())
-                  .filter(Objects::nonNull);
-          default -> Stream.empty();
-        };
-    return Stream.concat(
-        Stream.concat(Stream.of(type), annotationTypesOf(type)),
-        inner.flatMap(WaitingEffects::partsOf));
+    return WrittenType.partsOf(type)
+        .flatMap(part -> Stream.concat(Stream.of(part), annotationTypesOf(part)));
   }
 
   /**

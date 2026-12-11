@@ -84,6 +84,7 @@
     - [Common Data Structures](optics/common_data_structure_traversals.md)
     - [Limiting Traversals](optics/limiting_traversals.md)
     - [List Decomposition](optics/list_decomposition.md)
+    - [Tree Traversals](optics/tree_traversals.md)
   - [Precision and Filtering](optics/ch3_intro.md)
     - [Filtered Optics](optics/filtered_optics.md)
     - [Indexed Optics](optics/indexed_optics.md)

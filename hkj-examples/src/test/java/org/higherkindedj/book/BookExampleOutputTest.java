@@ -175,7 +175,7 @@ class BookExampleOutputTest {
           Map.entry("MonadErrorBook", 8),
           Map.entry("MonadZeroBook", 3),
           Map.entry("MonoidBook", 7),
-          Map.entry("MultiEditBook", 5),
+          Map.entry("MultiEditBook", 8),
           Map.entry("NaturalBook", 4),
           Map.entry("NonEmptyListBook", 9),
           Map.entry("OneLinerBook", 3),

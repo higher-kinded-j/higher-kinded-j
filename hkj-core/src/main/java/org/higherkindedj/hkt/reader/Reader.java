@@ -224,13 +224,12 @@ public interface Reader<R, A> extends ReaderKind<R, A> {
    * Reader<Config, Unit> justReadConfig = getHost.asUnit();
    * }</pre>
    *
+   * <p>It goes through {@link #map}, so a long chain with {@code asUnit} calls in it is stack-safe.
+   *
    * @return A {@code Reader<R, Unit>} that reads the same environment but returns Unit
    */
   default Reader<R, Unit> asUnit() {
-    return env -> {
-      run(env);
-      return Unit.INSTANCE;
-    };
+    return map(_ -> Unit.INSTANCE);
   }
 
   /**

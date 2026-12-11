@@ -29,6 +29,14 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 `#maybe.orNull(page.previous)?.title` reads a value that may not be there, with no controller unwrapping it to `null`. The `hkj-spring/thymeleaf-example` tour shows it in a browser, with htmx.
 
 </div>
+<div class="hkj-spotlight-card">
+<span class="hkj-spotlight-chip">Optics</span>
+
+**[`Edits.diff` turns two full values into edits that say what changed](../optics/multi_edit.md#from-two-full-values-editsdiff)**
+
+`Edits.diff(stored, submitted, SKU, QUANTITY, PRICE)` gives one `Change` per field that differs. The list is the write-back for a merge after a re-read, and each change's path and two values are its audit row.
+
+</div>
 </section>
 
 ~~~admonish info title="At a glance"
@@ -40,6 +48,7 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 - **A failed `@Valid` request gets the located 422 a `Validated` gets**, and a page controller returns its `Either`.
 - **The OpenAPI document shows what each controller really sends**, error statuses included, from one module beside springdoc.
 - **A Thymeleaf template reads a `Maybe` with `#maybe`**, from one module beside Spring Boot's Thymeleaf starter.
+- **`TreeTraversals` reaches every node of a tree**, whether it is nested in a record, flat in a table's rows or behind a lookup.
 ~~~
 
 ---
@@ -57,6 +66,8 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 
 ## Optics {#optics}
 
+- **`Edits.diff` compares two full values into edits that say what changed** ([#815](https://github.com/higher-kinded-j/higher-kinded-j/issues/815)). Each field that differs becomes a `Change`: a pure `Edit` that also records its path and both values. A merge after a re-read can then share a sparse PATCH's write-back, and the changes are the audit history. See [From two full values](../optics/multi_edit.md#from-two-full-values-editsdiff).
+- **`TreeTraversals` reaches every node of a tree** ([#811](https://github.com/higher-kinded-j/higher-kinded-j/issues/811)). `nested` traverses a record that holds a list of its own type, `rows` a flat list of rows that name their parent, and `reachable` folds over the nodes a lookup reaches. None overflows the stack on a deep tree, and no cycle makes `rows` or `reachable` loop. See [Tree Traversals](../optics/tree_traversals.md).
 - **Generated optics leave off type-use annotations the classpath's version cannot take** ([#1749](https://github.com/higher-kinded-j/higher-kinded-j/issues/1749)). One leaving a member of a missing type to its default used to fail the generated file, as did one whose `@Target` leaves out `TYPE_USE` or names an `ElementType` constant this JDK lacks. Each is now left off. See [Production Readiness](../optics/production_readiness.md#build-time-impact).
 - **Generated optics leave off a type-use annotation whose class value its member no longer takes** ([#1585](https://github.com/higher-kinded-j/higher-kinded-j/issues/1585)). A record compiled against another version of the annotation, whose `Class` member now has a narrower bound, gave optics that did not compile. The annotation is now left off. A generator plugin gets the same through `GenerationContext`. See [Build-time impact](../optics/production_readiness.md#build-time-impact).
 - **`@GeneratePrisms` covers an enum whose constants have bodies** ([#1711](https://github.com/higher-kinded-j/higher-kinded-j/issues/1711)). A constant with a body makes its enum implicitly sealed, so the generated `XPrisms` class had no prisms at all. It now has one for each constant, as `@ImportOptics` already gave. `@GenerateErrorEnvelope` now refuses such an enum variant as an enum, rather than as a sub-hierarchy to flatten.
@@ -72,7 +83,7 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 - **`Par.traverse` no longer calls `toString()` on each item** ([#1729](https://github.com/higher-kinded-j/higher-kinded-j/issues/1729)). It built the message for a null task on every item, even when no task was null. An item whose `toString()` is costly or throws no longer slows or fails a traverse.
 - **A `Lazy` keeps no failure of a cancelled run** ([#1677](https://github.com/higher-kinded-j/higher-kinded-j/issues/1677)). If a timeout or a shutdown interrupted the thread working a `Lazy` out, the `Lazy` kept the `InterruptedException`, and gave it to every thread that forced it. Now a waiting thread does the work itself, and the next `force()` runs it again, as `VTask.memoize` does. See [When the work fails](../monads/lazy_monad.md#when-the-work-fails).
 - **A long chain of `IO.map`, or of `IOPath`'s `map`, `via` or `then`, runs without overflowing the stack** ([#1737](https://github.com/higher-kinded-j/higher-kinded-j/issues/1737)). Each step nested a call inside the one before, so a chain built in a loop overflowed at about 10,000 steps. A traverse over a long list into `IO` runs too.
-- **A long `Reader` or `ReaderPath` chain no longer overflows the stack** ([#1811](https://github.com/higher-kinded-j/higher-kinded-j/issues/1811)). `Reader.map` and `flatMap`, `ReaderApplicative.ap`, and `ReaderPath`'s `map`, `via`, `then`, `peek`, `zipWith` and `zipWith3` run a chain of any length in one loop, as `State` does.
+- **A long `Reader` or `ReaderPath` chain no longer overflows the stack** ([#1811](https://github.com/higher-kinded-j/higher-kinded-j/issues/1811), [#1834](https://github.com/higher-kinded-j/higher-kinded-j/issues/1834)). `Reader.map`, `flatMap` and `asUnit`, `ReaderApplicative.ap`, and `ReaderPath`'s `map`, `via`, `then`, `peek`, `zipWith` and `zipWith3` run a chain of any length in one loop, as `State` does.
 - **A long `Lazy.map` chain no longer overflows the stack** ([#1813](https://github.com/higher-kinded-j/higher-kinded-j/issues/1813)). `Lazy.map` runs in the same loop as `flatMap`, so `LazyPath`'s `map`, `peek`, `zipWith`, `zipWith3` and `then`, and `EitherT` over `Lazy`, run a chain of any length.
 
 ---
@@ -152,6 +163,7 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 | Effect Paths | A record pattern that takes `RetryEvent` apart into four components | Add a fifth, for `delaySource` | [#800](https://github.com/higher-kinded-j/higher-kinded-j/issues/800) |
 | Optics | A `@ViaConstructor` `parameterOrder` that passes another value to a constructor parameter `geteMail()` reads, or, with `-Werror`, one that leaves that parameter out | Write the order the message offers; where the constructor derives the value on purpose, annotate the lens `@SuppressWarnings("shorter-constructor")` | [#1291](https://github.com/higher-kinded-j/higher-kinded-j/issues/1291) |
 | Mapping | In Gradle's incremental build, a spec whose domain or wire type, merge source or target, or the signature of a method its `Impl` inherits names a type another processor writes, which built before without its `Impl` | Build from clean, declare that type in source, or have its processor write it in a source set of its own | [#1793](https://github.com/higher-kinded-j/higher-kinded-j/issues/1793) |
+| Optics | An exhaustive `switch` over an `Edit` or a `FallibleEdit` that names `Edit.Infallible` and has no case for `Change` | Add a case for `Change`, the edit `Edits.diff` makes, or match `Edit` itself | [#815](https://github.com/higher-kinded-j/higher-kinded-j/issues/815) |
 | Mapping | Specs naming each other's `Impl`, directly or through others, in a default method's signature or a type each maps | Use the spec interface as the type there, or move the name into a `static` method | [#1775](https://github.com/higher-kinded-j/higher-kinded-j/issues/1775) |
 
 ### Deprecated for removal in 0.8.0 {#deprecated}
