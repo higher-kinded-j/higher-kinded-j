@@ -10,7 +10,6 @@ import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
@@ -24,11 +23,9 @@ import javax.lang.model.element.AnnotationValue;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.TypeElement;
-import javax.lang.model.type.ArrayType;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
-import javax.lang.model.type.WildcardType;
 import javax.lang.model.util.ElementFilter;
 import javax.lang.model.util.Elements;
 import org.higherkindedj.optics.annotations.GenerateFocus;
@@ -42,6 +39,7 @@ import org.higherkindedj.optics.annotations.GenerateTraversals;
 import org.higherkindedj.optics.annotations.ImportOptics;
 import org.higherkindedj.optics.processing.internal.Diagnostics;
 import org.higherkindedj.optics.processing.internal.TypeKey;
+import org.higherkindedj.optics.processing.internal.WrittenType;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
 
 /**
@@ -623,36 +621,22 @@ final class WaitingOptics {
      * from a class file that carries an optics annotation.
      */
     private void written(TypeMirror type, Element member) {
-      type.getAnnotationMirrors().forEach(mirror -> annotation(mirror, member, true));
-      switch (type.getKind()) {
-        case ERROR -> {
-          String name = ((DeclaredType) type).asElement().toString();
-          if (!exempt.companion(name) && !exempt.brought().contains(name)) {
-            name(name + in());
-          }
-          // javac keeps the type arguments of a type it could not resolve.
-          ((DeclaredType) type).getTypeArguments().forEach(part -> written(part, member));
+      WrittenType.partsOf(type).forEach(part -> part(part, member));
+    }
+
+    /** One part of a type {@code member} writes (see {@link WrittenType#partsOf}). */
+    private void part(TypeMirror part, Element member) {
+      part.getAnnotationMirrors().forEach(mirror -> annotation(mirror, member, true));
+      if (part.getKind() == TypeKind.ERROR) {
+        String name = ((DeclaredType) part).asElement().toString();
+        if (!exempt.companion(name) && !exempt.brought().contains(name)) {
+          name(name + in());
         }
-        case DECLARED -> {
-          DeclaredType declared = (DeclaredType) type;
-          declared.getTypeArguments().forEach(part -> written(part, member));
-          written(declared.getEnclosingType(), member);
-          Element element = declared.asElement();
-          if (ProcessorUtils.compiledFromSource(elements, element)
-              || ProcessorUtils.readFromClassFile(elements, element) && carriesOptics(element)) {
-            next.add(element);
-          }
-        }
-        case ARRAY -> written(((ArrayType) type).getComponentType(), member);
-        case WILDCARD -> {
-          WildcardType wildcard = (WildcardType) type;
-          Stream.of(wildcard.getExtendsBound(), wildcard.getSuperBound())
-              .filter(Objects::nonNull)
-              .forEach(bound -> written(bound, member));
-        }
-        default -> {
-          // A primitive, void or none resolves by construction, and a type variable's bounds are
-          // read where it is declared.
+      } else if (part.getKind() == TypeKind.DECLARED) {
+        Element element = ((DeclaredType) part).asElement();
+        if (ProcessorUtils.compiledFromSource(elements, element)
+            || ProcessorUtils.readFromClassFile(elements, element) && carriesOptics(element)) {
+          next.add(element);
         }
       }
     }

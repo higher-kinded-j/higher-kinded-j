@@ -24,11 +24,9 @@ import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
-import javax.lang.model.type.ArrayType;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
-import javax.lang.model.type.WildcardType;
 import javax.lang.model.util.ElementFilter;
 import javax.lang.model.util.Elements;
 import org.higherkindedj.optics.annotations.MapField;
@@ -36,6 +34,7 @@ import org.higherkindedj.optics.annotations.MapKey;
 import org.higherkindedj.optics.processing.internal.Diagnostics;
 import org.higherkindedj.optics.processing.internal.HiddenTypes;
 import org.higherkindedj.optics.processing.internal.TypeKey;
+import org.higherkindedj.optics.processing.internal.WrittenType;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
 
 /**
@@ -846,38 +845,32 @@ final class WaitingSpecs {
      * One type as written in the declaration {@code site}: unresolved if any part of it is, its
      * enclosing type included, naming every declared type in it. A part javac hides is not
      * unresolved, as no round resolves it, and is kept apart (see {@link #hidden}).
+     *
+     * <p>An unresolved part is not opened: what is written inside it is read once it resolves, as
+     * classification would read it. Named sooner, a type written there would block the spec with a
+     * blocked spec mapping that type, though the spec waits for that part alone, or, where the part
+     * is its own Impl, for nothing.
      */
     private void type(TypeMirror mirror, Element site) {
-      switch (mirror.getKind()) {
-        case ERROR -> {
-          Awaited name = awaitedAs(mirror, site);
-          boolean exempt = exempt(name);
-          Optional<TypeElement> hides =
-              exempt ? Optional.empty() : HiddenTypes.hiding(mirror, this::broughtByARound);
-          hides.ifPresent(hidden::add);
-          if (!exempt && hides.isEmpty()) {
-            unresolved = true;
-            blocked |= inSides || !anImpl(name);
-            awaited.add(name);
-          }
+      WrittenType.partsOf(mirror, part -> part.getKind() != TypeKind.ERROR)
+          .forEach(part -> part(part, site));
+    }
+
+    /** One part of a type written in {@code site} (see {@link WrittenType#partsOf}). */
+    private void part(TypeMirror part, Element site) {
+      if (part.getKind() == TypeKind.ERROR) {
+        Awaited name = awaitedAs(part, site);
+        boolean exempt = exempt(name);
+        Optional<TypeElement> hides =
+            exempt ? Optional.empty() : HiddenTypes.hiding(part, this::broughtByARound);
+        hides.ifPresent(hidden::add);
+        if (!exempt && hides.isEmpty()) {
+          unresolved = true;
+          blocked |= inSides || !anImpl(name);
+          awaited.add(name);
         }
-        case DECLARED -> {
-          DeclaredType declared = (DeclaredType) mirror;
-          names.add(key(declared.asElement()));
-          declared.getTypeArguments().forEach(argument -> type(argument, site));
-          type(declared.getEnclosingType(), site);
-        }
-        case ARRAY -> type(((ArrayType) mirror).getComponentType(), site);
-        case WILDCARD -> {
-          WildcardType wildcard = (WildcardType) mirror;
-          Stream.of(wildcard.getExtendsBound(), wildcard.getSuperBound())
-              .filter(Objects::nonNull)
-              .forEach(bound -> type(bound, site));
-        }
-        default -> {
-          // A primitive, void or none resolves by construction, and a type variable's bounds are
-          // read from its declaration.
-        }
+      } else if (part.getKind() == TypeKind.DECLARED) {
+        names.add(key(((DeclaredType) part).asElement()));
       }
     }
 
