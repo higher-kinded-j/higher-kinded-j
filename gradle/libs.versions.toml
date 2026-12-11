@@ -46,6 +46,9 @@ jackson-databind-nullable = "0.2.12"
 # The 3.2.0 line targets Spring Boot 4.1; 3.2.1 moves to Spring Boot 4.2 and swagger-core 3 (Jackson 3)
 springdoc = "3.2.0"
 
+# htmx for the hkj-spring-boot-thymeleaf showcase, served from its webjar (htmx 4 swaps a 4xx response)
+htmx = "4.0.2"
+
 # JOOQ - Database access library (for spec interface examples)
 jooq = "3.21.9"
 
@@ -127,6 +130,15 @@ spring-boot-webmvc = { module = "org.springframework.boot:spring-boot-webmvc" }
 spring-boot-jackson = { module = "org.springframework.boot:spring-boot-jackson" }
 spring-boot-restclient = { module = "org.springframework.boot:spring-boot-restclient", version.ref = "spring-boot" }
 spring-boot-webmvc-test = { module = "org.springframework.boot:spring-boot-webmvc-test" }
+spring-boot-starter-thymeleaf = { module = "org.springframework.boot:spring-boot-starter-thymeleaf" }
+spring-boot-thymeleaf = { module = "org.springframework.boot:spring-boot-thymeleaf" }
+
+# Thymeleaf, at the version Spring Boot manages
+thymeleaf-spring6 = { module = "org.thymeleaf:thymeleaf-spring6" }
+
+# Web assets for the Thymeleaf showcase: htmx, and the locator that serves a webjar without its version
+webjars-htmx = { module = "org.webjars.npm:htmx.org", version.ref = "htmx" }
+webjars-locator-lite = { module = "org.webjars:webjars-locator-lite" }
 
 # Spring Framework
 spring-web = { module = "org.springframework:spring-web" }

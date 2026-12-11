@@ -295,6 +295,7 @@
 - [Spring Integration](spring/ch_intro.md)
   - [Spring Boot Integration](spring/spring_boot_integration.md)
   - [Bean Validation and Views](spring/bean_validation_and_views.md)
+  - [Thymeleaf and htmx](spring/thymeleaf_and_htmx.md)
   - [OpenAPI Documents](spring/openapi.md)
   - [Declarative HTTP Clients](spring/declarative_http_clients.md)
   - [Migrating to Functional Errors](spring/migrating_to_functional_errors.md)

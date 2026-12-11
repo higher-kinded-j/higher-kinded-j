@@ -1,0 +1,6 @@
+spring:
+  application:
+    name: hkj-thymeleaf-example
+
+server:
+  port: 8082

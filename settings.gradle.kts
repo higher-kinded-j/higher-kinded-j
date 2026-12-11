@@ -37,10 +37,12 @@ include(
     "hkj-spring:client",
     "hkj-spring:client-processor",
     "hkj-spring:openapi",
+    "hkj-spring:thymeleaf",
     "hkj-spring:starter",
     "hkj-spring:example",
     "hkj-spring:client-example",
-    "hkj-spring:effect-example"
+    "hkj-spring:effect-example",
+    "hkj-spring:thymeleaf-example"
 )
 
 // Remap plugin modules to plugins/ subdirectory
