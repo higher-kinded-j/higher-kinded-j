@@ -571,6 +571,16 @@ class TreeTraversalsTest {
     }
 
     @Test
+    @DisplayName("ends a walk where the lookup loops back, node as its own key")
+    void endsAWalkAtALoopNodeAsKey() {
+      Map<String, List<String>> looped = Map.of("a", List.of("b"), "b", List.of("c", "a"));
+      Fold<String, String> fold =
+          TreeTraversals.reachable(type -> looped.getOrDefault(type, List.of()));
+
+      assertThat(fold.getAll("a")).containsExactly("a", "b", "c");
+    }
+
+    @Test
     @DisplayName("visits a node two parents share under the first")
     void visitsASharedNodeOnce() {
       Map<String, List<String>> diamond =
@@ -608,6 +618,22 @@ class TreeTraversalsTest {
       Fold<String, String> fold =
           TreeTraversals.reachable(
               Function.identity(),
+              type -> {
+                lookedUp.add(type);
+                return childrenOf(type);
+              },
+              1);
+
+      assertThat(fold.getAll("a")).containsExactly("a", "b", "c");
+      assertThat(lookedUp).containsExactly("a");
+    }
+
+    @Test
+    @DisplayName("visits nodes up to the depth limit, node as its own key")
+    void stopsAtTheDepthLimitNodeAsKey() {
+      List<String> lookedUp = new ArrayList<>();
+      Fold<String, String> fold =
+          TreeTraversals.reachable(
               type -> {
                 lookedUp.add(type);
                 return childrenOf(type);
@@ -708,6 +734,9 @@ class TreeTraversalsTest {
           .withMessage("key must not be null");
       assertThatNullPointerException()
           .isThrownBy(() -> TreeTraversals.<String, String>reachable(Function.identity(), null))
+          .withMessage("children must not be null");
+      assertThatNullPointerException()
+          .isThrownBy(() -> TreeTraversals.<String>reachable(null))
           .withMessage("children must not be null");
     }
   }
