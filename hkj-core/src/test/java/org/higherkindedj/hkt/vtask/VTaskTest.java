@@ -704,6 +704,20 @@ class VTaskTest {
           });
     }
 
+    /** Starts a thread that interrupts {@code caller} once {@code started} is counted down. */
+    private static Thread interruptOnceStarted(Thread caller, CountDownLatch started) {
+      return Thread.ofVirtual()
+          .start(
+              () -> {
+                try {
+                  started.await();
+                  caller.interrupt();
+                } catch (InterruptedException ignored) {
+                  // not interrupted: nothing else touches this thread
+                }
+              });
+    }
+
     /** A task that throws {@code failure} when it is cancelled, as a failed rollback would. */
     private static VTask<Integer> failingOnCancellation(RuntimeException failure) {
       return VTask.of(
@@ -890,8 +904,9 @@ class VTaskTest {
 
     @Test
     @DisplayName(
-        "timeout() keeps waiting through an interrupt once the time runs out, and keeps the status")
-    void timeoutKeepsWaitingThroughALaterInterrupt() throws InterruptedException {
+        "timeout() takes an interrupt that arrives once the time has run out as part of the"
+            + " cancellation")
+    void timeoutTakesALaterInterruptAsPartOfTheCancellation() throws InterruptedException {
       CountDownLatch sawInterrupt = new CountDownLatch(1);
       CountDownLatch release = new CountDownLatch(1);
       AtomicBoolean finished = new AtomicBoolean(false);
@@ -915,21 +930,21 @@ class VTaskTest {
                     try {
                       if (sawInterrupt.await(5, TimeUnit.SECONDS)) {
                         caller.interrupt();
-                        Thread.sleep(50); // long enough for a wait that gave way to return
                       }
                     } catch (InterruptedException ignored) {
                       // not interrupted: nothing else touches this thread
-                    } finally {
-                      release.countDown();
                     }
                   });
 
       try {
+        // The task runs on the caller's thread, so the later interrupt stops its wait
         assertThatThrownBy(stubbornTask.timeout(Duration.ofMillis(20))::execute)
-            .isInstanceOf(TimeoutException.class);
-        assertThat(finished).isTrue();
-        assertThat(Thread.interrupted()).as("the interrupt status is set again").isTrue();
+            .isInstanceOf(TimeoutException.class)
+            .satisfies(e -> assertThat(e.getSuppressed()).isEmpty());
+        assertThat(finished).isFalse();
+        assertThat(Thread.interrupted()).as("no interrupt outlives the timeout").isFalse();
       } finally {
+        release.countDown();
         Thread.interrupted();
       }
       canceller.join();
@@ -1051,6 +1066,99 @@ class VTaskTest {
         Thread.interrupted();
       }
       canceller.join();
+    }
+
+    @Test
+    @DisplayName("timeout() runs the task on the caller's own thread")
+    void timeoutRunsTheTaskOnTheCallersThread() {
+      Thread caller = Thread.currentThread();
+
+      assertThat(VTask.of(Thread::currentThread).timeout(Duration.ofSeconds(1)).run())
+          .isSameAs(caller);
+    }
+
+    @Test
+    @DisplayName(
+        "timeout() throws an InterruptedException when the task ends with the interrupt status"
+            + " set")
+    void timeoutReportsATaskThatKeptTheCallersInterrupt() throws InterruptedException {
+      CountDownLatch started = new CountDownLatch(1);
+      VTask<Integer> keepsTheStatus =
+          VTask.of(
+              () -> {
+                started.countDown();
+                try {
+                  Thread.sleep(5000);
+                } catch (InterruptedException e) {
+                  Thread.currentThread().interrupt(); // keeps the status, and returns
+                }
+                return TEST_VALUE;
+              });
+      Thread caller = Thread.currentThread();
+      Thread canceller = interruptOnceStarted(caller, started);
+
+      try {
+        assertThatThrownBy(keepsTheStatus.timeout(Duration.ofSeconds(10))::execute)
+            .isExactlyInstanceOf(InterruptedException.class);
+        assertThat(Thread.interrupted()).as("the exception carries the interrupt").isFalse();
+      } finally {
+        Thread.interrupted();
+      }
+      canceller.join();
+    }
+
+    @Test
+    @DisplayName(
+        "timeout() passes the outcome through when the task swallows an interrupt of the caller")
+    void timeoutPassesTheOutcomeOfATaskThatSwallowedTheInterrupt() throws InterruptedException {
+      CountDownLatch started = new CountDownLatch(1);
+      VTask<Integer> swallows =
+          VTask.of(
+              () -> {
+                started.countDown();
+                try {
+                  Thread.sleep(5000);
+                } catch (InterruptedException swallowed) {
+                  // leaves no sign of the interrupt
+                }
+                return TEST_VALUE;
+              });
+      Thread caller = Thread.currentThread();
+      Thread canceller = interruptOnceStarted(caller, started);
+
+      try {
+        assertThat(swallows.timeout(Duration.ofSeconds(10)).run()).isEqualTo(TEST_VALUE);
+      } finally {
+        Thread.interrupted();
+      }
+      canceller.join();
+    }
+
+    @Test
+    @DisplayName("timeout() reads an InterruptedException inside task wrappers as an interrupt")
+    void timeoutReadsAWrappedInterruptAsAnInterrupt() {
+      VTaskExecutionException wrapped =
+          new VTaskExecutionException(new InterruptedException("wrapped"));
+
+      assertThatThrownBy(VTask.<Integer>fail(wrapped).timeout(Duration.ofSeconds(1))::execute)
+          .isExactlyInstanceOf(InterruptedException.class)
+          .satisfies(e -> assertThat(e.getSuppressed()).isEmpty());
+      assertThat(Thread.interrupted()).isFalse();
+    }
+
+    @Test
+    @DisplayName("timeout() passes a wrapper whose cause is itself through as thrown")
+    void timeoutPassesACyclicWrapperThrough() {
+      VTaskExecutionException cyclic =
+          new VTaskExecutionException(new IOException("cyclic cause")) {
+            @Override
+            public synchronized Throwable getCause() {
+              return this;
+            }
+          };
+
+      assertThatThrownBy(VTask.<Integer>fail(cyclic).timeout(Duration.ofSeconds(1))::execute)
+          .isSameAs(cyclic);
     }
 
     @Test
