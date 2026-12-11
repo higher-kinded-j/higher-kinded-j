@@ -35,8 +35,8 @@ import org.junit.jupiter.api.Test;
  * <p>Java idiom anchor:
  *
  * <ul>
- *   <li>{@code Scope.allSucceed()} ↔ {@code StructuredTaskScope.ShutdownOnFailure}.
- *   <li>{@code Scope.anySucceed()} ↔ {@code ShutdownOnSuccess}.
+ *   <li>{@code Scope.allSucceed()} ↔ {@code StructuredTaskScope.Joiner.allSuccessfulOrThrow()}.
+ *   <li>{@code Scope.anySucceed()} ↔ {@code Joiner.anySuccessfulResultOrThrow()}.
  *   <li>{@code Scope.firstComplete()} ↔ "winner takes all" race semantics.
  *   <li>{@code Scope.accumulating()} ↔ {@code allOf} that keeps both successes and failures.
  * </ul>

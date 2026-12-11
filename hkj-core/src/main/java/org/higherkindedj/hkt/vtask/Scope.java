@@ -40,7 +40,7 @@ import org.jspecify.annotations.Nullable;
  *     .join();
  *
  * // Accumulate all errors (doesn't fail-fast)
- * VTask<Validated<List<Error>, List<User>>> validated = Scope.<User>accumulating(Error::from)
+ * VTask<Validated<List<Error>, List<User>>> validated = Scope.<Error, User>accumulating(Error::from)
  *     .fork(validateUser(user1))
  *     .fork(validateUser(user2))
  *     .fork(validateUser(user3))

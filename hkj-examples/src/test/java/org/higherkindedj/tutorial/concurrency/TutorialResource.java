@@ -27,9 +27,9 @@ import org.junit.jupiter.api.Test;
  * one. Manual try/finally is even worse.
  *
  * <p>{@link Resource} captures the acquire-use-release lifecycle as a value. Release is guaranteed
- * on success, on exception, and on cancellation. Resources compose with {@code flatMap}
- * (sequential) and {@code and()} (parallel), with LIFO release ordering so dependent resources are
- * released correctly.
+ * on success, on exception, and on cancellation. Resources compose with {@code flatMap} (when the
+ * second needs the first) and {@code and()} (independent, acquired one after the other), with LIFO
+ * release ordering so dependent resources are released correctly.
  *
  * <p>Java idiom anchor:
  *
@@ -38,8 +38,8 @@ import org.junit.jupiter.api.Test;
  *   <li>{@code resource.use(fn)} ↔ the body of the try block.
  *   <li>{@code resourceA.flatMap(a -> resourceB(a))} ↔ nested try-with-resources where the inner
  *       resource depends on the outer.
- *   <li>{@code resourceA.and(resourceB)} ↔ acquiring two independent resources in parallel and
- *       releasing both regardless of which body finishes first.
+ *   <li>{@code resourceA.and(resourceB)} ↔ acquiring two independent resources, one after the
+ *       other, and releasing both in reverse order.
  * </ul>
  *
  * <p>Prerequisites: complete {@code TutorialVTask} and {@code TutorialScope} first.
@@ -239,8 +239,8 @@ public class TutorialResource {
     /**
      * Exercise 6: Combine independent resources with and()
      *
-     * <p>The and() method combines two independent resources into a tuple. Both are acquired and
-     * released independently, with LIFO release order.
+     * <p>The and() method combines two independent resources into a tuple. They are acquired one
+     * after the other and released in reverse order (LIFO).
      *
      * <p>Task: Combine two resources and use them together
      */

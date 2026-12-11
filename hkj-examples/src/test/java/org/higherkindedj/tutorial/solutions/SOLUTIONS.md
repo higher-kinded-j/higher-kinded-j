@@ -12,12 +12,12 @@ The solution files mirror the structure of the tutorial files, but with all `ans
 
 | Directory | Solutions | Matches tutorial directory |
 |-----------|-----------|----------------------------|
-| `coretypes/` | 11 | `tutorial/coretypes/` |
+| `coretypes/` | 14 | `tutorial/coretypes/` |
 | `effect/` | 2 | `tutorial/effect/` |
 | `transformers/` | 4 | `tutorial/transformers/` |
-| `concurrency/` | 8 | `tutorial/concurrency/` |
-| `optics/` | 20 | `tutorial/optics/` |
-| `expression/` | 4 | `tutorial/expression/` |
+| `concurrency/` | 10 | `tutorial/concurrency/` |
+| `optics/` | 29 | `tutorial/optics/` |
+| `expression/` | 5 | `tutorial/expression/` |
 | `context/` | 6 | `tutorial/context/` |
 | `effecthandlers/` | 6 | `tutorial/effecthandlers/` |
 | `resilience/` | 4 | `tutorial/resilience/` |
@@ -25,7 +25,7 @@ The solution files mirror the structure of the tutorial files, but with all `ans
 Each solution file:
 - Has the same structure as the corresponding tutorial
 - Contains complete, tested code for all exercises
-- Includes commentary on the idiomatic choice, alternatives, and common wrong attempts (rolling out across journeys; see the foundations pilot for the format)
+- Includes commentary on the idiomatic choice, alternatives, and common wrong attempts (see [`solutions_guide.md`](../../../../../../../../../hkj-book/src/tutorials/solutions_guide.md) for the format)
 
 ## How to Use Solutions
 
