@@ -130,11 +130,11 @@ public final class MultiEditBook {
     // ANCHOR_END: focus
     System.out.println(moved);
 
+    // ANCHOR: diff
     LineItem stored = new LineItem("LAMP", 1, new BigDecimal("40.00"));
     LineItem submitted = new LineItem("LAMP", 4, new BigDecimal("45.00"));
-    LineItem reRead = new LineItem("LAMP-B", 1, new BigDecimal("40.00"));
+    LineItem reRead = new LineItem("LAMP-B", 1, new BigDecimal("40.00")); // renamed meanwhile
 
-    // ANCHOR: diff
     List<Change<LineItem, ?>> changes = Edits.diff(stored, submitted, SKU, QUANTITY, PRICE);
     // [quantity: 1 -> 4, price: 40.00 -> 45.00]
 

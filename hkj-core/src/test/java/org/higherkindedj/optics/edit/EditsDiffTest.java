@@ -144,6 +144,17 @@ class EditsDiffTest {
     }
 
     @Test
+    @DisplayName("should report an array as changed unless both sides hold the same one")
+    void shouldCompareAnArrayByIdentity() {
+      record Blob(byte[] bytes) {}
+      FocusPath<Blob, byte[]> bytes = FocusPath.of(Lens.of(Blob::bytes, (_, b) -> new Blob(b)));
+      byte[] shared = {1, 2};
+
+      assertThat(Edits.diff(new Blob(shared), new Blob(shared), bytes)).isEmpty();
+      assertThat(Edits.diff(new Blob(shared), new Blob(shared.clone()), bytes)).hasSize(1);
+    }
+
+    @Test
     @DisplayName("should report a field listed twice, twice")
     void shouldReportAFieldListedTwiceTwice() {
       Order next = new Order(PRIOR.contact(), "X", 1, PRIOR.tags());

@@ -287,10 +287,10 @@ public final class Edits {
    *       next}. When the fields cover every component, {@code u.apply(prior)} equals {@code next}.
    *   <li><b>Identity.</b> {@code diff(s, s, fields)} is empty, and its update returns its source
    *       as it is.
-   *   <li><b>Locality.</b> On any source, {@code u} writes each field that differs and leaves
-   *       everything that field does not contain as the source has it. A path writes its whole
-   *       focus: {@code OrderFocus.customer()} writes the customer {@code next} has, over an email
-   *       the source changed since.
+   *   <li><b>Locality.</b> On any source, {@code u} writes the fields that differ and leaves
+   *       everything outside them as the source has it. A path writes its whole focus: {@code
+   *       OrderFocus.customer()} writes the customer {@code next} has, over an email the source
+   *       changed since.
    * </ul>
    *
    * <p>A component missing from {@code fields} is neither compared nor written, and nothing reports
@@ -309,10 +309,13 @@ public final class Edits {
    * comparison is the depth of the paths: {@code OrderFocus.customer()} reports a customer that
    * differs as one change, while {@code OrderFocus.customer().email()} reports the email alone.
    *
-   * <p>A field is a {@link FocusPath}, which reads exactly one value. The path a generated
-   * companion gives a {@code List}, an {@code Optional} or a nullable component reaches inside it,
-   * and is not a {@code FocusPath}. To compare such a component whole, wrap its lens with its name:
-   * {@code FocusPath.of(lens, "lines")}. Without the name the change has no path to report.
+   * <p>A field is a {@link FocusPath}, which reads exactly one value. The path a
+   * {@code @GenerateFocus} companion gives a collection such as a {@code List} or a {@code Set}, an
+   * optional container such as an {@code Optional} or a {@code Maybe}, or a component annotated
+   * {@code @Nullable} reaches inside it, and is not a {@code FocusPath}. To compare such a
+   * component whole, wrap its lens with its name: {@code FocusPath.of(OrderLenses.lines(),
+   * "lines")}. The companion exposes no such lens, so take it from {@code @GenerateLenses} or write
+   * a {@code Lens.of}. Without the name the change has no path to report.
    *
    * <p>The writes go one field at a time, so a record whose constructor checks its fields against
    * each other can refuse a value the fold passes through. Compare the foci instead, and write them

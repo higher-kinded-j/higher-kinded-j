@@ -37,7 +37,7 @@ The `org.higherkindedj.optics.edit` package folds all of that into two operation
 | `Edits.combine(...)` | every edit is always safe (no validation) | one reusable `Update<S>` |
 | `Edits.accumulate(...)` | some edits validate their input (a REST `PATCH`) | a patch you apply to get `Validated<NonEmptyList<FieldError>, S>` |
 
-Those are the whole API for a request, with one more form of `accumulate` for [fields a constructor checks together](#fields-a-constructor-checks-together). When you hold two full values and no request, [`Edits.diff`](#from-two-full-values-editsdiff) makes the edits for either. The rest of this page is how each one behaves, and how the compiler keeps a validating edit from slipping into `combine` by accident.
+Those are the whole API for a request, with one more form of `accumulate` for [fields a constructor checks together](#fields-a-constructor-checks-together). When you hold two full values and no request, [`Edits.diff`](#from-two-full-values-editsdiff) makes the edits that either entry point takes. The rest of this page is how each one behaves, and how the compiler keeps a validating edit from slipping into `combine` by accident.
 
 ---
 
@@ -247,7 +247,7 @@ Where this lives: [Semantics: validate everything, then write once](#semantics-v
 
 A sparse request names the fields to write. Some writers have no such request. A form submits a whole line, and a merge re-reads the stored line and works out a new one. Each holds two full values, and still wants what the PATCH has: one update that writes only what changed, and a list of the changes for the history.
 
-`Edits.diff(prior, next, fields...)` compares the two values at each path you list. It returns one `Change` for each field that differs, in the order you listed them. Here a form submits a whole line, with a new quantity and price. Meanwhile another writer has renamed the stored line, so `reRead` carries a new SKU:
+`Edits.diff(prior, next, fields...)` compares the two values at each path you list. It returns one `Change` for each field that differs, in the order you listed them. Here `stored` is the line a form loaded, and `submitted` is what it sends back, with a new quantity and price. Meanwhile another writer has renamed the line, so `reRead` carries a new SKU:
 
 ``` java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/optics/MultiEditBook.java:diff}}
@@ -260,27 +260,13 @@ A `Change` is two things at once:
 
 A sparse PATCH gets the same history by comparing the stored line with the patched one. A create has no stored value to compare with. Compare it with a default value, and expect no change for a field the default already holds.
 
-Three rules hold for the changes:
-
-| Rule | What it says |
-|---|---|
-| Replay | Applied to `prior`, the changes give every listed field its value in `next`. List every field and the result equals `next` |
-| Identity | Two equal values give no changes, and nothing is written |
-| Locality | Applied to any other value, the changes write the fields that differed and leave what those fields do not contain as that value has it |
-
 A field you leave out of the list is neither compared nor written, and nothing reports it. Keep the list beside the record, and hold it with a test that replays one value onto another.
 
-Locality is where a comparison and a sparse request part. A request that sends the SKU back unchanged still writes it with `setIfPresent`, over the rename. The comparison sees no difference in the SKU and leaves the rename alone.
+A comparison and a sparse request part on a field sent back unchanged. A request that resubmits the SKU still writes it with `setIfPresent`, over the rename. The comparison sees no difference in the SKU and leaves the rename alone.
 
-~~~admonish note title="How deep, and how equal"
-The paths you list set the depth. `OrderFocus.customer()` reports a customer that differs as one change, and writes the whole customer. `OrderFocus.customer().email()` reports and writes the email alone.
+The writes still go one field at a time. For fields a constructor checks together, compare the unchecked value on each side, `bounds.get(prior)` and `bounds.get(next)`. Pass those changes to [`Edits.accumulate(bounds, …)`](#fields-a-constructor-checks-together), which builds the record once.
 
-Each path is a `FocusPath`, which reads one value. The generated path for a `List`, an `Optional` or a nullable field reaches inside it, so it does not fit. To compare such a field whole, wrap its lens and name it, as in `FocusPath.of(lens, "lines")`. Without the name, the change has no path to report.
-
-Two values are compared with `equals`, so `40.0` and `40.00` are different `BigDecimal` prices. An array has no `equals` of its own, so keep a `List` where a field is compared.
-~~~
-
-The writes still go one field at a time. For fields a constructor checks together, compare the two unchecked values instead, such as two `Bounds`, and pass the changes to [`Edits.accumulate(focus, …)`](#fields-a-constructor-checks-together).
+[What a comparison promises](#what-a-comparison-promises) has its rules, and says which paths fit.
 
 ---
 
@@ -300,6 +286,22 @@ The edits validate exactly as they do in `accumulate`, and their errors are repo
 
 The edits' errors are located relative to the focus. Where the focus is a nested component rather than the source's own fields, add the component's name to each edit with `.at("band")`, so their errors and the source agree on where they are.
 
+### What a comparison promises {#what-a-comparison-promises}
+
+Three rules hold for the changes [`Edits.diff`](#from-two-full-values-editsdiff) returns:
+
+| Rule | What it says |
+|---|---|
+| Replay | Applied to `prior`, the changes give every listed field its value in `next`. List every field and the result equals `next` |
+| Identity | Two equal values give no changes, and nothing is written |
+| Locality | Applied to any other value, the changes write the fields that differed and leave everything outside them as that value has it |
+
+The paths you list set the depth. `OrderFocus.customer()` reports a customer that differs as one change, and writes the whole customer. `OrderFocus.customer().email()` reports and writes the email alone.
+
+Each path is a `FocusPath`, which reads one value. The generated path for a collection such as a `List` or a `Set`, for an `Optional` or a `Maybe`, or for a `@Nullable` field reaches inside it, so it does not fit. To compare such a field whole, wrap its lens from the `Lenses` class and name it, as in `FocusPath.of(OrderLenses.lines(), "lines")`. Add `@GenerateLenses` if the record lacks it. Without the name, the change has no path to report.
+
+Two values are compared with `equals`, so `40.0` and `40.00` are different `BigDecimal` prices. An array has no `equals` of its own, so keep a `List` where a field is compared.
+
 ---
 
 ~~~admonish info title="Key Takeaways"
@@ -313,7 +315,7 @@ The edits' errors are located relative to the focus. Where the focus is a nested
 ~~~
 
 ~~~admonish info title="Hands-On Learning"
-Practise combined edits, sparse patches and the validated PATCH in [Tutorial 24: Multi-Edit and Sparse Updates](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/test/java/org/higherkindedj/tutorial/optics/Tutorial24_MultiEdit.java) (5 exercises): pure folds, sparse patches, and the all-errors-at-once validated PATCH.
+Practise combined edits, sparse patches and the all-errors-at-once validated PATCH in [Tutorial 24: Multi-Edit and Sparse Updates](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/test/java/org/higherkindedj/tutorial/optics/Tutorial24_MultiEdit.java) (5 exercises).
 ~~~
 
 ~~~admonish tip title="See Also"

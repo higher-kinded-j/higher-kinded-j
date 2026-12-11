@@ -69,16 +69,19 @@ public record Change<S, A extends @Nullable Object>(FocusPath<S, A> path, A befo
    */
   @Override
   public Update<S> toUpdate() {
-    // Locals, so the update holds the path and the value it writes and not this change's before.
-    FocusPath<S, A> target = path;
-    A value = after;
-    return source -> target.set(value, source);
+    return write(path, after);
+  }
+
+  // Static, so the update holds the path and the value it writes and not this change's before.
+  private static <S, A extends @Nullable Object> Update<S> write(FocusPath<S, A> path, A value) {
+    return source -> path.set(value, source);
   }
 
   /**
    * {@inheritDoc}
    *
-   * <p>A change carries no errors, so this returns {@code this}, still a {@code Change}.
+   * <p>A change carries no errors, so this returns {@code this}, still a {@code Change}: {@link
+   * #pathString()} is the path's own and does not gain the label.
    */
   @Override
   public Change<S, A> at(String label) {
