@@ -782,13 +782,14 @@ public final class EitherPath<E, A> implements Recoverable<EitherPath<? extends 
    * as a payment that reached the gateway, so the {@code Left} means its outcome is unknown, not
    * that it did not happen, and it does not carry a failure the step threw while it stopped, such
    * as a failed rollback. A {@code TimeoutException} thrown by code <em>inside</em> the step is
-   * indistinguishable from the budget running out, so it is also mapped to {@code onTimeout}; and
-   * the step runs on a fresh virtual thread, so caller {@code ThreadLocal}s and {@code ScopedValue}
-   * bindings are not visible inside it. An interrupt of the caller is passed on to the step: once
-   * the step stops, this method throws a {@code VTaskExecutionException} wrapping the {@code
-   * InterruptedException}, with the interrupt status set. For a step that cannot stop at once, use
-   * a {@link VResultPath} and {@code detachOnCancel().withTimeout(duration, onTimeout)}, which
-   * gives the typed timeout when the budget runs out.
+   * indistinguishable from the budget running out, so it is also mapped to {@code onTimeout}. The
+   * step runs on the caller's thread, so the caller's {@code ThreadLocal}s and {@code ScopedValue}
+   * bindings are visible inside it. An interrupt of the caller reaches the step: once the step
+   * stops, this method throws a {@code VTaskExecutionException} wrapping the {@code
+   * InterruptedException} that {@link VTask#timeout} reports, with the interrupt status set. For a
+   * step that cannot stop at once, use a {@link VResultPath} and {@code
+   * detachOnCancel().withTimeout(duration, onTimeout)}, which gives the typed timeout when the
+   * budget runs out.
    *
    * @param step the computation to bound; must not be null
    * @param duration the time budget; must not be null
@@ -830,8 +831,8 @@ public final class EitherPath<E, A> implements Recoverable<EitherPath<? extends 
    * <p>The breaker also applies its configured per-call budget ({@code
    * CircuitBreakerConfig.callTimeout()}, 10 seconds by default): a step slower than that - even one
    * that would have produced a {@code Left} - counts as a breaker failure and surfaces as a {@code
-   * VTaskExecutionException} wrapping the checked {@code TimeoutException}. The step runs on a
-   * fresh virtual thread (see the {@link #withTimeout(Supplier, Duration, Supplier)} caveats).
+   * VTaskExecutionException} wrapping the checked {@code TimeoutException}. The step runs on the
+   * caller's thread (see the {@link #withTimeout(Supplier, Duration, Supplier)} caveats).
    *
    * @param step the computation to protect; must not be null
    * @param circuitBreaker the (shareable) breaker; must not be null
@@ -891,8 +892,8 @@ public final class EitherPath<E, A> implements Recoverable<EitherPath<? extends 
    * Executes the step through the bulkhead, bounding how many callers run it concurrently. A caller
    * that finds no permit free <em>waits</em> up to the bulkhead's configured {@code waitTimeout} (5
    * seconds by default) before {@link BulkheadFullException} propagates; use {@link
-   * #withBulkhead(Supplier, Bulkhead, Function)} to keep the rejection on the typed channel. Unlike
-   * the breaker, the step runs on the caller's thread.
+   * #withBulkhead(Supplier, Bulkhead, Function)} to keep the rejection on the typed channel. The
+   * step runs on the caller's thread.
    *
    * @param step the computation to protect; must not be null
    * @param bulkhead the (shareable) bulkhead; must not be null

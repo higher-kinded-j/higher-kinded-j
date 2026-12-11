@@ -88,15 +88,15 @@ public final class Bulkhead {
    * <p>A guard of this bulkhead that a call reaches again while it holds a permit runs on that
    * permit, without waiting. A repository and the service that calls it may each guard one
    * dependency with this bulkhead, as in {@code io.withBulkhead(b).map(f).withBulkhead(b)}, and the
-   * call takes one permit. That holds on the call's own thread, and inside a {@link VTask#timeout},
-   * a {@link CircuitBreaker}'s call timeout included, since the call does nothing else until the
-   * timed task stops. A thread that runs beside the call takes a permit of its own, so the bulkhead
-   * still bounds how many run at once. That covers a thread the call starts, as {@code Par}, {@code
-   * Scope}, {@code parEvalMap} and {@link VTask#runAsync} do, and one that runs a task detached
-   * with {@link VTask#detachOnCancel}, which a circuit breaker asks for around a call that can
-   * hang. The call keeps its own permit while it waits for such a thread. So once calls hold every
-   * permit, each of their guarded forks waits {@code waitTimeout} and is turned away, whatever
-   * {@code maxConcurrent} is. Guard the forks, not the call that starts them.
+   * call takes one permit. That holds on the call's own thread, which is where a {@link
+   * VTask#timeout} runs its task, a {@link CircuitBreaker}'s call timeout included. A thread that
+   * runs beside the call takes a permit of its own, so the bulkhead still bounds how many run at
+   * once. That covers a thread the call starts, as {@code Par}, {@code Scope}, {@code parEvalMap}
+   * and {@link VTask#runAsync} do, and one that runs a task detached with {@link
+   * VTask#detachOnCancel}, which a circuit breaker asks for around a call that can hang. The call
+   * keeps its own permit while it waits for such a thread. So once calls hold every permit, each of
+   * their guarded forks waits {@code waitTimeout} and is turned away, whatever {@code
+   * maxConcurrent} is. Guard the forks, not the call that starts them.
    *
    * @param task the task to protect; must not be null
    * @param <A> the result type

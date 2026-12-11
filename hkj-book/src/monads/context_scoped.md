@@ -24,7 +24,7 @@ Hooper will not accept the coroner's ruling: something did this, and he means to
 ~~~admonish info title="What You'll Learn"
 - Say what a `ScopedValue` changes about request context kept in a `ThreadLocal`
 - Read a trace id with `Context.asks`, and bind it with `ScopedValue.where` around running the task, not building it
-- Say which threads see a binding: those `Par` and `Scope` fork do, and the one `VTask.timeout` starts does not
+- Say which tasks see a binding: the forks of `Par` and `Scope`, and a timeout's task, see it; the thread `detachOnCancel` starts does not
 - Read keys of different types together, and give a default for a key nobody bound
 - Use `Context` in generic code through its `Monad` instance
 ~~~
@@ -93,7 +93,7 @@ import org.higherkindedj.hkt.vtask.VTask;
 
 ## Which threads see a binding {#which-threads-see-a-binding}
 
-A binding belongs to the thread that runs the task, and to the threads a `StructuredTaskScope` forks from it. [`Par`](vtask_monad.md#parallel-composition-with-par) and [`Scope`](vtask_scope.md) open their scope on the thread that runs the task, so the tasks they fork see its bindings. `VTask.timeout` runs its task on a new virtual thread, which does not. `Par` and `Scope` are built on Java 25's structured concurrency API, a preview feature, so code that names them needs `--enable-preview`, as [On a `VTaskPath`](vtask_monad.md#on-a-vtaskpath) explains.
+A binding belongs to the thread that runs the task, and to the threads a `StructuredTaskScope` forks from it. [`Par`](vtask_monad.md#parallel-composition-with-par) and [`Scope`](vtask_scope.md) open their scope on the thread that runs the task, so the tasks they fork see its bindings. `VTask.timeout` runs its task on the thread that runs the timeout, so a timeout or a circuit breaker keeps a request's context, and the caller's `ThreadLocal`s too. `detachOnCancel` runs its task on a new virtual thread, not a fork of a structured scope, so it does not see them. `Par` and `Scope` are built on Java 25's structured concurrency API, a preview feature, so code that names them needs `--enable-preview`, as [On a `VTaskPath`](vtask_monad.md#on-a-vtaskpath) explains.
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/context/ContextBook.java:forks}}
@@ -102,25 +102,27 @@ A binding belongs to the thread that runs the task, and to the threads a `Struct
 ```mermaid
 flowchart TB
     accTitle: Which threads see a ScopedValue binding
-    accDescr: A call binds TRACE_ID to req-7 and runs a task. The thread running the task sees req-7. Par, Scope and parEvalMap fork their tasks in a structured scope opened on that thread, so each fork sees req-7 too. VTask.timeout starts a virtual thread of its own, where TRACE_ID is not bound.
+    accDescr: A call binds TRACE_ID to req-7 and runs a task. The thread running the task sees req-7, and so does a task VTask.timeout runs, since it runs on that thread. Par, Scope and parEvalMap fork their tasks in a structured scope opened on that thread, so each fork sees req-7 too. detachOnCancel starts a virtual thread of its own, where TRACE_ID is not bound.
     bind["ScopedValue.where(TRACE_ID, req-7)<br/>.call(task::runSafe)"]
     running["the thread running the task<br/>sees req-7"]
     forking["Par, Scope, parEvalMap<br/>fork in a StructuredTaskScope"]
     fork1["fork: sees req-7"]
     fork2["fork: sees req-7"]
-    own["VTask.timeout<br/>starts a thread of its own"]
+    timed["VTask.timeout<br/>runs its task on that thread: sees req-7"]
+    own["detachOnCancel<br/>starts a thread of its own"]
     unbound["that thread: TRACE_ID not bound"]
     bind --> running
     running --> forking
     forking --> fork1
     forking --> fork2
+    running --> timed
     running --> own
     own --> unbound
     classDef domain fill:#a6d189,stroke:#40a02b,color:#232634
     classDef step fill:#8caaee,stroke:#1e66f5,color:#232634
     classDef error fill:#e78284,stroke:#d20f39,color:#232634
     class bind,forking,own step
-    class running,fork1,fork2 domain
+    class running,fork1,fork2,timed domain
     class unbound error
 ```
 
@@ -131,13 +133,14 @@ The diagram shows the binding reaching every thread forked by a structured scope
 | `Par`: `map2`, `map3`, `zip`, `zip3`, `all`, `traverse`, `race` | Yes |
 | `Scope`: `allSucceed`, `anySucceed`, `firstComplete`, `accumulating`, then `join`, with or without the scope's own `timeout` | Yes |
 | `VStreamPar.parEvalMap` | Yes |
-| `VTask.timeout`, `detachOnCancel` and `runAsync` | No: each runs its task on a thread of its own |
+| `VTask.timeout` | Yes: it runs its task on the thread that runs the timeout |
+| `VTaskPath.timeout` and `withTimeout`, and `Resilience.builder(task).withTimeout(duration)` | Yes: they run the task through `VTask.timeout` |
+| `CircuitBreaker.protect`, and `VTaskPath.withCircuitBreaker` | Yes: each call runs under the breaker's `callTimeout`, through `VTask.timeout` |
+| `detachOnCancel` and `runAsync` | No: each runs its task on a thread of its own, which may outlive the caller |
 | `VStreamPar.parEvalMapUnordered` | No: it runs its tasks, and reads the source, on threads of its own |
 | `VStreamPar.merge` of two or more streams | No: it reads each stream on a thread of its own |
-| `VTaskPath.timeout` and `withTimeout`, and `Resilience.builder(task).withTimeout(duration)` | No: they run the task through `VTask.timeout` |
-| `CircuitBreaker.protect`, and `VTaskPath.withCircuitBreaker` | No: each call runs under the breaker's `callTimeout`, through `VTask.timeout` |
 
-To carry a value onto a thread that does not see it, read it on the thread that runs the task, then bind it again inside the task that `timeout` runs:
+To carry a value onto a thread that does not see it, read it on the thread that runs the task, then bind it again inside the task that `detachOnCancel` runs:
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/context/ContextBook.java:carry}}
@@ -147,7 +150,7 @@ To carry a value onto a thread that does not see it, read it on the thread that 
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/context/ContextBook.java:carry_outcome}}
 ```
 
-`timedWithTrace` carries `TRACE_ID` alone. A step that reads another key needs that key read and bound again in the same way.
+`detachedWithTrace` carries `TRACE_ID` alone. A step that reads another key needs that key read and bound again in the same way.
 
 ## Several keys {#several-keys}
 

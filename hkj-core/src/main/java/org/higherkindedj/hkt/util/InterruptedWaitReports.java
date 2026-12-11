@@ -9,8 +9,12 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Remembers the wait reports made while one timed task stops. The timeout starts cancellation
- * before interrupting its worker. The worker binds this collector so it and its structured forks
- * can record the exact exception objects for the timeout to recognise.
+ * before it interrupts the task. The timeout binds this collector around the task, so that the task
+ * and its structured forks can record the exact exception objects for the timeout to recognise.
+ *
+ * <p>A timed task runs on its caller's thread, so a timeout nested in another is interrupted by the
+ * enclosing one's cancellation, not by a cancellation of its own. A collector therefore also counts
+ * as cancelling once the collector bound where it was made, if any, is cancelling.
  *
  * <p>Shared by the timeout and resilience packages within this module.
  */
@@ -18,7 +22,21 @@ public final class InterruptedWaitReports {
   private static final ScopedValue<InterruptedWaitReports> CURRENT = ScopedValue.newInstance();
 
   private final Set<Throwable> reports = Collections.newSetFromMap(new IdentityHashMap<>(1));
-  private boolean cancelling;
+  private final @Nullable InterruptedWaitReports enclosing;
+  private volatile boolean cancelling;
+
+  private InterruptedWaitReports(@Nullable InterruptedWaitReports enclosing) {
+    this.enclosing = enclosing;
+  }
+
+  /**
+   * Makes a collector for a timed task, inside the one bound on the current thread, if any.
+   *
+   * @return a collector that is not cancelling yet
+   */
+  public static InterruptedWaitReports forTimedTask() {
+    return new InterruptedWaitReports(CURRENT.isBound() ? CURRENT.get() : null);
+  }
 
   /**
    * Runs the timed work with this collector in scope.
@@ -34,8 +52,8 @@ public final class InterruptedWaitReports {
     return ScopedValue.where(CURRENT, this).call(work::get);
   }
 
-  /** Lets the timed worker start recording reports before it receives the cancellation. */
-  public synchronized void beginCancellation() {
+  /** Lets the timed task start recording reports before it receives the cancellation. */
+  public void beginCancellation() {
     cancelling = true;
   }
 
@@ -54,9 +72,20 @@ public final class InterruptedWaitReports {
   }
 
   private synchronized void recordIfCancelling(Throwable report) {
-    if (cancelling) {
+    if (isCancelling()) {
       reports.add(report);
     }
+  }
+
+  private boolean isCancelling() {
+    for (InterruptedWaitReports collector = this;
+        collector != null;
+        collector = collector.enclosing) {
+      if (collector.cancelling) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /**

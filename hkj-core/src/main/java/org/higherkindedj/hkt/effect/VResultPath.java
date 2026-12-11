@@ -815,10 +815,10 @@ public final class VResultPath<E, A>
    * does not carry a failure the computation threw while it stopped, such as a failed rollback. A
    * {@code TimeoutException} thrown by code <em>inside</em> the pipeline is indistinguishable from
    * the budget running out, so it is also mapped to {@code onTimeout}. An interrupt of the caller
-   * is passed on to the computation, and its {@code InterruptedException} is thrown once the
-   * computation stops; it is not mapped to {@code onTimeout}. To give the typed timeout when the
-   * budget runs out instead, whether or not the computation can stop at once, time out {@link
-   * #detachOnCancel()}.
+   * reaches the computation, and the {@code InterruptedException} {@link VTask#timeout} reports is
+   * thrown once the computation stops; it is not mapped to {@code onTimeout}, unless the time ran
+   * out before the computation stopped. To give the typed timeout when the budget runs out instead,
+   * whether or not the computation can stop at once, time out {@link #detachOnCancel()}.
    *
    * @param duration the time budget; must not be null
    * @param onTimeout supplies the typed error for the timeout case; must not be null, and must not

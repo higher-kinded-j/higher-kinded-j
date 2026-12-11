@@ -296,11 +296,30 @@ class TimeoutInterruptionTest {
   }
 
   @Test
+  @DisplayName("A caller interrupt that stops a timed retry keeps the retry's report whole")
+  void callerInterruptKeepsTheReportWhole() throws Exception {
+    IOException last = new IOException("connection reset");
+
+    Observed observed =
+        interruptWhileWaiting(
+            Retry.retryTask(VTask.<String>fail(last), POLICY).timeout(GUARD_WAIT));
+
+    assertThat(observed.failure())
+        .isExactlyInstanceOf(InterruptedException.class)
+        .satisfies(
+            failure ->
+                assertThat(failure.getSuppressed())
+                    .singleElement()
+                    .isInstanceOf(RetryExhaustedException.class)
+                    .satisfies(report -> assertThat(report).hasCause(last)));
+    assertThat(observed.interrupted()).as("the exception carries the interrupt").isFalse();
+  }
+
+  @Test
   @DisplayName("A report made before the timeout starts cancelling is kept as a failure")
-  void keepsReportMadeBeforeCancelling() throws Exception {
+  void keepsReportMadeBeforeCancelling() {
     IOException last = new IOException("connection reset");
     AtomicReference<Throwable> reported = new AtomicReference<>();
-    CompletableFuture<Thread> waiting = new CompletableFuture<>();
     VTask<String> retried = Retry.retryTask(VTask.fail(last), POLICY);
     VTask<String> failsWhenCancelled =
         () -> {
@@ -312,7 +331,6 @@ class TimeoutInterruptionTest {
             Thread.interrupted();
           }
           reported.set(previous);
-          waiting.complete(Thread.currentThread());
           try {
             Thread.sleep(GUARD_WAIT);
             return "completed";
@@ -321,12 +339,13 @@ class TimeoutInterruptionTest {
           }
         };
 
-    Observed observed = interruptWhileWaiting(failsWhenCancelled.timeout(GUARD_WAIT), waiting);
+    // Long enough for the report to be made first; the timer then cancels the wait
+    Throwable failure = catchThrowable(failsWhenCancelled.timeout(Duration.ofMillis(200))::execute);
 
     assertThat(reported.get()).isExactlyInstanceOf(RetryExhaustedException.class).hasCause(last);
-    assertThat(observed.failure())
-        .isExactlyInstanceOf(InterruptedException.class)
-        .satisfies(failure -> assertThat(failure.getSuppressed()).containsExactly(reported.get()));
+    assertThat(failure)
+        .isExactlyInstanceOf(TimeoutException.class)
+        .satisfies(timeout -> assertThat(timeout.getSuppressed()).containsExactly(reported.get()));
   }
 
   private static void assertRetryReport(Observed observed, Throwable last) {
@@ -350,11 +369,6 @@ class TimeoutInterruptionTest {
   }
 
   private static Observed interruptWhileWaiting(VTask<?> task) throws Exception {
-    return interruptWhileWaiting(task, null);
-  }
-
-  private static Observed interruptWhileWaiting(
-      VTask<?> task, @Nullable CompletableFuture<Thread> waitingInsideTimeout) throws Exception {
     FutureTask<Observed> result =
         new FutureTask<>(
             () -> {
@@ -367,9 +381,6 @@ class TimeoutInterruptionTest {
             });
     Thread worker = Thread.ofVirtual().start(result);
     try {
-      if (waitingInsideTimeout != null) {
-        awaitTimedWait(waitingInsideTimeout.get(5, TimeUnit.SECONDS));
-      }
       awaitTimedWait(worker);
       worker.interrupt();
       return result.get(5, TimeUnit.SECONDS);

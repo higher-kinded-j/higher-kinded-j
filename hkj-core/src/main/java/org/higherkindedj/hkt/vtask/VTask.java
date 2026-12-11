@@ -5,24 +5,14 @@ package org.higherkindedj.hkt.vtask;
 import static org.higherkindedj.hkt.util.validation.Operation.*;
 
 import java.time.Duration;
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.IdentityHashMap;
 import java.util.Objects;
-import java.util.Optional;
-import java.util.Set;
 import java.util.concurrent.*;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
-import java.util.stream.Stream;
 import org.higherkindedj.hkt.Unit;
 import org.higherkindedj.hkt.trymonad.Try;
-import org.higherkindedj.hkt.util.Cleanup;
-import org.higherkindedj.hkt.util.HeldPermits;
-import org.higherkindedj.hkt.util.InterruptedWaitReports;
 import org.higherkindedj.hkt.util.validation.Validation;
-import org.jspecify.annotations.Nullable;
 
 /**
  * Represents a lazy computation that, when executed, produces a value of type {@code A}, and may
@@ -398,42 +388,52 @@ public interface VTask<A> extends VTaskKind<A> {
   /**
    * Creates a new task that fails if this task does not complete within the specified duration.
    *
-   * <p>This task runs on a new virtual thread, which does not see the caller's {@code ScopedValue}
-   * bindings. It does run on the caller's bulkhead permits, so a {@code Bulkhead} guard in it that
-   * the caller is already inside takes no second permit. When the time runs out, this task is
-   * interrupted, and the new task fails with a {@link TimeoutException} once it has stopped, so its
-   * cleanup has run and it is not left running. A duration of zero or less runs out at once, so the
-   * new task fails unless this task has already finished. A task that finishes after the time runs
-   * out still fails with the {@code TimeoutException}. A {@code TimeoutException} this task throws
-   * itself is reported as the time running out too, with that exception as its cause, so what a
-   * nested timeout kept is not lost. Any other failure passes through as thrown.
+   * <p>This task runs on the caller's own thread, so it sees the caller's {@code ScopedValue}
+   * bindings and {@code ThreadLocal}s, such as a request's context or a logging context, and runs
+   * on the caller's bulkhead permits. A shared timer interrupts the thread when the time runs out,
+   * and the new task fails with a {@link TimeoutException} once this task has stopped, so its
+   * cleanup has run and it is not left running. The timer's interrupt does not outlive the new
+   * task: the interrupt status this task leaves is cleared, unless an enclosing timeout has run out
+   * too. A duration of zero or less runs out at once, so this task runs interrupted and the new
+   * task fails. A task that finishes after the time runs out still fails with the {@code
+   * TimeoutException}. A {@code TimeoutException} this task throws itself is reported as the time
+   * running out too, with that exception as its cause, so what a nested timeout kept is not lost.
+   * Any other failure passes through as thrown.
    *
    * <p>The duration says when this task is cancelled, not when the caller gets control back, as in
    * a {@link Scope} that times out. A task that ignores interruption, or blocks where an interrupt
    * cannot reach it, such as in {@code CompletableFuture.join()}, {@code Lock.lock()} or entering a
-   * {@code synchronized} block, holds the failure back until it finishes. So never wait on a
-   * timeout while holding a lock or monitor its task needs: the task cannot finish, and the timeout
-   * waits for it. To fail at the time limit instead, and leave the interrupted task to stop on its
-   * own, time out {@link #detachOnCancel()}: {@code task.detachOnCancel().timeout(duration)}.
+   * {@code synchronized} block, holds the failure back until it finishes. So does a read from a
+   * {@code java.net.Socket} on a platform thread, as a JDBC driver or {@code HttpURLConnection}
+   * makes: an interrupt stops one only on a virtual thread. To fail at the time limit instead, and
+   * leave the interrupted task to stop on its own, time out {@link #detachOnCancel()}: {@code
+   * task.detachOnCancel().timeout(duration)}.
    *
-   * <p>An interrupt of the thread waiting for the result is passed on to this task in the same way:
-   * the new task waits for it to stop, then throws the {@link InterruptedException} whatever this
-   * task returns.
+   * <p>An interrupt of the caller reaches this task directly, as it would without the timeout. The
+   * new task throws an {@link InterruptedException} once this task has stopped, whatever this task
+   * returns, when the caller was interrupted already, when this task throws an {@code
+   * InterruptedException} or ends with the interrupt status set, or when an enclosing timeout ran
+   * out meanwhile. A task that swallows the interrupt and leaves no sign of it passes its outcome
+   * through. If the time runs out before this task ends, the new task fails with the {@code
+   * TimeoutException}, unless an interrupt of the caller was still pending then: that came first,
+   * and gives the {@code InterruptedException}. One this task took and swallowed, or one that
+   * arrives later, cannot be told from the timer's own, so it is taken as part of the cancellation.
    *
-   * <p>Either way, a failure this task throws while it stops, such as a failed rollback, is added
-   * to the new task's exception as suppressed. An {@code InterruptedException} that echoes the
-   * cancellation contributes its own suppressed failures, including those a nested timeout kept.
-   * This also applies through nested {@link VTaskExecutionException} wrappers.
+   * <p>When the time runs out or the caller is interrupted, a failure this task throws while it
+   * stops, such as a failed rollback, is added to the new task's exception as suppressed. An {@code
+   * InterruptedException} that echoes the cancellation contributes its own suppressed failures,
+   * including those a nested timeout kept. This also applies through nested {@link
+   * VTaskExecutionException} wrappers.
    *
-   * <p>If cancellation stops a retry between attempts, the last attempt's failure is kept as
-   * suppressed. The timeout drops the {@code RetryExhaustedException} report, including its attempt
-   * count and interruption message. An interrupted wait for a bulkhead permit counts as part of the
-   * cancellation. Any failures suppressed on the reports from those waits are kept as well.
+   * <p>If the time running out stops a retry between attempts, the last attempt's failure is kept
+   * as suppressed. The timeout drops the {@code RetryExhaustedException} report, including its
+   * attempt count and interruption message. An interrupted wait for a bulkhead permit counts as
+   * part of the cancellation. Any failures suppressed on the reports from those waits are kept as
+   * well. An interrupt of the caller is no cancellation of the timeout's own, so a report it causes
+   * is kept whole.
    *
    * <p>A {@link Resource} clears the interrupt status before a release that follows a use that
-   * returned, so the interrupt reaches that release only if it lands while the release runs. A
-   * further interrupt while the new task waits sets the interrupt status again and the wait
-   * continues.
+   * returned, so the interrupt reaches that release only if it lands while the release runs.
    *
    * @param duration The time after which this task is cancelled. Must not be null.
    * @return A new {@code VTask<A>} with timeout behaviour. Never null.
@@ -441,29 +441,7 @@ public interface VTask<A> extends VTaskKind<A> {
    */
   default VTask<A> timeout(Duration duration) {
     Objects.requireNonNull(duration, "duration cannot be null");
-    return () -> {
-      CompletableFuture<A> outcome = new CompletableFuture<>();
-      // The caller waits until this task has stopped, so it runs on the caller's bulkhead permits
-      HeldPermits.HandOff handOff = HeldPermits.handOff();
-      InterruptedWaitReports reports = new InterruptedWaitReports();
-      Thread running =
-          startCompleting(() -> reports.within(() -> handOff.run(this::execute)), outcome);
-      try {
-        return outcome.get(TimeUnit.NANOSECONDS.convert(duration), TimeUnit.NANOSECONDS);
-      } catch (TimeoutException e) {
-        throw afterCancelling(
-            running, outcome, reports, new TimeoutException("VTask timed out after " + duration));
-      } catch (ExecutionException e) {
-        if (e.getCause() instanceof TimeoutException own) {
-          TimeoutException expired = new TimeoutException("VTask timed out after " + duration);
-          expired.initCause(own);
-          throw expired;
-        }
-        throw e.getCause();
-      } catch (InterruptedException e) {
-        throw afterCancelling(running, outcome, reports, e);
-      }
-    };
+    return () -> CallerTimeout.run(this, duration);
   }
 
   /**
@@ -524,50 +502,6 @@ public interface VTask<A> extends VTaskKind<A> {
                 outcome.completeExceptionally(new CompletionException(t));
               }
             });
-  }
-
-  /**
-   * Interrupts the thread running a task, waits for the task to stop, and returns {@code failure}
-   * with what the task threw meanwhile, such as a failed rollback, added as suppressed. The wait
-   * ignores further interrupts, and sets the interrupt status again for one that arrives.
-   */
-  private static <X extends Throwable> X afterCancelling(
-      Thread running, CompletableFuture<?> outcome, InterruptedWaitReports reports, X failure) {
-    reports.beginCancellation();
-    running.interrupt();
-    outcome
-        .handle((value, thrown) -> Optional.ofNullable(thrown).map(Throwable::getCause))
-        .join()
-        .stream()
-        .flatMap(late -> keptFrom(late, reports))
-        .forEach(late -> Cleanup.suppress(failure, late));
-    return failure;
-  }
-
-  /** Keeps actual failures from a task as it stops, including those on a cancellation report. */
-  private static Stream<Throwable> keptFrom(Throwable late, InterruptedWaitReports reports) {
-    Stream.Builder<Throwable> failures = Stream.builder();
-    Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>(1));
-    @Nullable Throwable cause = late;
-    while (cause instanceof VTaskExecutionException wrapper) {
-      if (!seen.add(wrapper)) {
-        return Stream.of(late);
-      }
-      Arrays.stream(wrapper.getSuppressed()).forEach(failures);
-      cause = wrapper.getCause();
-    }
-    return switch (cause) {
-      case InterruptedException echo -> {
-        Arrays.stream(echo.getSuppressed()).forEach(failures);
-        yield failures.build();
-      }
-      case Throwable report when reports.contains(report) -> {
-        Stream.ofNullable(report.getCause()).forEach(failures);
-        Arrays.stream(report.getSuppressed()).forEach(failures);
-        yield failures.build();
-      }
-      case null, default -> Stream.of(late);
-    };
   }
 
   // ===== MEMOISATION =====
