@@ -200,10 +200,10 @@ public final class CircuitBreaker {
    * The protected calls the current thread is inside, innermost first: set on the thread that runs
    * a protected task, and inherited by every thread the task starts. One field serves every
    * breaker, so a thread holds one entry however many breakers it calls. It is inherited rather
-   * than a {@code ScopedValue}, because {@code VTask.timeout} and {@code detachOnCancel} run a task
-   * on a thread of their own, which a {@code ScopedValue} binding does not reach. A long-lived
-   * thread started during a call, such as an executor's, keeps that call's small node, and the
-   * nodes of the calls it is nested in, for as long as the thread lives.
+   * than a {@code ScopedValue}, because {@code detachOnCancel} runs a task on a thread of its own,
+   * which a {@code ScopedValue} binding does not reach. A long-lived thread started during a call,
+   * such as an executor's, keeps that call's small node, and the nodes of the calls it is nested
+   * in, for as long as the thread lives.
    */
   private static final InheritableThreadLocal<@Nullable Enclosing> ENCLOSING =
       new InheritableThreadLocal<>();

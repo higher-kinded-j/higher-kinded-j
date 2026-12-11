@@ -10,6 +10,10 @@ A retry loop, distilled to its essence. Churchill was describing political life,
 
 This chapter introduces four resilience patterns that encode this discipline into your code. A **Retry** policy re-attempts transient failures with configurable backoff strategies. A **Circuit Breaker** remembers recent failures and prevents your system from wasting effort on a dependency that is clearly down. A **Bulkhead** limits how many concurrent callers can access a shared resource, so that one slow service cannot consume all available capacity. A **Saga** coordinates multi-step operations with compensation logic, so that when step four of five fails, the earlier steps are automatically undone. A fifth tool, the plain **timeout**, bounds them all; it has no page of its own and lives with the layering rules in [Combined Patterns](combined.md).
 
+~~~admonish warning title="Run with --enable-preview"
+A timeout forks its task in a structured scope, a Java 25 preview API, and every circuit breaker applies a timeout. So code that uses either needs `--enable-preview` at run time, as [Prerequisites](../quickstart.md#prerequisites) explains. The HKJ build plugins set it for their own tasks.
+~~~
+
 Here is the destination, before any theory: one step of an order pipeline, guarded on the [typed railway](../effect/effect_path_overview.md). The whole policy is visible in the chain, and the time budget lands as a typed `Left` on the same channel as every other domain error:
 
 <!-- verify -->

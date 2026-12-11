@@ -759,8 +759,8 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    * path fails once it has stopped, so a computation that ignores interruption holds the failure
    * back until it finishes. A {@code TimeoutException} thrown inside the computation is reported as
    * the budget running out too, with that exception as its cause, where the budget's own has none.
-   * The computation runs on a fresh virtual thread, so caller {@code ThreadLocal}s and {@code
-   * ScopedValue} bindings are not visible inside it. An interrupt of the caller is passed on to the
+   * The computation runs on a fresh virtual thread, which sees the caller's {@code ScopedValue}
+   * bindings but not its plain {@code ThreadLocal}s. An interrupt of the caller is passed on to the
    * computation: once it stops, this path fails with a {@code VTaskExecutionException} wrapping the
    * {@code InterruptedException}, with the interrupt status set. To fail when the budget runs out
    * instead, whether or not the computation can stop at once, time out {@link #detachOnCancel()}.
@@ -793,12 +793,12 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
   /**
    * Returns an IOPath that gives up on this computation when cancelled, rather than wait for it to
    * stop, as {@link VTask#detachOnCancel()} describes. The computation runs on a fresh virtual
-   * thread; when the wait is cancelled, it is interrupted, and the cancellation takes effect at
-   * once, as a {@code VTaskExecutionException} wrapping the {@code InterruptedException}, with the
-   * interrupt status set. Apply it inside the timeout or breaker: {@code
-   * detachOnCancel().withTimeout(duration)} fails when the budget runs out, even over a call that
-   * blocks where an interrupt cannot reach it, while {@code withTimeout(duration).detachOnCancel()}
-   * changes nothing for that timeout.
+   * thread, which does not see the caller's {@code ScopedValue} bindings; when the wait is
+   * cancelled, it is interrupted, and the cancellation takes effect at once, as a {@code
+   * VTaskExecutionException} wrapping the {@code InterruptedException}, with the interrupt status
+   * set. Apply it inside the timeout or breaker: {@code detachOnCancel().withTimeout(duration)}
+   * fails when the budget runs out, even over a call that blocks where an interrupt cannot reach
+   * it, while {@code withTimeout(duration).detachOnCancel()} changes nothing for that timeout.
    *
    * @return an IOPath that stops waiting for this computation when cancelled
    */

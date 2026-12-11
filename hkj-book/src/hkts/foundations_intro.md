@@ -55,7 +55,7 @@ When two effects must stack and no Path covers them, [Path or Transformer?](../t
 ~~~
 
 ~~~admonish warning title="Before you start"
-Your project builds and runs on **Java 25**. Higher-Kinded-J is built on it today, and parts of the library use preview features, which tie the build to that one release. Most of this chapter needs no preview flag: `Maybe`, `Either`, `Validated` and the type classes compile and run without one. `VTask`'s `Scope` and `Par`, and the parallel `VStream` operations, need `--enable-preview`, as [Prerequisites](../quickstart.md#prerequisites) explains. The [HKJ Gradle or Maven plugin](../tooling/gradle_plugin.md) sets the flags for you.
+Your project builds and runs on **Java 25**. Higher-Kinded-J is built on it today, and parts of the library use preview features, which tie the build to that one release. Most of this chapter needs no preview flag: `Maybe`, `Either`, `Validated` and the type classes compile and run without one. `VTask`'s `Scope`, `Par` and `timeout`, and the parallel `VStream` operations, need `--enable-preview`, as [Prerequisites](../quickstart.md#prerequisites) explains. The [HKJ Gradle or Maven plugin](../tooling/gradle_plugin.md) sets the flags for you.
 ~~~
 
 ---

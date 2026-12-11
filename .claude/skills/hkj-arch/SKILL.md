@@ -54,7 +54,7 @@ You are helping a developer structure their Java 25 application using the "funct
 | **Sealed interfaces** | Exhaustive domain error hierarchies | `sealed interface OrderError permits NotFound, Invalid, PaymentFailed {}` |
 | **Pattern matching** | Exhaustive handling at the shell boundary | `switch (result) { case Right(var order) -> ...; case Left(var error) -> ...; }` |
 | **Virtual threads** | Cheap concurrency without reactive complexity | `VTaskPath` and `VStreamPath` for concurrent effects |
-| **Preview features** | Stable values, flexible constructors | Required by HKJ: `--enable-preview` |
+| **Preview features** | Structured concurrency behind `Scope`, `Par`, `VStreamPar` and every `VTask` timeout and circuit breaker | Required at run time: `--enable-preview` |
 
 ---
 

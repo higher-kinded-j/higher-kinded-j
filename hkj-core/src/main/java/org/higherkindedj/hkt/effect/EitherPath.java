@@ -774,9 +774,9 @@ public final class EitherPath<E, A> implements Recoverable<EitherPath<? extends 
    * that it did not happen, and it does not carry a failure the step threw while it stopped, such
    * as a failed rollback. A {@code TimeoutException} thrown by code <em>inside</em> the step is
    * indistinguishable from the budget running out, so it is also mapped to {@code onTimeout}; and
-   * the step runs on a fresh virtual thread, so caller {@code ThreadLocal}s and {@code ScopedValue}
-   * bindings are not visible inside it. An interrupt of the caller is passed on to the step: once
-   * the step stops, this method throws a {@code VTaskExecutionException} wrapping the {@code
+   * the step runs on a fresh virtual thread, which sees the caller's {@code ScopedValue} bindings
+   * but not its plain {@code ThreadLocal}s. An interrupt of the caller is passed on to the step:
+   * once the step stops, this method throws a {@code VTaskExecutionException} wrapping the {@code
    * InterruptedException}, with the interrupt status set. For a step that cannot stop at once, use
    * a {@link VResultPath} and {@code detachOnCancel().withTimeout(duration, onTimeout)}, which
    * gives the typed timeout when the budget runs out.

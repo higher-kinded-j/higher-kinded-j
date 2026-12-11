@@ -65,7 +65,7 @@ Application code holds tasks on a `VTaskPath`. `Path.vtask` puts a `Callable` on
 ```
 
 ~~~admonish warning title="A preview API"
-`parZipWith` runs its tasks through `Par`, which with [`Scope`](vtask_scope.md) and `ScopeJoiner` is built on Java 25's structured concurrency API, [JEP 505](https://openjdk.org/jeps/505), a preview feature. Their class files are marked as using it. Code that names `Par`, `Scope` or `ScopeJoiner` needs `--enable-preview` to compile and to run. Code that reaches them only through a Path, such as a `VTaskPath`'s `zipWith`, `zipWith3`, `parZipWith` or `race`, compiles without it and needs it when it runs. The [HKJ Gradle plugin](../tooling/gradle_plugin.md) adds it by default. The JDK's API may change in a later release; your code calls the library's types, not the JDK's.
+`parZipWith` runs its tasks through `Par`, which with [`Scope`](vtask_scope.md) and `ScopeJoiner` is built on Java 25's structured concurrency API, [JEP 505](https://openjdk.org/jeps/505), a preview feature. Their class files are marked as using it. Code that names `Par`, `Scope` or `ScopeJoiner` needs `--enable-preview` to compile and to run. Code that reaches them only through a Path, such as a `VTaskPath`'s `zipWith`, `zipWith3`, `parZipWith`, `race`, `timeout`, `withTimeout` or `withCircuitBreaker`, compiles without it and needs it when it runs. The [HKJ Gradle plugin](../tooling/gradle_plugin.md) adds it by default. The JDK's API may change in a later release; your code calls the library's types, not the JDK's.
 ~~~
 
 `LIVE_RATES` and `RATES_DOWN` stand in for the rate service, answering 1.17 or failing. `COURIER` stands in for the courier, which quotes 7.99 and counts its quotes in `QUOTES`. `ORDER` is worth 92.50 in pounds, and `inEuros` adds the shipping and converts the sum, so the live rate gives (92.50 + 7.99) × 1.17 = 117.57:
@@ -172,7 +172,7 @@ The factories and functions of every lazy type follow the same rule: `IO`, `VStr
 | `VTask.succeed(value)`, `VTask.fail(exception)` | Give a task that has already succeeded or failed |
 | `map(f)`, `flatMap(f)`, `via(f)`, `then(next)` | Build a new task, running nothing |
 | `recover(f)`, `recoverWith(f)`, `mapError(f)` | Give a value or another task in place of a failure, or change the exception |
-| `timeout(duration)` | Runs the task on a virtual thread of its own; if it has not finished in time, interrupts it and fails with a `TimeoutException` once it has stopped |
+| `timeout(duration)` | Runs the task as the fork of a structured scope, on a virtual thread that sees the caller's `ScopedValue` bindings; if it has not finished in time, interrupts it and fails with a `TimeoutException` once it has stopped |
 | `run()`, `runSafe()` | Run the task on the calling thread, throwing its failure or holding it in a `Try` |
 | `runAsync()` | Starts the task on a new virtual thread, and returns a `CompletableFuture` |
 | `Par.map2`, `zip`, `all`, `traverse`, `race` | Run tasks at the same time, each on a virtual thread |

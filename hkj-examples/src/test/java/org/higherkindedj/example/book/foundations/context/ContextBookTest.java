@@ -9,7 +9,7 @@ import static org.higherkindedj.example.book.foundations.context.ContextBook.aud
 import static org.higherkindedj.example.book.foundations.context.ContextBook.boundWhileBuilding;
 import static org.higherkindedj.example.book.foundations.context.ContextBook.boundWhileRunning;
 import static org.higherkindedj.example.book.foundations.context.ContextBook.confirmation;
-import static org.higherkindedj.example.book.foundations.context.ContextBook.timedWithTrace;
+import static org.higherkindedj.example.book.foundations.context.ContextBook.detachedWithTrace;
 import static org.higherkindedj.hkt.context.ContextKindHelper.CONTEXT;
 import static org.higherkindedj.hkt.instances.Witnesses.context;
 
@@ -172,19 +172,8 @@ class ContextBookTest {
               "VStreamPar.parEvalMap",
               VStreamPar.parEvalMap(VStream.of(1, 2), 2, _ -> READ).toList()),
           Arguments.of(
-              "VStreamPar.merge of one stream", VStreamPar.merge(List.of(readOnce())).toList()));
-    }
-
-    static Stream<Arguments> operatorsWhoseTasksRunOnThreadsOfTheirOwn() {
-      return Stream.of(
+              "VStreamPar.merge of one stream", VStreamPar.merge(List.of(readOnce())).toList()),
           Arguments.of("VTask.timeout", READ.timeout(LIMIT)),
-          Arguments.of("VTask.detachOnCancel", READ.detachOnCancel()),
-          Arguments.of(
-              "VStreamPar.parEvalMapUnordered",
-              VStreamPar.parEvalMapUnordered(VStream.of(1, 2), 2, _ -> READ).toList()),
-          Arguments.of(
-              "VStreamPar.merge of two streams",
-              VStreamPar.merge(List.of(readOnce(), readOnce())).toList()),
           Arguments.of("VTaskPath.timeout", Path.vtaskPath(READ).timeout(LIMIT).run()),
           Arguments.of("VTaskPath.withTimeout", Path.vtaskPath(READ).withTimeout(LIMIT).run()),
           Arguments.of(
@@ -194,6 +183,18 @@ class ContextBookTest {
           Arguments.of(
               "VTaskPath.withCircuitBreaker",
               Path.vtaskPath(READ).withCircuitBreaker(CircuitBreaker.withDefaults()).run()));
+    }
+
+    static Stream<Arguments> operatorsWhoseTasksRunOnThreadsOfTheirOwn() {
+      return Stream.of(
+          Arguments.of("VTask.detachOnCancel", READ.detachOnCancel()),
+          Arguments.of(
+              "VStreamPar.parEvalMapUnordered",
+              VStreamPar.parEvalMapUnordered(VStream.of(1, 2), 2, _ -> READ).toList()),
+          Arguments.of(
+              "VStreamPar.merge of two streams",
+              VStreamPar.merge(List.of(readOnce(), readOnce())).toList()),
+          Arguments.of("VTaskPath.detachOnCancel", Path.vtaskPath(READ).detachOnCancel().run()));
     }
 
     @ParameterizedTest(name = "{0}")
@@ -246,9 +247,9 @@ class ContextBookTest {
     }
 
     @Test
-    @DisplayName("reading the value first and binding it again inside the timed task carries it")
+    @DisplayName("reading the value first and binding it again inside the detached task carries it")
     void carryTheValueAcross() {
-      assertThat(inRequest(timedWithTrace(PAID, LIMIT)))
+      assertThat(inRequest(detachedWithTrace(PAID, LIMIT)))
           .isEqualTo(Try.success("[req-7] payment taken for Ada"));
     }
   }

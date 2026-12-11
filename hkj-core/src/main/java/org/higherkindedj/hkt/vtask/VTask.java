@@ -398,15 +398,18 @@ public interface VTask<A> extends VTaskKind<A> {
   /**
    * Creates a new task that fails if this task does not complete within the specified duration.
    *
-   * <p>This task runs on a new virtual thread, which does not see the caller's {@code ScopedValue}
-   * bindings. It does run on the caller's bulkhead permits, so a {@code Bulkhead} guard in it that
-   * the caller is already inside takes no second permit. When the time runs out, this task is
-   * interrupted, and the new task fails with a {@link TimeoutException} once it has stopped, so its
-   * cleanup has run and it is not left running. A duration of zero or less runs out at once, so the
-   * new task fails unless this task has already finished. A task that finishes after the time runs
-   * out still fails with the {@code TimeoutException}. A {@code TimeoutException} this task throws
-   * itself is reported as the time running out too, with that exception as its cause, so what a
-   * nested timeout kept is not lost. Any other failure passes through as thrown.
+   * <p>This task runs on a new virtual thread, started as the fork of a structured scope, so it
+   * sees the caller's {@code ScopedValue} bindings, as a {@link Scope}'s subtasks do: a request's
+   * trace id or principal reaches it. The scope is a Java 25 preview API, so a timeout needs {@code
+   * --enable-preview} at run time. This task also runs on the caller's bulkhead permits, so a
+   * {@code Bulkhead} guard in it that the caller is already inside takes no second permit. When the
+   * time runs out, this task is interrupted, and the new task fails with a {@link TimeoutException}
+   * once it has stopped, so its cleanup has run and it is not left running. A duration of zero or
+   * less runs out at once, so the new task fails unless this task has already finished. A task that
+   * finishes after the time runs out still fails with the {@code TimeoutException}. A {@code
+   * TimeoutException} this task throws itself is reported as the time running out too, with that
+   * exception as its cause, so what a nested timeout kept is not lost. Any other failure passes
+   * through as thrown.
    *
    * <p>The duration says when this task is cancelled, not when the caller gets control back, as in
    * a {@link Scope} that times out. A task that ignores interruption, or blocks where an interrupt
@@ -414,7 +417,9 @@ public interface VTask<A> extends VTaskKind<A> {
    * {@code synchronized} block, holds the failure back until it finishes. So never wait on a
    * timeout while holding a lock or monitor its task needs: the task cannot finish, and the timeout
    * waits for it. To fail at the time limit instead, and leave the interrupted task to stop on its
-   * own, time out {@link #detachOnCancel()}: {@code task.detachOnCancel().timeout(duration)}.
+   * own, time out {@link #detachOnCancel()}: {@code task.detachOnCancel().timeout(duration)}. A
+   * detached task does not see the caller's {@code ScopedValue} bindings, so bind again inside it
+   * what it reads.
    *
    * <p>An interrupt of the thread waiting for the result is passed on to this task in the same way:
    * the new task waits for it to stop, then throws the {@link InterruptedException} whatever this
@@ -446,22 +451,27 @@ public interface VTask<A> extends VTaskKind<A> {
       // The caller waits until this task has stopped, so it runs on the caller's bulkhead permits
       HeldPermits.HandOff handOff = HeldPermits.handOff();
       InterruptedWaitReports reports = new InterruptedWaitReports();
-      Thread running =
-          startCompleting(() -> reports.within(() -> handOff.run(this::execute)), outcome);
-      try {
-        return outcome.get(TimeUnit.NANOSECONDS.convert(duration), TimeUnit.NANOSECONDS);
-      } catch (TimeoutException e) {
-        throw afterCancelling(
-            running, outcome, reports, new TimeoutException("VTask timed out after " + duration));
-      } catch (ExecutionException e) {
-        if (e.getCause() instanceof TimeoutException own) {
-          TimeoutException expired = new TimeoutException("VTask timed out after " + duration);
-          expired.initCause(own);
-          throw expired;
+      // A fork of a structured scope sees the caller's ScopedValue bindings; the scope only starts
+      // the thread and waits for it to end, while this task times and cancels it
+      try (BoundThread forked =
+          BoundThread.start(
+              completing(() -> reports.within(() -> handOff.run(this::execute)), outcome))) {
+        Thread running = forked.thread();
+        try {
+          return outcome.get(TimeUnit.NANOSECONDS.convert(duration), TimeUnit.NANOSECONDS);
+        } catch (TimeoutException e) {
+          throw afterCancelling(
+              running, outcome, reports, new TimeoutException("VTask timed out after " + duration));
+        } catch (ExecutionException e) {
+          if (e.getCause() instanceof TimeoutException own) {
+            TimeoutException expired = new TimeoutException("VTask timed out after " + duration);
+            expired.initCause(own);
+            throw expired;
+          }
+          throw e.getCause();
+        } catch (InterruptedException e) {
+          throw afterCancelling(running, outcome, reports, e);
         }
-        throw e.getCause();
-      } catch (InterruptedException e) {
-        throw afterCancelling(running, outcome, reports, e);
       }
     };
   }
@@ -471,11 +481,11 @@ public interface VTask<A> extends VTaskKind<A> {
    * it to stop.
    *
    * <p>This task runs on a new virtual thread, which does not see the caller's {@code ScopedValue}
-   * bindings, and the new task waits for its result or failure, which passes through as thrown.
-   * When the thread waiting is interrupted, by a {@link #timeout}, a {@link Scope} or anything
-   * else, this task is interrupted too, and the new task throws the {@link InterruptedException} at
-   * once. This task then stops on its own, and anything it returns or throws after that goes
-   * unreported.
+   * bindings, since it may run on after the caller has left them. The new task waits for its result
+   * or failure, which passes through as thrown. When the thread waiting is interrupted, by a {@link
+   * #timeout}, a {@link Scope} or anything else, this task is interrupted too, and the new task
+   * throws the {@link InterruptedException} at once. This task then stops on its own, and anything
+   * it returns or throws after that goes unreported.
    *
    * <p>Use it where a cancellation must take effect on time even if this task cannot stop at once,
    * such as a call that blocks where an interrupt cannot reach it. Apply it inside what cancels:
@@ -514,16 +524,19 @@ public interface VTask<A> extends VTaskKind<A> {
 
   /** Starts {@code task} on a new virtual thread that completes {@code outcome} with its result. */
   private static <A> Thread startCompleting(VTask<A> task, CompletableFuture<A> outcome) {
-    return Thread.ofVirtual()
-        .start(
-            () -> {
-              try {
-                outcome.complete(task.execute());
-              } catch (Throwable t) {
-                // get() removes exactly this layer, so the task's own exception arrives as is
-                outcome.completeExceptionally(new CompletionException(t));
-              }
-            });
+    return Thread.ofVirtual().start(completing(task, outcome));
+  }
+
+  /** Runs {@code task} and completes {@code outcome} with its result or its failure. */
+  private static <A> Runnable completing(VTask<A> task, CompletableFuture<A> outcome) {
+    return () -> {
+      try {
+        outcome.complete(task.execute());
+      } catch (Throwable t) {
+        // get() removes exactly this layer, so the task's own exception arrives as is
+        outcome.completeExceptionally(new CompletionException(t));
+      }
+    };
   }
 
   /**

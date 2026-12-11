@@ -78,6 +78,7 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 ## Effect Paths {#effect-paths}
 
 - **A retry can wait as long as the failure asks** ([#800](https://github.com/higher-kinded-j/higher-kinded-j/issues/800)). `RetryPolicy.delayFrom(RetryAfterHint::read)` waits for a server's `Retry-After` or an open circuit's time left instead of the backoff, capped at `maxDelay`. A typed `withRetry` reads a wait from a `Left`, and `RetryEvent.delaySource()` tells a listener which set the wait. See [Letting the Failure Choose the Delay](../resilience/retry.md#letting-the-failure-choose-the-delay).
+- **A timeout and a circuit breaker keep a request's context** ([#1840](https://github.com/higher-kinded-j/higher-kinded-j/pull/1840)). `VTask.timeout` forks its task in a structured scope, so a `ScopedValue` the caller bound, such as `RequestContext.TRACE_ID` or `SecurityContext.PRINCIPAL`, reaches the task inside `withTimeout` and `withCircuitBreaker` on `VTaskPath`, `VResultPath`, `IOPath` and `EitherPath`, and inside `ResilienceBuilder`. A `detachOnCancel` task still does not see it. See [Which Threads See a Binding](../monads/context_scoped.md#which-threads-see-a-binding).
 - **A retry stops when an attempt wrapped an interrupt and cleared it** ([#1776](https://github.com/higher-kinded-j/higher-kinded-j/issues/1776)). An attempt that caught an `InterruptedException`, threw it inside another exception and left the interrupt status cleared used to run again. The retry now finds the `InterruptedException` among the causes, sets the status again and stops, as it does for a thread left interrupted.
 - **A timeout keeps the last attempt's failure from a stopped retry** ([#1413](https://github.com/higher-kinded-j/higher-kinded-j/issues/1413)). A permit wait the timeout interrupts counts as part of the cancellation. Real failures from cleanup, such as a failed rollback, are kept. See [When a timeout stops a retry](../resilience/retry.md#timeout-during-back-off).
 - **`Par.traverse` no longer calls `toString()` on each item** ([#1729](https://github.com/higher-kinded-j/higher-kinded-j/issues/1729)). It built the message for a null task on every item, even when no task was null. An item whose `toString()` is costly or throws no longer slows or fails a traverse.
@@ -133,6 +134,10 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 ## Upgrading from 0.6.0 {#upgrading}
 
 ### Before you upgrade {#before-you-upgrade}
+
+- **A timeout or a circuit breaker needs `--enable-preview` at run time.** `VTask.timeout` forks its task in a structured scope, a Java 25 preview API, and every breaker applies a timeout.
+- **The HKJ plugins set the flag only for their own tasks**: the Gradle plugin for compiling, tests and `JavaExec`, `bootRun` included, the Maven plugin for compiling and Surefire.
+- **Add the flag where you launch the application**, such as `java --enable-preview -jar app.jar` or `JDK_JAVA_OPTIONS`. Without it, every timed call fails with `UnsupportedClassVersionError` naming `BoundThread`. By default a breaker counts that as a failure, as does one whose `recordFailure` selects it. See [Prerequisites](../quickstart.md#prerequisites).
 
 ### What a running program can notice {#runtime-changes}
 
