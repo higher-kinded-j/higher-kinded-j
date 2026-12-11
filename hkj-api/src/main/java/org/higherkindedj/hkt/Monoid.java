@@ -84,12 +84,12 @@ public interface Monoid<A> extends Semigroup<A> {
    *
    * <p>If the iterable is empty, returns the empty value.
    *
-   * <p>This default combines one element at a time, left to right. The library's folds, such as
-   * {@code foldMap}, combine through this method by way of {@link #combineMapped}, so a monoid
-   * whose {@code combine} copies, such as one over lists, can override it to combine in linear
-   * time, as {@link Monoids#list()} does. Without an override, such a monoid copies everything
-   * gathered so far at every element, and a fold takes time that grows with the square of its
-   * length.
+   * <p>This default combines one element at a time, left to right. Most of the library's folds
+   * combine through this method by way of {@link #combineMapped}, whose javadoc names them, so a
+   * monoid whose {@code combine} copies, such as one over lists, can override it to combine in
+   * linear time, as {@link Monoids#list()} does. Without an override, such a monoid copies
+   * everything gathered so far at every element, and a fold takes time that grows with the square
+   * of its length.
    *
    * <p>When a fold calls this method, {@code elements} is a view that applies the fold's function
    * to each element as it is read. An override that reads it twice applies the function twice.
@@ -119,8 +119,10 @@ public interface Monoid<A> extends Semigroup<A> {
    * List<String> names = log.combineMapped(orders, order -> List.of(order.customer()));
    * }</pre>
    *
-   * <p>The library's {@code foldMap} implementations, and the folds the optics processor generates,
-   * combine through this method.
+   * <p>The library's folds that combine through this method are {@code foldMap} on {@code List},
+   * {@code NonEmptyList}, {@code Stream}, {@code ListPath}, {@code NonDetPath} and {@code
+   * StreamPath}, {@code Fold.of}, and the folds the optics processor generates. The folds over a
+   * {@code VStream}, and those built from a {@code Traversal}, combine one element at a time.
    *
    * @param <B> The type of the elements.
    * @param elements The elements to map and combine (non-null).
