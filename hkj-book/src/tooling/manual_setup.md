@@ -233,7 +233,7 @@ dependencies {
 
 ## Mapping over types other processors generate {#mapping-over-types-other-processors-generate}
 
-A mapping may name a type another annotation processor writes in the same compilation: a wire class generated from a schema, say. Such a type exists only from the round after the one that writes it, so the mapping processors wait. A `@GenerateMapping` or `@GenerateMerge` spec whose domain or wire type, or anything read from them (a record component, a bean property, a builder), or a mix-in method it inherits, names a type not written yet is generated once that type exists, and so is any spec that nests it. So is a mapping spec setting `@MapField` or `@MapKey` to such a type's constant. It maps as it would were the type written by hand, with nothing to configure.
+A mapping may name a type another annotation processor writes in the same compilation: a wire class generated from a schema, say. Such a type exists only from the round after the one that writes it, so the mapping processors wait. A `@GenerateMapping` or `@GenerateMerge` spec whose domain or wire type, or anything read from them (a record component, a bean property, a builder), or a mix-in method it inherits, names a type not written yet is generated once that type exists, and so is any spec that nests it. So is a mapping spec setting `@MapField` or `@MapKey` to such a type's constant. It maps as it would were the type written by hand, with nothing to configure in a clean build; this section ends with what an [incremental build](#incremental-compilation) needs.
 
 If the type never appears, as when its processor is missing from the processor path, the spec generates nothing, nor does a spec nesting it. javac names what is missing, and code that uses the spec's `Impl` reports that `Impl` missing too; supply the type and both errors go.
 
@@ -247,6 +247,22 @@ A spec may also name an `Impl` the mapping processors write, its own or another 
 | The `Impl` of a spec that names this one's there, directly or through other specs | Generate none of them, and [say so](../mapping/compiler_errors.md#names-a-waiting-specs-impl): use the spec interface as the type there instead |
 
 In Gradle's [incremental build](#incremental-compilation), javac may never resolve an `Impl` that a class file named before a round wrote it, so a spec waits for an `Impl` only until a round writes it. A component of that type is then read as javac leaves it, and may fail in the generated code where a clean build gives the processor's own message.
+
+A type another processor writes is not read that way. Once a class file of that build names it, as an unchanged spec's does, javac shows the processors none of its supertypes or methods, in that round or any later one. The mapping processors then refuse each spec that would read it, rather than wait for a type that never comes and leave the `Impl` missing with no message:
+
+| Where the type is named | What the mapping processors do in an incremental build |
+|---|---|
+| A spec's domain or wire type, a merge's source or target, an interface the spec itself extends, or the signature of a method its `Impl` inherits from the spec | Refuse the spec: `the Impl of '…' cannot be generated in this compilation`, naming the type |
+| A record, bean or mix-in the spec reads, which Gradle recompiled | Refuse the spec the same way |
+| A record, bean or mix-in the spec reads from its class file | Read it as javac leaves it. A component only copied across maps as in a clean build. One needing a nested spec is refused as having `no usable source`, since that spec is itself refused. A bean whose superclass or builder is the hidden type can map fewer properties, or one way only, with no message |
+
+The processors tell such a type from one not written yet only once they have run, which they do from the first round holding a spec. Where another processor writes every spec, in a later round than the type, a spec reading the type waits for it as for one never written. Its `Impl` then goes missing with no message.
+
+A clean build compiles every type from source, and generates them all. To avoid a clean build after each change, do one of these:
+
+- **Have the other processor write the type in a source set or module of its own.** The mapping's compilation then reads it from the classpath, as it reads any dependency.
+- **Declare the type in source**, where it is one you could write by hand.
+- **Turn incremental compilation off for that compile task**, with `options.isIncremental = false` in Gradle's Kotlin DSL. Every build of the task then compiles from source.
 
 ## Optics over types other processors generate {#optics-over-types-other-processors-generate}
 

@@ -298,8 +298,9 @@ public class MappingProcessor extends AbstractProcessor {
   /**
    * Processes the specs that can be classified this round. A spec naming a type another processor
    * has not written yet, or another spec's Impl, waits for the round that brings it, and so does a
-   * spec nesting one waiting for such a type (see {@link WaitingSpecs}). A declaration refused for
-   * its kind is refused where it stands.
+   * spec nesting one waiting for such a type (see {@link WaitingSpecs}). A spec reading a type
+   * javac hides is refused (see {@link WaitingSpecs#refusedHidden}). A declaration refused for its
+   * kind is refused where it stands.
    */
   @Override
   public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
@@ -344,23 +345,26 @@ public class MappingProcessor extends AbstractProcessor {
     WaitingSpecs.Waits waits = WaitingSpecs.among(elements, specs, List.of());
     List<RegisteredSpec> registry =
         scanRegistry(
-            processingEnv, specs, unprocessed.iterator().next().in(elements), waits.blocked());
+            processingEnv, specs, unprocessed.iterator().next().in(elements), waits.unregistered());
     for (TypeKey spec : List.copyOf(unprocessed)) {
       if (!waits.waiting().contains(spec)) {
         unprocessed.remove(spec);
-        ImplConstants.check(processingEnv, spec.in(elements), TAG);
-        processSpec(spec.in(elements), registry);
+        if (!WaitingSpecs.refusedHidden(
+            processingEnv.getMessager(), TAG, elements, spec.in(elements), waits)) {
+          ImplConstants.check(processingEnv, spec.in(elements), TAG);
+          processSpec(spec.in(elements), registry);
+        }
       }
     }
     return true;
   }
 
   /**
-   * Registers the compilation's specs that are not blocked (see {@link WaitingSpecs.Waits}), then
-   * the classpath index's specs compiled into dependencies. Shared with {@link MergeProcessor},
-   * whose nested fills resolve against the same specs, as sites that only parse. A record domain
-   * may pair with a record wire or a bean-shaped wire; each spec registers with the {@link Surface}
-   * its Impl carries.
+   * Registers the compilation's specs that may register (see {@link WaitingSpecs.Waits}), then the
+   * classpath index's specs compiled into dependencies. Shared with {@link MergeProcessor}, whose
+   * nested fills resolve against the same specs, as sites that only parse. A record domain may pair
+   * with a record wire or a bean-shaped wire; each spec registers with the {@link Surface} its Impl
+   * carries.
    *
    * <p>A classpath spec is read from its class file by the same rules as a spec in source; the
    * index only names it (see {@code MappingIndexes}). An entry naming a spec this compilation has
@@ -377,16 +381,20 @@ public class MappingProcessor extends AbstractProcessor {
    *
    * @param specs every {@code @GenerateMapping} interface this compilation has met
    * @param compiled any spec of this compilation, whose module is the one being compiled
-   * @param blocked the specs blocked for a later round, which do not register; one waiting only for
-   *     another spec's Impl registers (see {@link WaitingSpecs.Waits})
+   * @param unregistered the specs that do not register: those blocked for a later round, and those
+   *     reading a type javac hides; one waiting only for another spec's Impl registers (see {@link
+   *     WaitingSpecs.Waits})
    */
   static List<RegisteredSpec> scanRegistry(
-      ProcessingEnvironment env, List<TypeElement> specs, Element compiled, Set<TypeKey> blocked) {
+      ProcessingEnvironment env,
+      List<TypeElement> specs,
+      Element compiled,
+      Set<TypeKey> unregistered) {
     List<RegisteredSpec> registry = new ArrayList<>();
     BeanPropertyAnalyser beanAnalyser = new BeanPropertyAnalyser(env);
     Elements elements = env.getElementUtils();
     for (TypeElement spec : specs) {
-      if (!blocked.contains(TypeKey.of(elements, spec))) {
+      if (!unregistered.contains(TypeKey.of(elements, spec))) {
         register(env, beanAnalyser, spec, Origin.THIS_COMPILATION, registry);
       }
     }
