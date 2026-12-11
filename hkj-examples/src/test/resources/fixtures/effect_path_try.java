@@ -5,6 +5,7 @@
 // (see build.gradle.kts).
 
 import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
 import org.higherkindedj.hkt.effect.Path;
 import org.higherkindedj.hkt.effect.TryPath;
 import org.higherkindedj.hkt.trymonad.Try;
@@ -19,6 +20,8 @@ class Fixture {
 
 
   static final String input = "42";
+
+  static final String fallbackInput = "0";
 
   static final Integer defaultValue = 0;
 
