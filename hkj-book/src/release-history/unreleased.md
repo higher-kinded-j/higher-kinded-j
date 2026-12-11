@@ -29,6 +29,14 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 `#maybe.orNull(page.previous)?.title` reads a value that may not be there, with no controller unwrapping it to `null`. The `hkj-spring/thymeleaf-example` tour shows it in a browser, with htmx.
 
 </div>
+<div class="hkj-spotlight-card">
+<span class="hkj-spotlight-chip">Optics</span>
+
+**[`Edits.diff` turns two full values into edits that say what changed](../optics/multi_edit.md#from-two-full-values-editsdiff)**
+
+`Edits.diff(stored, submitted, SKU, QUANTITY, PRICE)` gives one `Change` per field that differs. The list is the write-back for a merge after a re-read, and each change's path and two values are its audit row.
+
+</div>
 </section>
 
 ~~~admonish info title="At a glance"
