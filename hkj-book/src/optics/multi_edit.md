@@ -298,7 +298,7 @@ Three rules hold for the changes [`Edits.diff`](#from-two-full-values-editsdiff)
 
 The paths you list set the depth. `OrderFocus.customer()` reports a customer that differs as one change, and writes the whole customer. `OrderFocus.customer().email()` reports and writes the email alone.
 
-Each path is a `FocusPath`, which reads one value. The generated path for a collection such as a `List` or a `Set`, for an `Optional` or a `Maybe`, or for a `@Nullable` field reaches inside it, so it does not fit. To compare such a field whole, wrap its lens from the `Lenses` class and name it, as in `FocusPath.of(OrderLenses.lines(), "lines")`. Add `@GenerateLenses` if the record lacks it. Without the name, the change has no path to report.
+Each path is a `FocusPath`, which reads one value. The generated path for a collection such as a `List` or a `Set`, for an `Optional` or a `Maybe`, or for a `@Nullable` field reaches inside it, so it does not fit. Nor does the path for any other container the companion steps into, such as an `Either`. To compare such a field whole, wrap its lens from the `Lenses` class and name it, as in `FocusPath.of(OrderLenses.lines(), "lines")`. Add `@GenerateLenses` if the record lacks it. Without the name, the change has no path to report.
 
 Two values are compared with `equals`, so `40.0` and `40.00` are different `BigDecimal` prices. An array has no `equals` of its own, so keep a `List` where a field is compared.
 

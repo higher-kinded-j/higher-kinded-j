@@ -247,7 +247,8 @@ re-read; a create only against a default value): `Edits.combine(Edits.diff(store
 LineItemFocus.sku(), LineItemFocus.quantity()))` writes only the fields that differ, and the same
 list is the audit history. It compares with `equals` at the depth of each path. A field is a
 `FocusPath`: the generated path for a collection (`List`, `Set`), an optional container
-(`Optional`, `Maybe`) or a `@Nullable` component is a traversal or an affine and does not fit. Wrap
+(`Optional`, `Maybe`), a `@Nullable` component or any other container the companion steps into
+(an `Either`, say) is a traversal or an affine and does not fit. Wrap
 that component's `@GenerateLenses` lens with its name, `FocusPath.of(OrderLenses.lines(), "lines")`;
 the Focus companion exposes no whole-component lens, so add `@GenerateLenses` or write a `Lens.of`.
 A field left out of the list is silently neither compared nor written.
