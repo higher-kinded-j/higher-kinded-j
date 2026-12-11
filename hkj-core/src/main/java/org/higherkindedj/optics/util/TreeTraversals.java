@@ -90,7 +90,8 @@ public final class TreeTraversals {
    * <p>The walk keeps its own stack, so a deep tree cannot overflow the thread's. The children of
    * each rebuilt node are an unmodifiable list.
    *
-   * @param children A lens onto a node's immediate children.
+   * @param children A lens onto a node's immediate children: an empty list, never null, for a node
+   *     with none.
    * @param <A> The node type.
    * @return A {@code Traversal} over a node and all of its descendants.
    * @throws NullPointerException if {@code children} is null.
@@ -188,7 +189,10 @@ public final class TreeTraversals {
    * @param key Gives the key that identifies a row.
    * @param parentKey Gives the key of a row's parent, or empty for a row that has none.
    * @param <K> The key type, compared with {@code equals} and {@code hashCode}. Both functions give
-   *     this one type, so that a parent's key can equal a row's.
+   *     this one type, so that a parent's key can equal a row's. The compiler holds two method
+   *     references to that, but widens it for a lambda whose body is a generic call such as {@code
+   *     Optional.ofNullable}; writing the types, as in {@code TreeTraversals.<String,
+   *     Row>rows(...)}, holds a lambda to it too.
    * @param <A> The row type.
    * @return A {@code Traversal} over the rows of a list, in depth-first order.
    * @throws NullPointerException if {@code key} or {@code parentKey} is null.
@@ -342,8 +346,7 @@ public final class TreeTraversals {
     final List<Integer> starts = new ArrayList<>(size);
     for (int position = 0; position < size; position++) {
       final int child = position;
-      parentKey
-          .apply(rows.get(position))
+      Objects.requireNonNull(parentKey.apply(rows.get(position)), "parentKey must not return null")
           .filter(present::contains)
           .ifPresentOrElse(
               parent -> childrenOf.computeIfAbsent(parent, _ -> new ArrayList<>()).add(child),

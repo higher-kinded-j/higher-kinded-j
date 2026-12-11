@@ -388,6 +388,32 @@ class TreeTraversalsTest {
     }
 
     @Test
+    @DisplayName("gives a shared key's children to its first row even when a later one is below it")
+    void givesChildrenToTheFirstRowOfASharedKeyOnACycle() {
+      List<Row> rows =
+          List.of(
+              new Row("k", Optional.empty(), "k1"),
+              new Row("a", Optional.of("k"), "a"),
+              new Row("k", Optional.of("a"), "k2"),
+              new Row("b", Optional.of("a"), "b"),
+              new Row("c", Optional.of("k"), "c"));
+
+      assertThat(Traversals.getAll(ROWS, rows))
+          .extracting(Row::label)
+          .containsExactly("k1", "a", "k2", "b", "c");
+    }
+
+    @Test
+    @DisplayName("rejects a parent key function that returns null")
+    void rejectsAParentKeyThatReturnsNull() {
+      Traversal<List<Row>, Row> nulls = TreeTraversals.<String, Row>rows(Row::id, row -> null);
+
+      assertThatNullPointerException()
+          .isThrownBy(() -> Traversals.getAll(nulls, SHUFFLED))
+          .withMessage("parentKey must not return null");
+    }
+
+    @Test
     @DisplayName("obeys the traversal laws over a forest")
     void obeysTheLawsOverAForest() {
       TraversalLaws.assertTraversalLaws(

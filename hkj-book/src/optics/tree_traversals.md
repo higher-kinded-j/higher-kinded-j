@@ -10,6 +10,10 @@ _Read or rewrite every node of a tree, whether it is nested in a record, flat in
 - Predict what each walk does with a cycle, a shared key and a very deep tree
 ~~~
 
+~~~admonish example title="See Example Code"
+**The code on this page is [TreesBook.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/book/optics/trees/TreesBook.java) and its [TreesBookTest.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/test/java/org/higherkindedj/example/book/optics/trees/TreesBookTest.java)**: the page includes them, so the build compiles and runs them.
+~~~
+
 A tree is a structure whose parts have the type of the whole: a category holds categories. [Traversals](traversals.md) reach every element of a list, and stop there. A hand-written walk of a tree has to settle three things each time: where the children are, what stops a loop, and how deep to go. `TreeTraversals` settles them once, for each of the three shapes a tree reaches a program in.
 
 | The tree arrives as | Use | You get |
@@ -109,10 +113,12 @@ You can list or rewrite every node of a nested record, list table rows depth-fir
 
 | The list holds | What `rows` does |
 |---|---|
-| Rows whose parent keys form a cycle | Visits them after the trees, in list order, each followed by its unvisited descendants |
+| Rows no root reaches, as when parent keys form a cycle | Visits them after the trees, in list order, each followed by its unvisited descendants |
 | A row that names itself as its parent | Visits it once, as the cycle of one that it is |
 | Two rows with the same key | Puts the rows naming that key as parent under the first of the two it visits |
 | Keys and parent keys that are never equal | Treats every row as a root, so the walk is in list order |
+
+The last row is the one the compiler can miss. It refuses a `Long` key beside an `Optional<Integer>` parent key from two method references. It accepts them from a lambda whose body is a generic call, such as `Optional.ofNullable(...)`, by widening the key type. Writing the types, as in `TreeTraversals.<String, CategoryRow>rows(...)`, holds a lambda to them too.
 
 Every row is focused exactly once whatever the list holds. `rows` does not report a cycle. Where a cycle is an error, check for it before the walk.
 
@@ -122,17 +128,28 @@ Every row is focused exactly once whatever the list holds. `rows` does not repor
 
 `reachable` counts depth along the path it takes, and it walks depth-first. A node with two parents is visited under the first, at that path's depth. If that depth is the limit, its children are not looked up, even where the other path is shorter. On a tree, where each node has one parent, the question does not arise.
 
-`reachable` does not report a key it skipped or a limit it reached, so a walk cut short reads like a complete one. The lookup returns an empty result, never null, for a node with no children, and a result must not change, nor be reused by a later lookup, until the fold finishes.
+`reachable` does not report a key it skipped or a limit it reached, so a walk cut short reads like a complete one.
+
+### What must the lookup return? {#reachable-lookup-contract}
+
+Return an empty result, never null, for a node with no children: `reachable` throws a `NullPointerException` otherwise, as `nested` does for a lens that gives null. Do not change a result, or hand the same one to a later lookup, until the fold finishes.
 
 ### How deep can a tree be? {#tree-depth}
 
-No walk passes a node's depth to your function; a row that lists its ancestors, as `CategoryRow` does, has it as their count.
-
 All three walks keep their own stack, so the depth of a tree is bounded by memory and not by the thread's stack. A nested record's own `equals`, `hashCode` and `toString` still recurse, so comparing or printing a very deep tree can overflow where walking it does not.
+
+### Does my function see a node's depth? {#tree-node-depth}
+
+No. No walk passes a node's depth to your function. A row that lists its ancestors, as `CategoryRow` does, has its depth as their count.
 
 ### Which lists come back? {#tree-lists}
 
-`nested` gives each rebuilt node an unmodifiable list of children, and `rows` returns an unmodifiable list, as `Traversals.forList()` does.
+Unmodifiable ones, as from `Traversals.forList()`:
+
+| Factory | The list it builds |
+|---|---|
+| `nested` | Each rebuilt node's children, unmodifiable |
+| `rows` | The rebuilt list of rows, unmodifiable |
 
 ---
 
