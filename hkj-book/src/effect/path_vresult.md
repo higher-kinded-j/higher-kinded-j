@@ -88,17 +88,19 @@ VResultPath<OrderError, OrderResult> fulfilled =
 
 ## Resilience
 
-The full `with*` resilience vocabulary chains directly on the path, and every combinator is railway-aware: a typed `Left` is a *value*, not a fault.
+The full `with*` resilience vocabulary chains directly on the path, and every combinator is railway-aware: a typed `Left` is a *value*, not a fault. Each combinator wraps everything chained before it, so chain them innermost first, as [The Correct Order](../resilience/combined.md#the-correct-order) explains:
 
 <!-- verify -->
 ``` java
 VResultPath<OrderError, Reservation> guarded =
     reserveInventory(order)
-        .withRetry(error -> error instanceof OrderError.SystemError, policy)
         .withCircuitBreaker(breaker, open -> OrderError.unavailable("inventory"))
+        .withRetry(error -> error instanceof OrderError.SystemError, policy)
         .withBulkhead(bulkhead, full -> OrderError.busy("inventory"))
         .withTimeout(Duration.ofSeconds(5), () -> OrderError.timeout());
 ```
+
+The breaker counts each attempt that throws. An open circuit lands as `Unavailable`, a case of its own rather than a `SystemError`, so the retry's predicate does not select it and the retry stops there. A fault returned as a `Left` is retried but never counted, so let a fault the breaker should see throw. The timeout bounds the whole of it, waits included.
 
 - **`withRetry(policy)`**: retries *defects* (thrown exceptions) only; a `Left` is a business decision and completes the path as-is, never retried.
 - **`withRetry(retryOn, policy)`**: railway-aware; additionally retries a `Left` that `retryOn` selects (e.g. a transient `SystemError`); on exhaustion the **last `Left`** is returned, keeping the error on the typed channel.
@@ -107,7 +109,7 @@ VResultPath<OrderError, Reservation> guarded =
 - **`withBulkhead(bulkhead[, onFull])`**: bounds how many callers run the computation concurrently; with `onFull`, a rejection lands as a typed `Left`.
 - **`withTimeout(duration, onTimeout)`**: as above, the timeout becomes the designated typed error, on the railway. The computation is interrupted, and the `Left` arrives once it has stopped. Put `detachOnCancel()` before it for the `Left` on time, as [VTaskPath](path_vtask.md#timeouts) explains.
 
-Because the path is lazy, protection wraps the *computation*: apply the combinators before the boundary `run()`. Do not wrap non-idempotent steps (a payment) in retry. See [Resilience Patterns](../resilience/ch_intro.md) for the per-carrier availability table and per-step guidance.
+Because the path is lazy, protection wraps the *computation*: apply the combinators before the boundary `run()`. Do not wrap a non-idempotent step, such as a payment without an idempotency key, in retry. See [Resilience Patterns](../resilience/ch_intro.md) for the per-carrier availability table and per-step guidance.
 
 ---
 

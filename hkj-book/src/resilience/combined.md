@@ -33,8 +33,8 @@ The order in which patterns wrap the underlying call determines their behaviour.
     └─────────────────────────────────────────────┘
 
 
-    WRONG: Retry inside circuit breaker
-    ────────────────────────────────────
+    COSTLY: Breaker outside the retry
+    ─────────────────────────────────
     Circuit breaker sees one "call" that internally retries.
     A single logical failure counts as one failure, not three.
     The circuit breaker has an inaccurate picture of service health.
@@ -52,7 +52,7 @@ The order in which patterns wrap the underlying call determines their behaviour.
 
 Guarding the call with one breaker on both sides of the retry, as a repository and the service that calls it may, counts as the inner guard alone does: each attempt once. [The State Machine](circuit_breaker.md#the-state-machine) has the rule.
 
-## The Correct Order
+## The Correct Order {#the-correct-order}
 
 `ResilienceBuilder` applies patterns in a fixed order, from outermost to innermost:
 
@@ -82,6 +82,8 @@ Guarding the call with one breaker on both sides of the retry, as a repository a
     └───────────────────────────────────────────────────────────────┘
 ```
 
+On a Path, each `with*` combinator wraps everything chained before it, so **fluent order is nesting order**. Chain the layers from the innermost out: `withCircuitBreaker`, `withRetry`, `withBulkhead`, then `withTimeout`. The book writes `ResilienceBuilder` calls in the same order, though the builder accepts any. For a time limit on each attempt, set the breaker's `callTimeout`; `withTimeout` bounds the whole call.
+
 This ordering ensures:
 - The **timeout** cancels the entire operation, including all retries and wait times, when its time runs out
 - The **bulkhead** prevents too many concurrent operations from even starting
@@ -108,10 +110,10 @@ RetryPolicy retryPolicy = RetryPolicy.exponentialBackoffWithJitter(3, Duration.o
 
 VTask<Response> resilientCall = Resilience.<Response>builder(
         VTask.of(() -> httpClient.get(url)))
-    .withTimeout(Duration.ofSeconds(30))
-    .withBulkhead(serviceBulkhead)
-    .withRetry(retryPolicy)
     .withCircuitBreaker(serviceBreaker)
+    .withRetry(retryPolicy)
+    .withBulkhead(serviceBulkhead)
+    .withTimeout(Duration.ofSeconds(30))
     .withFallback(ex -> Response.fallback())
     .build();
 
@@ -121,7 +123,7 @@ Response response = resilientCall.run();
 The builder methods can be called in any order; patterns are always applied in the correct sequence. The fallback runs for any failure but an `InterruptedException`, which passes through. Without `withTimeout`, a bulkhead wait, or a retry that an interrupt stops between attempts, throws its own exception with the interrupt status set, and the fallback runs for that.
 
 ~~~admonish tip title="Why this matters"
-The ordering bug is silent: hand-wired resilience with retry accidentally inside the breaker compiles, runs, and even works in tests, then misreports service health in production, where one logical failure counts once instead of once per attempt. `ResilienceBuilder` makes that mistake unrepresentable: whatever order you call the methods in, the layers land as timeout, bulkhead, retry, breaker. The principle is the same as the mapper's [truthful tiers](../mapping/tiers.md): make the wrong composition unrepresentable rather than documented.
+A misordered chain is silent: hand-wired resilience with the breaker accidentally outside the retry compiles, runs, and even works in tests, then misreports service health in production, where one logical failure counts once instead of once per attempt. `ResilienceBuilder` makes that accident unrepresentable: whatever order you call its methods in, the layers land with the timeout outermost and the breaker innermost. The principle is the same as the mapper's [truthful tiers](../mapping/tiers.md): make the accidental composition unrepresentable, and name the deliberate one.
 ~~~
 
 ## Convenience Methods
@@ -219,13 +221,25 @@ EitherPath<OrderError, Shipment> workflow =
         .via(payment -> createShipment(payment));
 ```
 
-The layering inside the inventory step follows [the correct order](#the-ordering-problem): the breaker is inside the retry, so each attempt is individually recorded, and the `transientError` predicate refuses to retry an open-circuit rejection (the typed analogue of excluding `CircuitOpenException` from a retry predicate).
+The layering inside the inventory step follows [the correct order](#the-correct-order): the breaker is inside the retry, so each attempt is individually recorded, and the `transientError` predicate refuses to retry an open-circuit rejection (the typed analogue of excluding `CircuitOpenException` from a retry predicate).
 
 ~~~admonish warning title="A Timeout Is Not a Rollback"
 An interrupt stops the payment step, but the charge may already have reached the payment provider. So `Left(timeout)` on that step means the charge's outcome is *unknown*, not that it did not happen. Never respond to a payment timeout by simply retrying; reconcile with the payment provider, or use a [Saga](saga.md) to compensate.
 ~~~
 
-The same shape works on the async railway: `VResultPath` carries these combinators as instance methods, and **fluent order is nesting order**: each combinator wraps everything chained before it, so the earlier combinator sits inside. `.withCircuitBreaker(breaker, onOpen).withRetry(retryOn, policy)` therefore keeps the breaker innermost, each attempt individually recorded, with the retry predicate refusing the open-circuit `Left` exactly as above. Chaining the breaker *after* the retry instead is a deliberate simplification the combinators' own documentation offers: an open circuit is then never retried against without any predicate, at the cost of the breaker seeing the whole retry loop as a single call. The order example's [`ConfigurableOrderWorkflow`](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/order/workflow/ConfigurableOrderWorkflow.java) applies this per-step discipline in full: retry confined to an idempotent pre-flight, the committing phase given a single attempt under a typed timeout; see [Order Workflow: Production Patterns](../hkts/order-production.md).
+The same shape works on the async railway: `VResultPath` carries these combinators as instance methods, chained as [The Correct Order](#the-correct-order) describes, so the earlier combinator sits inside. `.withCircuitBreaker(breaker, onOpen).withRetry(retryOn, policy)` therefore keeps the breaker innermost, each attempt individually recorded, with the retry predicate refusing the open-circuit `Left` exactly as `transientError` does in the inventory step.
+
+The order example's [`ConfigurableOrderWorkflow`](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/order/workflow/ConfigurableOrderWorkflow.java) applies this per-step discipline in full: retry confined to an idempotent pre-flight, the committing phase given a single attempt under a typed timeout; see [Order Workflow: Production Patterns](../hkts/order-production.md).
+
+### The Breaker Outside the Retry {#breaker-outside-the-retry}
+
+Chaining the breaker straight after the retry, as in `.withRetry(retryOn, policy).withCircuitBreaker(breaker, onOpen)`, is the one deviation from [the correct order](#the-correct-order), and it has a price. What it buys: an open circuit is never retried against, and no predicate has to say so. What it costs:
+
+- **The breaker sees a whole retry loop as one call.** Three failed attempts count as one failure at most, so the circuit opens later than its `failureThreshold` says.
+- **A loop that runs out may count as a success.** It ends in a `RetryExhaustedException`, which a `recordFailure` that names exception types does not count. On `VResultPath`, a loop that ends in a retried `Left` counts as a success too, so the circuit may never open.
+- **The breaker's `callTimeout` bounds the whole loop.** It times the loop, backoff waits included, rather than each attempt.
+
+Choose it only when the whole retry loop, waits included, fits within the breaker's `callTimeout`, and say why in a comment beside the chain.
 
 ## Stream Integration
 
@@ -233,13 +247,12 @@ Resilience patterns compose with `VStream` through per-element VTask composition
 
 <!-- verify -->
 ```java
-// Per-element retry and circuit breaker protection
+// Per element: a retry round a circuit breaker
 List<UserProfile> profiles = Path.vstreamFromList(userIds)
     .parEvalMap(4, id ->
-        serviceBreaker.protect(
-            Retry.retryTask(
-                VTask.of(() -> profileService.fetch(id)),
-                retryPolicy)))
+        Retry.retryTask(
+            serviceBreaker.protect(VTask.of(() -> profileService.fetch(id))),
+            retryPolicy.retryOn(IOException.class)))
     .recover(ex -> UserProfile.unknown())
     .toList()
     .unsafeRun();
@@ -251,11 +264,11 @@ The `Resilience` utility provides convenience functions for this pattern:
 ```java
 // Equivalent, using helper functions
 Function<String, VTask<UserProfile>> resilientFetch =
-    Resilience.withCircuitBreakerPerElement(
-        Resilience.withRetryPerElement(
+    Resilience.withRetryPerElement(
+        Resilience.withCircuitBreakerPerElement(
             id -> VTask.of(() -> profileService.fetch(id)),
-            retryPolicy),
-        serviceBreaker);
+            serviceBreaker),
+        retryPolicy.retryOn(IOException.class));
 
 List<UserProfile> profiles = Path.vstreamFromList(userIds)
     .parEvalMap(4, resilientFetch)
@@ -278,6 +291,8 @@ Not every service needs every pattern. The [chapter introduction's decision flow
 
 ## Complete Example
 
+A payment is retried here only because the gateway takes an idempotency key: it charges a key once, and answers a repeated key with the first charge's result. Make the key once per charge, before the first attempt, so that every retry repeats it; a key made inside the task would be new on each attempt and protect nothing. Without such a key, leave `withRetry` out, as [Choosing Per Step](#choosing-per-step-not-per-workflow) says.
+
 <!-- verify -->
 ```java
 // Shared infrastructure
@@ -297,16 +312,21 @@ RetryPolicy paymentRetry = RetryPolicy.exponentialBackoffWithJitter(
     .withMaxDelay(Duration.ofSeconds(5))
     .onRetry(e -> metrics.recordPaymentRetry(e));
 
-// Build resilient payment call
+// Build resilient payment call: one key per charge, so a retry cannot charge twice
+String idempotencyKey = UUID.randomUUID().toString();
+
 VTask<PaymentResult> chargePayment = Resilience.<PaymentResult>builder(
-        VTask.of(() -> paymentGateway.charge(order)))
-    .withTimeout(Duration.ofSeconds(15))
-    .withBulkhead(paymentBulkhead)
-    .withRetry(paymentRetry)
+        VTask.of(() -> paymentGateway.charge(order, idempotencyKey)))
     .withCircuitBreaker(paymentBreaker)
+    .withRetry(paymentRetry)
+    .withBulkhead(paymentBulkhead)
+    .withTimeout(Duration.ofSeconds(15))
     .withFallback(ex -> {
         if (ex instanceof CircuitOpenException) {
             return PaymentResult.deferred("Payment service temporarily unavailable");
+        }
+        if (ex instanceof TimeoutException) {
+            return PaymentResult.unknown("Charge outcome unknown: reconcile with the provider");
         }
         return PaymentResult.failed(ex.getMessage());
     })
@@ -317,6 +337,7 @@ PaymentResult result = chargePayment.run();
 ```
 
 ~~~admonish info title="Key Takeaways"
+* **Fluent order is nesting order**: on a Path, chain `withCircuitBreaker`, `withRetry`, `withBulkhead`, then `withTimeout`
 * **Order is meaning**: the timeout, outermost of the protection layers, bounds everything including waits (a `withFallback` recovery runs after it, outside the budget); the breaker innermost sees every attempt individually; retry inside a breaker misreports health
 * **The builder makes the right order the only order**: call `with*` in any sequence and `ResilienceBuilder` layers them correctly
 * **Grant resilience per step, not per workflow**: idempotent steps earn retry and a breaker; non-idempotent steps get only a typed time budget and no automatic retry

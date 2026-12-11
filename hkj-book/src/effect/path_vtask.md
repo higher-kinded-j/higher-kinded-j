@@ -205,16 +205,19 @@ Try<Data> result = withTimeout.runSafe();
 // result.isFailure() == true (TimeoutException)
 ```
 
-`withTimeout(duration)` is the same operation under the family-wide `with*` name, so resilience chains read uniformly across `IOPath`, `VTaskPath`, and `VResultPath`:
+`withTimeout(duration)` is the same operation under the family-wide `with*` name, so resilience chains read uniformly across `IOPath`, `VTaskPath`, and `VResultPath`. Each combinator wraps everything chained before it, so chain them innermost first, as [The Correct Order](../resilience/combined.md#the-correct-order) explains. The breaker comes first and the timeout last:
 
 <!-- verify -->
 ```java
 VTaskPath<Data> guarded = Path.vtask(() -> fetchData())
-    .withRetry(RetryPolicy.exponentialBackoffWithJitter(3, Duration.ofMillis(200)))
-    .withTimeout(Duration.ofSeconds(2))
     .withCircuitBreaker(serviceBreaker)
-    .withBulkhead(serviceBulkhead);
+    .withRetry(RetryPolicy.exponentialBackoffWithJitter(3, Duration.ofMillis(200))
+        .retryOn(IOException.class))
+    .withBulkhead(serviceBulkhead)
+    .withTimeout(Duration.ofSeconds(2));
 ```
+
+The breaker counts each attempt, and the retry, which repeats only an `IOException`, stops when the open circuit turns an attempt away. The timeout bounds the whole of it, waits included.
 
 When the time runs out, the computation is interrupted, and the `TimeoutException` arrives once it has stopped, so the computation is not left running. A computation that ignores interruption holds the failure back until it finishes, as in a [`Scope` with a `timeout`](../monads/vtask_scope.md#timing-a-scope-out). So does one blocked where an interrupt cannot reach it, such as in `CompletableFuture.join()`, `Lock.lock()` or a `synchronized` block. Never wait on a timeout while holding a lock the computation needs: it cannot finish, and the timeout waits for it.
 

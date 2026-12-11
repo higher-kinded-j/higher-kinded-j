@@ -4,7 +4,7 @@ A single-page reference for the Effect Path API. Two columns: how we wrote it be
 
 ~~~admonish info title="Scope"
 - All `Path` factory methods and the four core operations (`map`, `via`, recovery, `zipWith`)
-- Path-native resilience combinators (`withRetry`, `withTimeout`, `withCircuitBreaker`, `withBulkhead`)
+- Path-native resilience combinators (`withCircuitBreaker`, `withRetry`, `withBulkhead`, `withTimeout`)
 - `ForPath` comprehension shape and tuple-binding semantics
 - Effect Contexts: `ErrorContext`, `ConfigContext`, `MutableContext`
 - Service-integration patterns (`@GeneratePathBridge`)

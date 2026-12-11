@@ -35,10 +35,10 @@ import org.higherkindedj.hkt.vtask.VTask;
  * <pre>{@code
  * VTask<String> resilient = Resilience.<String>builder(
  *         VTask.of(() -> httpClient.get(url)))
- *     .withTimeout(Duration.ofSeconds(30))
- *     .withBulkhead(Bulkhead.withMaxConcurrent(10))
- *     .withRetry(RetryPolicy.exponentialBackoffWithJitter(3, Duration.ofMillis(200)))
  *     .withCircuitBreaker(serviceCircuitBreaker)
+ *     .withRetry(RetryPolicy.exponentialBackoffWithJitter(3, Duration.ofMillis(200)))
+ *     .withBulkhead(Bulkhead.withMaxConcurrent(10))
+ *     .withTimeout(Duration.ofSeconds(30))
  *     .withFallback(ex -> "default response")
  *     .build();
  * }</pre>

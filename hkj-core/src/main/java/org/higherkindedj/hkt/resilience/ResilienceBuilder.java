@@ -33,11 +33,11 @@ import org.jspecify.annotations.Nullable;
  * <pre>{@code
  * VTask<String> resilient = ResilienceBuilder.of(
  *         VTask.of(() -> httpClient.get(url)))
- *     .withTimeout(Duration.ofSeconds(30))
- *     .withBulkhead(Bulkhead.withMaxConcurrent(10))
+ *     .withCircuitBreaker(serviceCircuitBreaker)
  *     .withRetry(RetryPolicy.exponentialBackoffWithJitter(3, Duration.ofMillis(200))
  *         .retryOn(IOException.class))
- *     .withCircuitBreaker(serviceCircuitBreaker)
+ *     .withBulkhead(Bulkhead.withMaxConcurrent(10))
+ *     .withTimeout(Duration.ofSeconds(30))
  *     .withFallback(ex -> "default response")
  *     .build();
  * }</pre>

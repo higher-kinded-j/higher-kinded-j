@@ -177,17 +177,19 @@ IOPath<List<String>> all = PathOps.parSequenceIO(ios);
 
 ## Resilience
 
-The full `with*` vocabulary chains directly on the path (retry, time budget, circuit breaker, and bulkhead), all lazy until `unsafeRun()`:
+The full `with*` vocabulary chains directly on the path (circuit breaker, retry, bulkhead and time budget), all lazy until `unsafeRun()`. Each combinator wraps everything chained before it, so chain them innermost first, as [The Correct Order](../resilience/combined.md#the-correct-order) explains:
 
 <!-- verify -->
 ```java
 IOPath<String> resilient = Path.io(() -> callFlakyService())
-    .retry(5, Duration.ofMillis(100))                        // exponential backoff convenience
-    .withRetry(RetryPolicy.fixed(3, Duration.ofMillis(50)))  // policy-driven retry
-    .withTimeout(Duration.ofSeconds(2))                      // cancel it when time runs out
     .withCircuitBreaker(serviceBreaker)                      // shared breaker per dependency
-    .withBulkhead(serviceBulkhead);                          // cap concurrent callers
+    .withRetry(RetryPolicy.fixed(3, Duration.ofMillis(50))   // repeats an I/O failure only,
+        .retryOn(UncheckedIOException.class))                // never an open circuit
+    .withBulkhead(serviceBulkhead)                           // cap concurrent callers
+    .withTimeout(Duration.ofSeconds(2));                     // bounds it all, waits included
 ```
+
+`retryOn` matches the class thrown, not its cause. A `Path.io` supplier cannot throw a checked `IOException`, so name the unchecked exception your client throws, here `UncheckedIOException`. `retry(maxAttempts, initialDelay)` is shorthand for `withRetry` with exponential backoff and jitter from that delay, retrying every exception, an open circuit's included. Use one retry per chain: two nest, and their attempts multiply.
 
 `IOPath` has no typed error channel, so failures surface on the failure channel: `withTimeout` fails with a `CompletionException` wrapping the `TimeoutException` (the same surfacing as `CompletableFuturePath.withTimeout`), a circuit breaker that turns the call away throws `CircuitOpenException`, and a full bulkhead throws `BulkheadFullException`. When the time runs out, the computation is interrupted, and the path fails once it has stopped; to fail on time whether or not it can stop, put `detachOnCancel()` before `withTimeout`, as [VTaskPath](path_vtask.md#timeouts) explains. An interrupt of the caller reaches it too, and surfaces as a `VTaskExecutionException` wrapping the `InterruptedException`, with the interrupt status set. To land a timeout or rejection as a typed `Left` instead, use the static `EitherPath` combinators (`EitherPath.withTimeout(step, duration, onTimeout)` and friends).
 
