@@ -33,6 +33,7 @@ A **Traversal** focuses zero or more values, and reads and writes them all. A **
 5. [Common Data Structures](common_data_structure_traversals.md): Ready-made traversals for `List`, `Map`, `Set` and more
 6. [Limiting Traversals](limiting_traversals.md): The first N elements, a slice, or chosen indices
 7. [List Decomposition](list_decomposition.md): Cons and snoc patterns for lists
+8. [Tree Traversals](tree_traversals.md): Every node of a nested, flat or looked-up tree
 
 ~~~admonish info title="Hands-On Learning"
 Practise this group in the [Traversals & Practice Journey](../tutorials/optics/traversals_journey.md) (28 exercises).

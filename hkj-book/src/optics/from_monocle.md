@@ -55,9 +55,10 @@ Monocle's `Optional` is this library's `Affine`, a name chosen so it never reads
 | `filtered p` | `Traversals.filtered(p)`, `traversal.filtered(p)`, or `.filter(p)` on a path |
 | `partsOf t` | `Traversals.partsOf(t)` |
 | `taking n`, `dropping n` | `ListTraversals.taking(n)`, `ListTraversals.dropping(n)`, on a list only; `taking n t` in `lens` limits any traversal |
+| `universe`, from `Plated` | `TreeTraversals.nested(children)`, given the lens onto a node's children. It is a traversal, where `universe` gives a list. There is no `Plated` type class, and `transform` and `rewrite`, which rebuild bottom-up, have no equivalent |
 | `itraversed`, `iover`, `itoListOf` | `IndexedTraversals.forList()`, `IndexedTraversals.imodify(t, f, s)`, `IndexedTraversals.toIndexedList(t, s)` |
 
-[Filtered Optics](filtered_optics.md), [Limiting Traversals](limiting_traversals.md) and [Indexed Optics](indexed_optics.md) cover each family.
+[Filtered Optics](filtered_optics.md), [Limiting Traversals](limiting_traversals.md), [Tree Traversals](tree_traversals.md) and [Indexed Optics](indexed_optics.md) cover each family.
 
 ---
 
