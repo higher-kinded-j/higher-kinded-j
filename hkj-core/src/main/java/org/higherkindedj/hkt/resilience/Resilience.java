@@ -27,8 +27,9 @@ import org.higherkindedj.hkt.vtask.VTask;
  * <p>This ordering ensures that the circuit breaker sees each retry attempt individually. A retry
  * round a circuit breaker, these helpers' and one you build with {@link Retry} alike, stops at the
  * first attempt the open circuit turns away, so the caller gets its {@link CircuitOpenException} at
- * once, and no later attempt waits out its backoff. A policy that reads the rejection's wait,
- * through {@link RetryPolicy#delayFrom}, waits as long as the rejection says instead.
+ * once, and no later attempt waits out its backoff. A policy whose predicate selects the rejection
+ * and that reads its wait, through {@link RetryPolicy#delayFrom}, waits as long as the rejection
+ * says instead, up to its {@code maxDelay}.
  *
  * <h2>Example</h2>
  *

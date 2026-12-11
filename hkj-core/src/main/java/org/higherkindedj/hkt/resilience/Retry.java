@@ -276,13 +276,13 @@ public final class Retry {
           throw t;
         }
         if (attempts >= policy.maxAttempts()) {
-          // An open circuit's rejection reaches the caller as thrown, not as a retry that ran out
-          if (t instanceof CircuitOpenException) {
-            throw t;
-          }
           // The last attempt's wrapped interrupt sets the status again too, so no recovery starts
           if (reportsInterrupt(t)) {
             Thread.currentThread().interrupt();
+          }
+          // An open circuit's rejection reaches the caller as thrown, not as a retry that ran out
+          if (t instanceof CircuitOpenException) {
+            throw t;
           }
           throw RetryExhaustedException.of(t, policy.maxAttempts());
         }

@@ -203,7 +203,7 @@ Stops calling a failing service to let it recover. Tracks consecutive failures a
 | OPEN | All calls rejected with `CircuitOpenException` | HALF_OPEN (after openDuration expires) |
 | HALF_OPEN | A call runs as a probe while running and successful probes are fewer than `successThreshold`; other calls rejected with `CircuitOpenException` (`status()` is `HALF_OPEN`) | CLOSED (`successThreshold` probes succeed) or OPEN (a probe fails) |
 
-A call one breaker guards twice (a repository and the service that calls it, `io.withCircuitBreaker(b).withRetry(p).withCircuitBreaker(b)`) counts each attempt once, at the guard nearest the dependency: the inner guard checks the circuit, times and counts each attempt, so once the circuit opens, the retry's next attempt is turned away and the retry stops there, and the outer guard counts nothing. A fallback between the guards cannot hide a failure; put it outside the outer guard. A thread an executor starts during the call belongs to the call while it runs.
+A call one breaker guards twice (a repository and the service that calls it, `io.withCircuitBreaker(b).withRetry(p).withCircuitBreaker(b)`) counts each attempt once, at the guard nearest the dependency: the inner guard checks the circuit, times and counts each attempt, so once the circuit opens, the retry's next attempt is turned away and, unless its policy waits the rejection out, the retry stops there, and the outer guard counts nothing. A fallback between the guards cannot hide a failure; put it outside the outer guard. A thread an executor starts during the call belongs to the call while it runs.
 
 ### Configuration
 
@@ -380,13 +380,15 @@ VResultPath<ApiError, Response> resilient =
 ```
 
 Every retry stops at the first `CircuitOpenException` the breaker inside it throws, fluent, built or
-by hand (`Retry.retryTask`), unless its policy waits the rejection out with
-`delayFrom(RetryAfterHint::read)`. `retryOn` matches the class thrown, not its cause: an `IOPath`
-supplier throws `UncheckedIOException`, never a checked `IOException`. On `VResultPath` with
-`onOpen`, the open circuit is a `Left`: `withRetry(policy)` never retries it, and a `retryOn`
-predicate selects it only with a hint that reads its wait. Chaining the breaker after the retry
-costs the breaker its count: it sees a whole retry loop as one call, a loop that runs out may count
-as a success, and its call timeout bounds the loop. Mark such a chain with a comment saying why.
+by hand (`Retry.retryTask`), unless its policy retries the rejection and waits it out with
+`delayFrom(RetryAfterHint::read)`, up to `maxDelay`; a `retryOn` that names other failures stops
+there all the same. `retryOn` matches the class thrown, not its cause: an `IOPath` supplier throws
+`UncheckedIOException`, never a checked `IOException`. On `VResultPath` with `onOpen`, the open
+circuit is a `Left` that stop does not reach: `withRetry(policy)` never retries it, but a `retryOn`
+predicate that selects it retries it, so leave it out unless the policy reads its wait. Chaining
+the breaker after the retry costs the breaker its count: it sees a whole retry loop as one call, a
+loop that runs out may count as a success, and its call timeout bounds the loop. Mark such a chain
+with a comment saying "breaker outside the retry" and then why.
 
 ### ResilienceBuilder (for a bare `VTask`; applies correct order regardless of call order)
 

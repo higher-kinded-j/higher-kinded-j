@@ -655,11 +655,11 @@ public final class EitherPath<E, A> implements Recoverable<EitherPath<? extends 
    * <p>Do not wrap a non-idempotent step (e.g. a payment): retry re-invokes the whole supplier.
    * Open circuit: a {@link CircuitOpenException} that a breaker inside this retry throws, as in a
    * step that calls {@link #withCircuitBreaker(Supplier, CircuitBreaker)}, stops the retry at once
-   * and is rethrown, as every retry does, unless the policy reads a wait from it, as {@code
-   * delayFrom(RetryAfterHint::read)} does, waiting as long as the rejection says. Chaining the
-   * breaker after the retry instead costs the breaker its count: it sees a whole retry loop as one
-   * call, a loop that runs out may count as a success, and its call timeout bounds the loop,
-   * backoff waits included.
+   * and is rethrown, as every retry does, unless the policy's predicate selects it and the policy
+   * reads a wait from it, as {@code delayFrom(RetryAfterHint::read)} does: the retry then waits as
+   * long as the rejection says, up to the policy's {@code maxDelay}. Chaining the breaker after the
+   * retry instead costs the breaker its count: it sees a whole retry loop as one call, a loop that
+   * runs out may count as a success, and its call timeout bounds the loop, backoff waits included.
    *
    * @param step produces a fresh attempt each invocation; must not be null
    * @param policy the retry policy; must not be null
@@ -687,12 +687,14 @@ public final class EitherPath<E, A> implements Recoverable<EitherPath<? extends 
    * <p>Do not wrap a non-idempotent step (e.g. a payment): retry re-invokes the whole supplier.
    * Open circuit: a {@link CircuitOpenException} that a breaker inside this retry throws, as in a
    * step that calls {@link #withCircuitBreaker(Supplier, CircuitBreaker)}, stops the retry at once
-   * and is rethrown, as every retry does, unless the policy reads a wait from it, as {@code
-   * delayFrom(RetryAfterHint::read)} does, waiting as long as the rejection says. With an {@code
-   * onOpen} function the rejection is a typed {@code Left}, which {@code retryOn} should select
-   * only with a hint that reads its wait. Chaining the breaker after the retry instead costs the
-   * breaker its count: it sees a whole retry loop as one call, a loop that runs out may count as a
-   * success, and its call timeout bounds the loop, backoff waits included.
+   * and is rethrown, as every retry does, unless the policy's predicate selects it and the policy
+   * reads a wait from it, as {@code delayFrom(RetryAfterHint::read)} does: the retry then waits as
+   * long as the rejection says, up to the policy's {@code maxDelay}. With an {@code onOpen}
+   * function the rejection is a typed {@code Left}, which this stop does not reach: {@code retryOn}
+   * retries it whenever it selects it, so leave it out of {@code retryOn} unless the policy reads
+   * its wait. Chaining the breaker after the retry instead costs the breaker its count: it sees a
+   * whole retry loop as one call, a loop that runs out may count as a success, and its call timeout
+   * bounds the loop, backoff waits included.
    *
    * <p>A policy given {@code delayFrom(RetryAfterHint::read)} reads a selected {@code Left} that
    * implements {@link RetryAfterHint} as it reads a failure; a hint of its own that answers every

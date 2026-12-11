@@ -250,7 +250,7 @@ flowchart TD
 | `Left`, not selected by the predicate | Returned immediately; business errors are values |
 | `Left`, selected by the predicate | Retried per the policy; on exhaustion the **last `Left`** is returned, keeping the error on the typed channel |
 | Thrown exception matching the policy's predicate | Retried; on exhaustion `RetryExhaustedException` is thrown |
-| `CircuitOpenException` | Rethrown at once, unless the policy reads a wait from it; then retried after that wait, and rethrown as is when the attempts run out |
+| `CircuitOpenException` | Rethrown at once, unless the policy's predicate selects it and the policy reads a wait from it; then retried after that wait, up to `maxDelay`, and rethrown as is when the attempts run out |
 
 ~~~admonish tip title="Why this matters"
 An exception-only retry layer cannot see the difference between "the network dropped the request" and "the card was declined": both arrive as failures, and it is on you to encode business outcomes as exceptions and then remember to exclude every one of them from every policy. On the typed carriers that distinction already exists in the type, so the default is right by construction: answers pass through untouched, faults retry, and opting a genuinely transient typed error into retry is one visible predicate at the call site rather than a hidden convention.

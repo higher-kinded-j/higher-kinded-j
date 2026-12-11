@@ -89,7 +89,7 @@ This ordering ensures:
 - The **bulkhead** prevents too many concurrent operations from even starting
 - **Retry** re-attempts the inner operation, each attempt independently
 - The **circuit breaker** evaluates each attempt, and the first `CircuitOpenException` stops the retry. Every retry declines it, the builder's, a fluent `withRetry`'s and one you build with `Retry` alike, and the caller gets it at once, not a `RetryExhaustedException` after more waits.
-- **A policy that reads the rejection's wait retries it instead.** Give it `.delayFrom(RetryAfterHint::read)`, and each retry waits as long as the rejection says, capped at `maxDelay`, as [Circuit Breaker](circuit_breaker.md#combining-with-retry) shows
+- **A policy that reads the rejection's wait retries it instead**, when its predicate selects the rejection. Give it `.delayFrom(RetryAfterHint::read)`, and each retry waits as long as the rejection says, capped at `maxDelay`; a `retryOn` that names other failures stops at the circuit all the same, as [Circuit Breaker](circuit_breaker.md#combining-with-retry) shows
 
 ## Using ResilienceBuilder
 
@@ -291,7 +291,7 @@ Not every service needs every pattern. The [chapter introduction's decision flow
 
 ## Complete Example
 
-A payment is retried here only because the gateway takes an idempotency key: it charges a key once, and answers a repeated key with the first charge's result. Make the key once per charge, before the first attempt, so that every retry repeats it; a key made inside the task would be new on each attempt and protect nothing. Without such a key, leave `withRetry` out, as [Choosing Per Step](#choosing-per-step-not-per-workflow) says.
+A payment is retried here only because the gateway takes an idempotency key: it charges a key once, and answers a repeated key with the first charge's result. Make the key once per charge, before the first attempt, so that every retry repeats it; a key made inside the task would be new on each attempt and protect nothing. Without such a key, leave `withRetry` out, as [Choosing Per Step](#choosing-per-step-not-per-workflow) says. The fallback tells two endings apart. A call turned away before any attempt started charged nothing, and can be tried later. Once an attempt has started, any failure, even an open circuit on a later attempt, leaves the charge unknown until the provider answers for the key.
 
 <!-- verify -->
 ```java
@@ -314,22 +314,24 @@ RetryPolicy paymentRetry = RetryPolicy.exponentialBackoffWithJitter(
 
 // Build resilient payment call: one key per charge, so a retry cannot charge twice
 String idempotencyKey = UUID.randomUUID().toString();
+// Set when an attempt starts: from then on the charge may have reached the provider
+AtomicBoolean sent = new AtomicBoolean();
 
 VTask<PaymentResult> chargePayment = Resilience.<PaymentResult>builder(
-        VTask.of(() -> paymentGateway.charge(order, idempotencyKey)))
+        VTask.of(() -> {
+            sent.set(true);
+            return paymentGateway.charge(order, idempotencyKey);
+        }))
     .withCircuitBreaker(paymentBreaker)
     .withRetry(paymentRetry)
     .withBulkhead(paymentBulkhead)
     .withTimeout(Duration.ofSeconds(15))
-    .withFallback(ex -> {
-        if (ex instanceof CircuitOpenException) {
-            return PaymentResult.deferred("Payment service temporarily unavailable");
-        }
-        if (ex instanceof TimeoutException) {
-            return PaymentResult.unknown("Charge outcome unknown: reconcile with the provider");
-        }
-        return PaymentResult.failed(ex.getMessage());
-    })
+    .withFallback(ex -> sent.get()
+        // Whatever ended the call, a lost response, a spent retry, a circuit that opened
+        // between attempts or the timeout, an attempt may have charged
+        ? PaymentResult.unknown("Reconcile charge " + idempotencyKey + " with the provider")
+        // Turned away before any attempt, by the circuit or the bulkhead: nothing was charged
+        : PaymentResult.deferred("Payment service temporarily unavailable"))
     .build();
 
 // Execute

@@ -356,8 +356,9 @@ public sealed interface VTaskPath<A> extends VTaskKind<A>, Effectful<VTaskPath<?
    *
    * <p>A {@link CircuitOpenException} that a breaker inside this retry throws, as in {@code
    * .withCircuitBreaker(cb).withRetry(policy)}, stops the retry at once and is rethrown, as every
-   * retry does, unless the policy reads a wait from it, as {@code delayFrom(RetryAfterHint::read)}
-   * does, waiting as long as the rejection says.
+   * retry does, unless the policy's predicate selects it and the policy reads a wait from it, as
+   * {@code delayFrom(RetryAfterHint::read)} does: the retry then waits as long as the rejection
+   * says, up to the policy's {@code maxDelay}.
    *
    * @param policy the retry policy; must not be null
    * @return a new VTaskPath with retry behaviour

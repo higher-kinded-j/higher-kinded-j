@@ -217,7 +217,7 @@ VTaskPath<Data> guarded = Path.vtask(() -> fetchData())
     .withTimeout(Duration.ofSeconds(2));
 ```
 
-The breaker counts each attempt, and the retry, which repeats only an `IOException`, stops at the first attempt the open circuit turns away, as every retry does unless its policy waits with `delayFrom(RetryAfterHint::read)`. The timeout bounds the whole of it, waits included.
+The breaker counts each attempt. The retry repeats only an `IOException`, so it stops at the first attempt the open circuit turns away. Every retry stops there unless its policy retries the rejection and waits with `delayFrom(RetryAfterHint::read)`. The timeout bounds the whole of it, waits included.
 
 When the time runs out, the computation is interrupted, and the `TimeoutException` arrives once it has stopped, so the computation is not left running. A computation that ignores interruption holds the failure back until it finishes, as in a [`Scope` with a `timeout`](../monads/vtask_scope.md#timing-a-scope-out). So does one blocked where an interrupt cannot reach it, such as in `CompletableFuture.join()`, `Lock.lock()` or a `synchronized` block. Never wait on a timeout while holding a lock the computation needs: it cannot finish, and the timeout waits for it.
 

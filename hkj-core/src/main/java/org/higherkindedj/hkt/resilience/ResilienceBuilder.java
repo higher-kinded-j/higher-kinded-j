@@ -24,9 +24,9 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>A retry round a circuit breaker stops once the open circuit turns an attempt away: the caller
  * gets the {@link CircuitOpenException}, rather than a {@link RetryExhaustedException} after each
- * remaining attempt has waited out its backoff, as with every retry. A policy that reads the
- * rejection's wait, through {@link RetryPolicy#delayFrom}, waits as long as the rejection says
- * instead.
+ * remaining attempt has waited out its backoff, as with every retry. A policy whose predicate
+ * selects the rejection and that reads its wait, through {@link RetryPolicy#delayFrom}, waits as
+ * long as the rejection says instead, up to its {@code maxDelay}.
  *
  * <p>Optionally, a fallback function is applied after all other patterns.
  *

@@ -4,10 +4,13 @@ package org.higherkindedj.hkt.resilience;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
@@ -25,7 +28,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * Every retry round a breaker, fluent, built or written by hand, stops at an open circuit's
- * rejection and rethrows it, unless its policy reads a wait from the rejection.
+ * rejection and rethrows it, unless its policy both retries the rejection and reads its wait.
  */
 @DisplayName("A retry round a breaker stops at an open circuit")
 class OpenCircuitRetryTest {
@@ -140,14 +143,32 @@ class OpenCircuitRetryTest {
 
   @ParameterizedTest(name = "{0}")
   @MethodSource("routes")
-  @DisplayName("waits for the circuit to half-open when the policy reads the rejection's wait")
+  @DisplayName("waits as long as the rejection says when the policy reads its wait")
   void waitsWhenThePolicyReadsTheWait(String name, Route route) throws Throwable {
-    CircuitBreaker breaker = openBreaker(Duration.ofMillis(20));
+    // A rejection from a breaker the call reaches, so no clock decides when the circuit half-opens
     AtomicInteger calls = new AtomicInteger();
-    RetryPolicy policy = RetryPolicy.fixed(5, Duration.ofMillis(1)).delayFrom(RetryAfterHint::read);
+    Supplier<String> rejectedOnce =
+        () -> {
+          if (calls.incrementAndGet() == 1) {
+            throw new CircuitOpenException(CircuitBreaker.Status.OPEN, Duration.ofMillis(2));
+          }
+          return "ok";
+        };
+    List<RetryEvent> retries = new CopyOnWriteArrayList<>();
+    RetryPolicy policy =
+        RetryPolicy.fixed(5, Duration.ofMillis(1))
+            .delayFrom(RetryAfterHint::read)
+            .onRetry(retries::add);
 
-    assertThat(route.run(counting(calls), breaker, policy)).isEqualTo("ok");
-    assertThat(calls).hasValue(1);
+    assertThat(route.run(rejectedOnce, CircuitBreaker.withDefaults(), policy)).isEqualTo("ok");
+    assertThat(calls).hasValue(2);
+    assertThat(retries)
+        .singleElement()
+        .satisfies(
+            retry -> {
+              assertThat(retry.nextDelay()).isEqualTo(Duration.ofMillis(2));
+              assertThat(retry.delaySource()).isEqualTo(RetryEvent.DelaySource.HINT);
+            });
   }
 
   @ParameterizedTest(name = "{0}")
@@ -259,6 +280,31 @@ class OpenCircuitRetryTest {
           .isThrownBy(retrying::run)
           .withCauseInstanceOf(CircuitOpenException.class)
           .withMessageContaining("interrupted");
+    } finally {
+      assertThat(Thread.interrupted()).isTrue();
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "a last rejection that wraps an interrupt sets the status again, so no recovery runs")
+  void aLastRejectionWrappingAnInterruptStartsNoRecovery() {
+    CircuitOpenException rejection =
+        new CircuitOpenException(CircuitBreaker.Status.OPEN, Duration.ofSeconds(30));
+    rejection.initCause(new InterruptedException("cancelled"));
+    AtomicInteger recoveries = new AtomicInteger();
+    VTask<String> recovering =
+        Retry.retryTaskWithRecovery(
+            VTask.fail(rejection),
+            RetryPolicy.fixed(1, Duration.ofMillis(1)),
+            failure -> {
+              recoveries.incrementAndGet();
+              return VTask.succeed("backup");
+            });
+
+    try {
+      assertThatThrownBy(recovering::run).isSameAs(rejection);
+      assertThat(recoveries).hasValue(0);
     } finally {
       assertThat(Thread.interrupted()).isTrue();
     }
