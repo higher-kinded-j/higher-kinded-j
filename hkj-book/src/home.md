@@ -214,7 +214,7 @@ VResultPath<OrderError, Reservation> guarded =
             () -> OrderError.SystemError.timeout("inventory", Duration.ofSeconds(5)));
 ```
 
-Only a `SystemError` is retried; a business `Left` such as an out-of-stock decision is a value on the failure track and passes straight through. The same `withRetry` / `withTimeout` / `withCircuitBreaker` / `withBulkhead` chain on `IOPath`, `VTaskPath` and `VResultPath` alike. See [Resilience Patterns](resilience/ch_intro.md).
+Only a `SystemError` is retried; a business `Left` such as an out-of-stock decision is a value on the failure track and passes straight through. The same `withCircuitBreaker` / `withRetry` / `withBulkhead` / `withTimeout` chain, written innermost first as [The Correct Order](resilience/combined.md#the-correct-order) explains, works on `IOPath`, `VTaskPath` and `VResultPath` alike. See [Resilience Patterns](resilience/ch_intro.md).
 ~~~
 
 **[Explore the Effect Path API →](effect/ch_intro.md)**
@@ -371,7 +371,7 @@ Underneath it all: a simulation of higher-kinded types by defunctionalisation, s
 
 ## Path Types at a Glance
 
-Twenty-one Path types share one vocabulary. Most applications start with `EitherPath` (typed errors), `MaybePath` (absence), `ValidationPath` (every error at once) and `IOPath` (deferred effects), and reach for the rest as a need appears. The lazy carriers (`IOPath`, `VTaskPath`, `VResultPath`) additionally chain **[path-native resilience](resilience/ch_intro.md)** (`withRetry` / `withTimeout` / `withCircuitBreaker` / `withBulkhead`) that treats a business `Left` as a value, never as a failure to retry.
+Twenty-one Path types share one vocabulary. Most applications start with `EitherPath` (typed errors), `MaybePath` (absence), `ValidationPath` (every error at once) and `IOPath` (deferred effects), and reach for the rest as a need appears. The lazy carriers (`IOPath`, `VTaskPath`, `VResultPath`) additionally chain **[path-native resilience](resilience/ch_intro.md)** (`withCircuitBreaker` / `withRetry` / `withBulkhead` / `withTimeout`) that treats a business `Left` as a value, never as a failure to retry.
 
 ~~~admonish note title="All twenty-one Path types" collapsible=true
 | Path Type | When to Reach for It |

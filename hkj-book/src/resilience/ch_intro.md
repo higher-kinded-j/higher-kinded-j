@@ -27,7 +27,7 @@ VResultPath<OrderError, Reservation> guarded =
 
 Fluent order is nesting order: each combinator wraps everything before it, so here the timeout bounds the whole retry loop, including its backoff waits, which is exactly the position a timeout belongs in. [Combined Patterns](combined.md) has the full layering rules.
 
-Resilience here is not an annotation or a wrapper class: it is the same fluent vocabulary you already use for `map` and `via` (`withRetry`, `withTimeout`, `withCircuitBreaker`, `withBulkhead`), lazy and composable across the Path family. (One wrinkle, the eager `EitherPath` taking each step as a `Supplier`, is explained on the [Retry](retry.md) page.)
+Resilience here is not an annotation or a wrapper class: it is the same fluent vocabulary you already use for `map` and `via` (`withCircuitBreaker`, `withRetry`, `withBulkhead`, `withTimeout`), lazy and composable across the Path family. (One wrinkle, the eager `EitherPath` taking each step as a `Supplier`, is explained on the [Retry](retry.md) page.)
 
 ~~~admonish tip title="Why this matters"
 On the typed-error carriers the combinators are **railway-aware**: a business `Left` ("card declined", "out of stock") is an answer, not a fault, so it is never retried and never counts as a circuit-breaker failure. [Retry](retry.md) and [Circuit Breaker](circuit_breaker.md) each show what that buys.

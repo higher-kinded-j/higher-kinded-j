@@ -43,6 +43,8 @@ import org.higherkindedj.hkt.effect.TryPath;
 import org.higherkindedj.hkt.effect.ValidationPath;
 import org.higherkindedj.hkt.either.Either;
 import org.higherkindedj.hkt.maybe.Maybe;
+import org.higherkindedj.hkt.resilience.CircuitBreaker;
+import org.higherkindedj.hkt.resilience.CircuitBreakerConfig;
 import org.higherkindedj.hkt.resilience.RetryPolicy;
 import org.higherkindedj.hkt.expression.ForPath;
 import org.higherkindedj.hkt.resilience.RetryExhaustedException;

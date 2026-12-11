@@ -885,16 +885,21 @@ public final class VResultPath<E, A>
 
   /**
    * Returns a path that retries this computation on <em>thrown exceptions only</em>, per the
-   * policy's predicate. A {@code Left} is a business decision, not a fault - it completes the path
-   * as-is and is never retried; this overload is the pure railway default. To also retry selected
+   * policy's predicate. A {@code Left} is a business decision, not a fault: it completes the path
+   * as-is and is never retried. This overload is the pure railway default. To also retry selected
    * typed errors, use {@link #withRetry(Predicate, RetryPolicy)}.
    *
    * <p>Do not wrap a non-idempotent step (e.g. a payment): retry re-runs the whole computation.
-   * Ordering note: the default policy predicate retries every exception, so chaining {@code
-   * .withCircuitBreaker(cb).withRetry(policy)} will also retry {@link CircuitOpenException} against
-   * an open circuit - exclude it via {@link RetryPolicy#retryIf}, chain the breaker after the
-   * retry, or, where the caller can afford to wait (a batch job, say), let each retry wait for the
-   * circuit with {@code delayFrom(RetryAfterHint::read)}.
+   * Ordering note: the default policy retries every exception, a {@link CircuitOpenException}
+   * included. So {@code .withCircuitBreaker(cb).withRetry(policy)} retries against an open circuit
+   * unless its policy names what it retries ({@link RetryPolicy#retryOn}) or excludes the rejection
+   * ({@link RetryPolicy#retryIf}). {@code withCircuitBreaker(cb, onOpen)} avoids it too: the
+   * rejection then arrives as a typed {@code Left}, which this retry never retries. A caller that
+   * can afford to wait, such as a batch job, may instead let each retry wait for the circuit with
+   * {@code delayFrom(RetryAfterHint::read)}. Chaining the breaker after the retry also stops it
+   * retrying an open circuit, at a cost: the breaker counts a whole retry loop as one call, a loop
+   * that runs out may count as a success, and its call timeout bounds the loop, backoff waits
+   * included.
    *
    * @param policy the retry policy; must not be null
    * @return a new path with retry behaviour (non-null)
@@ -908,18 +913,22 @@ public final class VResultPath<E, A>
   /**
    * Returns a path with railway-aware retry: thrown exceptions retry per the policy's predicate,
    * and a {@code Left} retries only when {@code retryOn} selects it (e.g. {@code
-   * SystemError::isTransient}). A {@code Left} the predicate does not select - a business error
-   * such as "card declined" - completes the path immediately, never retried. On exhaustion while
-   * retrying a selected {@code Left}, the path completes with the last {@code Left}, keeping errors
-   * on the typed channel; exhaustion on a thrown exception fails with {@link
-   * RetryExhaustedException}.
+   * SystemError::isTransient}). A {@code Left} the predicate does not select, a business error such
+   * as "card declined", completes the path immediately, never retried. On exhaustion while retrying
+   * a selected {@code Left}, the path completes with the last {@code Left}, keeping errors on the
+   * typed channel; exhaustion on a thrown exception fails with {@link RetryExhaustedException}.
    *
    * <p>Do not wrap a non-idempotent step (e.g. a payment): retry re-runs the whole computation.
-   * Ordering note: the default policy predicate retries every exception, so chaining {@code
-   * .withCircuitBreaker(cb).withRetry(retryOn, policy)} will also retry {@link
-   * CircuitOpenException} against an open circuit - exclude it via {@link RetryPolicy#retryIf},
-   * chain the breaker after the retry, or, where the caller can afford to wait (a batch job, say),
-   * let each retry wait for the circuit with {@code delayFrom(RetryAfterHint::read)}.
+   * Ordering note: the default policy retries every exception, a {@link CircuitOpenException}
+   * included. So {@code .withCircuitBreaker(cb).withRetry(retryOn, policy)} retries against an open
+   * circuit unless its policy names what it retries ({@link RetryPolicy#retryOn}) or excludes the
+   * rejection ({@link RetryPolicy#retryIf}). {@code withCircuitBreaker(cb, onOpen)} avoids it too,
+   * provided {@code retryOn} does not select the {@code Left} the rejection arrives as. A caller
+   * that can afford to wait, such as a batch job, may instead let each retry wait for the circuit
+   * with {@code delayFrom(RetryAfterHint::read)}. Chaining the breaker after the retry also stops
+   * it retrying an open circuit, at a cost: the breaker counts a whole retry loop as one call, a
+   * loop that runs out may count as a success, and its call timeout bounds the loop, backoff waits
+   * included.
    *
    * <p>A policy given {@code delayFrom(RetryAfterHint::read)} reads a selected {@code Left} that
    * implements {@link RetryAfterHint} as it reads a failure; a hint of its own that answers every

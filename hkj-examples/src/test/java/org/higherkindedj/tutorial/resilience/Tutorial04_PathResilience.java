@@ -7,6 +7,7 @@ import static org.higherkindedj.hkt.assertions.EitherAssert.assertThatEither;
 import static org.higherkindedj.hkt.assertions.MaybeAssert.assertThatMaybe;
 import static org.higherkindedj.hkt.assertions.TryAssert.assertThatTry;
 
+import java.io.IOException;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -33,10 +34,10 @@ import org.junit.jupiter.api.Test;
  *
  * <pre>
  *   Path.vtask(() -&gt; service.fetch())
- *       .withRetry(RetryPolicy.exponentialBackoff(3, Duration.ofMillis(100)))
  *       .withCircuitBreaker(breaker)
- *       .catching(IOException.class, e -&gt; defaultResponse)
- *       .asTry();
+ *       .withRetry(RetryPolicy.exponentialBackoff(3, Duration.ofMillis(100))
+ *           .retryOn(IOException.class))
+ *       .handleError(e -&gt; defaultResponse);
  * </pre>
  *
  * <p>Same patterns, fluent shape, integrates with the rest of the Effect Path API.
@@ -292,14 +293,14 @@ public class Tutorial04_PathResilience {
      * Exercise 6: VTaskContext layered resilience.
      *
      * <pre>
-     *   // Nudge:    VTaskContext.of -&gt; .retry -&gt; .withCircuitBreaker -&gt; .recover.
+     *   // Nudge:    VTaskContext.of -&gt; .withCircuitBreaker -&gt; .retry -&gt; .recover.
      *   // Strategy: VTaskContext.&lt;String&gt;of(() -&gt; {
      *   //               int n = attempts.incrementAndGet();
      *   //               if (n &lt; 2) throw new RuntimeException("flaky");
      *   //               return "context-result";
      *   //           })
-     *   //               .retry(3, Duration.ofMillis(10))
      *   //               .withCircuitBreaker(breaker)
+     *   //               .retry(3, Duration.ofMillis(10))
      *   //               .recover(error -&gt; "fallback")
      *   // Spoiler:  see hint above.
      * </pre>
@@ -312,8 +313,8 @@ public class Tutorial04_PathResilience {
 
       // TODO: Build a VTaskContext<String> by chaining:
       //       VTaskContext.<String>of(() -> { ...attempt logic... })
-      //         .retry(3, Duration.ofMillis(10))
       //         .withCircuitBreaker(breaker)
+      //         .retry(3, Duration.ofMillis(10))
       //         .recover(error -> "fallback")
       //
       //       The supplier should increment attempts; throw on attempt < 2;
@@ -361,7 +362,7 @@ public class Tutorial04_PathResilience {
           Path.vtaskPure("raw-data")
               .map(s -> s.toUpperCase())
               .withCircuitBreaker(breaker)
-              .withRetry(RetryPolicy.fixed(3, Duration.ofMillis(10)))
+              .withRetry(RetryPolicy.fixed(3, Duration.ofMillis(10)).retryOn(IOException.class))
               .handleError(error -> "default-data");
 
       String pathResult = resilientPath.unsafeRun();

@@ -42,6 +42,7 @@ import org.higherkindedj.hkt.effect.VResultPath;
 import org.higherkindedj.hkt.either.Either;
 import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
 import org.higherkindedj.hkt.resilience.CircuitBreaker;
+import org.higherkindedj.hkt.resilience.CircuitOpenException;
 import org.higherkindedj.hkt.resilience.RetryPolicy;
 import org.higherkindedj.hkt.vtask.VTask;
 
@@ -85,8 +86,8 @@ import org.higherkindedj.hkt.vtask.VTask;
  * <pre>{@code
  * VResultPath.firstSuccess(List.of(warehouse1, warehouse2, warehouse3))
  *     .mapError(NonEmptyList::head) // all failed: surface the first typed error
- *     .withRetry(error -> error instanceof SystemError, retryPolicy) // never retries a business Left
  *     .withCircuitBreaker(breaker, open -> SystemError.circuitBreakerOpen("inventory"))
+ *     .withRetry(EnhancedOrderWorkflow::isTransient, retryPolicy) // never a business Left
  *     .withTimeout(remaining, () -> SystemError.timeout("parallel inventory reservation"));
  * }</pre>
  *
@@ -124,7 +125,8 @@ public class EnhancedOrderWorkflow {
   // no hand-rolled retry loop. The breaker is shared across calls so it can trip open on a
   // persistently failing customer service.
   private final RetryPolicy customerLookupRetry =
-      RetryPolicy.exponentialBackoff(3, Duration.ofMillis(50));
+      RetryPolicy.exponentialBackoff(3, Duration.ofMillis(50))
+          .retryIf(ex -> !(ex instanceof CircuitOpenException)); // stops at an open circuit
   private final CircuitBreaker customerLookupBreaker = CircuitBreaker.withDefaults();
 
   // Path-native, railway-aware resilience (issue #607) on the idempotent inventory race: a
@@ -312,18 +314,26 @@ public class EnhancedOrderWorkflow {
             warehouseReservation(3, Duration.ofMillis(100), orderId, lines));
 
     // Race all warehouses - first Right wins; all-Left surfaces the first warehouse's error.
-    // The race is idempotent, so it gets the railway-aware per-step protection: withRetry with a
-    // typed predicate re-runs only transient SystemErrors (an out-of-stock Left returns as-is),
-    // the shared breaker sits outside the retry (so an open circuit is not retried against), and
-    // the typed timeout bounds everything. processPayment below is deliberately unwrapped.
+    // The race is idempotent, so it gets the railway-aware per-step protection, innermost first:
+    // the shared breaker, then a retry whose predicate re-runs only transient SystemErrors (an
+    // out-of-stock Left, or the breaker's own open-circuit Left, returns as-is), then the typed
+    // timeout round everything. processPayment below is deliberately unwrapped.
     return VResultPath.firstSuccess(candidates)
         .peekLeft(errors -> logSync("All warehouses failed: " + errors.toJavaList()))
         .mapError(NonEmptyList::head)
-        .withRetry(error -> error instanceof SystemError, inventoryRetry)
         .withCircuitBreaker(
             inventoryBreaker, open -> SystemError.circuitBreakerOpen("inventory reservation"))
+        .withRetry(EnhancedOrderWorkflow::isTransient, inventoryRetry)
         .withTimeout(
             getRemainingTimeout(), () -> SystemError.timeout("parallel inventory reservation"));
+  }
+
+  /**
+   * Whether a typed error is worth retrying: a system error, but not the breaker's open-circuit
+   * rejection, since an open circuit means "stop asking".
+   */
+  private static boolean isTransient(OrderError error) {
+    return error instanceof SystemError system && !"CIRCUIT_BREAKER_OPEN".equals(system.code());
   }
 
   /** One warehouse's reservation attempt, with simulated network latency. */

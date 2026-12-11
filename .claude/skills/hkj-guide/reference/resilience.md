@@ -6,15 +6,16 @@ Package: `org.higherkindedj.hkt.resilience`
 
 Retry, timeout, circuit breaker and bulkhead are **methods on the path itself**. Reach for the
 static helpers (`Retry.retryTask`, `breaker.protect`) only when you are holding a bare `VTask`
-rather than a path.
+rather than a path. Each `with*` wraps everything chained before it, so chain them innermost
+first: breaker, retry, bulkhead, timeout (section 5 says why).
 
 <!-- verify -->
 ```java
 IOPath<Response> resilient = Path.io(() -> httpClient.get(url))
-    .withTimeout(Duration.ofSeconds(30))
+    .withCircuitBreaker(serviceBreaker)
+    .withRetry(retryPolicy.retryOn(UncheckedIOException.class)) // never an open circuit
     .withBulkhead(serviceBulkhead)
-    .withRetry(retryPolicy)
-    .withCircuitBreaker(serviceBreaker);
+    .withTimeout(Duration.ofSeconds(30));
 ```
 
 ### Which path has what
@@ -65,10 +66,10 @@ service. So on `VResultPath`, **by default a `Left` is never retried and never t
 ```java
 VResultPath<ApiError, Response> call =
     Path.<ApiError, Response>vresultDefer(() -> callService(request))
-        .withTimeout(Duration.ofSeconds(30), ApiError.Timeout::new)   // timeout -> typed Left
-        .withBulkhead(bulkhead, full -> new ApiError.Overloaded())     // rejection -> typed Left
-        .withRetry(retryPolicy)                                        // defects only
-        .withCircuitBreaker(breaker, open -> new ApiError.Overloaded());
+        .withCircuitBreaker(breaker, open -> new ApiError.Overloaded()) // open circuit -> typed Left
+        .withRetry(retryPolicy)                                         // defects only
+        .withBulkhead(bulkhead, full -> new ApiError.Overloaded())      // rejection -> typed Left
+        .withTimeout(Duration.ofSeconds(30), ApiError.Timeout::new);    // timeout -> typed Left
 ```
 
 Every failure mode can be brought onto the typed channel, so the caller handles one `sealed`
@@ -87,7 +88,8 @@ hierarchy instead of a mix of `Left`s and exceptions.
 Opt a genuinely transient rejection into retry explicitly:
 
 ```java
-.withRetry(e -> e instanceof ApiError.Timeout, retryPolicy)   // this Left IS worth retrying
+.withRetry(e -> e instanceof ApiError.Timeout, retryPolicy)   // a Timeout the service returns
+// The outer withTimeout's Left arrives outside the retry, so it is never retried.
 ```
 
 ### Structured concurrency
@@ -355,21 +357,31 @@ A call guarded twice by one bulkhead, as in `io.withBulkhead(b).map(f).withBulkh
 3. **Retry**: re-attempts on transient failure
 4. **Circuit Breaker**: each attempt checks circuit state (innermost)
 
-Circuit breaker MUST be inside retry so each attempt is recorded individually.
+Put the circuit breaker inside the retry, so that each attempt is recorded individually.
 
 ### Preferred: chain the `with*` methods on the path
 
-Chain them in the order above and you get the correct nesting:
+Each `with*` wraps everything chained before it: **fluent order is nesting order**. So chain them
+innermost first, the reverse of the list above:
 
 <!-- verify -->
 ```java
 VResultPath<ApiError, Response> resilient =
     Path.<ApiError, Response>vresultDefer(() -> callService(request))
-        .withTimeout(Duration.ofSeconds(30), ApiError.Timeout::new)
-        .withBulkhead(bulkhead, full -> new ApiError.Overloaded())
+        .withCircuitBreaker(breaker, open -> new ApiError.Overloaded())
         .withRetry(retryPolicy)
-        .withCircuitBreaker(breaker, open -> new ApiError.Overloaded());
+        .withBulkhead(bulkhead, full -> new ApiError.Overloaded())
+        .withTimeout(Duration.ofSeconds(30), ApiError.Timeout::new);
 ```
+
+On `IOPath` and `VTaskPath` an open circuit is a thrown `CircuitOpenException`, which a retry
+policy retries unless it names what it does retry or excludes the rejection (`retryIf`).
+`retryOn` matches the class thrown, not its cause: an `IOPath` supplier throws
+`UncheckedIOException`, never a checked `IOException`. On `VResultPath` with `onOpen`, the open
+circuit is a `Left` that `withRetry(policy)` never retries. Chaining the breaker after the retry
+also avoids retrying it, at a cost: the breaker counts a whole retry loop as one call, a loop that
+runs out may count as a success, and its call timeout bounds the loop. Mark such a chain with a
+comment saying why.
 
 ### ResilienceBuilder (for a bare `VTask`; applies correct order regardless of call order)
 
@@ -377,10 +389,10 @@ VResultPath<ApiError, Response> resilient =
 ```java
 VTask<Response> resilient = Resilience.<Response>builder(
         VTask.of(() -> httpClient.get(url)))
-    .withTimeout(Duration.ofSeconds(30))
-    .withBulkhead(serviceBulkhead)
-    .withRetry(retryPolicy)
     .withCircuitBreaker(serviceBreaker)
+    .withRetry(retryPolicy)
+    .withBulkhead(serviceBulkhead)
+    .withTimeout(Duration.ofSeconds(30))
     .withFallback(ex -> Response.fallback())
     .build();
 ```
@@ -391,7 +403,7 @@ VTask<Response> resilient = Resilience.<Response>builder(
 // Circuit breaker + retry
 VTask<String> p = Resilience.withCircuitBreakerAndRetry(task, breaker, retryPolicy);
 
-// All three core patterns (bulkhead -> retry -> circuit breaker)
+// All three core patterns (bulkhead outermost, breaker innermost)
 VTask<String> p = Resilience.protect(task, breaker, retryPolicy, bulkhead);
 ```
 
@@ -402,17 +414,18 @@ VTask<String> p = Resilience.protect(task, breaker, retryPolicy, bulkhead);
 // Per-element resilience in parallel streams
 List<UserProfile> profiles = Path.vstreamFromList(userIds)
     .parEvalMap(4, id ->
-        serviceBreaker.protect(
-            Retry.retryTask(VTask.of(() -> profileService.fetch(id)), retryPolicy)))
+        Retry.retryTask(
+            serviceBreaker.protect(VTask.of(() -> profileService.fetch(id))),
+            retryPolicy.retryOn(IOException.class)))
     .recover(ex -> UserProfile.unknown())
     .toList()
     .unsafeRun();
 
 // Using per-element helpers
 Function<String, VTask<UserProfile>> resilientFetch =
-    Resilience.withCircuitBreakerPerElement(
-        Resilience.withRetryPerElement(id -> VTask.of(() -> profileService.fetch(id)), retryPolicy),
-        serviceBreaker);
+    Resilience.withRetryPerElement(
+        Resilience.withCircuitBreakerPerElement(id -> VTask.of(() -> profileService.fetch(id)), serviceBreaker),
+        retryPolicy.retryOn(IOException.class));
 ```
 
 ### Pattern Selection
