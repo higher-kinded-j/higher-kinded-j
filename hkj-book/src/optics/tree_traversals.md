@@ -90,7 +90,7 @@ Sometimes a node does not hold its children and no list holds the whole tree: th
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/optics/trees/TreesBook.java:reachable}}
 ```
 
-When the node is its own key — a string, an id or a record — pass the lookup alone and let `reachable` use the node as its key. Reach for the keyed form when the key differs from the node, such as a record whose `equals` compares more than you want to visit on, or a key type that is cheaper to compare than the node.
+When the node is its own key, a string, an id or a record, pass the lookup alone and let `reachable` use the node as its key. Use the keyed form when the key differs from the node: a record whose `equals` compares more than the walk needs, or a key type cheaper to compare than the node.
 
 It is a `Fold` because a lookup can read a node's children and has nowhere to write them back. Each key is visited once, so a lookup that loops ends that branch instead of the program. The optional third argument limits the depth: the start node is at depth zero, and `reachable` never looks up the children of a node at the limit. A search such as `find` or `exists` stops the walk, and its lookups, at the answer.
 
