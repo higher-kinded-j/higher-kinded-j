@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.spring.thymeleafexample.tour;
 
+// ANCHOR: imports
 import jakarta.servlet.http.HttpServletResponse;
 import java.util.Map;
 import org.higherkindedj.hkt.either.Either;
@@ -11,6 +12,8 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.ModelAttribute;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.servlet.ModelAndView;
+
+// ANCHOR_END: imports
 
 /**
  * Serves the tour, a whole page for a visit and the panel alone for htmx.

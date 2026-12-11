@@ -2,7 +2,10 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.spring.thymeleafexample.tour;
 
+// ANCHOR: imports
 import org.higherkindedj.spring.http.ViewCarrier;
+
+// ANCHOR_END: imports
 
 /**
  * The step asked for is not in the tour.

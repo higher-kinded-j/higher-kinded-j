@@ -2,7 +2,10 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.spring.thymeleafexample.tour;
 
+// ANCHOR: imports
 import org.higherkindedj.hkt.maybe.Maybe;
+
+// ANCHOR_END: imports
 
 /**
  * A step, with the steps either side of it. The first step has no previous step and the last has no

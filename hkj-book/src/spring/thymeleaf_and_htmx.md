@@ -77,6 +77,8 @@ The showcase's page holds a step and the steps either side of it. The first step
 step and the last has no next, so each neighbour is a `Maybe`:
 
 ```java
+{{#include ../../../hkj-spring/thymeleaf-example/src/main/java/org/higherkindedj/spring/thymeleafexample/tour/StepPage.java:imports}}
+
 {{#include ../../../hkj-spring/thymeleaf-example/src/main/java/org/higherkindedj/spring/thymeleafexample/tour/StepPage.java:step_page}}
 ```
 
@@ -132,6 +134,8 @@ The controller asks the tour for the page and returns an `Either`. A step the to
 a `Left`:
 
 ```java
+{{#include ../../../hkj-spring/thymeleaf-example/src/main/java/org/higherkindedj/spring/thymeleafexample/tour/TourController.java:imports}}
+
 {{#include ../../../hkj-spring/thymeleaf-example/src/main/java/org/higherkindedj/spring/thymeleafexample/tour/TourController.java:tour_controller}}
 ```
 
@@ -149,6 +153,8 @@ its class name. It renders in the view it names through
 `Right` would have had, so a visit gets the whole page and htmx gets the panel:
 
 ```java
+{{#include ../../../hkj-spring/thymeleaf-example/src/main/java/org/higherkindedj/spring/thymeleafexample/tour/StepNotFound.java:imports}}
+
 {{#include ../../../hkj-spring/thymeleaf-example/src/main/java/org/higherkindedj/spring/thymeleafexample/tour/StepNotFound.java:step_not_found}}
 ```
 
@@ -202,7 +208,8 @@ swap in, a `Left` included. The rest of the page is for when you need it.
   reaches the page.
 - **htmx 2 sends no `HX-Request-Type`.** Map the panel's handler with
   `headers = {"HX-Request=true", "!HX-History-Restore-Request"}` instead, which leaves a history
-  restore to the whole page.
+  restore to the whole page. Have both handlers set `Vary: HX-Request, HX-History-Restore-Request`
+  in place of `HX-Request-Type`, or a cache can serve the panel to a visit.
 
 - **Built and tested on Thymeleaf 3.1.5 and htmx 4.0.2 today**, with Spring Boot 4.1.
 

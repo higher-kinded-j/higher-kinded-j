@@ -95,3 +95,23 @@ aside a {
   margin: 0;
   font-weight: 600;
 }
+
+/* A narrow screen stacks each expression above its result, and wraps a long one. */
+@media (max-width: 36rem) {
+  .panel {
+    padding: 1.25rem 1rem;
+  }
+
+  .demo dl {
+    grid-template-columns: 1fr;
+    gap: 0.15rem;
+  }
+
+  .demo dt code {
+    overflow-wrap: anywhere;
+  }
+
+  .demo dd + dt {
+    margin-top: 0.6rem;
+  }
+}
