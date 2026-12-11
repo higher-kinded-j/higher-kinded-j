@@ -342,7 +342,7 @@ TryPath<Config> config = Path.tryOf(() -> loadConfig());
 IOPath<Instant> timestamp = Path.io(Instant::now);
 ```
 
-`Path.io` takes a plain `Supplier`, so a thunk that throws a *checked* exception - `Files.readString`, `Class.forName`, JDBC - belongs on [`Try.attempt(CheckedSupplier)`](../monads/try_monad.md) instead, which declares `throws X` on the lambda and captures whatever it throws.
+`Path.io` takes a plain `Supplier`, which cannot throw a *checked* exception. For a call such as `Files.readString`, catch the exception inside the lambda, as [IOPath's Creation section](path_io.md#creation) shows. Or pass the call unchanged to `Path.vtask`, which takes a `Callable` and does nothing until the task runs. `Path.tryPath(Try.attempt(...))` accepts it too, but runs it at once, which suits a `TryPath` and not a deferred Path.
 
 ---
 

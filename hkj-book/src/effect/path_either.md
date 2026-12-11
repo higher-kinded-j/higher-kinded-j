@@ -128,7 +128,7 @@ Either<String, Integer> either = path.run();
 
 // Pattern match
 String result = either.fold(
-    error -> "AppError: " + error,
+    error -> "Error: " + error,
     value -> "Value: " + value
 );
 
