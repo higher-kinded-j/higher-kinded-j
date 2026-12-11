@@ -22,57 +22,101 @@ This chapter makes that system visible.
 
 ## Conversion Overview
 
-The Path API supports rich conversions between all path types. Some conversions preserve all information; others require additional context (like an error value when converting from `MaybePath` to `EitherPath`).
+The table lists every conversion from one Path type to another, by the Path you
+start from. An argument supplies what the target needs and the source lacks.
+That is the error for an empty value, the exception for a typed error, a
+semigroup to accumulate errors, or the environment or starting state to run with. Where the
+source is [deferred](capabilities.md#deferred) and the target is not, the
+conversion runs the source at the call.
 
-```
-┌──────────────────────────────────────────────────────────────────────────────────┐
-│                           PATH TYPE CONVERSIONS                                  │
-├──────────────────────────────────────────────────────────────────────────────────┤
-│                                                                                  │
-│  ERROR-HANDLING PATHS                                                            │
-│  ────────────────────                                                            │
-│    MaybePath ←──────────────────────────────────────────────→ EitherPath         │
-│       │     toEitherPath(error)  /  toMaybePath()                  │             │
-│       │                                                            │             │
-│    TryPath ←────────────────────────────────────────────────→ EitherPath         │
-│       │     toEitherPath(mapper) /  toTryPath()                    │             │
-│       │                                                            │             │
-│    TryPath ←────── toMaybePath() ────────────────────────────→ MaybePath         │
-│       │                                                                          │
-│    IOPath ──────── toTryPath() ──────────────────────────────→ TryPath           │
-│                                                                                  │
-│  VALIDATION PATHS                                                                │
-│  ────────────────                                                                │
-│    EitherPath ←─────────────────────────────────────────────→ ValidationPath     │
-│              toValidationPath(semigroup) / toEitherPath()                        │
-│                                                                                  │
-│    TryPath ─────── toValidationPath(mapper, semigroup) ─────→ ValidationPath     │
-│                                                                                  │
-│    MaybePath ───── toValidationPath(error, semigroup) ──────→ ValidationPath     │
-│                    toValidationPathGet(errorSupplier, semigroup)                 │
-│                                                                                  │
-│  ASYNC TYPED-ERROR PATHS                                                         │
-│  ───────────────────────                                                         │
-│    VResultPath ─── toEitherPath() ──────────────────────────→ EitherPath         │
-│       │            (runs the task)                                               │
-│    VResultPath ─── toVTaskPath(errorToException) ───────────→ VTaskPath          │
-│                                                                                  │
-│  INCLUSIVE-OR                                                                    │
-│  ────────────                                                                    │
-│    EitherOrBoth ── toEitherDroppingWarnings() ──────────────→ Either             │
-│       │            toEitherFailingOnWarnings()                                   │
-│    EitherOrBoth ── toValidated() / toMaybe() ───────────────→ Validated / Maybe  │
-│                                                                                  │
-│  UTILITY PATHS                                                                   │
-│  ─────────────                                                                   │
-│    IdPath ←──────── toIdPath() / toMaybePath() ─────────────→ MaybePath          │
-│                                                                                  │
-│    OptionalPath ←── toOptionalPath() / toMaybePath() ───────→ MaybePath          │
-│                                                                                  │
-│    GenericPath ←─── Wraps any Kind<F, A> with Monad instance                     │
-│                                                                                  │
-└──────────────────────────────────────────────────────────────────────────────────┘
-```
+| From | To | Call | Note |
+|------|----|------|------|
+| `MaybePath` | `EitherPath` | `toEitherPath(error)` |  |
+| `MaybePath` | `EitherPath` | `toEitherPath(() -> error)` | Builds the error only when empty |
+| `MaybePath` | `TryPath` | `toTryPath(() -> exception)` |  |
+| `MaybePath` | `ValidationPath` | `toValidationPath(error, semigroup)` |  |
+| `MaybePath` | `ValidationPath` | `toValidationPathGet(() -> error, semigroup)` | Builds the error only when empty |
+| `MaybePath` | `OptionalPath` | `toOptionalPath()` |  |
+| `MaybePath` | `IdPath` | `toIdPath(() -> exception)` | Throws the exception at the call when empty |
+| `MaybePath` | `IOPath` | `liftIO()` | An `IOPath` of the `Maybe` |
+| `MaybePath` | `CompletableFuturePath` | `liftFuture()` | A completed future of the `Maybe` |
+| `EitherPath` | `MaybePath` | `toMaybePath()` | Drops the error |
+| `EitherPath` | `OptionalPath` | `toOptionalPath()` | Drops the error |
+| `EitherPath` | `TryPath` | `toTryPath(error -> exception)` |  |
+| `EitherPath` | `ValidationPath` | `toValidationPath(semigroup)` |  |
+| `EitherPath` | `IOPath` | `liftIO()` | An `IOPath` of the `Either` |
+| `EitherPath` | `CompletableFuturePath` | `liftFuture()` | A completed future of the `Either` |
+| `TryPath` | `EitherPath` | `toEitherPath(exception -> error)` |  |
+| `TryPath` | `ValidationPath` | `toValidationPath(exception -> error, semigroup)` |  |
+| `TryPath` | `MaybePath` | `toMaybePath()` | Drops the exception |
+| `TryPath` | `OptionalPath` | `toOptionalPath()` | Drops the exception |
+| `ValidationPath` | `EitherPath` | `toEitherPath()` |  |
+| `ValidationPath` | `TryPath` | `toTryPath(error -> exception)` |  |
+| `ValidationPath` | `MaybePath` | `toMaybePath()` | Drops the errors |
+| `ValidationPath` | `OptionalPath` | `toOptionalPath()` | Drops the errors |
+| `EitherOrBothPath` | `EitherPath` | `toEitherPathDroppingWarnings()` | Drops the warnings: a success with warnings becomes a `Right` |
+| `EitherOrBothPath` | `EitherPath` | `toEitherPathFailingOnWarnings()` | Fails on warnings: a success with warnings becomes a `Left` |
+| `EitherOrBothPath` | `ValidationPath` | `toValidationPath()` | Drops the warnings |
+| `EitherOrBothPath` | `TryPath` | `toTryPath(error -> exception)` | Drops the warnings |
+| `EitherOrBothPath` | `MaybePath` | `toMaybePath()` | Drops the error and the warnings |
+| `EitherOrBothPath` | `OptionalPath` | `toOptionalPath()` | Drops the error and the warnings |
+| `OptionalPath` | `MaybePath` | `toMaybePath()` |  |
+| `OptionalPath` | `EitherPath` | `toEitherPath(error)` |  |
+| `OptionalPath` | `EitherPath` | `toEitherPath(() -> error)` | Builds the error only when empty |
+| `OptionalPath` | `ValidationPath` | `toValidationPath(error, semigroup)` |  |
+| `OptionalPath` | `ValidationPath` | `toValidationPathGet(() -> error, semigroup)` | Builds the error only when empty |
+| `IdPath` | `MaybePath` | `toMaybePath()` |  |
+| `IdPath` | `EitherPath` | `toEitherPath()` | Always a `Right` |
+| `IOPath` | `TryPath` | `toTryPath()` | Runs the IO at the call |
+| `VTaskPath` | `TryPath` | `toTryPath()` | Runs the task at the call |
+| `VTaskPath` | `IOPath` | `toIOPath()` | Stays deferred |
+| `VResultPath` | `EitherPath` | `toEitherPath()` | Runs the task at the call, blocking until it ends |
+| `VResultPath` | `VTaskPath` | `toVTaskPath(error -> exception)` | Stays deferred |
+| `CompletableFuturePath` | `TryPath` | `toTryPath()` | Waits for the future at the call |
+| `CompletableFuturePath` | `EitherPath` | `toEitherPath()` | Waits for the future at the call; the error is the `Exception` |
+| `CompletableFuturePath` | `MaybePath` | `toMaybePath()` | Waits for the future at the call, and drops a failure |
+| `CompletableFuturePath` | `IOPath` | `toIOPath()` | Waits for the future when the IO runs |
+| `LazyPath` | `TryPath` | `toTryPath()` | Forces the value at the call, holding a failure |
+| `LazyPath` | `MaybePath` | `toMaybePath()` | Forces the value at the call, throwing a failure |
+| `LazyPath` | `IdPath` | `toIdPath()` | Forces the value at the call, throwing a failure |
+| `LazyPath` | `IOPath` | `toIOPath()` | Stays deferred |
+| `ReaderPath` | `MaybePath` | `toMaybePath(environment)` | Runs the Reader at the call |
+| `ReaderPath` | `IdPath` | `toIdPath(environment)` | Runs the Reader at the call |
+| `ReaderPath` | `IOPath` | `toIOPath(environment)` | Stays deferred |
+| `WithStatePath` | `MaybePath` | `toMaybePath(initialState)` | Runs it at the call and drops the final state |
+| `WithStatePath` | `IdPath` | `toIdPath(initialState)` | Runs it at the call and drops the final state |
+| `WithStatePath` | `IOPath` | `toIOPath(initialState)` | Stays deferred, and drops the final state |
+| `WriterPath` | `MaybePath` | `toMaybePath()` | Drops the log |
+| `WriterPath` | `EitherPath` | `toEitherPath()` | Drops the log |
+| `WriterPath` | `IdPath` | `toIdPath()` | Drops the log |
+| `WriterPath` | `IOPath` | `toIOPath()` | Drops the log |
+| `ListPath` | `MaybePath` | `toMaybePath()` | Keeps the first element |
+| `ListPath` | `StreamPath` | `toStreamPath()` |  |
+| `ListPath` | `NonDetPath` | `toNonDetPath()` |  |
+| `ListPath` | `IOPath` | `toIOPath()` | An `IOPath` of the list |
+| `NonDetPath` | `MaybePath` | `toMaybePath()` | Keeps the first element |
+| `NonDetPath` | `ListPath` | `toListPath()` |  |
+| `NonDetPath` | `StreamPath` | `toStreamPath()` |  |
+| `NonDetPath` | `IOPath` | `toIOPath()` | An `IOPath` of the list |
+| `StreamPath` | `MaybePath` | `toMaybePath()` | Runs the stream to its first element at the call |
+| `StreamPath` | `ListPath` | `toListPath()` | Runs the stream at the call |
+| `StreamPath` | `NonDetPath` | `toNonDetPath()` | Runs the stream at the call |
+| `StreamPath` | `IOPath` | `toIOPath()` | Stays deferred: an `IOPath` of the list |
+| `VStreamPath` | `VTaskPath` | `toList()` | Stays deferred: a `VTaskPath` of the list |
+| `VStreamPath` | `StreamPath` | `toStreamPath()` | Runs the stream at the call |
+| `VStreamPath` | `ListPath` | `toListPath()` | Runs the stream at the call |
+| `VStreamPath` | `NonDetPath` | `toNonDetPath()` | Runs the stream at the call |
+| `TrampolinePath` | `IOPath` | `toIOPath()` | Stays deferred |
+| `TrampolinePath` | `LazyPath` | `toLazyPath()` | Stays deferred |
+| `GenericPath` | `MaybePath` | `toMaybePath(narrower)` | `narrower` reads the wrapped `Kind` as a `Maybe` |
+| `GenericPath` | `EitherPath` | `toEitherPath(narrower)` | `narrower` reads the wrapped `Kind` as an `Either` |
+
+`mapError` on a `MaybePath`, a `TryPath` or a `CompletableFuturePath` also
+changes the Path type, as [Capability Interfaces](capabilities.md#recoverable-monaderror)
+shows. `FreePath` and `FreeApPath` have no conversions: a program becomes a
+`GenericPath` of the target monad when `foldMap` interprets it, as
+[Effect Handlers](effect_handlers.md) shows.
+
 
 ---
 
