@@ -81,7 +81,8 @@ class ProcessorRegistrationTest {
   }
 
   @Test
-  @DisplayName("Gradle's incremental registration gives each processor the kind it is meant to have")
+  @DisplayName(
+      "Gradle's incremental registration gives each processor the kind it is meant to have")
   void gradleRegistersEachProcessorAsItsKind() throws IOException {
     // A processor registered isolating whose output depends on another declaration leaves that
     // output stale without a word, and one registered aggregating that could be isolating has
