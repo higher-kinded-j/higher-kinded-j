@@ -87,8 +87,10 @@ public final class TreeTraversals {
    * <p>The nodes must form a tree. Nothing here guards against children that lead back to an
    * ancestor, which a mutable node can be made to do and a record cannot.
    *
-   * <p>The walk keeps its own stack, so a deep tree cannot overflow the thread's. The children of
-   * each rebuilt node are an unmodifiable list.
+   * <p>The walk keeps its own stack, so a deep tree cannot overflow the thread's. The effects are
+   * combined as {@link Traversals#forList()} combines those of a list of the same nodes, so an
+   * applicative that is stack-safe over a long list is stack-safe here. The children of each
+   * rebuilt node are an unmodifiable list.
    *
    * @param children A lens onto a node's immediate children: an empty list, never null, for a node
    *     with none.
@@ -169,7 +171,8 @@ public final class TreeTraversals {
    * that leave both alone. Composing with a lens onto another component, as in {@code rows(key,
    * parentKey).andThen(label)}, gives a traversal for which the laws hold for every function.
    *
-   * <p>The walk keeps its own stack, so a deep tree cannot overflow the thread's.
+   * <p>The walk keeps its own stack, so a deep tree cannot overflow the thread's. The effects are
+   * combined as {@link Traversals#forList()} combines those of the list.
    *
    * <p>Example:
    *
@@ -186,8 +189,9 @@ public final class TreeTraversals {
    * TreeTraversals.rows(RawRow::id, row -> Optional.ofNullable(row.parentId()));
    * }</pre>
    *
-   * @param key Gives the key that identifies a row.
-   * @param parentKey Gives the key of a row's parent, or empty for a row that has none.
+   * @param key Gives the key that identifies a row, never null.
+   * @param parentKey Gives the key of a row's parent, or empty, never null, for a row that has
+   *     none.
    * @param <K> The key type, compared with {@code equals} and {@code hashCode}. Both functions give
    *     this one type, so that a parent's key can equal a row's. The compiler holds two method
    *     references to that, but widens it for a lambda whose body is a generic call such as {@code
@@ -230,7 +234,7 @@ public final class TreeTraversals {
    * Function, int)} with a depth of {@link Integer#MAX_VALUE}; see it for an example and the rules
    * a walk follows.
    *
-   * @param key Gives the key that identifies a node.
+   * @param key Gives the key that identifies a node, never null.
    * @param children Looks up a node's immediate children: empty, never null, for a node with none.
    * @param <K> The key type, compared with {@code equals} and {@code hashCode}.
    * @param <A> The node type.
@@ -281,7 +285,7 @@ public final class TreeTraversals {
    * boolean anyHidden = subtree.exists(Folder::hidden, root);
    * }</pre>
    *
-   * @param key Gives the key that identifies a node.
+   * @param key Gives the key that identifies a node, never null.
    * @param children Looks up a node's immediate children: empty, never null, for a node with none.
    * @param maxDepth The greatest number of steps from the start node at which a node is visited.
    * @param <K> The key type, compared with {@code equals} and {@code hashCode}.
@@ -313,7 +317,7 @@ public final class TreeTraversals {
             path.pop();
           } else {
             final A node = siblings.next();
-            if (visited.add(key.apply(node))) {
+            if (visited.add(Objects.requireNonNull(key.apply(node), "key must not return null"))) {
               result = monoid.combine(result, f.apply(node));
               if (path.size() <= maxDepth) {
                 path.push(
@@ -339,7 +343,7 @@ public final class TreeTraversals {
     final int size = rows.size();
     final List<K> keys = new ArrayList<>(size);
     for (final A row : rows) {
-      keys.add(key.apply(row));
+      keys.add(Objects.requireNonNull(key.apply(row), "key must not return null"));
     }
     final Set<K> present = new HashSet<>(keys);
     final Map<K, List<Integer>> childrenOf = new HashMap<>();

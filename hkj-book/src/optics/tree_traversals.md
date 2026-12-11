@@ -1,6 +1,6 @@
 # Tree Traversals: Every Node of a Tree
 
-_Read or rewrite every node of a tree, whether it is nested in a record, flat in a table, or behind a lookup._
+_Reach every node of a tree, whether nested in a record, flat in a table or behind a lookup._
 
 ~~~admonish info title="What You'll Learn"
 - Choose between `nested`, `rows` and `reachable` from the shape your tree arrives in
@@ -66,7 +66,7 @@ A table stores the same tree flat: one row for each category, with its parent's 
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/optics/trees/CategoryRow.java:category_row}}
 ```
 
-Give `rows` a function for a row's key and one for its parent's key, as an `Optional`. Where your row holds a nullable parent id and not an `Optional`, pass `row -> Optional.ofNullable(row.parentId())`. The traversal it returns focuses every row of a list, a parent before its children, whatever order the list is in. Reading through it is the depth-first listing:
+Give `rows` a function for a row's key and one for its parent's key, as an `Optional`. Where your row holds a nullable parent id and not an `Optional`, pass `row -> Optional.ofNullable(row.parentId())`, and read [the fine print](#rows-irregular-input) if the key and the parent key differ in type. The traversal it returns focuses every row of a list, a parent before its children, whatever order the list is in. Reading through it is the depth-first listing:
 
 ``` java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/optics/trees/TreesBook.java:rows}}
@@ -118,7 +118,7 @@ You can list or rewrite every node of a nested record, list table rows depth-fir
 | Two rows with the same key | Puts the rows naming that key as parent under the first of the two it visits |
 | Keys and parent keys that are never equal | Treats every row as a root, so the walk is in list order |
 
-The last row is the one the compiler can miss. It refuses a `Long` key beside an `Optional<Integer>` parent key from two method references. It accepts them from a lambda whose body is a generic call, such as `Optional.ofNullable(...)`, by widening the key type. Writing the types, as in `TreeTraversals.<String, CategoryRow>rows(...)`, holds a lambda to them too.
+The last case is the one the compiler can miss. It refuses a `Long` key beside an `Optional<Integer>` parent key from two method references. It accepts them from a lambda whose body is a generic call, such as `Optional.ofNullable(...)`, by widening the key type. Writing the types, as in `TreeTraversals.<String, CategoryRow>rows(...)`, holds a lambda to them too.
 
 Every row is focused exactly once whatever the list holds. `rows` does not report a cycle. Where a cycle is an error, check for it before the walk.
 
@@ -134,9 +134,11 @@ Every row is focused exactly once whatever the list holds. `rows` does not repor
 
 Return an empty result, never null, for a node with no children: `reachable` throws a `NullPointerException` otherwise, as `nested` does for a lens that gives null. Do not change a result, or hand the same one to a later lookup, until the fold finishes.
 
+A key function must not give null either, in `rows` or in `reachable`. Both throw a `NullPointerException` that names the function.
+
 ### How deep can a tree be? {#tree-depth}
 
-All three walks keep their own stack, so the depth of a tree is bounded by memory and not by the thread's stack. A nested record's own `equals`, `hashCode` and `toString` still recurse, so comparing or printing a very deep tree can overflow where walking it does not.
+All three walks keep their own stack, so the depth of a tree is bounded by memory and not by the thread's stack. `nested` and `rows` then combine their effects as `forList()` does over a list of the same length, so an applicative that is safe over a long list is safe here. A nested record's own `equals`, `hashCode` and `toString` still recurse, so comparing or printing a very deep tree can overflow where walking it does not.
 
 ### Does my function see a node's depth? {#tree-node-depth}
 
@@ -157,7 +159,7 @@ Unmodifiable ones, as from `Traversals.forList()`:
 * **The shape of the tree picks the factory**: `nested` for a record, `rows` for a flat list, `reachable` for a lookup
 * **`nested` and `rows` write as well as read**: a write keeps the tree's shape and the list's order
 * **`reachable` only reads**: a lookup has nowhere to write children back, so its type is `Fold`
-* **No walk overflows, and neither `rows` nor `reachable` loops**: `rows` focuses each row once, `reachable` visits each key once, and all three keep their own stack
+* **No depth overflows a walk, and neither `rows` nor `reachable` loops**: `rows` focuses each row once, `reachable` visits each key once, and all three keep their own stack
 ~~~
 
 ~~~admonish tip title="See Also"

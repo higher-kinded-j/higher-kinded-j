@@ -389,7 +389,7 @@ class TreeTraversalsTest {
 
     @Test
     @DisplayName("gives a shared key's children to its first row even when a later one is below it")
-    void givesChildrenToTheFirstRowOfASharedKeyOnACycle() {
+    void givesChildrenToTheFirstRowOfASharedKey() {
       List<Row> rows =
           List.of(
               new Row("k", Optional.empty(), "k1"),
@@ -401,6 +401,17 @@ class TreeTraversalsTest {
       assertThat(Traversals.getAll(ROWS, rows))
           .extracting(Row::label)
           .containsExactly("k1", "a", "k2", "b", "c");
+    }
+
+    @Test
+    @DisplayName("rejects a key function that returns null")
+    void rejectsAKeyThatReturnsNull() {
+      Traversal<List<Row>, Row> nulls =
+          TreeTraversals.<String, Row>rows(row -> null, Row::parentId);
+
+      assertThatNullPointerException()
+          .isThrownBy(() -> Traversals.getAll(nulls, SHUFFLED))
+          .withMessage("key must not return null");
     }
 
     @Test
@@ -656,6 +667,17 @@ class TreeTraversalsTest {
               Function.identity(), n -> n < 99_999 ? List.of(n + 1) : List.of());
 
       assertThat(fold.length(0)).isEqualTo(100_000);
+    }
+
+    @Test
+    @DisplayName("rejects a key function that returns null")
+    void rejectsAKeyThatReturnsNull() {
+      Fold<String, String> fold =
+          TreeTraversals.<String, String>reachable(node -> null, node -> List.of());
+
+      assertThatNullPointerException()
+          .isThrownBy(() -> fold.getAll("a"))
+          .withMessage("key must not return null");
     }
 
     @Test
