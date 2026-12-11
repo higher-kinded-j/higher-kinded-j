@@ -247,6 +247,25 @@ class EditsDiffTest {
           .isEqualTo(Edits.combine(Edits.diff(PRIOR, next, CONTACT_EMAIL, CONTACT)).apply(PRIOR))
           .isEqualTo(next);
     }
+
+    @Test
+    @DisplayName("should leave a computed field stale when a part it reads is written")
+    void shouldNotReplayAFieldComputedFromAnothersPart() {
+      record Point(int x, int y) {}
+      FocusPath<Point, Integer> x =
+          FocusPath.of(Lens.of(Point::x, (p, v) -> new Point(v, p.y())), "x");
+      FocusPath<Point, Integer> sum =
+          FocusPath.of(Lens.of(p -> p.x() + p.y(), (p, v) -> new Point(p.x(), v - p.x())), "sum");
+      Point prior = new Point(1, 2);
+      Point next = new Point(2, 1);
+
+      List<Change<Point, ?>> changes = Edits.diff(prior, next, x, sum);
+
+      assertThat(changes).extracting(Change::pathString).containsExactly("x");
+      assertThat(sum.get(Edits.combine(changes).apply(prior)))
+          .isEqualTo(4)
+          .isNotEqualTo(sum.get(next));
+    }
   }
 
   @Nested

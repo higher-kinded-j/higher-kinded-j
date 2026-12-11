@@ -279,8 +279,8 @@ public final class Edits {
    * update.apply(reRead);    // only the quantity written: another writer's price survives
    * }</pre>
    *
-   * <p>For fields that are lawful, whose foci have value equality, the folded update {@code u}
-   * obeys:
+   * <p>For fields that are lawful, whose foci have value equality, and that are separate parts of
+   * the value or one inside another, the folded update {@code u} obeys:
    *
    * <ul>
    *   <li><b>Replay.</b> Every listed field of {@code u.apply(prior)} reads as it does in {@code
@@ -292,6 +292,10 @@ public final class Edits {
    *       OrderFocus.customer()} writes the customer {@code next} has, over an email the source
    *       changed since.
    * </ul>
+   *
+   * <p>A field computed from parts that another listed field writes is outside these laws. A total
+   * listed beside one of its terms can compare equal while the term differs, and writing the term
+   * then changes the total.
    *
    * <p>A component missing from {@code fields} is neither compared nor written, and nothing reports
    * it. Keep the list beside the record, and hold it with a test that {@code

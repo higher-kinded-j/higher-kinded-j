@@ -288,12 +288,12 @@ The edits' errors are located relative to the focus. Where the focus is a nested
 
 ### What a comparison promises {#what-a-comparison-promises}
 
-Three rules hold for the changes [`Edits.diff`](#from-two-full-values-editsdiff) returns:
+Three rules hold for the changes [`Edits.diff`](#from-two-full-values-editsdiff) returns. They assume paths over separate parts of the value, or one inside another. A path computed from several parts, such as a total, can compare equal while one of its terms differs, and writing that term then changes the total.
 
 | Rule | What it says |
 |---|---|
 | Replay | Applied to `prior`, the changes give every listed field its value in `next`. List every field and the result equals `next` |
-| Identity | Two equal values give no changes, and nothing is written |
+| Identity | Where every listed field compares equal there are no changes, and nothing is written |
 | Locality | Applied to any other value, the changes write the fields that differed and leave everything outside them as that value has it |
 
 The paths you list set the depth. `OrderFocus.customer()` reports a customer that differs as one change, and writes the whole customer. `OrderFocus.customer().email()` reports and writes the email alone.
