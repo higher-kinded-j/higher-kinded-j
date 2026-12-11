@@ -245,6 +245,17 @@ class TreeTraversalsTest {
     }
 
     @Test
+    @DisplayName("rejects a lens that returns null")
+    void rejectsALensThatReturnsNull() {
+      Traversal<Category, Category> nulls =
+          TreeTraversals.nested(Lens.of(category -> null, (category, kids) -> category));
+
+      assertThatNullPointerException()
+          .isThrownBy(() -> Traversals.getAll(nulls, TREE))
+          .withMessage("children must not return null");
+    }
+
+    @Test
     @DisplayName("rejects a null lens")
     void rejectsANullLens() {
       assertThatNullPointerException()
@@ -457,17 +468,6 @@ class TreeTraversalsTest {
     }
 
     @Test
-    @DisplayName("takes a key wider than the parent key")
-    void takesAKeyWiderThanTheParentKey() {
-      record Wide(CharSequence id, Optional<String> parentId) {}
-      Function<Wide, Optional<String>> parentId = Wide::parentId;
-      Traversal<List<Wide>, Wide> wide = TreeTraversals.rows(Wide::id, parentId);
-      List<Wide> rows = List.of(new Wide("b", Optional.of("a")), new Wide("a", Optional.empty()));
-
-      assertThat(Traversals.getAll(wide, rows)).extracting(Wide::id).containsExactly("a", "b");
-    }
-
-    @Test
     @DisplayName("walks a chain fifty thousand rows deep")
     void walksADeepChain() {
       List<Row> chain =
@@ -630,6 +630,17 @@ class TreeTraversalsTest {
               Function.identity(), n -> n < 99_999 ? List.of(n + 1) : List.of());
 
       assertThat(fold.length(0)).isEqualTo(100_000);
+    }
+
+    @Test
+    @DisplayName("rejects a lookup that returns null")
+    void rejectsALookupThatReturnsNull() {
+      Map<String, List<String>> edges = Map.of();
+      Fold<String, String> fold = TreeTraversals.reachable(Function.identity(), edges::get);
+
+      assertThatNullPointerException()
+          .isThrownBy(() -> fold.getAll("a"))
+          .withMessage("children must not return null");
     }
 
     @Test

@@ -62,7 +62,7 @@ A table stores the same tree flat: one row for each category, with its parent's 
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/optics/trees/CategoryRow.java:category_row}}
 ```
 
-Give `rows` a function for a row's key and one for its parent's key, as an `Optional`. Where the parent id may be null, pass `row -> Optional.ofNullable(row.parentId())`. The traversal it returns focuses every row of a list, a parent before its children, whatever order the list is in. Reading through it is the depth-first listing:
+Give `rows` a function for a row's key and one for its parent's key, as an `Optional`. Where your row holds a nullable parent id and not an `Optional`, pass `row -> Optional.ofNullable(row.parentId())`. The traversal it returns focuses every row of a list, a parent before its children, whatever order the list is in. Reading through it is the depth-first listing:
 
 ``` java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/optics/trees/TreesBook.java:rows}}
@@ -74,9 +74,7 @@ A row starts a tree when it has no parent, or when its parent is not in the list
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/optics/trees/TreesBook.java:move}}
 ```
 
-A write puts each row back where it was read, so the list keeps its order and size. For a plain `modify` the result is therefore what `Traversals.forList()` gives. The depth-first order shows in `getAll`, in the order effects run under `modifyF`, and in order-sensitive tools such as `Traversals.partsOf`. Choose `rows` over `forList()` when a parent must be read, validated or logged before its children.
-
-Neither traversal passes a node's depth to your function. Here a row's depth is the length of its `ancestors`.
+A write puts each row back where it was read, so the list keeps its order and size. For a plain `modify` the result is therefore what `Traversals.forList()` gives. The depth-first order shows in `getAll`, in the order effects run under `modifyF`, and in order-sensitive tools such as `Traversals.partsOf`. The move is such a `modify`, so `forList()` would return the same rows. `rows` earns its place when the order matters: when a parent must be read, validated or logged before its children.
 
 ---
 
@@ -114,6 +112,7 @@ You can list or rewrite every node of a nested record, list table rows depth-fir
 | Rows whose parent keys form a cycle | Visits them after the trees, in list order, each followed by its unvisited descendants |
 | A row that names itself as its parent | Visits it once, as the cycle of one that it is |
 | Two rows with the same key | Puts the rows naming that key as parent under the first of the two it visits |
+| Keys and parent keys that are never equal | Treats every row as a root, so the walk is in list order |
 
 Every row is focused exactly once whatever the list holds. `rows` does not report a cycle. Where a cycle is an error, check for it before the walk.
 
@@ -123,9 +122,11 @@ Every row is focused exactly once whatever the list holds. `rows` does not repor
 
 `reachable` counts depth along the path it takes, and it walks depth-first. A node with two parents is visited under the first, at that path's depth. If that depth is the limit, its children are not looked up, even where the other path is shorter. On a tree, where each node has one parent, the question does not arise.
 
-`reachable` does not report a key it skipped or a limit it reached, so a walk cut short reads like a complete one. What the lookup returns must not change while the fold runs.
+`reachable` does not report a key it skipped or a limit it reached, so a walk cut short reads like a complete one. The lookup returns an empty result, never null, for a node with no children, and a result must not change, nor be reused by a later lookup, until the fold finishes.
 
 ### How deep can a tree be? {#tree-depth}
+
+No walk passes a node's depth to your function; a row that lists its ancestors, as `CategoryRow` does, has it as their count.
 
 All three walks keep their own stack, so the depth of a tree is bounded by memory and not by the thread's stack. A nested record's own `equals`, `hashCode` and `toString` still recurse, so comparing or printing a very deep tree can overflow where walking it does not.
 
@@ -139,7 +140,7 @@ All three walks keep their own stack, so the depth of a tree is bounded by memor
 * **The shape of the tree picks the factory**: `nested` for a record, `rows` for a flat list, `reachable` for a lookup
 * **`nested` and `rows` write as well as read**: a write keeps the tree's shape and the list's order
 * **`reachable` only reads**: a lookup has nowhere to write children back, so its type is `Fold`
-* **No walk overflows, and neither flat walk loops**: `rows` focuses each row once, `reachable` visits each key once, and all three keep their own stack
+* **No walk overflows, and neither `rows` nor `reachable` loops**: `rows` focuses each row once, `reachable` visits each key once, and all three keep their own stack
 ~~~
 
 ~~~admonish tip title="See Also"

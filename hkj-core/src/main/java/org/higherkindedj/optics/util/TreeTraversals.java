@@ -77,8 +77,8 @@ public final class TreeTraversals {
    * <p>The function passed to {@code modifyF} is given each node as the source holds it, and what
    * it returns supplies the node's own data. The children of the rebuilt node are always the
    * traversed children of the original, so a function that adds, removes or reorders children has
-   * that part of its answer replaced. To change the shape of a tree, modify through the {@code
-   * children} lens itself.
+   * that part of its answer replaced. To change one node's children, modify through the {@code
+   * children} lens; reshaping every level is a recursion this class does not provide.
    *
    * <p>The traversal laws hold for functions that neither change a node's children nor read them to
    * decide its other components. Composing with a lens onto another component, as in {@code
@@ -108,7 +108,8 @@ public final class TreeTraversals {
         pending.push(source);
         while (!pending.isEmpty()) {
           final A node = pending.pop();
-          final List<A> kids = children.get(node);
+          final List<A> kids =
+              Objects.requireNonNull(children.get(node), "children must not return null");
           parentsFirst.add(node);
           childCounts.add(kids.size());
           for (final A kid : kids.reversed()) {
@@ -178,20 +179,23 @@ public final class TreeTraversals {
    *
    * List<Row> listing = Traversals.getAll(depthFirst, rows);   // each parent, then its children
    *
-   * // a parent id that may be null
-   * TreeTraversals.rows(Row::id, row -> Optional.ofNullable(row.parentId()));
+   * // where the parent id is a nullable component and not an Optional
+   * record RawRow(String id, @Nullable String parentId) {}
+   *
+   * TreeTraversals.rows(RawRow::id, row -> Optional.ofNullable(row.parentId()));
    * }</pre>
    *
    * @param key Gives the key that identifies a row.
    * @param parentKey Gives the key of a row's parent, or empty for a row that has none.
-   * @param <K> The key type, compared with {@code equals} and {@code hashCode}.
+   * @param <K> The key type, compared with {@code equals} and {@code hashCode}. Both functions give
+   *     this one type, so that a parent's key can equal a row's.
    * @param <A> The row type.
    * @return A {@code Traversal} over the rows of a list, in depth-first order.
    * @throws NullPointerException if {@code key} or {@code parentKey} is null.
    */
   public static <K, A> Traversal<List<A>, A> rows(
       final Function<? super A, ? extends K> key,
-      final Function<? super A, ? extends Optional<? extends K>> parentKey) {
+      final Function<? super A, ? extends Optional<K>> parentKey) {
     Objects.requireNonNull(key, "key must not be null");
     Objects.requireNonNull(parentKey, "parentKey must not be null");
     final Traversal<List<A>, A> inOrder = Traversals.forList();
@@ -219,10 +223,11 @@ public final class TreeTraversals {
   /**
    * Creates a read-only {@code Fold} that focuses on a node and every node reachable from it
    * through a lookup of children, with no limit on depth. Equivalent to {@link #reachable(Function,
-   * Function, int)} with a depth of {@link Integer#MAX_VALUE}.
+   * Function, int)} with a depth of {@link Integer#MAX_VALUE}; see it for an example and the rules
+   * a walk follows.
    *
    * @param key Gives the key that identifies a node.
-   * @param children Looks up a node's immediate children.
+   * @param children Looks up a node's immediate children: empty, never null, for a node with none.
    * @param <K> The key type, compared with {@code equals} and {@code hashCode}.
    * @param <A> The node type.
    * @return A {@code Fold} over the start node and every node reachable from it.
@@ -251,8 +256,9 @@ public final class TreeTraversals {
    *
    * <p>The lookup is called once for each node visited short of the depth limit, and only when the
    * fold is run. A search such as {@code find} or {@code exists} stops the walk, and the lookups,
-   * at its answer. What a lookup returns must not change while the fold runs. The walk keeps its
-   * own stack, so a deep chain cannot overflow the thread's.
+   * at its answer. Each result is read as the walk goes, so it must not change, nor be reused by a
+   * later lookup, until the fold finishes. The walk keeps its own stack, so a deep chain cannot
+   * overflow the thread's.
    *
    * <p>The fold does not report a key it skipped or a limit it reached. The lookup may lead
    * anywhere, not only to children: one that gives a type's supertype walks an inheritance chain
@@ -261,15 +267,18 @@ public final class TreeTraversals {
    * <p>Example:
    *
    * <pre>{@code
-   * Fold<Category, Category> subtree =
-   *     TreeTraversals.reachable(Category::id, category -> repository.childrenOf(category.id()), 5);
+   * // a node that holds no children; childrenOf(id) stands for the query that finds them
+   * record Folder(String id, boolean hidden) {}
    *
-   * List<Category> found = subtree.getAll(root);     // the root, then its descendants to depth 5
-   * boolean anyHidden = subtree.exists(Category::hidden, root);
+   * Fold<Folder, Folder> subtree =
+   *     TreeTraversals.reachable(Folder::id, folder -> childrenOf(folder.id()), 5);
+   *
+   * List<Folder> found = subtree.getAll(root);       // the root, then its descendants to depth 5
+   * boolean anyHidden = subtree.exists(Folder::hidden, root);
    * }</pre>
    *
    * @param key Gives the key that identifies a node.
-   * @param children Looks up a node's immediate children.
+   * @param children Looks up a node's immediate children: empty, never null, for a node with none.
    * @param maxDepth The greatest number of steps from the start node at which a node is visited.
    * @param <K> The key type, compared with {@code equals} and {@code hashCode}.
    * @param <A> The node type.
@@ -303,7 +312,9 @@ public final class TreeTraversals {
             if (visited.add(key.apply(node))) {
               result = monoid.combine(result, f.apply(node));
               if (path.size() <= maxDepth) {
-                path.push(children.apply(node).iterator());
+                path.push(
+                    Objects.requireNonNull(children.apply(node), "children must not return null")
+                        .iterator());
               }
             }
           }
@@ -320,7 +331,7 @@ public final class TreeTraversals {
   private static <K, A> int[] depthFirstOrder(
       final List<A> rows,
       final Function<? super A, ? extends K> key,
-      final Function<? super A, ? extends Optional<? extends K>> parentKey) {
+      final Function<? super A, ? extends Optional<K>> parentKey) {
     final int size = rows.size();
     final List<K> keys = new ArrayList<>(size);
     for (final A row : rows) {
