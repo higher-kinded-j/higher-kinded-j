@@ -169,7 +169,7 @@ Resource<Config> config = Resource.pure(loadedConfig);
 **What you'll learn**:
 - Running computations with `use()`
 - Exception safety guarantees
-- Safe result handling with `joinSafe()`
+- Safe result handling with `runSafe()`
 
 **Key insight**: The `use()` method takes a function from the resource to a `VTask`. No matter what happens in that function - success, failure, or cancellation - the resource is released.
 
@@ -226,15 +226,17 @@ Resource<Par.Tuple2<FileReader, FileWriter>> both =
 ### Using Gradle
 ```bash
 # Run Scope exercises
-./gradlew :hkj-examples:test --tests "*TutorialScope*"
+./gradlew :hkj-examples:tutorialTest --tests "*TutorialScope*"
 
 # Run Resource exercises
-./gradlew :hkj-examples:test --tests "*TutorialResource*"
+./gradlew :hkj-examples:tutorialTest --tests "*TutorialResource*"
 
-# Check your solutions
+# Run the reference solutions
 ./gradlew :hkj-examples:test --tests "*TutorialScope*_Solution*"
 ./gradlew :hkj-examples:test --tests "*TutorialResource*_Solution*"
 ```
+
+`tutorialTest` reports a failing exercise but does not fail the build, so read its report at `hkj-examples/build/reports/tests/tutorialTest/index.html`. The reference solutions are under `tutorial/solutions/concurrency/`.
 
 ### Using Your IDE
 Navigate to `hkj-examples/src/test/java/org/higherkindedj/tutorial/concurrency/` and run the tests.
@@ -254,7 +256,7 @@ Scope.<String>allSucceed()
     .fork(VTask.of(() -> anotherOperation()));
 // Missing .join() - tasks never execute!
 
-// RIGHT: Call join() to execute
+// RIGHT: join() returns a VTask that runs the tasks
 VTask<List<String>> results = Scope.<String>allSucceed()
     .fork(VTask.of(() -> expensiveOperation()))
     .fork(VTask.of(() -> anotherOperation()))

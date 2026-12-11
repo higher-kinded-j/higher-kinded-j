@@ -29,7 +29,7 @@ void exerciseN_someName() {
 }
 ```
 
-That format is the same across all 60-odd solution files (Capstone, coretypes, optics, expression, effecthandlers, context, concurrency, transformers, resilience). When you peek at a solution, read the working code first, then the commentary: the prose tells you **why** the chosen form is preferred, what the close alternatives are, and which mistake the exercise is guarding against.
+Nearly every solution file uses that format, in all nine directories (coretypes, effect, transformers, concurrency, optics, expression, context, effecthandlers, resilience). When you peek at a solution, read the working code first, then the commentary: the prose tells you **why** the chosen form is preferred, what the close alternatives are, and which mistake the exercise is guarding against.
 
 The pilot solutions live in `coretypes/Tutorial01_KindBasics_Solution.java` and `optics/Tutorial01_LensBasics_Solution.java`; they are the canonical references for the format.
 
@@ -306,7 +306,8 @@ Solutions mirror the tutorial structure under `hkj-examples/src/test/java/org/hi
 
 ```
 solutions/
-├── coretypes/                  (12 solutions)
+├── coretypes/                  (14 solutions)
+│   ├── Tutorial00_OneLineSixLayers_Solution.java
 │   ├── Tutorial01_KindBasics_Solution.java
 │   ├── Tutorial02_FunctorMapping_Solution.java
 │   ├── Tutorial03_ApplicativeCombining_Solution.java
@@ -318,7 +319,8 @@ solutions/
 │   ├── Tutorial09_Coyoneda_Solution.java
 │   ├── Tutorial10_FreeApplicative_Solution.java
 │   ├── Tutorial11_StaticAnalysis_Solution.java
-│   └── Tutorial12_AccumulatingAssembly_Solution.java
+│   ├── Tutorial12_AccumulatingAssembly_Solution.java
+│   └── TutorialCapstone_OneLineSixLayersGrowsUp_Solution.java
 ├── effect/                     (2 solutions)
 │   ├── Tutorial01_EffectPathBasics_Solution.java
 │   └── Tutorial02_EffectPathAdvanced_Solution.java
@@ -327,7 +329,7 @@ solutions/
 │   ├── Tutorial02_AsyncWithAbsence_Solution.java
 │   ├── Tutorial03_StackingTransformers_Solution.java
 │   └── Tutorial04_PolymorphicCapabilities_Solution.java
-├── concurrency/                (8 solutions)
+├── concurrency/                (10 solutions)
 │   ├── TutorialVTask_Solution.java
 │   ├── TutorialVTaskPath_Solution.java
 │   ├── TutorialVTaskForPath_Solution.java
@@ -335,7 +337,9 @@ solutions/
 │   ├── TutorialVStreamHKT_Solution.java
 │   ├── TutorialVStreamParallel_Solution.java
 │   ├── TutorialVStreamPath_Solution.java
-│   └── TutorialVStreamAdvanced_Solution.java
+│   ├── TutorialVStreamAdvanced_Solution.java
+│   ├── TutorialScope_Solution.java
+│   └── TutorialResource_Solution.java
 ├── optics/                     (29 solutions)
 │   ├── Tutorial00_FirstPath_Solution.java
 │   ├── Tutorial01_LensBasics_Solution.java
@@ -366,11 +370,12 @@ solutions/
 │   ├── Tutorial26_RecordMapping_Solution.java
 │   ├── Tutorial27_BoundaryEdgeCases_Solution.java
 │   └── TutorialCapstone_OrderDesk_Solution.java
-├── expression/                 (4 solutions)
+├── expression/                 (5 solutions)
 │   ├── Tutorial01_ForStateBasics_Solution.java
 │   ├── Tutorial02_ForPathParallel_Solution.java
 │   ├── Tutorial03_ForTraverseComprehension_Solution.java
-│   └── Tutorial04_EnhancedOpticsIntegration_Solution.java
+│   ├── Tutorial04_EnhancedOpticsIntegration_Solution.java
+│   └── Tutorial05_ZoomAndMagnify_Solution.java
 ├── context/                    (6 solutions)
 │   ├── Tutorial01_ContextBasics_Solution.java
 │   ├── Tutorial02_ContextComposition_Solution.java
