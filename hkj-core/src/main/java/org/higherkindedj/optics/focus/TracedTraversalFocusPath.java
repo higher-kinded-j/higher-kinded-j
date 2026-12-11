@@ -93,11 +93,7 @@ record TracedTraversalFocusPath<S extends @Nullable Object, A extends @Nullable 
     return new Fold<>() {
       @Override
       public <M> M foldMap(Monoid<M> monoid, Function<? super A, ? extends M> f, S source) {
-        M result = monoid.empty();
-        for (A a : TracedTraversalFocusPath.this.getAll(source)) {
-          result = monoid.combine(result, f.apply(a));
-        }
-        return result;
+        return monoid.combineMapped(TracedTraversalFocusPath.this.getAll(source), f);
       }
     };
   }

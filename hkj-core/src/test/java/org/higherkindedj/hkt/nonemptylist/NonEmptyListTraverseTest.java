@@ -8,6 +8,7 @@ import static org.higherkindedj.hkt.instances.Witnesses.maybe;
 import static org.higherkindedj.hkt.maybe.MaybeKindHelper.MAYBE;
 import static org.higherkindedj.hkt.validated.ValidatedKindHelper.VALIDATED;
 
+import java.util.List;
 import java.util.function.Function;
 import org.higherkindedj.hkt.Applicative;
 import org.higherkindedj.hkt.Foldable;
@@ -22,6 +23,7 @@ import org.higherkindedj.hkt.maybe.Maybe;
 import org.higherkindedj.hkt.maybe.MaybeKind;
 import org.higherkindedj.hkt.test.contract.Category;
 import org.higherkindedj.hkt.test.contract.TypeClassContract;
+import org.higherkindedj.hkt.test.fixtures.CountingListMonoid;
 import org.higherkindedj.hkt.validated.Validated;
 import org.higherkindedj.hkt.validated.ValidatedKind;
 import org.higherkindedj.hkt.validated.ValidatedMonad;
@@ -160,6 +162,18 @@ class NonEmptyListTraverseTest extends NonEmptyListTestBase {
     void foldMapOnSingleElement() {
       assertThat(foldable.foldMap(Monoids.integerAddition(), Function.identity(), singleNel(9)))
           .isEqualTo(9);
+    }
+
+    @Test
+    @DisplayName("foldMap combines through combineAll once, and never calls combine")
+    void foldMapCombinesThroughCombineAll() {
+      CountingListMonoid<Integer> monoid = new CountingListMonoid<>();
+
+      List<Integer> result = foldable.foldMap(monoid, List::of, nelOf(1, 2, 3));
+
+      assertThat(result).containsExactly(1, 2, 3);
+      assertThat(monoid.combineAllCalls()).isEqualTo(1);
+      assertThat(monoid.combineCalls()).isZero();
     }
   }
 }

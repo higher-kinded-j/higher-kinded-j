@@ -273,6 +273,12 @@ public sealed interface VStreamPath<A> extends Chainable<VStreamPath<?>, A>, Def
   /**
    * Folds all elements using a monoid, mapping each element first.
    *
+   * <p>Unlike the folds over lists and other in-memory structures, this fold does not go through
+   * {@link Monoid#combineAll}: it combines one element at a time as the stream produces them, in
+   * constant memory. For a monoid whose {@code combine} copies, such as {@code Monoids.list()}, or
+   * for {@code Monoids.update()} over a long stream, collect the elements with {@code toList()}
+   * first and fold the list.
+   *
    * @param monoid the Monoid for combining values; must not be null
    * @param f the mapping function; must not be null
    * @param <M> the monoid type

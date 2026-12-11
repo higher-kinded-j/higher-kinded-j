@@ -510,11 +510,7 @@ public interface Fold<S extends @Nullable Object, A extends @Nullable Object>
     return new Fold<>() {
       @Override
       public <M> M foldMap(Monoid<M> monoid, Function<? super A, ? extends M> f, S source) {
-        M result = monoid.empty();
-        for (A a : getAll.apply(source)) {
-          result = monoid.combine(result, f.apply(a));
-        }
-        return result;
+        return monoid.combineMapped(getAll.apply(source), f);
       }
     };
   }

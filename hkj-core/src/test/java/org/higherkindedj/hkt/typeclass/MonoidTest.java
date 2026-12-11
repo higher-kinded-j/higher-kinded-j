@@ -16,6 +16,7 @@ import java.util.function.BinaryOperator;
 import org.higherkindedj.hkt.Monoid;
 import org.higherkindedj.hkt.Monoids;
 import org.higherkindedj.hkt.Semigroups;
+import org.higherkindedj.hkt.test.fixtures.CountingListMonoid;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -139,6 +140,113 @@ class MonoidTest {
       List<String> result = listMonoid.combineAll(lists);
 
       assertThat(result).containsExactly("a", "b", "c", "d", "e");
+    }
+  }
+
+  @Nested
+  @DisplayName("combineMapped method")
+  class CombineMappedTests {
+
+    @Test
+    @DisplayName("maps each element and combines the results in element order")
+    void mapsAndCombinesInOrder() {
+      String result = Monoids.string().combineMapped(List.of(1, 2, 3), i -> i + ",");
+
+      assertThat(result).isEqualTo("1,2,3,");
+    }
+
+    @Test
+    @DisplayName("gives the empty value when there are no elements, without calling the function")
+    void givesEmptyForNoElements() {
+      AtomicInteger calls = new AtomicInteger();
+
+      String result =
+          Monoids.string()
+              .combineMapped(
+                  List.<Integer>of(),
+                  i -> {
+                    calls.incrementAndGet();
+                    return "x";
+                  });
+
+      assertThat(result).isEmpty();
+      assertThat(calls).hasValue(0);
+    }
+
+    @Test
+    @DisplayName("combines through combineAll once, and never calls combine")
+    void combinesThroughCombineAll() {
+      CountingListMonoid<Integer> monoid = new CountingListMonoid<>();
+
+      List<Integer> result = monoid.combineMapped(List.of(1, 2, 3), List::of);
+
+      assertThat(result).containsExactly(1, 2, 3);
+      assertThat(monoid.combineAllCalls()).isEqualTo(1);
+      assertThat(monoid.combineCalls()).isZero();
+    }
+
+    @Test
+    @DisplayName("applies the function as combineAll reads, so reading twice applies it twice")
+    void appliesTheFunctionAsTheViewIsRead() {
+      AtomicInteger calls = new AtomicInteger();
+      Monoid<Integer> readsTwice =
+          new Monoid<>() {
+            @Override
+            public Integer empty() {
+              return 0;
+            }
+
+            @Override
+            public Integer combine(Integer a, Integer b) {
+              return a + b;
+            }
+
+            @Override
+            public Integer combineAll(Iterable<Integer> elements) {
+              int first = 0;
+              for (Integer element : elements) {
+                first += element;
+              }
+              int second = 0;
+              for (Integer element : elements) {
+                second += element;
+              }
+              return first + second;
+            }
+          };
+
+      Integer result =
+          readsTwice.combineMapped(
+              List.of(1, 2, 3),
+              i -> {
+                calls.incrementAndGet();
+                return i;
+              });
+
+      assertThat(result).isEqualTo(12);
+      assertThat(calls).hasValue(6);
+    }
+
+    @Test
+    @DisplayName("combines one at a time through the default combineAll of a monoid made with of")
+    void usesTheDefaultCombineAll() {
+      Monoid<String> monoid = Monoid.of("", (a, b) -> a + b);
+
+      assertThat(monoid.combineMapped(List.of("a", "b", "c"), String::toUpperCase))
+          .isEqualTo("ABC");
+    }
+
+    @Test
+    @DisplayName("refuses null elements, or a null function")
+    void refusesNulls() {
+      Monoid<String> monoid = Monoids.string();
+
+      assertThatNullPointerException()
+          .isThrownBy(() -> monoid.combineMapped(null, Object::toString))
+          .withMessage("elements must not be null");
+      assertThatNullPointerException()
+          .isThrownBy(() -> monoid.combineMapped(List.of(1), null))
+          .withMessage("f must not be null");
     }
   }
 

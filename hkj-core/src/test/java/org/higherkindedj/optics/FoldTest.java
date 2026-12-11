@@ -13,6 +13,7 @@ import org.higherkindedj.hkt.Monoid;
 import org.higherkindedj.hkt.instances.Instances;
 import org.higherkindedj.hkt.optional.OptionalKind;
 import org.higherkindedj.hkt.optional.OptionalKindHelper;
+import org.higherkindedj.hkt.test.fixtures.CountingListMonoid;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -129,6 +130,20 @@ class FoldTest {
 
       int totalPrice = itemsFold.foldMap(SUM_MONOID, Item::price, emptyOrder);
       assertThat(totalPrice).isEqualTo(0);
+    }
+
+    @Test
+    @DisplayName("foldMap() of Fold.of combines through combineAll once, and never calls combine")
+    void foldMapCombinesThroughCombineAll() {
+      Fold<Order, Item> itemsFold = Fold.of(Order::items);
+      Order order = new Order(List.of(new Item("Apple", 100), new Item("Banana", 50)));
+      CountingListMonoid<String> monoid = new CountingListMonoid<>();
+
+      List<String> names = itemsFold.foldMap(monoid, item -> List.of(item.name()), order);
+
+      assertThat(names).containsExactly("Apple", "Banana");
+      assertThat(monoid.combineAllCalls()).isEqualTo(1);
+      assertThat(monoid.combineCalls()).isZero();
     }
   }
 

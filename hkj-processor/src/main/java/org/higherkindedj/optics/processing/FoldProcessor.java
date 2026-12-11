@@ -194,15 +194,13 @@ public class FoldProcessor extends AbstractProcessor {
           .endControlFlow();
     }
     if (isIterable) {
-      // For Iterable types, fold over each element, declared as the fold's own element type: a
-      // 'var' would infer whatever the container's class declares, which can be a type this
+      // For Iterable types, combine through Monoid.combineMapped, so a monoid with a linear
+      // combineAll folds in linear time, and a fix to how folds combine reaches this class when the
+      // library is upgraded, without regenerating it. The element type is named as the fold's own:
+      // inference would take whatever the container's class declares, which can be a type this
       // package cannot see (a Grid extends ArrayList<Sku> with Sku private beside it).
-      foldMap
-          .addStatement("$T result = monoid.empty()", monoidType)
-          .beginControlFlow("for ($T element : source.$L())", targetType, componentName)
-          .addStatement("result = monoid.combine(result, f.apply(element))")
-          .endControlFlow()
-          .addStatement("return result");
+      foldMap.addStatement(
+          "return monoid.<$T>combineMapped(source.$L(), f)", targetType, componentName);
     } else {
       // For non-Iterable types, just apply function to the single value
       foldMap.addStatement("return f.apply(source.$L())", componentName);
