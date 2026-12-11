@@ -154,6 +154,8 @@ VTask<String> withFallback = Retry.retryTaskWithFallback(
     lastError -> "default response");
 ```
 
+The fallback runs when the attempts run out, and when an open circuit's `CircuitOpenException` stops the retry, so a call behind a breaker still gets its default.
+
 ### Retry with Recovery Task
 
 <!-- verify -->
@@ -163,6 +165,8 @@ VTask<String> withRecovery = Retry.retryTaskWithRecovery(
     RetryPolicy.exponentialBackoff(3, Duration.ofSeconds(1)),
     lastError -> VTask.of(() -> backupService.get(url)));
 ```
+
+The recovery runs in the same two cases: the attempts ran out, or an open circuit stopped the retry.
 
 ### Path-Native Retry
 
@@ -220,14 +224,15 @@ The whole loop, drawn once:
 ```mermaid
 flowchart TD
     accTitle: What Retry does with each attempt's outcome
-    accDescr: Each attempt runs and has one of four outcomes. A Right is returned, and no retry is needed. A Left the predicate does not select is returned unchanged, as a business answer. An exception the policy does not match is rethrown at once. A Left the predicate selects, or a retryable exception, leads to a check for attempts left. If any are left, Retry waits as the failure's hint says, or else as the backoff strategy says, and runs the attempt again. If none are, Retry is exhausted, and gives the last Left or a RetryExhaustedException.
+    accDescr: Each attempt runs and has one of five outcomes. A Right is returned, and no retry is needed. A Left the predicate does not select is returned unchanged, as a business answer. An exception the policy does not match is rethrown at once, and so is an open circuit's rejection the policy reads no wait for. A Left the predicate selects, or a retryable exception, leads to a check for attempts left. If any are left, Retry waits as the failure's hint says, or else as the backoff strategy says, and runs the attempt again. If none are, Retry is exhausted, and gives the last Left or a RetryExhaustedException, or rethrows an open circuit's rejection as is.
     A["run the attempt"] --> O{"outcome?"}
     O -->|"Right"| RV(["returned:<br/>no retry needed"])
     O -->|"Left: not selected<br/>by the predicate"| LV(["returned as-is:<br/>a business answer"])
     O -->|"exception: not matched<br/>by the policy"| RX(["rethrown<br/>immediately"])
+    O -->|"open circuit,<br/>no wait read"| RX
     O -->|"Left: selected, or a<br/>retryable exception"| N{"attempts<br/>left?"}
     N -->|yes| W["wait: the failure's hint,<br/>else the backoff strategy"] --> A
-    N -->|no| X(["exhausted: the last Left,<br/>or RetryExhaustedException"])
+    N -->|no| X(["exhausted: the last Left, the rejection,<br/>or RetryExhaustedException"])
 
     classDef process fill:#8caaee,stroke:#1e66f5,color:#232634
     classDef decision fill:#e5c890,stroke:#df8e1d,color:#232634
@@ -245,6 +250,7 @@ flowchart TD
 | `Left`, not selected by the predicate | Returned immediately; business errors are values |
 | `Left`, selected by the predicate | Retried per the policy; on exhaustion the **last `Left`** is returned, keeping the error on the typed channel |
 | Thrown exception matching the policy's predicate | Retried; on exhaustion `RetryExhaustedException` is thrown |
+| `CircuitOpenException` | Rethrown at once, unless the policy reads a wait from it; then retried after that wait, and rethrown as is when the attempts run out |
 
 ~~~admonish tip title="Why this matters"
 An exception-only retry layer cannot see the difference between "the network dropped the request" and "the card was declined": both arrive as failures, and it is on you to encode business outcomes as exceptions and then remember to exclude every one of them from every policy. On the typed carriers that distinction already exists in the type, so the default is right by construction: answers pass through untouched, faults retry, and opting a genuinely transient typed error into retry is one visible predicate at the call site rather than a hidden convention.
@@ -274,9 +280,9 @@ RetryPolicy hinted = RetryPolicy.exponentialBackoffWithJitter(3, Duration.ofMill
 | The hint function gives | The retry waits |
 |---|---|
 | A duration | That duration, with no jitter, capped at `maxDelay`. A negative one waits no time. |
-| `Optional.empty()` | As the backoff schedule says |
+| `Optional.empty()` | As the backoff schedule says; an open circuit's rejection stops the retry instead |
 
-The cap matters, because the server chose the hint. `maxDelay` is what stops a `Retry-After` of one day from holding the retry for a day. The factories and the builder cap at 5 minutes, or at a fixed policy's own delay when that is longer. When the cap cuts a wait short, the retry comes before the server asked, and may be turned away again. The cap is per wait, so on a request path, put a timeout round the retry to bound the whole call, as [The Correct Order](combined.md#the-correct-order) shows. Whether to retry an open circuit's rejection at all is a separate choice, which [Combining with Retry](circuit_breaker.md#combining-with-retry) covers.
+The cap matters, because the server chose the hint. `maxDelay` is what stops a `Retry-After` of one day from holding the retry for a day. The factories and the builder cap at 5 minutes, or at a fixed policy's own delay when that is longer. When the cap cuts a wait short, the retry comes before the server asked, and may be turned away again. The cap is per wait, so on a request path, put a timeout round the retry to bound the whole call, as [The Correct Order](combined.md#the-correct-order) shows. An open circuit's rejection is retried only when the hint gives a wait for it, as `RetryAfterHint::read` does: otherwise the retry stops there, as [Combining with Retry](circuit_breaker.md#combining-with-retry) explains.
 
 ### A Wait the Typed Error Carries {#a-wait-the-typed-error-carries}
 
@@ -331,7 +337,7 @@ Implementing the interface makes the error type depend on `hkj-core`. An error t
 
 ## Handling Exhausted Retries
 
-When all attempts fail, `RetryExhaustedException` is thrown with the last failure as its cause:
+When all attempts fail, `RetryExhaustedException` is thrown with the last failure as its cause, unless that failure is an open circuit's rejection, which is rethrown as is:
 
 <!-- verify -->
 ```java

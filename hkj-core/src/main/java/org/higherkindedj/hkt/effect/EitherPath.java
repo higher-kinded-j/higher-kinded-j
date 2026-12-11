@@ -653,22 +653,21 @@ public final class EitherPath<E, A> implements Recoverable<EitherPath<? extends 
    * #withRetry(Supplier, Predicate, RetryPolicy)}.
    *
    * <p>Do not wrap a non-idempotent step (e.g. a payment): retry re-invokes the whole supplier.
-   * Ordering note: the default policy retries every exception, a {@link CircuitOpenException}
-   * included. So a retry wrapped round {@link #withCircuitBreaker(Supplier, CircuitBreaker)}
-   * retries against an open circuit unless its policy names what it retries ({@link
-   * RetryPolicy#retryOn}) or excludes the rejection ({@link RetryPolicy#retryIf}). A caller that
-   * can afford to wait, such as a batch job, may instead let each retry wait for the circuit with
-   * {@code delayFrom(RetryAfterHint::read)}. Placing the breaker outside the retry also stops it
-   * retrying an open circuit, at a cost: the breaker counts a whole retry loop as one call, a loop
-   * that runs out may count as a success, and its call timeout bounds the loop, backoff waits
-   * included.
+   * Open circuit: a {@link CircuitOpenException} that a breaker inside this retry throws, as in a
+   * step that calls {@link #withCircuitBreaker(Supplier, CircuitBreaker)}, stops the retry at once
+   * and is rethrown, as every retry does, unless the policy reads a wait from it, as {@code
+   * delayFrom(RetryAfterHint::read)} does, waiting as long as the rejection says. Chaining the
+   * breaker after the retry instead costs the breaker its count: it sees a whole retry loop as one
+   * call, a loop that runs out may count as a success, and its call timeout bounds the loop,
+   * backoff waits included.
    *
    * @param step produces a fresh attempt each invocation; must not be null
    * @param policy the retry policy; must not be null
    * @param <E> the error type
    * @param <A> the success type
    * @return the final outcome as a path; never null
-   * @throws RetryExhaustedException if attempts are exhausted on a thrown exception
+   * @throws RetryExhaustedException if attempts are exhausted on a thrown exception other than an
+   *     open circuit's rejection, which is rethrown as is
    * @throws NullPointerException if any argument is null
    */
   public static <E, A> EitherPath<E, A> withRetry(
@@ -686,15 +685,14 @@ public final class EitherPath<E, A> implements Recoverable<EitherPath<? extends 
    * selected {@code Left}, the last {@code Left} is returned, keeping errors on the typed channel.
    *
    * <p>Do not wrap a non-idempotent step (e.g. a payment): retry re-invokes the whole supplier.
-   * Ordering note: the default policy retries every exception, a {@link CircuitOpenException}
-   * included. So a retry wrapped round {@link #withCircuitBreaker(Supplier, CircuitBreaker)}
-   * retries against an open circuit unless its policy names what it retries ({@link
-   * RetryPolicy#retryOn}) or excludes the rejection ({@link RetryPolicy#retryIf}). A caller that
-   * can afford to wait, such as a batch job, may instead let each retry wait for the circuit with
-   * {@code delayFrom(RetryAfterHint::read)}. Placing the breaker outside the retry also stops it
-   * retrying an open circuit, at a cost: the breaker counts a whole retry loop as one call, a loop
-   * that runs out may count as a success, and its call timeout bounds the loop, backoff waits
-   * included.
+   * Open circuit: a {@link CircuitOpenException} that a breaker inside this retry throws, as in a
+   * step that calls {@link #withCircuitBreaker(Supplier, CircuitBreaker)}, stops the retry at once
+   * and is rethrown, as every retry does, unless the policy reads a wait from it, as {@code
+   * delayFrom(RetryAfterHint::read)} does, waiting as long as the rejection says. With an {@code
+   * onOpen} function the rejection is a typed {@code Left}, which {@code retryOn} should select
+   * only with a hint that reads its wait. Chaining the breaker after the retry instead costs the
+   * breaker its count: it sees a whole retry loop as one call, a loop that runs out may count as a
+   * success, and its call timeout bounds the loop, backoff waits included.
    *
    * <p>A policy given {@code delayFrom(RetryAfterHint::read)} reads a selected {@code Left} that
    * implements {@link RetryAfterHint} as it reads a failure; a hint of its own that answers every
@@ -708,7 +706,8 @@ public final class EitherPath<E, A> implements Recoverable<EitherPath<? extends 
    * @param <E> the error type
    * @param <A> the success type
    * @return the final outcome as a path; never null
-   * @throws RetryExhaustedException if attempts are exhausted on a thrown exception
+   * @throws RetryExhaustedException if attempts are exhausted on a thrown exception other than an
+   *     open circuit's rejection, which is rethrown as is
    * @throws NullPointerException if any argument is null
    */
   public static <E, A> EitherPath<E, A> withRetry(
@@ -754,7 +753,8 @@ public final class EitherPath<E, A> implements Recoverable<EitherPath<? extends 
    * @param <E> the error type
    * @param <A> the success type
    * @return the final outcome as a path; never null
-   * @throws RetryExhaustedException if attempts are exhausted on a thrown exception
+   * @throws RetryExhaustedException if attempts are exhausted on a thrown exception other than an
+   *     open circuit's rejection, which is rethrown as is
    * @throws NullPointerException if any argument is null
    */
   public static <E, A> EitherPath<E, A> withRetry(

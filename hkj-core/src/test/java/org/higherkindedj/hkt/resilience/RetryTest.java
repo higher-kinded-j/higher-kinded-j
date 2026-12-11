@@ -749,7 +749,9 @@ class RetryTest {
     }
 
     @Test
-    @DisplayName("a retry outside a breaker waits for the open circuit's time left")
+    @DisplayName(
+        "a retry outside a breaker reads the open circuit's time left, capped at maxDelay, and"
+            + " rethrows the rejection when it runs out")
     void retryWaitsForTheOpenCircuit() {
       CircuitBreaker breaker =
           CircuitBreaker.create(
@@ -763,9 +765,9 @@ class RetryTest {
               .withMaxDelay(Duration.ofMillis(1))
               .onRetry(events::add);
 
+      // Out of attempts while the circuit is still open, the caller gets the rejection itself
       assertThatThrownBy(() -> Retry.retryTask(breaker.protect(() -> "probed"), policy).run())
-          .isInstanceOf(RetryExhaustedException.class)
-          .hasCauseInstanceOf(CircuitOpenException.class);
+          .isInstanceOf(CircuitOpenException.class);
       assertThat(events)
           .singleElement()
           .satisfies(

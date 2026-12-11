@@ -717,6 +717,11 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    *     .withRetry(policy);
    * }</pre>
    *
+   * <p>A {@link CircuitOpenException} that a breaker inside this retry throws, as in {@code
+   * .withCircuitBreaker(cb).withRetry(policy)}, stops the retry at once and is rethrown, as every
+   * retry does, unless the policy reads a wait from it, as {@code delayFrom(RetryAfterHint::read)}
+   * does, waiting as long as the rejection says.
+   *
    * @param policy the retry policy; must not be null
    * @return an IOPath that retries on failure
    * @throws NullPointerException if policy is null

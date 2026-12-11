@@ -88,8 +88,8 @@ This ordering ensures:
 - The **timeout** cancels the entire operation, including all retries and wait times, when its time runs out
 - The **bulkhead** prevents too many concurrent operations from even starting
 - **Retry** re-attempts the inner operation, each attempt independently
-- The **circuit breaker** evaluates each attempt, and the first `CircuitOpenException` stops the retry. `ResilienceBuilder`, `Resilience.withCircuitBreakerAndRetry` and `Resilience.protect` decline it whatever the retry policy says. The caller gets it at once, not a `RetryExhaustedException` after more waits.
-- **A `Retry` you wrap round a breaker yourself decides for itself.** It excludes the rejection with `.retryIf(ex -> !(ex instanceof CircuitOpenException))`, or waits it out with `.delayFrom(RetryAfterHint::read)`, as [Circuit Breaker](circuit_breaker.md#combining-with-retry) shows
+- The **circuit breaker** evaluates each attempt, and the first `CircuitOpenException` stops the retry. Every retry declines it, the builder's, a fluent `withRetry`'s and one you build with `Retry` alike, and the caller gets it at once, not a `RetryExhaustedException` after more waits.
+- **A policy that reads the rejection's wait retries it instead.** Give it `.delayFrom(RetryAfterHint::read)`, and each retry waits as long as the rejection says, capped at `maxDelay`, as [Circuit Breaker](circuit_breaker.md#combining-with-retry) shows
 
 ## Using ResilienceBuilder
 
@@ -221,7 +221,7 @@ EitherPath<OrderError, Shipment> workflow =
         .via(payment -> createShipment(payment));
 ```
 
-The layering inside the inventory step follows [the correct order](#the-correct-order): the breaker is inside the retry, so each attempt is individually recorded, and the `transientError` predicate refuses to retry an open-circuit rejection (the typed analogue of excluding `CircuitOpenException` from a retry predicate).
+The layering inside the inventory step follows [the correct order](#the-correct-order): the breaker is inside the retry, so each attempt is individually recorded, and the `transientError` predicate refuses to retry an open-circuit rejection.
 
 ~~~admonish warning title="A Timeout Is Not a Rollback"
 An interrupt stops the payment step, but the charge may already have reached the payment provider. So `Left(timeout)` on that step means the charge's outcome is *unknown*, not that it did not happen. Never respond to a payment timeout by simply retrying; reconcile with the payment provider, or use a [Saga](saga.md) to compensate.
@@ -233,7 +233,7 @@ The order example's [`ConfigurableOrderWorkflow`](https://github.com/higher-kind
 
 ### The Breaker Outside the Retry {#breaker-outside-the-retry}
 
-Chaining the breaker straight after the retry, as in `.withRetry(retryOn, policy).withCircuitBreaker(breaker, onOpen)`, is the one deviation from [the correct order](#the-correct-order), and it has a price. What it buys: an open circuit is never retried against, and no predicate has to say so. What it costs:
+Chaining the breaker straight after the retry, as in `.withRetry(retryOn, policy).withCircuitBreaker(breaker, onOpen)`, is the one deviation from [the correct order](#the-correct-order), and it has a price. What it buys: when the breaker's `onOpen` gives a `Left` that the retry's `retryOn` selects, the retry never sees it, so the predicate need not exclude it. What it costs:
 
 - **The breaker sees a whole retry loop as one call.** Three failed attempts count as one failure at most, so the circuit opens later than its `failureThreshold` says.
 - **A loop that runs out may count as a success.** It ends in a `RetryExhaustedException`, which a `recordFailure` that names exception types does not count. On `VResultPath`, a loop that ends in a retried `Left` counts as a success too, so the circuit may never open.
@@ -252,7 +252,7 @@ List<UserProfile> profiles = Path.vstreamFromList(userIds)
     .parEvalMap(4, id ->
         Retry.retryTask(
             serviceBreaker.protect(VTask.of(() -> profileService.fetch(id))),
-            retryPolicy.retryOn(IOException.class)))
+            retryPolicy))
     .recover(ex -> UserProfile.unknown())
     .toList()
     .unsafeRun();
@@ -268,7 +268,7 @@ Function<String, VTask<UserProfile>> resilientFetch =
         Resilience.withCircuitBreakerPerElement(
             id -> VTask.of(() -> profileService.fetch(id)),
             serviceBreaker),
-        retryPolicy.retryOn(IOException.class));
+        retryPolicy);
 
 List<UserProfile> profiles = Path.vstreamFromList(userIds)
     .parEvalMap(4, resilientFetch)

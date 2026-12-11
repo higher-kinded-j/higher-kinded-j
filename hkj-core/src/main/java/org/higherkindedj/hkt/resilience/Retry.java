@@ -23,6 +23,14 @@ import org.jspecify.annotations.Nullable;
  * It handles delays between attempts, respects the retry predicate, and throws {@link
  * RetryExhaustedException} when all attempts are exhausted.
  *
+ * <p>A {@link CircuitOpenException} an attempt throws, matched by the class thrown rather than its
+ * cause, stops a retry and reaches the caller as thrown, whatever the predicate says of it: the
+ * backoff schedule does not know when the circuit half-opens. A policy that reads a wait from the
+ * rejection, through {@link RetryPolicy#delayFrom} with {@code RetryAfterHint::read}, waits as long
+ * as the rejection says instead, and a retry that runs out of attempts on the rejection rethrows
+ * the rejection itself. A thread interrupted between attempts stops the retry first, as it does for
+ * any failure.
+ *
  * <h2>Example</h2>
  *
  * <pre>{@code
@@ -72,6 +80,7 @@ public final class Retry {
    * @param <A> the result type
    * @return the result of the operation
    * @throws RetryExhaustedException if all attempts fail, or an interrupt stops the retry
+   * @throws CircuitOpenException if an open circuit stops the retry
    * @throws NullPointerException if policy or supplier is null
    */
   public static <A> A execute(RetryPolicy policy, Supplier<A> supplier) {
@@ -96,6 +105,7 @@ public final class Retry {
    * @param policy the retry policy; must not be null
    * @param runnable the operation to execute; must not be null
    * @throws RetryExhaustedException if all attempts fail, or an interrupt stops the retry
+   * @throws CircuitOpenException if an open circuit stops the retry
    * @throws NullPointerException if policy or runnable is null
    */
   public static void execute(RetryPolicy policy, Runnable runnable) {
@@ -119,6 +129,7 @@ public final class Retry {
    * @param <A> the result type
    * @return the result of the operation
    * @throws RetryExhaustedException if all attempts fail, or an interrupt stops the retry
+   * @throws CircuitOpenException if an open circuit stops the retry
    * @throws NullPointerException if initialDelay or supplier is null
    * @throws IllegalArgumentException if maxAttempts is less than 1
    */
@@ -138,6 +149,7 @@ public final class Retry {
    * @param <A> the result type
    * @return the result of the operation
    * @throws RetryExhaustedException if all attempts fail, or an interrupt stops the retry
+   * @throws CircuitOpenException if an open circuit stops the retry
    * @throws NullPointerException if delay or supplier is null
    * @throws IllegalArgumentException if maxAttempts is less than 1
    */
@@ -184,7 +196,7 @@ public final class Retry {
 
   /**
    * Returns a lazy {@link VTask} that retries the given task and falls back to a value on
-   * exhaustion.
+   * exhaustion, or when an open circuit's {@link CircuitOpenException} stops the retry.
    *
    * @param task the task to retry; must not be null
    * @param policy the retry policy; must not be null
@@ -201,18 +213,21 @@ public final class Retry {
     Objects.requireNonNull(policy, "policy must not be null");
     Objects.requireNonNull(fallback, "fallback must not be null");
     return () -> {
+      Throwable last;
       try {
         return retrying(policy, task);
       } catch (RetryExhaustedException e) {
-        return Objects.requireNonNull(
-            fallback.apply(e.getCause()), "fallback must not return null");
+        last = e.getCause();
+      } catch (CircuitOpenException open) {
+        last = open;
       }
+      return Objects.requireNonNull(fallback.apply(last), "fallback must not return null");
     };
   }
 
   /**
    * Returns a lazy {@link VTask} that retries the given task and runs a recovery task on
-   * exhaustion.
+   * exhaustion, or when an open circuit's {@link CircuitOpenException} stops the retry.
    *
    * @param task the task to retry; must not be null
    * @param policy the retry policy; must not be null
@@ -228,17 +243,22 @@ public final class Retry {
     Objects.requireNonNull(policy, "policy must not be null");
     Objects.requireNonNull(recovery, "recovery must not be null");
     return () -> {
+      RuntimeException stopped;
       try {
         return retrying(policy, task);
       } catch (RetryExhaustedException e) {
-        // A cancelled retry starts no new work
-        if (Thread.currentThread().isInterrupted()) {
-          throw e;
-        }
-        VTask<A> recoveryTask = recovery.apply(e.getCause());
-        Objects.requireNonNull(recoveryTask, "recovery function returned null");
-        return recoveryTask.execute();
+        stopped = e;
+      } catch (CircuitOpenException open) {
+        stopped = open;
       }
+      // A cancelled retry starts no new work
+      if (Thread.currentThread().isInterrupted()) {
+        throw stopped;
+      }
+      VTask<A> recoveryTask =
+          recovery.apply(stopped instanceof RetryExhaustedException e ? e.getCause() : stopped);
+      Objects.requireNonNull(recoveryTask, "recovery function returned null");
+      return recoveryTask.execute();
     };
   }
 
@@ -256,6 +276,10 @@ public final class Retry {
           throw t;
         }
         if (attempts >= policy.maxAttempts()) {
+          // An open circuit's rejection reaches the caller as thrown, not as a retry that ran out
+          if (t instanceof CircuitOpenException) {
+            throw t;
+          }
           // The last attempt's wrapped interrupt sets the status again too, so no recovery starts
           if (reportsInterrupt(t)) {
             Thread.currentThread().interrupt();
@@ -268,8 +292,13 @@ public final class Retry {
           throw retryInterrupted(t, attempts);
         }
 
-        // The failure's hint, where the policy reads one, else the backoff schedule
+        // The failure's hint, where the policy reads one, else the backoff schedule. An open
+        // circuit's rejection is waited out only for a policy that reads its wait: the backoff
+        // schedule does not know when the circuit half-opens
         Optional<Duration> hint = policy.hintedDelay(t);
+        if (hint.isEmpty() && t instanceof CircuitOpenException) {
+          throw t;
+        }
         Duration delay = hint.isPresent() ? hint.get() : policy.delayForAttempt(attempts);
         @Nullable Consumer<RetryEvent> listener = policy.retryListener();
         if (listener != null) {

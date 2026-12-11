@@ -42,7 +42,6 @@ import org.higherkindedj.hkt.effect.VResultPath;
 import org.higherkindedj.hkt.either.Either;
 import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
 import org.higherkindedj.hkt.resilience.CircuitBreaker;
-import org.higherkindedj.hkt.resilience.CircuitOpenException;
 import org.higherkindedj.hkt.resilience.RetryPolicy;
 import org.higherkindedj.hkt.vtask.VTask;
 
@@ -125,8 +124,7 @@ public class EnhancedOrderWorkflow {
   // no hand-rolled retry loop. The breaker is shared across calls so it can trip open on a
   // persistently failing customer service.
   private final RetryPolicy customerLookupRetry =
-      RetryPolicy.exponentialBackoff(3, Duration.ofMillis(50))
-          .retryIf(ex -> !(ex instanceof CircuitOpenException)); // stops at an open circuit
+      RetryPolicy.exponentialBackoff(3, Duration.ofMillis(50));
   private final CircuitBreaker customerLookupBreaker = CircuitBreaker.withDefaults();
 
   // Path-native, railway-aware resilience (issue #607) on the idempotent inventory race: a

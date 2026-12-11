@@ -24,7 +24,9 @@ import org.jspecify.annotations.Nullable;
  *
  * <p>A retry round a circuit breaker stops once the open circuit turns an attempt away: the caller
  * gets the {@link CircuitOpenException}, rather than a {@link RetryExhaustedException} after each
- * remaining attempt has waited out its backoff.
+ * remaining attempt has waited out its backoff, as with every retry. A policy that reads the
+ * rejection's wait, through {@link RetryPolicy#delayFrom}, waits as long as the rejection says
+ * instead.
  *
  * <p>Optionally, a fallback function is applied after all other patterns.
  *
@@ -96,8 +98,8 @@ public final class ResilienceBuilder<A> {
    * Adds retry with the given policy.
    *
    * <p>With a circuit breaker, the retry stops at the first attempt the open circuit turns away,
-   * whatever {@code policy} says of a {@link CircuitOpenException}, and the caller gets that
-   * exception.
+   * and the caller gets that {@link CircuitOpenException}, unless {@code policy} reads a wait from
+   * it through {@link RetryPolicy#delayFrom}.
    *
    * @param policy the retry policy; must not be null
    * @return this builder
@@ -187,9 +189,7 @@ public final class ResilienceBuilder<A> {
 
     @Nullable RetryPolicy policy = retryPolicy;
     if (policy != null) {
-      // A retry round a circuit breaker stops once the open circuit turns an attempt away
-      result =
-          Retry.retryTask(result, circuitBreaker != null ? policy.stoppingAtOpenCircuit() : policy);
+      result = Retry.retryTask(result, policy);
     }
 
     if (bulkhead != null) {
