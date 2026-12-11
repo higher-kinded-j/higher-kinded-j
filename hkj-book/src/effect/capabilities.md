@@ -484,8 +484,9 @@ from an eager one. These Paths are deferred: `IOPath`, `VTaskPath`,
 `VResultPath`, `VStreamPath`, `LazyPath`, `ReaderPath`, `WithStatePath`,
 `StreamPath`, `TrampolinePath` and `FreePath`.
 
-The other Paths are eager. They hold a value that already exists, so `map` and
-`via` run their function at once:
+Most of the other Paths, such as `MaybePath`, `EitherPath` and `ListPath`, are
+eager. They hold a value that already exists, so `map` and `via` run their
+function at once:
 
 <!-- verify -->
 ```java
@@ -493,10 +494,12 @@ MaybePath<Integer> eager = Path.just(1).map(v -> audit(v));      // audit has al
 IOPath<Integer> deferred = Path.io(() -> 1).map(v -> audit(v));  // audit has not run
 ```
 
+Three Paths are neither marked `Deferred` nor eager in that simple way.
 `CompletableFuturePath` is not deferred, because its future is already running
-when the Path is made. `GenericPath` is not either, because whether it defers
-depends on the type it wraps. `FreeApPath` is not marked either: like
-`FreePath`, its steps wait for `foldMap`, but it is not `Deferred`, so the
+when the Path is made. Its `map` and `via` run their function once the future
+completes: at once on a completed future, later on one still running.
+`GenericPath` defers or not according to the type it wraps. `FreeApPath`'s
+steps wait for `foldMap`, as `FreePath`'s do, but it is not `Deferred`, so the
 checker does not see one that is dropped.
 
 ### A deferred Path built and dropped {#discarded-effect}
@@ -547,8 +550,14 @@ Each deferred Path runs this way:
 | `ReaderPath` | `run(environment)` |
 | `WithStatePath` | `run(initialState)` |
 | `TrampolinePath` | `run()` |
-| `FreePath` | `foldMap(interpreter, monad)`, which gives a `GenericPath` of the target monad |
+| `FreePath` | `foldMap(interpreter, monad)`, then the target monad's own run, if it has one |
 | `VTask` | `run()` or `runSafe()` |
+
+`foldMap` interprets a `FreePath` into the target monad and goes no further.
+Into an eager monad such as `Id`, the work happens as it interprets. Into `IO`,
+the `GenericPath` it returns holds an `IO` that has not run:
+`IOKindHelper.IO_OP.unsafeRunSync(interpreted.runKind())` runs it, as
+[Running Programs](path_free.md#running-programs) shows.
 
 An eager Path dropped the same way has already done its work and loses only its
 result, so the check leaves it alone.
