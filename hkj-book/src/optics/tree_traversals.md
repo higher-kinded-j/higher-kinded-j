@@ -66,7 +66,7 @@ A table stores the same tree flat: one row for each category, with its parent's 
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/optics/trees/CategoryRow.java:category_row}}
 ```
 
-Give `rows` a function for a row's key and one for its parent's key, as an `Optional`. Where your row holds a nullable parent id and not an `Optional`, pass `row -> Optional.ofNullable(row.parentId())`, and read [the fine print](#rows-irregular-input) if the key and the parent key differ in type. The traversal it returns focuses every row of a list, a parent before its children, whatever order the list is in. Reading through it is the depth-first listing:
+Give `rows` a function for a row's key and one for its parent's key, as an `Optional`. Where your row holds a nullable parent id and not an `Optional`, pass `row -> Optional.ofNullable(row.parentId())`, and read [the fine print](#rows-irregular-input) if the key and the parent key differ in type. The traversal it returns focuses every row of a list, a parent before its children whatever order the list is in, unless the parent keys form a cycle. Reading through it is the depth-first listing:
 
 ``` java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/optics/trees/TreesBook.java:rows}}
@@ -107,13 +107,13 @@ You can list or rewrite every node of a nested record, list table rows depth-fir
 - **The function sees each node as the source holds it.** Its children are the original children, not rewritten ones.
 - **The function's answer supplies the node's own data.** The rebuilt node's children are always the traversed originals, so children the function adds or removes are replaced.
 - **The laws hold for functions that leave a node's children alone.** That means a function that neither changes the children nor reads them to decide another component. `nested(children).andThen(lens)` onto another component is lawful for every function.
-- **The nodes must form a tree.** `nested` has no guard against children that lead back to an ancestor, which a mutable node can be made to do and a record cannot.
+- **The nodes must form a tree.** `nested` has no guard against children that lead back to an ancestor, and on such input it does not finish. A record whose children list can still change can be added to that list; one that copies the list with `List.copyOf` cannot.
 
 ### What does `rows` do with a cycle or a shared key? {#rows-irregular-input}
 
 | The list holds | What `rows` does |
 |---|---|
-| Rows no root reaches, as when parent keys form a cycle | Visits them after the trees, in list order, each followed by its unvisited descendants |
+| Rows no root reaches, as when parent keys form a cycle | Visits them after the trees, in list order, each followed by its unvisited descendants, so a row can come before its parent |
 | A row that names itself as its parent | Visits it once, as the cycle of one that it is |
 | Two rows with the same key | Puts the rows naming that key as parent under the first of the two it visits |
 | Keys and parent keys that are never equal | Treats every row as a root, so the walk is in list order |

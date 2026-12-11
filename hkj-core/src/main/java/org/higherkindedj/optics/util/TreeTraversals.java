@@ -85,7 +85,9 @@ public final class TreeTraversals {
    * nested(children).andThen(name)}, gives a traversal for which the laws hold for every function.
    *
    * <p>The nodes must form a tree. Nothing here guards against children that lead back to an
-   * ancestor, which a mutable node can be made to do and a record cannot.
+   * ancestor, and on such input the walk does not finish: it lists nodes until memory runs out. A
+   * record whose children list can still change can be added to that list; one that copies the list
+   * with {@code List.copyOf} cannot.
    *
    * <p>The walk keeps its own stack, so a deep tree cannot overflow the thread's. The effects are
    * combined as {@link Traversals#forList()} combines those of a list of the same nodes, so an
@@ -148,8 +150,8 @@ public final class TreeTraversals {
 
   /**
    * Creates a {@code Traversal} that focuses on every row of a flat list in which each row names
-   * its parent, visiting the rows depth-first: a parent before its children, and both roots and
-   * siblings in the order the list holds them.
+   * its parent, visiting the rows depth-first: a parent before its children unless parent keys form
+   * a cycle, and both roots and siblings in the order the list holds them.
    *
    * <p>A row starts a tree when {@code parentKey} gives it no parent, or names a parent that is not
    * in the list. The second case is what makes a loaded subtree work: its top row still names the
@@ -157,8 +159,9 @@ public final class TreeTraversals {
    *
    * <p>Every row is focused exactly once, whatever the list holds. Rows that no root reaches, which
    * happens when parent keys form a cycle, are visited after the trees, in list order, each
-   * followed by those of its descendants not yet visited. When two rows share a key, the first to
-   * be visited is followed by the rows naming that key as their parent.
+   * followed by those of its descendants not yet visited, so among them a row can come before its
+   * parent. When two rows share a key, the first to be visited is followed by the rows naming that
+   * key as their parent.
    *
    * <p>Each row is written back to the position it was read from, so the rebuilt list has the
    * source's order and size, and is unmodifiable. For a pure {@code modify} the result is therefore
