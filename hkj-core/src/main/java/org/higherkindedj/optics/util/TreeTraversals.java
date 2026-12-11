@@ -252,6 +252,50 @@ public final class TreeTraversals {
 
   /**
    * Creates a read-only {@code Fold} that focuses on a node and every node reachable from it
+   * through a lookup of children, with no limit on depth, where each node is its own key.
+   * Equivalent to {@link #reachable(Function, Function)} with {@code Function.identity()} for the
+   * key: see it for the rules a walk follows.
+   *
+   * <p>A node's {@code equals} and {@code hashCode} decide what counts as visited, so a node
+   * reached twice is visited once. Where a record used as its own key holds a list, comparing it
+   * compares that list in full each time the node is met; pass a key function instead when that
+   * cost matters.
+   *
+   * @param children Looks up a node's immediate children: empty, never null, for a node with none.
+   * @param <A> The node type, which is also its key.
+   * @return A {@code Fold} over the start node and every node reachable from it.
+   * @throws NullPointerException if {@code children} is null.
+   */
+  public static <A> Fold<A, A> reachable(
+      final Function<? super A, ? extends Iterable<? extends A>> children) {
+    return reachable(Function.identity(), children);
+  }
+
+  /**
+   * Creates a read-only {@code Fold} that focuses on a node and every node reachable from it
+   * through a lookup of children, no more than {@code maxDepth} steps away, where each node is its
+   * own key. Equivalent to {@link #reachable(Function, Function, int)} with {@code
+   * Function.identity()} for the key: see it for the rules a walk follows.
+   *
+   * <p>A node's {@code equals} and {@code hashCode} decide what counts as visited, so a node
+   * reached twice is visited once. Where a record used as its own key holds a list, comparing it
+   * compares that list in full each time the node is met; pass a key function instead when that
+   * cost matters.
+   *
+   * @param children Looks up a node's immediate children: empty, never null, for a node with none.
+   * @param maxDepth The greatest number of steps from the start node at which a node is visited.
+   * @param <A> The node type, which is also its key.
+   * @return A {@code Fold} over the start node and the nodes reachable from it within the limit.
+   * @throws NullPointerException if {@code children} is null.
+   * @throws IllegalArgumentException if {@code maxDepth} is negative.
+   */
+  public static <A> Fold<A, A> reachable(
+      final Function<? super A, ? extends Iterable<? extends A>> children, final int maxDepth) {
+    return reachable(Function.identity(), children, maxDepth);
+  }
+
+  /**
+   * Creates a read-only {@code Fold} that focuses on a node and every node reachable from it
    * through a lookup of children, no more than {@code maxDepth} steps away: the start node, then
    * each child and that child's descendants, parents before children and siblings in the order the
    * lookup returns them.
