@@ -260,23 +260,25 @@ Here's that order processing code rewritten with Effect Paths:
 <!-- verify -->
 ```java
 public EitherPath<OrderError, Order> processOrder(String userId, OrderRequest request) {
-    User user = userRepository.findById(userId).orElse(User.anonymous());
-
     return Path.maybe(userRepository.findById(userId))
         .<OrderError>toEitherPath(new OrderError.UserNotFound(userId))
-        .via(found -> Path.either(validator.validate(request))
-            .mapError(OrderError.ValidationFailed::new))
-        .via(validated -> Path.either(inventoryService.check(request.getItems()))
-            .mapError(OrderError.InventoryError::new))
-        .via(inventory -> Path.tryOf(() -> paymentService.charge(user, inventory.getTotal()))
-            .toEitherPath(OrderError.PaymentFailed::new))
-        .via(payment -> Path.right(createOrder(user, request, payment)));
+        .via(user -> Path.either(validator.validate(request))
+            .<OrderError>mapError(OrderError.ValidationFailed::new)
+            .via(validated -> Path.either(inventoryService.check(request.getItems()))
+                .mapError(OrderError.InventoryError::new))
+            .via(inventory -> Path.tryOf(() -> paymentService.charge(user, inventory.getTotal()))
+                .toEitherPath(OrderError.PaymentFailed::new))
+            .via(payment -> Path.right(createOrder(user, request, payment))));
 }
 ```
 
-The nesting has gone. Each step follows the same pattern: transform or chain,
+The pyramid has gone. Each step follows the same pattern: transform or chain,
 handle errors consistently, let failures propagate automatically. The business
-logic reads top-to-bottom instead of outside-in.
+logic reads top-to-bottom instead of outside-in. The later steps sit one level in,
+inside the lookup's `via`, so `user` is in scope for the payment and the order. The
+`.<OrderError>` before `mapError` types that inner chain on `OrderError`, so a later
+step can fail with another variant; see
+[A chain typed on one variant](compiler_errors.md#a-chain-typed-on-one-variant).
 
 For longer pipelines where later steps need results from earlier ones (not just
 the immediately preceding step), [`ForPath`](forpath_comprehension.md)
@@ -547,7 +549,7 @@ EitherPath<AppError, String> shouted = name.map(value -> value.toUpperCase());
 
 ## Getting Back to Standard Java
 
-You are never locked in. Every Path type unwraps to a standard Java value with `.run()`, and `.fold()` gives you full control over both tracks, with the failure function first:
+You are never locked in. Most Paths unwrap with `.run()` to the type they wrap. On a Path that already holds its value, such as `MaybePath`, `EitherPath` or `TryPath`, that type holds the result, and `.fold()` gives you full control over both tracks, with the failure function first:
 
 <!-- verify -->
 ```java
@@ -569,7 +571,7 @@ String message = eitherPath.run().fold(
 );
 ```
 
-For deferred effects (`IOPath`, `VTaskPath`), `.unsafeRun()` executes immediately and `.runSafe()` captures exceptions as `Try`:
+On a deferred Path, such as `IOPath` or `VTaskPath`, `.run()` returns the `IO` or `VTask` without running it. `.unsafeRun()` executes it, and `.runSafe()` captures exceptions as `Try`:
 
 <!-- verify -->
 ```java
@@ -588,7 +590,7 @@ Try<String> safe = ioPath.runSafe();    // execute, exceptions captured
 | `via(f)` | Chain to a new Path | Transfer to connecting service |
 | `recover(f)` | Switch from failure to success track | Emergency rescue |
 | `mapError(f)` | Transform the error, stay on failure track | Relabel the delay announcement |
-| `run()` | Exit the railway, extract the result | Arrive at destination |
+| `run()`, `unsafeRun()` | Exit the railway: `run()` unwraps the result, `unsafeRun()` runs a deferred Path | Arrive at destination |
 
 Continue to the [Migration Cookbook](migration_cookbook.md) for side-by-side
 translations from imperative Java to Effect Path. The capability hierarchy

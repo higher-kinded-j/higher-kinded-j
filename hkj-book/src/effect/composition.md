@@ -557,11 +557,19 @@ userPath.map(user -> {
     return user;
 });
 
-// Right: use peek for side effects
-userPath.peek(user -> database.save(user));
+// Right for observing only, such as a log line: peek
+userPath.peek(user -> log.info("Loaded {}", user.name()));
+
+// Right for a write: a step whose failure stays on the railway
+EitherPath<AppError, User> saved =
+    userPath.via(user -> Path.tryOf(() -> {
+            database.save(user);
+            return user;
+        })
+        .toEitherPath(e -> new AppError(e.toString())));
 
 // Or, in a chain that is an IOPath, make the save a deferred step
-IOPath<User> saved =
+IOPath<User> savedLater =
     Path.io(() -> userService.get(id))
         .via(user -> Path.io(() -> {
             database.save(user);
@@ -569,28 +577,48 @@ IOPath<User> saved =
         }));
 ```
 
-A step must return the same kind of Path as the chain it extends. On `userPath`, an `EitherPath`, a
-step that returns an `IOPath` compiles, then throws when the chain reaches it with a `Right`. A
-`Left` skips the step, so a test of the failure path alone never sees the mistake. See
-[A step that returns the wrong kind of Path](compiler_errors.md#2-a-step-that-returns-the-wrong-kind-of-path).
+`peek` is for watching a value go by. On an `EitherPath`, an exception thrown inside it escapes the
+chain rather than landing on the failure track. A write can fail, so it belongs in a step of its own.
+
+A step must return the same kind of Path as the chain it extends, so on `userPath`, an `EitherPath`,
+a step that returns an `IOPath` does not compile. javac reports a `Chainable` mismatch, which
+[A step that returns the wrong kind of Path](compiler_errors.md#2-a-step-that-returns-the-wrong-kind-of-path)
+explains. That is why the write in the example catches its exception with `Path.tryOf`, then
+converts with `toEitherPath`.
 
 ### Mistake 3: _Forgetting to Run_
 
 <!-- verify -->
 ```java
-// Bug: nothing happens
-void processUser(String id) {
-    Path.maybe(lookupUser(id))
-        .map(this::process);  // Result discarded!
+// Bug: nothing happens. An IOPath describes the save; nothing runs it
+void saveUser(User user) {
+    Path.io(() -> {
+        database.save(user);
+        return user;
+    });
 }
 
-// Fixed: extract the result
-Maybe<User> processUserAndKeepIt(String id) {
-    return Path.maybe(lookupUser(id))
-        .map(this::process)
-        .run();
+// Fixed: return it, and run it once at the edge of the program
+IOPath<User> saveUserLater(User user) {
+    return Path.io(() -> {
+        database.save(user);
+        return user;
+    });
+}
+
+User signUp(User user) {
+    return saveUserLater(user).unsafeRun();  // the edge: the one place it runs
 }
 ```
+
+A Spring controller can return the `IOPath` itself, and the
+[Spring Boot starter](../spring/spring_boot_integration.md) runs it.
+
+Only a deferred Path, such as `IOPath` or `VTaskPath`, waits to be run. A `MaybePath`, `EitherPath`
+or `TryPath` runs each step as you chain it, so dropping one loses only its result. With the build
+plugin, the [HKJ checker](../tooling/compile_checks.md) stops the build on a deferred Path built and
+dropped as a bare statement:
+`This IOPath is built but never used: it describes work that has not run.`
 
 ### Mistake 4: _Converting Back and Forth_
 

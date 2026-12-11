@@ -92,7 +92,7 @@ You're reading files, calling APIs, writing to databases, effects that
 shouldn't happen until you're ready.
 
 **Reach for [`IOPath`](path_io.md)** to describe the effect without executing it. Nothing
-runs until you call `unsafeRun()`.
+runs until you call `unsafeRun()` or `runSafe()`.
 
 ### _"I need concurrent operations at scale"_
 
@@ -201,7 +201,7 @@ These types handle failures with different strategies:
 These types describe computations without executing them:
 
 - **[IOPath](path_io.md)** - Side effects, runs when you call `unsafeRun()`
-- **[VTaskPath](path_vtask.md)** - Virtual thread concurrency, runs when you call `run()`
+- **[VTaskPath](path_vtask.md)** - Virtual thread concurrency, runs when you call `unsafeRun()`
 - **[VResultPath](path_vresult.md)** - Async work with a typed domain error (`VTask<Either<E, A>>`)
 - **[VStreamPath](path_vstream.md)** - Lazy pull-based streaming of effectful elements
 - **[TrampolinePath](path_trampoline.md)** - Stack-safe recursion
