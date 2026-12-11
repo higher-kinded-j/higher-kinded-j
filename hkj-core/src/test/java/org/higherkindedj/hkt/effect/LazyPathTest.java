@@ -639,4 +639,102 @@ class LazyPathTest {
       // Depending on implementation, may or may not cache the exception
     }
   }
+
+  @Nested
+  @DisplayName("Stack Safety")
+  class StackSafetyTests {
+
+    // Far deeper than the default thread stack holds when each step nests the previous run
+    private static final int DEPTH = 100_000;
+
+    private final LazyPath<Integer> one = LazyPath.now(1);
+
+    @Test
+    @DisplayName("a long chain of map calls runs without overflowing the stack")
+    void deepMapChain() {
+      LazyPath<Integer> path = LazyPath.now(0);
+      for (int i = 0; i < DEPTH; i++) {
+        path = path.map(n -> n + 1);
+      }
+
+      assertThat(path.get()).isEqualTo(DEPTH);
+    }
+
+    @Test
+    @DisplayName("a long chain of peek calls sees every value")
+    void deepPeekChain() {
+      int[] seen = {0};
+      LazyPath<Integer> path = one;
+      for (int i = 0; i < DEPTH; i++) {
+        path = path.peek(n -> seen[0] += n);
+      }
+
+      assertThat(path.get()).isEqualTo(1);
+      assertThat(seen[0]).isEqualTo(DEPTH);
+    }
+
+    @Test
+    @DisplayName("a long chain of zipWith calls runs without overflowing the stack")
+    void deepZipWithChain() {
+      LazyPath<Integer> path = LazyPath.now(0);
+      for (int i = 0; i < DEPTH; i++) {
+        path = path.zipWith(one, Integer::sum);
+      }
+
+      assertThat(path.get()).isEqualTo(DEPTH);
+    }
+
+    @Test
+    @DisplayName("a right-nested chain of zipWith calls runs without overflowing the stack")
+    void deepRightNestedZipWithChain() {
+      LazyPath<Integer> path = LazyPath.now(0);
+      for (int i = 0; i < DEPTH; i++) {
+        path = one.zipWith(path, Integer::sum);
+      }
+
+      assertThat(path.get()).isEqualTo(DEPTH);
+    }
+
+    @Test
+    @DisplayName("a long chain of zipWith3 calls runs without overflowing the stack")
+    void deepZipWith3Chain() {
+      LazyPath<Integer> path = LazyPath.now(0);
+      for (int i = 0; i < DEPTH; i++) {
+        path = path.zipWith3(one, one, (n, _, _) -> n + 1);
+      }
+
+      assertThat(path.get()).isEqualTo(DEPTH);
+    }
+
+    @Test
+    @DisplayName("a long chain of then calls runs without overflowing the stack")
+    void deepThenChain() {
+      LazyPath<Integer> path = LazyPath.now(0);
+      for (int i = 1; i <= DEPTH; i++) {
+        LazyPath<Integer> next = LazyPath.now(i);
+        path = path.then(() -> next);
+      }
+
+      assertThat(path.get()).isEqualTo(DEPTH);
+    }
+
+    @Test
+    @DisplayName("a right-nested chain of then calls runs every supplier once")
+    void deepRightNestedThenChain() {
+      int[] calls = {0};
+      LazyPath<Integer> path = LazyPath.now(0);
+      for (int i = 0; i < DEPTH; i++) {
+        LazyPath<Integer> next = path;
+        path =
+            one.then(
+                () -> {
+                  calls[0]++;
+                  return next;
+                });
+      }
+
+      assertThat(path.get()).isZero();
+      assertThat(calls[0]).isEqualTo(DEPTH);
+    }
+  }
 }

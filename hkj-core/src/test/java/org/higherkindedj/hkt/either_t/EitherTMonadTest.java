@@ -5,6 +5,7 @@ package org.higherkindedj.hkt.either_t;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.higherkindedj.hkt.assertions.EitherTAssert.assertThatEitherT;
+import static org.higherkindedj.hkt.assertions.LazyAssert.assertThatLazy;
 import static org.higherkindedj.hkt.either_t.EitherTKindHelper.EITHER_T;
 import static org.higherkindedj.hkt.instances.Witnesses.*;
 import static org.higherkindedj.hkt.optional.OptionalKindHelper.OPTIONAL;
@@ -14,6 +15,7 @@ import java.util.function.BiFunction;
 import java.util.function.BiPredicate;
 import java.util.function.Function;
 import org.higherkindedj.hkt.Kind;
+import org.higherkindedj.hkt.Monad;
 import org.higherkindedj.hkt.MonadError;
 import org.higherkindedj.hkt.Unit;
 import org.higherkindedj.hkt.either.Either;
@@ -21,6 +23,7 @@ import org.higherkindedj.hkt.instances.Instances;
 import org.higherkindedj.hkt.laws.ApplicativeLaws;
 import org.higherkindedj.hkt.laws.FunctorLaws;
 import org.higherkindedj.hkt.laws.MonadLaws;
+import org.higherkindedj.hkt.lazy.LazyKind;
 import org.higherkindedj.hkt.optional.OptionalKind;
 import org.higherkindedj.hkt.test.contract.Category;
 import org.higherkindedj.hkt.test.contract.TypeClassContract;
@@ -603,6 +606,29 @@ class EitherTMonadTest
       assertThatNullPointerException()
           .isThrownBy(() -> eitherTMonad.raiseError(null))
           .withMessage("EitherTMonad.raiseError error cannot be null");
+    }
+  }
+
+  @Nested
+  @DisplayName("Stack Safety")
+  class StackSafetyTests {
+
+    // Far deeper than the default thread stack holds when each step nests the previous run
+    private static final int DEPTH = 100_000;
+
+    @Test
+    @DisplayName("a long chain of map calls over Lazy runs without overflowing the stack")
+    void deepMapChainOverLazy() throws Throwable {
+      Monad<LazyKind.Witness> lazyMonad = Instances.monad(lazy());
+      MonadError<EitherTKind.Witness<LazyKind.Witness, TestError>, TestError> overLazy =
+          Instances.eitherT(lazyMonad);
+      Kind<EitherTKind.Witness<LazyKind.Witness, TestError>, Integer> chain =
+          EITHER_T.widen(EitherT.right(lazyMonad, 0));
+      for (int i = 0; i < DEPTH; i++) {
+        chain = overLazy.map(n -> n + 1, chain);
+      }
+
+      assertThatLazy(EITHER_T.narrow(chain).value()).whenForcedHasValue(Either.right(DEPTH));
     }
   }
 }

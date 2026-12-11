@@ -73,6 +73,7 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 - **A `Lazy` keeps no failure of a cancelled run** ([#1677](https://github.com/higher-kinded-j/higher-kinded-j/issues/1677)). If a timeout or a shutdown interrupted the thread working a `Lazy` out, the `Lazy` kept the `InterruptedException`, and gave it to every thread that forced it. Now a waiting thread does the work itself, and the next `force()` runs it again, as `VTask.memoize` does. See [When the work fails](../monads/lazy_monad.md#when-the-work-fails).
 - **A long chain of `IO.map`, or of `IOPath`'s `map`, `via` or `then`, runs without overflowing the stack** ([#1737](https://github.com/higher-kinded-j/higher-kinded-j/issues/1737)). Each step nested a call inside the one before, so a chain built in a loop overflowed at about 10,000 steps. A traverse over a long list into `IO` runs too.
 - **A long `Reader` or `ReaderPath` chain no longer overflows the stack** ([#1811](https://github.com/higher-kinded-j/higher-kinded-j/issues/1811)). `Reader.map` and `flatMap`, `ReaderApplicative.ap`, and `ReaderPath`'s `map`, `via`, `then`, `peek`, `zipWith` and `zipWith3` run a chain of any length in one loop, as `State` does.
+- **A long `Lazy.map` chain no longer overflows the stack** ([#1813](https://github.com/higher-kinded-j/higher-kinded-j/issues/1813)). `Lazy.map` runs in the same loop as `flatMap`, so `LazyPath`'s `map`, `peek`, `zipWith`, `zipWith3` and `then`, and `EitherT` over `Lazy`, run a chain of any length.
 
 ---
 
