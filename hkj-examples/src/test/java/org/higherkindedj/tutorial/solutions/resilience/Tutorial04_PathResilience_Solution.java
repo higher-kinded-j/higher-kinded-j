@@ -177,9 +177,10 @@ public class Tutorial04_PathResilience_Solution {
 
     /**
      * Why this is idiomatic: {@code path.withCircuitBreaker(breaker)} wraps everything chained
-     * before it, the {@code map} included: fluent order is nesting order. A pure {@code map} inside
-     * the breaker costs nothing, since it cannot fail; a step chained after the breaker runs
-     * outside it.
+     * before it, the {@code map} included: fluent order is nesting order. This {@code map} only
+     * formats a number, so it costs nothing inside the breaker. A {@code map} that can throw, such
+     * as one that parses, is another matter: the breaker counts its failure, and its time counts
+     * against the breaker's call timeout. A step chained after the breaker runs outside it.
      *
      * <p>Alternative: protect only the risky call, as in {@code Path.vtask(() ->
      * service.fetch()).withCircuitBreaker(breaker).map(...)}, so the {@code map} runs outside the

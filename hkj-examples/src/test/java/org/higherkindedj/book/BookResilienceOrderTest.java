@@ -10,10 +10,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -32,12 +34,13 @@ import org.junit.jupiter.api.Test;
  *
  * <p>The test reads the Java in every fence tagged {@code java} in the book and the skills, every
  * main example source and every tutorial. In each fluent chain the layers must come in that order.
- * A guard repeated later in a chain, a breaker or a bulkhead, is the same guard on both sides of a
- * call, which the Bulkhead and Circuit Breaker pages teach, and adds no layer, so only its first
- * call counts. A second retry or timeout is a layer of its own: a per-attempt timeout inside the
- * retry is the breaker's {@code callTimeout}, not a second {@code withTimeout}. A static combinator
- * such as {@code EitherPath.withRetry(step, policy)} nests by argument rather than by chaining, so
- * it is not read, and nor is code in a comment, a javadoc example included.
+ * A breaker or a bulkhead given the same guard again later in a chain is that guard on both sides
+ * of a call, which the Bulkhead and Circuit Breaker pages teach, and adds no layer, so only its
+ * first call counts; a different guard is a layer of its own. A second retry or timeout is a layer
+ * of its own too: a per-attempt timeout inside the retry is the breaker's {@code callTimeout}, not
+ * a second {@code withTimeout}. A static combinator such as {@code EitherPath.withRetry(step,
+ * policy)} nests by argument rather than by chaining, so it is not read, and nor is code in a
+ * comment, a javadoc example included.
  *
  * <p>One deviation is allowed: the breaker straight after the retry, when a comment in the chain,
  * on its last line or in the comment lines just above it says {@value #DEVIATION}. Combined
@@ -246,6 +249,82 @@ class BookResilienceOrderTest {
           .extracting(Misordered::line)
           .containsExactly(4, 9);
     }
+
+    @Test
+    @DisplayName("closes a fence only on a line that holds its marker alone, as Markdown does")
+    void closesAFenceOnlyOnItsMarker() {
+      String page =
+          "```java\n"
+              + "String doc = \"\"\"\n"
+              + "    ```example\n"
+              + "    \"\"\";\n"
+              + "var p = io.withTimeout(d).withRetry(policy);\n"
+              + "````\n"
+              + "\n"
+              + "````java\n"
+              + "io.withTimeout(d).withRetry(policy);\n"
+              + "```\n"
+              + "io.withTimeout(d).withRetry(policy);\n"
+              + "````\n";
+
+      assertThat(readPage(page, "probe.md").misordered())
+          .extracting(Misordered::line)
+          .containsExactly(5, 9, 11);
+    }
+
+    @Test
+    @DisplayName("counts a breaker or a bulkhead given a different guard as a layer of its own")
+    void countsADifferentGuardAsALayer() {
+      String breakers =
+          "var p = io.withCircuitBreaker(inner).withTimeout(d).withCircuitBreaker(outer);\n";
+      String bulkheads = "var p = io.withBulkhead(inner).withTimeout(d).withBulkhead(outer);\n";
+      String sameGuardWithAHandler =
+          "var p = vr.withCircuitBreaker(b, onOpen).withRetry(r).withCircuitBreaker(b, onOpen);\n";
+
+      assertThat(readSource(breakers, "probe", 1).misordered())
+          .singleElement()
+          .satisfies(
+              m ->
+                  assertThat(m.layers())
+                      .containsExactly("withCircuitBreaker", "withTimeout", "withCircuitBreaker"));
+      assertThat(readSource(bulkheads, "probe", 1).misordered()).hasSize(1);
+      assertThat(readSource(sameGuardWithAHandler, "probe", 1).misordered()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("reads one chain through grouping parentheses, and keeps a call's arguments apart")
+    void readsThroughGroupingParentheses() {
+      String grouped = "var p = (io.withTimeout(d)).withRetry(policy);\n";
+      String argument = "var p = wrap(io.withTimeout(d)).withRetry(policy);\n";
+      String groupedDeviation =
+          "var p = (path.withRetry(r)).withCircuitBreaker(c); // breaker outside the retry\n";
+      String commentInTheCall =
+          "var p = (path.withRetry(r)).withCircuitBreaker(/* breaker outside the retry */ c);\n";
+
+      assertThat(readSource(grouped, "probe", 1).misordered())
+          .singleElement()
+          .satisfies(m -> assertThat(m.layers()).containsExactly("withTimeout", "withRetry"));
+      Reading separate = readSource(argument, "probe", 1);
+      assertThat(separate.chains()).as("two chains of one layer each").isZero();
+      assertThat(separate.misordered()).isEmpty();
+      assertThat(readSource(groupedDeviation, "probe", 1).misordered()).isEmpty();
+      assertThat(readSource(commentInTheCall, "probe", 1).misordered()).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("reads past a text block whose text holds an escaped delimiter")
+    void readsPastAnEscapedTextBlockDelimiter() {
+      String source =
+          "String s = \"\"\"\n"
+              + "    \\\"\"\"\n"
+              + "    io.withTimeout(d).withRetry(p)\n"
+              + "    \"\"\";\n"
+              + "var p = io.withTimeout(d).withRetry(policy);\n";
+
+      assertThat(readSource(source, "probe", 1).misordered())
+          .extracting(Misordered::line)
+          .containsExactly(5);
+    }
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -264,7 +343,7 @@ class BookResilienceOrderTest {
       int first = i + 1;
       StringBuilder body = new StringBuilder();
       int j = first;
-      while (j < lines.size() && !lines.get(j).strip().startsWith(marker)) {
+      while (j < lines.size() && !closesFence(lines.get(j), marker)) {
         body.append(lines.get(j)).append('\n');
         j++;
       }
@@ -276,10 +355,26 @@ class BookResilienceOrderTest {
     return new Reading(chains, misordered);
   }
 
+  /**
+   * Whether {@code line} closes the fence {@code marker} opened: a run of the same character, at
+   * least as long as the opening run, with nothing but space around it.
+   */
+  private static boolean closesFence(String line, String marker) {
+    String stripped = line.strip();
+    int run = 0;
+    while (run < stripped.length() && stripped.charAt(run) == marker.charAt(0)) {
+      run++;
+    }
+    return run == stripped.length() && run >= marker.length();
+  }
+
+  /** A resilience call in a chain, with its first argument, the guard for a breaker or bulkhead. */
+  private record Call(String name, String guard) {}
+
   /** Reads Java source, whose first line is line {@code firstLine} of {@code where}. */
   static Reading readSource(String source, String where, int firstLine) {
     String code = blankCommentsAndLiterals(source);
-    Map<Integer, List<String>> chainsByStart = new LinkedHashMap<>();
+    Map<Integer, List<Call>> chainsByStart = new LinkedHashMap<>();
     Map<Integer, Integer> lastCallEnd = new HashMap<>();
     Matcher call = CALL.matcher(code);
     while (call.find()) {
@@ -288,13 +383,16 @@ class BookResilienceOrderTest {
       if (isStatic(code, dot, start)) {
         continue;
       }
-      chainsByStart.computeIfAbsent(start, s -> new ArrayList<>()).add(call.group(1));
-      lastCallEnd.put(start, closing(code, call.end() - 1) + 1);
+      int open = call.end() - 1;
+      chainsByStart
+          .computeIfAbsent(start, s -> new ArrayList<>())
+          .add(new Call(call.group(1), firstArgument(code, open)));
+      lastCallEnd.put(start, closing(code, open) + 1);
     }
 
     int chains = 0;
     List<Misordered> misordered = new ArrayList<>();
-    for (Map.Entry<Integer, List<String>> chain : chainsByStart.entrySet()) {
+    for (Map.Entry<Integer, List<Call>> chain : chainsByStart.entrySet()) {
       int start = chain.getKey();
       int end = chainEnd(code, lastCallEnd.get(start));
       List<String> layers = layersOf(chain.getValue());
@@ -311,17 +409,38 @@ class BookResilienceOrderTest {
     return new Reading(chains, misordered);
   }
 
-  /** The chain's layers: every call, bar a breaker or a bulkhead repeated later in the chain. */
-  private static List<String> layersOf(List<String> calls) {
+  /**
+   * The chain's layers: every call, bar a breaker or a bulkhead given the same guard again later in
+   * the chain.
+   */
+  private static List<String> layersOf(List<Call> calls) {
     List<String> layers = new ArrayList<>();
-    for (String name : calls) {
-      int rank = RANK.get(name);
+    Set<String> guards = new HashSet<>();
+    for (Call call : calls) {
+      int rank = RANK.get(call.name());
       boolean guard = rank == 0 || rank == 2;
-      if (!(guard && layers.stream().anyMatch(seen -> RANK.get(seen) == rank))) {
-        layers.add(name);
+      if (!guard || guards.add(rank + " " + call.guard())) {
+        layers.add(call.name());
       }
     }
     return layers;
+  }
+
+  /** The first argument of the call whose list opens at {@code open}, without its spaces. */
+  private static String firstArgument(String code, int open) {
+    int depth = 0;
+    int end = open + 1;
+    for (; end < code.length(); end++) {
+      char c = code.charAt(end);
+      if (c == '(' || c == '[' || c == '{') {
+        depth++;
+      } else if (depth > 0 && (c == ')' || c == ']' || c == '}')) {
+        depth--;
+      } else if (depth == 0 && (c == ',' || c == ')')) {
+        break;
+      }
+    }
+    return code.substring(open + 1, end).replaceAll("\\s+", "");
   }
 
   private static boolean inOrder(List<String> layers) {
@@ -362,14 +481,17 @@ class BookResilienceOrderTest {
     }
     int lineEnd = source.indexOf('\n', end);
     lineEnd = lineEnd < 0 ? source.length() : lineEnd;
+    // A chain may start inside parentheses that group it, or inside a call it is an argument of,
+    // so the chain's own level is the lowest depth reached so far.
     int depth = 0;
+    int level = 0;
     for (int i = start; i < lineEnd; i++) {
       char c = code.charAt(i);
       if (c == '(') {
         depth++;
       } else if (c == ')') {
-        depth--;
-      } else if (depth <= 0) {
+        level = Math.min(level, --depth);
+      } else if (depth == level) {
         comments.append(source.charAt(i));
       }
     }
@@ -392,7 +514,8 @@ class BookResilienceOrderTest {
 
   /**
    * Where the chain that the call at {@code dot} belongs to starts: walk back over calls, type
-   * arguments and names joined by dots.
+   * arguments and names joined by dots, and into parentheses that only group, so that {@code
+   * (io.withTimeout(d)).withRetry(p)} is one chain, as it is without them.
    */
   private static int chainStart(String code, int dot) {
     int i = dot;
@@ -405,7 +528,7 @@ class BookResilienceOrderTest {
         int open = opening(code, j);
         int k = skipSpaceBack(code, open - 1);
         if (k < 0 || !Character.isJavaIdentifierPart(code.charAt(k))) {
-          return open;
+          return chainStart(code, j);
         }
         j = k;
       }
@@ -524,8 +647,11 @@ class BookResilienceOrderTest {
         end = source.indexOf("*/", i + 2);
         end = end < 0 ? n : end + 2;
       } else if (source.startsWith("\"\"\"", i)) {
-        end = source.indexOf("\"\"\"", i + 3);
-        end = end < 0 ? n : end + 3;
+        end = i + 3;
+        while (end < n && !source.startsWith("\"\"\"", end)) {
+          end += source.charAt(end) == '\\' ? 2 : 1;
+        }
+        end = Math.min(n, end + 3);
       } else if (c == '"' || c == '\'') {
         end = i + 1;
         while (end < n && source.charAt(end) != c && source.charAt(end) != '\n') {
