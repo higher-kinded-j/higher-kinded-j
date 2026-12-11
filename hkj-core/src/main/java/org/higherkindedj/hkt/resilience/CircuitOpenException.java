@@ -20,8 +20,10 @@ import java.util.Optional;
  *
  * <p>As a {@link RetryAfterHint}, it gives the same duration to a {@link RetryPolicy} that reads
  * hints through {@link RetryPolicy#delayFrom}, so a retry that retries this rejection waits for the
- * circuit rather than for its backoff schedule. {@link Resilience} and {@link ResilienceBuilder}
- * never retry a rejection: the retry they place round a breaker stops at an open circuit.
+ * circuit rather than for its backoff schedule. A retry whose policy reads no wait from it stops at
+ * it and rethrows it, as does one that runs out of attempts on it, so the caller gets the rejection
+ * rather than a {@link RetryExhaustedException}. A retry matches the class thrown, not a cause: a
+ * rejection wrapped in another exception is retried as that exception is.
  *
  * @see CircuitBreaker
  */

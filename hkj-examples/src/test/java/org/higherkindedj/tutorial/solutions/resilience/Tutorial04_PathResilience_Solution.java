@@ -288,8 +288,8 @@ public class Tutorial04_PathResilience_Solution {
      * Why this is idiomatic: {@code VTaskContext.of(supplier).withCircuitBreaker(breaker).retry(n,
      * delay).recover(fn)} composes the resilience stack at the Layer-2 ergonomic API, breaker
      * innermost so it counts each attempt. Returns a {@code Try<A>} from {@code run()}. {@code
-     * retry(n, delay)} retries every exception, an open circuit's included; in production, pass
-     * {@code withRetry} a policy that names what it retries, such as {@code
+     * retry(n, delay)} retries every exception but an open circuit's rejection, which stops it; in
+     * production, pass {@code withRetry} a policy that names what it retries, such as {@code
      * retryOn(IOException.class)}.
      *
      * <p>Alternative: drop to {@code VTask} with the {@code Resilience} builder. Equivalent stack;

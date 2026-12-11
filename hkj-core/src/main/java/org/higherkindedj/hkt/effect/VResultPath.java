@@ -890,15 +890,14 @@ public final class VResultPath<E, A>
    * typed errors, use {@link #withRetry(Predicate, RetryPolicy)}.
    *
    * <p>Do not wrap a non-idempotent step (e.g. a payment): retry re-runs the whole computation.
-   * Ordering note: the default policy retries every exception, a {@link CircuitOpenException}
-   * included. So {@code .withCircuitBreaker(cb).withRetry(policy)} retries against an open circuit
-   * unless its policy names what it retries ({@link RetryPolicy#retryOn}) or excludes the rejection
-   * ({@link RetryPolicy#retryIf}). {@code withCircuitBreaker(cb, onOpen)} avoids it too: the
-   * rejection then arrives as a typed {@code Left}, which this retry never retries. A caller that
-   * can afford to wait, such as a batch job, may instead let each retry wait for the circuit with
-   * {@code delayFrom(RetryAfterHint::read)}. Chaining the breaker after the retry also stops it
-   * retrying an open circuit, at a cost: the breaker counts a whole retry loop as one call, a loop
-   * that runs out may count as a success, and its call timeout bounds the loop, backoff waits
+   * Open circuit: a {@link CircuitOpenException} that a breaker inside this retry throws, as in
+   * {@code .withCircuitBreaker(cb).withRetry(policy)}, stops the retry at once and is rethrown, as
+   * every retry does, unless the policy's predicate selects it and the policy reads a wait from it,
+   * as {@code delayFrom(RetryAfterHint::read)} does: the retry then waits as long as the rejection
+   * says, up to the policy's {@code maxDelay}. With {@code withCircuitBreaker(cb, onOpen)} the
+   * rejection is a typed {@code Left}, which this overload never retries. Chaining the breaker
+   * after the retry instead costs the breaker its count: it sees a whole retry loop as one call, a
+   * loop that runs out may count as a success, and its call timeout bounds the loop, backoff waits
    * included.
    *
    * @param policy the retry policy; must not be null
@@ -916,19 +915,20 @@ public final class VResultPath<E, A>
    * SystemError::isTransient}). A {@code Left} the predicate does not select, a business error such
    * as "card declined", completes the path immediately, never retried. On exhaustion while retrying
    * a selected {@code Left}, the path completes with the last {@code Left}, keeping errors on the
-   * typed channel; exhaustion on a thrown exception fails with {@link RetryExhaustedException}.
+   * typed channel; exhaustion on a thrown exception fails with {@link RetryExhaustedException}, but
+   * for an open circuit's rejection, which is rethrown as is.
    *
    * <p>Do not wrap a non-idempotent step (e.g. a payment): retry re-runs the whole computation.
-   * Ordering note: the default policy retries every exception, a {@link CircuitOpenException}
-   * included. So {@code .withCircuitBreaker(cb).withRetry(retryOn, policy)} retries against an open
-   * circuit unless its policy names what it retries ({@link RetryPolicy#retryOn}) or excludes the
-   * rejection ({@link RetryPolicy#retryIf}). {@code withCircuitBreaker(cb, onOpen)} avoids it too,
-   * provided {@code retryOn} does not select the {@code Left} the rejection arrives as. A caller
-   * that can afford to wait, such as a batch job, may instead let each retry wait for the circuit
-   * with {@code delayFrom(RetryAfterHint::read)}. Chaining the breaker after the retry also stops
-   * it retrying an open circuit, at a cost: the breaker counts a whole retry loop as one call, a
-   * loop that runs out may count as a success, and its call timeout bounds the loop, backoff waits
-   * included.
+   * Open circuit: a {@link CircuitOpenException} that a breaker inside this retry throws, as in
+   * {@code .withCircuitBreaker(cb).withRetry(retryOn, policy)}, stops the retry at once and is
+   * rethrown, as every retry does, unless the policy's predicate selects it and the policy reads a
+   * wait from it, as {@code delayFrom(RetryAfterHint::read)} does: the retry then waits as long as
+   * the rejection says, up to the policy's {@code maxDelay}. With an {@code onOpen} function the
+   * rejection is a typed {@code Left}, which this stop does not reach: {@code retryOn} retries it
+   * whenever it selects it, so leave it out of {@code retryOn} unless the policy reads its wait.
+   * Chaining the breaker after the retry instead costs the breaker its count: it sees a whole retry
+   * loop as one call, a loop that runs out may count as a success, and its call timeout bounds the
+   * loop, backoff waits included.
    *
    * <p>A policy given {@code delayFrom(RetryAfterHint::read)} reads a selected {@code Left} that
    * implements {@link RetryAfterHint} as it reads a failure; a hint of its own that answers every

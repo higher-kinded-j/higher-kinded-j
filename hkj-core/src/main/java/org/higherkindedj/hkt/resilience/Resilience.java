@@ -24,11 +24,12 @@ import org.higherkindedj.hkt.vtask.VTask;
  *   <li><b>Circuit Breaker</b> (innermost) each attempt checks circuit state
  * </ol>
  *
- * <p>This ordering ensures that the circuit breaker sees each retry attempt individually. When
- * these helpers place a circuit breaker inside a retry, they stop the retry at the first attempt
- * the open circuit turns away, so the caller gets its {@link CircuitOpenException} at once, and no
- * later attempt waits out its backoff. A {@link Retry} you build yourself retries one unless its
- * policy declines it.
+ * <p>This ordering ensures that the circuit breaker sees each retry attempt individually. A retry
+ * round a circuit breaker, these helpers' and one you build with {@link Retry} alike, stops at the
+ * first attempt the open circuit turns away, so the caller gets its {@link CircuitOpenException} at
+ * once, and no later attempt waits out its backoff. A policy whose predicate selects the rejection
+ * and that reads its wait, through {@link RetryPolicy#delayFrom}, waits as long as the rejection
+ * says instead, up to its {@code maxDelay}.
  *
  * <h2>Example</h2>
  *
@@ -54,7 +55,8 @@ public final class Resilience {
   /**
    * Wraps a task with circuit breaker protection and retry.
    *
-   * <p>The retry stops at a {@link CircuitOpenException}, whatever {@code retryPolicy} says of it.
+   * <p>The retry stops at a {@link CircuitOpenException}, unless {@code retryPolicy} reads a wait
+   * from it through {@link RetryPolicy#delayFrom}.
    *
    * @param task the task to protect
    * @param circuitBreaker the circuit breaker
@@ -67,13 +69,14 @@ public final class Resilience {
     Objects.requireNonNull(task, "task must not be null");
     Objects.requireNonNull(circuitBreaker, "circuitBreaker must not be null");
     Objects.requireNonNull(retryPolicy, "retryPolicy must not be null");
-    return Retry.retryTask(circuitBreaker.protect(task), retryPolicy.stoppingAtOpenCircuit());
+    return Retry.retryTask(circuitBreaker.protect(task), retryPolicy);
   }
 
   /**
    * Wraps a task with all three core resilience patterns.
    *
-   * <p>The retry stops at a {@link CircuitOpenException}, whatever {@code retryPolicy} says of it.
+   * <p>The retry stops at a {@link CircuitOpenException}, unless {@code retryPolicy} reads a wait
+   * from it through {@link RetryPolicy#delayFrom}.
    *
    * @param task the task to protect
    * @param circuitBreaker the circuit breaker
@@ -89,8 +92,7 @@ public final class Resilience {
     Objects.requireNonNull(retryPolicy, "retryPolicy must not be null");
     Objects.requireNonNull(bulkhead, "bulkhead must not be null");
     // Order: bulkhead -> retry -> circuit breaker -> task
-    return bulkhead.protect(
-        Retry.retryTask(circuitBreaker.protect(task), retryPolicy.stoppingAtOpenCircuit()));
+    return bulkhead.protect(Retry.retryTask(circuitBreaker.protect(task), retryPolicy));
   }
 
   /**

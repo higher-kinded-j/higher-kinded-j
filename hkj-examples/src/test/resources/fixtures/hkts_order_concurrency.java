@@ -30,7 +30,6 @@ import org.higherkindedj.hkt.Unit;
 import org.higherkindedj.hkt.instances.Instances;
 import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
 import org.higherkindedj.hkt.resilience.CircuitBreaker;
-import org.higherkindedj.hkt.resilience.CircuitOpenException;
 import org.higherkindedj.hkt.resilience.RetryPolicy;
 import org.higherkindedj.hkt.vtask.Resource;
 import org.higherkindedj.hkt.trymonad.Try;
@@ -285,8 +284,7 @@ class Fixture {
   static final CircuitBreaker customerLookupBreaker = CircuitBreaker.withDefaults();
 
   static final RetryPolicy customerLookupRetry =
-      RetryPolicy.exponentialBackoff(3, Duration.ofMillis(50))
-          .retryIf(ex -> !(ex instanceof CircuitOpenException));
+      RetryPolicy.exponentialBackoff(3, Duration.ofMillis(50));
 
   static final VResultPath<OrderError, InventoryReservation> warehouse1 = sample();
 

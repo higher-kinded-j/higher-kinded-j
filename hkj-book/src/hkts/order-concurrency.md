@@ -254,7 +254,7 @@ VResultPath<OrderError, Customer> lookupAndValidateCustomer(CustomerId customerI
 }
 ```
 
-Retry engages only when the lookup *throws* (a transient infrastructure failure); a business `Left` such as customer-not-found is returned as-is and never retried. `customerLookupRetry` excludes `CircuitOpenException` with `retryIf`, as [`EnhancedOrderWorkflow`](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/order/workflow/EnhancedOrderWorkflow.java) shows, so the retry stops once the breaker opens.
+Retry engages only when the lookup *throws* (a transient infrastructure failure); a business `Left` such as customer-not-found is returned as-is and never retried. The retry stops at the first call the open breaker turns away, as every retry does unless its policy retries the rejection and waits it out with `delayFrom(RetryAfterHint::read)`.
 
 ---
 

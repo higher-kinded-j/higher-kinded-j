@@ -9,6 +9,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -33,19 +34,20 @@ import org.junit.jupiter.api.Test;
  * chain compiles, runs and passes its tests, so only a check like this one catches it.
  *
  * <p>The test reads the Java in every fence tagged {@code java} in the book and the skills, every
- * main example source and every tutorial. In each fluent chain the layers must come in that order.
- * A breaker or a bulkhead given the same guard again later in a chain is that guard on both sides
- * of a call, which the Bulkhead and Circuit Breaker pages teach, and adds no layer, so only its
- * first call counts; a different guard is a layer of its own. A second retry or timeout is a layer
- * of its own too: a per-attempt timeout inside the retry is the breaker's {@code callTimeout}, not
- * a second {@code withTimeout}. A static combinator such as {@code EitherPath.withRetry(step,
- * policy)} nests by argument rather than by chaining, so it is not read, and nor is code in a
- * comment, a javadoc example included.
+ * main example source and every tutorial. A fence inside another fence is text, not a fence, but
+ * for one inside an {@code admonish} fence, whose body mdbook renders as Markdown. In each fluent
+ * chain the layers must come in that order. A breaker or a bulkhead given the same guard again
+ * later in a chain is that guard on both sides of a call, which the Bulkhead and Circuit Breaker
+ * pages teach, and adds no layer, so only its first call counts; a different guard is a layer of
+ * its own. A second retry or timeout is a layer of its own too: a per-attempt timeout inside the
+ * retry is the breaker's {@code callTimeout}, not a second {@code withTimeout}. A static combinator
+ * such as {@code EitherPath.withRetry(step, policy)} nests by argument rather than by chaining, so
+ * it is not read, and nor is code in a comment, a javadoc example included.
  *
  * <p>One deviation is allowed: the breaker straight after the retry, when a comment in the chain,
- * on its last line or in the comment lines just above it says {@value #DEVIATION}. Combined
- * Patterns names that deviation and its cost, and the comment is where the code says why it pays
- * it.
+ * on its last line or in the comment lines just above it says {@value #DEVIATION}, followed by why.
+ * Combined Patterns names that deviation and its cost, and the comment is where the code says why
+ * it pays it. Only comments count: a string that holds the words does not.
  */
 @DisplayName("resilience chains keep one order")
 class BookResilienceOrderTest {
@@ -75,7 +77,12 @@ class BookResilienceOrderTest {
       Pattern.compile(
           "\\.\\s*(withCircuitBreaker|withRetry|retry|withBulkhead|withTimeout|timeout)\\s*\\(");
 
-  private static final Pattern JAVA_FENCE = Pattern.compile("^\\s*(`{3,}|~{3,})\\s*java\\b.*");
+  private static final Pattern FENCE = Pattern.compile("^\\s*(`{3,}|~{3,})(.*)");
+
+  private static final Pattern JAVA_INFO = Pattern.compile("\\s*java\\b.*");
+
+  /** The info string of a fence whose body mdbook-admonish renders as Markdown. */
+  private static final Pattern ADMONISH_INFO = Pattern.compile("\\s*admonish\\b.*");
 
   /** One chain whose layers are out of order. */
   record Misordered(String where, int line, List<String> layers) {
@@ -113,7 +120,7 @@ class BookResilienceOrderTest {
         .as(
             "Chain the layers innermost first: %s (hkj-book/src/resilience/combined.md, The Correct"
                 + " Order). The breaker may follow the retry only with a comment that says \"%s\""
-                + " and why (combined.md#breaker-outside-the-retry).",
+                + " followed by why (combined.md#breaker-outside-the-retry).",
             String.join(", ", LAYERS), DEVIATION)
         .isEmpty();
   }
@@ -189,24 +196,44 @@ class BookResilienceOrderTest {
     @Test
     @DisplayName("excuses only the breaker straight after the retry, and only by its own comment")
     void theCommentExcusesOnlyTheBreakerAfterTheRetry() {
+      String why = "// breaker outside the retry: two short attempts\n";
       String timeoutInside =
-          "// breaker outside the retry\n"
-              + "var p = path.withTimeout(d).withRetry(policy).withCircuitBreaker(breaker);\n";
-      String noRetry =
-          "// breaker outside the retry\nvar p = path.withBulkhead(b).withCircuitBreaker(cb);\n";
+          why + "var p = path.withTimeout(d).withRetry(policy).withCircuitBreaker(breaker);\n";
+      String noRetry = why + "var p = path.withBulkhead(b).withCircuitBreaker(cb);\n";
       String outsideTheTimeout =
-          "// breaker outside the retry\n"
-              + "var p = path.withRetry(r).withTimeout(d).withCircuitBreaker(cb);\n";
+          why + "var p = path.withRetry(r).withTimeout(d).withCircuitBreaker(cb);\n";
+      String outsideTwoRetries =
+          why + "var p = path.withRetry(r).withRetry(s).withCircuitBreaker(cb);\n";
       String commentInALambda =
           "var p = Path.vtask(() -> {\n"
-              + "      // breaker outside the retry\n"
+              + "      // breaker outside the retry: two short attempts\n"
               + "      return inner.run();\n"
               + "    }).withRetry(r).withCircuitBreaker(c);\n";
 
       assertThat(readSource(timeoutInside, "probe", 1).misordered()).hasSize(1);
       assertThat(readSource(noRetry, "probe", 1).misordered()).hasSize(1);
       assertThat(readSource(outsideTheTimeout, "probe", 1).misordered()).hasSize(1);
+      assertThat(readSource(outsideTwoRetries, "probe", 1).misordered()).hasSize(1);
       assertThat(readSource(commentInALambda, "probe", 1).misordered()).hasSize(1);
+    }
+
+    @Test
+    @DisplayName("takes the deviation only from a comment that says why, not from a string")
+    void takesTheDeviationOnlyFromACommentThatSaysWhy() {
+      String noReason =
+          "// breaker outside the retry\nvar p = path.withRetry(r).withCircuitBreaker(c);\n";
+      String noReasonTrailing =
+          "var p = path.withRetry(r).withCircuitBreaker(c); // Breaker outside the retry.\n";
+      String aString =
+          "return tag(io.withRetry(r).withCircuitBreaker(b), \"breaker outside the retry: two\");\n";
+      String aStringAndAComment =
+          "return tag(io.withRetry(r).withCircuitBreaker(b), \"x\"); // breaker outside the retry:"
+              + " two short attempts\n";
+
+      assertThat(readSource(noReason, "probe", 1).misordered()).hasSize(1);
+      assertThat(readSource(noReasonTrailing, "probe", 1).misordered()).hasSize(1);
+      assertThat(readSource(aString, "probe", 1).misordered()).hasSize(1);
+      assertThat(readSource(aStringAndAComment, "probe", 1).misordered()).isEmpty();
     }
 
     @Test
@@ -248,6 +275,19 @@ class BookResilienceOrderTest {
       assertThat(readPage(page, "probe.md").misordered())
           .extracting(Misordered::line)
           .containsExactly(4, 9);
+    }
+
+    @Test
+    @DisplayName("reads no fence written inside another, but reads the fences in an admonition")
+    void readsNoFenceInsideAnother() {
+      String page =
+          "````text\n```java\nio.withTimeout(d).withRetry(p);\n```\n````\n\n"
+              + "~~~admonish tip\n```java\nio.withTimeout(d).withRetry(p);\n```\n~~~\n\n"
+              + "```java\nio.withTimeout(d).withRetry(p);\n```\n";
+
+      assertThat(readPage(page, "probe.md").misordered())
+          .extracting(Misordered::line)
+          .containsExactly(9, 14);
     }
 
     @Test
@@ -297,9 +337,9 @@ class BookResilienceOrderTest {
       String grouped = "var p = (io.withTimeout(d)).withRetry(policy);\n";
       String argument = "var p = wrap(io.withTimeout(d)).withRetry(policy);\n";
       String groupedDeviation =
-          "var p = (path.withRetry(r)).withCircuitBreaker(c); // breaker outside the retry\n";
+          "var p = (path.withRetry(r)).withCircuitBreaker(c); // breaker outside the retry: why\n";
       String commentInTheCall =
-          "var p = (path.withRetry(r)).withCircuitBreaker(/* breaker outside the retry */ c);\n";
+          "var p = (path.withRetry(r)).withCircuitBreaker(/* breaker outside the retry: why */ c);\n";
 
       assertThat(readSource(grouped, "probe", 1).misordered())
           .singleElement()
@@ -334,12 +374,25 @@ class BookResilienceOrderTest {
     List<String> lines = page.lines().toList();
     int chains = 0;
     List<Misordered> misordered = new ArrayList<>();
+    // The marker of the admonish fence these lines are in, whose body is Markdown; empty outside
+    // one
+    String admonition = "";
     for (int i = 0; i < lines.size(); i++) {
-      Matcher fence = JAVA_FENCE.matcher(lines.get(i));
+      String line = lines.get(i);
+      if (!admonition.isEmpty() && closesFence(line, admonition)) {
+        admonition = "";
+        continue;
+      }
+      Matcher fence = FENCE.matcher(line);
       if (!fence.matches()) {
         continue;
       }
       String marker = fence.group(1);
+      if (admonition.isEmpty() && ADMONISH_INFO.matcher(fence.group(2)).matches()) {
+        admonition = marker;
+        continue;
+      }
+      // Every other fence is read to its end, so a fence written inside it is only its text
       int first = i + 1;
       StringBuilder body = new StringBuilder();
       int j = first;
@@ -347,9 +400,11 @@ class BookResilienceOrderTest {
         body.append(lines.get(j)).append('\n');
         j++;
       }
-      Reading reading = readSource(body.toString(), where, first + 1);
-      chains += reading.chains();
-      misordered.addAll(reading.misordered());
+      if (JAVA_INFO.matcher(fence.group(2)).matches()) {
+        Reading reading = readSource(body.toString(), where, first + 1);
+        chains += reading.chains();
+        misordered.addAll(reading.misordered());
+      }
       i = j;
     }
     return new Reading(chains, misordered);
@@ -374,6 +429,7 @@ class BookResilienceOrderTest {
   /** Reads Java source, whose first line is line {@code firstLine} of {@code where}. */
   static Reading readSource(String source, String where, int firstLine) {
     String code = blankCommentsAndLiterals(source);
+    String notes = commentsOnly(source);
     Map<Integer, List<Call>> chainsByStart = new LinkedHashMap<>();
     Map<Integer, Integer> lastCallEnd = new HashMap<>();
     Matcher call = CALL.matcher(code);
@@ -400,7 +456,7 @@ class BookResilienceOrderTest {
         continue;
       }
       chains++;
-      if (inOrder(layers) || namedDeviation(layers, source, code, start, end)) {
+      if (inOrder(layers) || namedDeviation(layers, source, code, notes, start, end)) {
         continue;
       }
       int line = firstLine + (int) code.substring(0, start).chars().filter(c -> c == '\n').count();
@@ -453,15 +509,21 @@ class BookResilienceOrderTest {
   }
 
   /**
-   * Whether the only inversion is the breaker straight after the retry, and a comment names it: a
-   * comment in the chain itself, not inside one of its calls, on the line the chain ends on, or in
-   * the comment lines just above the statement it belongs to. The words may wrap across lines.
+   * Whether the only inversion is the breaker straight after the retry, one layer out of its place,
+   * and a comment names it and says why: a comment in the chain itself, not inside one of its
+   * calls, on the line the chain ends on, or in the comment lines just above the statement it
+   * belongs to. The words may wrap across lines; {@code notes} is the source with all but its
+   * comments blanked.
    */
   private static boolean namedDeviation(
-      List<String> layers, String source, String code, int start, int end) {
+      List<String> layers, String source, String code, String notes, int start, int end) {
     int breaker = layers.indexOf("withCircuitBreaker");
-    List<String> withoutBreaker = layers.stream().filter(name -> RANK.get(name) != 0).toList();
-    if (breaker < 1 || RANK.get(layers.get(breaker - 1)) != 1 || !inOrder(withoutBreaker)) {
+    if (breaker < 1 || RANK.get(layers.get(breaker - 1)) != 1) {
+      return false;
+    }
+    List<String> inPlace = new ArrayList<>(layers);
+    Collections.swap(inPlace, breaker - 1, breaker);
+    if (!inOrder(inPlace)) {
       return false;
     }
     StringBuilder comments = new StringBuilder();
@@ -492,11 +554,13 @@ class BookResilienceOrderTest {
       } else if (c == ')') {
         level = Math.min(level, --depth);
       } else if (depth == level) {
-        comments.append(source.charAt(i));
+        comments.append(notes.charAt(i));
       }
     }
     String words = comments.toString().toLowerCase(Locale.ROOT).replaceAll("[\\s/*]+", " ");
-    return words.contains(DEVIATION);
+    int named = words.indexOf(DEVIATION);
+    return named >= 0
+        && words.substring(named + DEVIATION.length()).chars().anyMatch(Character::isLetter);
   }
 
   /** Whether the call at {@code dot} is made on a type name, as a static combinator is. */
@@ -632,7 +696,21 @@ class BookResilienceOrderTest {
    * The source with every comment, string, text block and character literal replaced by spaces,
    * line breaks kept, so positions and line numbers still match the source.
    */
+  /** The source with its comments and literals blanked: the code alone. */
   private static String blankCommentsAndLiterals(String source) {
+    return blank(source, false);
+  }
+
+  /** The source with all but its comments blanked. */
+  private static String commentsOnly(String source) {
+    return blank(source, true);
+  }
+
+  /**
+   * The source with its literals blanked, and its comments or else its code. A blanked character
+   * other than a line break becomes a space, so every offset and line number stays.
+   */
+  private static String blank(String source, boolean keepComments) {
     char[] out = source.toCharArray();
     int i = 0;
     int n = out.length;
@@ -640,6 +718,7 @@ class BookResilienceOrderTest {
       char c = source.charAt(i);
       char next = i + 1 < n ? source.charAt(i + 1) : '\0';
       int end;
+      boolean comment = c == '/' && (next == '/' || next == '*');
       if (c == '/' && next == '/') {
         end = source.indexOf('\n', i);
         end = end < 0 ? n : end;
@@ -659,12 +738,17 @@ class BookResilienceOrderTest {
         }
         end = Math.min(n, end + 1);
       } else {
+        if (keepComments && out[i] != '\n') {
+          out[i] = ' ';
+        }
         i++;
         continue;
       }
-      for (int k = i; k < end; k++) {
-        if (out[k] != '\n') {
-          out[k] = ' ';
+      if (!(comment && keepComments)) {
+        for (int k = i; k < end; k++) {
+          if (out[k] != '\n') {
+            out[k] = ' ';
+          }
         }
       }
       i = end;

@@ -12,6 +12,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import org.higherkindedj.hkt.effect.EitherPath;
@@ -55,10 +56,6 @@ record PaymentResult(String status) {
 
   static PaymentResult deferred(String message) {
     return new PaymentResult("DEFERRED");
-  }
-
-  static PaymentResult failed(String message) {
-    return new PaymentResult("FAILED");
   }
 
   static PaymentResult unknown(String message) {
