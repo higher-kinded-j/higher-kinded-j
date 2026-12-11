@@ -2509,5 +2509,37 @@ class MappingProcessorRoundsTest {
               error ->
                   Assertions.assertThat(error).contains("'OrderDto.tag' has no usable source"));
     }
+
+    @Test
+    @DisplayName(
+        "a spec reading a type javac hides is refused in the round that brings it, though it also"
+            + " waits for another spec's Impl")
+    void aSpecReadingAHiddenTypeIsRefusedWhileWaitingForAnImpl() throws IOException {
+      // The order's Impl is never written, as the tag's spec it nests is refused; waiting for it
+      // would leave the tag's spec unrefused, and the build failing without the cause.
+      List<JavaFileObject> sources =
+          List.of(
+              TAG_DTO,
+              naming("TagMapping", "Tag", "TagDto", "OrderMappingImpl"),
+              ORDER,
+              source("OrderDto", "public record OrderDto(String id, TagDto tag) {}"),
+              spec("OrderMapping", "Order", "OrderDto"));
+      Supplier<List<Processor>> writer = () -> List.of(new TypeWriter(Map.of("Tag", TAG)));
+
+      Reprocessing.Run fromSource =
+          Reprocessing.fromSource(tmp.resolve("source"), sources, List.of(), writer);
+      Reprocessing.Run fromClassNames =
+          Reprocessing.fromClassNames(tmp.resolve("class-names"), sources, List.of(), writer);
+
+      Assertions.assertThat(fromSource.generated())
+          .containsKeys(PKG_PATH + "/TagMappingImpl.java", PKG_PATH + "/OrderMappingImpl.java");
+      Assertions.assertThat(fromClassNames.succeeded()).isFalse();
+      Assertions.assertThat(fromClassNames.diagnostics())
+          .hasSize(2)
+          .contains(refusal("@GenerateMapping", "TagMapping", "Tag"))
+          .anySatisfy(
+              error ->
+                  Assertions.assertThat(error).contains("'OrderDto.tag' has no usable source"));
+    }
   }
 }

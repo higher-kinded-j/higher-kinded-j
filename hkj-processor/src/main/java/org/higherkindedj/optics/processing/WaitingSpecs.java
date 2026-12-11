@@ -263,8 +263,10 @@ final class WaitingSpecs {
    * passes its blocking on.
    *
    * <p>A type javac hides though a round has brought it (see {@link HiddenTypes}) makes no spec
-   * wait, as no round shows it. A spec whose classification would read one is refused once it waits
-   * for nothing else (see {@link #refusedHidden}), and never registers.
+   * wait, as no round shows it. A spec whose classification would read one is refused in the round
+   * that brings the type (see {@link #refusedHidden}), and never registers. It neither waits nor
+   * blocks, whatever else it reads: no later round would let it generate, and a spec waiting for
+   * its Impl, which never comes, would keep it waiting, unrefused, until the rounds end.
    *
    * <p>A spec's static and private methods are not read, nor are those of an interface it extends:
    * the Impl does not inherit them, so classification never reads what they name.
@@ -287,6 +289,14 @@ final class WaitingSpecs {
     Set<ImplName> impls = metImpls(elements);
     Map<TypeKey, Reach> reaches =
         reachesOf(elements, mappingSpecs, mergeSpecs, impls, brought(elements));
+    Map<TypeKey, List<TypeElement>> hidden = new LinkedHashMap<>();
+    reaches.forEach(
+        (key, reach) -> {
+          if (!reach.hidden.isEmpty()) {
+            hidden.put(key, List.copyOf(reach.hidden));
+          }
+        });
+    reaches.keySet().removeAll(hidden.keySet());
     Map<TypeKey, Set<TypeKey>> pairs = pairsOf(elements, mappingSpecs);
     Set<TypeKey> blocked =
         reaches.entrySet().stream()
@@ -308,14 +318,10 @@ final class WaitingSpecs {
       blocked.addAll(joining);
     } while (!joining.isEmpty());
     Set<TypeKey> waiting = new LinkedHashSet<>(blocked);
-    Map<TypeKey, List<TypeElement>> hidden = new LinkedHashMap<>();
     reaches.forEach(
         (key, reach) -> {
           if (reach.unresolved) {
             waiting.add(key);
-          }
-          if (!reach.hidden.isEmpty()) {
-            hidden.put(key, List.copyOf(reach.hidden));
           }
         });
     return new Waits(waiting, blocked, hidden);
@@ -332,8 +338,8 @@ final class WaitingSpecs {
    *     is read then against javac's placeholder for the Impl it waits for, as it was before it
    *     waited for one.
    * @param hidden the types javac hides (see {@link HiddenTypes}) that each spec's classification
-   *     would read, in the order met, by spec, for each spec reading any. Such a spec is refused
-   *     once it no longer waits (see {@link #refusedHidden}), and never registers, as javac's
+   *     would read, in the order met, by spec, for each spec reading any. Such a spec neither waits
+   *     nor blocks, and is refused (see {@link #refusedHidden}); it never registers, as javac's
    *     placeholder for a hidden domain or wire type would pass for any pair a spec nests.
    */
   record Waits(Set<TypeKey> waiting, Set<TypeKey> blocked, Map<TypeKey, List<TypeElement>> hidden) {
@@ -367,7 +373,7 @@ final class WaitingSpecs {
    * @param messager where the refusal goes
    * @param tag the annotation the spec carries, as the refusal names it
    * @param elements the compilation's element utilities
-   * @param spec a spec that no longer waits
+   * @param spec a spec that does not wait
    * @param waits the round's waits, as {@link #among} answered them
    * @return true where the spec is refused, and is not to be classified
    */
