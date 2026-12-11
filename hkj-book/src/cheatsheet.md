@@ -113,6 +113,7 @@ Compile-time domain ↔ wire codecs, generated from a spec interface you own:
 | `updateFrom(message, mask)` | A protobuf-java message's update: applies the fields its `FieldMask` names | [`UpdateSpec`](mapping/beans.md#a-patch-through-its-fieldmask) |
 | `StandardCodecs.uuid()`, `localDate()`, `enumByName(...)`, ... | Stock `ValidatedPrism` leaves for identifiers, dates, enums, money | [Standard codecs](mapping/codecs.md#standard-codecs) |
 | `Edits.accumulate(...)` | Hand-written validated multi-edit (irregular PATCH shapes) | [Many Edits at Once](optics/multi_edit.md) |
+| `Edits.diff(prior, next, fields...)` | Two full values into edits that record what changed | [From two full values](optics/multi_edit.md#from-two-full-values-editsdiff) |
 | `MappingLaws.assertMappingLaws(...)` | Law-check any generated mapping in one test call | [hkj-test](tooling/test_assertions.md#optic-laws) |
 
 ---

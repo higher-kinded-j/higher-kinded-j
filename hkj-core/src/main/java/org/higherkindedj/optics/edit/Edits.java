@@ -15,11 +15,14 @@ import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
 import org.higherkindedj.hkt.validated.FieldError;
 import org.higherkindedj.hkt.validated.Validated;
 import org.higherkindedj.optics.Lens;
+import org.higherkindedj.optics.focus.FocusPath;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Combinators over {@linkplain Edit edits}: fold N independent edits into one reusable operation.
  *
- * <p>Two builders, selected by the edits themselves, and a third form of the second:
+ * <p>Two builders, selected by the edits themselves, a third form of the second, and a comparison
+ * that makes the edits for either:
  *
  * <ul>
  *   <li>{@link #combine(Edit[]) combine} — pure edits only (compile-time), folded into a single
@@ -30,7 +33,10 @@ import org.higherkindedj.optics.Lens;
  *   <li>{@link #accumulate(Lens, FallibleEdit[]) accumulate(focus, ...)} — the same, with the
  *       writes landing on one focus of the source, which is set back once: for a record whose
  *       constructor checks its fields against each other, the record is constructed once, from the
- *       final values.
+ *       final values;
+ *   <li>{@link #diff(Object, Object, FocusPath[]) diff} — compares two full values field by field
+ *       and returns one {@link Change} per field that differs: a pure edit that also records the
+ *       path and both values.
  * </ul>
  *
  * <pre>{@code
@@ -68,6 +74,7 @@ import org.higherkindedj.optics.Lens;
  *
  * @see Edit
  * @see FallibleEdit
+ * @see Change
  */
 public final class Edits {
 
@@ -251,6 +258,125 @@ public final class Edits {
                   return edited == read ? source : focus.set(edited, source);
                 }),
         source -> onFocus.flatMap(update -> setOnce(focus, update, source)));
+  }
+
+  /**
+   * Compares two full values field by field: one {@link Change} for each of {@code fields} whose
+   * focus differs between {@code prior} and {@code next}, in field order.
+   *
+   * <p>Where a sparse request carries only the touched fields, a writer holding two full values,
+   * such as a record re-read and then merged, has no such list. This derives it. Each {@code
+   * Change} is a pure {@link Edit} writing the field's value in {@code next}, so the list goes to
+   * {@link #combine(List)} or {@link #accumulate(List)} as a sparse capture's edits do, and it also
+   * records the path and both values, which is the line an audit history keeps:
+   *
+   * <pre>{@code
+   * List<Change<LineItem, ?>> changes = Edits.diff(stored, submitted, SKU, QUANTITY, PRICE);
+   * // [quantity: 1 -> 4]
+   *
+   * Update<LineItem> update = Edits.combine(changes);
+   * update.apply(stored);    // every listed field as submitted has it
+   * update.apply(reRead);    // only the quantity written: another writer's price survives
+   * }</pre>
+   *
+   * <p>For fields that are lawful, whose foci have value equality, and that are separate parts of
+   * the value or one inside another, the folded update {@code u} obeys:
+   *
+   * <ul>
+   *   <li><b>Replay.</b> Every listed field of {@code u.apply(prior)} reads as it does in {@code
+   *       next}. When the fields cover every component, {@code u.apply(prior)} equals {@code next}.
+   *   <li><b>Identity.</b> {@code diff(s, s, fields)} is empty, and its update returns its source
+   *       as it is.
+   *   <li><b>Locality.</b> On any source, {@code u} writes the fields that differ and leaves
+   *       everything outside them as the source has it. A path writes its whole focus: {@code
+   *       OrderFocus.customer()} writes the customer {@code next} has, over an email the source
+   *       changed since.
+   * </ul>
+   *
+   * <p>A field computed from parts that another listed field writes is outside these laws. A total
+   * listed beside one of its terms can compare equal while the term differs, and writing the term
+   * then changes the total.
+   *
+   * <p>A component missing from {@code fields} is neither compared nor written, and nothing reports
+   * it. Keep the list beside the record, and hold it with a test that {@code
+   * Edits.combine(Edits.diff(a, b, fields)).apply(a)} equals {@code b}.
+   *
+   * <p>Locality is what separates a diff from a sparse capture of the same request. A capture
+   * writes every field the request touched, including one resubmitted unchanged; a diff does not
+   * write that field. The two updates agree on {@code prior}, and differ on a source where that
+   * field has moved since.
+   *
+   * <p>Two foci are compared with {@link Objects#equals(Object, Object)}, so a nullable focus may
+   * be {@code null} on either side, and a {@code BigDecimal} compares by scale as well as value. A
+   * focus without value equality, such as an array, differs unless both sides hand back the same
+   * object, so a getter that copies reports a change between two equal values. The depth of the
+   * comparison is the depth of the paths: {@code OrderFocus.customer()} reports a customer that
+   * differs as one change, while {@code OrderFocus.customer().email()} reports the email alone.
+   *
+   * <p>A field is a {@link FocusPath}, which reads exactly one value. The path a
+   * {@code @GenerateFocus} companion gives a collection such as a {@code List} or a {@code Set}, an
+   * optional container such as an {@code Optional} or a {@code Maybe}, or a component annotated
+   * {@code @Nullable} reaches inside it, and is not a {@code FocusPath}. To compare such a
+   * component whole, wrap its lens with its name: {@code FocusPath.of(OrderLenses.lines(),
+   * "lines")}. The companion exposes no such lens, so take it from {@code @GenerateLenses} or write
+   * a {@code Lens.of}. Without the name the change has no path to report.
+   *
+   * <p>The writes go one field at a time, so a record whose constructor checks its fields against
+   * each other can refuse a value the fold passes through. Compare the foci instead, and write them
+   * {@linkplain #accumulate(Lens, List) onto the focus}: {@code Edits.accumulate(focus,
+   * Edits.diff(focus.get(prior), focus.get(next), fields))}.
+   *
+   * @param prior the value to compare from; must not be null
+   * @param next the value to compare to, whose fields the changes write; must not be null
+   * @param fields the fields to compare, in the given order; each entry gives at most one change,
+   *     so a field listed twice, or two fields that overlap, can report one difference twice; must
+   *     not be null or contain null
+   * @param <S> the type of the values being compared
+   * @return the changes, in field order (non-null, immutable, empty when no field differs)
+   * @throws NullPointerException if {@code prior}, {@code next} or {@code fields} is null, or
+   *     {@code fields} contains null
+   */
+  @SafeVarargs
+  public static <S> List<Change<S, ?>> diff(S prior, S next, FocusPath<S, ?>... fields) {
+    Objects.requireNonNull(fields, "fields must not be null");
+    return diff(prior, next, Arrays.asList(fields));
+  }
+
+  /**
+   * Compares two full values field by field: {@link #diff(Object, Object, FocusPath[])} over a
+   * list.
+   *
+   * @param prior the value to compare from; must not be null
+   * @param next the value to compare to, whose fields the changes write; must not be null
+   * @param fields the fields to compare, in list order, each entry giving at most one change; must
+   *     not be null or contain null
+   * @param <S> the type of the values being compared
+   * @return the changes, in field order (non-null, immutable, empty when no field differs)
+   * @throws NullPointerException if {@code prior}, {@code next} or {@code fields} is null, or
+   *     {@code fields} contains null
+   */
+  public static <S> List<Change<S, ?>> diff(
+      S prior, S next, List<? extends FocusPath<S, ?>> fields) {
+    Objects.requireNonNull(prior, "prior must not be null");
+    Objects.requireNonNull(next, "next must not be null");
+    Objects.requireNonNull(fields, "fields must not be null");
+    List<Change<S, ?>> changes = new ArrayList<>();
+    for (FocusPath<S, ?> field : fields) {
+      Objects.requireNonNull(field, "field must not be null");
+      Change<S, ?> change = changeAt(field, prior, next);
+      if (change != null) {
+        changes.add(change);
+      }
+    }
+    return List.copyOf(changes);
+  }
+
+  /** The change at one field, or {@code null} when the two values agree there. */
+  private static <S, A extends @Nullable Object> @Nullable Change<S, A> changeAt(
+      FocusPath<S, A> field, S prior, S next) {
+    A before = field.get(prior);
+    A after = field.get(next);
+    return Objects.equals(before, after) ? null : new Change<>(field, before, after);
   }
 
   /**
