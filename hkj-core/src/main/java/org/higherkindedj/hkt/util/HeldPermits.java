@@ -14,10 +14,9 @@ import org.jspecify.annotations.Nullable;
  * <p>Each thread keeps its own permits, and a thread it starts does not inherit them: a thread that
  * runs beside the call takes a permit of its own, so the bulkhead still bounds how many threads run
  * at once. That covers a fork, and a task {@code VTask.detachOnCancel} runs, which carries on once
- * its caller stops waiting. A {@code VTask.timeout} is the exception: its caller waits until its
- * task has stopped, so the task's thread stands in for the caller and runs on the caller's permits,
- * through {@link #handOff()}. A permit therefore serves one running thread at a time, and goes back
- * when the guard that took it finishes, after every guard that ran on it.
+ * its caller stops waiting. A {@code VTask.timeout} runs its task on the caller's thread, so the
+ * task runs on the caller's permits. A permit therefore serves one running thread at a time, and
+ * goes back when the guard that took it finishes, after every guard that ran on it.
  *
  * <p>The permits live in a plain {@link ThreadLocal}. A {@code ScopedValue} binding would reach
  * every fork of a {@code StructuredTaskScope}, as {@code Par} and {@code Scope} start, and an
@@ -31,9 +30,6 @@ public final class HeldPermits {
 
   /** The permits the current thread holds, innermost first, or null. */
   private static final ThreadLocal<@Nullable Hold> HELD = new ThreadLocal<>();
-
-  /** What a hand-off carries from a thread that holds no permits. */
-  private static final HandOff NONE = new HandOff(null);
 
   private HeldPermits() {}
 
@@ -86,51 +82,6 @@ public final class HeldPermits {
       HELD.remove();
     } else {
       HELD.set(held);
-    }
-  }
-
-  /**
-   * The permits the current thread holds, for a task that runs on a thread of its own while this
-   * one waits until it has stopped.
-   *
-   * @return what the task's thread runs on
-   */
-  public static HandOff handOff() {
-    @Nullable Hold held = HELD.get();
-    return held == null ? NONE : new HandOff(held);
-  }
-
-  /** The permits of a thread that hands a task over and waits until it has stopped. */
-  public static final class HandOff {
-
-    private final @Nullable Hold held;
-
-    private HandOff(@Nullable Hold held) {
-      this.held = held;
-    }
-
-    /**
-     * Runs {@code work} on the permits of the thread that handed it over. The thread it runs on has
-     * its own permits back afterwards.
-     *
-     * @param work the work to run
-     * @param <A> the type of the work's result
-     * @param <X> the type of exception the work may throw
-     * @return the work's result
-     * @throws X if the work fails
-     */
-    public <A extends @Nullable Object, X extends Throwable> A run(
-        Cleanup.Work<? extends A, X> work) throws X {
-      if (held == null) {
-        return work.get();
-      }
-      @Nullable Hold own = HELD.get();
-      HELD.set(held);
-      try {
-        return work.get();
-      } finally {
-        restore(own);
-      }
     }
   }
 }

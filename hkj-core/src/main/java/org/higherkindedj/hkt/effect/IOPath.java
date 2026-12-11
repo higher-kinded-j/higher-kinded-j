@@ -765,13 +765,13 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    * path fails once it has stopped, so a computation that ignores interruption holds the failure
    * back until it finishes. A {@code TimeoutException} thrown inside the computation is reported as
    * the budget running out too, with that exception as its cause, where the budget's own has none.
-   * The computation runs on a fresh virtual thread, so caller {@code ThreadLocal}s and {@code
-   * ScopedValue} bindings are not visible inside it. An interrupt of the caller is passed on to the
+   * The computation runs on the caller's thread, so the caller's {@code ThreadLocal}s and {@code
+   * ScopedValue} bindings are visible inside it. An interrupt of the caller reaches the
    * computation: once it stops, this path fails with a {@code VTaskExecutionException} wrapping the
-   * {@code InterruptedException}, with the interrupt status set. To fail when the budget runs out
-   * instead, whether or not the computation can stop at once, time out {@link #detachOnCancel()}.
-   * To land a timeout on the typed channel instead, use {@link EitherPath#withTimeout(Supplier,
-   * Duration, Supplier)}.
+   * {@code InterruptedException} that {@code VTask.timeout} reports, with the interrupt status set.
+   * To fail when the budget runs out instead, whether or not the computation can stop at once, time
+   * out {@link #detachOnCancel()}. To land a timeout on the typed channel instead, use {@link
+   * EitherPath#withTimeout(Supplier, Duration, Supplier)}.
    *
    * <p>When combining with {@link #withRetry(RetryPolicy)}, note the wrapping: a retry predicate
    * must match the {@code CompletionException} (e.g. {@code policy.retryIf(t -> t.getCause()
@@ -823,8 +823,8 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    * counts as a breaker failure and surfaces as a {@code VTaskExecutionException} wrapping the
    * checked {@code TimeoutException}, once the interrupted computation has stopped; to count one
    * that cannot stop at once when the time runs out, chain {@code
-   * detachOnCancel().withCircuitBreaker(breaker)}. The computation runs on a fresh virtual thread
-   * (see the {@link #withTimeout(Duration)} caveats).
+   * detachOnCancel().withCircuitBreaker(breaker)}. The computation runs on the caller's thread (see
+   * the {@link #withTimeout(Duration)} caveats).
    *
    * @param circuitBreaker the (shareable) breaker; must not be null
    * @return an IOPath protected by the breaker
@@ -839,8 +839,7 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    * Returns an IOPath that executes through the bulkhead, bounding how many callers run this
    * computation concurrently. A caller that finds no permit free <em>waits</em> up to the
    * bulkhead's configured {@code waitTimeout} (5 seconds by default) before {@link
-   * BulkheadFullException} is thrown. Unlike the breaker, the computation runs on the caller's
-   * thread.
+   * BulkheadFullException} is thrown. The computation runs on the caller's thread.
    *
    * @param bulkhead the (shareable) bulkhead; must not be null
    * @return an IOPath protected by the bulkhead

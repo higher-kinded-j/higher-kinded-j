@@ -161,7 +161,8 @@ public final class ResilienceBuilder<A> {
    *
    * <p>With {@link #withTimeout}, deadline expiry reaches the fallback as a {@code
    * TimeoutException} with its suppressed failures. An interrupt of the caller reaches the builder
-   * as the timeout's {@code InterruptedException}, which passes through.
+   * as the timeout's {@code InterruptedException}, which passes through, unless the time ran out
+   * before the task stopped: the fallback then has the {@code TimeoutException}.
    *
    * @param fallbackFn the fallback function; must not be null, and must not return null: a null
    *     result fails the task with a {@link NullPointerException}

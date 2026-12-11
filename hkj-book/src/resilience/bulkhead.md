@@ -148,7 +148,7 @@ Whether the inner guard needs a permit of its own depends on what lies between t
 | Between the guards | Inner guard's permit | Why |
 |---|---|---|
 | `map`, `withRetry` or `recover` | The call's | One thread runs the call |
-| `withTimeout`, or a circuit breaker's call timeout | The call's | The call does nothing else until the timed task stops, so one thread uses the permit at a time |
+| `withTimeout`, or a circuit breaker's call timeout | The call's | The timed task runs on the call's own thread |
 | A fork, as `Par`, `Scope`, `parEvalMap` and `runAsync` start | Its own | It runs beside the call, so it counts against `maxConcurrent` |
 | `detachOnCancel` | Its own | A cancelled call stops waiting, and the detached task runs on beside it |
 
