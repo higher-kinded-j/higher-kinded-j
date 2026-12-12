@@ -141,6 +141,20 @@ public class UserService {
 }
 ```
 
+### HkjResilienceMetrics
+
+Binds every `CircuitBreaker` and `Bulkhead` bean in the application to Micrometer, each meter tagged `name` with the bean's name. It registers when `hkj.actuator.metrics-enabled` is true (the default), and binds nothing when the application has neither.
+
+| Metric Name | Type | Description |
+|-------------|------|-------------|
+| `hkj.circuit_breaker.state` | Gauge | The breaker's state: 0 closed, 1 half-open, 2 open |
+| `hkj.circuit_breaker.calls` | Counter | Calls through the breaker (tagged `outcome`: successful/failed/rejected) |
+| `hkj.circuit_breaker.transitions` | Counter | The breaker's changes of state |
+| `hkj.bulkhead.active` | Gauge | Calls the bulkhead is running now |
+| `hkj.bulkhead.available` | Gauge | Permits the bulkhead has free |
+
+Each meter reads the breaker's or bulkhead's own counts when it is scraped, so the counters start from whatever the breaker had counted when it was bound.
+
 ### HkjMetricsEndpoint
 
 A custom actuator endpoint providing a comprehensive snapshot of HKJ configuration and metrics.
