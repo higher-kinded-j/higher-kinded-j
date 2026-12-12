@@ -4,6 +4,8 @@ package org.higherkindedj.optics.processing.internal;
 
 import java.util.Optional;
 import java.util.function.Predicate;
+import javax.lang.model.element.Element;
+import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.PackageElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.DeclaredType;
@@ -71,6 +73,29 @@ public final class HiddenTypes {
   }
 
   /**
+   * Why a generator reading a record's components, as its lenses, Focus, getters, setters, folds
+   * and traversals do, cannot generate for a type javac hides, or empty where it can: where the
+   * type is a record none of whose components names a type variable, which is all such a generator
+   * reads. Each type variable a component names is a type parameter of the record, which javac
+   * hides. A type parameter no component names leaves no trace, so a record declaring only such
+   * ones is read as declaring none, and its generated code names it raw.
+   *
+   * @param hidden a type javac hides (see {@link #hiding}); must not be null
+   * @return what javac hides that the generator needs, as a refusal says it after "javac shows
+   *     annotation processors", or empty where the record's components are enough (non-null)
+   */
+  public static Optional<String> unreadableAsRecord(TypeElement hidden) {
+    if (hidden.getKind() != ElementKind.RECORD) {
+      return Optional.of("none of its type parameters, supertypes or members");
+    }
+    return hidden.getRecordComponents().stream()
+            .flatMap(component -> WrittenType.partsOf(component.asType()))
+            .anyMatch(part -> part.getKind() == TypeKind.TYPEVAR)
+        ? Optional.of("none of its type parameters, which its record components name")
+        : Optional.empty();
+  }
+
+  /**
    * What to do about a type javac hides, as a refusal that cannot generate without what it hides
    * says it. It names the outermost type, the one a processor writes.
    *
@@ -86,6 +111,28 @@ public final class HiddenTypes {
         + " again. To build incrementally, declare '"
         + outermost(hidden).getSimpleName()
         + "' in source rather than have a processor write it.";
+  }
+
+  /**
+   * Whether the compiler can say which file it read an element from, as {@code
+   * Elements.getFileObjectOf} asks: not for a type that reads as an error type, nor for a member of
+   * one. javac answers for a member from the type declaring it, passing over one that reads as an
+   * error type, and for a type it hides finds none and throws; for a type it could not find it
+   * answers no file. So such an element is neither asked about nor handed to javac's Filer, which
+   * asks about each element a generated file names as its origin. A package, a module, and an
+   * element of a type that resolved, can be asked about.
+   *
+   * @param element a type, a member, a package or a module; must not be null
+   * @return false where the element is a type that reads as an error type, or a member of one
+   */
+  public static boolean placeable(Element element) {
+    // The nearest type is the one javac answers from: the element itself, or the type declaring it.
+    for (Element at = element; at != null; at = at.getEnclosingElement()) {
+      if (at instanceof TypeElement type) {
+        return type.asType().getKind() != TypeKind.ERROR;
+      }
+    }
+    return true;
   }
 
   /**

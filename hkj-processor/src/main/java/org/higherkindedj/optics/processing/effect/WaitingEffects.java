@@ -6,9 +6,11 @@ import java.lang.annotation.Annotation;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
 import javax.annotation.processing.RoundEnvironment;
@@ -76,6 +78,12 @@ final class WaitingEffects {
   private final Set<String> brought = new HashSet<>();
 
   /**
+   * The waiting types javac hides (see {@link #stale}), by key: javac finds such a type by name in
+   * no later round, so each is held as itself.
+   */
+  private final Map<TypeKey, TypeElement> hiddenWaiting = new HashMap<>();
+
+  /**
    * Creates the waiting types of one annotation.
    *
    * @param annotation the annotation the processor generates or checks for
@@ -102,14 +110,18 @@ final class WaitingEffects {
       return List.of();
     }
     return Stream.<Element>concat(
-            waited.stream().map(key -> key.in(elements)),
+            waited.stream()
+                .map(
+                    key ->
+                        hiddenWaiting.containsKey(key) ? hiddenWaiting.get(key) : key.in(elements)),
             roundEnv.getElementsAnnotatedWith(annotation).stream())
         .toList();
   }
 
   /**
    * Whether a type can be generated or checked now: true where it is resolved. One that is not is
-   * held for the next round.
+   * held for the next round. One javac hides (see {@link #stale}) is held as itself, as javac finds
+   * it by name in no later round.
    *
    * @param elements the compilation's element utilities
    * @param type one of the round's elements, of a kind the processor accepts
@@ -121,7 +133,12 @@ final class WaitingEffects {
     if (!unresolved) {
       return true;
     }
-    waiting.add(TypeKey.of(elements, type));
+    TypeKey key = TypeKey.of(elements, type);
+    waiting.add(key);
+    // A type the round met whose own type reads as an error type is one javac hides.
+    if (!HiddenTypes.placeable(type)) {
+      hiddenWaiting.put(key, type);
+    }
     return false;
   }
 
@@ -240,15 +257,14 @@ final class WaitingEffects {
    * compile-only is, or hidden (see {@link #stale}): no round brings either, and javac reports
    * neither, as no source writes it. A declaration javac could not resolve, such as a permitted
    * subtype a later round brings, or one it hides, is read from no file a processor may ask about,
-   * and is not taken for source.
+   * and is not taken for source (see {@link ProcessorUtils#compiledFromSource}).
    *
    * @param elements the compilation's element utilities
    * @param declaration the type declaring what a processor reads
    * @return true where the declaration is read from a source file
    */
   static boolean inSource(Elements elements, TypeElement declaration) {
-    return declaration.asType().getKind() != TypeKind.ERROR
-        && ProcessorUtils.compiledFromSource(elements, declaration);
+    return ProcessorUtils.compiledFromSource(elements, declaration);
   }
 
   /**

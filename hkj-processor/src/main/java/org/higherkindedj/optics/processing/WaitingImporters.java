@@ -66,6 +66,7 @@ final class WaitingImporters {
   private final Elements elements;
   private final Types types;
   private final Set<String> companions;
+  private final Predicate<TypeMirror> hidden;
 
   /**
    * Creates the waiting rule for one round.
@@ -74,11 +75,15 @@ final class WaitingImporters {
    * @param types the type utilities of the compilation
    * @param companions the classes the importers met so far generate, by qualified and by simple
    *     name, as a type that does not resolve yet may be written either way
+   * @param hidden whether javac hides a type from the processors though a round brought it, which
+   *     no later round resolves
    */
-  WaitingImporters(Elements elements, Types types, Set<String> companions) {
+  WaitingImporters(
+      Elements elements, Types types, Set<String> companions, Predicate<TypeMirror> hidden) {
     this.elements = elements;
     this.types = types;
     this.companions = Set.copyOf(companions);
+    this.hidden = hidden;
   }
 
   /**
@@ -122,10 +127,16 @@ final class WaitingImporters {
                 || builderUnresolved(type));
   }
 
-  /** Whether a class-list entry does not resolve, or names a class whose declaration does not. */
+  /**
+   * Whether a class-list entry does not resolve, or names a class whose declaration does not. javac
+   * hands over a literal written in source that it cannot resolve as something other than a type,
+   * and one a class file names as an error type, which a later round may bring: javac hides such a
+   * type from then on, and it is read as javac shows it.
+   */
   private boolean listsUnresolved(AnnotationValue entry) {
-    // javac hands over a literal it cannot resolve as something other than a type.
-    return !(entry.getValue() instanceof TypeMirror type) || structureUnresolved(type);
+    return !(entry.getValue() instanceof TypeMirror type)
+        || type.getKind() == TypeKind.ERROR && !hidden.test(type)
+        || structureUnresolved(type);
   }
 
   /**
@@ -287,13 +298,14 @@ final class WaitingImporters {
 
   /**
    * Whether a type, or a type it is written from (see {@link WrittenType#partsOf}), does not
-   * resolve, other than a class this processor generates. Nothing written inside an unresolved type
-   * is read: the processor can read nothing more of that type before it resolves, so the importer
-   * waits for nothing inside a class it generates itself.
+   * resolve, other than a class this processor generates or one javac hides, which no later round
+   * resolves. Nothing written inside an unresolved type is read: the processor can read nothing
+   * more of that type before it resolves, so the importer waits for nothing inside a class it
+   * generates itself.
    */
   private boolean unresolved(TypeMirror type) {
     return WrittenType.partsOf(type, part -> part.getKind() != TypeKind.ERROR)
-        .filter(part -> part.getKind() == TypeKind.ERROR)
+        .filter(part -> part.getKind() == TypeKind.ERROR && !hidden.test(part))
         // An unresolved type keeps the name it was written with, simple or qualified.
         .map(part -> ((TypeElement) ((DeclaredType) part).asElement()).getQualifiedName())
         .anyMatch(name -> !companions.contains(name.toString()));

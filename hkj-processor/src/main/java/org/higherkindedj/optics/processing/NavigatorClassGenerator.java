@@ -33,6 +33,7 @@ import org.higherkindedj.optics.processing.WideningAnalysis.Step;
 import org.higherkindedj.optics.processing.WideningAnalysis.Tier;
 import org.higherkindedj.optics.processing.WideningAnalysis.Widening;
 import org.higherkindedj.optics.processing.internal.Diagnostics;
+import org.higherkindedj.optics.processing.internal.HiddenTypes;
 import org.higherkindedj.optics.processing.internal.Reachability;
 import org.higherkindedj.optics.processing.internal.WrittenType;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
@@ -2155,9 +2156,14 @@ public class NavigatorClassGenerator {
     return reach;
   }
 
-  /** Whether a type is navigable, published or neither, before asking what its navigator names. */
+  /**
+   * Whether a type is navigable, published or neither, before asking what its navigator names. A
+   * type javac hides from the processors though a round brought it reads as an error type, and
+   * shows a navigator what it reads: its annotations and record components (see {@link
+   * HiddenTypes}). A name javac could not find shows neither, and is no record.
+   */
   private Reach published(TypeMirror type) {
-    if (type.getKind() != TypeKind.DECLARED) {
+    if (type.getKind() != TypeKind.DECLARED && type.getKind() != TypeKind.ERROR) {
       return new Reach.None();
     }
     TypeElement typeElement = (TypeElement) ((DeclaredType) type).asElement();
@@ -2173,9 +2179,12 @@ public class NavigatorClassGenerator {
         processingEnv
             .getElementUtils()
             .getTypeElement(focusClassOf(typeElement, settings).canonicalName());
-    return companion != null && companion.getModifiers().contains(Modifier.PUBLIC)
-        ? new Reach.Navigable(typeElement)
-        : new Reach.Unpublished(typeElement);
+    if (companion != null && companion.getModifiers().contains(Modifier.PUBLIC)) {
+      return new Reach.Navigable(typeElement);
+    }
+    // A record javac hides is generated for in this compilation or refused, never published by
+    // another module's build.
+    return type.getKind() == TypeKind.ERROR ? new Reach.None() : new Reach.Unpublished(typeElement);
   }
 
   /**

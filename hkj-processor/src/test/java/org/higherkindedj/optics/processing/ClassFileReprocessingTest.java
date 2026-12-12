@@ -610,6 +610,63 @@ class ClassFileReprocessingTest {
 
   @TempDir Path tmp;
 
+  /** A source another processor writes, in the round it writes it, counting from 1. */
+  private record Written(int round, String qualifiedName, String text) {}
+
+  /**
+   * Writes each of its sources in its round, standing in for any processor whose output an HKJ
+   * annotation names or carries.
+   */
+  private static final class TypeWriter extends AbstractProcessor {
+
+    private final List<Written> sources;
+    private int round;
+
+    TypeWriter(List<Written> sources) {
+      this.sources = List.copyOf(sources);
+    }
+
+    @Override
+    public Set<String> getSupportedAnnotationTypes() {
+      return Set.of("*");
+    }
+
+    @Override
+    public SourceVersion getSupportedSourceVersion() {
+      return SourceVersion.latestSupported();
+    }
+
+    @Override
+    public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
+      round++;
+      sources.stream().filter(source -> source.round() == round).forEach(this::write);
+      return false;
+    }
+
+    private void write(Written source) {
+      try (Writer out =
+          processingEnv.getFiler().createSourceFile(source.qualifiedName()).openWriter()) {
+        out.write(source.text());
+      } catch (IOException e) {
+        throw new UncheckedIOException(e);
+      }
+    }
+  }
+
+  /**
+   * A processor that writes the type named as each build's text in turn, the clean build's first,
+   * in its first round.
+   */
+  private static Supplier<List<Processor>> writing(String qualifiedName, String... builds) {
+    Iterator<String> texts = List.of(builds).iterator();
+    return () -> List.of(new TypeWriter(List.of(new Written(1, qualifiedName, texts.next()))));
+  }
+
+  /** A processor that writes the same sources in each build, each in its round. */
+  private static Supplier<List<Processor>> writingEach(List<Written> sources) {
+    return () -> List.of(new TypeWriter(sources));
+  }
+
   /** The generators that write no parameter name, with the sources each generates from. */
   static Stream<Arguments> generatorsWritingNoParameterName() {
     return Stream.of(
@@ -1792,49 +1849,6 @@ class ClassFileReprocessingTest {
   @DisplayName("Effect types a processor writes")
   class EffectTypesWritten {
 
-    /**
-     * Writes one source in its first round, standing in for any processor whose output an effect
-     * annotation names.
-     */
-    private static final class TypeWriter extends AbstractProcessor {
-
-      private final String qualifiedName;
-      private final String text;
-      private boolean written;
-
-      TypeWriter(String qualifiedName, String text) {
-        this.qualifiedName = qualifiedName;
-        this.text = text;
-      }
-
-      @Override
-      public Set<String> getSupportedAnnotationTypes() {
-        return Set.of("*");
-      }
-
-      @Override
-      public SourceVersion getSupportedSourceVersion() {
-        return SourceVersion.latestSupported();
-      }
-
-      @Override
-      public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
-        if (!written) {
-          written = true;
-          write();
-        }
-        return false;
-      }
-
-      private void write() {
-        try (Writer out = processingEnv.getFiler().createSourceFile(qualifiedName).openWriter()) {
-          out.write(text);
-        } catch (IOException e) {
-          throw new UncheckedIOException(e);
-        }
-      }
-    }
-
     /** One operation, as a plain sealed interface and as an effect algebra. */
     private static final String LATER_OP =
         """
@@ -1954,14 +1968,6 @@ class ClassFileReprocessingTest {
           }
           """
               .formatted(annotation));
-    }
-
-    /**
-     * A processor that writes the type named as each build's text in turn, the clean build's first.
-     */
-    private static Supplier<List<Processor>> writing(String qualifiedName, String... builds) {
-      Iterator<String> texts = List.of(builds).iterator();
-      return () -> List.of(new TypeWriter(qualifiedName, texts.next()));
     }
 
     private static Supplier<List<Processor>> writingLaterOp(String... builds) {
@@ -2639,6 +2645,576 @@ class ClassFileReprocessingTest {
       assertThat(fromSource.diagnostics())
           .hasSize(3)
           .allSatisfy(error -> assertThat(error).startsWith("ERROR: cannot find symbol"));
+    }
+  }
+
+  @Nested
+  @DisplayName("HKJ types a processor writes, which a class file names")
+  class AnnotatedTypesWritten {
+
+    // A class file of the build after a change names each type below, which another processor
+    // writes, so javac hides it from every processor once the first round has looked it up. It
+    // keeps its name, kind, modifiers, annotations, permitted subtypes and record components, and
+    // nothing else.
+
+    /**
+     * A source in {@code com.example} importing the HKJ annotations, then declaring {@code body}.
+     */
+    private static String written(String body) {
+      return """
+          package com.example;
+
+          import java.util.function.Function;
+          import org.higherkindedj.hkt.Unit;
+          import org.higherkindedj.hkt.effect.annotation.*;
+          import org.higherkindedj.optics.Lens;
+          import org.higherkindedj.optics.annotations.*;
+
+          """
+          + body;
+    }
+
+    /** A source of this compilation in {@code com.example}, as {@link #written} writes it. */
+    private static JavaFileObject declared(String simpleName, String body) {
+      return source("com.example." + simpleName, written(body));
+    }
+
+    /** What another processor writes in its first round, as {@link #written} writes it. */
+    private static Written first(String simpleName, String body) {
+      return new Written(1, "com.example." + simpleName, written(body));
+    }
+
+    /**
+     * A record handed over by name, whose class file names {@code type}: the class file a class the
+     * processors generate for has as much reason to name it as any.
+     */
+    private static JavaFileObject holder(String annotation, String type) {
+      return declared("Holder", annotation + "\npublic record Holder(" + type + " held) {}\n");
+    }
+
+    private static String algebra(String name) {
+      return """
+          @EffectAlgebra
+          public sealed interface %1$s<A> permits %1$s.Print {
+            <B> %1$s<B> mapK(Function<? super A, ? extends B> f);
+
+            record Print<A>(String text, Function<Unit, A> k) implements %1$s<A> {
+              @Override
+              public <B> %1$s<B> mapK(Function<? super A, ? extends B> f) {
+                return new Print<>(text, k.andThen(f));
+              }
+            }
+          }
+          """
+          .formatted(name);
+    }
+
+    private static final JavaFileObject CONSOLE_OP = declared("ConsoleOp", algebra("ConsoleOp"));
+
+    private static final JavaFileObject OTHER_OP = declared("OtherOp", algebra("OtherOp"));
+
+    private static final String CONSOLE =
+        """
+        @PathSource(witness = ConsoleOpKind.Witness.class)
+        public interface Console<A> {}
+        """;
+
+    private static final String CONTEXT_FREE_LINE =
+        """
+        @GenerateLenses
+        public record LaterLine(String id) {}
+        """;
+
+    static Stream<Arguments> generatedAsFromSource() {
+      return Stream.of(
+          arguments(
+              "@GenerateLenses on a record",
+              List.of(first("LaterLine", CONTEXT_FREE_LINE)),
+              List.of(holder("@GenerateLenses", "LaterLine")),
+              "com/example/LaterLineLenses.java",
+              "Lens<LaterLine, String> id()"),
+          arguments(
+              "@GenerateFocus on a record",
+              List.of(
+                  first(
+                      "LaterLine", CONTEXT_FREE_LINE.replace("@GenerateLenses", "@GenerateFocus"))),
+              List.of(holder("@GenerateLenses", "LaterLine")),
+              "com/example/LaterLineFocus.java",
+              "FocusPath<LaterLine, String> id()"),
+          arguments(
+              "@GenerateFocus on a record a navigator steps into",
+              List.of(
+                  first(
+                      "LaterLine", CONTEXT_FREE_LINE.replace("@GenerateLenses", "@GenerateFocus"))),
+              List.of(holder("@GenerateFocus", "LaterLine")),
+              "com/example/HolderFocus.java",
+              "HeldNavigator<Holder> held()"),
+          arguments(
+              "@GenerateTraversals, @GenerateGetters, @GenerateSetters and @GenerateFolds on a"
+                  + " record",
+              List.of(
+                  first(
+                      "LaterLine",
+                      """
+                      @GenerateTraversals
+                      @GenerateGetters
+                      @GenerateSetters
+                      @GenerateFolds
+                      public record LaterLine(String id, java.util.List<String> tags) {}
+                      """)),
+              List.of(holder("@GenerateLenses", "LaterLine")),
+              "com/example/LaterLineTraversals.java",
+              "tags()"),
+          arguments(
+              "@GenerateFocus on a record nested in it, which a Focus record names",
+              List.of(
+                  first(
+                      "Outer",
+                      """
+                      public final class Outer {
+                        @GenerateFocus
+                        public record Inner(String id) {}
+                      }
+                      """)),
+              List.of(holder("@GenerateFocus", "Outer.Inner")),
+              "com/example/InnerFocus.java",
+              "FocusPath<Outer.Inner, String> id()"),
+          arguments(
+              "@GenerateLenses on a record nested in it, which records name, one twice",
+              List.of(
+                  first(
+                      "Outer",
+                      """
+                      public final class Outer {
+                        @GenerateLenses
+                        public record Inner(String id) {}
+                      }
+                      """)),
+              // The Focus processor reaches Inner through Pair too, but Inner asks it for nothing.
+              List.of(
+                  holder("@GenerateLenses", "Outer.Inner"),
+                  declared(
+                      "Pair",
+                      """
+                      @GenerateLenses
+                      @GenerateFocus
+                      public record Pair(Outer.Inner first, Outer.Inner second) {}
+                      """)),
+              "com/example/InnerLenses.java",
+              "Lens<Outer.Inner, String> id()"),
+          arguments(
+              "@GenerateLenses on a record naming a type a later round writes",
+              List.of(
+                  first(
+                      "LaterLine",
+                      """
+                      @GenerateLenses
+                      public record LaterLine(Later later) {}
+                      """),
+                  new Written(2, "com.example.Later", written("public record Later(int n) {}\n"))),
+              List.of(holder("@GenerateLenses", "LaterLine")),
+              "com/example/LaterLineLenses.java",
+              "Lens<LaterLine, Later> later()"),
+          arguments(
+              "@GenerateAssembly on a record",
+              List.of(
+                  first(
+                      "Signup",
+                      """
+                      @GenerateAssembly
+                      public record Signup(String name, String email, int age) {}
+                      """)),
+              List.of(holder("@GenerateLenses", "Signup")),
+              "com/example/SignupAssembly.java",
+              "SignupAssembly"),
+          arguments(
+              "@GenerateErrorEnvelope on a sealed interface",
+              List.of(
+                  first(
+                      "FooError",
+                      """
+                      @GenerateErrorEnvelope
+                      public sealed interface FooError {
+                        org.higherkindedj.hkt.error.ErrorEnvelope<FooErrorContext> envelope();
+
+                        record SystemHalted(
+                            org.higherkindedj.hkt.error.ErrorEnvelope<FooErrorContext> envelope)
+                            implements FooError {}
+                      }
+                      """)),
+              List.of(
+                  declared(
+                      "FooErrorContext",
+                      "public record FooErrorContext(String orderId, String traceId) {}\n"),
+                  holder("@GenerateLenses", "FooError")),
+              "com/example/FooErrors.java",
+              "FooErrors"),
+          arguments(
+              "@ImportOptics listing it, read from its class file",
+              List.of(first("LaterLine", "public record LaterLine(String id) {}\n")),
+              List.of(
+                  declared(
+                      "Imports",
+                      """
+                      @ImportOptics({LaterLine.class})
+                      public final class Imports {}
+                      """)),
+              "com/example/LaterLineLenses.java",
+              "Lens<LaterLine, String> id()"),
+          arguments(
+              "@ImportOptics on a class, listing a class",
+              List.of(
+                  first(
+                      "Imports",
+                      """
+                      @ImportOptics({Records.Customer.class})
+                      public final class Imports {}
+                      """)),
+              List.of(RECORDS, holder("@GenerateLenses", "Imports")),
+              "com/example/CustomerLenses.java",
+              "Lens<Records.Customer, String> name()"),
+          arguments(
+              "@ComposeEffects on a record",
+              List.of(
+                  first(
+                      "AppEffects",
+                      """
+                      @ComposeEffects
+                      public record AppEffects(
+                          Class<ConsoleOp<?>> console, Class<OtherOp<?>> other) {}
+                      """)),
+              List.of(CONSOLE_OP, OTHER_OP, holder("@GenerateLenses", "AppEffects")),
+              "com/example/AppEffectsSupport.java",
+              "BoundSet"),
+          arguments(
+              "@PathSource on an interface",
+              List.of(first("Console", CONSOLE)),
+              List.of(CONSOLE_OP, holder("@GenerateLenses", "Console<String>")),
+              "com/example/ConsolePath.java",
+              "ConsolePath<A>"),
+          arguments(
+              "@PathSource on an interface whose witness a later round writes",
+              // @EffectAlgebra writes the witness in the round after the one bringing ConsoleOp.
+              List.of(first("Console", CONSOLE), first("ConsoleOp", algebra("ConsoleOp"))),
+              List.of(holder("@GenerateLenses", "Console<String>")),
+              "com/example/ConsolePath.java",
+              "ConsolePath<A>"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("generatedAsFromSource")
+    @DisplayName("generates what a clean build does")
+    void generatesAsFromSource(
+        String shape,
+        List<Written> writes,
+        List<JavaFileObject> sources,
+        String generated,
+        String content)
+        throws IOException {
+      Run fromSource =
+          Reprocessing.fromSource(tmp.resolve("source"), sources, PARAMETERS, writingEach(writes));
+      Run fromClassFiles =
+          Reprocessing.fromClassNames(
+              tmp.resolve("class-files"), sources, PARAMETERS, writingEach(writes));
+
+      assertThat(fromSource.succeeded()).isTrue();
+      assertThat(fromSource.diagnostics()).noneMatch(line -> line.startsWith("ERROR"));
+      assertThat(fromSource.generated())
+          .hasEntrySatisfying(generated, file -> assertThat(file).contains(content));
+      assertThat(fromClassFiles).isEqualTo(fromSource);
+    }
+
+    /**
+     * A refusal of a type javac hides, as each says it, with what it refuses and where to declare.
+     */
+    private static String refusal(String what, String refused, String declare) {
+      return "ERROR: "
+          + what
+          + " A class file this compilation read, such as one Gradle did not recompile, names it,"
+          + " and another processor writes it. javac looked the name up as the file was written,"
+          + " found nothing, and keeps that answer for every processor until the compilation"
+          + " ends. Build from clean, which compiles every type from source; each incremental"
+          + " build after a change refuses "
+          + refused
+          + " again. To build incrementally, declare '"
+          + declare
+          + "' in source rather than have a processor write it.";
+    }
+
+    private static final String GENERIC_LINE =
+        """
+        @GenerateLenses
+        public record LaterLine<T>(T id) {}
+        """;
+
+    private static final String SHAPE =
+        """
+        public sealed interface Shape {
+          record Circle(double r) implements Shape {}
+        }
+        """;
+
+    static Stream<Arguments> refusedWithWhy() {
+      return Stream.of(
+          arguments(
+              "@Handles on a class",
+              List.of(
+                  first(
+                      "LaterInterpreter",
+                      """
+                      @Handles(ConsoleOp.class)
+                      public final class LaterInterpreter {
+                        public void handlePrint(ConsoleOp.Print<?> op) {}
+                      }
+                      """)),
+              List.of(CONSOLE_OP, holder("@GenerateLenses", "LaterInterpreter")),
+              refusal(
+                  "@Handles: the handlers of 'com.example.LaterInterpreter' cannot be checked in"
+                      + " this compilation. javac shows annotation processors none of its"
+                      + " methods.",
+                  "it",
+                  "LaterInterpreter"),
+              "com/example/ConsoleOpOps.java"),
+          arguments(
+              "@GenerateLenses on a record with a type parameter",
+              List.of(first("LaterLine", GENERIC_LINE)),
+              List.of(holder("@GenerateLenses", "LaterLine<String>")),
+              refusal(
+                  "@GenerateLenses: cannot generate 'LaterLineLenses' for 'com.example.LaterLine'"
+                      + " in this compilation. javac shows annotation processors none of its type"
+                      + " parameters, which its record components name.",
+                  "it",
+                  "LaterLine"),
+              "com/example/LaterLineLenses.java"),
+          arguments(
+              "@GenerateFocus on a record with a type parameter a navigator would step into",
+              List.of(
+                  first("LaterLine", GENERIC_LINE.replace("@GenerateLenses", "@GenerateFocus"))),
+              List.of(holder("@GenerateFocus", "LaterLine<String>")),
+              refusal(
+                  "@GenerateFocus: cannot generate 'LaterLineFocus' for 'com.example.LaterLine' in"
+                      + " this compilation. javac shows annotation processors none of its type"
+                      + " parameters, which its record components name.",
+                  "it",
+                  "LaterLine"),
+              "com/example/LaterLineFocus.java"),
+          arguments(
+              "@GeneratePrisms on a sealed interface",
+              List.of(first("Shape", "@GeneratePrisms\n" + SHAPE)),
+              List.of(holder("@GenerateLenses", "Shape")),
+              refusal(
+                  "@GeneratePrisms: cannot generate 'ShapePrisms' for 'com.example.Shape' in this"
+                      + " compilation. javac shows annotation processors none of its type"
+                      + " parameters, supertypes or members.",
+                  "it",
+                  "Shape"),
+              "com/example/ShapePrisms.java"),
+          arguments(
+              "@GeneratePrisms on an enum",
+              List.of(first("Colour", "@GeneratePrisms\npublic enum Colour { RED, GREEN }\n")),
+              List.of(holder("@GenerateLenses", "Colour")),
+              refusal(
+                  "@GeneratePrisms: cannot generate 'ColourPrisms' for 'com.example.Colour' in"
+                      + " this compilation. javac shows annotation processors none of its type"
+                      + " parameters, supertypes or members.",
+                  "it",
+                  "Colour"),
+              "com/example/ColourPrisms.java"),
+          arguments(
+              "@ImportOptics listing a record with a type parameter",
+              List.of(first("LaterLine", "public record LaterLine<T>(T id) {}\n")),
+              List.of(
+                  declared(
+                      "Imports",
+                      """
+                      @ImportOptics({LaterLine.class})
+                      public final class Imports {}
+                      """)),
+              refusal(
+                  "@ImportOptics: cannot import 'com.example.LaterLine' in this compilation."
+                      + " javac shows annotation processors none of its type parameters, which"
+                      + " its record components name.",
+                  "the import",
+                  "LaterLine"),
+              "com/example/LaterLineLenses.java"),
+          arguments(
+              "@ImportOptics listing a sealed interface",
+              List.of(first("Shape", SHAPE)),
+              List.of(
+                  declared(
+                      "Imports",
+                      """
+                      @ImportOptics({Shape.class})
+                      public final class Imports {}
+                      """)),
+              refusal(
+                  "@ImportOptics: cannot import 'com.example.Shape' in this compilation. javac"
+                      + " shows annotation processors none of its type parameters, supertypes or"
+                      + " members.",
+                  "the import",
+                  "Shape"),
+              "com/example/ShapePrisms.java"),
+          arguments(
+              "@ImportOptics on an interface, listing no class",
+              List.of(
+                  first(
+                      "CustomerOpticsSpec",
+                      """
+                      @ImportOptics
+                      public interface CustomerOpticsSpec extends OpticsSpec<Records.Customer> {
+                        @ViaConstructor
+                        Lens<Records.Customer, String> name();
+                      }
+                      """)),
+              List.of(RECORDS, holder("@GenerateLenses", "CustomerOpticsSpec")),
+              refusal(
+                  "@ImportOptics: cannot read 'com.example.CustomerOpticsSpec' in this"
+                      + " compilation. It lists no classes, so it is read as a spec, and javac"
+                      + " shows annotation processors none of its supertypes or methods.",
+                  "it",
+                  "CustomerOpticsSpec"),
+              "com/example/CustomerOptics.java"),
+          arguments(
+              "an @ImportOptics spec over it",
+              List.of(first("LaterLine", "public record LaterLine(String id) {}\n")),
+              List.of(
+                  declared(
+                      "LaterLineOpticsSpec",
+                      """
+                      @ImportOptics
+                      public interface LaterLineOpticsSpec extends OpticsSpec<LaterLine> {
+                        @ViaConstructor
+                        Lens<LaterLine, String> id();
+                      }
+                      """)),
+              refusal(
+                  "@ImportOptics: cannot read 'com.example.LaterLineOpticsSpec' in this"
+                      + " compilation. javac shows annotation processors none of the methods or"
+                      + " constructors of its source type 'com.example.LaterLine'.",
+                  "the spec",
+                  "LaterLine"),
+              "com/example/LaterLineOptics.java"),
+          arguments(
+              "@GeneratePathBridge on an interface",
+              List.of(
+                  first(
+                      "UserService",
+                      """
+                      @GeneratePathBridge
+                      public interface UserService {
+                        @PathVia
+                        java.util.Optional<String> findById(Long id);
+                      }
+                      """)),
+              List.of(holder("@GenerateLenses", "UserService")),
+              refusal(
+                  "@GeneratePathBridge: the bridge for 'com.example.UserService' cannot be"
+                      + " generated in this compilation. javac shows annotation processors none"
+                      + " of its methods.",
+                  "the bridge",
+                  "UserService"),
+              "com/example/UserServicePaths.java"),
+          arguments(
+              "@GenerateMapping on an interface",
+              List.of(
+                  first(
+                      "CustomerMapping",
+                      """
+                      @GenerateMapping
+                      public interface CustomerMapping
+                          extends MappingSpec<Records.Customer, Records.CustomerDto> {
+                        @MapField(to = "fullName")
+                        String name();
+                      }
+                      """)),
+              List.of(RECORDS, holder("@GenerateLenses", "CustomerMapping")),
+              refusal(
+                  "@GenerateMapping: the Impl of 'com.example.CustomerMapping' cannot be"
+                      + " generated in this compilation. javac shows annotation processors none"
+                      + " of its supertypes or methods.",
+                  "the spec",
+                  "CustomerMapping"),
+              "com/example/CustomerMappingImpl.java"),
+          arguments(
+              "@GenerateMerge on an interface",
+              List.of(
+                  first(
+                      "DashboardAssembly",
+                      """
+                      @GenerateMerge
+                      public interface DashboardAssembly {
+                        Records.Dashboard assemble(
+                            Records.User owner, Records.Account account, Records.Settings settings);
+                      }
+                      """)),
+              List.of(RECORDS, holder("@GenerateLenses", "DashboardAssembly")),
+              refusal(
+                  "@GenerateMerge: the Impl of 'com.example.DashboardAssembly' cannot be"
+                      + " generated in this compilation. javac shows annotation processors none"
+                      + " of its supertypes or methods.",
+                  "the spec",
+                  "DashboardAssembly"),
+              "com/example/DashboardAssemblyImpl.java"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("refusedWithWhy")
+    @DisplayName("is refused with why, where a clean build generates or checks it")
+    void isRefusedWithWhy(
+        String shape,
+        List<Written> writes,
+        List<JavaFileObject> sources,
+        String refusal,
+        String cleanGenerates)
+        throws IOException {
+      Run fromSource =
+          Reprocessing.fromSource(tmp.resolve("source"), sources, PARAMETERS, writingEach(writes));
+      Run fromClassFiles =
+          Reprocessing.fromClassNames(
+              tmp.resolve("class-files"), sources, PARAMETERS, writingEach(writes));
+
+      assertThat(fromSource.succeeded()).isTrue();
+      assertThat(fromSource.diagnostics()).noneMatch(line -> line.startsWith("ERROR"));
+      assertThat(fromSource.generated()).containsKey(cleanGenerates);
+      assertThat(fromClassFiles.succeeded()).isFalse();
+      assertThat(fromClassFiles.diagnostics()).contains(refusal);
+    }
+
+    @Test
+    @DisplayName(
+        "a @GenerateIsos method of it is not seen, as javac's annotation scan passes over a"
+            + " member of a type it hides")
+    void anIsoMethodOfItIsNotSeen() throws IOException {
+      // Nothing names the method, so nothing reaches it as a record component reaches a nested
+      // type: the build after a change writes no Isos class and says nothing.
+      List<Written> writes =
+          List.of(
+              first(
+                  "PointConverters",
+                  """
+                  public class PointConverters {
+                    public record Point(int x, int y) {}
+
+                    @GenerateIsos
+                    public static org.higherkindedj.optics.Iso<Point, Point> mirror() {
+                      return org.higherkindedj.optics.Iso.of(
+                          point -> new Point(point.y(), point.x()),
+                          point -> new Point(point.y(), point.x()));
+                    }
+                  }
+                  """));
+      List<JavaFileObject> sources = List.of(holder("@GenerateLenses", "PointConverters"));
+      Run fromSource =
+          Reprocessing.fromSource(tmp.resolve("source"), sources, PARAMETERS, writingEach(writes));
+      Run fromClassFiles =
+          Reprocessing.fromClassNames(
+              tmp.resolve("class-files"), sources, PARAMETERS, writingEach(writes));
+
+      assertThat(fromSource.generated()).containsKey("com/example/PointConvertersIsos.java");
+      assertThat(fromClassFiles.succeeded()).isTrue();
+      assertThat(fromClassFiles.diagnostics()).isEmpty();
+      assertThat(fromClassFiles.generated())
+          .doesNotContainKey("com/example/PointConvertersIsos.java");
     }
   }
 }

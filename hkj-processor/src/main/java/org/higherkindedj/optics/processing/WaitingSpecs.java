@@ -167,13 +167,44 @@ final class WaitingSpecs {
 
   /**
    * The interfaces among a round's annotated elements, the only declarations a spec can be. One of
-   * another kind is refused where it stands, having nothing to wait for.
+   * another kind is refused where it stands, having nothing to wait for. Nor is a spec javac hides
+   * among them (see {@link #refuseHiddenSpecs}): javac finds such a type by name in no later round.
    */
   static List<TypeKey> interfaces(Elements elements, Set<? extends Element> annotated) {
     return annotated.stream()
         .filter(element -> element.getKind() == ElementKind.INTERFACE)
+        .filter(HiddenTypes::placeable)
         .map(element -> TypeKey.of(elements, element))
         .toList();
+  }
+
+  /**
+   * Refuses each spec among a round's annotated interfaces that javac hides from the processors
+   * (see {@link HiddenTypes}): one another processor writes, which a class file names. A round
+   * brought each, so one whose own type reads as an error type is such a one. javac shows none of
+   * its methods or supertypes, which say what the Impl maps, and finds it by name in no later
+   * round. It is named in full, as javac gives it no position.
+   *
+   * @param messager where the refusals go
+   * @param tag the annotation the specs carry, as a refusal names it
+   * @param annotated the round's elements carrying that annotation
+   */
+  static void refuseHiddenSpecs(Messager messager, String tag, Set<? extends Element> annotated) {
+    ElementFilter.typesIn(annotated).stream()
+        .filter(spec -> spec.getKind() == ElementKind.INTERFACE)
+        .filter(spec -> !HiddenTypes.placeable(spec))
+        .forEach(
+            spec ->
+                Diagnostics.error(
+                    messager,
+                    spec,
+                    tag,
+                    "the Impl of '"
+                        + spec.getQualifiedName()
+                        + "' cannot be generated in this compilation.",
+                    "javac shows annotation processors none of its supertypes or methods. "
+                        + HiddenTypes.BECAUSE,
+                    HiddenTypes.fix("the spec", spec)));
   }
 
   /**

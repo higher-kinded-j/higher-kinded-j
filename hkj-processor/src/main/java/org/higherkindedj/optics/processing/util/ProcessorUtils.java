@@ -67,6 +67,7 @@ import javax.lang.model.util.SimpleAnnotationValueVisitor14;
 import javax.lang.model.util.Types;
 import javax.tools.JavaFileObject;
 import javax.tools.StandardLocation;
+import org.higherkindedj.optics.processing.internal.HiddenTypes;
 import org.higherkindedj.optics.processing.internal.WrittenType;
 
 /**
@@ -3523,9 +3524,11 @@ public final class ProcessorUtils {
    * unless the compiler overrides it, as javac does, so this answers without asking where the
    * compiler cannot say: an element the compiler cannot place is not taken for source, and each
    * caller treats it as it treats one read from a class file, rather than the compilation aborting
-   * on the unsupported operation. A {@code false} is therefore no confirmation of a class file: it
-   * is also the answer for an element read from no file at all, such as a package without a {@code
-   * package-info.java}. {@link #readFromClassFile} confirms one.
+   * on the unsupported operation. Nor can it place a type that reads as an error type, or a member
+   * of one, such as a type javac hides from processors in Gradle's incremental build, where another
+   * processor writes a type a class file names: javac throws if asked. A {@code false} is therefore
+   * no confirmation of a class file: it is also the answer for an element read from no file at all,
+   * such as a package without a {@code package-info.java}. {@link #readFromClassFile} confirms one.
    *
    * @param elements the compilation's element utilities; must not be null
    * @param element a type, a member, or a package; must not be null
@@ -3689,9 +3692,15 @@ public final class ProcessorUtils {
   /**
    * The file the compiler read an element from. Only the compiler can say, through {@code
    * Elements.getFileObjectOf}, a default method that throws {@link UnsupportedOperationException}
-   * unless the compiler overrides it, as javac does; there the file is unknown.
+   * unless the compiler overrides it, as javac does; there the file is unknown. It is unknown too
+   * for a type that reads as an error type and for a member of one, which javac cannot place and
+   * throws on where it hides the type (see {@link HiddenTypes#placeable}), so such an element is
+   * not asked about.
    */
   private static Optional<JavaFileObject> fileOf(Elements elements, Element element) {
+    if (!HiddenTypes.placeable(element)) {
+      return Optional.empty();
+    }
     try {
       return Optional.ofNullable(elements.getFileObjectOf(element));
     } catch (UnsupportedOperationException unsupported) {

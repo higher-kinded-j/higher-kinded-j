@@ -20,6 +20,8 @@ import javax.annotation.processing.Messager;
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.TypeElement;
+import javax.lang.model.type.DeclaredType;
+import javax.lang.model.type.TypeKind;
 import javax.lang.model.util.Elements;
 import org.higherkindedj.optics.processing.GeneratorTestHelper.Answer;
 import org.junit.jupiter.api.DisplayName;
@@ -103,7 +105,16 @@ class GeneratedNamesTest {
     TypeElement taken =
         stub(
             TypeElement.class,
-            (name, args) -> "getAnnotationMirrors".equals(name) ? List.of() : null);
+            (name, args) ->
+                switch (name) {
+                  case "getAnnotationMirrors" -> List.of();
+                  // A type the compiler resolved.
+                  case "asType" ->
+                      stub(
+                          DeclaredType.class,
+                          (kind, none) -> "getKind".equals(kind) ? TypeKind.DECLARED : null);
+                  default -> null;
+                });
     ProcessingEnvironment env =
         failingWith(
             new IOException("disk full"),

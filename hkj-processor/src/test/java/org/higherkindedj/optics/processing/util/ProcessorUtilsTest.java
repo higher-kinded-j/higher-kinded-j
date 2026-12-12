@@ -2442,7 +2442,16 @@ class ProcessorUtilsTest {
 
     private static final URI ELSEWHERE = URI.create("file:///deps/com/example/Address.class");
 
-    private static final TypeElement ADDRESS = stub(TypeElement.class, (method, args) -> null);
+    /** A type the compiler resolved, as each one asked about here is. */
+    private static final TypeElement ADDRESS =
+        stub(
+            TypeElement.class,
+            (method, args) ->
+                "asType".equals(method)
+                    ? stub(
+                        DeclaredType.class,
+                        (kind, none) -> "getKind".equals(kind) ? TypeKind.DECLARED : null)
+                    : null);
 
     @ParameterizedTest(name = "the Filer throwing {0}")
     @ValueSource(classes = {IOException.class, IllegalArgumentException.class})

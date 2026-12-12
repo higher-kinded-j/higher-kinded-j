@@ -113,6 +113,10 @@ public class PathProcessor extends AbstractProcessor {
         continue;
       }
       TypeElement interfaceElement = (TypeElement) element;
+      if (waiting.stale(interfaceElement.asType())) {
+        refuseHiddenInterface(interfaceElement);
+        continue;
+      }
       List<WaitingEffects.Supertype> supertypes = WaitingEffects.supertypesOf(interfaceElement);
       Optional<TypeMirror> hidden =
           supertypes.stream()
@@ -198,6 +202,24 @@ public class PathProcessor extends AbstractProcessor {
             method.getTypeParameters().stream()
                 .flatMap(parameter -> parameter.getBounds().stream()))
         .flatMap(Function.identity());
+  }
+
+  /**
+   * Refuses an interface javac hides from the processors though a round brought it (see {@link
+   * WaitingEffects#stale}): with none of its methods to read, the bridge would be written with
+   * nothing to bridge, where a clean build bridges each {@code @PathVia} method. javac gives the
+   * hidden interface no position, so it is named in full.
+   */
+  private void refuseHiddenInterface(TypeElement interfaceElement) {
+    Diagnostics.error(
+        processingEnv.getMessager(),
+        interfaceElement,
+        BRIDGE_TAG,
+        "the bridge for '"
+            + interfaceElement.getQualifiedName()
+            + "' cannot be generated in this compilation.",
+        "javac shows annotation processors none of its methods. " + HiddenTypes.BECAUSE,
+        HiddenTypes.fix("the bridge", interfaceElement));
   }
 
   /**
