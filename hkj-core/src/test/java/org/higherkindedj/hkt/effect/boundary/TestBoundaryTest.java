@@ -283,4 +283,40 @@ class TestBoundaryTest {
       assertThat(interpreter.stored()).containsExactly("a", "b", "c");
     }
   }
+
+  @Nested
+  @DisplayName("Stack Safety")
+  class StackSafety {
+
+    // Far deeper than the default thread stack holds when each step nests the previous run
+    private static final int DEPTH = 100_000;
+
+    @Test
+    @DisplayName("analyse walks a long chain of flatMap calls without overflowing the stack")
+    void analysesALongFlatMapChain() {
+      Free<TestOpKind.Witness, String> program = store("start");
+      for (int i = 0; i < DEPTH; i++) {
+        program = program.flatMap(Free::pure);
+      }
+
+      ProgramAnalysis analysis = boundary.analyse(program);
+
+      assertThat(analysis.totalInstructions()).isEqualTo(1);
+      assertThat(analysis.recoveryPoints()).isZero();
+    }
+
+    @Test
+    @DisplayName("analyse walks a long chain of handleError calls without overflowing the stack")
+    void analysesALongHandleErrorChain() {
+      Free<TestOpKind.Witness, String> program = store("start");
+      for (int i = 0; i < DEPTH; i++) {
+        program = program.handleError(RuntimeException.class, _ -> Free.pure("recovered"));
+      }
+
+      ProgramAnalysis analysis = boundary.analyse(program);
+
+      assertThat(analysis.totalInstructions()).isEqualTo(1);
+      assertThat(analysis.recoveryPoints()).isEqualTo(DEPTH);
+    }
+  }
 }

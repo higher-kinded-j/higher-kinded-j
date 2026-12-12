@@ -127,21 +127,29 @@ public final class TestBoundary<F extends WitnessArity<TypeArity.Unary>> {
     return new ProgramAnalysis(effects, counts[0], counts[1], counts[2]);
   }
 
-  private <A> void walkFree(Free<F, A> node, Set<String> effects, int[] counts) {
-    switch (node) {
-      case Free.Pure<F, A> ignored -> {}
-      case Free.Suspend<F, A> suspend -> {
-        counts[0]++;
-        // Extract effect type from the computation's runtime class
-        Kind<F, Free<F, A>> computation = suspend.computation();
-        effects.add(computation.getClass().getSimpleName());
+  private void walkFree(Free<F, ?> program, Set<String> effects, int[] counts) {
+    Free<F, ?> node = program;
+    while (true) {
+      switch (node) {
+        case Free.Pure<F, ?> ignored -> {
+          return;
+        }
+        case Free.Suspend<F, ?> suspend -> {
+          counts[0]++;
+          // Extract effect type from the computation's runtime class
+          effects.add(suspend.computation().getClass().getSimpleName());
+          return;
+        }
+        case Free.FlatMapped<F, ?, ?> fm -> node = fm.sub();
+        case Free.HandleError<F, ?, ?> he -> {
+          counts[1]++;
+          node = he.program();
+        }
+        case Free.Ap<F, ?> ignored -> {
+          counts[2]++;
+          return;
+        }
       }
-      case Free.FlatMapped<F, ?, A> fm -> walkFree(fm.sub(), effects, counts);
-      case Free.HandleError<F, ?, A> he -> {
-        counts[1]++;
-        walkFree(he.program(), effects, counts);
-      }
-      case Free.Ap<F, A> ignored -> counts[2]++;
     }
   }
 
