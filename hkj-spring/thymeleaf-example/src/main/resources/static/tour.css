@@ -77,10 +77,11 @@ aside a {
   font-weight: 600;
 }
 
+/* Each expression sits above its result, and a long one wraps, so the result keeps the panel's
+   width at any screen size. */
 .demo dl {
   display: grid;
-  grid-template-columns: max-content 1fr;
-  gap: 0.35rem 1rem;
+  gap: 0.15rem;
   margin: 1rem 0 0;
   padding: 0.9rem 1rem;
   border-radius: 0.5rem;
@@ -89,6 +90,7 @@ aside a {
 
 .demo dt code {
   font-size: 0.85rem;
+  overflow-wrap: anywhere;
 }
 
 .demo dd {
@@ -96,22 +98,12 @@ aside a {
   font-weight: 600;
 }
 
-/* A narrow screen stacks each expression above its result, and wraps a long one. */
+.demo dd + dt {
+  margin-top: 0.6rem;
+}
+
 @media (max-width: 36rem) {
   .panel {
     padding: 1.25rem 1rem;
-  }
-
-  .demo dl {
-    grid-template-columns: 1fr;
-    gap: 0.15rem;
-  }
-
-  .demo dt code {
-    overflow-wrap: anywhere;
-  }
-
-  .demo dd + dt {
-    margin-top: 0.6rem;
   }
 }
