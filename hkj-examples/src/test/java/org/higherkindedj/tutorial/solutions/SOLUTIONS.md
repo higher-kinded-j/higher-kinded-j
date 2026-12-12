@@ -25,7 +25,7 @@ The solution files mirror the structure of the tutorial files, but with all `ans
 Each solution file:
 - Has the same structure as the corresponding tutorial
 - Contains complete, tested code for all exercises
-- Includes commentary on the idiomatic choice, alternatives, and common wrong attempts (see [`solutions_guide.md`](../../../../../../../../hkj-book/src/tutorials/solutions_guide.md) for the format); the exceptions are `optics/Tutorial24_MultiEdit_Solution.java`, `optics/Tutorial25_ValidatedPrism_Solution.java` and `optics/Tutorial26_RecordMapping_Solution.java`, which explain the idiomatic choice only
+- Includes commentary on the idiomatic choice, alternatives, and common wrong attempts (see [`solutions_guide.md`](../../../../../../../../hkj-book/src/tutorials/solutions_guide.md) for the format) on nearly every exercise; in `optics/`, `Tutorial24_MultiEdit_Solution.java`, `Tutorial25_ValidatedPrism_Solution.java` and `Tutorial26_RecordMapping_Solution.java` explain the idiomatic choice only, and `Tutorial27_BoundaryEdgeCases_Solution.java` gives no alternatives
 
 ## How to Use Solutions
 
