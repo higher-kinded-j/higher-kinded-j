@@ -7,9 +7,10 @@
 # with FreePath.foldMapWith renamed foldMap and FreeApPath.foldMapWith renamed
 # foldMapKind, WriterPath.listen(log) becomes tell(log), the Spring
 # integration's web.returnvalue.HttpHeaderCarrier becomes http.HttpHeaderCarrier,
-# and a RECOVERABLE @PathSource Path's of(kind, monad, monadError) and
+# a RECOVERABLE @PathSource Path's of(kind, monad, monadError) and
 # pure(value, monad, monadError) drop the Monad, to of(kind, monadError) and
-# pure(value, monadError).
+# pure(value, monadError), and a ScopeJoiner.joiner() call, which gave the
+# JDK's StructuredTaskScope.Joiner, becomes StructuredJoiners.of(scopeJoiner).
 #
 # Run it with hkj-openrewrite 0.6.x while the project is on 0.6.x: it matches
 # the deprecated signatures, which 0.7.0 removes. toList() compiles against
@@ -22,6 +23,10 @@
 # pure on 0.6.x, where @PathSource first generates them. Build the project
 # before the run: the @PathSource recipe reads each generated Path from the
 # build, and without one finds nothing to change.
+#
+# One rewrite does not build on 0.6.x: StructuredJoiners is in the opt-in
+# hkj-structured-jdk25 module, which 0.7.0 adds. Add that module when the
+# project moves to 0.7.0, on JDK 25 with --enable-preview.
 #
 # Usage:
 #   rewrite {
@@ -51,7 +56,10 @@ description: >-
   of(kind, monadError) and pure(value, monadError), since a MonadError is a
   Monad; a call whose two instances are written differently, computed or read
   from a field that is not final, and a method reference to a deprecated
-  form, are marked rather than rewritten.
+  form, are marked rather than rewritten. A ScopeJoiner.joiner() call that
+  gives the JDK's StructuredTaskScope.Joiner becomes
+  StructuredJoiners.of(scopeJoiner), from the opt-in hkj-structured-jdk25
+  module, since joiner() returns Higher-Kinded-J's own joiner from 0.7.0.
 tags:
   - higher-kinded-j
   - migration
@@ -63,6 +71,7 @@ recipeList:
   - org.higherkindedj.openrewrite.RenameWriterPathListenToTell
   - org.higherkindedj.openrewrite.MoveHttpHeaderCarrierToHttpPackage
   - org.higherkindedj.openrewrite.RemovePathSourceMonadArgumentRecipe
+  - org.higherkindedj.openrewrite.WrapScopeJoinerInStructuredJoinersRecipe
 
 ---
 type: specs.openrewrite.org/v1beta/recipe

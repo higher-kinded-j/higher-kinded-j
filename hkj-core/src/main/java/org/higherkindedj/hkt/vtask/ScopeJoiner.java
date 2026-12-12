@@ -14,13 +14,12 @@ import org.higherkindedj.hkt.vtask.spi.ScopeEngine;
 import org.jspecify.annotations.Nullable;
 
 /**
- * A reusable joining policy for Java 25's {@link StructuredTaskScope}.
+ * A reusable joining policy for a {@link Scope}.
  *
  * <p>ScopeJoiner:
  *
  * <ul>
- *   <li>Builds a new Java 25 {@link StructuredTaskScope.Joiner} for each scope, for direct
- *       interoperability
+ *   <li>Builds a new {@link ScopeEngine.Joiner} for each run of a scope
  *   <li>Offers HKJ-specific joiners, such as error accumulation with {@link Validated} and a race
  *       to the first {@link Either} {@code Right}
  * </ul>
@@ -35,28 +34,28 @@ import org.jspecify.annotations.Nullable;
  * ScopeJoiner<String, Validated<List<Error>, List<String>>> accum =
  *     ScopeJoiner.accumulating(Error::fromException);
  *
- * // Access a Java 25 Joiner directly when needed: a new one for each StructuredTaskScope
- * StructuredTaskScope.Joiner<String, List<String>> java25Joiner = joiner.joiner();
+ * // A new joiner for each run of a scope
+ * ScopeEngine.Joiner<String, List<String>> forOneRun = joiner.joiner();
  * }</pre>
  *
  * <h2>One ScopeJoiner, Many Scopes</h2>
  *
  * <p>A {@code ScopeJoiner} holds its configuration, such as the error mapper given to {@link
  * #accumulating(Function)}, and no scope's state. {@link #joiner()} builds a new {@code Joiner},
- * with state of its own, each time it is called, because a {@code StructuredTaskScope} needs a
- * {@code Joiner} that no other scope has used. So one {@code ScopeJoiner}, and a {@link Scope}
- * built with it, can join any number of scopes, one after another or at the same time.
+ * with state of its own, each time it is called, because a scope needs a {@code Joiner} that no
+ * other scope has used. So one {@code ScopeJoiner}, and a {@link Scope} built with it, can join any
+ * number of scopes, one after another or at the same time.
  *
- * <h2>Preview API Notice</h2>
+ * <h2>Engines</h2>
  *
- * <p><b>Note:</b> This class uses Java 25's structured concurrency APIs which are currently in
- * preview (JEP 505/525). The underlying API may change in future Java releases. The ScopeJoiner
- * abstraction provides a buffer against such changes.
+ * <p>A scope runs on the {@link ScopeEngine} in use: by default one virtual thread for each
+ * subtask, on final Java API. The opt-in {@code hkj-structured-jdk25} module runs it on JDK 25's
+ * preview {@code StructuredTaskScope}, and its {@code StructuredJoiners.of} gives the JDK's {@code
+ * Joiner} from a {@code ScopeJoiner}, for a {@code StructuredTaskScope} you open yourself.
  *
  * @param <T> the type of values produced by subtasks
  * @param <R> the type of the final result after joining
- * @see StructuredTaskScope
- * @see StructuredTaskScope.Joiner
+ * @see ScopeEngine.Joiner
  */
 public sealed interface ScopeJoiner<T, R>
     permits AllSucceedJoiner,
@@ -66,14 +65,12 @@ public sealed interface ScopeJoiner<T, R>
         FirstSuccessEitherJoiner {
 
   /**
-   * Returns a new Java 25 {@link StructuredTaskScope.Joiner}, with state of its own, each time it
-   * is called.
+   * Returns a new {@link ScopeEngine.Joiner}, with state of its own, each time it is called.
    *
-   * <p>Use this method when you need direct access to Java's native structured concurrency API, for
-   * example when passing to {@code StructuredTaskScope.open(Joiner)}. Open one scope with each
-   * {@code Joiner}, and take the result from that scope's {@code join()}.
+   * <p>A {@link Scope} calls this once for each run. Open one scope with each joiner, and take the
+   * result from that scope's {@code join()}.
    *
-   * @return a new Java 25 Joiner; never null
+   * @return a new joiner; never null
    */
   ScopeEngine.Joiner<T, R> joiner();
 

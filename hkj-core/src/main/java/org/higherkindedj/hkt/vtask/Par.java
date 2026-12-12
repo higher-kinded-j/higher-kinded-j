@@ -16,9 +16,9 @@ import org.jspecify.annotations.Nullable;
 /**
  * Utility class providing parallel combinators for {@link VTask} computations.
  *
- * <p>{@code Par} provides operations for executing multiple VTasks concurrently using Java 25's
- * {@code StructuredTaskScope}. All operations in this class leverage virtual threads for
- * lightweight concurrent execution with proper cancellation semantics.
+ * <p>{@code Par} provides operations for executing multiple VTasks concurrently in one structured
+ * scope. All operations in this class leverage virtual threads for lightweight concurrent execution
+ * with proper cancellation semantics.
  *
  * <p><b>Key operations:</b>
  *
@@ -52,7 +52,7 @@ import org.jspecify.annotations.Nullable;
  * }</pre>
  *
  * @see VTask
- * @see StructuredTaskScope
+ * @see Scope
  */
 public final class Par {
 
@@ -67,8 +67,8 @@ public final class Par {
   /**
    * Executes two tasks in parallel and combines their results into a tuple-like record.
    *
-   * <p>Both tasks are forked simultaneously using {@code StructuredTaskScope}. If either task
-   * fails, the entire operation fails and the other task is cancelled.
+   * <p>Both tasks are forked simultaneously in one scope. If either task fails, the entire
+   * operation fails and the other task is cancelled.
    *
    * @param <A> The type of the first task's result.
    * @param <B> The type of the second task's result.
@@ -96,8 +96,8 @@ public final class Par {
   /**
    * Executes three tasks in parallel and combines their results into a tuple-like record.
    *
-   * <p>All tasks are forked simultaneously using {@code StructuredTaskScope}. If any task fails,
-   * the entire operation fails and the other tasks are cancelled.
+   * <p>All tasks are forked simultaneously in one scope. If any task fails, the entire operation
+   * fails and the other tasks are cancelled.
    *
    * @param <A> The type of the first task's result.
    * @param <B> The type of the second task's result.

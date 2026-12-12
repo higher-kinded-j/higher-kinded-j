@@ -19,10 +19,9 @@ import org.jspecify.annotations.Nullable;
  * goes back when the guard that took it finishes, after every guard that ran on it.
  *
  * <p>The permits live in a plain {@link ThreadLocal}. A {@code ScopedValue} binding would reach
- * every fork of a {@code StructuredTaskScope}, as {@code Par} and {@code Scope} start, and an
- * inherited chain, as the {@code CircuitBreaker} keeps to count a call's outcome once, would reach
- * every thread the call starts. Either would let those threads run at once on the call's one
- * permit.
+ * every fork that {@code Par} and {@code Scope} start, and an inherited chain, as the {@code
+ * CircuitBreaker} keeps to count a call's outcome once, would reach every thread the call starts.
+ * Either would let those threads run at once on the call's one permit.
  *
  * <p>Used internally: the package is not exported.
  */

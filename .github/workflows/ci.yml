@@ -87,7 +87,14 @@ jobs:
           # flags: unittests # Add flags to categorise coverage reports
           # fail_ci_if_error: true # Make the workflow fail if Codecov upload fails
 
-      # 8. Check that the benchmarks in hkj-benchmarks/allocation-baseline.txt allocate the bytes
+      # 8. Run hkj-core's tests again on the StructuredTaskScope engine, which the opt-in
+      #    hkj-structured-jdk25 module provides. The build ran them on the default engine;
+      #    both must pass, since one SPI serves both.
+      - name: Test hkj-core on the StructuredTaskScope engine
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: ./gradlew :hkj-core:test -PscopeEngine=structured -x jacocoTestReport
+
+      # 9. Check that the benchmarks in hkj-benchmarks/allocation-baseline.txt allocate the bytes
       #    per operation it records. Those figures are the same from one machine to the next, so a
       #    change that allocates more or less shows in its pull request. Like the steps before it,
       #    it runs even when an earlier step failed, so one push reports every failure.

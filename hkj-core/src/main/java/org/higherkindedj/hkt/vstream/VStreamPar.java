@@ -18,10 +18,10 @@ import org.jspecify.annotations.Nullable;
 /**
  * Utility class providing parallel combinators for {@link VStream} computations.
  *
- * <p>{@code VStreamPar} provides operations for processing stream elements concurrently using Java
- * 25's virtual threads via {@code StructuredTaskScope}. Every operation but {@link #merge(List)}
- * bounds the number of elements in flight, so a slow consumer slows the reading without an explicit
- * backpressure protocol.
+ * <p>{@code VStreamPar} provides operations for processing stream elements concurrently on virtual
+ * threads in a structured scope. Every operation but {@link #merge(List)} bounds the number of
+ * elements in flight, so a slow consumer slows the reading without an explicit backpressure
+ * protocol.
  *
  * <p><b>Key operations:</b>
  *
@@ -49,10 +49,10 @@ import org.jspecify.annotations.Nullable;
  * without one, a terminal operation fails with the task's error. A failed element from further up,
  * such as one whose {@code mapTask} task failed, is handed on in the same way. An interrupted task,
  * or a {@code parEvalMap} or {@code parEvalMapUnordered} function that fails, ends the stream, and
- * the other tasks in flight are cancelled via {@code StructuredTaskScope}. If reading the source
- * fails, the elements read before the failure are processed and handed on first, then the stream
- * fails; an interrupt stops the processing at once. {@link #merge} is the exception: it stops every
- * source at a failed element, as at any other failure.
+ * the other tasks in flight are cancelled by their scope. If reading the source fails, the elements
+ * read before the failure are processed and handed on first, then the stream fails; an interrupt
+ * stops the processing at once. {@link #merge} is the exception: it stops every source at a failed
+ * element, as at any other failure.
  *
  * <p><b>Example:</b>
  *
@@ -81,7 +81,7 @@ import org.jspecify.annotations.Nullable;
  *
  * @see VStream
  * @see VTask
- * @see StructuredTaskScope
+ * @see org.higherkindedj.hkt.vtask.Scope
  */
 public final class VStreamPar {
 
@@ -117,10 +117,10 @@ public final class VStreamPar {
    * Applies an effectful function to each element with bounded concurrency, preserving input order.
    *
    * <p>Elements are pulled from the source stream in batches of up to {@code concurrency} elements.
-   * Each element's {@link VTask} is forked onto a virtual thread via {@code StructuredTaskScope}.
-   * Results are collected in the same order as the input elements, then emitted before the next
-   * batch is pulled. If reading the source fails part-way through a batch, the elements read before
-   * the failure are processed and emitted first, then the stream fails.
+   * Each element's {@link VTask} is forked onto a virtual thread in one scope. Results are
+   * collected in the same order as the input elements, then emitted before the next batch is
+   * pulled. If reading the source fails part-way through a batch, the elements read before the
+   * failure are processed and emitted first, then the stream fails.
    *
    * <p>A task that fails, or gives null, makes its element a failed element in its place among the
    * batch's results, as a failed {@link VStream#mapTask} task does, and the rest of the batch runs
@@ -286,10 +286,10 @@ public final class VStreamPar {
    * Merges multiple streams concurrently into a single stream. Elements are emitted as they become
    * available from any source stream.
    *
-   * <p>Each source stream is consumed concurrently on its own virtual thread within a {@code
-   * StructuredTaskScope}. Elements are pushed to a shared queue as they are produced and the output
-   * stream pulls from the queue, so the first element is available as soon as any source produces
-   * one — without waiting for all sources to finish.
+   * <p>Each source stream is consumed concurrently on its own virtual thread within one scope.
+   * Elements are pushed to a shared queue as they are produced and the output stream pulls from the
+   * queue, so the first element is available as soon as any source produces one — without waiting
+   * for all sources to finish.
    *
    * <p>If any source stream fails, at a pull or at a failed element, the error is propagated to the
    * consumer and remaining sources are signalled to stop. A {@link VStream#recover} after a merge
@@ -347,9 +347,8 @@ public final class VStreamPar {
   }
 
   /**
-   * Opens a {@link StructuredTaskScope}, forks one subtask per source stream (each running {@link
-   * #consumeSource}), and joins. Runs on a background virtual thread started by {@link
-   * #merge(List)}.
+   * Opens a scope, forks one subtask per source stream (each running {@link #consumeSource}), and
+   * joins. Runs on a background virtual thread started by {@link #merge(List)}.
    *
    * <p>If the background thread is interrupted during {@code scope.join()}, the interrupt flag is
    * restored and the scope is closed via try-with-resources, which stops every subtask. Only then
@@ -380,7 +379,7 @@ public final class VStreamPar {
 
   /**
    * Consumes a single source stream, pushing elements to the merge queue. Called on a virtual
-   * thread within a {@code StructuredTaskScope}.
+   * thread within the merge's scope.
    *
    * <p>On error, the first failure sets the {@code cancelled} flag and pushes a {@link
    * MergeSignal.SourceError} so that the consumer fails fast. Subsequent source errors are
@@ -489,7 +488,7 @@ public final class VStreamPar {
     static <A> MergeRun<A> start(List<VStream<A>> streams) {
       LinkedBlockingQueue<MergeSignal<A>> queue = new LinkedBlockingQueue<>();
       AtomicBoolean cancelled = new AtomicBoolean();
-      // A StructuredTaskScope with one subtask per source, each pushing what it reads to the queue
+      // A scope with one subtask per source, each pushing what it reads to the queue
       Thread producer = Thread.ofVirtual().start(() -> runMergeScope(streams, queue, cancelled));
       return new MergeRun<>(queue, cancelled, producer);
     }
@@ -802,11 +801,11 @@ public final class VStreamPar {
   }
 
   /**
-   * Processes a batch of elements in parallel using StructuredTaskScope, giving each task's outcome
-   * in the batch's order. The function is applied to every element before any task is forked, so
-   * one that fails, or returns null, runs none of the batch. A task that fails, or gives null, does
-   * not stop the others. An interrupt stops the batch, cancelling the tasks still running, closes
-   * what {@code held} finds in the values of the tasks that finished, and is thrown.
+   * Processes a batch of elements in parallel in one scope, giving each task's outcome in the
+   * batch's order. The function is applied to every element before any task is forked, so one that
+   * fails, or returns null, runs none of the batch. A task that fails, or gives null, does not stop
+   * the others. An interrupt stops the batch, cancelling the tasks still running, closes what
+   * {@code held} finds in the values of the tasks that finished, and is thrown.
    */
   private static <A, B> VTask<List<Try<B>>> processBatchOrdered(
       List<A> batch,

@@ -137,6 +137,7 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 
 ## Build and tooling {#build-and-tooling}
 
+- **`hkj-core` compiles and runs with no `--enable-preview`** ([#1880](https://github.com/higher-kinded-j/higher-kinded-j/issues/1880)). `Par`, `Scope` and the parallel stream operations fork onto virtual threads through an engine of Higher-Kinded-J's own, where they used JDK 25's preview `StructuredTaskScope`, so no class in `hkj-core` is tied to one JDK release. The operations that fork two or three small tasks run about twice as fast. The opt-in `hkj-structured-jdk25` module runs them on the JDK's scope, on JDK 25 with the flag.
 - **The checker's `path-type-mismatch` note writes `(...)` after a conversion that takes an argument** ([#1689](https://github.com/higher-kinded-j/higher-kinded-j/issues/1689)). It told a `MaybePath` step in an `EitherPath` chain to use `toEitherPath()`, which `MaybePath` lacks. It keeps `()` where an overload takes none. See [Compile-Time Checks](../tooling/compile_checks.md).
 
 ---
@@ -186,11 +187,14 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 - **An interrupt of the caller reaches a timed task directly** ([#1862](https://github.com/higher-kinded-j/higher-kinded-j/pull/1862)). The timeout throws `InterruptedException` when the task throws one or keeps the interrupt status, or the caller arrived interrupted. A task that swallows the interrupt silently passes its outcome through. If the time runs out before the task takes the interrupt, the `InterruptedException` still wins.
 - **`Free.foldMap` into a non-strict monad calls `map` once** ([#1745](https://github.com/higher-kinded-j/higher-kinded-j/issues/1745)). It no longer probes each instruction with `map` merely to inspect its value. Custom lazy monads observing `map` counts see fewer calls, and single-use lazy containers such as `Stream` are no longer touched by the discarded probe before `flatMap`.
 
+- **A forked task sees the bindings of registered `ScopedValue` keys** ([#1880](https://github.com/higher-kinded-j/higher-kinded-j/issues/1880)). A task that `Par`, `Scope` or `parEvalMap` forks used to see every binding of the thread that forked it. It now sees those of the request and security contexts' keys, and of each key given to `ContextPropagation.register`. Register a key of your own once, where you declare it. On JDK 25, the `hkj-structured-jdk25` module keeps every binding.
+
 ### What stops a build that compiled {#build-changes}
 
 | Area | Now fails the build | Do this | Issue |
 |---|---|---|---|
 | Effect Paths | A record pattern that takes `RetryEvent` apart into four components | Add a fifth, for `delaySource` | [#800](https://github.com/higher-kinded-j/higher-kinded-j/issues/800) |
+| Effect Paths | A `scopeJoiner.joiner()` passed to `StructuredTaskScope.open`, or kept as a `StructuredTaskScope.Joiner`: `joiner()` now returns Higher-Kinded-J's own `ScopeEngine.Joiner` | Add the `hkj-structured-jdk25` module and write `StructuredJoiners.of(scopeJoiner)`, as `MigrateDeprecationsTo0_7_0` does | [#1880](https://github.com/higher-kinded-j/higher-kinded-j/issues/1880) |
 | Optics | A `@ViaConstructor` `parameterOrder` that passes another value to a constructor parameter `geteMail()` reads, or, with `-Werror`, one that leaves that parameter out | Write the order the message offers; where the constructor derives the value on purpose, annotate the lens `@SuppressWarnings("shorter-constructor")` | [#1291](https://github.com/higher-kinded-j/higher-kinded-j/issues/1291) |
 | Mapping | In Gradle's incremental build, a spec whose domain or wire type, merge source or target, or the signature of a method its `Impl` inherits names a type another processor writes, which built before without its `Impl` | Build from clean, declare that type in source, or have its processor write it in a source set of its own | [#1793](https://github.com/higher-kinded-j/higher-kinded-j/issues/1793) |
 | Optics | An exhaustive `switch` over an `Edit` or a `FallibleEdit` that names `Edit.Infallible` and has no case for `Change` | Add a case for `Change`, the edit `Edits.diff` makes, or match `Edit` itself | [#815](https://github.com/higher-kinded-j/higher-kinded-j/issues/815) |

@@ -18,7 +18,8 @@ documents the library for its users; [CONTRIBUTING.md](CONTRIBUTING.md#project-m
 ## Setup and commands
 
 Run Gradle on JDK 25, as [Development Setup](CONTRIBUTING.md#development-setup) asks. The build
-compiles and tests on JDK 25 because it uses preview features, and Spotless runs its formatter,
+compiles for Java 25, and one module, `hkj-structured-jdk25`, uses JDK 25's preview features, so
+the build runs on that release. Spotless runs its formatter,
 which needs Java 21 or later, inside Gradle's own JVM. When JDK 25 is missing, Gradle downloads it
 for compiling and testing, but that does not change the JVM Gradle itself runs on.
 

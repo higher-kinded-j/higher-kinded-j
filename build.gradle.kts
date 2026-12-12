@@ -1,3 +1,5 @@
+import java.io.DataInputStream
+
 import org.gradle.api.internal.tasks.userinput.UserInputHandler
 import org.gradle.external.javadoc.StandardJavadocDocletOptions
 import org.gradle.kotlin.dsl.support.serviceOf
@@ -29,6 +31,8 @@ rewrite {
 
 // Modules that use java-platform instead of java-library
 val platformModules = setOf("hkj-bom")
+// The modules compiled with preview features, each an opt-in add-on
+val previewModules = setOf("hkj-structured-jdk25")
 
 // Configure all submodules
 subprojects {
@@ -110,6 +114,46 @@ subprojects {
 
     tasks.withType<Javadoc>().configureEach {
         (options as StandardJavadocDocletOptions).addStringOption("source", "25")
+    }
+
+    // No artefact but the opt-in add-on may hold a class file compiled with preview features.
+    // javac marks one with minor version 65535, and a JVM loads it only on the release that
+    // compiled it, and only with --enable-preview, so a single one would tie every user of the
+    // artefact to that release.
+    if (project.name !in previewModules) {
+        plugins.withId("java") {
+            val mainClasses =
+                the<SourceSetContainer>()["main"].output.classesDirs.asFileTree.matching {
+                    include("**/*.class")
+                }
+            val moduleName = project.name
+            val verifyNoPreviewClassFiles =
+                tasks.register("verifyNoPreviewClassFiles") {
+                    group = "verification"
+                    description = "Fails when a main class file was compiled with preview features"
+                    inputs.files(mainClasses).withPropertyName("mainClasses")
+                    doLast {
+                        val marked =
+                            mainClasses.files.filter { file ->
+                                DataInputStream(file.inputStream().buffered()).use { input ->
+                                    input.readInt()
+                                    input.readUnsignedShort() == 0xFFFF
+                                }
+                            }
+                        if (marked.isNotEmpty()) {
+                            throw GradleException(
+                                "$moduleName holds ${marked.size} class file(s) compiled with preview " +
+                                    "features, which load on one JDK release only and need " +
+                                    "--enable-preview:\n" +
+                                    marked.take(10).joinToString("\n") { "  ${it.name}" } +
+                                    "\nCode that needs a preview API belongs in an opt-in add-on " +
+                                    "module, behind an SPI."
+                            )
+                        }
+                    }
+                }
+            tasks.named("check") { dependsOn(verifyNoPreviewClassFiles) }
+        }
     }
 
     // Central does not require snapshots to be signed. A disabled Sign task drops its .asc files
