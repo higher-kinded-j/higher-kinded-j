@@ -2944,6 +2944,37 @@ class ClassFileReprocessingTest {
               "com/example/InnerFocus.java",
               "FocusPath<Outer.Inner, String> id()"),
           arguments(
+              "@GenerateFocus on a record nested in a record that is it and carries nothing",
+              List.of(
+                  first(
+                      "Outer",
+                      """
+                      public record Outer(Outer.Inner inner) {
+                        @GenerateFocus
+                        public record Inner(String id) {}
+                      }
+                      """)),
+              List.of(holder("@GenerateLenses", "Outer")),
+              "com/example/InnerFocus.java",
+              "FocusPath<Outer.Inner, String> id()"),
+          arguments(
+              "@GeneratePrisms on a sealed interface nested in a record that is it",
+              // Nothing names the sealed interface but Outer, so javac shows it whole.
+              List.of(
+                  first(
+                      "Outer",
+                      """
+                      public record Outer(Outer.Shape shape) {
+                        @GeneratePrisms
+                        public sealed interface Shape {
+                          record Circle(double r) implements Shape {}
+                        }
+                      }
+                      """)),
+              List.of(holder("@GenerateLenses", "Outer")),
+              "com/example/ShapePrisms.java",
+              "circle()"),
+          arguments(
               "@GenerateTraversals, @GenerateGetters, @GenerateSetters and @GenerateFolds on a"
                   + " record",
               List.of(
@@ -3266,6 +3297,39 @@ class ClassFileReprocessingTest {
                       @GenerateFocus
                       @GenerateLenses
                       public record Holder(Outer.Mid held, Outer.Inner raw) {}
+                      """)),
+              refusal(
+                  "@GenerateFocus: the Focus class of 'com.example.Outer.Inner' cannot be generated"
+                      + " in this compilation. javac shows annotation processors none of the type"
+                      + " parameters a type naming it gives arguments to.",
+                  "it",
+                  "Outer"),
+              "com/example/InnerFocus.java"),
+          arguments(
+              "@GenerateFocus on a record nested in it, which a record that is it names with type"
+                  + " arguments",
+              // The walk starts from LaterLine, which names Inner<String>, and reads it too.
+              List.of(
+                  first(
+                      "Outer",
+                      """
+                      public final class Outer {
+                        @GenerateFocus
+                        public record Inner<T>(String id) {}
+                      }
+                      """),
+                  first(
+                      "LaterLine",
+                      """
+                      @GenerateLenses
+                      public record LaterLine(Outer.Inner<String> inner) {}
+                      """)),
+              List.of(
+                  declared(
+                      "Holder",
+                      """
+                      @GenerateLenses
+                      public record Holder(LaterLine held, Outer.Inner raw) {}
                       """)),
               refusal(
                   "@GenerateFocus: the Focus class of 'com.example.Outer.Inner' cannot be generated"

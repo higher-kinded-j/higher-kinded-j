@@ -5,6 +5,7 @@ package org.higherkindedj.optics.processing;
 import java.lang.annotation.Annotation;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -285,17 +286,20 @@ final class WaitingOptics {
 
     private final ProcessingEnvironment processingEnv;
     private final List<Element> elements;
-    private final Set<TypeElement> walked;
+
+    /** The types the nested walk read: the hidden roots it starts from, and those it passes. */
+    private final Set<TypeElement> walkRead;
+
     private final Reader reader;
 
     private Round(
         ProcessingEnvironment processingEnv,
         List<Element> elements,
-        Set<TypeElement> walked,
+        Set<TypeElement> walkRead,
         Reader reader) {
       this.processingEnv = processingEnv;
       this.elements = elements;
-      this.walked = Set.copyOf(walked);
+      this.walkRead = Set.copyOf(walkRead);
       this.reader = reader;
     }
 
@@ -356,12 +360,12 @@ final class WaitingOptics {
     }
 
     /**
-     * Whether a record component of an element this round meets, or of a nested type its walk
-     * passes through, names a type javac hides with type arguments, as a class file writes {@code
+     * Whether a record component of an element this round meets, or of a type its nested walk
+     * reads, names a type javac hides with type arguments, as a class file writes {@code
      * LaterLine<String>}: the one trace of a type parameter no component of that type names.
      */
     private boolean namedWithArguments(TypeElement hidden) {
-      return Stream.concat(ElementFilter.typesIn(elements).stream(), walked.stream())
+      return Stream.concat(ElementFilter.typesIn(elements).stream(), walkRead.stream())
           .flatMap(met -> met.getRecordComponents().stream())
           .flatMap(component -> WrittenType.partsOf(component.asType()))
           .anyMatch(
@@ -419,8 +423,7 @@ final class WaitingOptics {
     Set<TypeElement> roots = ElementFilter.typesIn(roundEnv.getRootElements());
     roots.forEach(this::bring);
     if (roundEnv.processingOver()) {
-      Reader reader =
-          new Reader(elements, new Exempt(companions, unplaced, brought), Set.copyOf(waited));
+      Reader reader = new Reader(elements, new Exempt(companions, unplaced, brought), waited);
       if (!roundEnv.errorRaised()) {
         waited.forEach(element -> report(processingEnv, element, reader));
       }
@@ -439,8 +442,9 @@ final class WaitingOptics {
     // walked from too, as it may name a type nested in it that nothing else names.
     List<TypeElement> nested = new ArrayList<>();
     Set<TypeElement> walked = new HashSet<>();
+    List<TypeElement> hiddenRoots = roots.stream().filter(HiddenTypes::hidden).toList();
     Deque<Element> naming =
-        Stream.concat(annotated.stream(), roots.stream().filter(HiddenTypes::hidden))
+        Stream.concat(annotated.stream(), hiddenRoots.stream())
             .collect(Collectors.toCollection(ArrayDeque::new));
     while (!naming.isEmpty()) {
       for (TypeElement type : nestedInHiddenNamedBy(naming.removeFirst())) {
@@ -453,20 +457,21 @@ final class WaitingOptics {
       }
     }
     nested.forEach(type -> noteCompanions(processingEnv, type));
-    // javac's scan finds no type nested in one it hides, so nested holds none of annotated; the
-    // distinct keeps an element from being generated twice were that ever to change.
+    // javac's scan finds no type nested in one it hides, and nestedMet keeps one met in an earlier
+    // round, now waiting, from being met again; the distinct keeps an element from being generated
+    // twice were either ever to change.
     List<Element> met = Stream.concat(annotated.stream(), nested.stream()).distinct().toList();
-    Reader reader =
-        new Reader(elements, new Exempt(companions, unplaced, brought), Set.copyOf(met));
-    return new Round(processingEnv, met, walked, reader);
+    Reader reader = new Reader(elements, new Exempt(companions, unplaced, brought), met);
+    Set<TypeElement> walkRead = new HashSet<>(walked);
+    walkRead.addAll(hiddenRoots);
+    return new Round(processingEnv, met, walkRead, reader);
   }
 
   /**
-   * The types nested in one javac hides that a record component of an element names. javac's
-   * annotation scan finds no annotation on a member of a type it hides, so such a type is met
-   * through the record naming it, once a round has brought the type it is nested in. javac shows it
-   * as it shows a type it hides, or, where no processor looked it up before the round brought it,
-   * whole.
+   * The types nested in one javac hides that a record component of a type names. javac's annotation
+   * scan finds no annotation on a member of a type it hides, so such a type is met through the
+   * record naming it, once a round has brought the type it is nested in. javac shows it as it shows
+   * a type it hides, or, where no processor looked it up before the round brought it, whole.
    */
   private static List<TypeElement> nestedInHiddenNamedBy(Element element) {
     return element instanceof TypeElement type
@@ -674,10 +679,10 @@ final class WaitingOptics {
      */
     private final Set<Element> met;
 
-    Reader(Elements elements, Exempt exempt, Set<Element> met) {
+    Reader(Elements elements, Exempt exempt, Collection<? extends Element> met) {
       this.elements = elements;
       this.exempt = exempt;
-      this.met = met;
+      this.met = Set.copyOf(met);
     }
 
     /**
@@ -693,7 +698,7 @@ final class WaitingOptics {
       while (!pending.isEmpty()) {
         Element next = pending.removeFirst();
         Found found =
-            next.equals(element) ? Scan.of(elements, exempt, element, true, true) : read(next);
+            next.equals(element) ? Scan.of(elements, exempt, element, Site.OWN) : read(next);
         if (dirty.contains(next) || !found.names().isEmpty()) {
           // Each declaration back along the way to the element reaches the name too.
           for (Element at = next; !at.equals(element); at = from.get(at)) {
@@ -717,7 +722,7 @@ final class WaitingOptics {
      * then each it reaches, nearest first, with where each was read.
      */
     List<String> awaited(Element element) {
-      Found own = Scan.of(elements, exempt, element, true, true);
+      Found own = Scan.of(elements, exempt, element, Site.OWN);
       Set<String> awaited = new LinkedHashSet<>(own.names());
       Set<Element> seen = new HashSet<>(Set.of(element));
       Deque<Element> pending = new ArrayDeque<>(own.reached());
@@ -736,16 +741,30 @@ final class WaitingOptics {
     private Found read(Element declaration) {
       return reached.computeIfAbsent(
           declaration,
-          reachable -> Scan.of(elements, exempt, reachable, false, met.contains(reachable)));
+          reachable ->
+              Scan.of(
+                  elements, exempt, reachable, met.contains(reachable) ? Site.MET : Site.REACHED));
     }
+  }
+
+  /** Which declaration a {@link Scan} reads, as the reading of an element sees it. */
+  private enum Site {
+
+    /** The element the reading is for, whose names need no saying where. */
+    OWN,
+
+    /** Another of the round's elements it reaches, which counts the types it names itself. */
+    MET,
+
+    /** Any other declaration it reaches. */
+    REACHED
   }
 
   /**
    * The reading of one declaration, {@code site}: its annotations, then a type's declaration or a
    * method's return type, noting each declaration it reaches rather than reading it. What a site
    * read from a class file names does not count, but for a type the declaration of one of the
-   * round's elements names, which a later round may bring. Where {@code own}, the site is the
-   * element the reading is for, and what it names needs no saying where.
+   * round's elements names, which a later round may bring (see {@link Site}).
    */
   private static final class Scan {
 
@@ -758,21 +777,18 @@ final class WaitingOptics {
     private final Set<String> names = new LinkedHashSet<>();
     private final Set<Element> next = new LinkedHashSet<>();
 
-    private Scan(Elements elements, Exempt exempt, Element site, boolean own, boolean element) {
+    private Scan(Elements elements, Exempt exempt, Element site, Site reading) {
       this.elements = elements;
       this.exempt = exempt;
       this.site = site;
-      this.own = own;
+      this.own = reading == Site.OWN;
       this.counts = !ProcessorUtils.readFromClassFile(elements, site);
-      this.countsTypes = counts || element;
+      this.countsTypes = counts || reading != Site.REACHED;
     }
 
-    /**
-     * What {@code site} names that javac could not resolve, and the declarations it reaches. Where
-     * {@code element}, the site is one of the round's elements, which counts the types it names.
-     */
-    static Found of(Elements elements, Exempt exempt, Element site, boolean own, boolean element) {
-      Scan scan = new Scan(elements, exempt, site, own, element);
+    /** What {@code site} names that javac could not resolve, and the declarations it reaches. */
+    static Found of(Elements elements, Exempt exempt, Element site, Site reading) {
+      Scan scan = new Scan(elements, exempt, site, reading);
       scan.annotations(site);
       // The optics annotations sit on a type or a method, and what is reached is a type.
       if (site instanceof ExecutableElement method) {

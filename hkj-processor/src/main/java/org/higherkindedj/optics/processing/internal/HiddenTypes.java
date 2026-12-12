@@ -131,8 +131,8 @@ public final class HiddenTypes {
    * and its generated code names it raw.
    *
    * @param hidden a type javac hides; must not be null
-   * @param namedWithArguments whether a record component the processor has met names {@code hidden}
-   *     with type arguments
+   * @param namedWithArguments whether a record component of a type the processor read in the same
+   *     round names {@code hidden} with type arguments
    * @return what javac hides that the generator needs, as it follows "javac shows annotation
    *     processors" in {@link #why}, or empty where the record's components are enough (non-null)
    */

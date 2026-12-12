@@ -72,8 +72,8 @@ import org.higherkindedj.optics.processing.util.ProcessorUtils;
  * <p>A navigation method never works a container's widening out for itself: it composes the static
  * Focus method the target record's own companion generated, so the two report the same path type
  * for the same declaration by construction. For a target generated in this round, {@link
- * WideningAnalysis} says what that method is about to return, and so for one an earlier round of
- * this compilation generated where a round has brought a type javac hides; for any other target,
+ * WideningAnalysis} says what that method is about to return, as it does for one an earlier round
+ * of this compilation generated where a round has brought a type javac hides; for any other target,
  * the return type is read from the method its companion actually published.
  *
  * <p>Each navigator has a form nested in it for each tier wider than its own, {@code AffineForm} or
