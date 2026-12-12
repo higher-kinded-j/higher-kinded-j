@@ -174,15 +174,17 @@ Learn the fluent Effect Path API for VTask-based workflows.
 ### Using Gradle
 ```bash
 # Run all VTask exercises
-./gradlew :hkj-examples:test --tests "*TutorialVTask*"
+./gradlew :hkj-examples:tutorialTest --tests "*TutorialVTask*"
 
 # Run VTaskPath exercises
-./gradlew :hkj-examples:test --tests "*TutorialVTaskPath*"
+./gradlew :hkj-examples:tutorialTest --tests "*TutorialVTaskPath*"
 
-# Check your solutions pass
+# Run the reference solutions
 ./gradlew :hkj-examples:test --tests "*TutorialVTask*_Solution*"
 ./gradlew :hkj-examples:test --tests "*TutorialVTaskPath*_Solution*"
 ```
+
+`tutorialTest` reports a failing exercise but does not fail the build, so read its report at `hkj-examples/build/reports/tests/tutorialTest/index.html`. The reference solutions are under `tutorial/solutions/concurrency/`.
 
 ### Using Your IDE
 Navigate to `hkj-examples/src/test/java/org/higherkindedj/tutorial/concurrency/` and run the tests.
