@@ -24,8 +24,10 @@
 # before the run: the @PathSource recipe reads each generated Path from the
 # build, and without one finds nothing to change.
 #
-# One rewrite does not build on 0.6.x, so run the recipe last, as the project
-# moves to 0.7.0: StructuredJoiners is in the opt-in hkj-structured-jdk25
+# One rewrite is the exception. The joiner() rewrite is in hkj-openrewrite
+# 0.7.0 only, so take that version of the recipes, with the project still on
+# 0.6.x, and run the migration as the last step before the move to 0.7.0. The
+# rewritten code names StructuredJoiners, from the opt-in hkj-structured-jdk25
 # module, which 0.7.0 adds and the recipe does not add to the build. It needs
 # JDK 25 with --enable-preview. A method reference to joiner() is marked.
 #

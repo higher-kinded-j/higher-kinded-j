@@ -84,12 +84,13 @@ class EnginesTest {
   }
 
   @Test
-  @DisplayName("the engine in use opens groups")
-  void currentOpensGroups() throws Throwable {
-    try (var group = ScopeEngine.current().<String>open()) {
-      ScopeEngine.Subtask<String> forked = group.fork(() -> "a");
-      group.join();
-      assertThat(forked.get()).isEqualTo("a");
-    }
+  @DisplayName("the engine in use is the one the build put on the test path")
+  void currentIsTheEngineTheBuildSelected() {
+    // The build names the engine it means these tests to run on, so a run that was meant for
+    // another engine and fell back to the default one fails here
+    assertThat(ScopeEngine.current().getClass().getName())
+        .isEqualTo(
+            System.getProperty(
+                "hkj.test.expectedEngine", VirtualThreadScopeEngine.class.getName()));
   }
 }

@@ -6,8 +6,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.atomic.AtomicReference;
 import org.higherkindedj.hkt.context.RequestContext;
 import org.higherkindedj.hkt.context.SecurityContext;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -64,5 +67,69 @@ class ContextPropagationTest {
         .isInstanceOf(NullPointerException.class)
         .hasMessage("keys must not be null");
     assertThat(ContextPropagation.keys()).doesNotContain(key);
+  }
+
+  @Test
+  @DisplayName("registering nothing new leaves the registered keys as they are")
+  void registeringAgainChangesNothing() {
+    ScopedValue<String> key = ScopedValue.newInstance();
+    ContextPropagation.register(key);
+    List<ScopedValue<?>> before = ContextPropagation.keys();
+
+    ContextPropagation.register(key);
+    ContextPropagation.register();
+
+    assertThat(ContextPropagation.keys()).isSameAs(before);
+  }
+
+  @Test
+  @DisplayName("carrying gives the task itself when no registered key is bound")
+  void carryingNothingGivesTheTask() {
+    Callable<String> task = () -> "a";
+
+    assertThat(ContextPropagation.carrying(task)).isSameAs(task);
+  }
+
+  @Test
+  @DisplayName("carrying binds each registered key as the calling thread has it, and no other")
+  void carryingBindsRegisteredKeys() throws Exception {
+    ScopedValue<String> unregistered = ScopedValue.newInstance();
+    Callable<String> task =
+        () ->
+            RequestContext.TRACE_ID.get()
+                + "/"
+                + RequestContext.TENANT_ID.get()
+                + "/"
+                + unregistered.isBound();
+
+    Callable<? extends String> carried =
+        ScopedValue.where(RequestContext.TRACE_ID, "req-7")
+            .where(RequestContext.TENANT_ID, "acme")
+            .where(unregistered, "left behind")
+            .call(() -> ContextPropagation.carrying(task));
+
+    // Run on a thread that has nothing bound, as a fork is
+    AtomicReference<@Nullable String> seen = new AtomicReference<>();
+    Thread fork =
+        Thread.ofVirtual()
+            .start(
+                () -> {
+                  try {
+                    seen.set(carried.call());
+                  } catch (Exception e) {
+                    seen.set(e.toString());
+                  }
+                });
+    fork.join();
+
+    assertThat(seen.get()).isEqualTo("req-7/acme/false");
+  }
+
+  @Test
+  @DisplayName("carrying refuses a null task by name")
+  void carryingRefusesNull() {
+    assertThatThrownBy(() -> ContextPropagation.carrying(null))
+        .isInstanceOf(NullPointerException.class)
+        .hasMessage("task must not be null");
   }
 }

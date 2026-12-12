@@ -31,7 +31,8 @@ public final class StructuredScopeEngine implements ScopeEngine {
     return new StructuredGroup<>(joiner, timeout, name);
   }
 
-  private static final class StructuredGroup<T, R> implements Group<T, R> {
+  private static final class StructuredGroup<T extends @Nullable Object, R extends @Nullable Object>
+      implements Group<T, R> {
 
     private final StructuredTaskScope<T, R> scope;
     private final @Nullable Deadline<T, R> deadline;
@@ -39,14 +40,19 @@ public final class StructuredScopeEngine implements ScopeEngine {
     StructuredGroup(
         Joiner<? super T, ? extends R> joiner, @Nullable Duration timeout, @Nullable String name) {
       StructuredTaskScope.Joiner<T, R> joining = new StructuredJoiners.Adapted<>(joiner);
-      this.deadline = timeout == null ? null : new Deadline<>(joining, timeout);
+      // The JDK's timer fires some time after a timeout of zero, so a group given one is opened
+      // already spent: it starts no subtask, and its join throws Expired
+      boolean spent = timeout != null && (timeout.isZero() || timeout.isNegative());
+      this.deadline = timeout == null || spent ? null : new Deadline<>(joining, timeout);
+      StructuredTaskScope.Joiner<T, R> deciding =
+          spent ? new Spent<>(joining) : deadline == null ? joining : deadline;
       this.scope =
           StructuredTaskScope.open(
-              deadline == null ? joining : deadline,
+              deciding,
               config -> {
                 StructuredTaskScope.Configuration configured = config;
-                if (timeout != null) {
-                  configured = configured.withTimeout(timeout);
+                if (deadline != null) {
+                  configured = configured.withTimeout(deadline.timeout());
                 }
                 if (name != null) {
                   configured = configured.withName(name);
@@ -84,6 +90,29 @@ public final class StructuredScopeEngine implements ScopeEngine {
         // The JDK's scope closes, then objects that its owner forked and did not join. A group
         // may be closed without a join, as when a fork fails to start, so that is not an error
       }
+    }
+  }
+
+  /**
+   * The joiner of a group that had expired when it opened: it tells the joiner it stands for of
+   * each fork, cancels the scope so the fork never starts, and fails the join with {@code Expired}.
+   *
+   * @param joining the joiner the group was opened with
+   * @param <T> the type of values produced by subtasks
+   * @param <R> the type of the final result after joining
+   */
+  private record Spent<T extends @Nullable Object, R extends @Nullable Object>(
+      StructuredTaskScope.Joiner<T, R> joining) implements StructuredTaskScope.Joiner<T, R> {
+
+    @Override
+    public boolean onFork(StructuredTaskScope.Subtask<? extends T> subtask) {
+      joining.onFork(subtask);
+      return true;
+    }
+
+    @Override
+    public R result() throws Throwable {
+      throw new Expired();
     }
   }
 }

@@ -83,7 +83,7 @@ The README's [Run with Custom Parameters](../hkj-benchmarks/README.md#run-with-c
 
 The cold-start benchmarks run apart, with `./gradlew :hkj-benchmarks:jmhColdStart`, and the `jmh` task refuses a pattern that names them. The README's [Run the Cold-Start Benchmarks](../hkj-benchmarks/README.md#run-the-cold-start-benchmarks) section lists the properties that task takes, and how to read its bytes.
 
-For an option the task has no property for, such as another mode or a bigger heap, build the jar and run it directly. The jar's name carries the project's version, so the second line takes the newest jar in the folder.:
+For an option the task has no property for, such as another mode or a bigger heap, build the jar and run it directly. The jar's name carries the project's version, so the second line takes the newest jar in the folder:
 
 ```bash
 ./gradlew :hkj-benchmarks:jmhJar

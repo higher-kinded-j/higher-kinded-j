@@ -34,8 +34,8 @@ import org.jspecify.annotations.Nullable;
  * ScopeJoiner<String, Validated<List<Error>, List<String>>> accum =
  *     ScopeJoiner.accumulating(Error::fromException);
  *
- * // A new joiner for each run of a scope
- * ScopeEngine.Joiner<String, List<String>> forOneRun = joiner.joiner();
+ * // Give either to a Scope
+ * VTask<List<String>> joined = Scope.withJoiner(joiner).fork(task1()).fork(task2()).join();
  * }</pre>
  *
  * <h2>One ScopeJoiner, Many Scopes</h2>
@@ -199,7 +199,7 @@ final class FirstSuccessEitherJoiner<E, T>
 
       @Override
       public boolean onComplete(ScopeEngine.Subtask<? extends Either<E, T>> subtask) {
-        if (subtask.state() == ScopeEngine.Status.SUCCESS
+        if (subtask.status() == ScopeEngine.Status.SUCCESS
             && subtask.get().isRight()
             && winner.compareAndSet(null, subtask.get())) {
           return true; // the first Right cancels the remaining subtasks
@@ -222,7 +222,7 @@ final class FirstSuccessEitherJoiner<E, T>
         // by the time result() runs, but this keeps the contract explicit.
         synchronized (allSubtasks) {
           for (ScopeEngine.Subtask<? extends Either<E, T>> subtask : allSubtasks) {
-            if (subtask.state() == ScopeEngine.Status.FAILED) {
+            if (subtask.status() == ScopeEngine.Status.FAILED) {
               throw subtask.exception(); // with no winner, a defect outranks the typed channel
             }
             errors.add(subtask.get().getLeft());
@@ -265,7 +265,7 @@ final class AllSucceedJoiner<T> implements ScopeJoiner<T, List<T>> {
 
       @Override
       public boolean onComplete(ScopeEngine.Subtask<? extends T> subtask) {
-        return subtask.state() == ScopeEngine.Status.FAILED
+        return subtask.status() == ScopeEngine.Status.FAILED
             && first.compareAndSet(null, subtask.exception());
       }
 
@@ -333,7 +333,7 @@ final class FirstCompleteJoiner<T> implements ScopeJoiner<T, T> {
         if (subtask == null) {
           throw new IllegalStateException("No subtask completed");
         }
-        if (subtask.state() == ScopeEngine.Status.FAILED) {
+        if (subtask.status() == ScopeEngine.Status.FAILED) {
           throw subtask.exception();
         }
         return subtask.get();
@@ -389,7 +389,7 @@ final class AccumulatingJoiner<E, T> implements ScopeJoiner<T, Validated<List<E>
         // by the time result() runs, but this keeps the contract explicit.
         synchronized (allSubtasks) {
           for (ScopeEngine.Subtask<? extends T> subtask : allSubtasks) {
-            if (subtask.state() == ScopeEngine.Status.FAILED) {
+            if (subtask.status() == ScopeEngine.Status.FAILED) {
               errors.add(errorMapper.apply(subtask.exception()));
             } else if (subtask.get() == null) {
               // A hand-written task may still return null, which counts as a failure
@@ -401,9 +401,9 @@ final class AccumulatingJoiner<E, T> implements ScopeJoiner<T, Validated<List<E>
         }
 
         if (errors.isEmpty()) {
-          return Validated.valid(successes);
+          return Validated.valid(List.copyOf(successes));
         } else {
-          return Validated.invalid(errors);
+          return Validated.invalid(List.copyOf(errors));
         }
       }
     };

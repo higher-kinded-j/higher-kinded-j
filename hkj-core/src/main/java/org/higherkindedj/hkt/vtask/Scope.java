@@ -259,16 +259,15 @@ public final class Scope<T, R> {
    */
   public VTask<R> join() {
     return () -> {
-      try (var scope = ScopeEngine.current().<T, R>open(joiner.joiner(), timeout, name)) {
+      try (var scope =
+          ScopeEngine.current().<T, R>open(new OwnExpiry<>(joiner.joiner()), timeout, name)) {
         for (VTask<? extends T> task : tasks) {
           scope.fork(task.asCallable());
         }
         return scope.join();
+      } catch (SubtaskExpired subtasks) {
+        throw subtasks.expired;
       } catch (ScopeEngine.Expired e) {
-        if (timeout == null) {
-          // No timeout of this scope's, so the expiry is a subtask's own failure
-          throw e;
-        }
         TimeoutException timedOut = new TimeoutException("Scope timed out after " + timeout);
         timedOut.initCause(e);
         throw timedOut;
@@ -364,5 +363,48 @@ public final class Scope<T, R> {
    */
   public Maybe<Duration> getTimeout() {
     return timeout != null ? Maybe.just(timeout) : Maybe.nothing();
+  }
+
+  /**
+   * Keeps an {@code Expired} that the joiner throws, which is a subtask's own failure, apart from
+   * the one the engine throws when this scope's timeout expires.
+   *
+   * @param joining the joiner that decides
+   * @param <T> the type of values produced by subtasks
+   * @param <R> the type of the final result after joining
+   */
+  private record OwnExpiry<T, R>(ScopeEngine.Joiner<T, R> joining)
+      implements ScopeEngine.Joiner<T, R> {
+
+    @Override
+    public boolean onFork(ScopeEngine.Subtask<? extends T> subtask) {
+      return joining.onFork(subtask);
+    }
+
+    @Override
+    public boolean onComplete(ScopeEngine.Subtask<? extends T> subtask) {
+      return joining.onComplete(subtask);
+    }
+
+    @Override
+    public R result() throws Throwable {
+      try {
+        return joining.result();
+      } catch (ScopeEngine.Expired expired) {
+        throw new SubtaskExpired(expired);
+      }
+    }
+  }
+
+  /** Carries a subtask's own {@code Expired} out of the join, to be thrown as it is. */
+  private static final class SubtaskExpired extends Exception {
+    private static final long serialVersionUID = 1L;
+
+    private final ScopeEngine.Expired expired;
+
+    SubtaskExpired(ScopeEngine.Expired expired) {
+      super(null, expired, false, false);
+      this.expired = expired;
+    }
   }
 }

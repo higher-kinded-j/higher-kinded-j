@@ -12,9 +12,11 @@ import java.util.List;
 import java.util.ServiceLoader;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ForkJoinPool;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.higherkindedj.hkt.trymonad.Try;
 import org.higherkindedj.hkt.vtask.Par;
@@ -122,9 +124,9 @@ class StructuredScopeEngineTest {
                 });
         assertThat(group.join()).isNull();
 
-        assertThat(succeeded.state()).isEqualTo(Status.SUCCESS);
+        assertThat(succeeded.status()).isEqualTo(Status.SUCCESS);
         assertThat(succeeded.get()).isEqualTo("a");
-        assertThat(failing.state()).isEqualTo(Status.FAILED);
+        assertThat(failing.status()).isEqualTo(Status.FAILED);
         assertThat(failing.exception()).isInstanceOf(IOException.class);
       }
     }
@@ -149,7 +151,7 @@ class StructuredScopeEngineTest {
         Subtask<String> forked = group.fork(() -> "a");
 
         assertThat(group.join()).isEqualTo("refused");
-        assertThat(forked.state()).isEqualTo(Status.UNAVAILABLE);
+        assertThat(forked.status()).isEqualTo(Status.UNAVAILABLE);
       }
     }
 
@@ -229,24 +231,26 @@ class StructuredScopeEngineTest {
       int threads = ForkJoinPool.getCommonPoolParallelism();
       CountDownLatch blocked = new CountDownLatch(threads);
       CountDownLatch release = new CountDownLatch(1);
-      // The JDK's own timer fires on the common pool, so only the group's deadline subtask can
-      for (int i = 0; i < threads; i++) {
-        ForkJoinPool.commonPool()
-            .submit(
-                () -> {
-                  blocked.countDown();
-                  release.await();
-                  return null;
-                });
-      }
-      blocked.await();
       AtomicBoolean interrupted = new AtomicBoolean();
 
-      try (Group<@Nullable String, @Nullable Void> group =
-          ENGINE.open(Joiner.<@Nullable String>awaitAll(), Duration.ofMillis(20), null)) {
-        group.fork(() -> sleepUntilInterrupted(interrupted));
+      try {
+        // The JDK's own timer fires on the common pool, so only the group's deadline subtask can
+        for (int i = 0; i < threads; i++) {
+          ForkJoinPool.commonPool()
+              .submit(
+                  () -> {
+                    blocked.countDown();
+                    release.await();
+                    return null;
+                  });
+        }
+        blocked.await();
+        try (Group<@Nullable String, @Nullable Void> group =
+            ENGINE.open(Joiner.<@Nullable String>awaitAll(), Duration.ofMillis(20), null)) {
+          group.fork(() -> sleepUntilInterrupted(interrupted));
 
-        assertThatThrownBy(group::join).isInstanceOf(ScopeEngine.Expired.class);
+          assertThatThrownBy(group::join).isInstanceOf(ScopeEngine.Expired.class);
+        }
       } finally {
         release.countDown();
       }
@@ -254,17 +258,85 @@ class StructuredScopeEngineTest {
     }
 
     @Test
-    @DisplayName("the timeout expires a group whose subtasks have already completed")
+    @DisplayName("the last subtask to complete, once the owner is joining, ends a timed join")
+    void lastSubtaskEndsATimedJoin() throws Exception {
+      AtomicReference<@Nullable Thread> owner = new AtomicReference<>();
+      FutureTask<@Nullable Void> run =
+          new FutureTask<>(
+              () -> {
+                try (Group<String, @Nullable Void> group =
+                    ENGINE.open(Joiner.<String>awaitAll(), Duration.ofMinutes(1), null)) {
+                  group.fork(
+                      () -> {
+                        // The owner waits in join only after it has forked the deadline too
+                        while (owner.get().getState() != Thread.State.WAITING) {
+                          Thread.sleep(1);
+                        }
+                        return "done";
+                      });
+                  try {
+                    return group.join();
+                  } catch (Throwable t) {
+                    throw new AssertionError(t);
+                  }
+                }
+              });
+      Thread thread = Thread.ofPlatform().unstarted(run);
+      owner.set(thread);
+      thread.start();
+
+      assertThat(run.get(30, TimeUnit.SECONDS)).isNull();
+    }
+
+    @Test
+    @DisplayName("the JDK's timer expires a group whose subtasks have already completed")
     void expiresAfterItsSubtasks() throws Exception {
       Group<String, @Nullable Void> group =
-          ENGINE.open(Joiner.<String>awaitAll(), Duration.ofMillis(20), null);
+          ENGINE.open(Joiner.<String>awaitAll(), Duration.ofMillis(5), null);
       try (group) {
         group.fork(() -> "a");
-        // Past the timeout before the join, so the group has expired when the join looks
-        TimeUnit.MILLISECONDS.sleep(60);
+        // Well past the timeout before the join, so the group has expired when the join looks
+        TimeUnit.MILLISECONDS.sleep(100);
 
         assertThatThrownBy(group::join).isInstanceOf(ScopeEngine.Expired.class);
       }
+    }
+
+    @Test
+    @DisplayName(
+        "a timeout of zero or less tells the joiner of each fork, starts none, and expires")
+    void zeroTimeoutIsSpent() {
+      AtomicBoolean ran = new AtomicBoolean();
+      AtomicInteger forked = new AtomicInteger();
+      Joiner<String, String> counting =
+          new Joiner<>() {
+            @Override
+            public boolean onFork(Subtask<? extends String> subtask) {
+              forked.incrementAndGet();
+              return false;
+            }
+
+            @Override
+            public String result() {
+              return "joined";
+            }
+          };
+
+      for (Duration timeout : new Duration[] {Duration.ZERO, Duration.ofMillis(-1)}) {
+        try (Group<String, String> group = ENGINE.open(counting, timeout, "spent")) {
+          Subtask<String> subtask =
+              group.fork(
+                  () -> {
+                    ran.set(true);
+                    return "a";
+                  });
+
+          assertThatThrownBy(group::join).isInstanceOf(ScopeEngine.Expired.class);
+          assertThat(subtask.status()).isEqualTo(Status.UNAVAILABLE);
+        }
+      }
+      assertThat(forked).hasValue(2);
+      assertThat(ran).isFalse();
     }
   }
 

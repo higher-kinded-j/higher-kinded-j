@@ -12,7 +12,7 @@ import org.higherkindedj.hkt.vtask.ScopeJoiner;
  * {@code StructuredTaskScope} opened by hand. The page {@code {{#include}}}s the anchored region,
  * and {@code StructuredScopeEngineTest} holds its claim.
  */
-@SuppressWarnings("preview")
+@SuppressWarnings("preview") // StructuredTaskScope is a preview API in JDK 25
 final class StructuredBook {
 
   private StructuredBook() {}

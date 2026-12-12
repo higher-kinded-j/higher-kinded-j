@@ -41,6 +41,11 @@ import org.jspecify.annotations.Nullable;
  *   <li>A group is cancelled when its joiner asks, when its owner is interrupted in {@link
  *       Group#join()}, when its timeout expires, and when it is closed. Cancelling interrupts the
  *       subtasks still running, and no subtask starts afterwards.
+ *   <li>A subtask sees the forking thread's binding, at the moment of the fork, of every key
+ *       registered with {@link org.higherkindedj.hkt.propagation.ContextPropagation}. An engine
+ *       that does not inherit bindings forks what {@link
+ *       org.higherkindedj.hkt.propagation.ContextPropagation#carrying} gives; an engine may let a
+ *       subtask see more.
  * </ul>
  */
 public interface ScopeEngine {
@@ -71,7 +76,7 @@ public interface ScopeEngine {
      *
      * @return the subtask's status
      */
-    Status state();
+    Status status();
 
     /**
      * The value the subtask returned.
@@ -92,7 +97,8 @@ public interface ScopeEngine {
 
   /**
    * Decides when a group is cancelled, and its result. A joiner holds one group's state, so each
-   * group is opened with a joiner of its own.
+   * group is opened with a joiner of its own. An engine may hand a joiner a different object for
+   * one subtask on each call, so compare subtasks with {@code equals}.
    *
    * @param <T> the type of values the subtasks produce
    * @param <R> the type of the joined result
@@ -123,7 +129,7 @@ public interface ScopeEngine {
 
     /**
      * The group's result, called once on the owner's thread when {@link Group#join()} stops
-     * waiting, unless the timeout expired first.
+     * waiting, unless the join was interrupted or the timeout expired first.
      *
      * @return the result
      * @throws Throwable the failure the join is to throw, as it is
@@ -141,7 +147,8 @@ public interface ScopeEngine {
       return new Joiner<>() {
         @Override
         public boolean onComplete(Subtask<? extends T> subtask) {
-          return subtask.state() == Status.FAILED && first.compareAndSet(null, subtask.exception());
+          return subtask.status() == Status.FAILED
+              && first.compareAndSet(null, subtask.exception());
         }
 
         @Override
@@ -178,7 +185,7 @@ public interface ScopeEngine {
       return new Joiner<>() {
         @Override
         public boolean onComplete(Subtask<? extends T> subtask) {
-          if (subtask.state() == Status.SUCCESS) {
+          if (subtask.status() == Status.SUCCESS) {
             return success.compareAndSet(null, subtask);
           }
           failure.compareAndSet(null, subtask.exception());
@@ -202,7 +209,7 @@ public interface ScopeEngine {
   }
 
   /**
-   * Thrown by {@link Group#join()} when the group's own timeout expired before its joiner decided.
+   * Thrown by {@link Group#join()} when the group's own timeout expired before the join returned.
    */
   final class Expired extends TimeoutException {
     private static final long serialVersionUID = 1L;
@@ -225,9 +232,10 @@ public interface ScopeEngine {
     /**
      * Forks a subtask, which starts on a thread of its own unless the group is cancelled.
      *
-     * @param task what the subtask runs
+     * @param task what the subtask runs; must not be null
      * @param <U> the type of the subtask's value
      * @return the subtask
+     * @throws NullPointerException if {@code task} is null
      * @throws IllegalStateException if the group is joined or closed
      */
     <U extends T> Subtask<U> fork(Callable<? extends U> task);
@@ -237,7 +245,7 @@ public interface ScopeEngine {
      * result. Call it once.
      *
      * @return the joiner's result
-     * @throws Expired if the group's timeout expired before its joiner decided
+     * @throws Expired if the group's timeout expired before the join gave its result
      * @throws InterruptedException if the owner is interrupted while it waits, which cancels the
      *     group
      * @throws IllegalStateException if the group is joined or closed
@@ -258,7 +266,7 @@ public interface ScopeEngine {
    *
    * @param joiner the joiner, which no other group has used
    * @param timeout how long the group may run before it is cancelled and its join throws {@link
-   *     Expired}, or null for no limit; zero or less expires at once
+   *     Expired}, or null for no limit; zero or less expires at once, and starts no subtask
    * @param name a name for the group, which a thread dump shows, or null
    * @param <T> the type of values the subtasks produce
    * @param <R> the type of the joined result

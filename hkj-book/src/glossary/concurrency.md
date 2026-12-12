@@ -202,7 +202,7 @@ Resource<Lock> lock = Resource.make(
 
 ## Scope
 
-**Definition:** A fluent builder for structured concurrent computations in Higher-Kinded-J. Scope wraps Java's `StructuredTaskScope` with functional result handling, providing factory methods for common joining strategies. The `VTask` from `join()` can run any number of times, and each run joins only its own subtasks.
+**Definition:** A fluent builder for structured concurrent computations in Higher-Kinded-J. Scope gives structured concurrency functional result handling, providing factory methods for common joining strategies. The `VTask` from `join()` can run any number of times, and each run joins only its own subtasks.
 
 **Factory Methods:**
 | Method | Behaviour |
@@ -321,7 +321,7 @@ Scope.<Result>allSucceed()
 // Guaranteed: both tasks complete before we continue
 ```
 
-**Preview API Notice:** Structured concurrency APIs in Java (JEP 505/525) are currently in preview. The `Scope` and `ScopeJoiner` abstractions in Higher-Kinded-J provide a buffer against potential API changes whilst the feature stabilises, expected in a near-future Java release.
+**No preview feature needed:** `Scope` and `ScopeJoiner` run on virtual threads through Higher-Kinded-J's own engine. Java's structured concurrency API (JEP 505/525) is in preview; the opt-in `hkj-structured-jdk25` module runs them on it, on JDK 25 with `--enable-preview`.
 
 **Related:** [Scope](#scope), [ScopeJoiner](#scopejoiner), [Virtual Thread](#virtual-thread)
 

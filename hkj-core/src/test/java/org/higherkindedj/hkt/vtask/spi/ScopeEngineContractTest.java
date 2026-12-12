@@ -34,7 +34,7 @@ class ScopeEngineContractTest {
   private static <T> Subtask<T> failed(Throwable failure) {
     return new Subtask<>() {
       @Override
-      public Status state() {
+      public Status status() {
         return Status.FAILED;
       }
 
@@ -89,9 +89,9 @@ class ScopeEngineContractTest {
                 });
         group.join();
 
-        assertThat(succeeded.state()).isEqualTo(Status.SUCCESS);
+        assertThat(succeeded.status()).isEqualTo(Status.SUCCESS);
         assertThat(succeeded.get()).isEqualTo("a");
-        assertThat(failing.state()).isEqualTo(Status.FAILED);
+        assertThat(failing.status()).isEqualTo(Status.FAILED);
         assertThat(failing.exception()).isInstanceOf(IOException.class);
         assertThatThrownBy(succeeded::exception).isInstanceOf(IllegalStateException.class);
         assertThatThrownBy(failing::get).isInstanceOf(IllegalStateException.class);
@@ -144,21 +144,45 @@ class ScopeEngineContractTest {
                 });
 
         assertThat(group.join()).isEqualTo("refused");
-        assertThat(forked.state()).isEqualTo(Status.UNAVAILABLE);
+        assertThat(forked.status()).isEqualTo(Status.UNAVAILABLE);
       }
       assertThat(ran).isFalse();
     }
 
     @Test
-    @DisplayName("a timeout of zero or less expires at once")
+    @DisplayName(
+        "a timeout of zero or less expires at once, with or without forks, and starts none")
     void zeroTimeoutExpiresAtOnce() {
+      AtomicBoolean ran = new AtomicBoolean();
+
       for (Duration timeout : new Duration[] {Duration.ZERO, Duration.ofMillis(-1)}) {
         try (Group<String, @Nullable Void> group =
             ENGINE.open(Joiner.<String>awaitAll(), timeout, null)) {
-          group.fork(() -> "a");
+          Subtask<String> forked =
+              group.fork(
+                  () -> {
+                    ran.set(true);
+                    return "a";
+                  });
 
           assertThatThrownBy(group::join).isInstanceOf(ScopeEngine.Expired.class);
+          assertThat(forked.status()).isEqualTo(Status.UNAVAILABLE);
         }
+        try (Group<String, @Nullable Void> unforked =
+            ENGINE.open(Joiner.<String>awaitAll(), timeout, null)) {
+          assertThatThrownBy(unforked::join).isInstanceOf(ScopeEngine.Expired.class);
+        }
+      }
+      assertThat(ran).isFalse();
+    }
+
+    @Test
+    @DisplayName("a null task is refused, and the group stays usable")
+    void nullTaskIsRefused() throws Throwable {
+      try (Group<String, @Nullable Void> group = ENGINE.open()) {
+        assertThatThrownBy(() -> group.fork(null)).isInstanceOf(NullPointerException.class);
+
+        assertThat(group.join()).isNull();
       }
     }
 
@@ -280,7 +304,7 @@ class ScopeEngineContractTest {
   class Bindings {
 
     @Test
-    @DisplayName("a fork sees every registered key the forking thread has bound, and no other")
+    @DisplayName("a fork sees every registered key the forking thread has bound")
     void carriesEveryBoundKey() throws Exception {
       String seen =
           ScopedValue.where(RequestContext.TRACE_ID, "req-7")

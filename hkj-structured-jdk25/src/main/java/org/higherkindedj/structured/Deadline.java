@@ -17,7 +17,8 @@ import org.jspecify.annotations.Nullable;
  * @param <R> the type of the final result after joining
  */
 @SuppressWarnings("preview") // StructuredTaskScope is a preview API in JDK 25
-final class Deadline<T, R> implements StructuredTaskScope.Joiner<T, R> {
+final class Deadline<T extends @Nullable Object, R extends @Nullable Object>
+    implements StructuredTaskScope.Joiner<T, R> {
 
   private final StructuredTaskScope.Joiner<T, R> joining;
   private final Duration timeout;
@@ -31,6 +32,10 @@ final class Deadline<T, R> implements StructuredTaskScope.Joiner<T, R> {
   Deadline(StructuredTaskScope.Joiner<T, R> joining, Duration timeout) {
     this.joining = joining;
     this.timeout = timeout;
+  }
+
+  Duration timeout() {
+    return timeout;
   }
 
   void fork(StructuredTaskScope<T, R> scope) {

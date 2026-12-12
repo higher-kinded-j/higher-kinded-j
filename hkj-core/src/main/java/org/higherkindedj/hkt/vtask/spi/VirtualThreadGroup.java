@@ -40,52 +40,38 @@ final class VirtualThreadGroup<T extends @Nullable Object, R extends @Nullable O
   private static final int CANCELLED = 1;
   private static final int EXPIRED = 2;
 
+  // Starts a subtask's thread, when its group has no name
+  private static final ThreadFactory UNNAMED = Thread.ofVirtual().factory();
+
+  // Whichever caller's timeout starts the timer's thread, the thread takes none of that caller's
+  // inheritable values, class loader or priority
+  private static final ThreadFactory TIMER_PLATFORM =
+      Thread.ofPlatform()
+          .daemon()
+          .name("hkj-scope-timer")
+          .priority(Thread.NORM_PRIORITY)
+          .inheritInheritableThreadLocals(false)
+          .factory();
+
+  static Thread timerThread(Runnable runnable) {
+    Thread thread = TIMER_PLATFORM.newThread(runnable);
+    thread.setContextClassLoader(VirtualThreadGroup.class.getClassLoader());
+    return thread;
+  }
+
   private static ScheduledThreadPoolExecutor timer() {
-    // Whichever caller first opens a timed group starts the thread: it takes none of that
-    // caller's inheritable values, class loader or priority
-    ThreadFactory platform =
-        Thread.ofPlatform()
-            .daemon()
-            .name("hkj-scope-timer")
-            .priority(Thread.NORM_PRIORITY)
-            .inheritInheritableThreadLocals(false)
-            .factory();
-    ClassLoader library = VirtualThreadGroup.class.getClassLoader();
     ScheduledThreadPoolExecutor executor =
-        new ScheduledThreadPoolExecutor(
-            1,
-            runnable -> {
-              Thread thread = platform.newThread(runnable);
-              thread.setContextClassLoader(library);
-              return thread;
-            });
+        new ScheduledThreadPoolExecutor(1, VirtualThreadGroup::timerThread);
     executor.setRemoveOnCancelPolicy(true);
+    // With no timeout pending the thread ends, so it does not outlive a library that is unloaded
+    executor.setKeepAliveTime(10, TimeUnit.SECONDS);
+    executor.allowCoreThreadTimeOut(true);
     return executor;
-  }
-
-  private static <U extends @Nullable Object> Callable<? extends U> carrying(
-      Callable<? extends U> task) {
-    ScopedValue.Carrier carrier = null;
-    for (ScopedValue<?> key : ContextPropagation.keys()) {
-      if (key.isBound()) {
-        carrier = bound(carrier, key);
-      }
-    }
-    if (carrier == null) {
-      return task;
-    }
-    ScopedValue.Carrier carried = carrier;
-    return () -> carried.call(task::call);
-  }
-
-  private static <V> ScopedValue.Carrier bound(
-      ScopedValue.@Nullable Carrier carrier, ScopedValue<V> key) {
-    return carrier == null ? ScopedValue.where(key, key.get()) : carrier.where(key, key.get());
   }
 
   private final Joiner<? super T, ? extends R> joiner;
   private final Thread owner = Thread.currentThread();
-  private final @Nullable String name;
+  private final ThreadFactory threads;
   // Added to by the owner, and read by whoever stops the group, both holding its monitor
   private final List<Fork<? extends T>> forks = new ArrayList<>();
   private final AtomicInteger running = new AtomicInteger();
@@ -97,8 +83,17 @@ final class VirtualThreadGroup<T extends @Nullable Object, R extends @Nullable O
 
   VirtualThreadGroup(
       Joiner<? super T, ? extends R> joiner, @Nullable Duration timeout, @Nullable String name) {
+    this(
+        joiner,
+        timeout,
+        name == null ? UNNAMED : Thread.ofVirtual().name(name + "/fork-", 1).factory());
+  }
+
+  // Package-private for testing with threads of the test's own
+  VirtualThreadGroup(
+      Joiner<? super T, ? extends R> joiner, @Nullable Duration timeout, ThreadFactory threads) {
     this.joiner = joiner;
-    this.name = name;
+    this.threads = threads;
     if (timeout != null) {
       if (timeout.isZero() || timeout.isNegative()) {
         state.set(EXPIRED);
@@ -117,24 +112,31 @@ final class VirtualThreadGroup<T extends @Nullable Object, R extends @Nullable O
     if (joined || closed) {
       throw new IllegalStateException("the group is already joined or closed");
     }
-    Fork<U> fork = new Fork<>(carrying(task));
+    Fork<U> fork = new Fork<>(ContextPropagation.carrying(task));
     if (joiner.onFork(fork)) {
       stop(CANCELLED);
     }
-    boolean started = false;
+    boolean starting = false;
     synchronized (forks) {
       if (state.get() == OPEN) {
+        fork.thread = threads.newThread(fork);
         running.incrementAndGet();
-        fork.thread =
-            name == null
-                ? Thread.ofVirtual().unstarted(fork)
-                : Thread.ofVirtual().name(name + "/fork-" + (forks.size() + 1)).unstarted(fork);
         forks.add(fork);
-        started = true;
+        starting = true;
       }
     }
-    if (started) {
-      fork.thread.start();
+    if (starting) {
+      try {
+        fork.thread.start();
+      } catch (Throwable notStarted) {
+        // No thread will ever report this fork ended, so it is taken back before the failure goes
+        // on
+        synchronized (forks) {
+          forks.remove(fork);
+        }
+        running.decrementAndGet();
+        throw notStarted;
+      }
     }
     return fork;
   }
@@ -227,8 +229,8 @@ final class VirtualThreadGroup<T extends @Nullable Object, R extends @Nullable O
   private final class Fork<U extends T> implements Subtask<U>, Runnable {
     private final Callable<? extends U> task;
 
-    // Set by the owner, holding the forks' monitor, before the fork joins the list
-    @SuppressWarnings("NullAway.Init") // a fork that never starts has no thread, and none reads it
+    // Set by the owner, holding the forks' monitor, before the fork joins the list. A fork that
+    // never starts has none, and nothing reads it.
     private Thread thread;
 
     private volatile Status state = Status.UNAVAILABLE;
@@ -252,12 +254,12 @@ final class VirtualThreadGroup<T extends @Nullable Object, R extends @Nullable O
     }
 
     @Override
-    public Status state() {
+    public Status status() {
       return state;
     }
 
     @Override
-    @SuppressWarnings("NullAway") // null is a value when U admits it
+    @SuppressWarnings("NullableProblems") // null is a value when U admits it
     public U get() {
       if (state != Status.SUCCESS) {
         throw new IllegalStateException("the subtask has no result: " + state);

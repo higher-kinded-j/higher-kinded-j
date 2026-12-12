@@ -72,7 +72,8 @@ class NullMarkedPackageRules {
     assertTrue(
         scanned.contains("org.higherkindedj.hkt.either")
             && scanned.contains("org.higherkindedj.hkt")
-            && scanned.contains("org.higherkindedj.hkt.assertions"),
+            && scanned.contains("org.higherkindedj.hkt.assertions")
+            && scanned.contains("org.higherkindedj.structured"),
         "The scan did not find the hkj-core, hkj-api, hkj-test and hkj-structured-jdk25 packages under "
             + SOURCE_ROOTS);
 

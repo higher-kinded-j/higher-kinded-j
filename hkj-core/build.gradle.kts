@@ -59,7 +59,11 @@ val testCountry = testLocale.substringAfter('_', "")
 
 // -PscopeEngine=structured runs the suite on the StructuredTaskScope engine, which needs the
 // preview flag; with no property it runs on the default engine, with none.
-val structuredEngine = providers.gradleProperty("scopeEngine").orNull == "structured"
+val scopeEngine = providers.gradleProperty("scopeEngine").orNull
+require(scopeEngine == null || scopeEngine == "structured") {
+  "-PscopeEngine=$scopeEngine names no engine: give structured, or leave the property out"
+}
+val structuredEngine = scopeEngine == "structured"
 if (structuredEngine) {
   dependencies { testRuntimeOnly(project(":hkj-structured-jdk25")) }
 }
@@ -68,7 +72,15 @@ tasks.test {
   useJUnitPlatform()
   if (structuredEngine) {
     jvmArgs("--enable-preview")
+    // EnginesTest fails a run that was meant for this engine and fell back to the default one
+    systemProperty(
+        "hkj.test.expectedEngine", "org.higherkindedj.structured.StructuredScopeEngine")
   }
+  // NullMarkedPackageRules reads this module's sources, which are not on the test class path
+  inputs
+      .dir(rootProject.file("hkj-structured-jdk25/src/main/java"))
+      .withPropertyName("structuredSources")
+      .withPathSensitivity(PathSensitivity.RELATIVE)
   finalizedBy(tasks.jacocoTestReport)
   // Headroom for large-N stack-safety stress tests (e.g. 200,000-element traversals).
   maxHeapSize = "1g"

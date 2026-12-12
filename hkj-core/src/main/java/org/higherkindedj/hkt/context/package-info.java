@@ -24,8 +24,8 @@
  * <h2>Key Features</h2>
  *
  * <ul>
- *   <li><b>Thread-Safe Propagation:</b> Values bound in a parent thread are automatically visible
- *       to child virtual threads forked within the same scope
+ *   <li><b>Thread-Safe Propagation:</b> A value bound in a parent thread is visible to the tasks
+ *       {@code Par} and {@code Scope} fork from it, for each registered key
  *   <li><b>Composability:</b> Full support for {@code map}, {@code flatMap}, and integration with
  *       Higher-Kinded-J type classes
  *   <li><b>Error Handling:</b> Built-in support for recovery and error transformation

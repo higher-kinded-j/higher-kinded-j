@@ -25,7 +25,6 @@ import org.higherkindedj.hkt.vtask.VTask;
  * <p>All channels are notified in parallel for each alert. If any channel fails, the dispatch for
  * that alert fails fast.
  */
-@SuppressWarnings("preview")
 public class AlertDispatcher {
 
   private final List<AlertChannel> channels;

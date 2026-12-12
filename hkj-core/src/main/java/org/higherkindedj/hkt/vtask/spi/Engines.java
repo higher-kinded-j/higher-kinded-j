@@ -47,12 +47,12 @@ final class Engines {
         throw new IllegalStateException(
             "The ScopeEngine provided on the class path or module path could not be loaded on Java "
                 + Runtime.version().feature()
-                + ": "
+                + " ("
                 + failure
-                + ". If it is hkj-structured-jdk25, that module runs only on JDK 25 with"
-                + " --enable-preview: add the flag, or remove the module. -D"
+                + "). If it is hkj-structured-jdk25, that module runs only on JDK 25 with"
+                + " --enable-preview: run on JDK 25 with the flag, or remove the module. Or set -D"
                 + PROPERTY
-                + "=virtual runs the default engine whatever is provided.",
+                + "=virtual to run the default engine with the module still present.",
             failure);
       }
     }

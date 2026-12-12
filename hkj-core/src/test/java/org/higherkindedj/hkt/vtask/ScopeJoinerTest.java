@@ -4,6 +4,7 @@ package org.higherkindedj.hkt.vtask;
 
 import static org.assertj.core.api.Assertions.*;
 
+import java.io.IOException;
 import java.util.List;
 import org.higherkindedj.hkt.either.Either;
 import org.higherkindedj.hkt.validated.Validated;
@@ -12,7 +13,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
-/** Test suite for ScopeJoiner - the hybrid wrapper around Java 25's ScopeEngine.Joiner. */
+/** Test suite for ScopeJoiner - a joining policy that builds a ScopeEngine.Joiner for each run. */
 @DisplayName("ScopeJoiner<T, R> Test Suite")
 class ScopeJoinerTest {
 
@@ -73,7 +74,6 @@ class ScopeJoinerTest {
 
     @Test
     @DisplayName("collects all successful results")
-    @SuppressWarnings("preview")
     void collectsAllSuccessfulResults() throws Throwable {
       ScopeJoiner<String, List<String>> joiner = ScopeJoiner.allSucceed();
 
@@ -90,7 +90,6 @@ class ScopeJoinerTest {
 
     @Test
     @DisplayName("fails if any task fails")
-    @SuppressWarnings("preview")
     void failsIfAnyTaskFails() {
       ScopeJoiner<String, List<String>> joiner = ScopeJoiner.allSucceed();
 
@@ -106,7 +105,8 @@ class ScopeJoinerTest {
                   scope.join();
                 }
               })
-          .isInstanceOf(Throwable.class);
+          .isInstanceOf(RuntimeException.class)
+          .hasMessage("task failed");
     }
   }
 
@@ -116,7 +116,6 @@ class ScopeJoinerTest {
 
     @Test
     @DisplayName("returns first successful result")
-    @SuppressWarnings("preview")
     void returnsFirstSuccessfulResult() throws Throwable {
       ScopeJoiner<String, String> joiner = ScopeJoiner.anySucceed();
 
@@ -137,7 +136,6 @@ class ScopeJoinerTest {
 
     @Test
     @DisplayName("fails if all tasks fail")
-    @SuppressWarnings("preview")
     void failsIfAllTasksFail() {
       ScopeJoiner<String, String> joiner = ScopeJoiner.anySucceed();
 
@@ -156,7 +154,8 @@ class ScopeJoinerTest {
                   scope.join();
                 }
               })
-          .isInstanceOf(Throwable.class);
+          .isInstanceOf(RuntimeException.class)
+          .hasMessageMatching("error[12]");
     }
   }
 
@@ -166,7 +165,6 @@ class ScopeJoinerTest {
 
     @Test
     @DisplayName("returns first completed result (success)")
-    @SuppressWarnings("preview")
     void returnsFirstCompletedSuccess() throws Throwable {
       ScopeJoiner<String, String> joiner = ScopeJoiner.firstComplete();
 
@@ -186,7 +184,6 @@ class ScopeJoinerTest {
 
     @Test
     @DisplayName("returns first completed result (failure)")
-    @SuppressWarnings("preview")
     void returnsFirstCompletedFailure() {
       ScopeJoiner<String, String> joiner = ScopeJoiner.firstComplete();
 
@@ -206,13 +203,12 @@ class ScopeJoinerTest {
                   scope.join();
                 }
               })
-          .isInstanceOf(Throwable.class)
+          .isInstanceOf(RuntimeException.class)
           .hasMessageContaining("fast failure");
     }
 
     @Test
     @DisplayName("throws if no subtask completed")
-    @SuppressWarnings("preview")
     void throwsIfNoSubtaskCompleted() {
       ScopeJoiner<String, String> joiner = ScopeJoiner.firstComplete();
 
@@ -223,13 +219,12 @@ class ScopeJoinerTest {
                   scope.join();
                 }
               })
-          .isInstanceOf(Throwable.class)
+          .isInstanceOf(IllegalStateException.class)
           .hasMessageContaining("No subtask completed");
     }
 
     @Test
     @DisplayName("result() returns success value directly")
-    @SuppressWarnings("preview")
     void resultReturnsSuccessValueDirectly() throws Throwable {
       ScopeEngine.Joiner<String, String> joiner = ScopeJoiner.<String>firstComplete().joiner();
 
@@ -245,7 +240,6 @@ class ScopeJoinerTest {
 
     @Test
     @DisplayName("result() throws on failure")
-    @SuppressWarnings("preview")
     void resultThrowsOnFailure() throws Throwable {
       ScopeEngine.Joiner<String, String> joiner = ScopeJoiner.<String>firstComplete().joiner();
 
@@ -269,7 +263,6 @@ class ScopeJoinerTest {
 
     @Test
     @DisplayName("the first completion cancels the scope, and a later one does not displace it")
-    @SuppressWarnings("preview")
     void firstCompletionCancelsTheScope() throws Throwable {
       // Subtask is a sealed type, so we obtain real, already-completed ones from a throwaway,
       // fully-joined scope rather than stubbing them.
@@ -293,7 +286,6 @@ class ScopeJoinerTest {
 
     @Test
     @DisplayName("a first completion that failed cancels the scope too")
-    @SuppressWarnings("preview")
     void aFirstCompletionThatFailedCancelsTheScope() throws Throwable {
       ScopeEngine.Subtask<String> failed;
       try (var scope = ScopeEngine.current().open(ScopeEngine.Joiner.<String>awaitAll())) {
@@ -318,7 +310,6 @@ class ScopeJoinerTest {
 
     @Test
     @DisplayName("a second successful subtask does not overwrite the winner (deterministic)")
-    @SuppressWarnings("preview")
     void secondSuccessDoesNotOverwriteWinner() throws Throwable {
       // Subtask is a sealed type, so we obtain real, already-completed Rights from a throwaway,
       // fully-joined scope rather than stubbing them.
@@ -346,7 +337,6 @@ class ScopeJoinerTest {
 
     @Test
     @DisplayName("a Left does not end the race, so a later Right still wins (deterministic)")
-    @SuppressWarnings("preview")
     void leftDoesNotEndTheRace() throws Throwable {
       ScopeEngine.Subtask<Either<String, String>> left;
       ScopeEngine.Subtask<Either<String, String>> right;
@@ -373,7 +363,6 @@ class ScopeJoinerTest {
 
     @Test
     @DisplayName("returns Valid when all tasks succeed")
-    @SuppressWarnings("preview")
     void returnsValidWhenAllSucceed() throws Throwable {
       ScopeJoiner<String, Validated<List<String>, List<String>>> joiner =
           ScopeJoiner.accumulating(Throwable::getMessage);
@@ -391,7 +380,6 @@ class ScopeJoinerTest {
 
     @Test
     @DisplayName("returns Invalid with all errors when some tasks fail")
-    @SuppressWarnings("preview")
     void returnsInvalidWithAllErrors() throws Throwable {
       ScopeJoiner<String, Validated<List<String>, List<String>>> joiner =
           ScopeJoiner.accumulating(Throwable::getMessage);
@@ -416,7 +404,6 @@ class ScopeJoinerTest {
 
     @Test
     @DisplayName("returns Invalid when all tasks fail")
-    @SuppressWarnings("preview")
     void returnsInvalidWhenAllTasksFail() throws Throwable {
       ScopeJoiner<String, Validated<List<String>, List<String>>> joiner =
           ScopeJoiner.accumulating(Throwable::getMessage);
@@ -440,7 +427,6 @@ class ScopeJoinerTest {
 
     @Test
     @DisplayName("applies error mapper to exceptions")
-    @SuppressWarnings("preview")
     void appliesErrorMapperToExceptions() throws Throwable {
       record ErrorInfo(String message, String type) {}
 
@@ -470,7 +456,6 @@ class ScopeJoinerTest {
 
     @Test
     @DisplayName("result() returns Valid directly when called on joiner")
-    @SuppressWarnings("preview")
     void resultReturnsValidDirectly() throws Throwable {
       ScopeEngine.Joiner<String, Validated<List<String>, List<String>>> joiner =
           ScopeJoiner.<String, String>accumulating(Throwable::getMessage).joiner();
@@ -488,7 +473,6 @@ class ScopeJoinerTest {
 
     @Test
     @DisplayName("result() returns Invalid directly when called on joiner")
-    @SuppressWarnings("preview")
     void resultReturnsInvalidDirectly() throws Throwable {
       ScopeEngine.Joiner<String, Validated<List<String>, List<String>>> joiner =
           ScopeJoiner.<String, String>accumulating(Throwable::getMessage).joiner();
@@ -530,7 +514,6 @@ class ScopeJoinerTest {
 
     @Test
     @DisplayName("two scopes opened from one ScopeJoiner each join their own subtasks")
-    @SuppressWarnings("preview")
     void twoScopesEachJoinTheirOwnSubtasks() throws Throwable {
       ScopeJoiner<String, List<String>> joiner = ScopeJoiner.allSucceed();
       List<String> first;
@@ -547,6 +530,61 @@ class ScopeJoinerTest {
 
       assertThat(first).containsExactly("first");
       assertThat(second).containsExactly("second");
+    }
+  }
+
+  @Nested
+  @DisplayName("what a joiner keeps and gives")
+  class WhatAJoinerKeeps {
+
+    private static <T> ScopeEngine.Subtask<T> failed(Throwable failure) {
+      return new ScopeEngine.Subtask<>() {
+        @Override
+        public ScopeEngine.Status status() {
+          return ScopeEngine.Status.FAILED;
+        }
+
+        @Override
+        public T get() {
+          throw new IllegalStateException();
+        }
+
+        @Override
+        public Throwable exception() {
+          return failure;
+        }
+      };
+    }
+
+    @Test
+    @DisplayName("allSucceed keeps the first failure when a second arrives")
+    void allSucceedKeepsTheFirstFailure() {
+      IOException first = new IOException("first");
+      ScopeEngine.Joiner<String, List<String>> joiner = ScopeJoiner.<String>allSucceed().joiner();
+
+      assertThat(joiner.onComplete(failed(first))).isTrue();
+      assertThat(joiner.onComplete(failed(new IOException("second")))).isFalse();
+      assertThatThrownBy(joiner::result).isSameAs(first);
+    }
+
+    @Test
+    @DisplayName("accumulating gives lists the caller cannot change")
+    void accumulatingGivesUnmodifiableLists() {
+      Validated<List<String>, List<String>> valid =
+          Scope.<String, String>accumulating(Throwable::getMessage)
+              .fork(VTask.succeed("a"))
+              .join()
+              .run();
+      Validated<List<String>, List<String>> invalid =
+          Scope.<String, String>accumulating(Throwable::getMessage)
+              .fork(VTask.fail(new IOException("down")))
+              .join()
+              .run();
+
+      assertThatThrownBy(() -> valid.fold(errors -> errors, values -> values).add("b"))
+          .isInstanceOf(UnsupportedOperationException.class);
+      assertThatThrownBy(() -> invalid.fold(errors -> errors, values -> values).add("up"))
+          .isInstanceOf(UnsupportedOperationException.class);
     }
   }
 }

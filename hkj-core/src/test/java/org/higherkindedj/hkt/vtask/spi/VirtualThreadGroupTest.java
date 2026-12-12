@@ -3,9 +3,10 @@
 package org.higherkindedj.hkt.vtask.spi;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.atomic.AtomicReference;
 import org.higherkindedj.hkt.vtask.spi.ScopeEngine.Group;
 import org.higherkindedj.hkt.vtask.spi.ScopeEngine.Joiner;
@@ -66,56 +67,74 @@ class VirtualThreadGroupTest {
   }
 
   @Test
-  @DisplayName("a group that has expired starts no subtask")
-  void expiredGroupStartsNothing() {
-    AtomicBoolean ran = new AtomicBoolean();
+  @DisplayName("a fork does not see a binding of a key nobody registered")
+  void unregisteredKeyIsUnbound() throws Throwable {
+    ScopedValue<String> unregistered = ScopedValue.newInstance();
 
-    try (Group<String, @Nullable Void> group =
-        ENGINE.open(Joiner.<String>awaitAll(), Duration.ZERO, null)) {
-      Subtask<String> forked =
-          group.fork(
-              () -> {
-                ran.set(true);
-                return "a";
-              });
+    Boolean bound =
+        ScopedValue.where(unregistered, "left behind")
+            .call(
+                () -> {
+                  try (Group<Boolean, @Nullable Void> group = ENGINE.open()) {
+                    Subtask<Boolean> forked = group.fork(unregistered::isBound);
+                    try {
+                      group.join();
+                    } catch (Throwable t) {
+                      throw new AssertionError(t);
+                    }
+                    return forked.get();
+                  }
+                });
 
-      assertThat(forked.state()).isEqualTo(ScopeEngine.Status.UNAVAILABLE);
-    }
-    assertThat(ran).isFalse();
+    assertThat(bound).isFalse();
   }
 
   @Test
-  @DisplayName("the timer thread takes nothing from the caller that first times a group")
-  void timerThreadIsItsOwn() throws Throwable {
+  @DisplayName("a fork whose thread cannot start is taken back, so closing does not wait for it")
+  void forkThatCannotStartIsTakenBack() throws Throwable {
+    // A thread that has already run cannot be started again
+    ThreadFactory spent =
+        runnable -> {
+          Thread thread = Thread.ofVirtual().start(() -> {});
+          try {
+            thread.join();
+          } catch (InterruptedException e) {
+            throw new AssertionError(e);
+          }
+          return thread;
+        };
+
+    try (VirtualThreadGroup<String, @Nullable Void> group =
+        new VirtualThreadGroup<>(Joiner.<String>awaitAll(), null, spent)) {
+      assertThatThrownBy(() -> group.fork(() -> "a"))
+          .isInstanceOf(IllegalThreadStateException.class);
+
+      assertThat(group.join()).isNull();
+    }
+  }
+
+  @Test
+  @DisplayName("the timer's thread takes nothing from the thread that starts it")
+  void timerThreadIsItsOwn() throws Exception {
     ClassLoader callers = new ClassLoader() {};
-    AtomicReference<@Nullable Thread> timer = new AtomicReference<>();
+    AtomicReference<@Nullable Thread> made = new AtomicReference<>();
     Thread caller =
         Thread.ofPlatform()
+            .priority(Thread.MAX_PRIORITY)
             .start(
                 () -> {
                   Thread.currentThread().setContextClassLoader(callers);
-                  try (Group<String, @Nullable Void> group =
-                      ENGINE.open(Joiner.<String>awaitAll(), Duration.ofMillis(1), null)) {
-                    group.fork(
-                        () -> {
-                          Thread.sleep(Duration.ofSeconds(30));
-                          return "late";
-                        });
-                    try {
-                      group.join();
-                    } catch (Throwable expired) {
-                      // The timer thread now exists
-                    }
-                  }
+                  made.set(VirtualThreadGroup.timerThread(() -> {}));
                 });
     caller.join();
-    Thread.getAllStackTraces().keySet().stream()
-        .filter(thread -> thread.getName().equals("hkj-scope-timer"))
-        .forEach(timer::set);
 
-    Thread started = timer.get();
-    assertThat(started).isNotNull();
-    assertThat(started.isDaemon()).isTrue();
-    assertThat(started.getContextClassLoader()).isNotSameAs(callers);
+    Thread timer = made.get();
+    assertThat(timer).isNotNull();
+    assertThat(timer.getName()).isEqualTo("hkj-scope-timer");
+    assertThat(timer.isDaemon()).isTrue();
+    assertThat(timer.getPriority()).isEqualTo(Thread.NORM_PRIORITY);
+    assertThat(timer.getContextClassLoader())
+        .isSameAs(VirtualThreadGroup.class.getClassLoader())
+        .isNotSameAs(callers);
   }
 }

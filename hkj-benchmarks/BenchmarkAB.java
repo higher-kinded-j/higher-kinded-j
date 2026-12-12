@@ -47,7 +47,8 @@ static final String DEFAULT_JMH_OPTIONS = "-f 1 -wi 3 -i 5 -w 300ms -r 300ms";
 // can move code layout, and with it a benchmark, by a percent or so
 static final double MIN_CHANGE = 0.02;
 
-// The heap and flags the jmh task gives its forks, in hkj-benchmarks/build.gradle.kts
+// The heap the jmh task gives its forks, in hkj-benchmarks/build.gradle.kts, with the preview flag
+// a base revision from before hkj-core dropped preview features still needs
 static final String FORK_JVM_ARGS = "-Xms512M -Xmx512M --enable-preview";
 
 static final String PACKAGE_PREFIX = "org.higherkindedj.benchmarks.";

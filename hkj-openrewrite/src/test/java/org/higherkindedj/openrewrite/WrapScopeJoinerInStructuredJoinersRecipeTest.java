@@ -15,7 +15,7 @@ import org.openrewrite.test.TypeValidation;
 @DisplayName("WrapScopeJoinerInStructuredJoinersRecipe")
 class WrapScopeJoinerInStructuredJoinersRecipeTest implements RewriteTest {
 
-  // The JDK's scope, declared here because the real one is a preview API the parser cannot read
+  // The JDK's scope as far as these tests use it, so the stubbed ones need no preview API
   private static final String JDK_SCOPE =
       """
       package java.util.concurrent;
@@ -29,7 +29,8 @@ class WrapScopeJoinerInStructuredJoinersRecipeTest implements RewriteTest {
       }
       """;
 
-  // ScopeJoiner as 0.6.x declares it: joiner() gives the JDK's Joiner
+  // ScopeJoiner as 0.6.x declares it: joiner() gives the JDK's Joiner. A stub, so each test shows
+  // the whole of what the recipe reads; one test below runs on the published library instead
   private static final String SCOPE_JOINER_AS_0_6_X =
       """
       package org.higherkindedj.hkt.vtask;
@@ -104,6 +105,45 @@ class WrapScopeJoinerInStructuredJoinersRecipeTest implements RewriteTest {
 
                 StructuredTaskScope.Joiner<String, List<String>> kept() {
                     return StructuredJoiners.of(ScopeJoiner.<String>allSucceed());
+                }
+            }
+            """));
+  }
+
+  @Test
+  @DisplayName("the published 0.5.0 library's joiner() is rewritten as the stubbed one is")
+  void wrapsTheJdkJoinerOfThePublishedLibrary() {
+    rewriteRun(
+        spec -> spec.parser(JavaParser.fromJavaVersion().classpath(Hkj050.classpath())),
+        java(
+            """
+            package com.example;
+
+            import java.util.List;
+            import java.util.concurrent.StructuredTaskScope;
+            import org.higherkindedj.hkt.vtask.ScopeJoiner;
+
+            class Quotes {
+                List<String> byHand(ScopeJoiner<String, List<String>> policy) throws InterruptedException {
+                    try (var scope = StructuredTaskScope.open(policy.joiner())) {
+                        return scope.join();
+                    }
+                }
+            }
+            """,
+            """
+            package com.example;
+
+            import java.util.List;
+            import java.util.concurrent.StructuredTaskScope;
+            import org.higherkindedj.hkt.vtask.ScopeJoiner;
+            import org.higherkindedj.structured.StructuredJoiners;
+
+            class Quotes {
+                List<String> byHand(ScopeJoiner<String, List<String>> policy) throws InterruptedException {
+                    try (var scope = StructuredTaskScope.open(StructuredJoiners.of(policy))) {
+                        return scope.join();
+                    }
                 }
             }
             """));

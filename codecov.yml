@@ -1,7 +1,7 @@
 # Codecov configuration.
 #
-# The Gradle build has no hard JaCoCo verification rule, so Codecov is the coverage
-# gate. Patch coverage is required to be 100%: every line a change adds or touches must
+# Only some modules' builds hold a JaCoCo minimum of their own, so Codecov is the coverage
+# gate for the rest. Patch coverage is required to be 100%: every line a change adds or touches must
 # be covered by a test.
 #
 # Note for the effect types: exercise resilience/timeout defect paths through

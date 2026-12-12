@@ -369,18 +369,20 @@ public final class VStreamPar {
     }
     // A source reports its own failure through the queue, so the scope only waits for them all
     try (var scope = engine.open(ScopeEngine.Joiner.<@Nullable Void>awaitAll())) {
-      for (int i = 0; i < streams.size(); i++) {
-        int index = i;
-        scope.fork(() -> consumeSource(index, positions, queue, cancelled));
+      try {
+        for (int i = 0; i < streams.size(); i++) {
+          int index = i;
+          scope.fork(() -> consumeSource(index, positions, queue, cancelled));
+        }
+        scope.join();
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+      } catch (Throwable t) {
+        // Reported before the scope closes, which interrupts the sources already reading
+        failMerge(t, queue, cancelled);
       }
-      scope.join();
-    } catch (InterruptedException e) {
-      Thread.currentThread().interrupt();
     } catch (Throwable t) {
-      // The joiner waits and never fails, so this is the engine's own failure to fork or join:
-      // the merge stops and fails with it, as it does with a source's
-      cancelled.set(true);
-      queue.offer(new MergeSignal.SourceError<>(t));
+      failMerge(t, queue, cancelled);
     } finally {
       closeUnfinished(positions);
     }
@@ -395,6 +397,15 @@ public final class VStreamPar {
    * discarded (only the first is reported). A failed element stops the merge in the same way, and
    * the source's position moves past it, so the stream after it is closed with the source.
    */
+  // The joiner waits and never fails, so what the scope throws is the engine's own failure to open,
+  // fork or join: the merge stops and fails with it, as with a source's, unless it has stopped
+  private static <A> void failMerge(
+      Throwable failure, LinkedBlockingQueue<MergeSignal<A>> queue, AtomicBoolean cancelled) {
+    if (!cancelled.getAndSet(true)) {
+      queue.offer(new MergeSignal.SourceError<>(failure));
+    }
+  }
+
   private static <A> Void consumeSource(
       int index,
       AtomicReferenceArray<@Nullable VStream<A>> positions,
@@ -497,7 +508,6 @@ public final class VStreamPar {
     static <A> MergeRun<A> start(List<VStream<A>> streams) {
       LinkedBlockingQueue<MergeSignal<A>> queue = new LinkedBlockingQueue<>();
       AtomicBoolean cancelled = new AtomicBoolean();
-      // A scope with one subtask per source, each pushing what it reads to the queue
       // Read on the caller's thread, so an engine that cannot load fails the pull that starts the
       // run, not a producer thread nobody is watching
       ScopeEngine engine = ScopeEngine.current();

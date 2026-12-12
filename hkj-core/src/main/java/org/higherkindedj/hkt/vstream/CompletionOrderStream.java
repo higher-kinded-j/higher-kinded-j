@@ -136,7 +136,7 @@ final class CompletionOrderStream {
       boolean ended = false;
       Throwable pullFailure = null;
       // A task never fails its subtask, so the scope is cancelled only by the interrupt
-      try (var scope = engine.open(ScopeEngine.Joiner.<Object>awaitAll())) {
+      try (var scope = engine.open(ScopeEngine.Joiner.<@Nullable Object>awaitAll())) {
         try {
           ended = readSource(scope);
         } catch (Throwable t) {
@@ -160,7 +160,7 @@ final class CompletionOrderStream {
           ended = false;
         }
       } catch (Throwable t) {
-        // The joiner waits and never fails, so this is the engine's own failure to open, fork or
+        // The joiner waits and never fails, so this is the engine's own failure to open or
         // join: the stream fails with it
         ended = false;
         failure.compareAndSet(null, t);
@@ -173,7 +173,7 @@ final class CompletionOrderStream {
       }
     }
 
-    private boolean readSource(ScopeEngine.Group<Object, ?> scope) throws Throwable {
+    private boolean readSource(ScopeEngine.Group<@Nullable Object, ?> scope) throws Throwable {
       while (true) {
         permits.acquire();
         if (stopped()) {
