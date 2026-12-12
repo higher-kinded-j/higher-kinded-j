@@ -700,7 +700,8 @@ matter: it maps build-only whatever its width, derived fields included.
   incremental build javac hides a type another processor writes once an unchanged class file
   names it, so a spec reading one, or a spec that is one, is refused there (`the Impl of '...'
   cannot be generated in this compilation`): build from clean, declare that type in source, or
-  have its processor write it in a source set of its own. Where another processor writes every
+  have its processor write it in a source set of its own, with `hkj-processor` there too where it
+  writes a spec. Where another processor writes every
   spec, in a later round than that type, the spec waits for it instead, and its `Impl` goes
   missing unreported.
 - **No component ceiling** on `parse`, the validated `patch`, or `@GenerateMerge`'s fallible

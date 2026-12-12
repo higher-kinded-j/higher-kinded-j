@@ -2825,6 +2825,57 @@ class ClassFileReprocessingTest {
               "com/example/DeeperLenses.java",
               "Lens<Outer.Deeper, String> id()"),
           arguments(
+              "@GenerateFocus on a record a Focus record a later round generates steps into",
+              // LaterLineFocus is written a round before PairFocus, and names LaterLine as javac
+              // hides it, so the navigator restates LaterLine from its components.
+              List.of(
+                  first(
+                      "LaterLine", CONTEXT_FREE_LINE.replace("@GenerateLenses", "@GenerateFocus")),
+                  new Written(2, "com.example.Later", written("public record Later(int n) {}\n"))),
+              List.of(
+                  holder("@GenerateLenses", "LaterLine"),
+                  declared(
+                      "Pair", "@GenerateFocus\npublic record Pair(LaterLine x, Later l) {}\n")),
+              "com/example/PairFocus.java",
+              "XNavigator<Pair> x()"),
+          arguments(
+              "@GenerateFocus on a record nested in it, which only a record carrying another"
+                  + " annotation names",
+              List.of(
+                  first(
+                      "Outer",
+                      """
+                      public final class Outer {
+                        @GenerateLenses
+                        public record Mid(Inner inner) {}
+
+                        @GenerateFocus
+                        public record Inner(String id) {}
+                      }
+                      """)),
+              List.of(holder("@GenerateFocus\n@GenerateLenses", "Outer.Mid")),
+              "com/example/InnerFocus.java",
+              "FocusPath<Outer.Inner, String> id()"),
+          arguments(
+              "@GenerateLenses on a record nested in it, which a record waiting a round longer"
+                  + " names",
+              List.of(
+                  first(
+                      "Outer",
+                      """
+                      public final class Outer {
+                        @GenerateLenses
+                        public record Inner(String id) {}
+                      }
+                      """),
+                  new Written(2, "com.example.Later", written("public record Later(int n) {}\n"))),
+              List.of(
+                  declared(
+                      "Holder",
+                      "@GenerateLenses\npublic record Holder(Outer.Inner held, Later later) {}\n")),
+              "com/example/InnerLenses.java",
+              "Lens<Outer.Inner, String> id()"),
+          arguments(
               "@GenerateTraversals, @GenerateGetters, @GenerateSetters and @GenerateFolds on a"
                   + " record",
               List.of(

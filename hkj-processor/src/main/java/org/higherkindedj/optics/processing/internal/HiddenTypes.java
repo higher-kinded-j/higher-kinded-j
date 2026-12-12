@@ -30,7 +30,8 @@ import javax.lang.model.type.TypeMirror;
  * <p>No later round shows a hidden type, so a processor that waits for an unresolved type must not
  * wait for one. It reads what the type keeps, leaves to javac's compile a check it cannot make
  * without the rest, and says why where it cannot generate without it ({@link #why}, {@link #fix}).
- * One that holds such a type for a later round holds it as itself.
+ * One that holds such a type for a later round holds it as itself, and so one nested in it (see
+ * {@link #nestedInHidden}).
  *
  * <p>A processor first called in a round after the one that brought such a type cannot tell it from
  * one never written, as javac calls a processor only once its annotation appears, so it waits there
@@ -62,6 +63,23 @@ public final class HiddenTypes {
   }
 
   /**
+   * Whether a type is nested in one that reads as an error type, as one nested in a type javac
+   * hides is. javac finds such a type by name in no later round either, though it may show it
+   * whole, so a processor holding it for a later round holds it as itself. The test is wider than
+   * {@link #hiding}: it asks neither that the outermost type is top-level nor that a round brought
+   * it. That costs nothing where it is asked: a name nested in one javac could not find shows no
+   * annotations, so no processor meets it, and javac keeps one symbol for a type across rounds, so
+   * holding any type as itself finds what a lookup would.
+   *
+   * @param type a type; must not be null
+   * @return true where {@code type} is nested in a type that reads as an error type
+   */
+  public static boolean nestedInHidden(TypeElement type) {
+    TypeElement outermost = outermost(type);
+    return !outermost.equals(type) && outermost.asType().getKind() == TypeKind.ERROR;
+  }
+
+  /**
    * Why a refusal cannot generate for a type javac hides: what javac does not show, then {@link
    * #BECAUSE}.
    *
@@ -89,6 +107,8 @@ public final class HiddenTypes {
    */
   public static Optional<TypeElement> hiding(
       TypeMirror type, Predicate<? super TypeElement> broughtByARound) {
+    Objects.requireNonNull(type, "type must not be null");
+    Objects.requireNonNull(broughtByARound, "broughtByARound must not be null");
     if (type.getKind() != TypeKind.ERROR) {
       return Optional.empty();
     }
@@ -118,6 +138,7 @@ public final class HiddenTypes {
    */
   public static Optional<String> unreadableAsRecord(
       TypeElement hidden, boolean namedWithArguments) {
+    Objects.requireNonNull(hidden, "hidden must not be null");
     if (hidden.getKind() != ElementKind.RECORD) {
       return Optional.of("none of its type parameters, supertypes or members");
     }
@@ -141,6 +162,8 @@ public final class HiddenTypes {
    * @return the fix, as a sentence (non-null)
    */
   public static String fix(String refused, TypeElement hidden) {
+    Objects.requireNonNull(refused, "refused must not be null");
+    Objects.requireNonNull(hidden, "hidden must not be null");
     return "Build from clean, which compiles every type from source; each incremental build after"
         + " a change refuses "
         + refused
@@ -182,6 +205,7 @@ public final class HiddenTypes {
    * @return the outermost type (non-null)
    */
   public static TypeElement outermost(TypeElement type) {
+    Objects.requireNonNull(type, "type must not be null");
     TypeElement outermost = type;
     while (outermost.getEnclosingElement() instanceof TypeElement enclosing) {
       outermost = enclosing;

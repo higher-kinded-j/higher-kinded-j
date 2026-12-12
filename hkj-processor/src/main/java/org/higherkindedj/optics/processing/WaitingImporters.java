@@ -343,7 +343,7 @@ final class WaitingImporters {
    */
   private boolean unresolved(TypeMirror type) {
     return WrittenType.partsOf(type, part -> part.getKind() != TypeKind.ERROR)
-        .filter(part -> part.getKind() == TypeKind.ERROR && !hidden.test(part))
+        .filter(this::waitsFor)
         // An unresolved type keeps the name it was written with, simple or qualified.
         .map(part -> ((TypeElement) ((DeclaredType) part).asElement()).getQualifiedName())
         .anyMatch(name -> !companions.contains(name.toString()));

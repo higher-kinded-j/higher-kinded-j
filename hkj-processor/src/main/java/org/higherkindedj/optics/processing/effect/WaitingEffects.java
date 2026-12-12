@@ -70,7 +70,7 @@ final class WaitingEffects {
   private final Class<? extends Annotation> annotation;
 
   /** The types waiting for a later round, in the order met. */
-  private final Set<Waiting> waiting = new LinkedHashSet<>();
+  private final Set<Key> waiting = new LinkedHashSet<>();
 
   /** The qualified names of the types the rounds this processor has seen brought as roots. */
   private final Set<String> brought = new HashSet<>();
@@ -80,14 +80,14 @@ final class WaitingEffects {
    * annotations again each round, or as itself where javac hides it, which javac finds by name in
    * no later round (see {@link HiddenTypes#hidden}).
    */
-  private sealed interface Waiting permits Named, Held {
+  private sealed interface Key permits Named, Held {
 
     /** The type, as the current round presents it. */
     TypeElement in(Elements elements);
   }
 
   /** A type looked up afresh by its key. */
-  private record Named(TypeKey key) implements Waiting {
+  private record Named(TypeKey key) implements Key {
 
     @Override
     public TypeElement in(Elements elements) {
@@ -96,7 +96,7 @@ final class WaitingEffects {
   }
 
   /** A type javac hides, held as itself. */
-  private record Held(TypeElement type) implements Waiting {
+  private record Held(TypeElement type) implements Key {
 
     @Override
     public TypeElement in(Elements elements) {
@@ -114,15 +114,15 @@ final class WaitingEffects {
   }
 
   /**
-   * The elements a round looks at: each type waiting from an earlier round (see {@link Waiting}),
-   * then each element the round brings carrying the annotation. None in the last round.
+   * The elements a round looks at: each type waiting from an earlier round (see {@link Key}), then
+   * each element the round brings carrying the annotation. None in the last round.
    *
    * @param elements the compilation's element utilities
    * @param roundEnv the round
    * @return the elements, in the order met (non-null, unmodifiable)
    */
   List<Element> round(Elements elements, RoundEnvironment roundEnv) {
-    List<Waiting> waited = List.copyOf(waiting);
+    List<Key> waited = List.copyOf(waiting);
     waiting.clear();
     ElementFilter.typesIn(roundEnv.getRootElements())
         .forEach(type -> brought.add(type.getQualifiedName().toString()));
@@ -130,14 +130,14 @@ final class WaitingEffects {
       return List.of();
     }
     return Stream.<Element>concat(
-            waited.stream().map(type -> type.in(elements)),
+            waited.stream().map(key -> key.in(elements)),
             roundEnv.getElementsAnnotatedWith(annotation).stream())
         .toList();
   }
 
   /**
    * Whether a type can be generated or checked now: true where it is resolved. One that is not is
-   * held for the next round (see {@link Waiting}).
+   * held for the next round (see {@link Key}).
    *
    * @param elements the compilation's element utilities
    * @param type one of the round's elements, of a kind the processor accepts

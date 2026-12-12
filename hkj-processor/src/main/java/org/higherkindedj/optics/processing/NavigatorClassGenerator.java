@@ -2168,10 +2168,10 @@ public class NavigatorClassGenerator {
       return new Reach.None();
     }
     TypeElement typeElement = (TypeElement) ((DeclaredType) type).asElement();
-    boolean hidden = type.getKind() == TypeKind.ERROR;
+    boolean errorType = type.getKind() == TypeKind.ERROR;
     // javac shows none of a hidden record's type parameters, so a navigator into one named with
     // type arguments could not be declared to take them.
-    if (hidden && !((DeclaredType) type).getTypeArguments().isEmpty()) {
+    if (errorType && !((DeclaredType) type).getTypeArguments().isEmpty()) {
       return new Reach.None();
     }
     if (navigableTypes.contains(typeElement.getQualifiedName().toString())) {
@@ -2191,7 +2191,7 @@ public class NavigatorClassGenerator {
     }
     // A record javac hides is generated for in this compilation or refused, never published by
     // another module's build.
-    return hidden ? new Reach.None() : new Reach.Unpublished(typeElement);
+    return errorType ? new Reach.None() : new Reach.Unpublished(typeElement);
   }
 
   /**

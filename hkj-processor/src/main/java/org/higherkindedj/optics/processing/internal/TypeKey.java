@@ -11,10 +11,10 @@ import javax.lang.model.util.Elements;
 /**
  * A type as a processor holds it across rounds: by module and canonical name, since two modules
  * compiled together may declare the same canonical name, and an element is looked up afresh by it
- * each round rather than kept from an earlier one. A type javac hides is the exception: javac finds
- * it by name in no later round, so a processor holds it as itself (see {@link HiddenTypes}). A
- * compilation with no modules, such as one under {@code -source 8}, places a type in none, and its
- * key names the unnamed module's, which is empty.
+ * each round rather than kept from an earlier one. A type javac hides, or one nested in it, is the
+ * exception: javac finds it by name in no later round, so a processor holds it as itself (see
+ * {@link HiddenTypes#nestedInHidden}). A compilation with no modules, such as one under {@code
+ * -source 8}, places a type in none, and its key names the unnamed module's, which is empty.
  *
  * @param module the qualified name of the module declaring the type, empty for the unnamed module
  * @param name the type's canonical name

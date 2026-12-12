@@ -91,10 +91,10 @@ import org.higherkindedj.optics.processing.util.ProcessorUtils;
  * generator reads (see {@link HiddenTypes#unreadableAsRecord}), and refused otherwise. javac finds
  * such a type by name in no later round, so one that waits is held as itself. Its annotation scan
  * finds no annotation on a member of such a type, so a type nested in one is met through a record
- * component of an element, or of a type so met, naming it, where it carries this processor's
- * annotation; a method of one, or a nested type nothing so names, is not met. javac finds a type
- * nested in one it hides by name in no later round either, though it may show it whole, so one of
- * those that waits is held as itself too.
+ * component naming it, of an element or of a nested type so named, whatever that type carries,
+ * where it carries this processor's annotation; a method of one, or a nested type nothing so names,
+ * is not met. javac finds a type nested in one it hides by name in no later round either, though it
+ * may show it whole, so one of those that waits is held as itself too.
  *
  * <p>A missing type named as a companion is named does not count, and nor does a type nested in
  * one, such as a navigator. The companions are those of each element carrying an optics annotation
@@ -257,7 +257,8 @@ final class WaitingOptics {
   }
 
   private static Key keyOf(Elements elements, Element element) {
-    if (element instanceof TypeElement type && (HiddenTypes.hidden(type) || nestedInHidden(type))) {
+    if (element instanceof TypeElement type
+        && (HiddenTypes.hidden(type) || HiddenTypes.nestedInHidden(type))) {
       return new Held(type);
     }
     if (element instanceof ExecutableElement method) {
@@ -421,55 +422,51 @@ final class WaitingOptics {
             .<Element>flatMap(Function.identity())
             .distinct()
             .toList();
-    // A nested type met so may name another, which is met in turn.
+    // A nested type so named may name another, which is walked in turn whatever it carries; one
+    // carrying this processor's annotation is met.
     List<TypeElement> nested = new ArrayList<>();
-    List<? extends Element> naming = annotated;
+    Set<TypeElement> walked = new HashSet<>();
+    Deque<Element> naming = new ArrayDeque<>(annotated);
     while (!naming.isEmpty()) {
-      List<TypeElement> found =
-          naming.stream()
-              .flatMap(this::hiddenNestedTypes)
-              .filter(type -> nestedMet.add(type.getQualifiedName().toString()))
-              .toList();
-      nested.addAll(found);
-      naming = found;
+      for (TypeElement type : nestedInHiddenNamedBy(naming.removeFirst())) {
+        if (walked.add(type)) {
+          naming.add(type);
+          if (carriesThisAnnotation(type) && nestedMet.add(type.getQualifiedName().toString())) {
+            nested.add(type);
+          }
+        }
+      }
     }
     nested.forEach(type -> noteCompanions(processingEnv, type));
     Reader reader = new Reader(elements, new Exempt(companions, unplaced, brought));
-    List<Element> met = Stream.concat(annotated.stream(), nested.stream()).toList();
+    List<Element> met = Stream.concat(annotated.stream(), nested.stream()).distinct().toList();
     return new Round(processingEnv, met, reader);
   }
 
   /**
-   * The types nested in one javac hides that a record component of an element names, carrying this
-   * processor's annotation. javac's annotation scan finds no annotation on a member of a type it
-   * hides, so such a type is met through the record naming it, once a round has brought the type it
-   * is nested in. javac shows it as it shows a type it hides, or, where no processor looked it up
-   * before the round brought it, whole.
+   * The types nested in one javac hides that a record component of an element names. javac's
+   * annotation scan finds no annotation on a member of a type it hides, so such a type is met
+   * through the record naming it, once a round has brought the type it is nested in. javac shows it
+   * as it shows a type it hides, or, where no processor looked it up before the round brought it,
+   * whole.
    */
-  private Stream<TypeElement> hiddenNestedTypes(Element element) {
-    String annotationName = annotation.getCanonicalName();
+  private static List<TypeElement> nestedInHiddenNamedBy(Element element) {
     return element instanceof TypeElement type
         ? type.getRecordComponents().stream()
             .flatMap(component -> WrittenType.partsOf(component.asType()))
             .filter(part -> part.getKind() == TypeKind.DECLARED || part.getKind() == TypeKind.ERROR)
             // Cast, not a pattern: a declared or error type's element is a type.
             .map(part -> (TypeElement) ((DeclaredType) part).asElement())
-            .filter(WaitingOptics::nestedInHidden)
-            .filter(
-                nested ->
-                    nested.getAnnotationMirrors().stream()
-                        .anyMatch(mirror -> qualifiedName(mirror).equals(annotationName)))
-        : Stream.empty();
+            .filter(HiddenTypes::nestedInHidden)
+            .toList()
+        : List.of();
   }
 
-  /**
-   * Whether a type is nested in one that reads as an error type. Where javac hides that type, the
-   * nested one shows the annotations it carries; a name nested in one javac could not find shows
-   * none.
-   */
-  private static boolean nestedInHidden(TypeElement type) {
-    TypeElement outermost = HiddenTypes.outermost(type);
-    return !outermost.equals(type) && outermost.asType().getKind() == TypeKind.ERROR;
+  /** Whether a type carries this processor's annotation. */
+  private boolean carriesThisAnnotation(TypeElement type) {
+    String annotationName = annotation.getCanonicalName();
+    return type.getAnnotationMirrors().stream()
+        .anyMatch(mirror -> qualifiedName(mirror).equals(annotationName));
   }
 
   /**
