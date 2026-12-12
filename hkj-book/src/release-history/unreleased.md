@@ -86,6 +86,7 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 - **A long chain of `IO.map`, or of `IOPath`'s `map`, `via` or `then`, runs without overflowing the stack** ([#1737](https://github.com/higher-kinded-j/higher-kinded-j/issues/1737)). Each step nested a call inside the one before, so a chain built in a loop overflowed at about 10,000 steps. A traverse over a long list into `IO` runs too.
 - **A long `Reader` or `ReaderPath` chain no longer overflows the stack** ([#1811](https://github.com/higher-kinded-j/higher-kinded-j/issues/1811), [#1834](https://github.com/higher-kinded-j/higher-kinded-j/issues/1834)). `Reader.map`, `flatMap` and `asUnit`, `ReaderApplicative.ap`, and `ReaderPath`'s `map`, `via`, `then`, `peek`, `zipWith` and `zipWith3` run a chain of any length in one loop, as `State` does.
 - **A long `Lazy.map` chain no longer overflows the stack** ([#1813](https://github.com/higher-kinded-j/higher-kinded-j/issues/1813)). `Lazy.map` runs in the same loop as `flatMap`, so `LazyPath`'s `map`, `peek`, `zipWith`, `zipWith3` and `then`, and `EitherT` over `Lazy`, run a chain of any length.
+- **A `ForState` step can change the state's type** ([#1863](https://github.com/higher-kinded-j/higher-kinded-j/issues/1863)). `fromInto(step, next)` builds the next state from the current one and the step's result. A state can then be a record per stage, so a step that reads a value no earlier step produced does not compile. See [ForState](../functional/forstate_comprehension.md).
 
 ---
 
