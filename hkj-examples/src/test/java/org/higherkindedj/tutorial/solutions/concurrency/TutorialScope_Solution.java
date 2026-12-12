@@ -80,7 +80,9 @@ public class TutorialScope_Solution {
     /**
      * Why this is idiomatic: {@code Scope.anySucceed()} returns the first success and cancels the
      * rest, which is the policy for redundant requests such as two mirrors of the same data. The
-     * result type is a single {@code String}, not a list, because only one value comes back.
+     * result type is a single {@code String}, not a list, because only one value comes back. The
+     * slow mirror would sleep for a second, yet the test takes about ten milliseconds: the scope
+     * interrupts it rather than waiting.
      *
      * <p>Alternative: {@code Par.race(List.of(slow, fast))} from the VTask tutorial, the same
      * policy in one call. {@code Scope} lets you change the policy by changing only the factory,
@@ -96,7 +98,7 @@ public class TutorialScope_Solution {
       VTask<String> slow =
           VTask.of(
               () -> {
-                Thread.sleep(50);
+                Thread.sleep(1000); // cancelled once fast wins
                 return "slow";
               });
 
@@ -147,7 +149,7 @@ public class TutorialScope_Solution {
       VTask<String> slowButSafe =
           VTask.of(
               () -> {
-                Thread.sleep(100);
+                Thread.sleep(1000); // cancelled once fastButRisky completes
                 return "slow result";
               });
 
@@ -454,7 +456,7 @@ public class TutorialScope_Solution {
         VTask.of(
             () -> {
               for (int i = 0; i < 5; i++) {
-                Thread.sleep(50);
+                Thread.sleep(200);
                 counter.incrementAndGet();
               }
               return "slow-done";

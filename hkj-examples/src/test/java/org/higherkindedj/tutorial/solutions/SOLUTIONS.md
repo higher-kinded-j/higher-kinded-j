@@ -6,7 +6,7 @@ This directory contains complete, working solutions for every tutorial exercise.
 
 The solution files mirror the structure of the tutorial files, but with all `answerRequired()` placeholders replaced with working code, plus extra commentary on *why* the solution is idiomatic.
 
-**Important**: Try to solve the exercises yourself before looking at the solutions! See [`solutions_guide.md`](../../../../../../../../../hkj-book/src/tutorials/solutions_guide.md) in the book for guidance on how to learn from a solution rather than copy it.
+**Important**: Try to solve the exercises yourself before looking at the solutions! See [`solutions_guide.md`](../../../../../../../../hkj-book/src/tutorials/solutions_guide.md) in the book for guidance on how to learn from a solution rather than copy it.
 
 ## Structure
 
@@ -25,7 +25,7 @@ The solution files mirror the structure of the tutorial files, but with all `ans
 Each solution file:
 - Has the same structure as the corresponding tutorial
 - Contains complete, tested code for all exercises
-- Includes commentary on the idiomatic choice, alternatives, and common wrong attempts (see [`solutions_guide.md`](../../../../../../../../../hkj-book/src/tutorials/solutions_guide.md) for the format)
+- Includes commentary on the idiomatic choice, alternatives, and common wrong attempts (see [`solutions_guide.md`](../../../../../../../../hkj-book/src/tutorials/solutions_guide.md) for the format); the exceptions are `optics/Tutorial24_MultiEdit_Solution.java`, `optics/Tutorial25_ValidatedPrism_Solution.java` and `optics/Tutorial26_RecordMapping_Solution.java`, which explain the idiomatic choice only
 
 ## How to Use Solutions
 

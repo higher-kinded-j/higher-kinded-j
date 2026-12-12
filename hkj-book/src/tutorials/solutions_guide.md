@@ -29,7 +29,7 @@ void exerciseN_someName() {
 }
 ```
 
-Nearly every solution file uses that format, in all nine directories (coretypes, effect, transformers, concurrency, optics, expression, context, effecthandlers, resilience). When you peek at a solution, read the working code first, then the commentary: the prose tells you **why** the chosen form is preferred, what the close alternatives are, and which mistake the exercise is guarding against.
+The solutions in all nine directories use that format: coretypes, effect, transformers, concurrency, optics, expression, context, effecthandlers and resilience. Three optics solutions are the exception: `Tutorial24_MultiEdit`, `Tutorial25_ValidatedPrism` and `Tutorial26_RecordMapping` give the **Why this is idiomatic** paragraph alone. When you peek at a solution, read the working code first, then the commentary: the prose tells you **why** the chosen form is preferred, what the close alternatives are, and which mistake the exercise is guarding against.
 
 The pilot solutions live in `coretypes/Tutorial01_KindBasics_Solution.java` and `optics/Tutorial01_LensBasics_Solution.java`; they are the canonical references for the format.
 
@@ -399,7 +399,7 @@ solutions/
 
 Each solution file:
 - Contains complete, working implementations for all exercises
-- Carries a per-exercise Javadoc block in the **Why this is idiomatic / Alternative / Common wrong attempt** format
+- Carries a per-exercise Javadoc block in the **Why this is idiomatic / Alternative / Common wrong attempt** format (optics Tutorials 24 to 26 give the first paragraph only)
 - Demonstrates idiomatic usage patterns
 - Compiles and passes all tests
 

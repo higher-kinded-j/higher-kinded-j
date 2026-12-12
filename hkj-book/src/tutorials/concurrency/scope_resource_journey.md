@@ -236,7 +236,7 @@ Resource<Par.Tuple2<FileReader, FileWriter>> both =
 ./gradlew :hkj-examples:test --tests "*TutorialResource*_Solution*"
 ```
 
-`tutorialTest` reports a failing exercise but does not fail the build, so read its report at `hkj-examples/build/reports/tests/tutorialTest/index.html`. The reference solutions are under `tutorial/solutions/concurrency/`.
+`tutorialTest` reports a failing exercise but does not fail the build, so read its report at `hkj-examples/build/reports/tests/tutorialTest/index.html` after each run: the next run replaces it. The reference solutions are under `tutorial/solutions/concurrency/`.
 
 ### Using Your IDE
 Navigate to `hkj-examples/src/test/java/org/higherkindedj/tutorial/concurrency/` and run the tests.

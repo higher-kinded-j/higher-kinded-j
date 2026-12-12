@@ -103,7 +103,7 @@ public class TutorialScope {
       VTask<String> slow =
           VTask.of(
               () -> {
-                Thread.sleep(50);
+                Thread.sleep(1000); // cancelled once fast wins
                 return "slow";
               });
 
@@ -154,7 +154,7 @@ public class TutorialScope {
       VTask<String> slowButSafe =
           VTask.of(
               () -> {
-                Thread.sleep(100);
+                Thread.sleep(1000); // cancelled once fastButRisky completes
                 return "slow result";
               });
 
@@ -458,7 +458,7 @@ public class TutorialScope {
         VTask.of(
             () -> {
               for (int i = 0; i < 5; i++) {
-                Thread.sleep(50);
+                Thread.sleep(200);
                 counter.incrementAndGet();
               }
               return "slow-done";
