@@ -258,7 +258,7 @@ public final class GeneratedNames {
       throw new IllegalArgumentException("file must declare a named class");
     }
     ClassName name = ClassName.get(file.packageName(), file.typeSpec().name());
-    // Written as JavaFile.writeTo(Filer) writes it, less each origin the Filer could not place.
+    // The text JavaFile.writeTo(Filer) writes, naming only the origins the Filer can place.
     return new Pending(
         name,
         () -> {
@@ -277,7 +277,7 @@ public final class GeneratedNames {
    * HiddenTypes#placeable}). The Filer asks which file each was read from, and javac throws for a
    * type it hides, as it hides one another processor writes where a class file names it in Gradle's
    * incremental build. Gradle reads no originating element of an aggregating processor's file, as
-   * every HKJ generator is, so leaving one out loses nothing.
+   * every generator in hkj-processor is, so leaving one out loses nothing.
    */
   private static Element[] placeable(List<? extends Element> originating) {
     return originating.stream().filter(HiddenTypes::placeable).toArray(Element[]::new);

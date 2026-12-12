@@ -187,22 +187,22 @@ A class file keeps no annotation retained in source alone, so what such an annot
 
 A type-use annotation another processor writes reaches an optic from source alone too, for another reason. Where Gradle reads a record from its class file and deletes that processor's output, javac never resolves the annotation in that compilation again. That holds in the class file and in a record recompiled beside it, so the optic leaves it off. Under `@NullMarked` a `@Nullable` left off changes the optic's signature; the next clean build writes it.
 
-Where a class file Gradle reads names a type another processor writes, javac shows the processors only its name, kind, modifiers, annotations, permitted subtypes and record components, though its own compile reads all of it. The optics processors read it so:
+Where a class file Gradle reads names a type another processor writes, javac shows the processors only its name, kind, modifiers, annotations, permitted subtypes and record components, though its own compile reads all of it. The optics, assembly and envelope processors read it so:
 
-| An optics annotation over such a type | In the build after a change |
+| An annotation over such a type | In the build after a change |
 |---|---|
 | `@GenerateLenses`, `@GenerateFocus`, `@GenerateTraversals`, `@GenerateGetters`, `@GenerateSetters` or `@GenerateFolds`, on a record | generates what a clean build does, from its components |
-| The same, on a record whose components name a type parameter | refuses it, `cannot generate '…' for '…' in this compilation`, as its type parameters cannot be read |
-| `@GeneratePrisms`, on a sealed interface or an enum | refuses it the same way, as its type parameters and constants cannot be read |
+| The same, on a record with a type parameter its components name, or that a record the same generator reads names with type arguments | refuses it, `the … class of '…' cannot be generated in this compilation`, as its type parameters cannot be read |
+| `@GeneratePrisms`, on a sealed interface or an enum | refuses it the same way, as its type parameters or constants cannot be read |
 | `@GenerateFocus`, on a record a navigator steps into | navigates into it as a clean build does |
-| Any of them, on a record nested in it | generates what a clean build does where a record carrying the same annotation names the nested record, and nothing, with no message, where none does |
-| `@GenerateIsos`, on a method of it | generates nothing, with no message |
-| `@ImportOptics`, listing it | imports a record as a clean build does, and refuses anything else, `cannot import '…' in this compilation` |
-| `@ImportOptics`, on it | imports what it lists, and refuses it where it lists nothing, `cannot read '…' in this compilation`, as a spec's supertypes and methods cannot be read |
-| `@ImportOptics`, on a spec whose source type it is | refuses the spec, `cannot read '…' in this compilation`, as that type's methods and constructors cannot be read |
-| `@GenerateAssembly` or `@GenerateErrorEnvelope`, on it | generates what a clean build does |
+| `@GenerateLenses`, `@GenerateFocus` or their record siblings above, on a record nested in it | generates what a clean build does where a record carrying the same annotation names the nested record, and nothing, with no message, where none does |
+| `@GenerateIsos`, on a method of it, or any annotation on another type nested in it | generates nothing, with no message |
+| `@ImportOptics`, listing it | imports a record as a clean build does, and refuses anything else, or a record whose components name a type parameter, `the optics of '…' cannot be imported in this compilation` |
+| `@ImportOptics`, on it | imports what a class lists as a clean build does, and refuses an interface, `the importer '…' cannot be read in this compilation`, as the supertypes that tell a spec apart cannot be read |
+| `@ImportOptics`, on a spec whose source type or `@InstanceOf` target it is | refuses the spec, `the spec '…' cannot be read in this compilation`, as that type's methods, constructors or supertypes cannot be read |
+| `@GenerateAssembly` or `@GenerateErrorEnvelope`, on it | generates what a clean build does; one with a type parameter, which a clean build refuses, fails in the generated code instead |
 
-javac's annotation scan passes over the members of such a type, which is why an annotation on one is seen only through a record naming it. A type parameter no component names leaves no trace, so a record declaring only such ones is generated as if it declared none, and the generated class names it raw. The effect processors read such a type so:
+javac's annotation scan passes over the members of such a type, so a record nested in it is met only through a record that names it. A type parameter no component names, and no record the generator reads gives an argument, leaves no trace. The record is then generated as if it declared none, and the generated class names it raw: that draws a `rawtypes` warning, and a caller cannot give it a type argument. The effect processors read such a type so:
 
 | An effect annotation over such a type | In the build after a change |
 |---|---|
@@ -221,7 +221,7 @@ javac's annotation scan passes over the members of such a type, which is why an 
 | `@GeneratePathBridge`, on it | refuses it the same way, as its methods cannot be read |
 | `@GeneratePathBridge` or `@EffectAlgebra`, naming it as a type-use annotation in what it copies | generates what a clean build does, without that annotation, as an optic leaves one off |
 
-An algebra carrying `@EffectAlgebra` that is such a type, or that permits one, is refused whichever annotation names it. So is a `@GeneratePathBridge` interface that is such a type, or that has one anywhere among its supertypes, even a supertype declaring no `@PathVia` method. A clean build generates each type this section refuses, and each incremental build after a change refuses it again, so declare the type the refusal names in source to build incrementally.
+An algebra carrying `@EffectAlgebra` that is such a type, or that permits one, is refused whichever annotation names it. So is a `@GeneratePathBridge` interface that is such a type, or that has one anywhere among its supertypes, even a supertype declaring no `@PathVia` method. A clean build generates each type this section refuses, and each incremental build after a change refuses it again, so declare the type the refusal names in source to build incrementally. An effect or mapping annotation on a type nested in such a type is not met at all, and nothing says so.
 
 Unregistered third-party processors on the same processor path disable incrementality for the whole source set, so if compile times regress, audit the other entries on the path first. Gradle's `--info` output names the cause of a full recompilation, as in `Full recompilation is required because ...`.
 

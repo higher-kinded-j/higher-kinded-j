@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.optics.processing.internal;
 
+import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Predicate;
 import javax.lang.model.element.Element;
@@ -19,15 +20,17 @@ import javax.lang.model.type.TypeMirror;
  * after a change in Gradle's incremental build, javac's Filer looks the name up as the processor
  * writes it. That lookup fails, and javac answers every processor from the failed lookup for the
  * rest of the compilation. Such a type reads as an error type, and so does each type naming it. As
- * an element it keeps its name, modifiers, annotations, permitted subtypes and record components,
- * and has no type parameters, supertypes or other members. {@code Elements.getFileObjectOf} throws
- * on it, so a processor must not ask which file such a type came from. javac's own compile reads it
- * as written.
+ * an element it keeps its name, kind, modifiers, annotations, permitted subtypes and record
+ * components, and has no type parameters, supertypes or other members, so javac's annotation scan
+ * finds nothing annotated inside it. {@code Elements.getFileObjectOf} throws on it and on its
+ * members, so a processor must not ask which file such a type came from (see {@link #placeable}),
+ * and {@code Elements.getTypeElement} does not find it by name. javac's own compile reads it as
+ * written.
  *
  * <p>No later round shows a hidden type, so a processor that waits for an unresolved type must not
  * wait for one. It reads what the type keeps, leaves to javac's compile a check it cannot make
- * without the rest, and says why where it cannot generate without it ({@link #BECAUSE}, {@link
- * #fix}).
+ * without the rest, and says why where it cannot generate without it ({@link #why}, {@link #fix}).
+ * One that holds such a type for a later round holds it as itself.
  *
  * <p>A processor first called in a round after the one that brought such a type cannot tell it from
  * one never written, as javac calls a processor only once its annotation appears, so it waits there
@@ -44,6 +47,30 @@ public final class HiddenTypes {
           + " nothing, and keeps that answer for every processor until the compilation ends.";
 
   private HiddenTypes() {}
+
+  /**
+   * Whether an element a round met, carrying an annotation or held from an earlier round, is a type
+   * javac hides: one whose own type reads as an error type. javac found it, so it is no name javac
+   * could not find, and only a type it hides so reads.
+   *
+   * @param met an element a round met; must not be null
+   * @return true where {@code met} is a type javac hides
+   */
+  public static boolean hidden(Element met) {
+    return met instanceof TypeElement type && type.asType().getKind() == TypeKind.ERROR;
+  }
+
+  /**
+   * Why a refusal cannot generate for a type javac hides: what javac does not show, then {@link
+   * #BECAUSE}.
+   *
+   * @param shown what javac shows of the type, as it follows "javac shows annotation processors",
+   *     such as "none of its methods"; must not be null
+   * @return the reason, as sentences (non-null)
+   */
+  public static String why(String shown) {
+    return "javac shows annotation processors " + shown + ". " + BECAUSE;
+  }
 
   /**
    * The top-level type javac hides that a type belongs to: an error type whose outermost enclosing
@@ -73,25 +100,32 @@ public final class HiddenTypes {
   }
 
   /**
-   * Why a generator reading a record's components, as its lenses, Focus, getters, setters, folds
-   * and traversals do, cannot generate for a type javac hides, or empty where it can: where the
-   * type is a record none of whose components names a type variable, which is all such a generator
-   * reads. Each type variable a component names is a type parameter of the record, which javac
-   * hides. A type parameter no component names leaves no trace, so a record declaring only such
-   * ones is read as declaring none, and its generated code names it raw.
+   * What javac hides of a type that a generator reading a record's components needs, as its lenses,
+   * Focus, getters, setters, folds, traversals and imports do, or empty where what javac shows is
+   * enough: where the type is a record that declares no type parameter. javac hides the type
+   * parameters, so one is seen only through a type variable a component names, or through type
+   * arguments a type naming the record gives it, as a class file writes {@code LaterLine<String>}.
+   * A type parameter seen neither way leaves no trace, so such a record is read as declaring none,
+   * and its generated code names it raw.
    *
-   * @param hidden a type javac hides (see {@link #hiding}); must not be null
-   * @return what javac hides that the generator needs, as a refusal says it after "javac shows
-   *     annotation processors", or empty where the record's components are enough (non-null)
+   * @param hidden a type javac hides; must not be null
+   * @param namedWithArguments whether a type naming {@code hidden} that the processor has read
+   *     gives it type arguments
+   * @return what javac hides that the generator needs, as it follows "javac shows annotation
+   *     processors" in {@link #why}, or empty where the record's components are enough (non-null)
    */
-  public static Optional<String> unreadableAsRecord(TypeElement hidden) {
+  public static Optional<String> unreadableAsRecord(
+      TypeElement hidden, boolean namedWithArguments) {
     if (hidden.getKind() != ElementKind.RECORD) {
       return Optional.of("none of its type parameters, supertypes or members");
     }
-    return hidden.getRecordComponents().stream()
-            .flatMap(component -> WrittenType.partsOf(component.asType()))
-            .anyMatch(part -> part.getKind() == TypeKind.TYPEVAR)
-        ? Optional.of("none of its type parameters, which its record components name")
+    if (hidden.getRecordComponents().stream()
+        .flatMap(component -> WrittenType.partsOf(component.asType()))
+        .anyMatch(part -> part.getKind() == TypeKind.TYPEVAR)) {
+      return Optional.of("none of the type parameters its record components name");
+    }
+    return namedWithArguments
+        ? Optional.of("none of the type parameters a type naming it gives arguments to")
         : Optional.empty();
   }
 
@@ -117,15 +151,17 @@ public final class HiddenTypes {
    * Whether the compiler can say which file it read an element from, as {@code
    * Elements.getFileObjectOf} asks: not for a type that reads as an error type, nor for a member of
    * one. javac answers for a member from the type declaring it, passing over one that reads as an
-   * error type, and for a type it hides finds none and throws; for a type it could not find it
-   * answers no file. So such an element is neither asked about nor handed to javac's Filer, which
-   * asks about each element a generated file names as its origin. A package, a module, and an
-   * element of a type that resolved, can be asked about.
+   * error type, and for a type it hides finds none and throws. For a name it could not find it
+   * throws too, or answers the file of the type the name was looked for in. So such an element is
+   * neither asked about nor handed to javac's Filer, which asks about each element a generated file
+   * names as its origin. A package, a module, and an element of a type that resolved, can be asked
+   * about.
    *
    * @param element a type, a member, a package or a module; must not be null
    * @return false where the element is a type that reads as an error type, or a member of one
    */
   public static boolean placeable(Element element) {
+    Objects.requireNonNull(element, "element must not be null");
     // The nearest type is the one javac answers from: the element itself, or the type declaring it.
     for (Element at = element; at != null; at = at.getEnclosingElement()) {
       if (at instanceof TypeElement type) {

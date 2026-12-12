@@ -151,9 +151,10 @@ public class PathProcessor extends AbstractProcessor {
    * arguments, the bounds of the interface's type parameters, and the signature of each method it
    * bridges. One a class file names is written down in full, as the class file names it.
    *
-   * <p>A supertype javac hides though a round has brought it is refused before this is asked (see
-   * {@link #refuseHiddenSupertype}); a hidden type elsewhere is not waited for, and is named in
-   * full as javac's compile reads it.
+   * <p>An interface javac hides, or a supertype javac hides, though a round has brought it, is
+   * refused before this is asked (see {@link #refuseHiddenInterface}, {@link
+   * #refuseHiddenSupertype}); a hidden type elsewhere is not waited for, and is named in full as
+   * javac's compile reads it.
    */
   private boolean unresolved(
       TypeElement interfaceElement, List<WaitingEffects.Supertype> supertypes) {
@@ -218,7 +219,7 @@ public class PathProcessor extends AbstractProcessor {
         "the bridge for '"
             + interfaceElement.getQualifiedName()
             + "' cannot be generated in this compilation.",
-        "javac shows annotation processors none of its methods. " + HiddenTypes.BECAUSE,
+        HiddenTypes.why("none of its methods"),
         HiddenTypes.fix("the bridge", interfaceElement));
   }
 
@@ -238,10 +239,7 @@ public class PathProcessor extends AbstractProcessor {
         "the bridge for '"
             + interfaceElement.getQualifiedName()
             + "' cannot be generated in this compilation.",
-        "javac shows annotation processors none of the methods of its supertype '"
-            + hidden.getQualifiedName()
-            + "'. "
-            + HiddenTypes.BECAUSE,
+        HiddenTypes.why("none of the methods of its supertype '" + hidden.getQualifiedName() + "'"),
         HiddenTypes.fix("the bridge", hidden));
   }
 

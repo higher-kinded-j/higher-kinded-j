@@ -25,6 +25,7 @@ import javax.lang.model.util.ElementFilter;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
 import org.higherkindedj.optics.processing.external.SpecInterfaceAnalyser;
+import org.higherkindedj.optics.processing.internal.HiddenTypes;
 import org.higherkindedj.optics.processing.internal.TypeKey;
 import org.higherkindedj.optics.processing.internal.WrittenType;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
@@ -56,7 +57,12 @@ import org.higherkindedj.optics.processing.util.ProcessorUtils;
  * count: it is written once that importer is read, so waiting for it would never end. Static
  * members are not read, and only source declarations are asked: a type the compiler cannot place in
  * a source file is taken for a class file, which would wait for a type missing from the classpath
- * that never comes, and a source declaration that never resolves is javac's own error.
+ * that never comes, and a source declaration that never resolves is javac's own error. A class
+ * literal is the exception: one an importer read from a class file lists, or sets on a member, that
+ * javac could not find waits for the round that brings it, as Gradle's incremental build hands over
+ * an importer whose literal another processor writes. javac then hides the type (see {@link
+ * HiddenTypes}), and it is read as javac shows it. One the classpath lacks waits to the end, and
+ * nothing is imported for it, as javac reports nothing for a class file.
  */
 final class WaitingImporters {
 
@@ -87,27 +93,50 @@ final class WaitingImporters {
   }
 
   /**
-   * An importer as the rounds hold it: a package or a type, by module and qualified name, since two
-   * modules compiled together may declare the same name, the module's empty where the compilation
-   * has none (see {@link TypeKey#moduleOf}). It is looked up afresh each round.
+   * An importer as the rounds hold it: looked up afresh each round by its name, as javac attributes
+   * its annotations again each round, or held as itself where javac hides it, as javac finds such a
+   * type by name in no later round (see {@link HiddenTypes#hidden}).
    */
-  record Key(boolean isPackage, String module, String name) {
+  sealed interface Key permits Named, Held {
 
     static Key of(Elements elements, Element importer) {
-      return new Key(
-          importer.getKind() == ElementKind.PACKAGE,
-          TypeKey.moduleOf(elements, importer),
-          // An @ImportOptics element is a package or a type, and both are qualified names.
-          ((QualifiedNameable) importer).getQualifiedName().toString());
+      return HiddenTypes.hidden(importer)
+          ? new Held(importer)
+          : new Named(
+              importer.getKind() == ElementKind.PACKAGE,
+              TypeKey.moduleOf(elements, importer),
+              // An @ImportOptics element is a package or a type, and both are qualified names.
+              ((QualifiedNameable) importer).getQualifiedName().toString());
     }
 
-    Element in(Elements elements) {
+    /** The importer, as the current round presents it. */
+    Element in(Elements elements);
+  }
+
+  /**
+   * A package or a type, by module and qualified name, since two modules compiled together may
+   * declare the same name, the module's empty where the compilation has none (see {@link
+   * TypeKey#moduleOf}).
+   */
+  record Named(boolean isPackage, String module, String name) implements Key {
+
+    @Override
+    public Element in(Elements elements) {
       Set<? extends Element> named =
           isPackage ? elements.getAllPackageElements(name) : elements.getAllTypeElements(name);
       return named.stream()
           .filter(element -> TypeKey.moduleOf(elements, element).equals(module))
           .findFirst()
           .orElseThrow();
+    }
+  }
+
+  /** An importer javac hides, held as itself. */
+  record Held(Element importer) implements Key {
+
+    @Override
+    public Element in(Elements elements) {
+      return importer;
     }
   }
 
@@ -135,7 +164,7 @@ final class WaitingImporters {
    */
   private boolean listsUnresolved(AnnotationValue entry) {
     return !(entry.getValue() instanceof TypeMirror type)
-        || type.getKind() == TypeKind.ERROR && !hidden.test(type)
+        || (type.getKind() == TypeKind.ERROR && !hidden.test(type))
         || structureUnresolved(type);
   }
 
@@ -287,6 +316,7 @@ final class WaitingImporters {
         .anyMatch(
             value ->
                 !(value.getValue().getValue() instanceof TypeMirror named)
+                    || (named.getKind() == TypeKind.ERROR && !hidden.test(named))
                     || structureUnresolved(named));
   }
 

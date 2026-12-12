@@ -4,11 +4,10 @@ package org.higherkindedj.optics.processing;
 
 import com.google.auto.service.AutoService;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
@@ -102,6 +101,8 @@ public class ImportOpticsProcessor extends AbstractProcessor {
   private static final String IMPORT_OPTICS_FQN =
       "org.higherkindedj.optics.annotations.ImportOptics";
 
+  private static final String INSTANCE_OF_FQN = "org.higherkindedj.optics.annotations.InstanceOf";
+
   /** The importers met but not processed yet: arriving this round, or waiting for a type. */
   private final Set<WaitingImporters.Key> unprocessed = new LinkedHashSet<>();
 
@@ -110,12 +111,6 @@ public class ImportOpticsProcessor extends AbstractProcessor {
    * hides one a class file names where another processor writes it (see {@link HiddenTypes}).
    */
   private final Set<String> brought = new HashSet<>();
-
-  /**
-   * The importers met so far that javac hides (see {@link HiddenTypes}), by key: javac finds such a
-   * type by name in no later round, so one waiting is looked up here instead.
-   */
-  private final Map<WaitingImporters.Key, Element> hiddenImporters = new HashMap<>();
 
   /** The traversal generators on the processor path, loaded once. */
   private final List<TraversableGenerator> generators = new ArrayList<>();
@@ -137,27 +132,18 @@ public class ImportOpticsProcessor extends AbstractProcessor {
   @Override
   public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
     Elements elements = processingEnv.getElementUtils();
-    for (Element element : roundEnv.getElementsAnnotatedWith(ImportOptics.class)) {
-      WaitingImporters.Key key = WaitingImporters.Key.of(elements, element);
-      unprocessed.add(key);
-      if (!HiddenTypes.placeable(element)) {
-        hiddenImporters.put(key, element);
-      }
-    }
+    roundEnv
+        .getElementsAnnotatedWith(ImportOptics.class)
+        .forEach(element -> unprocessed.add(WaitingImporters.Key.of(elements, element)));
     ElementFilter.typesIn(roundEnv.getRootElements())
         .forEach(type -> brought.add(type.getQualifiedName().toString()));
     // A file written in the last round draws a warning. An importer still waiting there names a
     // type that never resolved, or was cut short by an error that ended the rounds early; javac
-    // reports both.
+    // reports both, but for a type only a class file names, which javac does not report.
     if (roundEnv.processingOver()) {
       return true;
     }
-    List<Element> importers =
-        unprocessed.stream()
-            .map(
-                key ->
-                    hiddenImporters.containsKey(key) ? hiddenImporters.get(key) : key.in(elements))
-            .toList();
+    List<Element> importers = unprocessed.stream().map(key -> key.in(elements)).toList();
     WaitingImporters waiting =
         new WaitingImporters(
             elements, processingEnv.getTypeUtils(), companionNames(importers), this::hidden);
@@ -272,12 +258,13 @@ public class ImportOpticsProcessor extends AbstractProcessor {
   /**
    * An interface declaring {@code OpticsSpec<S>} itself is a spec, and any other class or interface
    * listing classes imports them. One listing none that reaches {@code OpticsSpec} anyway goes to
-   * the analyser, which says why it cannot be read as a spec.
+   * the analyser, which says why it cannot be read as a spec. An interface javac hides is refused,
+   * as javac shows none of the supertypes that tell a spec from one listing classes.
    */
   private void processImporter(TypeElement type, AnnotationMirror importOptics) {
     List<AnnotationValue> listed = listedClasses(importOptics);
-    if (listed.isEmpty() && !HiddenTypes.placeable(type)) {
-      refuseHiddenSpec(type);
+    if (HiddenTypes.hidden(type) && type.getKind() == ElementKind.INTERFACE) {
+      refuseHiddenInterface(type);
     } else if (SpecInterfaceAnalyser.isSpecInterface(type)) {
       processSpecInterface(type, importOptics, listed);
     } else if (!listed.isEmpty()) {
@@ -314,7 +301,7 @@ public class ImportOpticsProcessor extends AbstractProcessor {
       reportClassList(specInterface, importOptics);
     }
 
-    if (refusesHiddenSourceType(specInterface)) {
+    if (refusesHiddenRead(specInterface)) {
       return;
     }
 
@@ -593,6 +580,112 @@ public class ImportOpticsProcessor extends AbstractProcessor {
   }
 
   /**
+   * Refuses an interface carrying {@code @ImportOptics} that javac hides from the processors (see
+   * {@link HiddenTypes}): it may be a spec, read from the {@code OpticsSpec} it extends and its
+   * methods, or list classes, and javac shows none of the supertypes that tell the two apart. It is
+   * named in full, as javac gives it no position.
+   */
+  private void refuseHiddenInterface(TypeElement type) {
+    Diagnostics.error(
+        processingEnv.getMessager(),
+        type,
+        "@ImportOptics",
+        "the importer '" + type.getQualifiedName() + "' cannot be read in this compilation.",
+        HiddenTypes.why(
+            "none of its supertypes or methods, which tell a spec from an interface listing"
+                + " classes"),
+        HiddenTypes.fix("it", type));
+  }
+
+  /**
+   * Refuses a spec that reads a type javac hides from the processors though a round brought it (see
+   * {@link HiddenTypes}), and says whether it refused it: the source type its {@code OpticsSpec}
+   * clause names, whose methods or constructors each copy strategy reads, or a type an
+   * {@code @InstanceOf} on one of its methods names, whose supertypes the prism is checked against.
+   * javac shows neither.
+   */
+  private boolean refusesHiddenRead(TypeElement spec) {
+    DeclaredType clause = SpecInterfaceAnalyser.declaredOpticsSpec(spec);
+    Stream<Refused> sources =
+        Stream.ofNullable(clause)
+            .flatMap(declared -> declared.getTypeArguments().stream())
+            .flatMap(source -> hiding(source).stream())
+            .map(
+                source ->
+                    new Refused(
+                        source,
+                        "none of the methods or constructors of its source type '"
+                            + source.getQualifiedName()
+                            + "'"));
+    Stream<Refused> targets =
+        ElementFilter.methodsIn(spec.getEnclosedElements()).stream()
+            .map(method -> ProcessorUtils.findAnnotation(method, INSTANCE_OF_FQN))
+            .filter(Objects::nonNull)
+            .map(instanceOf -> ProcessorUtils.getAnnotationValue(instanceOf, "value"))
+            .filter(Objects::nonNull)
+            .map(AnnotationValue::getValue)
+            .filter(TypeMirror.class::isInstance)
+            .flatMap(target -> hiding((TypeMirror) target).stream())
+            .map(
+                target ->
+                    new Refused(
+                        target,
+                        "none of the supertypes of its @InstanceOf target '"
+                            + target.getQualifiedName()
+                            + "'"));
+    Optional<Refused> refused = Stream.concat(sources, targets).findFirst();
+    refused.ifPresent(
+        hidden ->
+            Diagnostics.error(
+                processingEnv.getMessager(),
+                spec,
+                "@ImportOptics",
+                "the spec '" + spec.getQualifiedName() + "' cannot be read in this compilation.",
+                HiddenTypes.why(hidden.shown()),
+                HiddenTypes.fix("the spec", hidden.type())));
+    return refused.isPresent();
+  }
+
+  /** A type javac hides that a spec reads, with what javac does not show of it. */
+  private record Refused(TypeElement type, String shown) {}
+
+  /**
+   * The type javac hides from the processors though a round brought it, where it hides {@code type}
+   * (see {@link HiddenTypes#hiding}).
+   */
+  private Optional<TypeElement> hiding(TypeMirror type) {
+    return HiddenTypes.hiding(
+        type, outermost -> brought.contains(outermost.getQualifiedName().toString()));
+  }
+
+  /** Whether javac hides a type from the processors though a round brought it. */
+  private boolean hidden(TypeMirror type) {
+    return hiding(type).isPresent();
+  }
+
+  /**
+   * Refuses to import a type javac hides from the processors though a round brought it, where the
+   * import reads more of it than javac shows (see {@link HiddenTypes#unreadableAsRecord}), and says
+   * whether it refused it. A record whose components are enough is imported from them.
+   */
+  private boolean refusesHidden(TypeElement type, Element importer) {
+    Optional<String> unshown =
+        hidden(type.asType()) ? HiddenTypes.unreadableAsRecord(type, false) : Optional.empty();
+    unshown.ifPresent(
+        shown ->
+            Diagnostics.error(
+                processingEnv.getMessager(),
+                importer,
+                "@ImportOptics",
+                "the optics of '"
+                    + type.getQualifiedName()
+                    + "' cannot be imported in this compilation.",
+                HiddenTypes.why(shown),
+                HiddenTypes.fix("the import", type)));
+    return unshown.isPresent();
+  }
+
+  /**
    * Reports an inner class that declares a type parameter under a name one of its enclosing classes
    * already uses, and returns whether it did.
    *
@@ -605,84 +698,6 @@ public class ImportOpticsProcessor extends AbstractProcessor {
    * @param type the imported type
    * @return true when a parameter hides another and an error was reported
    */
-  /**
-   * Refuses an importer javac hides from the processors that lists no classes: it may be a spec,
-   * which is read from the {@code OpticsSpec} it extends and its methods, and javac shows none of
-   * them (see {@link HiddenTypes}). It is named in full, as javac gives it no position.
-   */
-  private void refuseHiddenSpec(TypeElement type) {
-    Diagnostics.error(
-        processingEnv.getMessager(),
-        type,
-        "@ImportOptics",
-        "cannot read '" + type.getQualifiedName() + "' in this compilation.",
-        "It lists no classes, so it is read as a spec, and javac shows annotation processors none"
-            + " of its supertypes or methods. "
-            + HiddenTypes.BECAUSE,
-        HiddenTypes.fix("it", type));
-  }
-
-  /**
-   * Refuses a spec whose source type, as its {@code OpticsSpec} clause names it, javac hides from
-   * the processors though a round brought it (see {@link HiddenTypes}), and says whether it refused
-   * it: each copy strategy reads that type's methods or constructors, and javac shows none of them.
-   */
-  private boolean refusesHiddenSourceType(TypeElement spec) {
-    DeclaredType clause = SpecInterfaceAnalyser.declaredOpticsSpec(spec);
-    Optional<TypeElement> hiddenSource =
-        clause == null
-            ? Optional.empty()
-            : clause.getTypeArguments().stream()
-                .filter(this::hidden)
-                // Cast, not a pattern: a hidden type is an error type, whose element is a type.
-                .map(source -> (TypeElement) ((DeclaredType) source).asElement())
-                .findFirst();
-    hiddenSource.ifPresent(
-        source ->
-            Diagnostics.error(
-                processingEnv.getMessager(),
-                spec,
-                "@ImportOptics",
-                "cannot read '" + spec.getQualifiedName() + "' in this compilation.",
-                "javac shows annotation processors none of the methods or constructors of its"
-                    + " source type '"
-                    + source.getQualifiedName()
-                    + "'. "
-                    + HiddenTypes.BECAUSE,
-                HiddenTypes.fix("the spec", source)));
-    return hiddenSource.isPresent();
-  }
-
-  /**
-   * Whether javac hides a type from the processors though a round brought it (see {@link
-   * HiddenTypes#hiding}).
-   */
-  private boolean hidden(TypeMirror type) {
-    return HiddenTypes.hiding(
-            type, outermost -> brought.contains(outermost.getQualifiedName().toString()))
-        .isPresent();
-  }
-
-  /**
-   * Refuses to import a type javac hides from the processors though a round brought it, where the
-   * import reads more of it than javac shows (see {@link HiddenTypes#unreadableAsRecord}), and says
-   * whether it refused it. A record whose components are enough is imported from them.
-   */
-  private boolean refusesHidden(TypeElement type, Element importer) {
-    Optional<String> unshown =
-        hidden(type.asType()) ? HiddenTypes.unreadableAsRecord(type) : Optional.empty();
-    unshown.ifPresent(
-        shown ->
-            Diagnostics.error(
-                processingEnv.getMessager(),
-                importer,
-                "@ImportOptics",
-                "cannot import '" + type.getQualifiedName() + "' in this compilation.",
-                "javac shows annotation processors " + shown + ". " + HiddenTypes.BECAUSE,
-                HiddenTypes.fix("the import", type)));
-    return unshown.isPresent();
-  }
-
   private boolean hidesAnEnclosingTypeParameter(Element sourceElement, TypeElement type) {
     List<TypeParameterElement> inScope = ProcessorUtils.typeParametersInScope(type);
     for (int later = 1; later < inScope.size(); later++) {

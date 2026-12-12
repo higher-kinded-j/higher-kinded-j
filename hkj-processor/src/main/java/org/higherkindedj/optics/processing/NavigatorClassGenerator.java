@@ -2160,13 +2160,19 @@ public class NavigatorClassGenerator {
    * Whether a type is navigable, published or neither, before asking what its navigator names. A
    * type javac hides from the processors though a round brought it reads as an error type, and
    * shows a navigator what it reads: its annotations and record components (see {@link
-   * HiddenTypes}). A name javac could not find shows neither, and is no record.
+   * HiddenTypes}), but not its type parameters, so one named with type arguments is not navigable.
+   * A name javac could not find shows neither, and is no record.
    */
   private Reach published(TypeMirror type) {
     if (type.getKind() != TypeKind.DECLARED && type.getKind() != TypeKind.ERROR) {
       return new Reach.None();
     }
     TypeElement typeElement = (TypeElement) ((DeclaredType) type).asElement();
+    // javac shows none of a hidden record's type parameters, so a navigator into one named with
+    // type arguments could not be declared to take them.
+    if (type.getKind() == TypeKind.ERROR && !((DeclaredType) type).getTypeArguments().isEmpty()) {
+      return new Reach.None();
+    }
     if (navigableTypes.contains(typeElement.getQualifiedName().toString())) {
       return new Reach.Navigable(typeElement);
     }

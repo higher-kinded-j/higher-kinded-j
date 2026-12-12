@@ -761,7 +761,7 @@ public class ComposeEffectsProcessor extends AbstractProcessor {
         "the handlers of '"
             + interpreterType.getQualifiedName()
             + "' cannot be checked in this compilation.",
-        "javac shows annotation processors none of its methods. " + HiddenTypes.BECAUSE,
+        HiddenTypes.why("none of its methods"),
         HiddenTypes.fix("it", interpreterType));
   }
 

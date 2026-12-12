@@ -173,7 +173,7 @@ final class WaitingSpecs {
   static List<TypeKey> interfaces(Elements elements, Set<? extends Element> annotated) {
     return annotated.stream()
         .filter(element -> element.getKind() == ElementKind.INTERFACE)
-        .filter(HiddenTypes::placeable)
+        .filter(element -> !HiddenTypes.hidden(element))
         .map(element -> TypeKey.of(elements, element))
         .toList();
   }
@@ -192,7 +192,7 @@ final class WaitingSpecs {
   static void refuseHiddenSpecs(Messager messager, String tag, Set<? extends Element> annotated) {
     ElementFilter.typesIn(annotated).stream()
         .filter(spec -> spec.getKind() == ElementKind.INTERFACE)
-        .filter(spec -> !HiddenTypes.placeable(spec))
+        .filter(HiddenTypes::hidden)
         .forEach(
             spec ->
                 Diagnostics.error(
@@ -202,8 +202,7 @@ final class WaitingSpecs {
                     "the Impl of '"
                         + spec.getQualifiedName()
                         + "' cannot be generated in this compilation.",
-                    "javac shows annotation processors none of its supertypes or methods. "
-                        + HiddenTypes.BECAUSE,
+                    HiddenTypes.why("none of its supertypes or methods"),
                     HiddenTypes.fix("the spec", spec)));
   }
 

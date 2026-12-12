@@ -6,11 +6,9 @@ import java.lang.annotation.Annotation;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Set;
 import java.util.stream.Stream;
 import javax.annotation.processing.RoundEnvironment;
@@ -72,16 +70,39 @@ final class WaitingEffects {
   private final Class<? extends Annotation> annotation;
 
   /** The types waiting for a later round, in the order met. */
-  private final Set<TypeKey> waiting = new LinkedHashSet<>();
+  private final Set<Waiting> waiting = new LinkedHashSet<>();
 
   /** The qualified names of the types the rounds this processor has seen brought as roots. */
   private final Set<String> brought = new HashSet<>();
 
   /**
-   * The waiting types javac hides (see {@link #stale}), by key: javac finds such a type by name in
-   * no later round, so each is held as itself.
+   * A type waiting for a later round: by its key, to be looked up afresh, as javac attributes its
+   * annotations again each round, or as itself where javac hides it, which javac finds by name in
+   * no later round (see {@link HiddenTypes#hidden}).
    */
-  private final Map<TypeKey, TypeElement> hiddenWaiting = new HashMap<>();
+  private sealed interface Waiting permits ByKey, Held {
+
+    /** The type, as the current round presents it. */
+    TypeElement in(Elements elements);
+  }
+
+  /** A type looked up afresh by its key. */
+  private record ByKey(TypeKey key) implements Waiting {
+
+    @Override
+    public TypeElement in(Elements elements) {
+      return key.in(elements);
+    }
+  }
+
+  /** A type javac hides, held as itself. */
+  private record Held(TypeElement type) implements Waiting {
+
+    @Override
+    public TypeElement in(Elements elements) {
+      return type;
+    }
+  }
 
   /**
    * Creates the waiting types of one annotation.
@@ -93,16 +114,15 @@ final class WaitingEffects {
   }
 
   /**
-   * The elements a round looks at: each type waiting from an earlier round, looked up afresh, as
-   * javac attributes its annotations again each round, then each element the round brings carrying
-   * the annotation. None in the last round.
+   * The elements a round looks at: each type waiting from an earlier round (see {@link Waiting}),
+   * then each element the round brings carrying the annotation. None in the last round.
    *
    * @param elements the compilation's element utilities
    * @param roundEnv the round
    * @return the elements, in the order met (non-null, unmodifiable)
    */
   List<Element> round(Elements elements, RoundEnvironment roundEnv) {
-    List<TypeKey> waited = List.copyOf(waiting);
+    List<Waiting> waited = List.copyOf(waiting);
     waiting.clear();
     ElementFilter.typesIn(roundEnv.getRootElements())
         .forEach(type -> brought.add(type.getQualifiedName().toString()));
@@ -110,18 +130,14 @@ final class WaitingEffects {
       return List.of();
     }
     return Stream.<Element>concat(
-            waited.stream()
-                .map(
-                    key ->
-                        hiddenWaiting.containsKey(key) ? hiddenWaiting.get(key) : key.in(elements)),
+            waited.stream().map(type -> type.in(elements)),
             roundEnv.getElementsAnnotatedWith(annotation).stream())
         .toList();
   }
 
   /**
    * Whether a type can be generated or checked now: true where it is resolved. One that is not is
-   * held for the next round. One javac hides (see {@link #stale}) is held as itself, as javac finds
-   * it by name in no later round.
+   * held for the next round (see {@link Waiting}).
    *
    * @param elements the compilation's element utilities
    * @param type one of the round's elements, of a kind the processor accepts
@@ -133,12 +149,7 @@ final class WaitingEffects {
     if (!unresolved) {
       return true;
     }
-    TypeKey key = TypeKey.of(elements, type);
-    waiting.add(key);
-    // A type the round met whose own type reads as an error type is one javac hides.
-    if (!HiddenTypes.placeable(type)) {
-      hiddenWaiting.put(key, type);
-    }
+    waiting.add(HiddenTypes.hidden(type) ? new Held(type) : new ByKey(TypeKey.of(elements, type)));
     return false;
   }
 

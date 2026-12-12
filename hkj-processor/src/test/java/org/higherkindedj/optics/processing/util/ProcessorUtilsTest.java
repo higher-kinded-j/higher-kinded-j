@@ -2525,4 +2525,46 @@ class ProcessorUtilsTest {
       assertThat(ProcessorUtils.ofThisSourceSet(env, ADDRESS)).isFalse();
     }
   }
+
+  @Nested
+  @DisplayName("Where javac read a type it hides from")
+  class HiddenTypeOrigin {
+
+    /**
+     * A type javac hides, as one another processor writes and a class file names: an error type.
+     */
+    private final TypeElement hidden =
+        stub(
+            TypeElement.class,
+            (method, args) ->
+                "asType".equals(method)
+                    ? stub(
+                        DeclaredType.class,
+                        (kind, none) -> "getKind".equals(kind) ? TypeKind.ERROR : null)
+                    : null);
+
+    /** A record component of it. */
+    private final Element member =
+        stub(Element.class, (method, args) -> "getEnclosingElement".equals(method) ? hidden : null);
+
+    /** javac's element utilities, which throw on such a type, as javac does. */
+    private final Elements elements =
+        stub(
+            Elements.class,
+            (method, args) -> {
+              if ("getFileObjectOf".equals(method)) {
+                throw new NullPointerException("enclClass() is null");
+              }
+              return null;
+            });
+
+    @Test
+    @DisplayName("is neither source nor a class file, and javac is not asked about it or a member")
+    void isNeitherSourceNorAClassFile() {
+      assertThat(ProcessorUtils.compiledFromSource(elements, hidden)).isFalse();
+      assertThat(ProcessorUtils.readFromClassFile(elements, hidden)).isFalse();
+      assertThat(ProcessorUtils.compiledFromSource(elements, member)).isFalse();
+      assertThat(ProcessorUtils.readFromClassFile(elements, member)).isFalse();
+    }
+  }
 }
