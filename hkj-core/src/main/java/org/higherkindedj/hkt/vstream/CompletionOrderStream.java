@@ -59,7 +59,14 @@ final class CompletionOrderStream {
    */
   static <A, B> VStream<B> started(
       VStream<A> source, int concurrency, Function<? super A, VTask<B>> f) {
-    Window<A, B> window = new Window<>(source, concurrency, f);
+    // Read on the caller's thread, so an engine that cannot load fails the pull that starts the run
+    return started(ScopeEngine.current(), source, concurrency, f);
+  }
+
+  // Package-private for testing with an engine of the test's own
+  static <A, B> VStream<B> started(
+      ScopeEngine engine, VStream<A> source, int concurrency, Function<? super A, VTask<B>> f) {
+    Window<A, B> window = new Window<>(engine, source, concurrency, f);
     window.start();
     return new Taken<>(window);
   }
@@ -90,13 +97,16 @@ final class CompletionOrderStream {
     private final AtomicReference<@Nullable Throwable> failure = new AtomicReference<>();
     private final AtomicReference<@Nullable Throwable> closeFailure = new AtomicReference<>();
     private final Thread reader;
+    private final ScopeEngine engine;
     // Held while interrupting the reader, so no interrupt reaches it once it closes the source
     private final Object interrupting = new Object();
     private boolean finishing;
     // Where the reading got to, null once the source is done or closed; only the reader touches it
     private @Nullable VStream<A> position;
 
-    Window(VStream<A> source, int concurrency, Function<? super A, VTask<B>> f) {
+    Window(
+        ScopeEngine engine, VStream<A> source, int concurrency, Function<? super A, VTask<B>> f) {
+      this.engine = engine;
       this.permits = new Semaphore(concurrency);
       this.f = f;
       this.position = source;
@@ -126,7 +136,7 @@ final class CompletionOrderStream {
       boolean ended = false;
       Throwable pullFailure = null;
       // A task never fails its subtask, so the scope is cancelled only by the interrupt
-      try (var scope = ScopeEngine.current().open(ScopeEngine.Joiner.<Object>awaitAll())) {
+      try (var scope = engine.open(ScopeEngine.Joiner.<Object>awaitAll())) {
         try {
           ended = readSource(scope);
         } catch (Throwable t) {
@@ -146,9 +156,14 @@ final class CompletionOrderStream {
         }
         try {
           scope.join();
-        } catch (Throwable e) {
+        } catch (InterruptedException e) {
           ended = false;
         }
+      } catch (Throwable t) {
+        // The joiner waits and never fails, so this is the engine's own failure to open, fork or
+        // join: the stream fails with it
+        ended = false;
+        failure.compareAndSet(null, t);
       } finally {
         synchronized (interrupting) {
           finishing = true;
@@ -185,7 +200,11 @@ final class CompletionOrderStream {
             if (stopped()) {
               return false;
             }
-            scope.fork(() -> complete(task));
+            scope.fork(
+                () -> {
+                  complete(task);
+                  return null;
+                });
           }
           case Step.Skip<A> s -> {
             position = s.tail();

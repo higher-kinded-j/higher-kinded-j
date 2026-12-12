@@ -18,7 +18,7 @@ class EnginesTest {
   private static final ScopeEngine PROVIDED =
       new ScopeEngine() {
         @Override
-        public <T, R> Group<T, R> open(
+        public <T extends @Nullable Object, R extends @Nullable Object> Group<T, R> open(
             Joiner<? super T, ? extends R> joiner,
             @Nullable Duration timeout,
             @Nullable String name) {
@@ -54,9 +54,10 @@ class EnginesTest {
   }
 
   @Test
-  @DisplayName("a provided engine that cannot load fails each use, saying what it needs")
+  @DisplayName("a provided engine that cannot load fails each use, saying why and what to do")
   void unloadableEngineFailsLoudly() {
-    UnsupportedClassVersionError preview = new UnsupportedClassVersionError("69.65535");
+    UnsupportedClassVersionError preview =
+        new UnsupportedClassVersionError("Preview features are not enabled for SomeEngine");
     Engines.Choice linkage =
         Engines.choose(
             null,
@@ -72,7 +73,9 @@ class EnginesTest {
 
     assertThatThrownBy(linkage::engine)
         .isInstanceOf(IllegalStateException.class)
-        .hasMessageContaining("hkj-structured-jdk25 runs on JDK 25 alone")
+        .hasMessageContaining("could not be loaded on Java " + Runtime.version().feature())
+        .hasMessageContaining("Preview features are not enabled for SomeEngine")
+        .hasMessageContaining("hkj-structured-jdk25")
         .hasMessageContaining("--enable-preview")
         .hasMessageContaining("-Dhkj.scope.engine=virtual")
         .hasCause(preview);

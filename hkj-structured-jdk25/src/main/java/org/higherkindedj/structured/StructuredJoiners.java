@@ -7,13 +7,15 @@ import org.higherkindedj.hkt.vtask.ScopeJoiner;
 import org.higherkindedj.hkt.vtask.spi.ScopeEngine;
 
 /** Gives a {@link ScopeJoiner} to code that opens a {@link StructuredTaskScope} of its own. */
-@SuppressWarnings("preview")
+@SuppressWarnings("preview") // StructuredTaskScope is a preview API in JDK 25
 public final class StructuredJoiners {
 
   private StructuredJoiners() {}
 
   /**
-   * A {@code StructuredTaskScope} joiner that decides as the given {@code ScopeJoiner} does.
+   * A {@code StructuredTaskScope} joiner that decides as the given {@code ScopeJoiner} does. Each
+   * call gives a new joiner, for one scope: a {@code StructuredTaskScope} needs one that no other
+   * scope has used.
    *
    * @param joiner the joiner to follow
    * @param <T> the type of values the subtasks produce

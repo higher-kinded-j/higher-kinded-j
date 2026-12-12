@@ -10,6 +10,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.function.Function;
 import org.higherkindedj.hkt.either.Either;
 import org.higherkindedj.hkt.maybe.Maybe;
+import org.higherkindedj.hkt.propagation.ContextPropagation;
 import org.higherkindedj.hkt.trymonad.Try;
 import org.higherkindedj.hkt.validated.Validated;
 import org.higherkindedj.hkt.vtask.internal.Interrupts;
@@ -175,10 +176,9 @@ public final class Scope<T, R> {
    * have stopped. A subtask that ignores interruption holds the run back until it finishes, whether
    * the timeout or the joiner cancelled the scope. A timeout of zero or less expires at once.
    *
-   * <p>Two timers keep the timeout: the JDK's, which fires on a thread of the common {@code
-   * ForkJoinPool}, and one more subtask of the run's scope, which sleeps on a virtual thread. The
-   * first to fire cancels the scope, so the timeout is late only while every thread of the common
-   * pool and every virtual-thread carrier are busy at once.
+   * <p>On the default engine a platform timer thread keeps the timeout, so it fires even while
+   * every virtual-thread carrier is busy. The {@code hkj-structured-jdk25} engine keeps two: the
+   * JDK's, and one more subtask of the run's scope, and the first to fire cancels the scope.
    *
    * @param timeout the maximum time to wait; must not be null
    * @return a new Scope with the timeout configured
@@ -190,8 +190,10 @@ public final class Scope<T, R> {
   }
 
   /**
-   * Sets a name for the scope, for monitoring and debugging. A thread dump in JSON format, such as
-   * {@code jcmd <pid> Thread.dump_to_file -format=json <file>} writes, shows it.
+   * Sets a name for the scope, for monitoring and debugging. On the default engine each subtask's
+   * thread is named {@code name/fork-N}, which any thread dump shows. On the {@code
+   * hkj-structured-jdk25} engine the scope itself carries the name, which a thread dump in JSON
+   * format, such as {@code jcmd <pid> Thread.dump_to_file -format=json <file>} writes, shows.
    *
    * @param name the name for this scope; must not be null
    * @return a new Scope with the name configured
@@ -250,7 +252,8 @@ public final class Scope<T, R> {
    * </ol>
    *
    * <p>The scope is opened on the thread that runs the VTask, so its subtasks see that thread's
-   * {@link ScopedValue} bindings.
+   * bindings of each {@link ScopedValue} key registered with {@link ContextPropagation#register};
+   * on the {@code hkj-structured-jdk25} engine, every binding.
    *
    * @return a VTask that executes the scope and returns the result
    */
@@ -262,6 +265,10 @@ public final class Scope<T, R> {
         }
         return scope.join();
       } catch (ScopeEngine.Expired e) {
+        if (timeout == null) {
+          // No timeout of this scope's, so the expiry is a subtask's own failure
+          throw e;
+        }
         TimeoutException timedOut = new TimeoutException("Scope timed out after " + timeout);
         timedOut.initCause(e);
         throw timedOut;

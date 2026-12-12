@@ -10,16 +10,23 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Runs each group in a {@link StructuredTaskScope}, so a subtask inherits every {@link ScopedValue}
- * binding of the thread that forks it.
+ * binding of the thread that forks it, registered or not.
+ *
+ * <p>With this module on the class path or module path, {@code Par}, {@code Scope} and the parallel
+ * stream operations use this engine, with no change to the code that calls them. It needs JDK 25
+ * and {@code --enable-preview}, at compile time for code that names this module's classes and at
+ * run time always: on another JDK, or without the flag, each parallel operation fails with an
+ * {@code IllegalStateException} that says so. The system property {@code hkj.scope.engine=virtual}
+ * runs the default engine with this module still on the path.
  */
-@SuppressWarnings("preview")
+@SuppressWarnings("preview") // StructuredTaskScope is a preview API in JDK 25
 public final class StructuredScopeEngine implements ScopeEngine {
 
   /** Creates the engine; {@link java.util.ServiceLoader} calls this. */
   public StructuredScopeEngine() {}
 
   @Override
-  public <T, R> Group<T, R> open(
+  public <T extends @Nullable Object, R extends @Nullable Object> Group<T, R> open(
       Joiner<? super T, ? extends R> joiner, @Nullable Duration timeout, @Nullable String name) {
     return new StructuredGroup<>(joiner, timeout, name);
   }
@@ -71,7 +78,12 @@ public final class StructuredScopeEngine implements ScopeEngine {
 
     @Override
     public void close() {
-      scope.close();
+      try {
+        scope.close();
+      } catch (IllegalStateException neverJoined) {
+        // The JDK's scope closes, then objects that its owner forked and did not join. A group
+        // may be closed without a join, as when a fork fails to start, so that is not an error
+      }
     }
   }
 }

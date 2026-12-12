@@ -1,5 +1,4 @@
 import java.io.DataInputStream
-
 import org.gradle.api.internal.tasks.userinput.UserInputHandler
 import org.gradle.external.javadoc.StandardJavadocDocletOptions
 import org.gradle.kotlin.dsl.support.serviceOf

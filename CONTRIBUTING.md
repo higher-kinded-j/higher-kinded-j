@@ -86,7 +86,7 @@ The quickest start needs nothing installed: open the repository in a [GitHub Cod
 
 To set up your own machine instead:
 
-* You need a Java Development Kit (JDK), version **25**. The build uses preview features, which tie it to that release.
+* You need a Java Development Kit (JDK), version **25**. The library compiles for Java 25 with no preview features, but one module, `hkj-structured-jdk25`, uses JDK 25's, so the build runs on that release.
 * This project uses Gradle. You can use the included Gradle Wrapper (`gradlew`) to build and test.
     * Build the project: `./gradlew build`
     * Run tests: `./gradlew test`
@@ -104,6 +104,7 @@ The project is organised into several modules:
 * **hkj-checker** -- Javac compiler plugin that explains rejected Path chain steps and reports mistakes javac accepts
 * **hkj-bom** -- Bill of Materials that aligns the versions of the core library, `hkj-test` and the Spring starter
 * **hkj-test** -- AssertJ assertion helpers for HKJ types (test-scope dependency)
+* **hkj-structured-jdk25** -- Opt-in: runs `Par` and `Scope` on JDK 25's preview `StructuredTaskScope`; the one module built with `--enable-preview`
 * **plugins/hkj-gradle-plugin** -- Gradle plugin for one-line project setup
 * **plugins/hkj-maven-plugin** -- Maven plugin for automated build configuration
 * **hkj-spring** -- Spring Boot integration (autoconfigure, starter, example)

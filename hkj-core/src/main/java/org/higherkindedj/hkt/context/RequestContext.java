@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.util.Base64;
 import java.util.Locale;
 import java.util.concurrent.ThreadLocalRandom;
+import org.higherkindedj.hkt.propagation.ContextPropagation;
 
 /**
  * Pre-defined {@link ScopedValue} instances for common HTTP request context values.
@@ -97,7 +98,8 @@ public final class RequestContext {
   public static final ScopedValue<Instant> DEADLINE = ScopedValue.newInstance();
 
   static {
-    org.higherkindedj.hkt.propagation.ContextPropagation.register(
+    // A task forked by Par or Scope sees these keys as the forking thread has them bound
+    ContextPropagation.register(
         TRACE_ID, CORRELATION_ID, LOCALE, TENANT_ID, REQUEST_TIME, DEADLINE);
   }
 

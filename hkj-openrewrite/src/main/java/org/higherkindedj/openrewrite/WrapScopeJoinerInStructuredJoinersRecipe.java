@@ -12,6 +12,7 @@ import org.openrewrite.java.MethodMatcher;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.TypeUtils;
+import org.openrewrite.marker.SearchResult;
 
 /**
  * Rewrites {@code scopeJoiner.joiner()} to {@code StructuredJoiners.of(scopeJoiner)} wherever
@@ -22,6 +23,9 @@ import org.openrewrite.java.tree.TypeUtils;
  * ScopeEngine.Joiner}, and {@code StructuredJoiners.of}, in the opt-in {@code hkj-structured-jdk25}
  * module, gives the JDK's. The rewritten code builds on 0.7.0 with that module on the path. On
  * 0.7.0 itself the recipe changes nothing, since a {@code joiner()} call there is not for the JDK.
+ *
+ * <p>A method reference such as {@code policy::joiner} is marked, not rewritten: its replacement is
+ * a lambda, whose shape depends on the type the reference is given to.
  */
 public class WrapScopeJoinerInStructuredJoinersRecipe extends Recipe {
 
@@ -30,11 +34,16 @@ public class WrapScopeJoinerInStructuredJoinersRecipe extends Recipe {
   private static final MethodMatcher JOINER =
       new MethodMatcher("org.higherkindedj.hkt.vtask.ScopeJoiner joiner()", true);
 
-  // StructuredJoiners as the template needs it: the recipe runs before the module is on the path
+  // StructuredJoiners as the template needs it: the recipe runs before the module is on the path,
+  // and the real signature names a preview type, so this one is typed loosely on purpose
   private static final String STRUCTURED_JOINERS_STUB =
       "package org.higherkindedj.structured;"
           + " public final class StructuredJoiners {"
           + " public static <J> J of(Object joiner) { return null; } }";
+
+  private static final String METHOD_REFERENCE =
+      "From 0.7.0 joiner() gives Higher-Kinded-J's own joiner: write a lambda that calls"
+          + " StructuredJoiners.of on the ScopeJoiner";
 
   /** Creates a new instance of this recipe. */
   public WrapScopeJoinerInStructuredJoinersRecipe() {}
@@ -70,11 +79,23 @@ public class WrapScopeJoinerInStructuredJoinersRecipe extends Recipe {
         maybeAddImport(STRUCTURED_JOINERS, false);
         return wrapped.apply(updateCursor(call), call.getCoordinates().replace(), call.getSelect());
       }
+
+      @Override
+      public J visitMemberReference(J.MemberReference memberRef, ExecutionContext ctx) {
+        J.MemberReference ref = (J.MemberReference) super.visitMemberReference(memberRef, ctx);
+        JavaType.Method method = ref.getMethodType();
+        return method != null && JOINER.matches(method) && givesJdkJoiner(method)
+            ? SearchResult.found(ref, METHOD_REFERENCE)
+            : ref;
+      }
     };
   }
 
   private static boolean givesJdkJoiner(J.MethodInvocation call) {
-    JavaType.Method method = call.getMethodType();
+    return givesJdkJoiner(call.getMethodType());
+  }
+
+  private static boolean givesJdkJoiner(JavaType.Method method) {
     return method != null
         && TypeUtils.isOfClassType(
             method.getReturnType(), "java.util.concurrent.StructuredTaskScope$Joiner");

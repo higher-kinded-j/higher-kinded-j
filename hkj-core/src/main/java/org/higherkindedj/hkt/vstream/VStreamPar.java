@@ -212,7 +212,8 @@ public final class VStreamPar {
    *
    * <p>The source is read, and the tasks run, on threads this stream starts, which do not see the
    * caller's {@code ScopedValue} bindings. Bind a value the tasks need inside each task, or use
-   * {@link #parEvalMap}, whose tasks see the caller's bindings.
+   * {@link #parEvalMap}, whose tasks see the caller's bindings of each key registered with {@link
+   * org.higherkindedj.hkt.propagation.ContextPropagation#register}.
    *
    * @param <A> The type of elements in the input stream.
    * @param <B> The type of elements in the output stream.
@@ -356,22 +357,30 @@ public final class VStreamPar {
    */
   // Package-private for testing (allows direct invocation from same-package tests)
   static <A> void runMergeScope(
+      ScopeEngine engine,
       List<VStream<A>> streams,
       LinkedBlockingQueue<MergeSignal<A>> queue,
       AtomicBoolean cancelled) {
     AtomicReferenceArray<@Nullable VStream<A>> positions =
         new AtomicReferenceArray<>(streams.size());
+    // Every source is held from the start, so one the scope never forked is closed with the rest
+    for (int i = 0; i < streams.size(); i++) {
+      positions.set(i, streams.get(i));
+    }
     // A source reports its own failure through the queue, so the scope only waits for them all
-    try (var scope = ScopeEngine.current().open(ScopeEngine.Joiner.<@Nullable Void>awaitAll())) {
+    try (var scope = engine.open(ScopeEngine.Joiner.<@Nullable Void>awaitAll())) {
       for (int i = 0; i < streams.size(); i++) {
         int index = i;
-        positions.set(index, streams.get(index));
         scope.fork(() -> consumeSource(index, positions, queue, cancelled));
       }
       scope.join();
-    } catch (Throwable interrupted) {
-      // The joiner waits and never fails, so an interrupt is all the join can throw
+    } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
+    } catch (Throwable t) {
+      // The joiner waits and never fails, so this is the engine's own failure to fork or join:
+      // the merge stops and fails with it, as it does with a source's
+      cancelled.set(true);
+      queue.offer(new MergeSignal.SourceError<>(t));
     } finally {
       closeUnfinished(positions);
     }
@@ -489,7 +498,11 @@ public final class VStreamPar {
       LinkedBlockingQueue<MergeSignal<A>> queue = new LinkedBlockingQueue<>();
       AtomicBoolean cancelled = new AtomicBoolean();
       // A scope with one subtask per source, each pushing what it reads to the queue
-      Thread producer = Thread.ofVirtual().start(() -> runMergeScope(streams, queue, cancelled));
+      // Read on the caller's thread, so an engine that cannot load fails the pull that starts the
+      // run, not a producer thread nobody is watching
+      ScopeEngine engine = ScopeEngine.current();
+      Thread producer =
+          Thread.ofVirtual().start(() -> runMergeScope(engine, streams, queue, cancelled));
       return new MergeRun<>(queue, cancelled, producer);
     }
 
@@ -836,11 +849,10 @@ public final class VStreamPar {
         scope.join();
       } catch (Throwable failure) {
         // Only an interrupt fails a subtask or the join
-        Throwable interrupt = failure;
         Closing.runAfterFailure(
             Closing.closeAll(heldBy(finishedOf(finished), held).toArray(VStream<?>[]::new)),
-            interrupt);
-        throw interrupt;
+            failure);
+        throw failure;
       }
       return finishedOf(finished);
     };

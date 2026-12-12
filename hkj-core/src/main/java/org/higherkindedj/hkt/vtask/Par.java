@@ -51,6 +51,9 @@ import org.jspecify.annotations.Nullable;
  * UserProfile result = combined.run();
  * }</pre>
  *
+ * <p>A forked task sees the forking thread's bindings of each {@link ScopedValue} key registered
+ * with {@link org.higherkindedj.hkt.propagation.ContextPropagation#register}.
+ *
  * @see VTask
  * @see Scope
  */

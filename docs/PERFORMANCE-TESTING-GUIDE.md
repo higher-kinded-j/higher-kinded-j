@@ -57,7 +57,7 @@ Benchmarks live in `hkj-benchmarks/src/jmh/java/org/higherkindedj/benchmarks`, o
 - **Comparisons are like for like.** A benchmark against another library or plain Java does the same work on both sides. Before anything is timed, the mapping benchmark's `@Setup` checks that every approach maps the valid input to the same value and fails on the bad input as claimed.
 - **The Javadoc says what it measures,** and what result to expect.
 
-Leave forks, warm-up, iterations and the forks' JVM arguments to whoever runs the benchmark. The `jmh` task and the A/B script set them, and those settings take precedence over `@Fork`, `@Warmup` and `@Measurement`. Each fork gets a 512 MB heap and `--enable-preview`.
+Leave forks, warm-up, iterations and the forks' JVM arguments to whoever runs the benchmark. The `jmh` task and the A/B script set them, and those settings take precedence over `@Fork`, `@Warmup` and `@Measurement`. Each fork gets a 512 MB heap.
 
 A first call is the exception, since any warm-up would leave nothing cold to measure. To time one, add a method to `ColdStartBenchmark`, whose annotations set no warm-up, one measured call and ten forks. The `jmh` task leaves that class out, and `jmhColdStart` runs it with those settings.
 
@@ -83,13 +83,13 @@ The README's [Run with Custom Parameters](../hkj-benchmarks/README.md#run-with-c
 
 The cold-start benchmarks run apart, with `./gradlew :hkj-benchmarks:jmhColdStart`, and the `jmh` task refuses a pattern that names them. The README's [Run the Cold-Start Benchmarks](../hkj-benchmarks/README.md#run-the-cold-start-benchmarks) section lists the properties that task takes, and how to read its bytes.
 
-For an option the task has no property for, such as another mode or a bigger heap, build the jar and run it directly. The jar's name carries the project's version, so the second line takes the newest jar in the folder. Both the command and the forks need `--enable-preview`:
+For an option the task has no property for, such as another mode or a bigger heap, build the jar and run it directly. The jar's name carries the project's version, so the second line takes the newest jar in the folder.:
 
 ```bash
 ./gradlew :hkj-benchmarks:jmhJar
 jar=$(ls -t hkj-benchmarks/build/libs/*-jmh.jar | head -1)
-java --enable-preview -jar "$jar" '\.VTaskBenchmark\.' \
-  -f 2 -wi 3 -i 5 -bm avgt -tu ns -prof gc -jvmArgs '-Xmx2G --enable-preview'
+java -jar "$jar" '\.VTaskBenchmark\.' \
+  -f 2 -wi 3 -i 5 -bm avgt -tu ns -prof gc -jvmArgs '-Xmx2G'
 ```
 
 Run on a quiet machine. Another build or a test suite running at the same time slows some forks and not others, and the figures then disagree for reasons that have nothing to do with the code. Check the load average before you start, close what you can, and plug a laptop in.

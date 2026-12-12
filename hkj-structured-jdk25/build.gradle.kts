@@ -5,6 +5,7 @@ import com.vanniktech.maven.publish.SourcesJar
 plugins {
   `java-library`
   id("com.vanniktech.maven.publish")
+  jacoco
 }
 
 dependencies {
@@ -25,6 +26,40 @@ tasks.withType<JavaCompile>().configureEach {
 tasks.test {
   useJUnitPlatform()
   jvmArgs("--enable-preview")
+  finalizedBy(tasks.jacocoTestReport)
+}
+
+tasks.jacocoTestReport {
+  dependsOn(tasks.test)
+  reports {
+    xml.required.set(true)
+    html.required.set(true)
+    csv.required.set(false)
+  }
+}
+
+// Every line and branch of the add-on is covered by its own tests. hkj-core's suite also runs on
+// this engine, with -PscopeEngine=structured, which is where its behaviour is compared with the
+// default engine's.
+tasks.jacocoTestCoverageVerification {
+  dependsOn(tasks.jacocoTestReport)
+  violationRules {
+    rule {
+      element = "BUNDLE"
+      limit {
+        counter = "INSTRUCTION"
+        minimum = "1.0".toBigDecimal()
+      }
+      limit {
+        counter = "BRANCH"
+        minimum = "1.0".toBigDecimal()
+      }
+    }
+  }
+}
+
+tasks.check {
+  dependsOn(tasks.jacocoTestCoverageVerification)
 }
 
 tasks.javadoc {

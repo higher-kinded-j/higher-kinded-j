@@ -28,6 +28,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.IntStream;
 import org.higherkindedj.hkt.either.Either;
 import org.higherkindedj.hkt.maybe.Maybe;
+import org.higherkindedj.hkt.propagation.ContextPropagation;
 import org.higherkindedj.hkt.trymonad.Try;
 import org.higherkindedj.hkt.validated.Validated;
 import org.junit.jupiter.api.DisplayName;
@@ -673,7 +674,7 @@ class ScopeTest {
     @Test
     @DisplayName("the subtasks of a timed scope see the caller's scoped values")
     void theSubtasksOfATimedScopeSeeTheCallersScopedValues() {
-      org.higherkindedj.hkt.propagation.ContextPropagation.register(REQUEST);
+      ContextPropagation.register(REQUEST);
       VTask<List<String>> join =
           Scope.<String>allSucceed()
               .timeout(Duration.ofSeconds(5))

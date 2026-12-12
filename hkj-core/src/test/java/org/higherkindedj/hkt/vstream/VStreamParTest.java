@@ -23,9 +23,11 @@ import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.stream.IntStream;
 import org.higherkindedj.hkt.Unit;
+import org.higherkindedj.hkt.propagation.ContextPropagation;
 import org.higherkindedj.hkt.trymonad.Try;
 import org.higherkindedj.hkt.vtask.VTask;
 import org.higherkindedj.hkt.vtask.VTaskExecutionException;
+import org.higherkindedj.hkt.vtask.spi.ScopeEngine;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -563,10 +565,11 @@ class VStreamParTest {
     }
 
     @Test
-    @DisplayName("the tasks do not see the caller's ScopedValue bindings, as parEvalMap's do")
+    @DisplayName(
+        "the tasks do not see the caller's bindings of a registered key, as parEvalMap's do")
     void scopedValuesAreNotInherited() throws Exception {
       ScopedValue<String> trace = ScopedValue.newInstance();
-      org.higherkindedj.hkt.propagation.ContextPropagation.register(trace);
+      ContextPropagation.register(trace);
 
       List<Boolean> unordered =
           ScopedValue.where(trace, "order-run")
@@ -2372,7 +2375,10 @@ class VStreamParTest {
               .start(
                   () -> {
                     VStreamPar.runMergeScope(
-                        List.of(blockingSource, VStream.of(1)), rawQueue, cancelled);
+                        ScopeEngine.current(),
+                        List.of(blockingSource, VStream.of(1)),
+                        rawQueue,
+                        cancelled);
                     // After runMergeScope returns, the catch block should have restored
                     // the interrupt flag via Thread.currentThread().interrupt()
                     interruptFlagAfter.set(Thread.currentThread().isInterrupted());
@@ -2401,7 +2407,10 @@ class VStreamParTest {
 
       // Cancelled before it starts, so the run reads neither source and closes both
       VStreamPar.runMergeScope(
-          List.of(first, second), new LinkedBlockingQueue(), new AtomicBoolean(true));
+          ScopeEngine.current(),
+          List.of(first, second),
+          new LinkedBlockingQueue(),
+          new AtomicBoolean(true));
 
       assertThat(closed).hasValue(2);
       assertThat(Thread.currentThread().isInterrupted()).isFalse();
@@ -2434,7 +2443,10 @@ class VStreamParTest {
               .unstarted(
                   () -> {
                     VStreamPar.runMergeScope(
-                        List.of(slowToClose), new LinkedBlockingQueue(), new AtomicBoolean(true));
+                        ScopeEngine.current(),
+                        List.of(slowToClose),
+                        new LinkedBlockingQueue(),
+                        new AtomicBoolean(true));
                     doneOnReturn.set(finaliserDone.get());
                     interruptFlagAfter.set(Thread.currentThread().isInterrupted());
                   });

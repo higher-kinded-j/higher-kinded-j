@@ -59,8 +59,9 @@
  *
  * <ul>
  *   <li><b>Reader:</b> Requires explicit parameter passing at {@code run(r)}
- *   <li><b>Context:</b> Reads from thread-scoped {@link java.lang.ScopedValue}, inherits
- *       automatically across virtual thread boundaries
+ *   <li><b>Context:</b> Reads from thread-scoped {@link java.lang.ScopedValue}, which a task forked
+ *       by {@code Par} or {@code Scope} sees for each key registered with {@link
+ *       org.higherkindedj.hkt.propagation.ContextPropagation#register}
  * </ul>
  *
  * <p>Use {@code Context} when values need to propagate to child threads without explicit passing.

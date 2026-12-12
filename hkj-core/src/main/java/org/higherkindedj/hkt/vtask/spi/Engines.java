@@ -23,43 +23,56 @@ final class Engines {
     return CHOSEN.engine();
   }
 
-  /**
-   * The outcome of choosing: an engine, or why the provided one could not load.
-   *
-   * @param chosen the engine, when one loaded
-   * @param failure why the provided engine did not load, when it did not
-   */
-  record Choice(@Nullable ScopeEngine chosen, @Nullable Throwable failure) {
+  /** The outcome of choosing: an engine, or why the one provided could not load. */
+  sealed interface Choice {
 
-    ScopeEngine engine() {
-      if (chosen == null) {
+    ScopeEngine engine();
+
+    /**
+     * An engine that loaded.
+     *
+     * @param engine the engine
+     */
+    record Chosen(ScopeEngine engine) implements Choice {}
+
+    /**
+     * A provided engine that could not load.
+     *
+     * @param failure why it could not
+     */
+    record Unloadable(Throwable failure) implements Choice {
+
+      @Override
+      public ScopeEngine engine() {
         throw new IllegalStateException(
-            "A ScopeEngine is provided on the class path or module path, but it cannot load on"
-                + " Java "
+            "The ScopeEngine provided on the class path or module path could not be loaded on Java "
                 + Runtime.version().feature()
-                + ". hkj-structured-jdk25 runs on JDK 25 alone, and only with --enable-preview."
-                + " Remove it, or set -D"
+                + ": "
+                + failure
+                + ". If it is hkj-structured-jdk25, that module runs only on JDK 25 with"
+                + " --enable-preview: add the flag, or remove the module. -D"
                 + PROPERTY
-                + "=virtual, to run on the default engine.",
+                + "=virtual runs the default engine whatever is provided.",
             failure);
       }
-      return chosen;
     }
   }
 
   static Choice choose(@Nullable String property, Supplier<Optional<ScopeEngine>> provided) {
     if ("virtual".equals(property)) {
-      return new Choice(new VirtualThreadScopeEngine(), null);
+      return new Choice.Chosen(new VirtualThreadScopeEngine());
     }
     try {
-      return new Choice(provided.get().orElseGet(VirtualThreadScopeEngine::new), null);
+      return new Choice.Chosen(provided.get().orElseGet(VirtualThreadScopeEngine::new));
     } catch (ServiceConfigurationError | LinkageError e) {
       // A provider that names a class this JVM cannot load: one built with another release's
       // preview features, or run without the flag
-      return new Choice(null, e);
+      return new Choice.Unloadable(e);
     }
   }
 
+  // The engine is chosen once for the JVM, so it is looked up from the loader that holds
+  // hkj-core, not from whichever thread happens to open the first group
   private static Optional<ScopeEngine> provided() {
     return ServiceLoader.load(ScopeEngine.class, ScopeEngine.class.getClassLoader()).stream()
         .findFirst()

@@ -67,8 +67,10 @@ public sealed interface ScopeJoiner<T, R>
   /**
    * Returns a new {@link ScopeEngine.Joiner}, with state of its own, each time it is called.
    *
-   * <p>A {@link Scope} calls this once for each run. Open one scope with each joiner, and take the
-   * result from that scope's {@code join()}.
+   * <p>This is for an engine: a {@link Scope} calls it once for each run, and each joiner serves
+   * one {@link ScopeEngine.Group}. Application code passes the {@code ScopeJoiner} itself, to
+   * {@link Scope#withJoiner}, or to {@code StructuredJoiners.of} in the {@code
+   * hkj-structured-jdk25} module.
    *
    * @return a new joiner; never null
    */
@@ -214,8 +216,7 @@ final class FirstSuccessEitherJoiner<E, T>
         // No winner: every subtask here ran to completion, so UNAVAILABLE (and a Right)
         // is impossible in this loop. The only cancellation path through this joiner is
         // a successful winner CAS (returned above). A scope whose timeout expires fails
-        // with TimeoutException without consulting this result(), whether the JDK's timer
-        // or Scope's deadline subtask fired.
+        // with TimeoutException without consulting this result().
         List<E> errors = new ArrayList<>();
         // Iterating a synchronizedList requires holding its monitor; forking is already done
         // by the time result() runs, but this keeps the contract explicit.
@@ -236,8 +237,8 @@ final class FirstSuccessEitherJoiner<E, T>
 /**
  * Joiner that waits for all subtasks to succeed.
  *
- * <p>Uses Java 25's built-in {@code Joiner.allSuccessfulOrThrow()} internally, a new one for each
- * scope, and converts the Stream result to a List.
+ * <p>Keeps each subtask as it is forked, cancels the scope on the first failure, and gives the
+ * results in fork order.
  *
  * @param <T> the type of values produced by subtasks
  */

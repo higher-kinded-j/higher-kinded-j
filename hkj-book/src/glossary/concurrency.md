@@ -271,7 +271,7 @@ VTask<List<String>> result = Scope.withJoiner(allSucceed)
     .join();
 ```
 
-Each call to `joiner()` returns a new joiner, so one `ScopeJoiner` can serve any number of scopes. On JDK 25, the opt-in `hkj-structured-jdk25` module's `StructuredJoiners.of(allSucceed)` gives a `StructuredTaskScope.Joiner` for a scope you open yourself.
+Each call to `joiner()` returns a new joiner, so one `ScopeJoiner` can serve any number of scopes. On JDK 25 with `--enable-preview`, the opt-in `hkj-structured-jdk25` module's `StructuredJoiners.of(allSucceed)` gives a `StructuredTaskScope.Joiner` for a scope you open yourself.
 
 **Related:** [Scope](#scope), [Validated](data-effects.md#validated), [ScopeJoiner Documentation](../monads/vtask_scope.md)
 

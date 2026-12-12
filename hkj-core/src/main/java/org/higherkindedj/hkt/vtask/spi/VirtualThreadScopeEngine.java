@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 final class VirtualThreadScopeEngine implements ScopeEngine {
 
   @Override
-  public <T, R> Group<T, R> open(
+  public <T extends @Nullable Object, R extends @Nullable Object> Group<T, R> open(
       Joiner<? super T, ? extends R> joiner, @Nullable Duration timeout, @Nullable String name) {
     return new VirtualThreadGroup<>(joiner, timeout, name);
   }

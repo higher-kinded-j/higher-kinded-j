@@ -110,6 +110,45 @@ class WrapScopeJoinerInStructuredJoinersRecipeTest implements RewriteTest {
   }
 
   @Test
+  @DisplayName("a method reference to joiner() is marked for a lambda, not rewritten")
+  void marksAMethodReference() {
+    rewriteRun(
+        spec ->
+            spec.parser(JavaParser.fromJavaVersion().dependsOn(JDK_SCOPE, SCOPE_JOINER_AS_0_6_X)),
+        java(
+            """
+            package com.example;
+
+            import java.util.List;
+            import java.util.concurrent.StructuredTaskScope;
+            import java.util.function.Supplier;
+            import org.higherkindedj.hkt.vtask.ScopeJoiner;
+
+            class Quotes {
+                Supplier<StructuredTaskScope.Joiner<String, List<String>>> each(
+                        ScopeJoiner<String, List<String>> policy) {
+                    return policy::joiner;
+                }
+            }
+            """,
+            """
+            package com.example;
+
+            import java.util.List;
+            import java.util.concurrent.StructuredTaskScope;
+            import java.util.function.Supplier;
+            import org.higherkindedj.hkt.vtask.ScopeJoiner;
+
+            class Quotes {
+                Supplier<StructuredTaskScope.Joiner<String, List<String>>> each(
+                        ScopeJoiner<String, List<String>> policy) {
+                    return /*~~(From 0.7.0 joiner() gives Higher-Kinded-J's own joiner: write a lambda that calls StructuredJoiners.of on the ScopeJoiner)~~>*/policy::joiner;
+                }
+            }
+            """));
+  }
+
+  @Test
   @DisplayName("on 0.7.0, where joiner() is not the JDK's, nothing changes")
   void leavesTheOwnJoinerAlone() {
     rewriteRun(

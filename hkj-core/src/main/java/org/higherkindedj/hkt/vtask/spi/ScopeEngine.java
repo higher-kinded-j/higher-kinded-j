@@ -11,15 +11,50 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Runs the groups of subtasks behind {@code Par}, {@code Scope} and the parallel stream operations.
- * The default engine gives each subtask a virtual thread; a module on the path may provide another
- * through {@link java.util.ServiceLoader}.
+ *
+ * <p>Application code has no need to call an engine: it forks through {@code Par} and {@code
+ * Scope}. This interface is for a module that provides another way to run a group.
+ *
+ * <h2>Which engine runs</h2>
+ *
+ * <p>The engine is chosen once, when the first group opens. A provider found through {@link
+ * java.util.ServiceLoader} is used, the first when there are several; with none, the default engine
+ * gives each subtask a virtual thread, on final Java API. The system property {@code
+ * hkj.scope.engine=virtual} keeps the default engine even when another is provided; any other value
+ * is ignored.
+ *
+ * <h2>Providing an engine</h2>
+ *
+ * <p>Name the implementation in {@code
+ * META-INF/services/org.higherkindedj.hkt.vtask.spi.ScopeEngine} for the class path, and in {@code
+ * provides ... with} in {@code module-info.java} for the module path. It needs a public constructor
+ * with no parameters. The {@code hkj-structured-jdk25} module provides one that runs each group in
+ * JDK 25's preview {@code StructuredTaskScope}.
+ *
+ * <h2>What an engine guarantees</h2>
+ *
+ * <ul>
+ *   <li>Only the thread that opened a group forks into it, joins it and closes it. A call from
+ *       another thread is refused with an unchecked exception.
+ *   <li>A subtask runs on a thread of its own, and none outlives its group: {@link Group#close()}
+ *       returns only when every subtask has stopped.
+ *   <li>A group is cancelled when its joiner asks, when its owner is interrupted in {@link
+ *       Group#join()}, when its timeout expires, and when it is closed. Cancelling interrupts the
+ *       subtasks still running, and no subtask starts afterwards.
+ * </ul>
  */
 public interface ScopeEngine {
 
-  /** What a subtask came to. */
+  /** What a subtask has come to. */
   enum Status {
+    /**
+     * The subtask is still running, or was forked into a cancelled group and never started. An
+     * engine may also leave here a subtask that ends after its group is cancelled.
+     */
     UNAVAILABLE,
+    /** The subtask returned a value. */
     SUCCESS,
+    /** The subtask threw. */
     FAILED
   }
 
@@ -28,33 +63,80 @@ public interface ScopeEngine {
    *
    * @param <T> the type of its value
    */
-  interface Subtask<T> {
+  interface Subtask<T extends @Nullable Object> {
+
+    /**
+     * What the subtask has come to. It can change from {@link Status#UNAVAILABLE} once, when the
+     * subtask ends.
+     *
+     * @return the subtask's status
+     */
     Status state();
 
+    /**
+     * The value the subtask returned.
+     *
+     * @return the value
+     * @throws IllegalStateException unless the status is {@link Status#SUCCESS}
+     */
     T get();
 
+    /**
+     * What the subtask threw.
+     *
+     * @return the failure
+     * @throws IllegalStateException unless the status is {@link Status#FAILED}
+     */
     Throwable exception();
   }
 
   /**
-   * Decides when a group is cancelled, and its result.
+   * Decides when a group is cancelled, and its result. A joiner holds one group's state, so each
+   * group is opened with a joiner of its own.
    *
    * @param <T> the type of values the subtasks produce
    * @param <R> the type of the joined result
    */
-  interface Joiner<T, R> {
+  interface Joiner<T extends @Nullable Object, R extends @Nullable Object> {
+
+    /**
+     * Called on the owner's thread for each subtask forked, before it starts, and also when the
+     * group is already cancelled, in which case the subtask never starts.
+     *
+     * @param subtask the subtask, whose status is {@link Status#UNAVAILABLE}
+     * @return true to cancel the group
+     */
     default boolean onFork(Subtask<? extends T> subtask) {
       return false;
     }
 
+    /**
+     * Called on the subtask's own thread when it ends, so calls for different subtasks may overlap.
+     * It is not called for a subtask that ends after the group is cancelled.
+     *
+     * @param subtask the subtask, whose status is {@link Status#SUCCESS} or {@link Status#FAILED}
+     * @return true to cancel the group
+     */
     default boolean onComplete(Subtask<? extends T> subtask) {
       return false;
     }
 
+    /**
+     * The group's result, called once on the owner's thread when {@link Group#join()} stops
+     * waiting, unless the timeout expired first.
+     *
+     * @return the result
+     * @throws Throwable the failure the join is to throw, as it is
+     */
     R result() throws Throwable;
 
-    /** Waits for every subtask, cancelling on the first failure, which the join then throws. */
-    static <T> Joiner<T, @Nullable Void> allSuccessfulOrThrow() {
+    /**
+     * Waits for every subtask, cancelling on the first failure, which the join then throws.
+     *
+     * @param <T> the type of values the subtasks produce
+     * @return a new joiner
+     */
+    static <T extends @Nullable Object> Joiner<T, @Nullable Void> allSuccessfulOrThrow() {
       AtomicReference<@Nullable Throwable> first = new AtomicReference<>();
       return new Joiner<>() {
         @Override
@@ -73,13 +155,24 @@ public interface ScopeEngine {
       };
     }
 
-    /** Waits for every subtask, whatever each comes to. */
-    static <T> Joiner<T, @Nullable Void> awaitAll() {
+    /**
+     * Waits for every subtask, whatever each comes to.
+     *
+     * @param <T> the type of values the subtasks produce
+     * @return a joiner, which holds no state
+     */
+    static <T extends @Nullable Object> Joiner<T, @Nullable Void> awaitAll() {
       return () -> null;
     }
 
-    /** The first success cancels the rest; with none, the join throws the first failure. */
-    static <T> Joiner<T, T> anySuccessfulResultOrThrow() {
+    /**
+     * The first success cancels the rest; with none, the join throws the first failure, or {@link
+     * NoSuchElementException} when no subtask was forked.
+     *
+     * @param <T> the type of values the subtasks produce
+     * @return a new joiner
+     */
+    static <T extends @Nullable Object> Joiner<T, T> anySuccessfulResultOrThrow() {
       AtomicReference<@Nullable Subtask<? extends T>> success = new AtomicReference<>();
       AtomicReference<@Nullable Throwable> failure = new AtomicReference<>();
       return new Joiner<>() {
@@ -108,60 +201,102 @@ public interface ScopeEngine {
     }
   }
 
-  /** The group's own timeout expired. */
+  /**
+   * Thrown by {@link Group#join()} when the group's own timeout expired before its joiner decided.
+   */
   final class Expired extends TimeoutException {
     private static final long serialVersionUID = 1L;
+
+    /** Creates the exception. */
+    public Expired() {
+      super("the group's timeout expired");
+    }
   }
 
   /**
-   * A group of subtasks that its owner forks, joins and closes. Closing waits for every subtask to
-   * stop, so none outlives the group.
+   * A group of subtasks that its owner forks, joins and closes. Open one in a try-with-resources
+   * statement, so it is closed however the block ends.
    *
    * @param <T> the type of values the subtasks produce
    * @param <R> the type of the joined result
    */
-  interface Group<T, R> extends AutoCloseable {
-
-    /** Forks a subtask, which starts unless the group is cancelled. */
-    <U extends T> Subtask<U> fork(Callable<? extends U> task);
-
-    /** Forks a subtask that gives no value. */
-    @SuppressWarnings({"unchecked", "NullAway"}) // a null result is a value of every type
-    default Subtask<@Nullable Void> fork(Runnable task) {
-      Callable<T> call =
-          () -> {
-            task.run();
-            return null;
-          };
-      return (Subtask<@Nullable Void>) (Subtask<?>) this.<T>fork(call);
-    }
+  interface Group<T extends @Nullable Object, R extends @Nullable Object> extends AutoCloseable {
 
     /**
-     * Waits until every subtask has completed or the group is cancelled, then gives the joiner's
-     * result, throwing what the joiner throws, or {@link Expired} when the timeout came first.
+     * Forks a subtask, which starts on a thread of its own unless the group is cancelled.
+     *
+     * @param task what the subtask runs
+     * @param <U> the type of the subtask's value
+     * @return the subtask
+     * @throws IllegalStateException if the group is joined or closed
+     */
+    <U extends T> Subtask<U> fork(Callable<? extends U> task);
+
+    /**
+     * Waits until every subtask has ended or the group is cancelled, then gives the joiner's
+     * result. Call it once.
+     *
+     * @return the joiner's result
+     * @throws Expired if the group's timeout expired before its joiner decided
+     * @throws InterruptedException if the owner is interrupted while it waits, which cancels the
+     *     group
+     * @throws IllegalStateException if the group is joined or closed
+     * @throws Throwable what the joiner's {@link Joiner#result()} throws, as it is
      */
     R join() throws Throwable;
 
-    /** Cancels the group and waits for every subtask to stop. */
+    /**
+     * Cancels the group and waits for every subtask to stop. An interrupt of the owner does not cut
+     * the wait short; it is kept and restored. Closing again does nothing.
+     */
     @Override
     void close();
   }
 
-  /** Opens a group with a joiner, and a timeout and a name when given. */
-  <T, R> Group<T, R> open(
+  /**
+   * Opens a group, owned by the calling thread.
+   *
+   * @param joiner the joiner, which no other group has used
+   * @param timeout how long the group may run before it is cancelled and its join throws {@link
+   *     Expired}, or null for no limit; zero or less expires at once
+   * @param name a name for the group, which a thread dump shows, or null
+   * @param <T> the type of values the subtasks produce
+   * @param <R> the type of the joined result
+   * @return the group
+   */
+  <T extends @Nullable Object, R extends @Nullable Object> Group<T, R> open(
       Joiner<? super T, ? extends R> joiner, @Nullable Duration timeout, @Nullable String name);
 
-  /** Opens a group with a joiner. */
-  default <T, R> Group<T, R> open(Joiner<? super T, ? extends R> joiner) {
+  /**
+   * Opens a group with no timeout and no name.
+   *
+   * @param joiner the joiner, which no other group has used
+   * @param <T> the type of values the subtasks produce
+   * @param <R> the type of the joined result
+   * @return the group
+   */
+  default <T extends @Nullable Object, R extends @Nullable Object> Group<T, R> open(
+      Joiner<? super T, ? extends R> joiner) {
     return open(joiner, null, null);
   }
 
-  /** Opens a group that fails, and cancels the rest, on the first failure. */
-  default <T> Group<T, @Nullable Void> open() {
+  /**
+   * Opens a group that fails, and cancels the rest, on the first failure.
+   *
+   * @param <T> the type of values the subtasks produce
+   * @return the group
+   */
+  default <T extends @Nullable Object> Group<T, @Nullable Void> open() {
     return open(Joiner.<T>allSuccessfulOrThrow(), null, null);
   }
 
-  /** The engine in use: a provided one when there is one, or the virtual-thread engine. */
+  /**
+   * The engine in use: a provided one when there is one, or the virtual-thread engine.
+   *
+   * @return the engine
+   * @throws IllegalStateException on every call, when an engine is provided and cannot be loaded,
+   *     as a module built with another JDK's preview features cannot
+   */
   static ScopeEngine current() {
     return Engines.current();
   }

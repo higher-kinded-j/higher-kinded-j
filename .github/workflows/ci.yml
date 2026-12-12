@@ -96,8 +96,8 @@ jobs:
 
       # 9. Check that the benchmarks in hkj-benchmarks/allocation-baseline.txt allocate the bytes
       #    per operation it records. Those figures are the same from one machine to the next, so a
-      #    change that allocates more or less shows in its pull request. Like the steps before it,
-      #    it runs even when an earlier step failed, so one push reports every failure.
+      #    change that allocates more or less shows in its pull request. It runs even when an
+      #    earlier step failed, so one push reports every failure.
       - name: Check allocation against the baseline
         if: ${{ !cancelled() }}
         run: ./gradlew :hkj-benchmarks:allocationCheck

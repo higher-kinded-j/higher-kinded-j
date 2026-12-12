@@ -16,7 +16,7 @@ import org.jspecify.annotations.Nullable;
  * @param <T> the type of values produced by subtasks
  * @param <R> the type of the final result after joining
  */
-@SuppressWarnings("preview")
+@SuppressWarnings("preview") // StructuredTaskScope is a preview API in JDK 25
 final class Deadline<T, R> implements StructuredTaskScope.Joiner<T, R> {
 
   private final StructuredTaskScope.Joiner<T, R> joining;

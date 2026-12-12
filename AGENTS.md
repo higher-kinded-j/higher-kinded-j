@@ -74,8 +74,9 @@ about an API changes them too: see [The Claude Code skills](CONTRIBUTING.md#the-
   each keep ArchUnit rules under `src/test/java/org/higherkindedj/architecture/`. When one fails,
   change the code to satisfy it. Do not edit or relax the rule.
 - **Coverage.** Codecov fails a pull request unless a test covers every line it adds or changes, in
-  every module but `hkj-examples` and `hkj-benchmarks`. `hkj-test`, `hkj-processor` and
-  `hkj-processor-plugins` also have minimums in their build files, which fail the build.
+  every module but `hkj-examples` and `hkj-benchmarks`. `hkj-test`, `hkj-processor`,
+  `hkj-processor-plugins` and `hkj-structured-jdk25` also have minimums in their build files, which
+  fail the build.
   `./gradlew :hkj-core:test` writes hkj-core's report to
   `hkj-core/build/reports/jacoco/test/html/index.html`.
 - **Generated code.** CI compares what hkj-processor generates with its golden files, through
