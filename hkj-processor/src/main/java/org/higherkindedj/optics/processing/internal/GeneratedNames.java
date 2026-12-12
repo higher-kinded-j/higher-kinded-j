@@ -133,12 +133,12 @@ public final class GeneratedNames {
   /**
    * Writes {@code file} unless its name is refused, and says whether it wrote it, with each
    * originating element its {@code TypeSpec} names that the Filer can be handed (see {@link
-   * #placeable}). A name is refused where its package is not a package name, or where a class no
-   * HKJ generator wrote already has it (see {@link #refusesTaken(ProcessingEnvironment, Element,
-   * AnnotationMirror, AnnotationValue, String, ClassName, String)}). A failed write is reported at
-   * {@code at}: a name the Filer had already given out as a generated class of that name, a package
-   * more than one module being compiled declares as {@link Diagnostics#sharedPackage} says, and any
-   * other failure with what the Filer said.
+   * #placeableOrigins}). A name is refused where its package is not a package name, or where a
+   * class no HKJ generator wrote already has it (see {@link #refusesTaken(ProcessingEnvironment,
+   * Element, AnnotationMirror, AnnotationValue, String, ClassName, String)}). A failed write is
+   * reported at {@code at}: a name the Filer had already given out as a generated class of that
+   * name, a package more than one module being compiled declares as {@link
+   * Diagnostics#sharedPackage} says, and any other failure with what the Filer said.
    *
    * @param env the processing environment; must not be null
    * @param at the element the class is generated for; must not be null
@@ -207,7 +207,7 @@ public final class GeneratedNames {
 
   /**
    * {@link #writeAll}, for classes a generator writes as text, with {@code at} as each one's
-   * originating element where the Filer can be handed it (see {@link #placeable}).
+   * originating element where the Filer can be handed it (see {@link #placeableOrigins}).
    *
    * @param env the processing environment; must not be null
    * @param at the element the classes are generated for, and originate from; must not be null
@@ -234,7 +234,7 @@ public final class GeneratedNames {
                           try (Writer writer =
                               env.getFiler()
                                   .createSourceFile(
-                                      source.name().canonicalName(), placeable(List.of(at)))
+                                      source.name().canonicalName(), placeableOrigins(List.of(at)))
                                   .openWriter()) {
                             writer.write(source.text());
                           }
@@ -265,7 +265,7 @@ public final class GeneratedNames {
           try (Writer writer =
               env.getFiler()
                   .createSourceFile(
-                      name.canonicalName(), placeable(file.typeSpec().originatingElements()))
+                      name.canonicalName(), placeableOrigins(file.typeSpec().originatingElements()))
                   .openWriter()) {
             file.writeTo(writer);
           }
@@ -279,7 +279,7 @@ public final class GeneratedNames {
    * incremental build. Gradle reads no originating element of an aggregating processor's file, as
    * every generator in hkj-processor is, so leaving one out loses nothing.
    */
-  private static Element[] placeable(List<? extends Element> originating) {
+  private static Element[] placeableOrigins(List<? extends Element> originating) {
     return originating.stream().filter(HiddenTypes::placeable).toArray(Element[]::new);
   }
 

@@ -57,6 +57,7 @@ public final class HiddenTypes {
    * @return true where {@code met} is a type javac hides
    */
   public static boolean hidden(Element met) {
+    Objects.requireNonNull(met, "met must not be null");
     return met instanceof TypeElement type && type.asType().getKind() == TypeKind.ERROR;
   }
 
@@ -69,6 +70,7 @@ public final class HiddenTypes {
    * @return the reason, as sentences (non-null)
    */
   public static String why(String shown) {
+    Objects.requireNonNull(shown, "shown must not be null");
     return "javac shows annotation processors " + shown + ". " + BECAUSE;
   }
 

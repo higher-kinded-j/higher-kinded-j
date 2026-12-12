@@ -621,11 +621,9 @@ public class ImportOpticsProcessor extends AbstractProcessor {
         ElementFilter.methodsIn(spec.getEnclosedElements()).stream()
             .map(method -> ProcessorUtils.findAnnotation(method, INSTANCE_OF_FQN))
             .filter(Objects::nonNull)
-            .map(instanceOf -> ProcessorUtils.getAnnotationValue(instanceOf, "value"))
+            .map(instanceOf -> ProcessorUtils.getAnnotationTypeMirror(instanceOf, "value"))
             .filter(Objects::nonNull)
-            .map(AnnotationValue::getValue)
-            .filter(TypeMirror.class::isInstance)
-            .flatMap(target -> hiding((TypeMirror) target).stream())
+            .flatMap(target -> hiding(target).stream())
             .map(
                 target ->
                     new Refused(
@@ -669,10 +667,10 @@ public class ImportOpticsProcessor extends AbstractProcessor {
    * whether it refused it. A record whose components are enough is imported from them.
    */
   private boolean refusesHidden(TypeElement type, Element importer) {
-    Optional<String> unshown =
+    Optional<String> shown =
         hidden(type.asType()) ? HiddenTypes.unreadableAsRecord(type, false) : Optional.empty();
-    unshown.ifPresent(
-        shown ->
+    shown.ifPresent(
+        what ->
             Diagnostics.error(
                 processingEnv.getMessager(),
                 importer,
@@ -680,9 +678,9 @@ public class ImportOpticsProcessor extends AbstractProcessor {
                 "the optics of '"
                     + type.getQualifiedName()
                     + "' cannot be imported in this compilation.",
-                HiddenTypes.why(shown),
+                HiddenTypes.why(what),
                 HiddenTypes.fix("the import", type)));
-    return unshown.isPresent();
+    return shown.isPresent();
   }
 
   /**

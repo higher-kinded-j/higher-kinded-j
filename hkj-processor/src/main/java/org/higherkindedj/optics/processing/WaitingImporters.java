@@ -100,8 +100,8 @@ final class WaitingImporters {
   sealed interface Key permits Named, Held {
 
     static Key of(Elements elements, Element importer) {
-      return HiddenTypes.hidden(importer)
-          ? new Held(importer)
+      return importer instanceof TypeElement type && HiddenTypes.hidden(type)
+          ? new Held(type)
           : new Named(
               importer.getKind() == ElementKind.PACKAGE,
               TypeKey.moduleOf(elements, importer),
@@ -132,7 +132,7 @@ final class WaitingImporters {
   }
 
   /** An importer javac hides, held as itself. */
-  record Held(Element importer) implements Key {
+  record Held(TypeElement importer) implements Key {
 
     @Override
     public Element in(Elements elements) {
@@ -164,7 +164,7 @@ final class WaitingImporters {
    */
   private boolean listsUnresolved(AnnotationValue entry) {
     return !(entry.getValue() instanceof TypeMirror type)
-        || (type.getKind() == TypeKind.ERROR && !hidden.test(type))
+        || waitsFor(type)
         || structureUnresolved(type);
   }
 
@@ -316,8 +316,16 @@ final class WaitingImporters {
         .anyMatch(
             value ->
                 !(value.getValue().getValue() instanceof TypeMirror named)
-                    || (named.getKind() == TypeKind.ERROR && !hidden.test(named))
+                    || waitsFor(named)
                     || structureUnresolved(named));
+  }
+
+  /**
+   * Whether a class literal is one javac could not find that a later round may bring: one it does
+   * not hide, as it hides one a round has brought, which no later round resolves.
+   */
+  private boolean waitsFor(TypeMirror literal) {
+    return literal.getKind() == TypeKind.ERROR && !hidden.test(literal);
   }
 
   /** Whether an annotation element is declared as a {@code Class}. */

@@ -80,14 +80,14 @@ final class WaitingEffects {
    * annotations again each round, or as itself where javac hides it, which javac finds by name in
    * no later round (see {@link HiddenTypes#hidden}).
    */
-  private sealed interface Waiting permits ByKey, Held {
+  private sealed interface Waiting permits Named, Held {
 
     /** The type, as the current round presents it. */
     TypeElement in(Elements elements);
   }
 
   /** A type looked up afresh by its key. */
-  private record ByKey(TypeKey key) implements Waiting {
+  private record Named(TypeKey key) implements Waiting {
 
     @Override
     public TypeElement in(Elements elements) {
@@ -149,7 +149,7 @@ final class WaitingEffects {
     if (!unresolved) {
       return true;
     }
-    waiting.add(HiddenTypes.hidden(type) ? new Held(type) : new ByKey(TypeKey.of(elements, type)));
+    waiting.add(HiddenTypes.hidden(type) ? new Held(type) : new Named(TypeKey.of(elements, type)));
     return false;
   }
 
@@ -157,9 +157,9 @@ final class WaitingEffects {
    * Whether javac hides a type from the processors though a round has brought it: an error type
    * whose outermost enclosing type, or itself where none encloses it, is a top-level type that also
    * reads as an error type and that a round this processor has seen brought as a root element. Such
-   * a type keeps its name, modifiers, annotations, permitted subtypes and record components as an
-   * element, and lacks its type parameters, supertypes and other members. A name javac could not
-   * find in a type it can read, as {@code Holder.Typo}, belongs to that type, and is not hidden.
+   * a type keeps as an element what {@link HiddenTypes} says it keeps, and lacks its type
+   * parameters, supertypes and other members. A name javac could not find in a type it can read, as
+   * {@code Holder.Typo}, belongs to that type, and is not hidden.
    *
    * @param type a type the processor reads
    * @return true where the type is an error type that waiting would never resolve, though javac has

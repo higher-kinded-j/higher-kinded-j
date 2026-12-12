@@ -59,7 +59,7 @@ Rows below and headings on the page say which, wherever it is not an error.
 |------------------|---------------|
 | [`lists no classes to import`](#importoptics-lists-no-classes) | **Warning.** The annotation names no class, so nothing is generated |
 | [`which has no optics to import`](#importoptics-literal-names-no-type) | The class list holds a primitive, an array or `void` |
-| [`cannot be imported in this compilation`, `cannot be read in this compilation`](#importoptics-cannot-in-this-compilation) | An incremental build hides a type the importer reads, which another processor writes |
+| [`cannot be imported in this compilation`, `cannot be read in this compilation`](#importoptics-cannot-in-this-compilation) | An incremental build hides the importer, or a type it reads, which another processor writes |
 | [`and also lists classes to import`](#importoptics-spec-lists-classes) | A spec interface carries a class list it does not read |
 | [`extends OpticsSpec only through`](#importoptics-indirect-spec) | A spec reaches `OpticsSpec<S>` through another interface |
 | [`implements OpticsSpec but is not an interface`](#importoptics-spec-not-an-interface) | A class is written as a spec |
@@ -202,7 +202,7 @@ The declaration names a type, or reads a constant, that javac never resolved, so
 
 **Fix.** Correct the name, or make it accessible. Where another processor writes the type, add that processor to the processor path, or add the dependency that provides the type.
 
-In Gradle's incremental build the message may have no file or line: a record read from its class file has no position, so the message names it in full, as `generated nothing for 'com.example.Person'`.
+In Gradle's incremental build the message may have no file or line: a record read from its class file, or one javac hides, has no position, so the message names it in full, as `generated nothing for 'com.example.Person'`.
 
 ```
 @GenerateLenses: generated nothing for 'Poster', as no round of this compilation resolved what
@@ -233,10 +233,10 @@ The annotated type is one another annotation processor writes, and a class file 
 error: @GenerateLenses: the Lenses class of 'com.example.LaterLine' cannot be generated in this compilation. javac shows annotation processors none of the type parameters its record components name. A class file this compilation read, such as one Gradle did not recompile, names it, and another processor writes it. javac looked the name up as the file was written, found nothing, and keeps that answer for every processor until the compilation ends. Build from clean, which compiles every type from source; each incremental build after a change refuses it again. To build incrementally, declare 'LaterLine' in source rather than have a processor write it.
 ```
 
-**Fix.** Build from clean, which compiles every type from source. To build incrementally instead, declare the type the message's last sentence names in source. Or have the processor that writes it run in a source set of its own, so this build reads it from the classpath. [Incremental compilation](../tooling/manual_setup.md#incremental-compilation) lists what each processor does in that build.
+**Fix.** Build from clean, which compiles every type from source. To build incrementally instead, declare in source the type the message's last sentence names. Or have the processor that writes it run in a source set of its own, so this build reads it from the classpath, with `hkj-processor` beside it where that type carries an HKJ annotation. [Incremental compilation](../tooling/manual_setup.md#incremental-compilation) lists what each processor does in that build.
 
 ~~~admonish note title="Why" collapsible=true
-javac shows annotation processors such a type's name, kind, modifiers, annotations, permitted subtypes and record components, and none of its type parameters, supertypes or other members. A record is generated from its components, as a clean build generates it, unless it has a type parameter the generated class would have to declare. Such a parameter is seen where a component names it, or where a record the same generator reads names the type with type arguments, as `LaterLine<String>`. One seen neither way leaves no trace: the record is generated as if it declared none, and the generated class names it raw, which draws a `rawtypes` warning and takes no caller's type argument. javac hides whether a sealed interface has type parameters, and an enum's constants, so `@GeneratePrisms` refuses either. javac gives the type no position, so the message may have no file or line, and names the type in full.
+javac shows annotation processors such a type's name, kind, modifiers, annotations, permitted subtypes and record components, and none of its type parameters, supertypes or other members. A record is generated from its components, as a clean build generates it, unless javac shows it a type parameter, which the generated class would have to declare. javac shows one where a component names it, or where a record the same generator reads names the type with type arguments, as `LaterLine<String>`. One seen neither way leaves no trace: the record is generated as if it declared none, and the generated class names it raw. `-Xlint:rawtypes` reports that, so a `-Werror` build fails, and a caller cannot give the record a type argument. javac hides whether a sealed interface has type parameters, and an enum's constants, so `@GeneratePrisms` refuses either. javac gives the type no position, so the message may have no file or line, and names the type in full.
 ~~~
 
 ### "@GenerateLenses: can only be applied to records, but 'Foo' is a class"
@@ -2551,7 +2551,7 @@ interface PaymentOpticsSpec extends OpticsSpec<Payment> {
 ```
 ~~~
 
-### "@ImportOptics: the optics of 'X' cannot be imported in this compilation", or "the spec 'Y' cannot be read" {#importoptics-cannot-in-this-compilation}
+### "@ImportOptics: the optics of 'X' cannot be imported in this compilation", "the spec 'Y' cannot be read" or "the importer 'Z' cannot be read" {#importoptics-cannot-in-this-compilation}
 
 A type the importer reads is one another annotation processor writes, and a class file this build read names it, so javac shows the processors only part of it. Only an incremental build, such as Gradle's, compiles beside class files that way. `cannot be imported` names a listed class that is not a record, or a record whose components name a type parameter. `the spec '…' cannot be read` names a spec whose source type or `@InstanceOf` target is such a type, and `the importer '…' cannot be read` an interface carrying `@ImportOptics` that is one.
 
@@ -2559,10 +2559,10 @@ A type the importer reads is one another annotation processor writes, and a clas
 error: @ImportOptics: the spec 'com.example.LaterLineOpticsSpec' cannot be read in this compilation. javac shows annotation processors none of the methods or constructors of its source type 'com.example.LaterLine'. A class file this compilation read, such as one Gradle did not recompile, names it, and another processor writes it. javac looked the name up as the file was written, found nothing, and keeps that answer for every processor until the compilation ends. Build from clean, which compiles every type from source; each incremental build after a change refuses the spec again. To build incrementally, declare 'LaterLine' in source rather than have a processor write it.
 ```
 
-**Fix.** Build from clean, which compiles every type from source. To build incrementally instead, declare the type the message's last sentence names in source. Or have the processor that writes it run in a source set of its own, so this build reads it from the classpath. [Incremental compilation](../tooling/manual_setup.md#incremental-compilation) lists what each processor does in that build.
+**Fix.** Build from clean, which compiles every type from source. To build incrementally instead, declare in source the type the message's last sentence names. Or have the processor that writes it run in a source set of its own, so this build reads it from the classpath, with `hkj-processor` beside it where that type carries an HKJ annotation. [Incremental compilation](../tooling/manual_setup.md#incremental-compilation) lists what each processor does in that build.
 
 ~~~admonish note title="Why" collapsible=true
-javac shows annotation processors such a type's name, kind, modifiers, annotations, permitted subtypes and record components, and none of its type parameters, supertypes or other members. A listed record is imported from its components, as a clean build imports it. A sealed interface, an enum or a class with withers is read from what javac hides. So is a spec, from its source type's methods or constructors and its `@InstanceOf` targets' supertypes, and an interface that may be one, from the `OpticsSpec` it extends. A class listing nothing is read as from source, as it is never a spec. An importer that is such a type has no position, so the message may have no file or line, and names it in full.
+javac shows annotation processors such a type's name, kind, modifiers, annotations, permitted subtypes and record components, and none of its type parameters, supertypes or other members. A listed record is imported from its components, as a clean build imports it. A sealed interface, an enum or a class with withers is read from what javac hides. So is a spec, from its source type's methods or constructors and its `@InstanceOf` targets' supertypes, and an interface that may be one, from the `OpticsSpec` it extends. A class listing nothing is read as from source. An importer that is such a type has no position, so the message may have no file or line, and names it in full.
 ~~~
 
 ---
@@ -2746,7 +2746,7 @@ The interface, or a supertype of it however far up, is a type another annotation
 error: @GeneratePathBridge: the bridge for 'com.example.UserService' cannot be generated in this compilation. javac shows annotation processors none of the methods of its supertype 'com.example.Lookups'. A class file this compilation read, such as one Gradle did not recompile, names it, and another processor writes it. javac looked the name up as the file was written, found nothing, and keeps that answer for every processor until the compilation ends. Build from clean, which compiles every type from source; each incremental build after a change refuses the bridge again. To build incrementally, declare 'Lookups' in source rather than have a processor write it.
 ```
 
-**Fix.** Build from clean, which compiles every type from source. To build incrementally instead, declare the type the message's last sentence names in source. Or have the processor that writes it run in a source set of its own, so this build reads it from the classpath. [Incremental compilation](../tooling/manual_setup.md#incremental-compilation) lists what each processor does in that build.
+**Fix.** Build from clean, which compiles every type from source. To build incrementally instead, declare in source the type the message's last sentence names. Or have the processor that writes it run in a source set of its own, so this build reads it from the classpath, with `hkj-processor` beside it where that type carries an HKJ annotation. [Incremental compilation](../tooling/manual_setup.md#incremental-compilation) lists what each processor does in that build.
 
 ~~~admonish note title="Why" collapsible=true
 javac shows annotation processors none of that type's methods, so the bridge cannot be written with the methods the interface declares or inherits. A bridge written without them would compile, short of what a clean build bridges, so the interface is refused instead. An interface read from its class file, or hidden itself, has no position, so the message may have no file or line, and names the interface in full.

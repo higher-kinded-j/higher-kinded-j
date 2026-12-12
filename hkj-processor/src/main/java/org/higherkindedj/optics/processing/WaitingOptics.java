@@ -4,6 +4,7 @@ package org.higherkindedj.optics.processing;
 
 import java.lang.annotation.Annotation;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -83,14 +84,17 @@ import org.higherkindedj.optics.processing.util.ProcessorUtils;
  * later round can still resolve, as a navigator into a record recompiled beside it must. A type
  * read from a class file is read through only where it carries an optics annotation, as each one
  * Gradle hands over does, so a chain of them reaches the declaration in source behind it; what such
- * a type, or a dependency's, names does not count, and nothing a later round brings is among it.
+ * a type, or a dependency's, names where an element only reaches it does not count, and nothing a
+ * later round brings is among it.
  *
  * <p>An element javac hides is generated from what javac shows of it where that is all its
  * generator reads (see {@link HiddenTypes#unreadableAsRecord}), and refused otherwise. javac finds
  * such a type by name in no later round, so one that waits is held as itself. Its annotation scan
  * finds no annotation on a member of such a type, so a type nested in one is met through a record
- * component of an element naming it, where it carries this processor's annotation; a method of one,
- * or a nested type no such element names, is not met.
+ * component of an element, or of a type so met, naming it, where it carries this processor's
+ * annotation; a method of one, or a nested type nothing so names, is not met. javac finds a type
+ * nested in one it hides by name in no later round either, though it may show it whole, so one of
+ * those that waits is held as itself too.
  *
  * <p>A missing type named as a companion is named does not count, and nor does a type nested in
  * one, such as a navigator. The companions are those of each element carrying an optics annotation
@@ -205,7 +209,8 @@ final class WaitingOptics {
 
   /**
    * An element as the rounds hold it: looked up afresh in each, as javac attributes its annotations
-   * again each round, but for a type javac hides, which it finds by name in no later round.
+   * again each round, but for a type javac hides or one nested in it, which javac finds by name in
+   * no later round.
    */
   private sealed interface Key permits TypeAt, MethodAt, Held {
 
@@ -234,12 +239,15 @@ final class WaitingOptics {
     }
   }
 
-  /** A type javac hides (see {@link HiddenTypes#hidden}), held as itself. */
-  private record Held(Element element) implements Key {
+  /**
+   * A type javac hides (see {@link HiddenTypes#hidden}), or one nested in it, which javac may show
+   * whole, held as itself.
+   */
+  private record Held(TypeElement type) implements Key {
 
     @Override
     public Stream<Element> in(Elements elements) {
-      return Stream.of(element);
+      return Stream.of(type);
     }
   }
 
@@ -249,8 +257,8 @@ final class WaitingOptics {
   }
 
   private static Key keyOf(Elements elements, Element element) {
-    if (HiddenTypes.hidden(element)) {
-      return new Held(element);
+    if (element instanceof TypeElement type && (HiddenTypes.hidden(type) || nestedInHidden(type))) {
+      return new Held(type);
     }
     if (element instanceof ExecutableElement method) {
       Element type = method.getEnclosingElement();
@@ -319,9 +327,9 @@ final class WaitingOptics {
      * on a member it hides.
      */
     private boolean refusesHidden(TypeElement type) {
-      Optional<String> unshown = HiddenTypes.unreadableAsRecord(type, namedWithArguments(type));
-      unshown.ifPresent(
-          shown ->
+      Optional<String> shown = HiddenTypes.unreadableAsRecord(type, namedWithArguments(type));
+      shown.ifPresent(
+          what ->
               Diagnostics.error(
                   processingEnv.getMessager(),
                   type,
@@ -331,9 +339,9 @@ final class WaitingOptics {
                       + " class of '"
                       + type.getQualifiedName()
                       + "' cannot be generated in this compilation.",
-                  HiddenTypes.why(shown),
+                  HiddenTypes.why(what),
                   HiddenTypes.fix("it", type)));
-      return unshown.isPresent();
+      return shown.isPresent();
     }
 
     /**
@@ -413,11 +421,18 @@ final class WaitingOptics {
             .<Element>flatMap(Function.identity())
             .distinct()
             .toList();
-    List<TypeElement> nested =
-        annotated.stream()
-            .flatMap(this::hiddenNestedTypes)
-            .filter(type -> nestedMet.add(type.getQualifiedName().toString()))
-            .toList();
+    // A nested type met so may name another, which is met in turn.
+    List<TypeElement> nested = new ArrayList<>();
+    List<? extends Element> naming = annotated;
+    while (!naming.isEmpty()) {
+      List<TypeElement> found =
+          naming.stream()
+              .flatMap(this::hiddenNestedTypes)
+              .filter(type -> nestedMet.add(type.getQualifiedName().toString()))
+              .toList();
+      nested.addAll(found);
+      naming = found;
+    }
     nested.forEach(type -> noteCompanions(processingEnv, type));
     Reader reader = new Reader(elements, new Exempt(companions, unplaced, brought));
     List<Element> met = Stream.concat(annotated.stream(), nested.stream()).toList();

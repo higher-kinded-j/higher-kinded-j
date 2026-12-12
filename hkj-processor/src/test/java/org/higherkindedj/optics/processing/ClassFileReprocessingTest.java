@@ -2786,6 +2786,45 @@ class ClassFileReprocessingTest {
               "com/example/InnerFocus.java",
               "FocusPath<Outer.Inner, String> id()"),
           arguments(
+              "@GenerateFocus on a record nested in it, which a record a later round writes names,"
+                  + " and which waits a round longer",
+              // Shown whole, the nested record is still found by name in no later round, so it
+              // waits as itself.
+              List.of(
+                  first(
+                      "Outer",
+                      """
+                      public final class Outer {
+                        @GenerateFocus
+                        public record Inner(Later later) {}
+                      }
+                      """),
+                  new Written(
+                      2,
+                      "com.example.Pair",
+                      written("@GenerateFocus\npublic record Pair(Outer.Inner x) {}\n")),
+                  new Written(3, "com.example.Later", written("public record Later(int n) {}\n"))),
+              List.of(holder("@GenerateLenses", "Outer")),
+              "com/example/InnerFocus.java",
+              "FocusPath<Outer.Inner, Later> later()"),
+          arguments(
+              "@GenerateLenses on a record nested in it, which only another nested record names",
+              List.of(
+                  first(
+                      "Outer",
+                      """
+                      public final class Outer {
+                        @GenerateLenses
+                        public record Inner(Deeper deeper) {}
+
+                        @GenerateLenses
+                        public record Deeper(String id) {}
+                      }
+                      """)),
+              List.of(holder("@GenerateLenses", "Outer.Inner")),
+              "com/example/DeeperLenses.java",
+              "Lens<Outer.Deeper, String> id()"),
+          arguments(
               "@GenerateTraversals, @GenerateGetters, @GenerateSetters and @GenerateFolds on a"
                   + " record",
               List.of(
@@ -3446,12 +3485,23 @@ class ClassFileReprocessingTest {
               writers::removeFirst);
 
       assertThat(fromClassFiles.succeeded()).isFalse();
+      // Holder waits with the LaterLine it reaches, as from source, and javac reports the name the
+      // generated LaterLine writes.
       assertThat(fromClassFiles.diagnostics())
+          .filteredOn(line -> line.startsWith("ERROR"))
+          .hasSize(3)
+          .anyMatch(line -> line.startsWith("ERROR: cannot find symbol"))
           .anyMatch(
               line ->
                   line.startsWith(
                       "ERROR: @GenerateLenses: generated nothing for 'com.example.LaterLine', as"
-                          + " no round of this compilation resolved what it names: Later."));
+                          + " no round of this compilation resolved what it names: Later."))
+          .anyMatch(
+              line ->
+                  line.startsWith(
+                      "ERROR: @GenerateLenses: generated nothing for 'com.example.Holder', as no"
+                          + " round of this compilation resolved what it names: Later in"
+                          + " LaterLine."));
     }
   }
 }
