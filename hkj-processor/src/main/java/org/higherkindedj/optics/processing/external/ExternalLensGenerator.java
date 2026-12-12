@@ -251,11 +251,7 @@ public class ExternalLensGenerator {
             // The lens type and the record's type-parameter bounds are written out here, and the
             // body calls the record's accessors and constructor.
             .addAnnotations(
-                ProcessorUtils.memberSuppression(
-                    elements,
-                    List.of(field.type(), recordElement.asType()),
-                    recordElement.getTypeParameters(),
-                    ProcessorUtils.rebuildCalls(types, recordElement)))
+                ProcessorUtils.rebuildSuppression(elements, types, field.type(), recordElement))
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
             .returns(lensTypeName);
 
@@ -456,11 +452,7 @@ public class ExternalLensGenerator {
             // record's type parameters, neither of which a member annotation reaches, and its
             // body calls the record's accessors and constructor.
             .addAnnotations(
-                ProcessorUtils.memberSuppression(
-                    elements,
-                    List.of(field.type(), recordElement.asType()),
-                    recordElement.getTypeParameters(),
-                    ProcessorUtils.rebuildCalls(types, recordElement)))
+                ProcessorUtils.rebuildSuppression(elements, types, field.type(), recordElement))
             .addModifiers(Modifier.PRIVATE, Modifier.STATIC, Modifier.FINAL)
             .addSuperinterface(traversalTypeName)
             .addMethod(

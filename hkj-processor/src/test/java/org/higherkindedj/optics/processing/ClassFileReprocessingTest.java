@@ -19,6 +19,7 @@ import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -3087,6 +3088,14 @@ class ClassFileReprocessingTest {
               "com/example/LaterLineLenses.java",
               "Lens<LaterLine, String> id()"),
           arguments(
+              "an @ImportOptics spec whose source type extends it, reading what that type declares",
+              List.of(first("Base", BASE)),
+              List.of(
+                  CUSTOMER,
+                  customerSpec("  @Wither(\"withTown\") Lens<Customer, String> town();\n")),
+              "com/example/CustomerOptics.java",
+              "source.withTown(newValue)"),
+          arguments(
               "@ImportOptics on a class, listing a class",
               List.of(
                   first(
@@ -3146,7 +3155,411 @@ class ClassFileReprocessingTest {
       assertThat(fromSource.diagnostics()).noneMatch(line -> line.startsWith("ERROR"));
       assertThat(fromSource.generated())
           .hasEntrySatisfying(generated, file -> assertThat(file).contains(content));
+      assertThat(allowingForNothingHidden(fromClassFiles)).isEqualTo(fromSource);
+    }
+
+    /**
+     * A run whose generated code is written as where javac hides nothing. javac does not show that
+     * a hidden record has no deprecated constructor, no other constructor a boxed argument binds
+     * and no method sharing an accessor's name, so code rebuilding or reading one allows for each,
+     * where a clean build sees that it need not ({@link #allowsForWhatJavacHides}). None changes
+     * what the code does.
+     */
+    private static Run allowingForNothingHidden(Run run) {
+      Map<String, String> generated = new TreeMap<>(run.generated());
+      generated.replaceAll(
+          (_, file) -> {
+            String plain =
+                file.replaceAll(
+                        "(?m)^ *@SuppressWarnings\\(\\{\"deprecation\", \"removal\"}\\)\\R", "")
+                    .replaceAll("\\(([\\w.]+) source\\) -> source\\.(\\w+)\\(\\)", "$1::$2")
+                    .replaceAll("\\((?:int|long|double|boolean)\\) (\\w+)", "$1");
+            return plain.contains("@SuppressWarnings")
+                ? plain
+                : plain.replaceFirst("import java\\.lang\\.SuppressWarnings;\\R", "");
+          });
+      return new Run(run.succeeded(), generated, run.diagnostics());
+    }
+
+    /** Options under which an unanswered deprecation, or a cast javac finds redundant, fails. */
+    private static final List<String> STRICT =
+        List.of("-parameters", "-Xlint:deprecation,removal,cast", "-Werror");
+
+    /** A record with a constructor that a boxed {@code amount} would bind ahead of its own. */
+    private static String overloadedLine(String annotation) {
+      return annotation
+          + """
+
+          public record LaterLine(long amount, String code) {
+            public LaterLine(Number amount, String code) {
+              this(amount.longValue() + 1, code);
+            }
+          }
+          """;
+    }
+
+    private static String deprecatedLine(String annotation, String deprecated) {
+      return annotation
+          + """
+
+          public record LaterLine(String id, java.util.List<String> tags) {
+            %s
+            public LaterLine {}
+          }
+          """
+              .formatted(deprecated);
+    }
+
+    /** A record whose accessors each share their name with a method one argument reaches. */
+    private static String sharedNamesLine(String annotation) {
+      return annotation
+          + """
+
+          public record LaterLine(String id, java.util.List<String> tags) {
+            public static String id(LaterLine line) {
+              return line.id;
+            }
+
+            public String tags(int at) {
+              return tags.get(at);
+            }
+          }
+          """;
+    }
+
+    private static Arguments allowedFor(
+        String shape, String text, String generated, List<String> contents) {
+      return arguments(
+          shape,
+          List.of(first("LaterLine", text)),
+          List.of(holder("@GenerateLenses", "LaterLine")),
+          "com/example/" + generated,
+          contents);
+    }
+
+    static Stream<Arguments> whatJavacHides() {
+      String both = "@SuppressWarnings({\"deprecation\", \"removal\"})";
+      String cast = "new LaterLine((long) newValue, source.code())";
+      return Stream.of(
+          allowedFor(
+              "a deprecated constructor, @GenerateLenses",
+              deprecatedLine("@GenerateLenses", "@Deprecated"),
+              "LaterLineLenses.java",
+              List.of(both)),
+          allowedFor(
+              "a constructor deprecated for removal, @GenerateLenses",
+              deprecatedLine("@GenerateLenses", "@Deprecated(forRemoval = true)"),
+              "LaterLineLenses.java",
+              List.of(both)),
+          allowedFor(
+              "a deprecated constructor, @GenerateFocus",
+              deprecatedLine("@GenerateFocus", "@Deprecated"),
+              "LaterLineFocus.java",
+              List.of(both)),
+          allowedFor(
+              "a deprecated constructor, @GenerateSetters",
+              deprecatedLine("@GenerateSetters", "@Deprecated"),
+              "LaterLineSetters.java",
+              List.of(both)),
+          allowedFor(
+              "a deprecated constructor, @GenerateTraversals",
+              deprecatedLine("@GenerateTraversals", "@Deprecated"),
+              "LaterLineTraversals.java",
+              List.of(both)),
+          arguments(
+              "a deprecated constructor beside an overload, @ImportOptics",
+              List.of(
+                  first(
+                      "LaterLine",
+                      overloadedLine("")
+                          .replace(
+                              "  public LaterLine(Number",
+                              "  @Deprecated public LaterLine {}\n\n  public LaterLine(Number"))),
+              List.of(
+                  declared(
+                      "Imports",
+                      "@ImportOptics({LaterLine.class})\npublic final class Imports {}\n")),
+              "com/example/LaterLineLenses.java",
+              List.of(both, cast)),
+          allowedFor(
+              "a constructor a boxed component binds, @GenerateLenses",
+              overloadedLine("@GenerateLenses"),
+              "LaterLineLenses.java",
+              List.of(cast)),
+          allowedFor(
+              "a constructor a boxed component binds, @GenerateFocus",
+              overloadedLine("@GenerateFocus"),
+              "LaterLineFocus.java",
+              List.of(cast)),
+          allowedFor(
+              "a constructor a boxed component binds, @GenerateSetters",
+              overloadedLine("@GenerateSetters"),
+              "LaterLineSetters.java",
+              List.of(cast)),
+          allowedFor(
+              "a constructor a boxed component binds, @GenerateAssembly",
+              overloadedLine("@GenerateAssembly"),
+              "LaterLineAssembly.java",
+              List.of("new LaterLine((long) a1, a2)")),
+          allowedFor(
+              "methods sharing an accessor's name, @GenerateLenses",
+              sharedNamesLine("@GenerateLenses"),
+              "LaterLineLenses.java",
+              List.of("Lens.of((LaterLine source) -> source.id(),")),
+          allowedFor(
+              "methods sharing an accessor's name, @GenerateGetters",
+              sharedNamesLine("@GenerateGetters"),
+              "LaterLineGetters.java",
+              List.of("Getter.of((LaterLine source) -> source.id())")),
+          allowedFor(
+              "methods sharing an accessor's name, @GenerateFocus",
+              sharedNamesLine("@GenerateFocus"),
+              "LaterLineFocus.java",
+              List.of(
+                  "Lens.of((LaterLine source) -> source.id(),",
+                  "Lens.<LaterLine, List<String>>of(")),
+          arguments(
+              "a wither the source type of an @ImportOptics spec inherits, which a boxed focus"
+                  + " binds",
+              List.of(first("Base", OVERLOADED_BASE)),
+              List.of(
+                  OVERLOADING,
+                  customerSpec("  @Wither(\"withAge\") Lens<Customer, Integer> age();\n")),
+              "com/example/CustomerOptics.java",
+              List.of("source.withAge((int) newValue)")),
+          arguments(
+              "a wither a class @ImportOptics lists inherits, which a boxed focus binds",
+              List.of(first("Base", OVERLOADED_BASE)),
+              List.of(
+                  OVERLOADING,
+                  declared(
+                      "Imports",
+                      "@ImportOptics({Customer.class})\npublic final class Imports {}\n")),
+              "com/example/CustomerLenses.java",
+              List.of("source.withAge((int) newValue)")),
+          arguments(
+              "the setters of a builder that is it, one of which a boxed focus binds",
+              List.of(
+                  first(
+                      "CustomerBuilder",
+                      """
+                      public class CustomerBuilder {
+                        private int age;
+
+                        public CustomerBuilder age(int age) {
+                          this.age = age;
+                          return this;
+                        }
+
+                        public CustomerBuilder age(Integer age) {
+                          return age(age + 1);
+                        }
+
+                        public Customer build() {
+                          return new Customer(age);
+                        }
+                      }
+                      """)),
+              List.of(
+                  declared(
+                      "Customer",
+                      """
+                      public record Customer(int age) {
+                        public CustomerBuilder toBuilder() {
+                          return new CustomerBuilder().age(age);
+                        }
+                      }
+                      """),
+                  customerSpec("  @ViaBuilder Lens<Customer, Integer> age();\n")),
+              "com/example/CustomerOptics.java",
+              List.of(".age((int) newValue)")));
+    }
+
+    private static final String OVERLOADED_BASE =
+        """
+        public class Base {
+          public Customer withAge(Integer age) {
+            return new Customer(age + 1);
+          }
+        }
+        """;
+
+    private static final JavaFileObject OVERLOADING =
+        declared(
+            "Customer",
+            """
+            public class Customer extends Base {
+              private final int age;
+
+              public Customer(int age) {
+                this.age = age;
+              }
+
+              public int age() {
+                return age;
+              }
+
+              public Customer withAge(int age) {
+                return new Customer(age);
+              }
+            }
+            """);
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("whatJavacHides")
+    @DisplayName("is read and rebuilt by code that compiles and binds alike whatever javac hides")
+    void allowsForWhatJavacHides(
+        String shape,
+        List<Written> writes,
+        List<JavaFileObject> sources,
+        String generated,
+        List<String> contents)
+        throws IOException {
+      // Where javac shows no member, none of these shapes can be told from a type without it. Left
+      // out, a suppression or a lambda fails the generated code under these options, and a cast
+      // leaves a lens setting another value than a clean build's.
+      Run fromSource =
+          Reprocessing.fromSource(tmp.resolve("source"), sources, STRICT, writingEach(writes));
+      Run fromClassFiles =
+          Reprocessing.fromClassNames(
+              tmp.resolve("class-files"), sources, STRICT, writingEach(writes));
+
+      assertThat(fromSource.succeeded()).isTrue();
+      assertThat(fromSource.diagnostics()).isEmpty();
+      assertThat(fromClassFiles.succeeded()).isTrue();
+      assertThat(fromClassFiles.diagnostics()).isEmpty();
+      assertThat(fromClassFiles.generated())
+          .hasEntrySatisfying(generated, file -> assertThat(file).contains(contents));
+    }
+
+    @Test
+    @DisplayName("that is deprecated is named by optics that answer for it, as a clean build's do")
+    void aDeprecatedTypeIsAnsweredFor() throws IOException {
+      List<Written> writes =
+          List.of(
+              first(
+                  "LaterLine",
+                  """
+                  @Deprecated
+                  @GenerateGetters
+                  public record LaterLine(String id) {}
+                  """));
+      List<JavaFileObject> sources =
+          List.of(
+              declared(
+                  "Holder",
+                  """
+                  @GenerateGetters
+                  @SuppressWarnings("deprecation")
+                  public record Holder(LaterLine held) {}
+                  """));
+      Run fromSource =
+          Reprocessing.fromSource(tmp.resolve("source"), sources, STRICT, writingEach(writes));
+      Run fromClassFiles =
+          Reprocessing.fromClassNames(
+              tmp.resolve("class-files"), sources, STRICT, writingEach(writes));
+
+      assertThat(fromSource.succeeded()).isTrue();
+      assertThat(fromSource.generated())
+          .hasEntrySatisfying(
+              "com/example/HolderGetters.java",
+              file -> assertThat(file).contains("@SuppressWarnings(\"deprecation\")"));
+      assertThat(allowingForNothingHidden(fromClassFiles)).isEqualTo(fromSource);
+    }
+
+    @Test
+    @DisplayName(
+        "beside it, a record an earlier round generated for is navigated as that round wrote it")
+    void aRecordAnEarlierRoundGeneratedForIsNavigatedAsWritten() throws IOException {
+      // Line's module did not run the processor, so round 1 gives Pair's field a plain path. Its
+      // Focus class then arrives with Top, and Later is hidden, so Top's navigator restates Pair.
+      Path library =
+          Reprocessing.unprocessed(
+              tmp.resolve("library"),
+              List.of(
+                  source(
+                      "lib.Line",
+                      """
+                      package lib;
+
+                      import org.higherkindedj.optics.annotations.GenerateFocus;
+
+                      @GenerateFocus
+                      public record Line(String id) {}
+                      """)));
+      List<Written> writes =
+          List.of(
+              first("Later", "public record Later(int n) {}\n"),
+              first("Top", "@GenerateFocus\npublic record Top(Pair pair) {}\n"),
+              new Written(
+                  1,
+                  "lib.LineFocus",
+                  """
+                  package lib;
+
+                  import org.higherkindedj.optics.Lens;
+                  import org.higherkindedj.optics.focus.FocusPath;
+
+                  public final class LineFocus {
+                    public static FocusPath<Line, String> id() {
+                      return FocusPath.of(Lens.of(Line::id, (line, id) -> new Line(id)));
+                    }
+                  }
+                  """));
+      List<JavaFileObject> sources =
+          List.of(
+              declared("Pair", "@GenerateFocus\npublic record Pair(lib.Line line) {}\n"),
+              holder("@GenerateLenses", "Later"));
+      Run fromSource =
+          Reprocessing.fromSource(
+              tmp.resolve("source"), List.of(library), sources, PARAMETERS, writingEach(writes));
+      Run fromClassFiles =
+          Reprocessing.fromClassNames(
+              tmp.resolve("class-files"),
+              List.of(library),
+              sources,
+              List.of(),
+              PARAMETERS,
+              writingEach(writes));
+
+      assertThat(fromSource.succeeded()).isTrue();
+      assertThat(fromSource.generated())
+          .hasEntrySatisfying(
+              "com/example/TopFocus.java",
+              file -> assertThat(file).contains("FocusPath<S, Line> line()"));
       assertThat(fromClassFiles).isEqualTo(fromSource);
+    }
+
+    @Test
+    @DisplayName("a spec needing a supertype that no round writes is reported in its own words")
+    void aSpecNeedingASupertypeNoRoundWritesIsReported() throws IOException {
+      // The second build writes no Base, so no round brings it and it is never hidden: the spec
+      // waits for it to the last round, which says what the spec could not read.
+      Deque<List<Processor>> writers =
+          new ArrayDeque<>(
+              List.of(List.of(new TypeWriter(List.of(first("Base", BASE)))), List.of()));
+
+      Run fromClassFiles =
+          Reprocessing.fromClassNames(
+              tmp,
+              List.of(
+                  CUSTOMER,
+                  customerSpec(
+                      """
+                      @ViaConstructor(parameterOrder = {"name", "age"})
+                      Lens<Customer, String> name();
+                      """)),
+              List.of(),
+              PARAMETERS,
+              writers::removeFirst);
+
+      assertThat(fromClassFiles.succeeded()).isFalse();
+      assertThat(fromClassFiles.generated()).isEmpty();
+      assertThat(fromClassFiles.diagnostics())
+          .filteredOn(line -> line.startsWith("ERROR"))
+          .singleElement()
+          .asString()
+          .startsWith("ERROR: @ViaConstructor: 'Customer' has no method 'name()'");
     }
 
     /**
@@ -3179,27 +3592,61 @@ class ClassFileReprocessingTest {
         }
         """;
 
+    /** A class another processor writes, whose accessor a class declared in source inherits. */
+    private static final String BASE =
+        """
+        public class Base {
+          private final String name;
+
+          public Base(String name) {
+            this.name = name;
+          }
+
+          public String name() {
+            return name;
+          }
+        }
+        """;
+
+    private static final JavaFileObject CUSTOMER =
+        declared(
+            "Customer",
+            """
+            public class Customer extends Base {
+              private final String town;
+              private final int age;
+
+              public Customer(String name, int age) {
+                super(name);
+                this.town = name;
+                this.age = age;
+              }
+
+              public int age() {
+                return age;
+              }
+
+              public String town() {
+                return town;
+              }
+
+              public Customer withTown(String town) {
+                return new Customer(town, age);
+              }
+            }
+            """);
+
+    /** A spec over {@code Customer} declaring {@code optic}. */
+    private static JavaFileObject customerSpec(String optic) {
+      return declared(
+          "CustomerOpticsSpec",
+          "@ImportOptics\npublic interface CustomerOpticsSpec extends OpticsSpec<Customer> {\n"
+              + optic
+              + "}\n");
+    }
+
     static Stream<Arguments> refusedWithWhy() {
       return Stream.of(
-          arguments(
-              "@Handles on a class",
-              List.of(
-                  first(
-                      "LaterInterpreter",
-                      """
-                      @Handles(ConsoleOp.class)
-                      public final class LaterInterpreter {
-                        public void handlePrint(ConsoleOp.Print<?> op) {}
-                      }
-                      """)),
-              List.of(CONSOLE_OP, holder("@GenerateLenses", "LaterInterpreter")),
-              refusal(
-                  "@Handles: the handlers of 'com.example.LaterInterpreter' cannot be checked in"
-                      + " this compilation. javac shows annotation processors none of its"
-                      + " methods.",
-                  "it",
-                  "LaterInterpreter"),
-              "com/example/ConsoleOpOps.java"),
           arguments(
               "@GenerateLenses on a record with a type parameter",
               List.of(first("LaterLine", GENERIC_LINE)),
@@ -3461,6 +3908,45 @@ class ClassFileReprocessingTest {
                   "LaterCircle"),
               "com/example/ShapeOptics.java"),
           arguments(
+              "an @ImportOptics spec reading an accessor its source type inherits from it",
+              List.of(first("Base", BASE)),
+              List.of(
+                  CUSTOMER,
+                  customerSpec(
+                      """
+                      @ViaConstructor(parameterOrder = {"name", "age"})
+                      Lens<Customer, String> name();
+                      """)),
+              refusal(
+                  "@ImportOptics: the spec 'com.example.CustomerOpticsSpec' cannot be read in this"
+                      + " compilation. javac shows annotation processors none of the members its"
+                      + " source type 'com.example.Customer' inherits from 'com.example.Base'.",
+                  "the spec",
+                  "Base"),
+              "com/example/CustomerOptics.java"),
+          arguments(
+              "an @ImportOptics spec whose @InstanceOf target is the source type through it",
+              List.of(first("Round", "public interface Round extends Shape {}\n")),
+              List.of(
+                  declared("Shape", "public interface Shape {}\n"),
+                  declared("Circle", "public record Circle(double r) implements Round {}\n"),
+                  declared(
+                      "ShapeOpticsSpec",
+                      """
+                      @ImportOptics
+                      public interface ShapeOpticsSpec extends OpticsSpec<Shape> {
+                        @InstanceOf(Circle.class)
+                        org.higherkindedj.optics.Prism<Shape, Circle> circle();
+                      }
+                      """)),
+              refusal(
+                  "@ImportOptics: the spec 'com.example.ShapeOpticsSpec' cannot be read in this"
+                      + " compilation. javac shows annotation processors none of the supertypes its"
+                      + " @InstanceOf target 'com.example.Circle' has through 'com.example.Round'.",
+                  "the spec",
+                  "Round"),
+              "com/example/ShapeOptics.java"),
+          arguments(
               "@GeneratePathBridge on an interface",
               List.of(
                   first(
@@ -3533,6 +4019,45 @@ class ClassFileReprocessingTest {
         String refusal,
         String cleanGenerates)
         throws IOException {
+      Run fromClassFiles = refused(writes, sources, refusal, cleanGenerates);
+
+      // A refusal after the file was written would still stop the build, with that file beside it.
+      assertThat(fromClassFiles.generated()).doesNotContainKey(cleanGenerates);
+    }
+
+    @Test
+    @DisplayName("a @Handles class that is it is refused with why, where a clean build checks it")
+    void aHandlesClassIsRefusedWithWhy() throws IOException {
+      // @Handles generates nothing: the algebra it handles, which is in source, has its support
+      // class written in both builds.
+      refused(
+          List.of(
+              first(
+                  "LaterInterpreter",
+                  """
+                  @Handles(ConsoleOp.class)
+                  public final class LaterInterpreter {
+                    public void handlePrint(ConsoleOp.Print<?> op) {}
+                  }
+                  """)),
+          List.of(CONSOLE_OP, holder("@GenerateLenses", "LaterInterpreter")),
+          refusal(
+              "@Handles: the handlers of 'com.example.LaterInterpreter' cannot be checked in this"
+                  + " compilation. javac shows annotation processors none of its methods.",
+              "it",
+              "LaterInterpreter"),
+          "com/example/ConsoleOpOps.java");
+    }
+
+    /**
+     * Compiles the sources both ways, asserting that the clean build succeeds and generates {@code
+     * cleanGenerates}, and that the build after a change reports {@code refusal} alone.
+     *
+     * @return the build after a change
+     */
+    private Run refused(
+        List<Written> writes, List<JavaFileObject> sources, String refusal, String cleanGenerates)
+        throws IOException {
       Run fromSource =
           Reprocessing.fromSource(tmp.resolve("source"), sources, PARAMETERS, writingEach(writes));
       Run fromClassFiles =
@@ -3546,6 +4071,7 @@ class ClassFileReprocessingTest {
       assertThat(fromClassFiles.diagnostics())
           .filteredOn(line -> line.startsWith("ERROR"))
           .containsExactly(refusal);
+      return fromClassFiles;
     }
 
     static Stream<Arguments> notSeen() {

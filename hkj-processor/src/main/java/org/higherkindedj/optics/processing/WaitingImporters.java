@@ -62,7 +62,9 @@ import org.higherkindedj.optics.processing.util.ProcessorUtils;
  * javac could not find waits for the round that brings it, as Gradle's incremental build hands over
  * an importer whose literal another processor writes. javac then hides the type (see {@link
  * HiddenTypes}), and it is read as javac shows it. One the classpath lacks waits to the end, and
- * nothing is imported for it, as javac reports nothing for a class file.
+ * nothing is imported for it, as javac reports nothing for a class file. A supertype a class file
+ * names is another, of a type a spec reads, but only a spec that cannot be read without it waits
+ * for it, which {@link ImportOpticsProcessor} asks, as it reads specs.
  */
 final class WaitingImporters {
 

@@ -303,11 +303,11 @@ public class TraversalProcessor extends AbstractProcessor {
             // record's type parameters, neither of which a member annotation reaches, and its
             // body calls the record's accessors and constructor.
             .addAnnotations(
-                ProcessorUtils.memberSuppression(
+                ProcessorUtils.rebuildSuppression(
                     processingEnv.getElementUtils(),
-                    List.of(component.asType(), recordElement.asType()),
-                    recordElement.getTypeParameters(),
-                    ProcessorUtils.rebuildCalls(processingEnv.getTypeUtils(), recordElement)))
+                    processingEnv.getTypeUtils(),
+                    component.asType(),
+                    recordElement))
             .addModifiers(Modifier.PRIVATE, Modifier.STATIC, Modifier.FINAL)
             .addSuperinterface(traversalTypeName)
             .addMethod(

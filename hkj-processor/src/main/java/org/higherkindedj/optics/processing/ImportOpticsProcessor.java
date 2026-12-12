@@ -25,7 +25,7 @@ import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.PackageElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.TypeParameterElement;
-import javax.lang.model.type.DeclaredType;
+import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.ElementFilter;
 import javax.lang.model.util.Elements;
@@ -127,7 +127,8 @@ public class ImportOpticsProcessor extends AbstractProcessor {
 
   /**
    * Processes each importer once every type it names resolves. One naming a type another processor
-   * has not written yet waits for a later round (see {@link WaitingImporters}).
+   * has not written yet waits for a later round (see {@link WaitingImporters}), as does a spec that
+   * needs a supertype a class file names (see {@link #waitsForSupertype}).
    */
   @Override
   public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
@@ -139,8 +140,11 @@ public class ImportOpticsProcessor extends AbstractProcessor {
         .forEach(type -> brought.add(type.getQualifiedName().toString()));
     // A file written in the last round draws a warning. An importer still waiting there names a
     // type that never resolved, or was cut short by an error that ended the rounds early; javac
-    // reports both, but for a type only a class file names, which javac does not report.
-    if (roundEnv.processingOver()) {
+    // reports both, but for a type only a class file names, which javac does not report. So a spec
+    // held for a supertype of that kind is read there after all, to report what it lacks: it is
+    // held only because it cannot be read, and writes nothing.
+    boolean over = roundEnv.processingOver();
+    if (over && roundEnv.errorRaised()) {
       return true;
     }
     List<Element> importers = unprocessed.stream().map(key -> key.in(elements)).toList();
@@ -150,7 +154,8 @@ public class ImportOpticsProcessor extends AbstractProcessor {
     for (Element element : importers) {
       // ImportOptics is not @Inherited, so every element met carries it itself.
       AnnotationMirror importOptics = ProcessorUtils.findAnnotation(element, IMPORT_OPTICS_FQN);
-      if (!waiting.waits(element, listedClasses(importOptics))) {
+      if (!waiting.waits(element, listedClasses(importOptics))
+          && waitsForSupertype(element, importOptics) == over) {
         unprocessed.remove(WaitingImporters.Key.of(elements, element));
         importFrom(element, importOptics);
       }
@@ -301,11 +306,10 @@ public class ImportOpticsProcessor extends AbstractProcessor {
       reportClassList(specInterface, importOptics);
     }
 
-    if (refusesHiddenRead(specInterface)) {
+    String targetPackage = targetPackage(importOptics, packageOf(specInterface));
+    if (refusesHiddenRead(specInterface) || refusesHiddenSupertype(specInterface, targetPackage)) {
       return;
     }
-
-    String targetPackage = targetPackage(importOptics, packageOf(specInterface));
 
     SpecInterfaceAnalyser analyser =
         new SpecInterfaceAnalyser(
@@ -605,43 +609,135 @@ public class ImportOpticsProcessor extends AbstractProcessor {
    * javac shows neither.
    */
   private boolean refusesHiddenRead(TypeElement spec) {
-    DeclaredType clause = SpecInterfaceAnalyser.declaredOpticsSpec(spec);
-    Stream<Refused> sources =
-        Stream.ofNullable(clause)
-            .flatMap(declared -> declared.getTypeArguments().stream())
-            .flatMap(source -> hiding(source).stream())
-            .map(
-                source ->
-                    new Refused(
-                        source,
-                        "none of the methods or constructors of its source type '"
-                            + source.getQualifiedName()
-                            + "'"));
-    Stream<Refused> targets =
-        ElementFilter.methodsIn(spec.getEnclosedElements()).stream()
-            .map(method -> ProcessorUtils.findAnnotation(method, INSTANCE_OF_FQN))
-            .filter(Objects::nonNull)
-            .map(instanceOf -> ProcessorUtils.getAnnotationTypeMirror(instanceOf, "value"))
-            .filter(Objects::nonNull)
-            .flatMap(target -> hiding(target).stream())
-            .map(
-                target ->
-                    new Refused(
-                        target,
-                        "none of the supertypes of its @InstanceOf target '"
-                            + target.getQualifiedName()
-                            + "'"));
-    Optional<Refused> refused = Stream.concat(sources, targets).findFirst();
-    refused.ifPresent(
-        hidden ->
-            Diagnostics.error(
-                processingEnv.getMessager(),
-                spec,
-                "@ImportOptics",
-                "the spec '" + spec.getQualifiedName() + "' cannot be read in this compilation.",
-                HiddenTypes.why(hidden.shown()),
-                HiddenTypes.fix("the spec", hidden.type())));
+    Optional<Refused> refused =
+        Stream.concat(
+                sourceTypes(spec)
+                    .flatMap(source -> hiding(source).stream())
+                    .map(
+                        source ->
+                            new Refused(
+                                source,
+                                "none of the methods or constructors of its source type '"
+                                    + source.getQualifiedName()
+                                    + "'")),
+                instanceOfTargets(spec)
+                    .flatMap(target -> hiding(target).stream())
+                    .map(
+                        target ->
+                            new Refused(
+                                target,
+                                "none of the supertypes of its @InstanceOf target '"
+                                    + target.getQualifiedName()
+                                    + "'")))
+            .findFirst();
+    refused.ifPresent(hidden -> refuseSpec(spec, hidden));
     return refused.isPresent();
+  }
+
+  /**
+   * Refuses a spec that cannot be read without a supertype javac hides, of its source type or of an
+   * {@code @InstanceOf} target, and says whether it refused it. The spec's own reading would blame
+   * the type it names for the members or supertypes javac does not show of it. One that reads
+   * without error needs nothing the hidden supertype declares, and is generated.
+   */
+  private boolean refusesHiddenSupertype(TypeElement spec, String targetPackage) {
+    if (readable(spec, targetPackage)) {
+      return false;
+    }
+    Optional<Refused> refused =
+        Stream.concat(
+                sourceTypes(spec)
+                    .flatMap(
+                        source ->
+                            hiddenAbove(source)
+                                .map(
+                                    above ->
+                                        new Refused(
+                                            above,
+                                            "none of the members its source type '"
+                                                + ProcessorUtils.qualifiedTypeName(source)
+                                                + "' inherits from '"
+                                                + above.getQualifiedName()
+                                                + "'"))),
+                instanceOfTargets(spec)
+                    .flatMap(
+                        target ->
+                            hiddenAbove(target)
+                                .map(
+                                    above ->
+                                        new Refused(
+                                            above,
+                                            "none of the supertypes its @InstanceOf target '"
+                                                + ProcessorUtils.qualifiedTypeName(target)
+                                                + "' has through '"
+                                                + above.getQualifiedName()
+                                                + "'"))))
+            .findFirst();
+    refused.ifPresent(hidden -> refuseSpec(spec, hidden));
+    return refused.isPresent();
+  }
+
+  /**
+   * Whether a spec is to wait for a supertype of a type it reads: one a class file names that javac
+   * could not find, which a later round may bring, where the spec cannot be read without it. One
+   * that can is not held for it. {@link WaitingImporters} holds a spec for what a source file
+   * names.
+   */
+  private boolean waitsForSupertype(Element importer, AnnotationMirror importOptics) {
+    return importer instanceof TypeElement type
+        && SpecInterfaceAnalyser.isSpecInterface(type)
+        && Stream.concat(sourceTypes(type), instanceOfTargets(type))
+            .flatMap(read -> HiddenTypes.hierarchyOf(processingEnv.getTypeUtils(), read).stream())
+            .anyMatch(met -> met.getKind() == TypeKind.ERROR && !hidden(met))
+        && !readable(type, targetPackage(importOptics, packageOf(type)));
+  }
+
+  /**
+   * Whether a spec reads without error, asked silently. Only where javac may hide a supertype of a
+   * type the spec reads is it asked at all: any other spec is read once, reporting as it goes.
+   */
+  private boolean readable(TypeElement spec, String targetPackage) {
+    Types types = processingEnv.getTypeUtils();
+    return Stream.concat(sourceTypes(spec), instanceOfTargets(spec))
+            .noneMatch(read -> HiddenTypes.hidesMethods(types, read))
+        || new SpecInterfaceAnalyser(
+                types,
+                processingEnv.getElementUtils(),
+                new SilentEnvironment(processingEnv).getMessager())
+            .analyse(spec, targetPackage)
+            .isPresent();
+  }
+
+  /** The source type a spec's {@code OpticsSpec} clause names, or none for a raw clause. */
+  private static Stream<TypeMirror> sourceTypes(TypeElement spec) {
+    return Stream.ofNullable(SpecInterfaceAnalyser.declaredOpticsSpec(spec))
+        .flatMap(clause -> clause.getTypeArguments().stream());
+  }
+
+  /** The classes the {@code @InstanceOf} annotations on a spec's methods name. */
+  private static Stream<TypeMirror> instanceOfTargets(TypeElement spec) {
+    return ElementFilter.methodsIn(spec.getEnclosedElements()).stream()
+        .map(method -> ProcessorUtils.findAnnotation(method, INSTANCE_OF_FQN))
+        .filter(Objects::nonNull)
+        .map(instanceOf -> ProcessorUtils.getAnnotationTypeMirror(instanceOf, "value"))
+        .filter(Objects::nonNull);
+  }
+
+  /** The supertypes of a type a spec reads that javac hides, nearest first. */
+  private Stream<TypeElement> hiddenAbove(TypeMirror read) {
+    return HiddenTypes.hierarchyOf(processingEnv.getTypeUtils(), read).stream()
+        .flatMap(supertype -> hiding(supertype).stream());
+  }
+
+  /** Refuses a spec for what javac does not show of a type it reads. */
+  private void refuseSpec(TypeElement spec, Refused hidden) {
+    Diagnostics.error(
+        processingEnv.getMessager(),
+        spec,
+        "@ImportOptics",
+        "the spec '" + spec.getQualifiedName() + "' cannot be read in this compilation.",
+        HiddenTypes.why(hidden.shown()),
+        HiddenTypes.fix("the spec", hidden.type()));
   }
 
   /** A type javac hides that a spec reads, with what javac does not show of it. */

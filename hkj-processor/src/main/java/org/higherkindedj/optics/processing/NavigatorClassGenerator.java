@@ -97,7 +97,7 @@ public class NavigatorClassGenerator {
       ClassName.get("org.higherkindedj.optics.annotations", "Generated");
 
   private final ProcessingEnvironment processingEnv;
-  private final Set<String> navigableTypes;
+  private final NavigableRecords navigable;
   private final int maxDepth;
   private final WideningAnalysis analysis;
 
@@ -108,19 +108,18 @@ public class NavigatorClassGenerator {
    * Creates a new navigator class generator.
    *
    * @param processingEnv the processing environment
-   * @param navigableTypes the qualified names of the records whose shape is worked out by the
-   *     analysis rather than read from a published companion: those generated for in this round,
-   *     and, where a round has brought a type javac hides, those an earlier round generated for
+   * @param navigable the records whose shape is worked out by the analysis rather than read from a
+   *     published companion
    * @param maxDepth maximum depth for navigator chains
    * @param analysis the analysis that answers what a component's Focus method returns
    */
   public NavigatorClassGenerator(
       ProcessingEnvironment processingEnv,
-      Set<String> navigableTypes,
+      NavigableRecords navigable,
       int maxDepth,
       WideningAnalysis analysis) {
     this.processingEnv = processingEnv;
-    this.navigableTypes = navigableTypes;
+    this.navigable = navigable;
     this.maxDepth = Math.max(1, Math.min(10, maxDepth));
     this.analysis = analysis;
   }
@@ -1744,17 +1743,22 @@ public class NavigatorClassGenerator {
    * <p>A target generated in this round has no companion to read yet, so its shape is worked out by
    * the same analysis its companion is about to be generated from. So is one an earlier round of
    * this compilation generated, where a round has brought a type javac hides: its companion may
-   * name that type, which reads there as an error type. Any other target, from a dependency or from
-   * an earlier round, already has one, so its shape is read from the method that was actually
-   * published rather than worked out again: a dependency may have been built under a different
-   * processor path, version or classpath, and composing anything but what it published would name
-   * something that is not there.
+   * name that type, which reads there as an error type. That companion has a navigator only where
+   * the round that wrote it gave one, which {@link NavigableRecords} remembers, whatever the
+   * analysis would give the field now. Any other target, from a dependency or from an earlier
+   * round, already has one, so its shape is read from the method that was actually published rather
+   * than worked out again: a dependency may have been built under a different processor path,
+   * version or classpath, and composing anything but what it published would name something that is
+   * not there.
    */
   private FieldShape fieldShape(
       TypeElement targetRecord, ClassName targetFocusClass, RecordComponentElement component) {
-    if (navigableTypes.contains(targetRecord.getQualifiedName().toString())) {
+    if (navigable.contains(targetRecord)) {
       Widening widening = widening(targetRecord, component);
-      Target target = navigatorTarget(targetRecord, component);
+      Target target =
+          navigable.mayNavigate(targetRecord, component)
+              ? navigatorTarget(targetRecord, component)
+              : null;
       return target == null
           ? new FieldShape.Path(widening.tier(), widening.focusType())
           : new FieldShape.Navigator(
@@ -2130,10 +2134,10 @@ public class NavigatorClassGenerator {
    * How a type relates to navigation: navigable, a record whose companion cannot be composed, or
    * neither.
    *
-   * <p>Two questions, and both are load-bearing. {@code navigableTypes} holds the records generated
-   * for in this round, whose {@code Focus} classes this round is about to write and so cannot yet
-   * look up, and, where a round has brought a type javac hides, those an earlier round generated
-   * for. A type outside that set, from a dependency or from an earlier round, is answered by the
+   * <p>Two questions, and both are load-bearing. {@code navigable} holds the records generated for
+   * in this round, whose {@code Focus} classes this round is about to write and so cannot yet look
+   * up, and, where a round has brought a type javac hides, those an earlier round generated for. A
+   * type outside that set, from a dependency or from an earlier round, is answered by the
    * annotation instead, which is why {@link GenerateFocus} is retained in the class file: a record
    * in one module stays navigable from another's {@code Focus}.
    *
@@ -2180,7 +2184,7 @@ public class NavigatorClassGenerator {
     if (errorType && !((DeclaredType) type).getTypeArguments().isEmpty()) {
       return new Reach.None();
     }
-    if (navigableTypes.contains(typeElement.getQualifiedName().toString())) {
+    if (navigable.contains(typeElement)) {
       return new Reach.Navigable(typeElement);
     }
     if (typeElement.getKind() != ElementKind.RECORD
@@ -2790,10 +2794,10 @@ public class NavigatorClassGenerator {
             .addAnnotations(
                 WideningAnalysis.warningSuppression(
                     processingEnv.getElementUtils(),
+                    processingEnv.getTypeUtils(),
                     component,
                     recordElement,
-                    declared.steps(),
-                    ProcessorUtils.rebuildCalls(processingEnv.getTypeUtils(), recordElement)))
+                    declared.steps()))
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
             .returns(returnType);
 

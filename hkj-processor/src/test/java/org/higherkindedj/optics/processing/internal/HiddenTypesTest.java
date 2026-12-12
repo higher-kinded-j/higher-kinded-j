@@ -7,6 +7,7 @@ import static org.higherkindedj.optics.processing.GeneratorTestHelper.stub;
 
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.TypeMirror;
+import javax.lang.model.util.Types;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -21,6 +22,8 @@ class HiddenTypesTest {
 
   private static final TypeMirror MIRROR = stub(TypeMirror.class, (method, args) -> null);
 
+  private static final Types TYPES = stub(Types.class, (method, args) -> null);
+
   @Test
   @DisplayName("rejects a null argument wherever it takes one")
   void rejectsNull() {
@@ -28,6 +31,10 @@ class HiddenTypesTest {
     assertThatNullPointerException().isThrownBy(() -> HiddenTypes.why(null));
     assertThatNullPointerException().isThrownBy(() -> HiddenTypes.hiding(null, type -> true));
     assertThatNullPointerException().isThrownBy(() -> HiddenTypes.hiding(MIRROR, null));
+    assertThatNullPointerException().isThrownBy(() -> HiddenTypes.hierarchyOf(null, MIRROR));
+    assertThatNullPointerException().isThrownBy(() -> HiddenTypes.hierarchyOf(TYPES, null));
+    assertThatNullPointerException().isThrownBy(() -> HiddenTypes.hidesMethods(null, MIRROR));
+    assertThatNullPointerException().isThrownBy(() -> HiddenTypes.hidesMethods(TYPES, null));
     assertThatNullPointerException().isThrownBy(() -> HiddenTypes.unreadableAsRecord(null, false));
     assertThatNullPointerException().isThrownBy(() -> HiddenTypes.fix(null, TYPE));
     assertThatNullPointerException().isThrownBy(() -> HiddenTypes.fix("it", null));

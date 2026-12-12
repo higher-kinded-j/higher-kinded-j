@@ -2,8 +2,12 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.optics.processing.internal;
 
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Predicate;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
@@ -12,6 +16,7 @@ import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
+import javax.lang.model.util.Types;
 
 /**
  * The types javac hides from annotation processors though a round has brought them.
@@ -30,8 +35,10 @@ import javax.lang.model.type.TypeMirror;
  * <p>No later round shows a hidden type, so a processor that waits for an unresolved type must not
  * wait for one. It reads what the type keeps, leaves to javac's compile a check it cannot make
  * without the rest, and says why where it cannot generate without it ({@link #why}, {@link #fix}).
- * One that holds such a type for a later round holds it as itself, and so one nested in it (see
- * {@link #nestedInHidden}).
+ * A member it does not see is one the type may have, so where generated code turns on there being
+ * none, as a call does on an overload that would take it, the code is written to compile and bind
+ * alike either way (see {@link #hidesMethods}). One that holds such a type for a later round holds
+ * it as itself, and so one nested in it (see {@link #nestedInHidden}).
  *
  * <p>A processor first called in a round after the one that brought such a type cannot tell it from
  * one never written, as javac calls a processor only once its annotation appears, so it waits there
@@ -119,6 +126,41 @@ public final class HiddenTypes {
             && broughtByARound.test(outermost)
         ? Optional.of(outermost)
         : Optional.empty();
+  }
+
+  /**
+   * A type and each of its supertypes, once each, nearest first. Nothing is read beyond one that
+   * reads as an error type, as javac shows none of its supertypes.
+   *
+   * @param types the round's type utilities; must not be null
+   * @param type a class or interface type; must not be null
+   * @return the types, {@code type} first; unmodifiable (non-null)
+   */
+  public static List<TypeMirror> hierarchyOf(Types types, TypeMirror type) {
+    Objects.requireNonNull(types, "types must not be null");
+    Objects.requireNonNull(type, "type must not be null");
+    List<TypeMirror> met = new ArrayList<>(List.of(type));
+    Set<Element> seen = new HashSet<>();
+    // Grows as it is walked: each type adds the supertypes no earlier one had.
+    for (int at = 0; at < met.size(); at++) {
+      types.directSupertypes(met.get(at)).stream()
+          .filter(supertype -> seen.add(types.asElement(supertype)))
+          .forEach(met::add);
+    }
+    return List.copyOf(met);
+  }
+
+  /**
+   * Whether a type may have a method javac does not show: where it, or a supertype of it, reads as
+   * an error type, as one javac hides does. A generated call to one of its methods may then have an
+   * overload to bind that {@code Elements.getAllMembers} leaves out.
+   *
+   * @param types the round's type utilities; must not be null
+   * @param type a class or interface type; must not be null
+   * @return true where a method of {@code type} may be missing from what javac shows
+   */
+  public static boolean hidesMethods(Types types, TypeMirror type) {
+    return hierarchyOf(types, type).stream().anyMatch(met -> met.getKind() == TypeKind.ERROR);
   }
 
   /**

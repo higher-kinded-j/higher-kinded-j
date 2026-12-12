@@ -845,6 +845,55 @@ public final class ProcessorUtils {
   }
 
   /**
+   * The categories a generated member raises that reads and rebuilds a record: those {@link
+   * #memberLints} finds for a member generated around {@code written} that redeclares {@code
+   * record}'s type parameters, names {@code record} and makes its {@link #rebuildCalls}. Where
+   * javac hides the record, it shows no constructor to ask whether it is deprecated, though it
+   * shows each accessor, so both {@link Lint#DEPRECATION} and {@link Lint#REMOVAL} are drawn: it
+   * may be either, and suppressing both covers the call.
+   *
+   * @param elements the round's element utilities, which read a deprecation; must not be null
+   * @param types the round's type utilities; must not be null
+   * @param written the type the member is generated around, such as the component's; must not be
+   *     null
+   * @param record the record the member's body reads and rebuilds; must not be null
+   * @return the categories raised, possibly with repeats, which {@link #suppression} merges
+   * @since 0.7.0
+   */
+  public static List<Lint> rebuildLints(
+      Elements elements, Types types, TypeMirror written, TypeElement record) {
+    return Stream.concat(
+            memberLints(
+                elements,
+                List.of(written, record.asType()),
+                record.getTypeParameters(),
+                rebuildCalls(types, record))
+                .stream(),
+            HiddenTypes.hidden(record)
+                ? Stream.of(Lint.DEPRECATION, Lint.REMOVAL)
+                : Stream.<Lint>empty())
+        .toList();
+  }
+
+  /**
+   * The one {@code @SuppressWarnings} a generated member carries that reads and rebuilds a record,
+   * as a lens, a setter or a traversal does: the categories {@link #rebuildLints} finds, merged as
+   * {@link #suppression} merges them.
+   *
+   * @param elements the round's element utilities, which read a deprecation; must not be null
+   * @param types the round's type utilities; must not be null
+   * @param written the type the member is generated around, such as the component's; must not be
+   *     null
+   * @param record the record the member's body reads and rebuilds; must not be null
+   * @return the suppression, or no annotations when none of the categories applies
+   * @since 0.7.0
+   */
+  public static List<AnnotationSpec> rebuildSuppression(
+      Elements elements, Types types, TypeMirror written, TypeElement record) {
+    return suppression(rebuildLints(elements, types, written, record));
+  }
+
+  /**
    * The deprecation categories raised by writing these types out: those of the deprecated classes
    * {@link #typesNamedBy} finds, each once, in {@link Lint}'s order, read as {@link
    * #deprecationOf(Elements, Stream)} reads them, a javadoc tag included.
@@ -872,7 +921,8 @@ public final class ProcessorUtils {
    *
    * <p>A type variable names none: it is written by its own name, and its bounds only where it is
    * declared, so a generator that redeclares type parameters asks of their bounds itself. A
-   * primitive names none.
+   * primitive names none. A type that reads as an error type names its own class as any other does:
+   * javac shows the annotations of one it hides, and none on a name it could not find.
    *
    * @param type the type as it is written; must not be null
    * @return the classes it names, possibly with repeats
@@ -890,7 +940,7 @@ public final class ProcessorUtils {
             .filter(Objects::nonNull)
             .flatMap(ProcessorUtils::typesNamedBy);
       }
-      case DECLARED -> {
+      case DECLARED, ERROR -> {
         DeclaredType declared = (DeclaredType) type;
         yield Stream.of(
                 enclosingTypes((TypeElement) declared.asElement()),
@@ -3068,18 +3118,21 @@ public final class ProcessorUtils {
    * to bind to: {@code type} declares more than one constructor taking {@code arity} parameters.
    * Only those compete. The phases of overload resolution before variable arity (JLS 15.12.2.2 and
    * 15.12.2.3) read a constructor at its declared parameter count, and the constructor meant is
-   * applicable by the second of them.
+   * applicable by the second of them. Where javac hides the type, it shows none of its
+   * constructors, so another may compete, and this answers as if one did.
    *
    * @param type the type constructed; must not be null
    * @param arity the number of arguments the call passes
-   * @return true when more than one constructor of {@code type} takes {@code arity} parameters
+   * @return true when more than one constructor of {@code type} takes {@code arity} parameters, or
+   *     may
    * @since 0.4.11
    */
   public static boolean overloadsConstructor(TypeElement type, int arity) {
-    return ElementFilter.constructorsIn(type.getEnclosedElements()).stream()
-            .filter(constructor -> constructor.getParameters().size() == arity)
-            .count()
-        > 1;
+    return HiddenTypes.hidden(type)
+        || ElementFilter.constructorsIn(type.getEnclosedElements()).stream()
+                .filter(constructor -> constructor.getParameters().size() == arity)
+                .count()
+            > 1;
   }
 
   /**
