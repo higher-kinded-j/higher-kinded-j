@@ -86,6 +86,7 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 - **A long chain of `IO.map`, or of `IOPath`'s `map`, `via` or `then`, runs without overflowing the stack** ([#1737](https://github.com/higher-kinded-j/higher-kinded-j/issues/1737)). Each step nested a call inside the one before, so a chain built in a loop overflowed at about 10,000 steps. A traverse over a long list into `IO` runs too.
 - **A long `Reader` or `ReaderPath` chain no longer overflows the stack** ([#1811](https://github.com/higher-kinded-j/higher-kinded-j/issues/1811), [#1834](https://github.com/higher-kinded-j/higher-kinded-j/issues/1834)). `Reader.map`, `flatMap` and `asUnit`, `ReaderApplicative.ap`, and `ReaderPath`'s `map`, `via`, `then`, `peek`, `zipWith` and `zipWith3` run a chain of any length in one loop, as `State` does.
 - **A long `Lazy.map` chain no longer overflows the stack** ([#1813](https://github.com/higher-kinded-j/higher-kinded-j/issues/1813)). `Lazy.map` runs in the same loop as `flatMap`, so `LazyPath`'s `map`, `peek`, `zipWith`, `zipWith3` and `then`, and `EitherT` over `Lazy`, run a chain of any length.
+- **A long `VTask` chain runs in one loop.** ([#1736](https://github.com/higher-kinded-j/higher-kinded-j/issues/1736)) This covers a long list traversal or a `Free` program interpreted into `VTask`. A successful chain with `recover` keeps its value at any depth.
 
 ---
 
@@ -158,6 +159,7 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 - **The parallel and race helpers on `IOPath` and `PathOps` report an interrupt as `withTimeout` does** ([#1462](https://github.com/higher-kinded-j/higher-kinded-j/issues/1462)). `parZipWith`, `race`, `parSequenceIO`, `parZip3`, `parZip4` and `raceIO` threw a plain `RuntimeException`. They now throw a `VTaskExecutionException` with the same message, whose cause is the `InterruptedException`, so a `VStream`'s `recover` lets it through. Catching `RuntimeException` still catches it.
 - **A `Lazy` whose run was cancelled tries its work again** ([#1677](https://github.com/higher-kinded-j/higher-kinded-j/issues/1677)). An `InterruptedException`, one wrapped in another exception, or any failure while the thread is interrupted is still thrown, but leaves the `Lazy` unevaluated. Before, every later `force()` threw it. Work that always fails this way now runs again on each `force()`. A `LazyPath` does the same.
 - **A stream or task with a timeout of 0 runs until it ends** ([#1804](https://github.com/higher-kinded-j/higher-kinded-j/issues/1804)). It used to stop at the server's async timeout, or at `spring.mvc.async.request-timeout` when that was set. To keep a limit, set the timeout to it.
+- **A deep `VTask` keeps a successful result through `recover`.** ([#1736](https://github.com/higher-kinded-j/higher-kinded-j/issues/1736)) A recovery function that handled the old stack overflow is skipped when the chain succeeds. Short chains can allocate more during execution.
 
 ### What stops a build that compiled {#build-changes}
 

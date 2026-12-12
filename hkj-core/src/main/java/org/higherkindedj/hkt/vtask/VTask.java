@@ -37,6 +37,10 @@ import org.jspecify.annotations.Nullable;
  * referential transparency and enables building complex concurrent programs that remain testable
  * and composable.
  *
+ * <p>Chains of {@link #map}, {@link #flatMap}, {@link #then}, {@link #peek}, and the error handlers
+ * run in one loop on the thread that runs the task. Long chains, including those built by recursive
+ * {@code flatMap} continuations, use constant call-stack space for these steps.
+ *
  * <p><b>Key Characteristics:</b>
  *
  * <ul>
@@ -321,7 +325,7 @@ public interface VTask<A> extends VTaskKind<A> {
    */
   default <B> VTask<B> map(Function<? super A, ? extends B> f) {
     Validation.function().require(f, "f", MAP);
-    return () -> Objects.requireNonNull(f.apply(this.execute()), "f must not return null");
+    return VTaskStep.map(this, f);
   }
 
   /**
@@ -338,12 +342,7 @@ public interface VTask<A> extends VTaskKind<A> {
    */
   default <B> VTask<B> flatMap(Function<? super A, ? extends VTask<B>> f) {
     Validation.function().require(f, "f", FLAT_MAP);
-    return () -> {
-      A a = this.execute();
-      VTask<B> next = f.apply(a);
-      Validation.function().requireNonNullResult(next, "f", FLAT_MAP);
-      return next.execute();
-    };
+    return VTaskStep.flatMap(this, f);
   }
 
   /**
@@ -368,12 +367,7 @@ public interface VTask<A> extends VTaskKind<A> {
    */
   default <B> VTask<B> then(Supplier<? extends VTask<B>> next) {
     Objects.requireNonNull(next, "next cannot be null");
-    return () -> {
-      this.execute(); // Execute and discard result
-      VTask<B> nextTask = next.get();
-      Objects.requireNonNull(nextTask, "next supplier returned null");
-      return nextTask.execute();
-    };
+    return VTaskStep.then(this, next);
   }
 
   /**
@@ -386,11 +380,7 @@ public interface VTask<A> extends VTaskKind<A> {
    */
   default VTask<A> peek(Consumer<? super A> action) {
     Objects.requireNonNull(action, "action cannot be null");
-    return () -> {
-      A result = this.execute();
-      action.accept(result);
-      return result;
-    };
+    return VTaskStep.peek(this, action);
   }
 
   // ===== TIMEOUT AND CANCELLATION =====
@@ -658,14 +648,7 @@ public interface VTask<A> extends VTaskKind<A> {
    */
   default VTask<A> recover(Function<? super Throwable, ? extends A> recoveryFunction) {
     Validation.function().require(recoveryFunction, "recoveryFunction", RECOVER);
-    return () -> {
-      try {
-        return this.execute();
-      } catch (Throwable t) {
-        return Objects.requireNonNull(
-            recoveryFunction.apply(t), "recoveryFunction must not return null");
-      }
-    };
+    return VTaskStep.recover(this, recoveryFunction);
   }
 
   /**
@@ -678,15 +661,7 @@ public interface VTask<A> extends VTaskKind<A> {
    */
   default VTask<A> recoverWith(Function<? super Throwable, ? extends VTask<A>> recoveryFunction) {
     Validation.function().require(recoveryFunction, "recoveryFunction", RECOVER_WITH);
-    return () -> {
-      try {
-        return this.execute();
-      } catch (Throwable t) {
-        VTask<A> recovery = recoveryFunction.apply(t);
-        Validation.function().requireNonNullResult(recovery, "recoveryFunction", RECOVER_WITH);
-        return recovery.execute();
-      }
-    };
+    return VTaskStep.recoverWith(this, recoveryFunction);
   }
 
   /**
@@ -698,13 +673,7 @@ public interface VTask<A> extends VTaskKind<A> {
    */
   default VTask<A> mapError(Function<? super Throwable, ? extends Throwable> f) {
     Validation.function().require(f, "f", MAP_ERROR);
-    return () -> {
-      try {
-        return this.execute();
-      } catch (Throwable t) {
-        throw f.apply(t);
-      }
-    };
+    return VTaskStep.mapError(this, f);
   }
 
   /**
