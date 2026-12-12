@@ -7,6 +7,8 @@ import static org.higherkindedj.hkt.util.validation.Operation.FOLD_MAP;
 import static org.higherkindedj.hkt.util.validation.Operation.FROM_KIND;
 import static org.higherkindedj.hkt.util.validation.Operation.PURE;
 
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.Objects;
 import java.util.function.Function;
 import org.higherkindedj.hkt.Applicative;
@@ -255,9 +257,9 @@ public sealed interface Free<F extends WitnessArity<TypeArity.Unary>, A> extends
    * Stack-safe translate implementation using {@link Trampoline}.
    *
    * <p>Uses {@code Trampoline.defer} to avoid stack overflow on deeply nested or left-associated
-   * {@code FlatMapped} chains. The {@code FlatMapped} case defers sub-program translation through
-   * the trampoline, ensuring left-associated chains do not consume stack frames proportional to
-   * depth.
+   * {@code FlatMapped} chains. The {@code FlatMapped} and {@code HandleError} cases defer
+   * sub-program translation through the trampoline, ensuring long chains do not consume stack
+   * frames proportional to depth.
    *
    * <p>The {@code Suspend} case calls {@code translateTrampoline(...).run()} inside {@code
    * functorG.map}, which is not fully stack-safe for hypothetical deeply nested {@code Suspend}
@@ -295,13 +297,17 @@ public sealed interface Free<F extends WitnessArity<TypeArity.Unary>, A> extends
       }
       case HandleError<F, ?, A> he -> {
         var rawHe = (HandleError<F, Object, A>) he;
-        yield translateTrampoline(rawHe.program(), nat, functorG)
-            .map(
-                translatedProg ->
-                    new HandleError<>(
-                        translatedProg,
-                        e -> translateTrampoline(rawHe.handler().apply(e), nat, functorG).run(),
-                        rawHe.errorType()));
+        yield Trampoline.defer(
+            () ->
+                translateTrampoline(rawHe.program(), nat, functorG)
+                    .map(
+                        translatedProg ->
+                            new HandleError<>(
+                                translatedProg,
+                                e ->
+                                    translateTrampoline(rawHe.handler().apply(e), nat, functorG)
+                                        .run(),
+                                rawHe.errorType())));
       }
       case Ap<F, A> ap -> {
         FreeAp<G, A> translated = translateFreeAp(ap.applicative(), nat);
@@ -311,20 +317,35 @@ public sealed interface Free<F extends WitnessArity<TypeArity.Unary>, A> extends
   }
 
   /** Translates a FreeAp structure from functor F to functor G by transforming each Lift node. */
-  @SuppressWarnings("unchecked")
+  @SuppressWarnings("unchecked") // each node's type is fixed by the Ap that holds it
   private static <
           F extends WitnessArity<TypeArity.Unary>, G extends WitnessArity<TypeArity.Unary>, A>
       FreeAp<G, A> translateFreeAp(FreeAp<F, A> freeAp, Natural<F, G> nat) {
-    return switch (freeAp) {
-      case FreeAp.Pure<F, A> p -> new FreeAp.Pure<G, A>(p.value());
-      case FreeAp.Lift<F, A> l -> new FreeAp.Lift<>(nat.apply(l.fa()));
-      case FreeAp.Ap<F, ?, A> ap -> {
-        var rawAp = (FreeAp.Ap<F, Object, A>) ap;
-        FreeAp<G, Function<Object, A>> translatedFf = translateFreeAp(rawAp.ff(), nat);
-        FreeAp<G, Object> translatedFa = translateFreeAp(rawAp.fa(), nat);
-        yield new FreeAp.Ap<>(translatedFf, translatedFa);
+    Object rebuild = new Object();
+    Deque<Object> work = new ArrayDeque<>();
+    Deque<FreeAp<G, Object>> translated = new ArrayDeque<>();
+    work.push(freeAp);
+
+    while (!work.isEmpty()) {
+      Object next = work.pop();
+      if (next == rebuild) {
+        FreeAp<G, Object> fa = translated.pop();
+        FreeAp<G, Function<Object, Object>> ff =
+            (FreeAp<G, Function<Object, Object>>) (FreeAp<G, ?>) translated.pop();
+        translated.push(new FreeAp.Ap<>(ff, fa));
+      } else {
+        switch ((FreeAp<F, Object>) next) {
+          case FreeAp.Pure<F, Object> p -> translated.push(new FreeAp.Pure<>(p.value()));
+          case FreeAp.Lift<F, Object> l -> translated.push(new FreeAp.Lift<>(nat.apply(l.fa())));
+          case FreeAp.Ap<F, ?, Object> ap -> {
+            work.push(rebuild);
+            work.push(ap.fa());
+            work.push(ap.ff());
+          }
+        }
       }
-    };
+    }
+    return (FreeAp<G, A>) translated.pop();
   }
 
   /**

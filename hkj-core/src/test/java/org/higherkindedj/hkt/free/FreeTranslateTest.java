@@ -7,6 +7,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.higherkindedj.hkt.free.test.IdentityKindHelper.IDENTITY;
 import static org.higherkindedj.hkt.instances.Witnesses.*;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.stream.LongStream;
 import org.higherkindedj.hkt.Kind;
 import org.higherkindedj.hkt.Natural;
 import org.higherkindedj.hkt.assertions.FreeAssert;
@@ -19,6 +22,7 @@ import org.higherkindedj.hkt.free.test.Identity;
 import org.higherkindedj.hkt.free.test.IdentityKind;
 import org.higherkindedj.hkt.free.test.IdentityKindHelper;
 import org.higherkindedj.hkt.free.test.IdentityMonad;
+import org.higherkindedj.hkt.free_ap.FreeAp;
 import org.higherkindedj.hkt.instances.Instances;
 import org.higherkindedj.hkt.maybe.Maybe;
 import org.higherkindedj.hkt.maybe.MaybeKind;
@@ -179,6 +183,9 @@ class FreeTranslateTest {
   @DisplayName("Stack Safety")
   class StackSafety {
 
+    // Far deeper than the default thread stack holds when each step nests the previous run
+    private static final int DEPTH = 100_000;
+
     @Test
     @DisplayName("translate handles deeply nested flatMap chains without stack overflow")
     void translateHandlesDeeplyNestedFlatMapChains() {
@@ -195,6 +202,64 @@ class FreeTranslateTest {
           translated.foldMap(Natural.identity(), identityMonad);
       Identity<Integer> id = IDENTITY.narrow(result);
       assertThat(id.value()).isEqualTo(10_000);
+    }
+
+    @Test
+    @DisplayName("translate handles an Ap holding a long chain of map calls")
+    void translateHandlesApWithLongMapChain() {
+      FreeAp<IdentityKind.Witness, Integer> freeAp = FreeAp.lift(IDENTITY.widen(new Identity<>(0)));
+      for (int i = 0; i < DEPTH; i++) {
+        freeAp = freeAp.map(x -> x + 1);
+      }
+
+      Free<IdentityKind.Witness, Integer> translated =
+          Free.translate(new Free.Ap<>(freeAp), Natural.identity(), identityMonad);
+
+      Kind<IdentityKind.Witness, Integer> result =
+          translated.foldMap(Natural.identity(), identityMonad);
+      assertThat(IDENTITY.narrow(result).value()).isEqualTo(DEPTH);
+    }
+
+    @Test
+    @DisplayName("translate meets the instructions of a long map2 fold in the order written")
+    void translateLongMap2FoldInOrder() {
+      List<Long> seen = new ArrayList<>();
+      Natural<IdentityKind.Witness, IdentityKind.Witness> recording =
+          new Natural<>() {
+            @Override
+            public <A> Kind<IdentityKind.Witness, A> apply(Kind<IdentityKind.Witness, A> fa) {
+              seen.add((Long) IdentityKindHelper.IDENTITY.narrow(fa).value());
+              return fa;
+            }
+          };
+      FreeAp<IdentityKind.Witness, Long> sum = FreeAp.lift(IDENTITY.widen(new Identity<>(0L)));
+      for (long i = 1; i < DEPTH; i++) {
+        sum = sum.map2(FreeAp.lift(IDENTITY.widen(new Identity<>(i))), Long::sum);
+      }
+
+      Free<IdentityKind.Witness, Long> translated =
+          Free.translate(new Free.Ap<>(sum), recording, identityMonad);
+
+      assertThat(seen).isEqualTo(LongStream.range(0, DEPTH).boxed().toList());
+      Kind<IdentityKind.Witness, Long> result =
+          translated.foldMap(Natural.identity(), identityMonad);
+      assertThat(IDENTITY.narrow(result).value()).isEqualTo((long) DEPTH * (DEPTH - 1) / 2);
+    }
+
+    @Test
+    @DisplayName("translate handles a long chain of handleError calls")
+    void translateHandlesLongHandleErrorChain() {
+      Free<IdentityKind.Witness, Integer> program = Free.pure(0);
+      for (int i = 0; i < DEPTH; i++) {
+        program = program.handleError(RuntimeException.class, _ -> Free.pure(-1));
+      }
+
+      Free<IdentityKind.Witness, Integer> translated =
+          Free.translate(program, Natural.identity(), identityMonad);
+
+      Kind<IdentityKind.Witness, Integer> result =
+          translated.foldMap(Natural.identity(), identityMonad);
+      assertThat(IDENTITY.narrow(result).value()).isZero();
     }
   }
 
