@@ -3,10 +3,14 @@
 package org.higherkindedj.spring.autoconfigure;
 
 import io.micrometer.core.instrument.MeterRegistry;
+import java.util.Map;
 import java.util.concurrent.Executor;
+import org.higherkindedj.hkt.resilience.Bulkhead;
+import org.higherkindedj.hkt.resilience.CircuitBreaker;
 import org.higherkindedj.spring.actuator.HkjAsyncHealthIndicator;
 import org.higherkindedj.spring.actuator.HkjMetricsEndpoint;
 import org.higherkindedj.spring.actuator.HkjMetricsService;
+import org.higherkindedj.spring.actuator.HkjResilienceMetrics;
 import org.higherkindedj.spring.actuator.HkjVirtualThreadHealthIndicator;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -37,6 +41,7 @@ import org.springframework.context.annotation.Bean;
  *   <li>{@link HkjMetricsEndpoint} - Custom actuator endpoint at /actuator/hkj
  *   <li>{@link HkjAsyncHealthIndicator} - Health indicator for async executor
  *   <li>{@link HkjVirtualThreadHealthIndicator} - Health indicator for virtual threads
+ *   <li>{@link HkjResilienceMetrics} - Micrometer meters for each circuit breaker and bulkhead bean
  * </ul>
  *
  * <p>Configuration properties:
@@ -139,5 +144,22 @@ public class HkjActuatorAutoConfiguration {
       HkjMetricsService metricsService, HkjProperties properties) {
     return new HkjVirtualThreadHealthIndicator(
         metricsService, properties.getVirtualThreads().getHealthErrorThreshold());
+  }
+
+  /**
+   * Creates the binder that reports each {@link CircuitBreaker} and {@link Bulkhead} bean to
+   * Micrometer.
+   *
+   * <p>Enabled by default. Disable with: {@code hkj.actuator.metrics-enabled=false}
+   *
+   * @param breakers the application's circuit breakers by bean name, empty when it has none
+   * @param bulkheads the application's bulkheads by bean name, empty when it has none
+   * @return the resilience metrics binder
+   */
+  @Bean
+  @ConditionalOnProperty(name = "hkj.actuator.metrics-enabled", matchIfMissing = true)
+  public HkjResilienceMetrics hkjResilienceMetrics(
+      Map<String, CircuitBreaker> breakers, Map<String, Bulkhead> bulkheads) {
+    return new HkjResilienceMetrics(breakers, bulkheads);
   }
 }
