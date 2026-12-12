@@ -316,13 +316,22 @@ public sealed interface Free<F extends WitnessArity<TypeArity.Unary>, A> extends
     };
   }
 
-  /** Translates a FreeAp structure from functor F to functor G by transforming each Lift node. */
+  /**
+   * Translates a FreeAp structure from functor F to functor G by transforming each Lift node.
+   *
+   * <p>The tree is walked in a loop with explicit stacks, as {@code FreeAp.foldMap} does, so a
+   * FreeAp nested to any depth does not overflow the stack. Each {@code Ap} translates its function
+   * side before its argument side, so the natural transformation meets the instructions in the
+   * order the program was written.
+   */
   @SuppressWarnings("unchecked") // each node's type is fixed by the Ap that holds it
   private static <
           F extends WitnessArity<TypeArity.Unary>, G extends WitnessArity<TypeArity.Unary>, A>
       FreeAp<G, A> translateFreeAp(FreeAp<F, A> freeAp, Natural<F, G> nat) {
+    // Work to do: a node to translate, or the rebuild marker, which joins the two nodes on top
     Object rebuild = new Object();
     Deque<Object> work = new ArrayDeque<>();
+    // The translated nodes, each awaiting the Ap that joins it
     Deque<FreeAp<G, Object>> translated = new ArrayDeque<>();
     work.push(freeAp);
 
@@ -338,6 +347,7 @@ public sealed interface Free<F extends WitnessArity<TypeArity.Unary>, A> extends
           case FreeAp.Pure<F, Object> p -> translated.push(new FreeAp.Pure<>(p.value()));
           case FreeAp.Lift<F, Object> l -> translated.push(new FreeAp.Lift<>(nat.apply(l.fa())));
           case FreeAp.Ap<F, ?, Object> ap -> {
+            // Popped in reverse: the function side first, then the argument side, then rebuild
             work.push(rebuild);
             work.push(ap.fa());
             work.push(ap.ff());
@@ -345,6 +355,7 @@ public sealed interface Free<F extends WitnessArity<TypeArity.Unary>, A> extends
         }
       }
     }
+
     return (FreeAp<G, A>) translated.pop();
   }
 

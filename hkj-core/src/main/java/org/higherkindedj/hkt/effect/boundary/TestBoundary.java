@@ -127,6 +127,8 @@ public final class TestBoundary<F extends WitnessArity<TypeArity.Unary>> {
     return new ProgramAnalysis(effects, counts[0], counts[1], counts[2]);
   }
 
+  // A FlatMapped or HandleError node has one visible child, so the spine is walked in a loop, and a
+  // program of any depth does not overflow the stack
   private void walkFree(Free<F, ?> program, Set<String> effects, int[] counts) {
     Free<F, ?> node = program;
     while (true) {

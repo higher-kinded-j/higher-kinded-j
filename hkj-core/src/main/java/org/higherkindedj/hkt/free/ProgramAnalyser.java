@@ -63,6 +63,9 @@ public final class ProgramAnalyser {
   /**
    * Internal traversal of the Free program tree.
    *
+   * <p>A {@code FlatMapped} or {@code HandleError} node has one visible child, so the spine is
+   * walked in a loop, and a program of any depth does not overflow the stack.
+   *
    * @param free the Free node to traverse
    * @param <F> the functor type
    * @param <A> the result type
@@ -81,14 +84,17 @@ public final class ProgramAnalyser {
           return analysis.combine(new ProgramAnalysis(1, 0, 0, 0, false));
         }
         case Free.FlatMapped<F, ?, ?> fm -> {
+          // The continuation is opaque: we cannot inspect it without a value
           analysis = analysis.combine(new ProgramAnalysis(0, 0, 0, 1, true));
           current = fm.sub();
         }
         case Free.HandleError<F, ?, ?> he -> {
+          // Count this as a recovery point; handler is opaque
           analysis = analysis.combine(new ProgramAnalysis(0, 1, 0, 0, false));
           current = he.program();
         }
         case Free.Ap<F, ?> _ -> {
+          // The Ap node wraps a FreeAp. Count it as a parallel scope, without looking inside.
           return analysis.combine(new ProgramAnalysis(0, 0, 1, 0, false));
         }
       }
