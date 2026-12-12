@@ -105,6 +105,10 @@ public final class VStreamReactive {
    * publisher is asked for one more. So a publisher that keeps to its demand never sends more than
    * the queue holds, and never waits for the stream to make room.
    *
+   * <p>The first completion or failure is kept even when the queue is full. The run reads the
+   * elements sent before it, then ends with that signal. Recording the end never waits for queue
+   * space, including when the publisher completes on the reading thread.
+   *
    * <p>Closing the tail a run holds cancels that run's subscription, so a run that stops early,
    * through {@link VStream#take(long)} or {@link VStream#headOption()} for example, stops the
    * publisher, and a pull waiting for an element gives {@code Done}. A run whose first pull fails
@@ -140,10 +144,9 @@ public final class VStreamReactive {
   private static <A> VStream<A> subscribed(Flow.Publisher<A> publisher, int bufferSize) {
     // Room for every element requested and the signal that ends the run, so a publisher that
     // keeps to its demand never waits for room
-    LinkedBlockingQueue<Signal<A>> queue =
-        new LinkedBlockingQueue<>(bufferSize == Integer.MAX_VALUE ? bufferSize : bufferSize + 1);
+    Signals<A> queue = new Signals<>(bufferSize == Integer.MAX_VALUE ? bufferSize : bufferSize + 1);
     // A failure the stream finds itself ends the run as the publisher's error would
-    Upstream upstream = new Upstream(failure -> queue.offer(new Signal.Error<>(failure)));
+    Upstream upstream = new Upstream(failure -> queue.end(new Signal.Error<>(failure)));
 
     publisher.subscribe(
         new Flow.Subscriber<>() {
@@ -192,21 +195,14 @@ public final class VStreamReactive {
           }
 
           /**
-           * Ends the run with the signal, unless the stream has been closed, when nothing will read
-           * it. A close leaves room for one element sent as it closes, and no more, so a signal
-           * kept after the close could wait for room for ever. The Flow rules send signals one at a
-           * time, so a signal after that element sees the close.
+           * Records the first end without waiting for queue space, unless the stream has been
+           * closed. Buffered elements are read before an end held outside the queue.
            */
           private void end(Signal<A> signal) {
             if (upstream.closed()) {
               return;
             }
-            try {
-              queue.put(signal);
-            } catch (InterruptedException e) {
-              Thread.currentThread().interrupt();
-              queue.offer(signal);
-            }
+            queue.end(signal);
           }
         });
 
@@ -239,6 +235,21 @@ public final class VStreamReactive {
 
   // ===== Internal helpers =====
 
+  /** A bounded signal queue whose first end also survives outside its element slots. */
+  private static final class Signals<A> extends LinkedBlockingQueue<Signal<A>> {
+    private final AtomicReference<Signal<A>> terminal = new AtomicReference<>();
+
+    Signals(int capacity) {
+      super(capacity);
+    }
+
+    void end(Signal<A> signal) {
+      if (terminal.compareAndSet(null, signal)) {
+        offer(signal);
+      }
+    }
+  }
+
   /**
    * A tail of a {@link #fromPublisher} run, a {@link TakeOnceTail} over the run's queue: its pull
    * takes the next signal once, and gives the same step each time it runs. Taking an element asks
@@ -246,17 +257,23 @@ public final class VStreamReactive {
    */
   private static final class Queued<A> extends TakeOnceTail<Signal<A>, A> {
 
-    private final LinkedBlockingQueue<Signal<A>> queue;
+    private final Signals<A> queue;
     private final Upstream upstream;
 
-    Queued(LinkedBlockingQueue<Signal<A>> queue, Upstream upstream) {
+    Queued(Signals<A> queue, Upstream upstream) {
       this.queue = queue;
       this.upstream = upstream;
     }
 
     @Override
     Signal<A> nextSignal() throws InterruptedException {
-      return pollOrTake(queue);
+      // Read before the poll: every element sent before an end seen here is already in the queue
+      Signal<A> ended = queue.terminal.get();
+      Signal<A> signal = queue.poll();
+      if (signal != null) {
+        return signal;
+      }
+      return ended != null ? ended : pollOrTake(queue);
     }
 
     @Override
@@ -304,8 +321,9 @@ public final class VStreamReactive {
    *
    * <p>The Flow rules forbid {@code request} and {@code cancel} to throw. A {@code request} that
    * throws all the same fails the run with what it threw, after the elements already sent,
-   * whichever thread made the call, and the subscription is cancelled. A {@code cancel} that throws
-   * is thrown to the thread that made the call.
+   * whichever thread made the call, and the subscription is cancelled. A failure is kept even when
+   * the queue is full; an end already recorded is never replaced. A {@code cancel} that throws is
+   * thrown to the thread that made the call.
    */
   private static final class Upstream {
 
