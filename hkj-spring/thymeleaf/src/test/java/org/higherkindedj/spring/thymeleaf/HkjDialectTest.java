@@ -30,9 +30,16 @@ class HkjDialectTest {
   @Test
   @DisplayName("Offers #maybe")
   void offersMaybe() {
-    assertThat(expressionObjects.getAllExpressionObjectNames()).containsExactlyInAnyOrder("maybe");
+    assertThat(expressionObjects.getAllExpressionObjectNames())
+        .containsExactlyInAnyOrder("maybe", "try");
     assertThat(expressionObjects.buildObject(CONTEXT, "maybe"))
         .isInstanceOf(MaybeExpressions.class);
+  }
+
+  @Test
+  @DisplayName("Offers #try")
+  void offersTry() {
+    assertThat(expressionObjects.buildObject(CONTEXT, "try")).isInstanceOf(TryExpressions.class);
   }
 
   @Test
