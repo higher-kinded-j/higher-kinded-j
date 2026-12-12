@@ -2876,6 +2876,74 @@ class ClassFileReprocessingTest {
               "com/example/InnerLenses.java",
               "Lens<Outer.Inner, String> id()"),
           arguments(
+              "@GenerateFocus on a record a navigator steps into through a record an earlier round"
+                  + " generated",
+              // PairFocus is written a round before TopFocus and names LaterLine as javac hides it,
+              // so TopFocus's navigator restates Pair from its components.
+              List.of(
+                  first(
+                      "LaterLine", CONTEXT_FREE_LINE.replace("@GenerateLenses", "@GenerateFocus")),
+                  new Written(2, "com.example.Later", written("public record Later(int n) {}\n"))),
+              List.of(
+                  holder("@GenerateLenses", "LaterLine"),
+                  declared(
+                      "Pair", "@GenerateFocus\npublic record Pair(LaterLine x, String name) {}\n"),
+                  declared("Top", "@GenerateFocus\npublic record Top(Pair p, Later l) {}\n")),
+              "com/example/TopFocus.java",
+              "PNavigator<Top> p()"),
+          arguments(
+              "@GenerateFocus on a record whose navigator steps into a record that waits, met first"
+                  + " through another record",
+              // APair reaches S through LaterLine before the round looks at S itself, and S still
+              // waits for Later, so LaterLine waits with it, as from source.
+              List.of(
+                  first(
+                      "LaterLine",
+                      """
+                      @GenerateFocus
+                      public record LaterLine(S s) {}
+                      """),
+                  new Written(2, "com.example.Later", written("public record Later(int n) {}\n"))),
+              List.of(
+                  declared("APair", "@GenerateFocus\npublic record APair(LaterLine x) {}\n"),
+                  declared("S", "@GenerateFocus\npublic record S(Later later) {}\n"),
+                  declared(
+                      "Pair", "@GenerateFocus\npublic record Pair(LaterLine x, Later l) {}\n")),
+              "com/example/LaterLineFocus.java",
+              "SNavigator<LaterLine> s()"),
+          arguments(
+              "@GenerateFocus on a record nested in it, which a record naming itself leads to",
+              List.of(
+                  first(
+                      "Outer",
+                      """
+                      public final class Outer {
+                        @GenerateLenses
+                        public record Node(String id, java.util.List<Node> kids, Leaf leaf) {}
+
+                        @GenerateFocus
+                        public record Leaf(String id) {}
+                      }
+                      """)),
+              List.of(holder("@GenerateFocus\n@GenerateLenses", "Outer.Node")),
+              "com/example/LeafFocus.java",
+              "FocusPath<Outer.Leaf, String> id()"),
+          arguments(
+              "@GenerateFocus on a record nested in a record that is it",
+              List.of(
+                  first(
+                      "Outer",
+                      """
+                      @GenerateLenses
+                      public record Outer(Outer.Inner inner) {
+                        @GenerateFocus
+                        public record Inner(String id) {}
+                      }
+                      """)),
+              List.of(holder("@GenerateLenses", "Outer")),
+              "com/example/InnerFocus.java",
+              "FocusPath<Outer.Inner, String> id()"),
+          arguments(
               "@GenerateTraversals, @GenerateGetters, @GenerateSetters and @GenerateFolds on a"
                   + " record",
               List.of(
@@ -3175,6 +3243,37 @@ class ClassFileReprocessingTest {
                   "it",
                   "Outer"),
               "com/example/InnerLenses.java"),
+          arguments(
+              "@GenerateFocus on a record nested in it, which a record its walk passes through"
+                  + " names with type arguments",
+              List.of(
+                  first(
+                      "Outer",
+                      """
+                      public final class Outer {
+                        @GenerateLenses
+                        public record Mid(Inner<String> inner) {}
+
+                        @GenerateFocus
+                        public record Inner<T>(String id) {}
+                      }
+                      """)),
+              // Holder's class file names Inner too, so javac hides it, type parameter and all.
+              List.of(
+                  declared(
+                      "Holder",
+                      """
+                      @GenerateFocus
+                      @GenerateLenses
+                      public record Holder(Outer.Mid held, Outer.Inner raw) {}
+                      """)),
+              refusal(
+                  "@GenerateFocus: the Focus class of 'com.example.Outer.Inner' cannot be generated"
+                      + " in this compilation. javac shows annotation processors none of the type"
+                      + " parameters a type naming it gives arguments to.",
+                  "it",
+                  "Outer"),
+              "com/example/InnerFocus.java"),
           arguments(
               "@GeneratePrisms on a sealed interface",
               List.of(first("Shape", "@GeneratePrisms\n" + SHAPE)),

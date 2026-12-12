@@ -23,7 +23,6 @@ import javax.lang.model.type.DeclaredType;
 import org.higherkindedj.optics.annotations.GenerateFocus;
 import org.higherkindedj.optics.processing.internal.Diagnostics;
 import org.higherkindedj.optics.processing.internal.GeneratedNames;
-import org.higherkindedj.optics.processing.internal.HiddenTypes;
 import org.higherkindedj.optics.processing.internal.Reachability;
 import org.higherkindedj.optics.processing.spi.TraversableGenerator;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
@@ -112,12 +111,14 @@ public class FocusProcessor extends AbstractProcessor {
   private final WaitingOptics waiting = new WaitingOptics(GenerateFocus.class);
 
   /**
-   * The qualified names of the records javac hides that an earlier round generated for. A navigator
-   * into one restates it from its components, as into a record this round generates for: its Focus
-   * class exists, but its methods name the record as javac hides it, which would leave a navigator
-   * reading them nothing to step to.
+   * The qualified names of the records earlier rounds generated for. Once a round has brought a
+   * type javac hides, a navigator into one of them restates it from its components, as into a
+   * record this round generates for: its Focus class exists, but where the record reaches a hidden
+   * type, its methods name that type as an error type, which would leave a navigator reading them
+   * nothing to step to. A record waits with each record it steps into, so the Focus class an
+   * earlier round wrote for it has the navigators the restating assumes.
    */
-  private final Set<String> hiddenGenerated = new HashSet<>();
+  private final Set<String> generatedEarlier = new HashSet<>();
 
   @Override
   public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
@@ -153,11 +154,9 @@ public class FocusProcessor extends AbstractProcessor {
     Set<String> navigableTypes =
         Stream.concat(
                 ready.stream().map(record -> record.getQualifiedName().toString()),
-                hiddenGenerated.stream())
+                waiting.broughtHidden() ? generatedEarlier.stream() : Stream.empty())
             .collect(Collectors.toUnmodifiableSet());
-    ready.stream()
-        .filter(HiddenTypes::hidden)
-        .forEach(record -> hiddenGenerated.add(record.getQualifiedName().toString()));
+    ready.forEach(record -> generatedEarlier.add(record.getQualifiedName().toString()));
 
     // Second pass: generate Focus classes
     for (TypeElement record : ready) {

@@ -72,8 +72,9 @@ import org.higherkindedj.optics.processing.util.ProcessorUtils;
  * <p>A navigation method never works a container's widening out for itself: it composes the static
  * Focus method the target record's own companion generated, so the two report the same path type
  * for the same declaration by construction. For a target generated in this round, {@link
- * WideningAnalysis} says what that method is about to return; for any other target, the return type
- * is read from the method its companion actually published.
+ * WideningAnalysis} says what that method is about to return, and so for one an earlier round of
+ * this compilation generated where a round has brought a type javac hides; for any other target,
+ * the return type is read from the method its companion actually published.
  *
  * <p>Each navigator has a form nested in it for each tier wider than its own, {@code AffineForm} or
  * {@code TraversalForm}: the same navigator over that wider path. Composing a field's path with a
@@ -107,7 +108,9 @@ public class NavigatorClassGenerator {
    * Creates a new navigator class generator.
    *
    * @param processingEnv the processing environment
-   * @param navigableTypes set of fully qualified type names that have @GenerateFocus
+   * @param navigableTypes the qualified names of the records whose shape is worked out by the
+   *     analysis rather than read from a published companion: those generated for in this round,
+   *     and, where a round has brought a type javac hides, those an earlier round generated for
    * @param maxDepth maximum depth for navigator chains
    * @param analysis the analysis that answers what a component's Focus method returns
    */
@@ -1739,11 +1742,13 @@ public class NavigatorClassGenerator {
    * The shape of the static Focus method a navigation method composes.
    *
    * <p>A target generated in this round has no companion to read yet, so its shape is worked out by
-   * the same analysis its companion is about to be generated from. Any other target, from a
-   * dependency or from an earlier round, already has one, so its shape is read from the method that
-   * was actually published rather than worked out again: a dependency may have been built under a
-   * different processor path, version or classpath, and composing anything but what it published
-   * would name something that is not there.
+   * the same analysis its companion is about to be generated from. So is one an earlier round of
+   * this compilation generated, where a round has brought a type javac hides: its companion may
+   * name that type, which reads there as an error type. Any other target, from a dependency or from
+   * an earlier round, already has one, so its shape is read from the method that was actually
+   * published rather than worked out again: a dependency may have been built under a different
+   * processor path, version or classpath, and composing anything but what it published would name
+   * something that is not there.
    */
   private FieldShape fieldShape(
       TypeElement targetRecord, ClassName targetFocusClass, RecordComponentElement component) {
@@ -2127,9 +2132,10 @@ public class NavigatorClassGenerator {
    *
    * <p>Two questions, and both are load-bearing. {@code navigableTypes} holds the records generated
    * for in this round, whose {@code Focus} classes this round is about to write and so cannot yet
-   * look up. A type outside that set, from a dependency or from an earlier round, is answered by
-   * the annotation instead, which is why {@link GenerateFocus} is retained in the class file: a
-   * record in one module stays navigable from another's {@code Focus}.
+   * look up, and, where a round has brought a type javac hides, those an earlier round generated
+   * for. A type outside that set, from a dependency or from an earlier round, is answered by the
+   * annotation instead, which is why {@link GenerateFocus} is retained in the class file: a record
+   * in one module stays navigable from another's {@code Focus}.
    *
    * <p>Such a type is held to what was actually published. Navigating into it composes its {@code
    * Focus} class from generated code in another package, so a record whose module did not run the
