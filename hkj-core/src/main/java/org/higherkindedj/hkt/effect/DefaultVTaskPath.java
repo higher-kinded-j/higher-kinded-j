@@ -26,6 +26,7 @@ import org.higherkindedj.hkt.trymonad.Try;
 import org.higherkindedj.hkt.util.Cleanup;
 import org.higherkindedj.hkt.vtask.Par;
 import org.higherkindedj.hkt.vtask.VTask;
+import org.higherkindedj.hkt.vtask.internal.Interrupts;
 import org.higherkindedj.optics.focus.AffinePath;
 import org.higherkindedj.optics.focus.FocusPath;
 import org.jspecify.annotations.NonNull;
@@ -79,8 +80,8 @@ final class DefaultVTaskPath<A> implements VTaskPath<A> {
   /**
    * Runs a task as a step of a path, throwing the task's own failure, a checked one included, where
    * {@link VTask#run()} would wrap a checked one in a {@code VTaskExecutionException}. As {@code
-   * run()} does, it sets the interrupt status again for an {@link InterruptedException}, so a
-   * handler further along that recovers from it does not lose the cancellation.
+   * run()} does, it sets the interrupt status again for an {@link InterruptedException}, so the
+   * cancellation is not lost on its way out, past every recovery.
    */
   private static <T> T execute(VTask<T> task) throws Throwable {
     try {
@@ -336,6 +337,7 @@ final class DefaultVTaskPath<A> implements VTaskPath<A> {
           try {
             return Either.right(execute(value));
           } catch (Throwable t) {
+            Interrupts.throwIfInterrupt(t);
             return Either.left(ErrorResults.fromException(exceptionMapper, t, "exceptionMapper"));
           }
         };
@@ -344,15 +346,16 @@ final class DefaultVTaskPath<A> implements VTaskPath<A> {
 
   @Override
   public VTaskPath<Maybe<A>> asMaybe() {
-    return new DefaultVTaskPath<>(
-        VTask.delay(
-            () -> {
-              try {
-                return Maybe.just(this.unsafeRun());
-              } catch (Throwable t) {
-                return Maybe.nothing();
-              }
-            }));
+    VTask<Maybe<A>> maybe =
+        () -> {
+          try {
+            return Maybe.just(execute(value));
+          } catch (Throwable t) {
+            Interrupts.throwIfInterrupt(t);
+            return Maybe.nothing();
+          }
+        };
+    return new DefaultVTaskPath<>(maybe);
   }
 
   @Override

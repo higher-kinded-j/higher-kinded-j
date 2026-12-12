@@ -1855,6 +1855,33 @@ class VResultPathTest {
     }
 
     @Test
+    @DisplayName("a release that is interrupted on an untyped defect carries the pending failure")
+    void interruptedReleaseCarriesThePendingFailure() {
+      IllegalStateException defect = new IllegalStateException("wire snapped");
+      InterruptedException releaseStopped = new InterruptedException("release stopped");
+
+      Throwable thrown =
+          catchThrowable(
+              () ->
+                  VResultPath.bracketOutcome(
+                          VResultPath.<String, String>pure("res"),
+                          resource -> VResultPath.<String, String>fromVTask(VTask.fail(defect)),
+                          (resource, outcome) -> VTask.<String>fail(releaseStopped),
+                          d -> null)
+                      .run()
+                      .execute());
+
+      try {
+        assertThat(thrown).isSameAs(releaseStopped);
+        assertThat(thrown.getSuppressed())
+            .singleElement()
+            .satisfies(pending -> assertThat(pending).hasCause(defect));
+      } finally {
+        Thread.interrupted(); // leave the test thread's interrupt status clear
+      }
+    }
+
+    @Test
     @DisplayName("a release that fails on an untyped defect carries the pending failure")
     void releaseFailingCarriesThePendingFailure() {
       IllegalStateException defect = new IllegalStateException("wire snapped");

@@ -146,7 +146,7 @@ The call is the same each time, and the error is the instance's: a `String` for 
 | [`Try`](../monads/try_monad.md) | `Throwable` | `Failure(e)` | On a `Failure`. An exception the handler throws becomes a `Failure` too |
 | `Maybe`, `Optional` | `Unit` | `Nothing`, or an empty `Optional` | On `Nothing` or an empty `Optional`, with `Unit.INSTANCE` |
 | `CompletableFuture` | `Throwable` | A future that has failed with `e` | When the future fails, with the cause unwrapped from any `CompletionException` |
-| `VTask` | `Throwable` | A task that fails with `e` when it runs | When the task fails, as it runs |
+| `VTask` | `Throwable` | A task that fails with `e` when it runs | When the task fails, as it runs, except on an [interrupt](../monads/vtask_monad.md#an-interrupt-is-a-stop), which passes through |
 
 `IO`, `List`, `Writer`, `State` and `Reader` have no `MonadError`. An `IO` that fails throws its exception when it runs, and an `IOPath` recovers with its own `handleError`.
 
@@ -189,7 +189,7 @@ The two shortcuts treat `null` differently, as [What the shortcuts do with null]
 A `MonadError` keeps the three [monad laws](monad.md#three-laws), and three more that tie raising to handling. Together they say that a handler sees exactly the error raised and never a success, and that no step runs on an error.
 
 ~~~admonish note title="Laws"
-- **Handling a raised error is the handler.** `handleErrorWith(raiseError(e), handler)` equals `handler.apply(e)`.
+- **Handling a raised error is the handler.** `handleErrorWith(raiseError(e), handler)` equals `handler.apply(e)`. For `VTask`, this holds for every error but an interrupt.
 - **A success is never handled.** `handleErrorWith(of(a), handler)` equals `of(a)`.
 - **A raised error skips every step.** `flatMap(f, raiseError(e))` equals `raiseError(e)`.
 

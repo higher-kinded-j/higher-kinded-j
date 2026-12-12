@@ -14,6 +14,7 @@ import org.higherkindedj.hkt.either.Either;
 import org.higherkindedj.hkt.maybe.Maybe;
 import org.higherkindedj.hkt.trymonad.Try;
 import org.higherkindedj.hkt.validated.Validated;
+import org.higherkindedj.hkt.vtask.internal.Interrupts;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -296,42 +297,57 @@ public final class Scope<T, R> {
   /**
    * Joins all forked tasks and returns the result wrapped in a {@link Try}. A {@code Success}
    * always holds a value, so a null result gives a {@code Failure} holding a {@link
-   * NullPointerException}.
+   * NullPointerException}. An {@link InterruptedException} is held too, with the interrupt status
+   * set again, as {@link VTask#runSafe()} does.
    *
    * @return a VTask that executes the scope and returns a Try containing the result or exception
    */
   public VTask<Try<R>> joinSafe() {
-    return join()
-        .map(
-            r ->
-                Try.success(
-                    Objects.requireNonNull(
-                        r, "the scope's result is null, and a Success always holds a value")))
-        .recover(Try::failure);
+    return Interrupts.recoverWithAnyFailure(
+        join()
+            .map(
+                r ->
+                    Try.success(
+                        Objects.requireNonNull(
+                            r, "the scope's result is null, and a Success always holds a value"))),
+        failure -> VTask.succeed(Try.failure(held(failure))));
   }
 
   /**
    * Joins all forked tasks and returns the result wrapped in an {@link Either}. A {@code Right}
    * always holds a value, so a null result gives a {@code Left} holding a {@link
-   * NullPointerException}.
+   * NullPointerException}. An {@link InterruptedException} is held too, with the interrupt status
+   * set again, as {@link #joinSafe()} does.
    *
    * @return a VTask that executes the scope and returns Either.right(result) or
    *     Either.left(exception)
    */
   public VTask<Either<Throwable, R>> joinEither() {
-    return join()
-        .map(
-            r ->
-                Either.<Throwable, R>right(
-                    Objects.requireNonNull(
-                        r, "the scope's result is null, and a Right always holds a value")))
-        .recover(Either::left);
+    return Interrupts.recoverWithAnyFailure(
+        join()
+            .map(
+                r ->
+                    Either.<Throwable, R>right(
+                        Objects.requireNonNull(
+                            r, "the scope's result is null, and a Right always holds a value"))),
+        failure -> VTask.succeed(Either.left(held(failure))));
+  }
+
+  /** A failure to hold as a value, setting the interrupt status again for an interrupt. */
+  private static Throwable held(Throwable failure) {
+    if (failure instanceof InterruptedException) {
+      Thread.currentThread().interrupt();
+    }
+    return failure;
   }
 
   /**
    * Joins all forked tasks and returns the result wrapped in a {@link Maybe}.
    *
-   * <p>Returns {@code Maybe.just(result)} on success, {@code Maybe.nothing()} on failure.
+   * <p>Returns {@code Maybe.just(result)} on success, {@code Maybe.nothing()} on failure. An
+   * interrupt is a stop, not a failure, so it passes through rather than becoming {@code Nothing},
+   * as {@link VTask#recover} lets one through. {@link #joinSafe()} and {@link #joinEither()} hold
+   * one as a value.
    *
    * @return a VTask that executes the scope and returns a Maybe
    */

@@ -536,16 +536,15 @@ public interface VTask<A> extends VTaskKind<A> {
    * error, and a cached failure would outlast it, so a retry around a memoised task would never
    * succeed. To keep a failure as well, as for a lookup that fails the same way every time, memoise
    * a task that gives it as a value, and let a cancellation through, so that a cancelled run is
-   * still handed over: an {@code InterruptedException}, one the task wrapped in an exception of its
-   * own, or any failure while the thread is interrupted. A task that wraps its interrupt more than
-   * once needs its causes followed further.
+   * still handed over. {@link #recoverWith} lets an interrupt itself through; let through one the
+   * task wrapped in an exception of its own too, and any failure while the thread is interrupted. A
+   * task that wraps its interrupt more than once needs its causes followed further.
    *
    * <pre>{@code
    * VTask<VTask<Try<Product>>> product =
    *     lookUpProduct
    *         .map(Try::success)
-   *         .recoverWith(e -> e instanceof InterruptedException
-   *                 || e.getCause() instanceof InterruptedException
+   *         .recoverWith(e -> e.getCause() instanceof InterruptedException
    *                 || Thread.currentThread().isInterrupted()
    *             ? VTask.fail(e)
    *             : VTask.succeed(Try.failure(e)))
@@ -576,6 +575,12 @@ public interface VTask<A> extends VTaskKind<A> {
   /**
    * Recovers from a failure by applying the given function to the exception.
    *
+   * <p>An interrupt is a stop, not a failure, so it passes through unchanged and the function does
+   * not see it. That is an {@link InterruptedException}, bare or as {@link #run()} wraps it in a
+   * {@link VTaskExecutionException}. A cancelled request therefore stays cancelled, rather than
+   * becoming the recovery value. A {@link java.util.concurrent.TimeoutException} from {@link
+   * #timeout(Duration)} is a failure, and is recovered.
+   *
    * @param recoveryFunction A function that produces a recovery value from the exception. Must not
    *     be null, and must not return null: a null result fails the task with a {@link
    *     NullPointerException}.
@@ -590,6 +595,9 @@ public interface VTask<A> extends VTaskKind<A> {
   /**
    * Recovers from a failure by applying the given function to produce a new task.
    *
+   * <p>An interrupt passes through unchanged and the function does not see it, as {@link
+   * #recover(Function)} describes.
+   *
    * @param recoveryFunction A function that produces a recovery task from the exception. Must not
    *     be null.
    * @return A new {@code VTask<A>} that recovers from failures. Never null.
@@ -602,6 +610,9 @@ public interface VTask<A> extends VTaskKind<A> {
 
   /**
    * Transforms the error of a failed task using the given function.
+   *
+   * <p>An interrupt passes through unchanged and the function does not see it, as {@link
+   * #recover(Function)} describes, so it is never turned into an ordinary failure.
    *
    * @param f A function that transforms the exception. Must not be null.
    * @return A new {@code VTask<A>} with the transformed error. Never null.

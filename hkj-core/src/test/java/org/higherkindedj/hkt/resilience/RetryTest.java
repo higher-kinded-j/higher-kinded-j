@@ -12,6 +12,7 @@ import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 import org.higherkindedj.hkt.resilience.RetryEvent.DelaySource;
+import org.higherkindedj.hkt.vtask.VTaskExecutionException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -521,7 +522,8 @@ class RetryTest {
     }
 
     @Test
-    @DisplayName("execute() sets the interrupt status when it wraps a sneaky InterruptedException")
+    @DisplayName(
+        "execute() reports a sneaky InterruptedException as VTask.run() does, setting the status")
     void executeSetsTheStatusForASneakyInterruptedException() {
       AtomicInteger attempts = new AtomicInteger();
       InterruptedException cancelled = new InterruptedException("cancelled");
@@ -535,7 +537,7 @@ class RetryTest {
                           attempts.incrementAndGet();
                           throw sneakyThrow(cancelled);
                         }))
-            .isExactlyInstanceOf(RuntimeException.class)
+            .isExactlyInstanceOf(VTaskExecutionException.class)
             .satisfies(e -> assertThat(e.getCause()).isSameAs(cancelled));
         assertThat(attempts).hasValue(1);
         assertThat(Thread.currentThread().isInterrupted()).isTrue();

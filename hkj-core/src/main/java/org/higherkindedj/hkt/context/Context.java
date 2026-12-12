@@ -16,6 +16,7 @@ import org.higherkindedj.hkt.function.Function3;
 import org.higherkindedj.hkt.maybe.Maybe;
 import org.higherkindedj.hkt.util.validation.Validation;
 import org.higherkindedj.hkt.vtask.VTask;
+import org.higherkindedj.hkt.vtask.internal.Interrupts;
 
 /**
  * Represents a computation that reads a value of type {@code R} from a {@link ScopedValue
@@ -281,6 +282,10 @@ public sealed interface Context<R, A> extends ContextKind<R, A>
   /**
    * Recovers from a failure by applying the given function to produce a recovery value.
    *
+   * <p>An interrupt is a stop, not a failure, so it passes through, and the function does not see
+   * it: an {@link InterruptedException}, bare or as {@code VTask.run()} wraps it, once a {@link
+   * ContextException} round it is unwrapped.
+   *
    * @param recoveryFunction A function that takes the error and returns a recovery value. Must not
    *     be null, and must not return null: a null result fails the computation with a {@link
    *     NullPointerException}.
@@ -298,7 +303,7 @@ public sealed interface Context<R, A> extends ContextKind<R, A>
    * <p>It recovers from a failure anywhere before it in the chain: a context that fails when it
    * runs, or a {@code map} or {@code flatMap} function that throws or returns null. A failure in
    * the recovery function, or in the context it returns, goes on to the next {@code recoverWith}
-   * out.
+   * out. An interrupt passes every one of them, as {@link #recover(Function)} describes.
    *
    * @param recoveryFunction A function that takes the error and returns a recovery context. Must
    *     not be null, and must not return null: a null result fails the computation with a {@link
@@ -313,7 +318,8 @@ public sealed interface Context<R, A> extends ContextKind<R, A>
   }
 
   /**
-   * Transforms the error if this context fails.
+   * Transforms the error if this context fails. An interrupt passes through unchanged, as {@link
+   * #recover(Function)} describes.
    *
    * @param f A function that transforms the error. Must not be null.
    * @return A new {@code Context<R, A>} with the transformed error.
@@ -330,17 +336,29 @@ public sealed interface Context<R, A> extends ContextKind<R, A>
    * Converts this context to a {@link VTask} that reads from the currently bound scoped values.
    *
    * <p>The returned VTask, when executed, will run this context computation. The scoped values must
-   * be bound in the scope where the VTask is executed.
+   * be bound in the scope where the VTask is executed. An {@link InterruptedException} the context
+   * reports in a {@link ContextException} fails the task as itself, so a recovery on the task lets
+   * it through.
    *
    * @return A {@link VTask} that executes this context computation.
    */
   default VTask<A> toVTask() {
-    return VTask.delay(this::run);
+    return () -> {
+      try {
+        return run();
+      } catch (ContextException wrapped) {
+        // An interrupt goes on as thrown, so a recovery on the task lets it through
+        if (ContextException.unwrap(wrapped) instanceof InterruptedException interrupt) {
+          throw interrupt;
+        }
+        throw wrapped;
+      }
+    };
   }
 
   /**
    * Converts this context to a {@link Maybe}, returning {@link Maybe#nothing()} if the computation
-   * fails.
+   * fails. An interrupt is thrown instead, as {@link #recover(Function)} describes.
    *
    * @return A {@link Maybe} containing the result or nothing if failed.
    */
@@ -348,6 +366,7 @@ public sealed interface Context<R, A> extends ContextKind<R, A>
     try {
       return Maybe.just(run());
     } catch (Throwable t) {
+      throwIfInterrupt(t);
       return Maybe.nothing();
     }
   }
@@ -484,6 +503,7 @@ public sealed interface Context<R, A> extends ContextKind<R, A>
       try {
         return source.run();
       } catch (Throwable t) {
+        throwIfInterrupt(t);
         return Objects.requireNonNull(
             (A) recoveryFunction.apply(ContextException.unwrap(t)),
             "recoveryFunction must not return null");
@@ -539,12 +559,23 @@ public sealed interface Context<R, A> extends ContextKind<R, A>
       try {
         return source.run();
       } catch (Throwable t) {
+        throwIfInterrupt(t);
         throw ContextException.wrap(errorMapper.apply(ContextException.unwrap(t)));
       }
     }
   }
 
   // ===== UTILITY METHODS =====
+
+  /**
+   * Throws a failure on, unchecked, if it is an interrupt once a {@link ContextException} round it
+   * is unwrapped, so a recovery lets it through.
+   */
+  private static void throwIfInterrupt(Throwable failure) {
+    if (Interrupts.isInterrupt(ContextException.unwrap(failure))) {
+      throw ContextException.wrap(failure);
+    }
+  }
 
   /**
    * Evaluates a Context in a stack-safe manner using trampolined iteration.
@@ -605,7 +636,10 @@ public sealed interface Context<R, A> extends ContextKind<R, A>
         // fails hands its own failure on to the next one out.
         Throwable failure = error;
         Context<R, ?> recovery = null;
-        while (recovery == null && !stack.isEmpty()) {
+        // An interrupt is a stop, not a failure, so no handler sees it
+        while (recovery == null
+            && !stack.isEmpty()
+            && !Interrupts.isInterrupt(ContextException.unwrap(failure))) {
           if (stack.pop() instanceof RecoveryHandler handler) {
             try {
               // Unwrap ContextException so recovery functions see the original cause

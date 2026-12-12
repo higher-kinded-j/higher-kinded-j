@@ -23,6 +23,7 @@ import org.higherkindedj.hkt.validated.Validated;
 import org.higherkindedj.hkt.vtask.Par;
 import org.higherkindedj.hkt.vtask.VTask;
 import org.higherkindedj.hkt.vtask.VTaskExecutionException;
+import org.higherkindedj.hkt.vtask.internal.Interrupts;
 import org.higherkindedj.optics.Each;
 import org.higherkindedj.optics.util.Traversals;
 import org.jspecify.annotations.NonNull;
@@ -602,7 +603,9 @@ public final class PathOps {
    * Returns the first successful VTaskPath, or the last failure if all fail.
    *
    * <p>This is useful for trying multiple fallback strategies until one succeeds. Unlike {@link
-   * #raceVTask(List)}, paths are tried sequentially (not in parallel).
+   * #raceVTask(List)}, paths are tried sequentially (not in parallel). The last failure is the
+   * exception the last path threw, a checked one included. An interrupt stops the search: it is
+   * thrown as it came, and no further path starts.
    *
    * <p>When at least one path is statically known, prefer the {@link
    * #firstVTaskSuccess(NonEmptyList)} overload, which is total and never throws {@link
@@ -645,31 +648,25 @@ public final class PathOps {
   }
 
   private static <A> VTaskPath<A> firstVTaskSuccessUnchecked(List<VTaskPath<A>> paths) {
-    return Path.vtaskPath(
-        VTask.delay(
-            () -> {
-              Throwable lastError = null;
-              for (VTaskPath<A> path : paths) {
-                // Catch every Throwable, not only Exception. A null result, which only a
-                // hand-written task can give, counts as a failure, as run() treats it.
-                try {
-                  return Objects.requireNonNull(
-                      path.run().execute(),
-                      "the task returned null, and a VTask always gives a value");
-                } catch (Throwable t) {
-                  lastError = t;
-                }
-              }
-              // lastError can be RuntimeException, Error, or checked Exception.
-              if (lastError instanceof RuntimeException re) {
-                throw re;
-              }
-              if (lastError instanceof Error err) {
-                throw err;
-              }
-              // Checked exception — wrap to satisfy the lambda's signature
-              throw new RuntimeException(lastError);
-            }));
+    VTask<A> first =
+        () -> {
+          Throwable lastError = null;
+          for (VTaskPath<A> path : paths) {
+            // Catch every Throwable, not only Exception. A null result, which only a hand-written
+            // task can give, counts as a failure, as run() treats it.
+            try {
+              return Objects.requireNonNull(
+                  path.run().execute(), "the task returned null, and a VTask always gives a value");
+            } catch (Throwable t) {
+              // An interrupt stops the search, rather than starting the next path
+              Interrupts.throwIfInterrupt(t);
+              lastError = t;
+            }
+          }
+          // The callers refuse an empty list, so a path has run and failed
+          throw Objects.requireNonNull(lastError);
+        };
+    return Path.vtaskPath(first);
   }
 
   // ===== OptionalPath Operations =====

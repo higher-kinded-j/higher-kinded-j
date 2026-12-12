@@ -10,6 +10,7 @@ import org.higherkindedj.hkt.util.EffectRunLoop;
 import org.higherkindedj.hkt.util.EffectRunLoop.Step;
 import org.higherkindedj.hkt.util.validation.Operation;
 import org.higherkindedj.hkt.util.validation.Validation;
+import org.higherkindedj.hkt.vtask.internal.Interrupts;
 import org.jspecify.annotations.Nullable;
 
 /** A composition step the run loop can inspect. Like a plain task, it compares by identity. */
@@ -90,16 +91,22 @@ final class VTaskStep<A> implements VTask<A>, Step<VTask<?>> {
         observe(argument);
         yield argument;
       }
-      case RECOVER ->
-          Objects.requireNonNull(
-              function().apply(argument), "recoveryFunction must not return null");
+      case RECOVER -> {
+        Interrupts.throwIfInterrupt((Throwable) argument);
+        yield Objects.requireNonNull(
+            function().apply(argument), "recoveryFunction must not return null");
+      }
       case RECOVER_WITH -> {
+        Interrupts.throwUnlessHandled((Throwable) argument, action);
         Object next = function().apply(argument);
         Validation.function()
             .requireNonNullResult(next, "recoveryFunction", Operation.RECOVER_WITH);
         yield next;
       }
-      case MAP_ERROR -> throw (Throwable) function().apply(argument);
+      case MAP_ERROR -> {
+        Interrupts.throwIfInterrupt((Throwable) argument);
+        throw (Throwable) function().apply(argument);
+      }
     };
   }
 

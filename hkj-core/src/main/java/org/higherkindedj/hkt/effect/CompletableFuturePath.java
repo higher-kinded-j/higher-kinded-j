@@ -19,6 +19,7 @@ import org.higherkindedj.hkt.resilience.RetryPolicy;
 import org.higherkindedj.hkt.trymonad.Try;
 import org.higherkindedj.hkt.tuple.Tuple2;
 import org.higherkindedj.hkt.vtask.VTask;
+import org.higherkindedj.hkt.vtask.VTaskExecutionException;
 
 /**
  * A fluent path wrapper for {@link CompletableFuture} async computations.
@@ -220,6 +221,8 @@ public final class CompletableFuturePath<A>
    * @return the computed value
    * @throws TimeoutException if the timeout is exceeded
    * @throws CompletionException if the computation failed
+   * @throws VTaskExecutionException if the thread is interrupted while it waits, with the interrupt
+   *     status set again
    * @throws NullPointerException if timeout is null
    */
   public A join(Duration timeout) throws TimeoutException {
@@ -229,8 +232,9 @@ public final class CompletableFuturePath<A>
     } catch (ExecutionException e) {
       throw new CompletionException(e.getCause());
     } catch (InterruptedException e) {
+      // As VTask.run() reports it, so a recovery further along lets it through
       Thread.currentThread().interrupt();
-      throw new CompletionException(e);
+      throw new VTaskExecutionException(e);
     }
   }
 

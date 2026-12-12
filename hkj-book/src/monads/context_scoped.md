@@ -187,7 +187,7 @@ Reading a key that is not bound fails. `run` throws the `NoSuchElementException`
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/context/ContextBook.java:unbound}}
 ```
 
-`withDefault` is `"no trace"`. `toMaybe()` runs the context at once and gives `Nothing` for any failure. A key bound to `null` fails too: `ask` fails with a `NullPointerException` when it runs. Read a key that may hold `null` with `asks(key, Maybe::fromNullable)`, which gives [`Maybe`](maybe_monad.md)'s `Nothing` for it. `RequestContext.getTraceIdOrDefault(fallback)` reads the trace id directly, with a fallback.
+`withDefault` is `"no trace"`. `toMaybe()` runs the context at once and gives `Nothing` for any failure but an [interrupt](vtask_monad.md#an-interrupt-is-a-stop), which it throws. A key bound to `null` fails too: `ask` fails with a `NullPointerException` when it runs. Read a key that may hold `null` with `asks(key, Maybe::fromNullable)`, which gives [`Maybe`](maybe_monad.md)'s `Nothing` for it. `RequestContext.getTraceIdOrDefault(fallback)` reads the trace id directly, with a fallback.
 
 ## Pre-built keys {#pre-built-keys}
 
@@ -212,10 +212,10 @@ The library defines the keys a request usually carries, in two classes:
 | `Context.succeed(value)`, `fail(error)` | Give `value`, or fail with `error`, reading nothing |
 | `Context.map2(a, b, f)`, `map3(a, b, c, f)` | Combine contexts over one key type |
 | `map(f)`, `flatMap(f)` | Change the result, or run a next step that reads the same key type |
-| `recover(f)`, `recoverWith(f)`, `mapError(f)` | Replace a failure with a value or another context, or change the failure |
+| `recover(f)`, `recoverWith(f)`, `mapError(f)` | Replace a failure with a value or another context, or change the failure; an interrupt passes through |
 | `run()` | Reads the bindings of the current thread and gives the result, or throws |
 | `toVTask()` | Gives a `VTask` that runs the context on the thread that runs it |
-| `toMaybe()` | Runs the context at once, and gives `Nothing` for any failure |
+| `toMaybe()` | Runs the context at once, and gives `Nothing` for any failure but an interrupt, which it throws |
 | `asUnit()` | Keeps the computation and replaces the result with `Unit` |
 
 ## Working with Kind {#working-with-kind}

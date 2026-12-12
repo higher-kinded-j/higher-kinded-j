@@ -6,6 +6,7 @@ import java.time.Duration;
 import java.util.Objects;
 import java.util.function.Function;
 import org.higherkindedj.hkt.vtask.VTask;
+import org.higherkindedj.hkt.vtask.internal.Interrupts;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -154,10 +155,12 @@ public final class ResilienceBuilder<A> {
   /**
    * Adds a fallback function that produces a value when the protected operation fails.
    *
-   * <p>An {@code InterruptedException} is a cancellation, not a failure, so it passes through as
-   * thrown, and the fallback does not run. A bulkhead wait, or a retry that an interrupt stops
-   * between attempts, throws its own exception instead, {@link BulkheadFullException} or {@link
-   * RetryExhaustedException}, with the interrupt status set, and the fallback runs for that.
+   * <p>An {@code InterruptedException}, bare or as {@code VTask.run()} wraps it in a {@code
+   * VTaskExecutionException}, is a cancellation, not a failure, so it passes through as thrown, and
+   * the fallback does not run, as {@code VTask.recover} lets one through. A bulkhead wait, or a
+   * retry that an interrupt stops between attempts, throws its own exception instead, {@link
+   * BulkheadFullException} or {@link RetryExhaustedException}, with the interrupt status set, and
+   * the fallback runs for that.
    *
    * <p>With {@link #withTimeout}, deadline expiry reaches the fallback as a {@code
    * TimeoutException} with its suppressed failures. An interrupt of the caller reaches the builder
@@ -213,9 +216,8 @@ public final class ResilienceBuilder<A> {
     return () -> {
       try {
         return task.execute();
-      } catch (InterruptedException cancelled) {
-        throw cancelled;
       } catch (Throwable t) {
+        Interrupts.throwIfInterrupt(t);
         return Objects.requireNonNull(fallback.apply(t), "fallbackFn must not return null");
       }
     };
