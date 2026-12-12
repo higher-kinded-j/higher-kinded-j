@@ -28,7 +28,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.ValueSource;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * Tests for {@link VStreamReactive} Flow.Publisher bridge.
@@ -83,10 +83,24 @@ class VStreamReactiveTest {
           });
     }
 
-    @ParameterizedTest(name = "issue 1574, row {0}")
-    @ValueSource(ints = {1, 2, 3, 4, 5, 6, 7, 8, 9, 11})
+    @ParameterizedTest(name = "{1}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock =
+            """
+            1  | an element sent on an interrupted thread fails the run after a full queue
+            2  | a null element fails the run after a full queue
+            3  | a completion sent on an interrupted thread ends the run after a full queue
+            4  | an error sent on an interrupted thread fails the run after a full queue
+            5  | a request that sends an element and throws fails the run after that element
+            6  | a completion from another thread ends the run after a full queue
+            7  | a request that sends an element and completes ends the run after that element
+            8  | a publisher that keeps to its demand ends the run after its elements
+            9  | a completion sent as the publisher subscribes ends the run after a full queue
+            11 | a failed request keeps its failure when a completion follows
+            """)
     @DisplayName("keeps the buffered elements and the first terminal signal")
-    void keepsBufferedElementsAndFirstEnd(int row) throws InterruptedException {
+    void keepsBufferedElementsAndFirstEnd(int row, String shape) throws InterruptedException {
       List<String> received = new CopyOnWriteArrayList<>();
       AtomicReference<Throwable> failure = new AtomicReference<>();
       AtomicReference<Flow.Subscriber<? super String>> subscriberRef = new AtomicReference<>();

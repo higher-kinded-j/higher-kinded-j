@@ -267,17 +267,13 @@ public final class VStreamReactive {
 
     @Override
     Signal<A> nextSignal() throws InterruptedException {
+      // Read before the poll: every element sent before an end seen here is already in the queue
+      Signal<A> ended = queue.terminal.get();
       Signal<A> signal = queue.poll();
       if (signal != null) {
         return signal;
       }
-      Signal<A> ended = queue.terminal.get();
-      if (ended != null) {
-        // Seeing the end also sees earlier sends, so recheck for an element sent after our poll.
-        Signal<A> buffered = queue.poll();
-        return buffered != null ? buffered : ended;
-      }
-      return pollOrTake(queue);
+      return ended != null ? ended : pollOrTake(queue);
     }
 
     @Override
