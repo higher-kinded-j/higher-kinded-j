@@ -136,10 +136,6 @@ public enum ListTraverse implements Traverse<ListKind.Witness> {
 
     Validation.function().validateFoldMap(monoid, f, fa);
 
-    M accumulator = monoid.empty();
-    for (A a : LIST.narrow(fa)) {
-      accumulator = monoid.combine(accumulator, f.apply(a));
-    }
-    return accumulator;
+    return monoid.combineMapped(LIST.narrow(fa), f);
   }
 }

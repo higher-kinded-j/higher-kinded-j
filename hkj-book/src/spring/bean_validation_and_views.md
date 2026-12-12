@@ -337,10 +337,10 @@ not see them.
   Validation reads it, in the constraint's `message`.
 - **An unconvertible form field gets a fixed message.** It reads "could not be converted to the
   expected type", since Spring's own message for it names Java types, which a client should not see.
-- **htmx does not swap a 4xx response by default.** A form a `Left` re-renders at 422 then never
+- **htmx 2 does not swap a 4xx response by default.** A form a `Left` re-renders at 422 then never
   reaches the page. Allow 422 in htmx's
   [`responseHandling`](https://htmx.org/docs/#response-handling), or give the rejection the status
-  200 through `HttpStatusCarrier`.
+  200 through `HttpStatusCarrier`. htmx 4 swaps every response but a 204 and a 304.
 
 A view-returning handler's `Left` renders as the error view does, with three exceptions:
 
@@ -368,4 +368,4 @@ A view-returning handler's `Left` renders as the error view does, with three exc
 ---
 
 **Previous:** [Spring Boot Integration](spring_boot_integration.md)
-**Next:** [OpenAPI Documents](openapi.md)
+**Next:** [Thymeleaf and htmx](thymeleaf_and_htmx.md)

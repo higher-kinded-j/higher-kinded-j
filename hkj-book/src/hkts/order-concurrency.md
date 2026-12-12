@@ -254,7 +254,7 @@ VResultPath<OrderError, Customer> lookupAndValidateCustomer(CustomerId customerI
 }
 ```
 
-Retry engages only when the lookup *throws* (a transient infrastructure failure); a business `Left` such as customer-not-found is returned as-is and never retried.
+Retry engages only when the lookup *throws* (a transient infrastructure failure); a business `Left` such as customer-not-found is returned as-is and never retried. The retry stops at the first call the open breaker turns away, as every retry does unless its policy retries the rejection and waits it out with `delayFrom(RetryAfterHint::read)`.
 
 ---
 
@@ -344,7 +344,7 @@ var resilient = EitherPath.withRetry(
     RetryPolicy.exponentialBackoffWithJitter(3, Duration.ofMillis(200)));
 ```
 
-On the async railway the same vocabulary chains as instance methods: `VResultPath` carries `withRetry(retryOn, policy)`, `withTimeout(duration, onTimeout)`, `withCircuitBreaker`, and `withBulkhead` directly.
+On the async railway the same vocabulary chains as instance methods: `VResultPath` carries `withCircuitBreaker`, `withRetry(retryOn, policy)`, `withBulkhead` and `withTimeout(duration, onTimeout)` directly.
 
 ### Step 5: Add Concurrency for Scale
 

@@ -1,6 +1,6 @@
 ---
 name: hkj-spring
-description: "Higher-Kinded-J Spring Boot integration (hkj-spring-boot-starter). Use PROACTIVELY for: (1) a @RestController, or a @Controller rendering views or htmx fragments, that returns Either, Validated, EitherOrBoth or an Effect Path such as EitherPath, VTaskPath or FreePath, takes a @Valid parameter, or applies a sparse PATCH via an UpdateSpec; (2) a sealed DomainError, *Error or *Failure hierarchy as the Left of an Either; (3) Jackson 3 serialisation of HKJ types; (4) an hkj.* configuration key such as hkj.web.*, hkj.json.*, hkj.validation.* or hkj.client.*; (5) mapping a domain error to an HTTP status (409, 422, 429, 503); (6) @ErrorStatus, HttpStatusCarrier, ErrorStatusResolver or HttpHeaderCarrier (Retry-After); (7) @WebMvcTest or @JsonTest slices; (8) EffectBoundary, @Interpreter or @EffectTest; (9) the starter's auto-configuration or its springdoc OpenAPI module; (10) calling another service over HTTP with @HkjHttpClient, @OnStatus, ResponseErrorDecoder, ClientErrorResponse or spring.http.serviceclient.*."
+description: "Higher-Kinded-J Spring Boot integration (hkj-spring-boot-starter). Use PROACTIVELY for: (1) a @RestController, or a @Controller rendering views or htmx fragments, that returns Either, Validated, EitherOrBoth or an Effect Path such as EitherPath, VTaskPath or FreePath, takes a @Valid parameter, or applies a sparse PATCH via an UpdateSpec; (2) a sealed DomainError, *Error or *Failure hierarchy as the Left of an Either; (3) Jackson 3 serialisation of HKJ types; (4) an hkj.* configuration key such as hkj.web.* or hkj.client.*; (5) mapping a domain error to an HTTP status (409, 422, 429, 503); (6) @ErrorStatus, HttpStatusCarrier, ErrorStatusResolver or HttpHeaderCarrier (Retry-After); (7) @WebMvcTest or @JsonTest slices; (8) EffectBoundary, @Interpreter or @EffectTest; (9) the starter's auto-configuration, or its OpenAPI or Thymeleaf (#maybe) module; (10) calling another service over HTTP with @HkjHttpClient, @OnStatus, ResponseErrorDecoder, ClientErrorResponse or spring.http.serviceclient.*."
 ---
 
 # Higher-Kinded-J Spring Boot Integration
@@ -348,8 +348,9 @@ Boot's error page has it), replacing any of the handler's own under those names.
 `redirect:` view is sent as that redirect, with its headers but without status or attributes. A
 `Left` whose status is 204, 205 or 304 sends that status and its headers, and renders no view. No
 hand-written `response.setStatus` or
-`DomainError → status` switch is needed. htmx does not swap a 4xx by default: allow 422 in its
-`responseHandling`, or give the rejection 200 through `HttpStatusCarrier`:
+`DomainError → status` switch is needed. htmx 4 swaps every response but 204 and 304, a 4xx
+included. htmx 2 does not swap a 4xx by default: allow 422 in its `responseHandling`, or give the
+rejection 200 through `HttpStatusCarrier`:
 
 <!-- verify -->
 ```java
@@ -531,6 +532,52 @@ table in the Jackson section. A view-returning method is left to springdoc.
   `hkj.web.*-enabled` property is left to springdoc.
 
 ---
+
+## Thymeleaf Templates (`hkj-spring-boot-thymeleaf`)
+
+A template that receives a `Maybe` has `isJust()` and `get()`, and `get()` on an empty one throws
+mid-render, so templates guard and repeat the expression, or controllers unwrap to `null` first.
+Add the optional module beside Spring Boot's Thymeleaf starter, and every template gets `#maybe`:
+
+```gradle
+implementation("io.github.higher-kinded-j:hkj-spring-boot-thymeleaf")   // version from hkj-bom
+implementation("org.springframework.boot:spring-boot-starter-thymeleaf")
+```
+
+| Method | Answers |
+|---|---|
+| `#maybe.isJust(m)` / `#maybe.isNothing(m)` | Whether `m` holds a value |
+| `#maybe.orNull(m)` | The value, or `null`, for SpEL's `?.` and a `th:if` |
+| `#maybe.orElse(m, fallback)` | The value, or `fallback` (never `null`: use `orNull`) |
+
+Bind the value once on an enclosing `th:block`, then test it:
+
+```html
+<th:block th:with="prev=${#maybe.orNull(page.previous)}">
+  <a th:if="${prev != null}" th:href="@{/steps/{n}(n=${prev.number})}" th:text="${prev.title}">Back</a>
+</th:block>
+```
+
+- **Never put `th:with` and `th:if` on one element.** Thymeleaf runs `th:if` first, so the
+  variable is unbound and the element never renders, even for a `Just`.
+- **Test the bound value with `!= null`.** A bare `th:if="${v}"` takes `0`, `false` or `"off"`
+  for no value.
+- **There is no `map` or `fold`.** SpEL has no lambdas; read into a value with
+  `#maybe.orNull(m)?.field`.
+- **Reading an `Either`, `Validated` or `Try` in a template is not supported yet.**
+- **A `null` in place of the `Maybe` fails the template**, naming the method and the line.
+- **`hkj.thymeleaf.enabled=false` registers no dialect.** An application that builds its own
+  template engine calls `engine.addDialect(new HkjDialect())`.
+- **htmx fragments pair with view-returning controllers.** Return `Either<E, String>` or
+  `Either<E, ModelAndView>` with the fragment as the view (`"tour :: panel"`), and give the `Left`
+  a `ViewCarrier` naming the same view. htmx 4 sends `HX-Request-Type: partial` when it wants part
+  of a page, so `@GetMapping(value = "/steps/{n}", headers = "HX-Request-Type=partial")` serves the
+  panel and a second mapping without the header serves the whole page. Set
+  `Vary: HX-Request-Type` on both, so a cache keeps them apart. htmx 2 sends no
+  `HX-Request-Type`: map on `HX-Request=true` and `!HX-History-Restore-Request` instead.
+
+The `hkj-spring/thymeleaf-example` showcase runs this as a tour in a browser
+(`./gradlew :hkj-spring:thymeleaf-example:bootRun`, port 8082).
 
 ## Calling Other Services with `@HkjHttpClient`
 
@@ -1035,5 +1082,6 @@ For field-aware status decisions (e.g. `MfaThrottledError.retryAfterSeconds() > 
 ## Requirements
 
 - Spring Boot 4.1.0+, which manages Jackson 3 (the `tools.jackson` namespace).
+- `hkj-spring-boot-thymeleaf` needs Thymeleaf's Spring integration, which `spring-boot-starter-thymeleaf` brings.
 - `@HkjHttpClient` needs no extra dependency: the starter brings `spring-boot-restclient`, which binds the `spring.http.serviceclient.*` properties and applies them to the client groups.
 - Java 25 with `--enable-preview`

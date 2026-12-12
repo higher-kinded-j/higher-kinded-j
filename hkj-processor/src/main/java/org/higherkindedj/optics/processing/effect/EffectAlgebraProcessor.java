@@ -26,6 +26,7 @@ import javax.tools.Diagnostic;
 import org.higherkindedj.hkt.effect.annotation.EffectAlgebra;
 import org.higherkindedj.optics.processing.internal.Diagnostics;
 import org.higherkindedj.optics.processing.internal.GeneratedNames;
+import org.higherkindedj.optics.processing.internal.HiddenTypes;
 import org.higherkindedj.optics.processing.internal.Reachability;
 import org.higherkindedj.optics.processing.internal.Reachability.Crossing;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
@@ -1144,8 +1145,8 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
             + algebra.getQualifiedName()
             + "' cannot be generated in this compilation",
         "javac shows annotation processors none of its type parameters or methods. "
-            + WaitingEffects.HIDDEN_BECAUSE,
-        WaitingEffects.hiddenFix("it", algebra));
+            + HiddenTypes.BECAUSE,
+        HiddenTypes.fix("it", algebra));
   }
 
   /**
@@ -1168,8 +1169,8 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
             + " operation '"
             + operation.getQualifiedName()
             + "'. "
-            + WaitingEffects.HIDDEN_BECAUSE,
-        WaitingEffects.hiddenFix("the algebra", operation));
+            + HiddenTypes.BECAUSE,
+        HiddenTypes.fix("the algebra", operation));
   }
 
   private void error(String msg, Element element) {

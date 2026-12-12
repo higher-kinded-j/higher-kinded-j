@@ -238,12 +238,12 @@ public final class LazyPath<A> implements Chainable<LazyPath<?>, A>, Deferred<A>
     LazyPath<B> typedOther = (LazyPath<B>) otherLazy;
 
     return new LazyPath<>(
-        Lazy.defer(
-            () -> {
-              A a = this.lazy.force();
-              B b = typedOther.lazy.force();
-              return Objects.requireNonNull(combiner.apply(a, b), "combiner must not return null");
-            }));
+        lazy.flatMap(
+            a ->
+                typedOther.lazy.map(
+                    b ->
+                        Objects.requireNonNull(
+                            combiner.apply(a, b), "combiner must not return null"))));
   }
 
   /**
@@ -268,14 +268,14 @@ public final class LazyPath<A> implements Chainable<LazyPath<?>, A>, Deferred<A>
     Objects.requireNonNull(combiner, "combiner must not be null");
 
     return new LazyPath<>(
-        Lazy.defer(
-            () -> {
-              A a = this.lazy.force();
-              B b = second.lazy.force();
-              C c = third.lazy.force();
-              return Objects.requireNonNull(
-                  combiner.apply(a, b, c), "combiner must not return null");
-            }));
+        lazy.flatMap(
+            a ->
+                second.lazy.flatMap(
+                    b ->
+                        third.lazy.map(
+                            c ->
+                                Objects.requireNonNull(
+                                    combiner.apply(a, b, c), "combiner must not return null")))));
   }
 
   // ===== Chainable implementation =====
@@ -312,11 +312,8 @@ public final class LazyPath<A> implements Chainable<LazyPath<?>, A>, Deferred<A>
     Objects.requireNonNull(supplier, "supplier must not be null");
 
     return new LazyPath<>(
-        Lazy.defer(
-            () -> {
-              // Force this lazy for sequencing
-              this.lazy.force();
-
+        lazy.flatMap(
+            _ -> {
               Chainable<? extends LazyPath<?>, B> result = supplier.get();
               Objects.requireNonNull(result, "supplier must not return null");
 
@@ -326,7 +323,7 @@ public final class LazyPath<A> implements Chainable<LazyPath<?>, A>, Deferred<A>
 
               @SuppressWarnings("unchecked")
               LazyPath<B> typedResult = (LazyPath<B>) lazyPath;
-              return typedResult.lazy.force();
+              return typedResult.lazy;
             }));
   }
 

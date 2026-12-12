@@ -118,7 +118,7 @@ VTask<Result> result = connResource.use(conn ->
 
 ## Resilience Combinators
 
-**Definition:** A single `with*` vocabulary for wrapping a computation in a resilience policy: `withRetry`, `withTimeout`, `withCircuitBreaker`, and `withBulkhead`, available across the Path family. On the lazy carriers (`IOPath`, `VTaskPath`, [VResultPath](effect-paths.md#vresultpath)) they chain as instance methods; on the eager `EitherPath` the same combinators are static, taking the step as a `Supplier`, because resilience wraps a *computation* and an eager path has already run.
+**Definition:** A single `with*` vocabulary for wrapping a computation in a resilience policy: `withCircuitBreaker`, `withRetry`, `withBulkhead` and `withTimeout`, available across the Path family. On the lazy carriers (`IOPath`, `VTaskPath`, [VResultPath](effect-paths.md#vresultpath)) they chain as instance methods; on the eager `EitherPath` the same combinators are static, taking the step as a `Supplier`, because resilience wraps a *computation* and an eager path has already run.
 
 **Railway-aware:** on the typed-error carriers a business `Left` is a value, never retried and never counted as a circuit-breaker failure. Typed overloads opt selected transient errors into retry and land timeouts or rejections as `Left`s rather than thrown exceptions, so resilience never swallows a domain outcome.
 

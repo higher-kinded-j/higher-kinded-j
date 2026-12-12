@@ -68,7 +68,7 @@ Learn to use resilience patterns through the fluent Path API.
 3. `VTaskPath.withCircuitBreaker()` in a fluent chain
 4. `VStreamPath.recover()` and `.onError()` stream error handling
 5. `VStreamPath.mapTask()` with per-element retry
-6. `VTaskContext` Layer 2 resilience: `.retry()`, `.withCircuitBreaker()`
+6. `VTaskContext` Layer 2 resilience: `.withCircuitBreaker()`, `.retry()`
 
 **File:** `Tutorial04_PathResilience.java`
 

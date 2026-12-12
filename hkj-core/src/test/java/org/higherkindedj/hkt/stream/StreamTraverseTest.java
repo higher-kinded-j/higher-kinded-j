@@ -3,6 +3,7 @@
 package org.higherkindedj.hkt.stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatIllegalStateException;
 import static org.higherkindedj.hkt.assertions.StreamAssert.assertThatStream;
 import static org.higherkindedj.hkt.instances.Witnesses.maybe;
 import static org.higherkindedj.hkt.maybe.MaybeKindHelper.MAYBE;
@@ -21,6 +22,7 @@ import org.higherkindedj.hkt.Traverse;
 import org.higherkindedj.hkt.instances.Instances;
 import org.higherkindedj.hkt.maybe.Maybe;
 import org.higherkindedj.hkt.maybe.MaybeKind;
+import org.higherkindedj.hkt.test.fixtures.CountingListMonoid;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -259,6 +261,46 @@ class StreamTraverseTest extends StreamTestBase {
 
       // First fold consumes the stream; this documents the single-consumption semantics.
       streamFoldable.foldMap(sumMonoid, Function.identity(), streamKind);
+    }
+
+    @Test
+    @DisplayName("foldMap() combines through combineAll once, and never calls combine")
+    void foldMapCombinesThroughCombineAll() {
+      CountingListMonoid<Integer> monoid = new CountingListMonoid<>();
+
+      List<Integer> result = streamFoldable.foldMap(monoid, List::of, streamOf(1, 2, 3));
+
+      assertThat(result).containsExactly(1, 2, 3);
+      assertThat(monoid.combineAllCalls()).isEqualTo(1);
+      assertThat(monoid.combineCalls()).isZero();
+    }
+
+    @Test
+    @DisplayName("foldMap() hands combineAll a view that can be read once, as the stream can")
+    void foldMapHandsCombineAllASingleReadView() {
+      Monoid<Integer> readsTwice =
+          new Monoid<>() {
+            @Override
+            public Integer empty() {
+              return 0;
+            }
+
+            @Override
+            public Integer combine(Integer a, Integer b) {
+              return a + b;
+            }
+
+            @Override
+            public Integer combineAll(Iterable<Integer> elements) {
+              elements.iterator();
+              elements.iterator();
+              return 0;
+            }
+          };
+
+      assertThatIllegalStateException()
+          .isThrownBy(
+              () -> streamFoldable.foldMap(readsTwice, Function.identity(), streamOf(1, 2)));
     }
   }
 

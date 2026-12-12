@@ -322,15 +322,20 @@ hkj-spring/
 │   ├── HkjOperationCustomizer          # Success body + one response per error status
 │   ├── HkjModelConverter               # Jackson module wire shapes for nested HKJ types
 │   └── HkjOpenApiAutoConfiguration     # Registers both beside springdoc (hkj.openapi.enabled)
+├── thymeleaf/         # Optional: a Thymeleaf dialect for HKJ types in templates
+│   ├── HkjDialect                      # Gives every template the expression objects
+│   ├── MaybeExpressions                # #maybe: isJust, isNothing, orNull, orElse
+│   └── HkjThymeleafAutoConfiguration   # Registers the dialect (hkj.thymeleaf.enabled)
 ├── starter/           # Dependency aggregator
 ├── example/           # Path handlers server example (Level 0)
 ├── client-example/    # @HkjHttpClient client that calls the example server
-└── effect-example/    # EffectBoundary example (Level 1+)
+├── effect-example/    # EffectBoundary example (Level 1+)
+└── thymeleaf-example/ # Thymeleaf and htmx showcase: a tour to click through
 ```
 
 ## Example Applications
 
-Three example applications demonstrate different integration levels:
+Four example applications demonstrate different integration levels:
 
 ### [Path Handlers Example](example/) — Level 0 (server)
 
@@ -354,6 +359,15 @@ Composes multiple effect algebras into Free monad programs, interpreted at a cle
 
 ```bash
 ./gradlew :hkj-spring:effect-example:bootRun     # Port 8081
+```
+
+### [Thymeleaf and htmx Showcase](thymeleaf-example/) — Level 0 (pages)
+
+A short tour to open in a browser. Its pages read a `Maybe` with `#maybe`, htmx swaps the panel
+between steps, and a step the tour does not have is a `Left` the starter renders at 404.
+
+```bash
+./gradlew :hkj-spring:thymeleaf-example:bootRun  # Port 8082
 ```
 
 ## How It Works
@@ -588,6 +602,7 @@ class UserControllerTest {
 - Java 25, the release Higher-Kinded-J is built on today
 - Spring Boot 4.1.0+
 - For `hkj-spring-boot-openapi` only: springdoc-openapi, built and tested on 3.2.0 with Spring Boot 4.1 today
+- For `hkj-spring-boot-thymeleaf` only: Thymeleaf's Spring integration, through `spring-boot-starter-thymeleaf`
 - higher-kinded-j core library
 
 ## Related Documentation

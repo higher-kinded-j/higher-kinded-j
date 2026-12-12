@@ -112,11 +112,6 @@ public enum NonEmptyListTraverse implements Traverse<NonEmptyListKind.Witness> {
 
     Validation.function().validateFoldMap(monoid, f, fa);
 
-    NonEmptyList<A> nel = NON_EMPTY_LIST.narrow(fa);
-    M accumulator = f.apply(nel.head());
-    for (A a : nel.tail()) {
-      accumulator = monoid.combine(accumulator, f.apply(a));
-    }
-    return accumulator;
+    return monoid.combineMapped(NON_EMPTY_LIST.narrow(fa), f);
   }
 }

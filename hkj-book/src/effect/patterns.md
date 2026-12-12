@@ -398,41 +398,28 @@ public <A> EitherPath<AppError, A> withRecoveryLogging(
 
 ### Circuit Breaker
 
-Stop calling a failing service:
+Stop calling a failing service. The library's `CircuitBreaker` opens after a run of failures, turns
+calls away while it is open, and lets a probe through once its open duration has passed. It also
+times each call out after its `callTimeout`, 10 seconds by default. Share one per dependency:
 
 <!-- verify -->
 ```java
-public class CircuitBreaker<E, A> {
-    private static final Logger log = new Logger();
+CircuitBreaker inventoryBreaker = CircuitBreaker.create(
+    CircuitBreakerConfig.builder()
+        .failureThreshold(5)
+        .openDuration(Duration.ofSeconds(30))
+        .build());
 
-    private final AtomicInteger failures = new AtomicInteger(0);
-    private final int threshold;
-    private final Supplier<EitherPath<E, A>> fallback;
-
-    public CircuitBreaker(int threshold, Supplier<EitherPath<E, A>> fallback) {
-        this.threshold = threshold;
-        this.fallback = fallback;
-    }
-
-    public EitherPath<E, A> execute(Supplier<EitherPath<E, A>> operation) {
-        if (failures.get() >= threshold) {
-            log.debug("Circuit open, using fallback");
-            return fallback.get();
-        }
-
-        return operation.get()
-            .peek(success -> failures.set(0))
-            .recoverWith(error -> {
-                int count = failures.incrementAndGet();
-                log.warn("Failure {} of {}", count, threshold);
-                return Path.left(error);
-            });
-    }
-}
+EitherPath<OrderError, Availability> stock =
+    EitherPath.withCircuitBreaker(
+        () -> inventory.check(request.items()),
+        inventoryBreaker,
+        open -> new OrderError.InventoryFailed("inventory unavailable"));
 ```
 
-A proper implementation would include timeouts and half-open states. This
-shows the pattern.
+An open circuit lands as a typed `Left`. A `Left` the service itself returns is an answer, not a
+fault, so it never trips the breaker. [Circuit Breaker](../resilience/circuit_breaker.md) has the
+state machine and its settings.
 
 ---
 

@@ -101,11 +101,7 @@ public class FoldProcessorIntegrationTest {
         private static final class ItemsFold implements Fold<Order, String> {
           @Override
           public <M> M foldMap(Monoid<M> monoid, Function<? super String, ? extends M> f, Order source) {
-            M result = monoid.empty();
-            for (String element : source.items()) {
-              result = monoid.combine(result, f.apply(element));
-            }
-            return result;
+            return monoid.<String>combineMapped(source.items(), f);
           }
         }
         """;
@@ -214,7 +210,8 @@ public class FoldProcessorIntegrationTest {
         compilation,
         generatedClassName,
         "public <M1> M1 foldMap(Monoid<M1> monoid, Function<? super M, ? extends M1> f, Box<M> source)");
-    assertGeneratedCodeContains(compilation, generatedClassName, "M1 result = monoid.empty();");
+    assertGeneratedCodeContains(
+        compilation, generatedClassName, "return monoid.<M>combineMapped(source.items(), f);");
   }
 
   @Test

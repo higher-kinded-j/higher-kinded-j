@@ -22,6 +22,7 @@ dependencies {
         api(project(":hkj-spring:client"))
         api(project(":hkj-spring:client-processor"))
         api(project(":hkj-spring:openapi"))
+        api(project(":hkj-spring:thymeleaf"))
         api(project(":hkj-openrewrite"))
     }
 }

@@ -102,8 +102,9 @@ public final class Lazy<A> {
   }
 
   /**
-   * One thread's work on a Lazy, and on each step of its flatMap chain that the thread claims. Each
-   * claim is made inside the {@code try} in {@link #outcome()} whose {@code catch} stops the run.
+   * One thread's work on a Lazy, and on each step of its map or flatMap chain that the thread
+   * claims. Each claim is made inside the {@code try} in {@link #outcome()} whose {@code catch}
+   * stops the run.
    */
   private static final class Run {
     /** An id, so that a Lazy let go does not keep the thread it was worked out on. */
@@ -293,7 +294,7 @@ public final class Lazy<A> {
 
   /** Works out the value of this Lazy, which {@code run} has claimed. */
   private Try<?> compute(Run run) throws Throwable {
-    return computation instanceof FlatMapComputation<?, ?> chain
+    return computation instanceof Chained<?> chain
         ? settleChain(chain, run)
         : attempt(
             () -> Objects.requireNonNull(computation.get(), "computation must not return null"));
@@ -326,12 +327,12 @@ public final class Lazy<A> {
   }
 
   /**
-   * Works out a chain of flatMap steps iteratively, to avoid stack overflow. Each step {@code run}
-   * claims is settled with the outcome that reaches it, a value or a failure alike.
+   * Works out a chain of map and flatMap steps iteratively, to avoid stack overflow. Each step
+   * {@code run} claims is settled with the outcome that reaches it, a value or a failure alike.
    */
-  private static Try<?> settleChain(FlatMapComputation<?, ?> chain, Run run) throws Throwable {
+  private static Try<?> settleChain(Chained<?> chain, Run run) throws Throwable {
     Deque<ChainStep> steps = new ArrayDeque<>();
-    steps.push(new ChainStep.Apply(function(chain)));
+    steps.push(chain.step());
     Try<?> outcome = unwind(chain.source(), steps, run).outcome();
     while (!steps.isEmpty()) {
       outcome =
@@ -341,11 +342,24 @@ public final class Lazy<A> {
                   case Try.Success<Lazy<?>>(Lazy<?> next) -> unwind(next, steps, run).outcome();
                   case Try.Failure<Lazy<?>>(Throwable cause) -> Try.failure(cause);
                 };
+            case ChainStep.Map(Function<Object, ?> function) -> mapped(function, outcome);
             case ChainStep.Settle(Lazy<?> owner, Evaluation.Running<?> running) ->
                 owner.settle(running, outcome);
           };
     }
     return outcome;
+  }
+
+  /**
+   * Applies a map step's function to the outcome so far, turning anything it throws, or a null it
+   * returns, into a failure, as {@link #attempt} does. A failure so far is passed on.
+   */
+  private static Try<?> mapped(Function<Object, ?> function, Try<?> outcome) throws Throwable {
+    return switch (outcome) {
+      case Try.Success<?>(Object value) ->
+          attempt(() -> Objects.requireNonNull(function.apply(value), "f must not return null"));
+      case Try.Failure<?> failure -> failure;
+    };
   }
 
   /**
@@ -367,20 +381,14 @@ public final class Lazy<A> {
     };
   }
 
-  @SuppressWarnings("unchecked") // a flatMap's function takes the value of its source
-  private static Function<Object, Lazy<?>> function(FlatMapComputation<?, ?> chain) {
-    return (Function<Object, Lazy<?>>) (Function<?, ?>) chain.function();
-  }
-
   /**
-   * Claims each flatMap Lazy from {@code lazy} down for {@code run}, pushing a step to settle it
-   * and one to apply its function, and returns the first Lazy it cannot claim.
+   * Claims each map or flatMap Lazy from {@code lazy} down for {@code run}, pushing a step to
+   * settle it and one to apply its function, and returns the first Lazy it cannot claim.
    */
   private static Lazy<?> unwind(Lazy<?> lazy, Deque<ChainStep> steps, Run run) {
     Lazy<?> current = lazy;
-    while (current.computation instanceof FlatMapComputation<?, ?> chain
-        && claimStep(current, steps, run)) {
-      steps.push(new ChainStep.Apply(function(chain)));
+    while (current.computation instanceof Chained<?> chain && claimStep(current, steps, run)) {
+      steps.push(chain.step());
       current = chain.source();
     }
     return current;
@@ -396,11 +404,14 @@ public final class Lazy<A> {
     return claimed;
   }
 
-  /** A step of a flatMap chain that {@link #settleChain} has still to run. */
+  /** A step of a map or flatMap chain that {@link #settleChain} has still to run. */
   private sealed interface ChainStep {
 
     /** Applies a flatMap function to the value of the Lazy before it. */
     record Apply(Function<Object, Lazy<?>> function) implements ChainStep {}
+
+    /** Applies a map function to the value of the Lazy before it. */
+    record Map(Function<Object, ?> function) implements ChainStep {}
 
     /** Stores the outcome just worked out in a Lazy the chain claimed. */
     record Settle(Lazy<?> owner, Evaluation.Running<?> running) implements ChainStep {}
@@ -419,8 +430,7 @@ public final class Lazy<A> {
    */
   public <B> Lazy<B> map(Function<? super A, ? extends B> f) {
     Validation.function().require(f, "f", MAP);
-    return Lazy.defer(
-        () -> Objects.requireNonNull(f.apply(this.force()), "f must not return null"));
+    return new Lazy<>(new MapComputation<>(this, f), unevaluated());
   }
 
   /**
@@ -439,16 +449,50 @@ public final class Lazy<A> {
     return new Lazy<>(new FlatMapComputation<>(this, f), unevaluated());
   }
 
+  /** A computation worked out from the value of another Lazy, in the loop of settleChain. */
+  private sealed interface Chained<B> extends ThrowableSupplier<B> {
+
+    /** The Lazy whose value this computation needs. */
+    Lazy<?> source();
+
+    /** The step that works this computation out from its source's outcome. */
+    ChainStep step();
+  }
+
   /** Internal marker computation for flatMap chains, enabling iterative evaluation in force(). */
   private record FlatMapComputation<A, B>(
       Lazy<A> source, Function<? super A, ? extends Lazy<? extends B>> function)
-      implements ThrowableSupplier<B> {
+      implements Chained<B> {
     @Override
     public B get() throws Throwable {
       // Direct evaluation fallback — not used when force() detects the chain
       Lazy<? extends B> nextLazy = function.apply(source.force());
       Validation.function().requireNonNullResult(nextLazy, "f", FLAT_MAP);
       return nextLazy.force();
+    }
+
+    @Override
+    public ChainStep step() {
+      @SuppressWarnings("unchecked") // a flatMap's function takes the value of its source
+      Function<Object, Lazy<?>> applied = (Function<Object, Lazy<?>>) (Function<?, ?>) function;
+      return new ChainStep.Apply(applied);
+    }
+  }
+
+  /** Internal marker computation for map chains, enabling iterative evaluation in force(). */
+  private record MapComputation<A, B>(Lazy<A> source, Function<? super A, ? extends B> function)
+      implements Chained<B> {
+    @Override
+    public B get() throws Throwable {
+      // Direct evaluation fallback, not used when force() detects the chain
+      return Objects.requireNonNull(function.apply(source.force()), "f must not return null");
+    }
+
+    @Override
+    public ChainStep step() {
+      @SuppressWarnings("unchecked") // a map's function takes the value of its source
+      Function<Object, ?> applied = (Function<Object, ?>) (Function<?, ?>) function;
+      return new ChainStep.Map(applied);
     }
   }
 

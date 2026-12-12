@@ -307,38 +307,6 @@ class ResilienceBuilderTest {
   @DisplayName("Circuit Breaker Stops Retry Tests")
   class CircuitBreakerStopsRetryTests {
 
-    @Test
-    @DisplayName(
-        "CircuitOpenException is thrown when circuit is open and retry predicate excludes it")
-    void circuitOpenExceptionNotRetriedWhenExcluded() {
-      AtomicInteger attempts = new AtomicInteger(0);
-      // Threshold of 2 means circuit opens after 2 failures
-      CircuitBreaker cb = CircuitBreaker.create(shortCbConfig(2));
-      // Retry only RuntimeException (not CircuitOpenException subtype check won't help here
-      // since CircuitOpenException extends RuntimeException, so we use a custom predicate)
-      RetryPolicy retry =
-          RetryPolicy.fixed(5, Duration.ofMillis(1))
-              .retryIf(ex -> !(ex instanceof CircuitOpenException));
-
-      VTask<String> task =
-          VTask.of(
-              () -> {
-                attempts.incrementAndGet();
-                throw new RuntimeException("service down");
-              });
-
-      VTask<String> resilient =
-          Resilience.<String>builder(task).withCircuitBreaker(cb).withRetry(retry).build();
-
-      // The circuit opens after 2 real failures. The 3rd attempt gets CircuitOpenException
-      // which is not retryable, so it stops immediately.
-      assertThatThrownBy(resilient::run).isInstanceOf(CircuitOpenException.class);
-
-      // Only 2 real task attempts + 1 circuit-rejected attempt (which throws CircuitOpenException)
-      assertThat(attempts.get()).isEqualTo(2);
-      assertThat(cb.currentStatus()).isEqualTo(CircuitBreaker.Status.OPEN);
-    }
-
     // The reproduction from #1506: a retry with the default predicate, round a breaker that opens
     // after two failures
     private static CircuitBreaker opensAfterTwo() {
@@ -436,8 +404,9 @@ class ResilienceBuilderTest {
     }
 
     @Test
-    @DisplayName("Without a circuit breaker, the builder's retry keeps its policy as given")
-    void builderWithoutCircuitBreakerKeepsThePolicy() {
+    @DisplayName(
+        "The builder's retry stops at a rejection, or waits it out when its policy reads its wait")
+    void builderWaitsOutARejectionWhenThePolicyReadsItsWait() {
       AtomicInteger reached = new AtomicInteger();
       VTask<String> task =
           VTask.of(
@@ -448,9 +417,16 @@ class ResilienceBuilderTest {
                 return "ok";
               });
 
-      VTask<String> resilient = Resilience.<String>builder(task).withRetry(shortRetry(3)).build();
+      VTask<String> stopping = Resilience.<String>builder(task).withRetry(shortRetry(3)).build();
+      assertThatThrownBy(stopping::run).isInstanceOf(CircuitOpenException.class);
+      assertThat(reached.get()).isEqualTo(1);
 
-      assertThat(resilient.run()).isEqualTo("ok");
+      reached.set(0);
+      VTask<String> waiting =
+          Resilience.<String>builder(task)
+              .withRetry(shortRetry(3).delayFrom(RetryAfterHint::read))
+              .build();
+      assertThat(waiting.run()).isEqualTo("ok");
       assertThat(reached.get()).isEqualTo(3);
     }
 

@@ -1,0 +1,10 @@
+{
+  "properties": [
+    {
+      "name": "hkj.thymeleaf.enabled",
+      "type": "java.lang.Boolean",
+      "description": "Whether to give Thymeleaf templates the Higher-Kinded-J expression objects, such as #maybe.",
+      "defaultValue": true
+    }
+  ]
+}

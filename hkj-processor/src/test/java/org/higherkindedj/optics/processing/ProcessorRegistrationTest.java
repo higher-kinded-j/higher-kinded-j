@@ -31,6 +31,10 @@ import javax.annotation.processing.Processor;
 import org.higherkindedj.hkt.Kind;
 import org.higherkindedj.optics.annotations.GenerateGetters;
 import org.higherkindedj.optics.focus.FocusPath;
+import org.higherkindedj.optics.processing.effect.ComposeEffectsProcessor;
+import org.higherkindedj.optics.processing.effect.EffectAlgebraProcessor;
+import org.higherkindedj.optics.processing.effect.PathProcessor;
+import org.higherkindedj.optics.processing.effect.PathSourceProcessor;
 import org.jspecify.annotations.NullMarked;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -74,6 +78,45 @@ class ProcessorRegistrationTest {
     assertThat(registeredProcessors().map(processor -> processor.getClass().getName()))
         .as("a processor Gradle does not know of turns incremental compilation off")
         .allSatisfy(name -> assertThat(registered).containsKey(name));
+  }
+
+  @Test
+  @DisplayName(
+      "Gradle's incremental registration gives each processor the kind it is meant to have")
+  void gradleRegistersEachProcessorAsItsKind() throws IOException {
+    // A processor registered isolating whose output depends on another declaration leaves that
+    // output stale without a word, and one registered aggregating that could be isolating has
+    // every generated class recompiled on every change. So a kind changes here, on purpose, with
+    // the registration file.
+    final Map<String, String> registered =
+        gradleRegistrations().entrySet().stream()
+            // Lombok, on this module's test classpath, registers its own processors there too.
+            .filter(entry -> entry.getKey().startsWith("org.higherkindedj."))
+            .collect(Collectors.toMap(Map.Entry::getKey, Map.Entry::getValue));
+
+    assertThat(registered)
+        .containsExactlyInAnyOrderEntriesOf(
+            Map.ofEntries(
+                Map.entry(AccumulatorProcessor.class.getName(), "aggregating"),
+                Map.entry(AssemblyProcessor.class.getName(), "aggregating"),
+                Map.entry(CompanionAnnotationProcessor.class.getName(), "isolating"),
+                Map.entry(ErrorEnvelopeProcessor.class.getName(), "aggregating"),
+                Map.entry(FocusProcessor.class.getName(), "aggregating"),
+                Map.entry(FoldProcessor.class.getName(), "aggregating"),
+                Map.entry(ForComprehensionProcessor.class.getName(), "aggregating"),
+                Map.entry(GetterProcessor.class.getName(), "aggregating"),
+                Map.entry(ImportOpticsProcessor.class.getName(), "aggregating"),
+                Map.entry(IsoProcessor.class.getName(), "aggregating"),
+                Map.entry(LensProcessor.class.getName(), "aggregating"),
+                Map.entry(MappingProcessor.class.getName(), "aggregating"),
+                Map.entry(MergeProcessor.class.getName(), "aggregating"),
+                Map.entry(PrismProcessor.class.getName(), "aggregating"),
+                Map.entry(SetterProcessor.class.getName(), "aggregating"),
+                Map.entry(TraversalProcessor.class.getName(), "aggregating"),
+                Map.entry(ComposeEffectsProcessor.class.getName(), "aggregating"),
+                Map.entry(EffectAlgebraProcessor.class.getName(), "aggregating"),
+                Map.entry(PathProcessor.class.getName(), "aggregating"),
+                Map.entry(PathSourceProcessor.class.getName(), "aggregating")));
   }
 
   @Test

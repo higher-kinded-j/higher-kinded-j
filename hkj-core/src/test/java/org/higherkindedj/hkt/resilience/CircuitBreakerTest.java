@@ -1820,21 +1820,22 @@ class CircuitBreakerTest {
 
     @Test
     @DisplayName(
-        "a retry between the guards counts each attempt, and stops reaching the dependency once"
-            + " the circuit opens")
+        "a retry between the guards counts each attempt, and stops at the first attempt the open"
+            + " circuit turns away")
     void aRetryBetweenTheGuards() {
       CircuitBreaker breaker = CircuitBreaker.create(configWithThresholds(2, 1));
       AtomicInteger reached = new AtomicInteger();
       VTask<String> repository =
           Retry.retryTask(breaker.protect(down(reached)), RetryPolicy.fixed(6, Duration.ZERO));
 
-      assertThatThrownBy(() -> breaker.protect(repository).run()).isNotNull();
+      assertThatThrownBy(() -> breaker.protect(repository).run())
+          .isInstanceOf(CircuitOpenException.class);
 
       assertThat(reached).hasValue(2);
       assertThat(breaker.currentStatus()).isEqualTo(CircuitBreaker.Status.OPEN);
       assertThat(breaker.metrics().failedCalls()).isEqualTo(2);
-      assertThat(breaker.metrics().rejectedCalls()).isEqualTo(4);
-      assertThat(breaker.metrics().totalCalls()).isEqualTo(6);
+      assertThat(breaker.metrics().rejectedCalls()).isEqualTo(1);
+      assertThat(breaker.metrics().totalCalls()).isEqualTo(3);
     }
 
     @Test

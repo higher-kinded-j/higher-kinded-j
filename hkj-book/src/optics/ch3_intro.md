@@ -37,5 +37,5 @@ The [Traversals & Practice Journey](../tutorials/optics/traversals_journey.md) (
 
 ---
 
-**Previous:** [List Decomposition](list_decomposition.md)
+**Previous:** [Tree Traversals](tree_traversals.md)
 **Next:** [Filtered Optics](filtered_optics.md)

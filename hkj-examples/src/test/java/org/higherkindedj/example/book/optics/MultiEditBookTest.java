@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.higherkindedj.optics.edit.Edit.modify;
 import static org.higherkindedj.optics.edit.Edit.modifyIfPresent;
 import static org.higherkindedj.optics.edit.Edit.parseIfPresent;
+import static org.higherkindedj.optics.edit.Edit.setIfPresent;
 
 import java.math.BigDecimal;
 import org.higherkindedj.example.book.optics.cast.OrderFocus;
@@ -55,5 +56,25 @@ class MultiEditBookTest {
             .apply(lamp);
 
     assertThat(patched).hasToString("Invalid(NonEmptyList[sku: not a SKU, price: not a price])");
+  }
+
+  @Test
+  @DisplayName("a field resubmitted unchanged is not written, where setIfPresent writes it")
+  void unchangedFieldIsNotWritten() {
+    LineItem stored = new LineItem("LAMP", 1, new BigDecimal("40.00"));
+    LineItem submitted = new LineItem("LAMP", 4, new BigDecimal("40.00"));
+    LineItem renamedSince = new LineItem("LAMP-B", 1, new BigDecimal("40.00"));
+
+    LineItem fromDiff =
+        Edits.combine(Edits.diff(stored, submitted, MultiEditBook.SKU, MultiEditBook.QUANTITY))
+            .apply(renamedSince);
+    LineItem fromCapture =
+        Edits.combine(
+                setIfPresent(MultiEditBook.SKU, submitted.sku()),
+                setIfPresent(MultiEditBook.QUANTITY, submitted.quantity()))
+            .apply(renamedSince);
+
+    assertThat(fromDiff.sku()).isEqualTo("LAMP-B");
+    assertThat(fromCapture.sku()).isEqualTo("LAMP");
   }
 }

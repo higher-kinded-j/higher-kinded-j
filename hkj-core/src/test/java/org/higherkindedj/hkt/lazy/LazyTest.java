@@ -1316,7 +1316,7 @@ class LazyTest extends LazyTestBase {
   }
 
   // ==========================================================================
-  // Internal computation coverage: now() supplier and FlatMapComputation.get()
+  // Internal computation coverage: now() supplier and the get() of each chain computation
   // ==========================================================================
 
   @Nested
@@ -1342,6 +1342,15 @@ class LazyTest extends LazyTestBase {
     void flatMapComputationGetEvaluates() throws Throwable {
       Lazy<Integer> base = Lazy.now(5);
       Lazy<String> mapped = base.flatMap(n -> Lazy.now(n + "!"));
+      ThrowableSupplier<?> computation = getComputation(mapped);
+      assertThat(computation.get()).isEqualTo("5!");
+    }
+
+    @Test
+    @DisplayName("MapComputation.get() evaluates correctly when called directly")
+    void mapComputationGetEvaluates() throws Throwable {
+      Lazy<Integer> base = Lazy.now(5);
+      Lazy<String> mapped = base.map(n -> n + "!");
       ThrowableSupplier<?> computation = getComputation(mapped);
       assertThat(computation.get()).isEqualTo("5!");
     }
@@ -1382,13 +1391,12 @@ class LazyTest extends LazyTestBase {
     }
   }
 
-  // ==========================================================================
-  // Audit Issue #7: Lazy flatMap chains are not stack-safe
-  // ==========================================================================
-
   @Nested
-  @DisplayName("Stack Safety (audit issue #7)")
+  @DisplayName("Stack Safety")
   class StackSafetyTests {
+
+    // Far deeper than the default thread stack holds when each step nests the previous run
+    private static final int DEPTH = 100_000;
 
     @Test
     @DisplayName("deeply chained flatMap should not StackOverflow")
@@ -1398,8 +1406,79 @@ class LazyTest extends LazyTestBase {
         lazy = lazy.flatMap(n -> Lazy.defer(() -> n + 1));
       }
       final Lazy<Integer> finalLazy = lazy;
-      // This will StackOverflow with the current implementation
       assertThat(finalLazy.force()).isEqualTo(20_000);
+    }
+
+    @Test
+    @DisplayName("a long chain of map calls runs without overflowing the stack")
+    void deepMapChainShouldNotOverflow() throws Throwable {
+      Lazy<Integer> lazy = Lazy.defer(() -> 0);
+      for (int i = 0; i < DEPTH; i++) {
+        lazy = lazy.map(n -> n + 1);
+      }
+
+      assertThatLazy(lazy).whenForcedHasValue(DEPTH);
+    }
+
+    @Test
+    @DisplayName("map and flatMap calls interleaved run without overflowing the stack")
+    void interleavedMapAndFlatMapShouldNotOverflow() throws Throwable {
+      Lazy<Integer> lazy = Lazy.defer(() -> 0);
+      for (int i = 0; i < DEPTH; i++) {
+        lazy = i % 2 == 0 ? lazy.map(n -> n + 1) : lazy.flatMap(n -> Lazy.defer(() -> n + 1));
+      }
+
+      assertThatLazy(lazy).whenForcedHasValue(DEPTH);
+    }
+
+    @Test
+    @DisplayName("a map step in a long chain runs its function once, however often it is forced")
+    void mapStepInLongChainRunsOnce() throws Throwable {
+      AtomicInteger runs = new AtomicInteger(0);
+      Lazy<Integer> lazy = Lazy.defer(() -> 0);
+      for (int i = 0; i < DEPTH / 2; i++) {
+        lazy = lazy.map(n -> n + 1);
+      }
+      Lazy<Integer> middle =
+          lazy.map(
+              n -> {
+                runs.incrementAndGet();
+                return n + 1;
+              });
+      lazy = middle;
+      for (int i = 0; i < DEPTH / 2; i++) {
+        lazy = lazy.map(n -> n + 1);
+      }
+
+      assertThatLazy(lazy).whenForcedHasValue(DEPTH + 1);
+      assertThat(middle.isEvaluated()).isTrue();
+      assertThatLazy(middle).whenForcedHasValue(DEPTH / 2 + 1);
+      assertThat(runs.get()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("a failure partway through a long map chain fails the end with that exception")
+    void failureInLongMapChainFailsTheEnd() {
+      IllegalStateException failure = new IllegalStateException("step failed");
+      AtomicInteger later = new AtomicInteger(0);
+      Lazy<Integer> lazy = Lazy.defer(() -> 0);
+      for (int i = 0; i < DEPTH / 2; i++) {
+        lazy = lazy.map(n -> n + 1);
+      }
+      Lazy<Integer> failing =
+          lazy.map(
+              _ -> {
+                throw failure;
+              });
+      lazy = failing;
+      for (int i = 0; i < DEPTH / 2; i++) {
+        lazy = lazy.map(n -> n + later.incrementAndGet());
+      }
+
+      assertThatThrownBy(lazy::force).isSameAs(failure);
+      assertThat(failing.hasFailed()).isTrue();
+      assertThat(lazy.hasFailed()).isTrue();
+      assertThat(later.get()).isZero();
     }
 
     @Test
@@ -1407,11 +1486,11 @@ class LazyTest extends LazyTestBase {
     @Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
     void stackOverflowLeavesNoLazyClaimed() throws Throwable {
       for (int i = 0; i < 20_000; i++) {
-        mapChain(3).getLast().force(); // so the overflow strikes compiled frames too
+        nestedChain(3).getLast().force(); // so the overflow strikes compiled frames too
       }
       int overflows = 0;
       for (int i = 0; i < 50; i++) {
-        List<Lazy<Integer>> chain = mapChain(20_000);
+        List<Lazy<Integer>> chain = nestedChain(20_000);
         AtomicReference<@Nullable Throwable> thrown = new AtomicReference<>();
         Thread overflowing =
             Thread.ofPlatform()
@@ -1433,12 +1512,16 @@ class LazyTest extends LazyTestBase {
       assumeTrue(overflows > 0, "no stack was small enough to overflow");
     }
 
-    /** A Lazy holding 0, and {@code length} more, each adding 1 to the one before it. */
-    private static List<Lazy<Integer>> mapChain(int length) {
+    /**
+     * A Lazy holding 0, and {@code length} more, each adding 1 to the one before it, which it
+     * forces in its own computation, so that forcing the last nests them all.
+     */
+    private static List<Lazy<Integer>> nestedChain(int length) {
       List<Lazy<Integer>> chain = new ArrayList<>();
       chain.add(Lazy.defer(() -> 0));
       for (int i = 0; i < length; i++) {
-        chain.add(chain.getLast().map(n -> n + 1));
+        Lazy<Integer> previous = chain.getLast();
+        chain.add(Lazy.defer(() -> previous.force() + 1));
       }
       return chain;
     }

@@ -7,6 +7,7 @@ import static org.higherkindedj.hkt.assertions.EitherAssert.assertThatEither;
 import static org.higherkindedj.hkt.assertions.MaybeAssert.assertThatMaybe;
 import static org.higherkindedj.hkt.assertions.TryAssert.assertThatTry;
 
+import java.io.IOException;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -175,14 +176,19 @@ public class Tutorial04_PathResilience_Solution {
   class VTaskPathCircuitBreaker {
 
     /**
-     * Why this is idiomatic: {@code path.withCircuitBreaker(breaker)} attaches the breaker
-     * mid-chain. Pure transformations stay outside the breaker; downstream calls go through it.
+     * Why this is idiomatic: {@code path.withCircuitBreaker(breaker)} wraps everything chained
+     * before it, the {@code map} included: fluent order is nesting order. This {@code map} only
+     * formats a number, so it costs nothing inside the breaker. A {@code map} that can throw, such
+     * as one that parses, is another matter: the breaker counts its failure, and its time counts
+     * against the breaker's call timeout. A step chained after the breaker runs outside it.
      *
-     * <p>Alternative: wrap the whole path with the breaker. Includes the pure transforms; usually
-     * wrong because the breaker only protects the risky boundary.
+     * <p>Alternative: protect only the risky call, as in {@code Path.vtask(() ->
+     * service.fetch()).withCircuitBreaker(breaker).map(...)}, so the {@code map} runs outside the
+     * breaker and outside its call timeout.
      *
      * <p>Common wrong attempt: place {@code withCircuitBreaker} before the effectful step. Order
-     * matters — it must come after the call that may fail.
+     * matters: the breaker guards only what is chained before it, so it must come after the call
+     * that may fail.
      */
     @Test
     @DisplayName("Exercise 3: VTaskPath withCircuitBreaker in a chain")
@@ -279,9 +285,12 @@ public class Tutorial04_PathResilience_Solution {
   class VTaskContextResilience {
 
     /**
-     * Why this is idiomatic: {@code VTaskContext.of(supplier).retry(n,
-     * delay).withCircuitBreaker(breaker).recover(fn)} composes the resilience stack at the Layer-2
-     * ergonomic API. Returns a {@code Try<A>} from {@code run()}.
+     * Why this is idiomatic: {@code VTaskContext.of(supplier).withCircuitBreaker(breaker).retry(n,
+     * delay).recover(fn)} composes the resilience stack at the Layer-2 ergonomic API, breaker
+     * innermost so it counts each attempt. Returns a {@code Try<A>} from {@code run()}. {@code
+     * retry(n, delay)} retries every exception but an open circuit's rejection, which stops it; in
+     * production, pass {@code withRetry} a policy that names what it retries, such as {@code
+     * retryOn(IOException.class)}.
      *
      * <p>Alternative: drop to {@code VTask} with the {@code Resilience} builder. Equivalent stack;
      * the Context API stays cleaner.
@@ -305,8 +314,8 @@ public class Tutorial04_PathResilience_Solution {
                     }
                     return "context-result";
                   })
-              .retry(3, Duration.ofMillis(10))
               .withCircuitBreaker(breaker)
+              .retry(3, Duration.ofMillis(10))
               .recover(error -> "fallback");
 
       // VTaskContext.run() returns Try<String>
@@ -345,7 +354,7 @@ public class Tutorial04_PathResilience_Solution {
           Path.vtaskPure("raw-data")
               .map(s -> s.toUpperCase())
               .withCircuitBreaker(breaker)
-              .withRetry(RetryPolicy.fixed(3, Duration.ofMillis(10)))
+              .withRetry(RetryPolicy.fixed(3, Duration.ofMillis(10)).retryOn(IOException.class))
               .handleError(error -> "default-data");
 
       String pathResult = resilientPath.unsafeRun();

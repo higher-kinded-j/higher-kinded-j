@@ -227,10 +227,10 @@ only an exception the task itself throws escapes. `.run()` gives the lazy `VTask
 `.toEitherPath()` runs it into an `EitherPath`, and `.toVTaskPath(errorToException)` moves a `Left`
 onto the exception channel.
 
-**Resilience is now on the path itself**: `.withRetry(...)`, `.withTimeout(...)`,
-`.withCircuitBreaker(...)`, `.withBulkhead(...)`. On `VResultPath` it is railway-aware: a `Left`
-is never retried and never trips the breaker, because a business rejection is not an outage. Load
-`reference/resilience.md` for the full story.
+**Resilience is now on the path itself**: `.withCircuitBreaker(...)`, `.withRetry(...)`,
+`.withBulkhead(...)`, `.withTimeout(...)`, chained innermost first. On `VResultPath` it is
+railway-aware: a `Left` is never retried and never trips the breaker, because a business rejection
+is not an outage. Load `reference/resilience.md` for the full story.
 
 ---
 

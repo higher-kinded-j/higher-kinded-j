@@ -754,6 +754,14 @@ Use triple backticks with language specifier:
 
 **A page shows its imports.** Its first snippet shows the import lines a reader would type, static imports such as `MAYBE` or `maybe()` included, as single-type imports. A page that uses `import module org.higherkindedj.core;` says the library must be resolved as a module: required in `module-info.java`, or added with `--add-modules`.
 
+### Resilience Chains
+
+Chain the `with*` combinators innermost first: `withCircuitBreaker`, `withRetry`, `withBulkhead`, `withTimeout`. Each wraps everything chained before it, so this is the nesting `ResilienceBuilder` applies. Write a builder's calls in the same order, though it accepts any. Static combinators, such as `EitherPath.withRetry(step, policy)`, `Retry.retryTask` and `breaker.protect`, nest by argument: put the breaker innermost there too. A time limit on each attempt is the breaker's `callTimeout`, not a second `withTimeout` inside the retry.
+
+A retry stops at an open circuit by itself, unless its policy retries the rejection and waits it out with `delayFrom(RetryAfterHint::read)`, so a chain needs no predicate to exclude `CircuitOpenException`. Give a retry a policy that names what it retries, such as `retryOn(UncheckedIOException.class)`, where only some failures are worth repeating: `retryOn` matches the class thrown, not its cause. `RetryAfterHint::read` reads a server's `Retry-After` and the circuit's wait alike, so a request-path policy that waits for the server and should stop at the circuit names what it retries. On `VResultPath` and `EitherPath`, that stop does not reach the `Left` a breaker's `onOpen` gives: a `retryOn` predicate that selects it retries it, so leave it out unless the policy reads its wait.
+
+Put the breaker straight after the retry only with a comment, in the chain or in the comment lines just above it, that contains "breaker outside the retry" followed by why. A string that holds those words does not count. "The Breaker Outside the Retry", in `hkj-book/src/resilience/combined.md`, gives the cost. `BookResilienceOrderTest` checks the order of every fluent chain in the Java fences of the book and the skills, and in the examples and tutorials. It does not read static nesting, retry policies, or code in comments.
+
 ### Inline Code
 
 Use backticks for:

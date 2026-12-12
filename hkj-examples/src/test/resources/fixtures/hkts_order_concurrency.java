@@ -283,7 +283,8 @@ class Fixture {
 
   static final CircuitBreaker customerLookupBreaker = CircuitBreaker.withDefaults();
 
-  static final RetryPolicy customerLookupRetry = RetryPolicy.exponentialBackoff(3, Duration.ofMillis(50));
+  static final RetryPolicy customerLookupRetry =
+      RetryPolicy.exponentialBackoff(3, Duration.ofMillis(50));
 
   static final VResultPath<OrderError, InventoryReservation> warehouse1 = sample();
 

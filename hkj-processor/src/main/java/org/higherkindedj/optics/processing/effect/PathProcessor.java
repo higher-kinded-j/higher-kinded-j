@@ -28,6 +28,7 @@ import org.higherkindedj.hkt.effect.annotation.GeneratePathBridge;
 import org.higherkindedj.hkt.effect.annotation.PathVia;
 import org.higherkindedj.optics.processing.internal.Diagnostics;
 import org.higherkindedj.optics.processing.internal.GeneratedNames;
+import org.higherkindedj.optics.processing.internal.HiddenTypes;
 import org.higherkindedj.optics.processing.internal.Reachability;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
 
@@ -218,8 +219,8 @@ public class PathProcessor extends AbstractProcessor {
         "javac shows annotation processors none of the methods of its supertype '"
             + hidden.getQualifiedName()
             + "'. "
-            + WaitingEffects.HIDDEN_BECAUSE,
-        WaitingEffects.hiddenFix("the bridge", hidden));
+            + HiddenTypes.BECAUSE,
+        HiddenTypes.fix("the bridge", hidden));
   }
 
   private void generateBridgeClass(TypeElement interfaceElement) {

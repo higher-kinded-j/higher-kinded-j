@@ -39,14 +39,18 @@ import org.jspecify.annotations.Nullable;
  * modifyIfPresent} and {@code parseIfPresent} are never invoked with {@code null}. Where a field's
  * focus is nullable, {@code modify(path, current -> null)} is the edit that clears it.
  *
+ * <p>A {@link Change} is the one pure edit that also says what it does: {@link Edits#diff(Object,
+ * Object, FocusPath[]) Edits.diff} makes one for each field that differs between two values.
+ *
  * <p>Combine pure edits with {@link Edits#combine} (compile-time purity: a {@link FallibleEdit}
  * does not fit), or mix them with fallible edits in {@link Edits#accumulate}.
  *
  * @param <S> the type of the value being edited
  * @see FallibleEdit
+ * @see Change
  * @see Edits
  */
-public sealed interface Edit<S> extends FallibleEdit<S> permits Edit.Infallible {
+public sealed interface Edit<S> extends FallibleEdit<S> permits Edit.Infallible, Change {
 
   /**
    * The write this edit performs.

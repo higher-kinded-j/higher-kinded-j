@@ -281,5 +281,5 @@ object with `head` and `tail`.
 
 ---
 
-**Previous:** [Bean Validation and Views](bean_validation_and_views.md)
+**Previous:** [Thymeleaf and htmx](thymeleaf_and_htmx.md)
 **Next:** [Declarative HTTP Clients](declarative_http_clients.md)

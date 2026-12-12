@@ -10,7 +10,9 @@
 import java.io.IOException;
 import java.time.Duration;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import org.higherkindedj.hkt.effect.EitherPath;
@@ -56,8 +58,8 @@ record PaymentResult(String status) {
     return new PaymentResult("DEFERRED");
   }
 
-  static PaymentResult failed(String message) {
-    return new PaymentResult("FAILED");
+  static PaymentResult unknown(String message) {
+    return new PaymentResult("UNKNOWN");
   }
 }
 
@@ -78,7 +80,7 @@ sealed interface OrderError {
 
 final class PaymentGateway {
 
-  PaymentResult charge(Order order) {
+  PaymentResult charge(Order order, String idempotencyKey) {
     return new PaymentResult("SETTLED");
   }
 }

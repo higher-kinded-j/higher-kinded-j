@@ -9,23 +9,21 @@ import java.util.Deque;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Stream;
 import javax.annotation.processing.RoundEnvironment;
 import javax.lang.model.AnnotatedConstruct;
 import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.Element;
-import javax.lang.model.element.PackageElement;
 import javax.lang.model.element.TypeElement;
-import javax.lang.model.type.ArrayType;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
-import javax.lang.model.type.WildcardType;
 import javax.lang.model.util.ElementFilter;
 import javax.lang.model.util.Elements;
+import org.higherkindedj.optics.processing.internal.HiddenTypes;
 import org.higherkindedj.optics.processing.internal.TypeKey;
+import org.higherkindedj.optics.processing.internal.WrittenType;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
 
 /**
@@ -57,34 +55,16 @@ import org.higherkindedj.optics.processing.util.ProcessorUtils;
  * so a processor that waits on that error type waits for good there. So does an algebra handed over
  * by name that permits a type the classpath lacks and no round brings.
  *
- * <p>javac can also hide a type a round has brought. Where a class file names a type that is
- * missing until a processor writes it, as in the build after a change in Gradle's incremental
- * build, javac's Filer looks the name up as the processor writes it. That lookup fails, and javac
- * answers every processor from the failed lookup for the rest of the compilation. Such a type reads
- * as an error type, and so does each type naming it. As an element it keeps its name, modifiers,
- * annotations, permitted subtypes and record components, and has no type parameters, supertypes or
- * other members. {@code Elements.getFileObjectOf} throws on it, so a processor must not ask which
- * file such a type came from. javac's own compile reads it as written. No later round shows it, so
- * nothing waits for it (see {@link #stale}). A processor reads what it keeps, leaves to javac's
- * compile a check it cannot make without the rest, and says why where it cannot generate without
- * it. A processor first called in a round after the one that brought such a type cannot tell it
- * from one never written, as javac calls a processor only once its annotation appears, so it waits
- * there as for a missing class.
+ * <p>javac can also hide a type a round has brought (see {@link HiddenTypes}). No later round shows
+ * it, so nothing waits for it (see {@link #stale}). A processor reads what it keeps, leaves to
+ * javac's compile a check it cannot make without the rest, and says why where it cannot generate
+ * without it.
  *
  * <p>Nothing is written in the last round, which javac also makes of the round after an error. A
  * type still waiting there generates nothing and reports nothing. What a declaration in source
  * waits for is a name it wrote, which javac reports as {@code cannot find symbol}.
  */
 final class WaitingEffects {
-
-  /**
-   * Why javac hides a type a round has brought (see {@link #stale}), as a refusal that cannot
-   * generate without what it hides says it.
-   */
-  static final String HIDDEN_BECAUSE =
-      "A class file this compilation read, such as one Gradle did not recompile, names it, and"
-          + " another processor writes it. javac looked the name up as the file was written, found"
-          + " nothing, and keeps that answer for every processor until the compilation ends.";
 
   /** The annotation the processor generates or checks for. */
   private final Class<? extends Annotation> annotation;
@@ -158,13 +138,7 @@ final class WaitingEffects {
    *     its source
    */
   boolean stale(TypeMirror type) {
-    if (type.getKind() != TypeKind.ERROR) {
-      return false;
-    }
-    Element outermost = outermost(((DeclaredType) type).asElement());
-    return outermost.getEnclosingElement() instanceof PackageElement
-        && outermost.asType().getKind() == TypeKind.ERROR
-        && broughtByARound((TypeElement) outermost);
+    return HiddenTypes.hiding(type, this::broughtByARound).isPresent();
   }
 
   /**
@@ -179,7 +153,7 @@ final class WaitingEffects {
    *     itself where none encloses it
    */
   boolean broughtByARound(TypeElement type) {
-    return brought.contains(((TypeElement) outermost(type)).getQualifiedName().toString());
+    return brought.contains(HiddenTypes.outermost(type).getQualifiedName().toString());
   }
 
   /**
@@ -194,33 +168,15 @@ final class WaitingEffects {
   }
 
   /**
-   * Every type a type names as written: the type itself, the type of each type-use annotation on
-   * it, then the parts of each type argument and enclosing type, of an array's component and of a
-   * wildcard's bound. A type variable's bounds are read where it is declared, so they are not among
-   * them.
+   * Every type a type names as written: each of its parts (see {@link WrittenType#partsOf}), with
+   * the type of each type-use annotation on that part after it.
    *
    * @param type a type a processor reads
-   * @return the type and its parts, outermost first (non-null)
+   * @return the type and its parts, each before the parts it is written from (non-null)
    */
   static Stream<TypeMirror> partsOf(TypeMirror type) {
-    Stream<TypeMirror> inner =
-        switch (type.getKind()) {
-          // javac keeps the type arguments of a type it could not resolve.
-          case DECLARED, ERROR ->
-              Stream.concat(
-                  Stream.of(((DeclaredType) type).getEnclosingType()),
-                  ((DeclaredType) type).getTypeArguments().stream());
-          case ARRAY -> Stream.of(((ArrayType) type).getComponentType());
-          case WILDCARD ->
-              Stream.of(
-                      ((WildcardType) type).getExtendsBound(),
-                      ((WildcardType) type).getSuperBound())
-                  .filter(Objects::nonNull);
-          default -> Stream.empty();
-        };
-    return Stream.concat(
-        Stream.concat(Stream.of(type), annotationTypesOf(type)),
-        inner.flatMap(WaitingEffects::partsOf));
+    return WrittenType.partsOf(type)
+        .flatMap(part -> Stream.concat(Stream.of(part), annotationTypesOf(part)));
   }
 
   /**
@@ -293,36 +249,6 @@ final class WaitingEffects {
   static boolean inSource(Elements elements, TypeElement declaration) {
     return declaration.asType().getKind() != TypeKind.ERROR
         && ProcessorUtils.compiledFromSource(elements, declaration);
-  }
-
-  /**
-   * What to do about a type javac hides (see {@link #stale}), as a refusal that cannot generate
-   * without what it hides says it. It names the outermost type, the one a processor writes.
-   *
-   * @param refused what the refusal refuses, as the fix names it, such as "it" or "the bridge"
-   * @param hidden the hidden type
-   * @return the fix, as a sentence (non-null)
-   */
-  static String hiddenFix(String refused, TypeElement hidden) {
-    return "Build from clean, which compiles every type from source; each incremental build after"
-        + " a change refuses "
-        + refused
-        + " again. To build incrementally, declare '"
-        + outermost(hidden).getSimpleName()
-        + "' in source rather than have a processor write it.";
-  }
-
-  /**
-   * The outermost type enclosing an element, or the element itself where no type encloses it.
-   * Walked by hand: javac's {@code Elements.getOutermostTypeElement} casts the owner of a name it
-   * could not find, which is no class, to one.
-   */
-  private static Element outermost(Element element) {
-    Element outermost = element;
-    while (outermost.getEnclosingElement() instanceof TypeElement enclosing) {
-      outermost = enclosing;
-    }
-    return outermost;
   }
 
   /**

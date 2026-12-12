@@ -382,10 +382,14 @@ public final class RetryPolicy {
    * the wait, with no jitter, capped at {@link #maxDelay()}, so a server cannot hold the retry for
    * longer than the policy allows; a negative one waits no time. An empty one leaves the wait to
    * the backoff schedule. A hint replaces any given before, and the policy asks it only of a
-   * failure it retries. A hint that throws ends the retry with its exception. {@link
-   * RetryAfterHint#read} reads every failure that implements {@link RetryAfterHint}, and a typed
-   * {@code Left} that implements it when a railway-aware {@code withRetry(retryOn, policy)} retries
-   * it:
+   * failure it retries. A hint that throws ends the retry with its exception. An open circuit's
+   * {@link CircuitOpenException} is retried only when the hint gives a wait for it, and then waits
+   * as long as the hint says: otherwise the retry stops at the rejection, since the backoff
+   * schedule does not know when the circuit half-opens. {@code RetryAfterHint::read} reads a
+   * server's {@code Retry-After} and the circuit's wait alike; to stop at the circuit while waiting
+   * for a server, name what the policy retries with {@link #retryOn}. {@link RetryAfterHint#read}
+   * reads every failure that implements {@link RetryAfterHint}, and a typed {@code Left} that
+   * implements it when a railway-aware {@code withRetry(retryOn, policy)} retries it:
    *
    * <pre>{@code
    * RetryPolicy policy = RetryPolicy.exponentialBackoffWithJitter(3, Duration.ofMillis(100))
@@ -503,17 +507,6 @@ public final class RetryPolicy {
   private Duration capped(Duration hint) {
     Duration capped = hint.compareTo(maxDelay) > 0 ? maxDelay : hint;
     return capped.isNegative() ? Duration.ZERO : capped;
-  }
-
-  /**
-   * Returns a copy of this policy that also declines a {@link CircuitOpenException}, for a retry
-   * placed round a circuit breaker: once the circuit turns an attempt away, the retry stops.
-   *
-   * @return a new RetryPolicy that does not retry a {@link CircuitOpenException}
-   */
-  RetryPolicy stoppingAtOpenCircuit() {
-    Predicate<Throwable> retries = retryPredicate;
-    return retryIf(ex -> !(ex instanceof CircuitOpenException) && retries.test(ex));
   }
 
   /**

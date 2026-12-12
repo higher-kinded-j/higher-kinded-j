@@ -67,6 +67,7 @@ import javax.lang.model.util.SimpleAnnotationValueVisitor14;
 import javax.lang.model.util.Types;
 import javax.tools.JavaFileObject;
 import javax.tools.StandardLocation;
+import org.higherkindedj.optics.processing.internal.WrittenType;
 
 /**
  * Shared utility methods for the annotation processors in the optics module, and for generator
@@ -1976,7 +1977,7 @@ public final class ProcessorUtils {
       // one searching between the class value and its bound, before the class it looks for, and
       // fails the generated file there. Asking it first would throw where it completes the type;
       // reading each kind completes nothing.
-      return partsOf(classType).noneMatch(part -> part.getKind() == TypeKind.ERROR)
+      return WrittenType.partsOf(classType).noneMatch(part -> part.getKind() == TypeKind.ERROR)
           && searchFor(classType, literal)
               .flatMap(ClassSearch::firstMet)
               .filter(met -> met.getKind() == TypeKind.ERROR)
@@ -1997,24 +1998,6 @@ public final class ProcessorUtils {
                 argument instanceof WildcardType wildcard
                     && wildcard.getExtendsBound() == null
                     && wildcard.getSuperBound() == null);
-  }
-
-  /** A type and every type it is written with: its arguments, their bounds and components. */
-  private static Stream<TypeMirror> partsOf(TypeMirror type) {
-    // Dispatched on the kind, as the naming walk is, not on the interface a mirror implements.
-    Stream<TypeMirror> inner =
-        switch (type.getKind()) {
-          case DECLARED, ERROR ->
-              ((DeclaredType) type).getTypeArguments().stream().map(TypeMirror.class::cast);
-          case ARRAY -> Stream.of(((ArrayType) type).getComponentType());
-          case WILDCARD ->
-              Stream.of(
-                      ((WildcardType) type).getExtendsBound(),
-                      ((WildcardType) type).getSuperBound())
-                  .filter(Objects::nonNull);
-          default -> Stream.empty();
-        };
-    return Stream.concat(Stream.of(type), inner.flatMap(ProcessorUtils::partsOf));
   }
 
   /**

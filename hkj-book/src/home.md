@@ -9,6 +9,7 @@
 
 <div style="text-align: center;">
   <a href="https://github.com/higher-kinded-j/higher-kinded-j"><img src="https://img.shields.io/badge/code-blue?logo=github" alt="Static Badge"></a>
+  <a href="https://github.com/higher-kinded-j/higher-kinded-j" title="Star Higher-Kinded-J on GitHub"><img src="https://img.shields.io/github/stars/higher-kinded-j/higher-kinded-j?style=social&label=Star" alt="Star Higher-Kinded-J on GitHub"></a>
   <a href="https://codecov.io/gh/higher-kinded-j/higher-kinded-j"><img src="https://img.shields.io/codecov/c/github/higher-kinded-j/higher-kinded-j?token=VR0K0ZEDHD" alt="Codecov"></a>
   <a href="https://central.sonatype.com/artifact/io.github.higher-kinded-j/hkj-core"><img src="https://img.shields.io/maven-central/v/io.github.higher-kinded-j/hkj-core?label=maven-central" alt="Maven Central Version"></a>
   <a href="https://central.sonatype.com/repository/maven-snapshots/io/github/higher-kinded-j/hkj-core/"><img src="https://img.shields.io/maven-metadata/v?metadataUrl=https%3A%2F%2Fcentral.sonatype.com%2Frepository%2Fmaven-snapshots%2Fio%2Fgithub%2Fhigher-kinded-j%2Fhkj-core%2Fmaven-metadata.xml&label=snapshot&color=green" alt="Latest Snapshot"></a>
@@ -214,7 +215,7 @@ VResultPath<OrderError, Reservation> guarded =
             () -> OrderError.SystemError.timeout("inventory", Duration.ofSeconds(5)));
 ```
 
-Only a `SystemError` is retried; a business `Left` such as an out-of-stock decision is a value on the failure track and passes straight through. The same `withRetry` / `withTimeout` / `withCircuitBreaker` / `withBulkhead` chain on `IOPath`, `VTaskPath` and `VResultPath` alike. See [Resilience Patterns](resilience/ch_intro.md).
+Only a `SystemError` is retried; a business `Left` such as an out-of-stock decision is a value on the failure track and passes straight through. The same `withCircuitBreaker` / `withRetry` / `withBulkhead` / `withTimeout` chain, written innermost first as [The Correct Order](resilience/combined.md#the-correct-order) explains, works on `IOPath`, `VTaskPath` and `VResultPath` alike. See [Resilience Patterns](resilience/ch_intro.md).
 ~~~
 
 **[Explore the Effect Path API →](effect/ch_intro.md)**
@@ -371,7 +372,7 @@ Underneath it all: a simulation of higher-kinded types by defunctionalisation, s
 
 ## Path Types at a Glance
 
-Twenty-one Path types share one vocabulary. Most applications start with `EitherPath` (typed errors), `MaybePath` (absence), `ValidationPath` (every error at once) and `IOPath` (deferred effects), and reach for the rest as a need appears. The lazy carriers (`IOPath`, `VTaskPath`, `VResultPath`) additionally chain **[path-native resilience](resilience/ch_intro.md)** (`withRetry` / `withTimeout` / `withCircuitBreaker` / `withBulkhead`) that treats a business `Left` as a value, never as a failure to retry.
+Twenty-one Path types share one vocabulary. Most applications start with `EitherPath` (typed errors), `MaybePath` (absence), `ValidationPath` (every error at once) and `IOPath` (deferred effects), and reach for the rest as a need appears. The lazy carriers (`IOPath`, `VTaskPath`, `VResultPath`) additionally chain **[path-native resilience](resilience/ch_intro.md)** (`withCircuitBreaker` / `withRetry` / `withBulkhead` / `withTimeout`) that treats a business `Left` as a value, never as a failure to retry.
 
 ~~~admonish note title="All twenty-one Path types" collapsible=true
 | Path Type | When to Reach for It |

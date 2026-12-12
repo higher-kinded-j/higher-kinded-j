@@ -7,7 +7,9 @@ import static org.assertj.core.api.Assertions.*;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
+import org.higherkindedj.hkt.Monoid;
 import org.higherkindedj.hkt.Monoids;
+import org.higherkindedj.hkt.test.fixtures.CountingListMonoid;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -570,6 +572,61 @@ class StreamPathTest {
       StreamPath<Integer> path = StreamPath.empty();
 
       assertThat(path.foldMap(Monoids.integerAddition(), i -> i)).isEqualTo(0);
+    }
+
+    @Test
+    @DisplayName("foldMap() combines through combineAll once, and never calls combine")
+    void foldMapCombinesThroughCombineAll() {
+      CountingListMonoid<Integer> monoid = new CountingListMonoid<>();
+
+      List<Integer> result = StreamPath.fromList(List.of(1, 2, 3)).foldMap(monoid, List::of);
+
+      assertThat(result).containsExactly(1, 2, 3);
+      assertThat(monoid.combineAllCalls()).isEqualTo(1);
+      assertThat(monoid.combineCalls()).isZero();
+    }
+
+    @Test
+    @DisplayName(
+        "foldMap() hands combineAll a view that runs the stream again each time it is read")
+    void foldMapRunsTheStreamForEachRead() {
+      AtomicInteger mapped = new AtomicInteger();
+      Monoid<Integer> readsTwice =
+          new Monoid<>() {
+            @Override
+            public Integer empty() {
+              return 0;
+            }
+
+            @Override
+            public Integer combine(Integer a, Integer b) {
+              return a + b;
+            }
+
+            @Override
+            public Integer combineAll(Iterable<Integer> elements) {
+              int total = 0;
+              for (Integer element : elements) {
+                total += element;
+              }
+              for (Integer element : elements) {
+                total += element;
+              }
+              return total;
+            }
+          };
+
+      Integer result =
+          StreamPath.fromList(List.of(1, 2, 3))
+              .foldMap(
+                  readsTwice,
+                  i -> {
+                    mapped.incrementAndGet();
+                    return i;
+                  });
+
+      assertThat(result).isEqualTo(12);
+      assertThat(mapped).hasValue(6);
     }
 
     @Test

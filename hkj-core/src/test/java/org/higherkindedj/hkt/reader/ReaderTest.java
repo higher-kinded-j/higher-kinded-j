@@ -1167,5 +1167,16 @@ class ReaderTest extends ReaderTestBase {
           .whenRunWith(TEST_CONFIG)
           .produces(DEPTH / 2 + DEPTH / 2 * DEFAULT_MAX_CONNECTIONS);
     }
+
+    @Test
+    @DisplayName("a long chain with asUnit calls in it runs without overflowing the stack")
+    void asUnitInALongChainShouldNotOverflow() {
+      Reader<TestConfig, Unit> reader = Reader.unit();
+      for (int i = 0; i < DEPTH; i++) {
+        reader = reader.flatMap(_ -> Reader.of(TestConfig::url)).asUnit();
+      }
+
+      assertThatReader(reader).whenRunWith(TEST_CONFIG).produces(Unit.INSTANCE);
+    }
   }
 }

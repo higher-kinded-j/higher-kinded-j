@@ -9,6 +9,7 @@
 // That is why spotless excludes src/test/resources/fixtures (see build.gradle.kts).
 
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.TimeoutException;

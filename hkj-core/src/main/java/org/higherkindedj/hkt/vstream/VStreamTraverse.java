@@ -144,6 +144,12 @@ public enum VStreamTraverse implements Traverse<VStreamKind.Witness> {
    * stream. It is a terminal operation that runs all VTasks. This operation is only safe for finite
    * streams.
    *
+   * <p>Unlike the folds over lists and other in-memory structures, this fold does not go through
+   * {@link Monoid#combineAll}: it combines one element at a time as the stream produces them, in
+   * constant memory. For a monoid whose {@code combine} copies, such as {@code Monoids.list()}, or
+   * for {@code Monoids.update()} over a long stream, collect the elements with {@code toList()}
+   * first and fold the list.
+   *
    * @param <A> The type of elements in the stream.
    * @param <M> The Monoidal type to which elements are mapped and combined.
    * @param monoid The {@code Monoid} used to combine the results. Must not be null.

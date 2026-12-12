@@ -11,6 +11,9 @@ package org.higherkindedj.hkt.resilience;
  * <p>It is also thrown when a thread interrupted between attempts stops a retry early. The
  * interrupt status is then set, and {@link #getAttempts()} counts the attempts made.
  *
+ * <p>A retry that stops at, or runs out on, an open circuit's {@link CircuitOpenException} rethrows
+ * that instead.
+ *
  * <h2>Example</h2>
  *
  * <pre>{@code

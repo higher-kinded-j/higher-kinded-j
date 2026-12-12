@@ -24,17 +24,17 @@ import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
-import javax.lang.model.type.ArrayType;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
-import javax.lang.model.type.WildcardType;
 import javax.lang.model.util.ElementFilter;
 import javax.lang.model.util.Elements;
 import org.higherkindedj.optics.annotations.MapField;
 import org.higherkindedj.optics.annotations.MapKey;
 import org.higherkindedj.optics.processing.internal.Diagnostics;
+import org.higherkindedj.optics.processing.internal.HiddenTypes;
 import org.higherkindedj.optics.processing.internal.TypeKey;
+import org.higherkindedj.optics.processing.internal.WrittenType;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
 
 /**
@@ -82,12 +82,18 @@ import org.higherkindedj.optics.processing.util.ProcessorUtils;
  * ProcessorUtils#compiledFromSource}); a type it cannot place is read as a class file. A spec's own
  * declaration is read whatever the compiler says, the spec Gradle's incremental build hands over by
  * name as well as one met in source, so the spec still waits for a type it names itself, and for a
- * blocked spec it nests through a record component or a permitted subtype. Another spec's Impl is
- * the exception once a round has brought it (see {@link #bring}): javac may never resolve one that
- * a class file of this compilation named before a round wrote it, even where a declaration in
- * source names it, so the spec would wait for ever. It is classified against the placeholder
- * instead, as a spec is against a generated type named only inside a record, bean or mix-in it
- * reads.
+ * blocked spec it nests through a record component or a permitted subtype.
+ *
+ * <p>A type a round has brought is the exception, as javac may never resolve one that a class file
+ * of this compilation named before a round wrote it, even where a declaration in source names it
+ * (see {@link HiddenTypes}), so the spec would wait for ever. The spec stops waiting for another
+ * spec's Impl once a round has brought it (see {@link #bring}), and is classified against the
+ * placeholder instead, as a spec is against a generated type named only inside a record, bean or
+ * mix-in read from a class file. Any other type javac hides is one classification cannot do
+ * without: read against the placeholder, the spec would be refused for a reason that is not true.
+ * So the spec does not wait for it, and is refused, saying what javac hides and why (see {@link
+ * #refusedHidden}), unless its processor was first called after the round that brought the type,
+ * where it waits as for a missing class (see {@link HiddenTypes}).
  *
  * <p>The mapping and merge specs a compilation has met are kept here for both processors ({@link
  * #meetMappings}, {@link #meetMerges}), each recording both kinds every round: {@link
@@ -125,7 +131,8 @@ final class WaitingSpecs {
 
   /**
    * A generated Impl, by the module and package it is written into and its simple name: the parts
-   * an unresolved name has to agree with before it is taken for one.
+   * an unresolved name has to agree with before it is taken for one. A root type a round brings is
+   * kept by the same parts (see {@link #bring}).
    */
   private record ImplName(String module, String packageName, String simpleName) {
 
@@ -190,8 +197,9 @@ final class WaitingSpecs {
    * among them. Each processor records them before it asks which specs wait. javac may not resolve
    * such an Impl even so, where a class file of this compilation named it before a round wrote it,
    * as in Gradle's incremental build, so no spec waits for an Impl a round has brought (see {@link
-   * #writtenImpls}). A brought domain or wire type is still waited for: classified against javac's
-   * placeholder for it, the spec would be refused for a reason that is not true.
+   * #writtenImpls}). Nor does one wait for any other type a round has brought that javac still
+   * hides: classified against javac's placeholder for it, the spec would be refused for a reason
+   * that is not true, so it is refused for the true one (see {@link #refusedHidden}).
    */
   static void bring(Elements elements, RoundEnvironment roundEnv) {
     List<ImplName> roots =
@@ -215,12 +223,15 @@ final class WaitingSpecs {
         .collect(Collectors.toUnmodifiableSet());
   }
 
-  /** Those of {@code impls} a round has brought (see {@link #bring}). */
-  private static Set<ImplName> writtenImpls(Elements elements, Set<ImplName> impls) {
-    Set<ImplName> brought;
+  /** The types the compilation's rounds have brought as roots (see {@link #bring}). */
+  private static Set<ImplName> brought(Elements elements) {
     synchronized (BROUGHT) {
-      brought = Set.copyOf(BROUGHT.getOrDefault(elements, Set.of()));
+      return Set.copyOf(BROUGHT.getOrDefault(elements, Set.of()));
     }
+  }
+
+  /** Those of {@code impls} among {@code brought}, the types a round has brought. */
+  private static Set<ImplName> writtenImpls(Set<ImplName> impls, Set<ImplName> brought) {
     return impls.stream().filter(brought::contains).collect(Collectors.toUnmodifiableSet());
   }
 
@@ -242,12 +253,19 @@ final class WaitingSpecs {
   }
 
   /**
-   * The specs that wait this round, and those of them blocked from the registry (see {@link
-   * Waits}). A spec is blocked where its classification would read an unresolved type declared in
-   * source, other than another spec's Impl, and then, until none joins, where it names the domain
-   * or wire type of a mapping spec that is blocked. Specs and the types they name are told apart by
-   * {@link TypeKey}, so a same-named type in another module neither holds a spec back nor lets it
-   * through. A merge spec is never nested, so only a mapping spec passes its blocking on.
+   * The specs that wait this round, those of them blocked from the registry, and the hidden types
+   * each spec reads (see {@link Waits}). A spec is blocked where its classification would read an
+   * unresolved type declared in source, other than another spec's Impl, and then, until none joins,
+   * where it names the domain or wire type of a mapping spec that is blocked. Specs and the types
+   * they name are told apart by {@link TypeKey}, so a same-named type in another module neither
+   * holds a spec back nor lets it through. A merge spec is never nested, so only a mapping spec
+   * passes its blocking on.
+   *
+   * <p>A type javac hides though a round has brought it (see {@link HiddenTypes}) makes no spec
+   * wait, as no round shows it. A spec whose classification would read one is refused in the round
+   * that brings the type (see {@link #refusedHidden}), and never registers. It neither waits nor
+   * blocks, whatever else it reads: no later round would let it generate, and a spec waiting for
+   * its Impl, which never comes, would keep it waiting, unrefused, until the rounds end.
    *
    * <p>A spec's static and private methods are not read, nor are those of an interface it extends:
    * the Impl does not inherit them, so classification never reads what they name.
@@ -269,7 +287,15 @@ final class WaitingSpecs {
       Elements elements, List<TypeElement> mappingSpecs, List<TypeElement> mergeSpecs) {
     Set<ImplName> impls = metImpls(elements);
     Map<TypeKey, Reach> reaches =
-        reachesOf(elements, mappingSpecs, mergeSpecs, impls, writtenImpls(elements, impls));
+        reachesOf(elements, mappingSpecs, mergeSpecs, impls, brought(elements));
+    Map<TypeKey, List<TypeElement>> hidden = new LinkedHashMap<>();
+    reaches.forEach(
+        (key, reach) -> {
+          if (!reach.hidden.isEmpty()) {
+            hidden.put(key, List.copyOf(reach.hidden));
+          }
+        });
+    reaches.keySet().removeAll(hidden.keySet());
     Map<TypeKey, Set<TypeKey>> pairs = pairsOf(elements, mappingSpecs);
     Set<TypeKey> blocked =
         reaches.entrySet().stream()
@@ -297,7 +323,7 @@ final class WaitingSpecs {
             waiting.add(key);
           }
         });
-    return new Waits(waiting, blocked);
+    return new Waits(waiting, blocked, hidden);
   }
 
   /**
@@ -310,13 +336,62 @@ final class WaitingSpecs {
    *     spec nesting it is generated now, naming its Impl, which a later round writes. Its surface
    *     is read then against javac's placeholder for the Impl it waits for, as it was before it
    *     waited for one.
+   * @param hidden the types javac hides (see {@link HiddenTypes}) that each spec's classification
+   *     would read, in the order met, by spec, for each spec reading any. Such a spec neither waits
+   *     nor blocks, and is refused (see {@link #refusedHidden}); it never registers, as javac's
+   *     placeholder for a hidden domain or wire type would pass for any pair a spec nests.
    */
-  record Waits(Set<TypeKey> waiting, Set<TypeKey> blocked) {
+  record Waits(Set<TypeKey> waiting, Set<TypeKey> blocked, Map<TypeKey, List<TypeElement>> hidden) {
 
     Waits {
       waiting = Set.copyOf(waiting);
       blocked = Set.copyOf(blocked);
+      hidden =
+          hidden.entrySet().stream()
+              .collect(
+                  Collectors.toUnmodifiableMap(
+                      Map.Entry::getKey, entry -> List.copyOf(entry.getValue())));
     }
+
+    /** The specs no spec may nest this round: the blocked ones, and those reading a hidden type. */
+    Set<TypeKey> unregistered() {
+      return Stream.concat(blocked.stream(), hidden.keySet().stream())
+          .collect(Collectors.toUnmodifiableSet());
+    }
+  }
+
+  /**
+   * Refuses a spec whose classification would read a type javac hides from the processors though a
+   * round brought it (see {@link HiddenTypes}): its domain, its wire, a merge's source or target,
+   * an interface it extends, or a type one of those or the spec names in source. Classified against
+   * javac's placeholder, which shows neither supertypes nor methods and passes for any type, the
+   * spec would be refused for a reason that is not true, or given an Impl that does not compile.
+   * Each hidden type is reported with the spec named in full, as one Gradle hands over by name is
+   * read from its class file, which gives it no position.
+   *
+   * @param messager where the refusal goes
+   * @param tag the annotation the spec carries, as the refusal names it
+   * @param elements the compilation's element utilities
+   * @param spec a spec that does not wait
+   * @param waits the round's waits, as {@link #among} answered them
+   * @return true where the spec is refused, and is not to be classified
+   */
+  static boolean refusedHidden(
+      Messager messager, String tag, Elements elements, TypeElement spec, Waits waits) {
+    List<TypeElement> hidden = waits.hidden().getOrDefault(TypeKey.of(elements, spec), List.of());
+    for (TypeElement type : hidden) {
+      Diagnostics.error(
+          messager,
+          spec,
+          tag,
+          "the Impl of '" + spec.getQualifiedName() + "' cannot be generated in this compilation.",
+          "The spec names, or reads through a type it names, '"
+              + type.getQualifiedName()
+              + "', and javac shows annotation processors none of its supertypes or methods. "
+              + HiddenTypes.BECAUSE,
+          HiddenTypes.fix("the spec", type));
+    }
+    return !hidden.isEmpty();
   }
 
   /**
@@ -343,8 +418,9 @@ final class WaitingSpecs {
       return;
     }
     Set<ImplName> impls = metImpls(elements);
-    Set<ImplName> written = writtenImpls(elements, impls);
-    Map<TypeKey, Reach> reaches = reachesOf(elements, mappingSpecs, mergeSpecs, impls, written);
+    Set<ImplName> brought = brought(elements);
+    Set<ImplName> written = writtenImpls(impls, brought);
+    Map<TypeKey, Reach> reaches = reachesOf(elements, mappingSpecs, mergeSpecs, impls, brought);
     Map<TypeKey, List<TypeElement>> named =
         implsNamed(
             elements,
@@ -496,17 +572,17 @@ final class WaitingSpecs {
       List<TypeElement> mappingSpecs,
       List<TypeElement> mergeSpecs,
       Set<ImplName> impls,
-      Set<ImplName> written) {
+      Set<ImplName> brought) {
     Map<TypeKey, Reach> reaches = new LinkedHashMap<>();
     for (TypeElement spec : mappingSpecs) {
-      Reach reach = new Reach(elements, ImplName.of(elements, spec), impls, written);
+      Reach reach = new Reach(elements, ImplName.of(elements, spec), impls, brought);
       reach.declaration(spec);
       reach.values(spec);
       reach.sides(spec);
       reaches.put(TypeKey.of(elements, spec), reach);
     }
     for (TypeElement spec : mergeSpecs) {
-      Reach reach = new Reach(elements, ImplName.of(elements, spec), impls, written);
+      Reach reach = new Reach(elements, ImplName.of(elements, spec), impls, brought);
       reach.declaration(spec);
       ElementFilter.methodsIn(spec.getEnclosedElements()).stream()
           .filter(WaitingSpecs::inherited)
@@ -559,14 +635,15 @@ final class WaitingSpecs {
 
   /**
    * What one spec's classification reads, as far as a later round can still change it: whether any
-   * of it is unresolved, the unresolved names it waits for, and every type it names, which is how a
-   * spec nesting a waiting one is found.
+   * of it is unresolved, the unresolved names it waits for, the types javac hides, which no round
+   * can change, and every type it names, which is how a spec nesting a waiting one is found.
    */
   private static final class Reach {
 
     private final Elements elements;
     private final ImplName own;
     private final Set<ImplName> impls;
+    private final Set<ImplName> brought;
     private final Set<ImplName> written;
     private final Set<TypeKey> names = new HashSet<>();
     private final Set<TypeKey> opened = new HashSet<>();
@@ -578,7 +655,16 @@ final class WaitingSpecs {
     /** Each unresolved type it names, read as the Impl it would be, its own Impl aside. */
     private final Set<Awaited> awaited = new LinkedHashSet<>();
 
-    /** Whether it names anything unresolved but its own Impl and those a round has brought. */
+    /**
+     * Each type javac hides that it names (see {@link HiddenTypes}), by the top-level type a
+     * processor writes, an Impl a round has brought aside.
+     */
+    private final Set<TypeElement> hidden = new LinkedHashSet<>();
+
+    /**
+     * Whether it names anything unresolved but its own Impl, those a round has brought and the
+     * types javac hides.
+     */
     private boolean unresolved;
 
     /**
@@ -593,13 +679,14 @@ final class WaitingSpecs {
     /**
      * @param own the Impl the spec is generated as
      * @param impls the Impl of every spec the compilation has met
-     * @param written those a round has brought (see {@link #writtenImpls})
+     * @param brought the types the compilation's rounds have brought as roots
      */
-    Reach(Elements elements, ImplName own, Set<ImplName> impls, Set<ImplName> written) {
+    Reach(Elements elements, ImplName own, Set<ImplName> impls, Set<ImplName> brought) {
       this.elements = elements;
       this.own = own;
       this.impls = impls;
-      this.written = written;
+      this.brought = brought;
+      this.written = writtenImpls(impls, brought);
     }
 
     /**
@@ -756,35 +843,34 @@ final class WaitingSpecs {
 
     /**
      * One type as written in the declaration {@code site}: unresolved if any part of it is, its
-     * enclosing type included, naming every declared type in it.
+     * enclosing type included, naming every declared type in it. A part javac hides is not
+     * unresolved, as no round resolves it, and is kept apart (see {@link #hidden}).
+     *
+     * <p>An unresolved part is not opened: what is written inside it is read once it resolves, as
+     * classification would read it. Named sooner, a type written there would block the spec with a
+     * blocked spec mapping that type, though the spec waits for that part alone, or, where the part
+     * is its own Impl, for nothing.
      */
     private void type(TypeMirror mirror, Element site) {
-      switch (mirror.getKind()) {
-        case ERROR -> {
-          Awaited name = awaitedAs(mirror, site);
-          if (!exempt(name)) {
-            unresolved = true;
-            blocked |= inSides || !anImpl(name);
-            awaited.add(name);
-          }
+      WrittenType.partsOf(mirror, part -> part.getKind() != TypeKind.ERROR)
+          .forEach(part -> part(part, site));
+    }
+
+    /** One part of a type written in {@code site} (see {@link WrittenType#partsOf}). */
+    private void part(TypeMirror part, Element site) {
+      if (part.getKind() == TypeKind.ERROR) {
+        Awaited name = awaitedAs(part, site);
+        boolean exempt = exempt(name);
+        Optional<TypeElement> hides =
+            exempt ? Optional.empty() : HiddenTypes.hiding(part, this::broughtByARound);
+        hides.ifPresent(hidden::add);
+        if (!exempt && hides.isEmpty()) {
+          unresolved = true;
+          blocked |= inSides || !anImpl(name);
+          awaited.add(name);
         }
-        case DECLARED -> {
-          DeclaredType declared = (DeclaredType) mirror;
-          names.add(key(declared.asElement()));
-          declared.getTypeArguments().forEach(argument -> type(argument, site));
-          type(declared.getEnclosingType(), site);
-        }
-        case ARRAY -> type(((ArrayType) mirror).getComponentType(), site);
-        case WILDCARD -> {
-          WildcardType wildcard = (WildcardType) mirror;
-          Stream.of(wildcard.getExtendsBound(), wildcard.getSuperBound())
-              .filter(Objects::nonNull)
-              .forEach(bound -> type(bound, site));
-        }
-        default -> {
-          // A primitive, void or none resolves by construction, and a type variable's bounds are
-          // read from its declaration.
-        }
+      } else if (part.getKind() == TypeKind.DECLARED) {
+        names.add(key(((DeclaredType) part).asElement()));
       }
     }
 
@@ -797,6 +883,15 @@ final class WaitingSpecs {
      */
     private boolean exempt(Awaited name) {
       return name.standsFor(own) || written.contains(name.name());
+    }
+
+    /** Whether a round has brought a top-level type as a root (see {@link #bring}). */
+    private boolean broughtByARound(TypeElement type) {
+      return brought.contains(
+          new ImplName(
+              TypeKey.moduleOf(elements, type),
+              elements.getPackageOf(type).getQualifiedName().toString(),
+              type.getSimpleName().toString()));
     }
 
     /** Whether an unresolved name is a spec's Impl, by its simple name where javac left it so. */

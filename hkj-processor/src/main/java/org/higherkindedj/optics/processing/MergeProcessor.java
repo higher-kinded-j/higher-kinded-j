@@ -111,7 +111,8 @@ public class MergeProcessor extends AbstractProcessor {
   /**
    * Processes the merges that can be classified this round: a merge naming a type another processor
    * has not written yet, or another spec's Impl, waits for the round that brings it, and so does a
-   * merge nesting a mapping waiting for such a type (see {@link WaitingSpecs}).
+   * merge nesting a mapping waiting for such a type (see {@link WaitingSpecs}). A merge reading a
+   * type javac hides is refused (see {@link WaitingSpecs#refusedHidden}).
    */
   @Override
   public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
@@ -153,12 +154,16 @@ public class MergeProcessor extends AbstractProcessor {
     // Nested fills resolve against the compilation's @GenerateMapping specs and the classpath index
     // (shared scan).
     List<MappingProcessor.RegisteredSpec> registry =
-        MappingProcessor.scanRegistry(processingEnv, mappings, merges.getFirst(), waits.blocked());
+        MappingProcessor.scanRegistry(
+            processingEnv, mappings, merges.getFirst(), waits.unregistered());
     for (TypeKey merge : List.copyOf(unprocessed)) {
       if (!waits.waiting().contains(merge)) {
         unprocessed.remove(merge);
-        ImplConstants.check(processingEnv, merge.in(elements), TAG);
-        processSpec(merge.in(elements), registry);
+        if (!WaitingSpecs.refusedHidden(
+            processingEnv.getMessager(), TAG, elements, merge.in(elements), waits)) {
+          ImplConstants.check(processingEnv, merge.in(elements), TAG);
+          processSpec(merge.in(elements), registry);
+        }
       }
     }
     return true;

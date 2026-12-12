@@ -527,11 +527,7 @@ public final class NonDetPath<A> implements Chainable<NonDetPath<?>, A> {
   public <M> M foldMap(Monoid<M> monoid, Function<? super A, ? extends M> f) {
     Objects.requireNonNull(monoid, "monoid must not be null");
     Objects.requireNonNull(f, "f must not be null");
-    M result = monoid.empty();
-    for (A a : list) {
-      result = monoid.combine(result, f.apply(a));
-    }
-    return result;
+    return monoid.combineMapped(list, f);
   }
 
   /**
