@@ -61,7 +61,7 @@ class MapReturnsPathCheckerTest {
     assertThat(c).hadWarningContaining("map() here nests the effect");
     assertThat(c).hadWarningContaining("use");
     assertThat(c).hadWarningContaining("via()");
-    assertThat(c).hadWarningContaining("effect/compiler_errors.html");
+    assertThat(c).hadWarningContaining("effect/compiler_errors.html#map-nests-effect");
   }
 
   @Nested

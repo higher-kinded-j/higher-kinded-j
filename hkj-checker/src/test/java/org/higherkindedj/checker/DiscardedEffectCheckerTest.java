@@ -56,7 +56,7 @@ class DiscardedEffectCheckerTest {
                   """));
       assertThat(c).failed();
       assertThat(c).hadErrorContaining("IOPath is built but never used");
-      assertThat(c).hadErrorContaining("effect/capabilities.html");
+      assertThat(c).hadErrorContaining("effect/capabilities.html#discarded-effect");
     }
 
     @Test
@@ -101,7 +101,8 @@ class DiscardedEffectCheckerTest {
       assertThat(c).failed();
       assertThat(c).hadErrorCount(3);
       assertThat(c).hadErrorContaining("VTask is built but never used");
-      assertThat(c).hadErrorContaining("run(), unsafeRun() or an interpreter");
+      assertThat(c)
+          .hadErrorContaining("unsafeRun() or runSafe(), run() on a VTask, or an interpreter");
     }
 
     @Test

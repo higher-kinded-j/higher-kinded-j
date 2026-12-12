@@ -117,15 +117,21 @@ components is that algebra's `Bound` at the composed type.
 
 ## Writing Programs
 
-Programs use `Bound` instances from the `BoundSet`. The `Function.identity()` continuation
-returns the natural result type directly:
+Programs use `Bound` instances from the `BoundSet`. `@ComposeEffects` generates the `BoundSet`
+record but no factory for it, so build one from the generated `inject` methods, the composed
+functor and each algebra's `boundTo`. The `Function.identity()` continuation returns the natural
+result type directly:
 
+<!-- verify -->
 ```java
-var bounds = PaymentEffectsWiring.boundSet();
+var functor = AppEffectsSupport.functor(ConsoleOpFunctor.instance(), DbOpFunctor.instance());
+var bounds = new AppEffectsSupport.BoundSet(
+    ConsoleOpOps.boundTo(AppEffectsSupport.injectConsole(), functor),
+    DbOpOps.boundTo(AppEffectsSupport.injectDb(), functor));
 var console = bounds.console();
 var db = bounds.db();
 
-Free<ComposedType, String> program =
+Free<EitherFKind.Witness<ConsoleOpKind.Witness, DbOpKind.Witness>, String> program =
     console.readLine(Function.identity())
         .flatMap(name -> db.save(name, Function.identity()));
 ```
@@ -158,13 +164,15 @@ public class IOConsoleInterpreter extends ConsoleOpInterpreter<IOKind.Witness> {
 }
 ```
 
-Interpreters are combined and used with `foldMap`:
+With `consoleInterp` an `IOConsoleInterpreter` and `dbInterp` its database counterpart, combine
+one interpreter for each algebra with `Interpreters.combine`, then fold the program with the
+result:
 
 <!-- verify -->
 ```java
 var interpreter = Interpreters.combine(consoleInterp, dbInterp);
 IO<String> result = IOKindHelper.IO_OP.narrow(
-    program.foldMap(consoleInterp, Instances.monad(io())));
+    program.foldMap(interpreter, Instances.monad(io())));
 ```
 
 ~~~admonish note title="What foldMap Keeps"

@@ -61,7 +61,10 @@ public final class ProgramAnalyser {
   }
 
   /**
-   * Internal recursive traversal of the Free program tree.
+   * Internal traversal of the Free program tree.
+   *
+   * <p>A {@code FlatMapped} or {@code HandleError} node has one visible child, so the spine is
+   * walked in a loop, and a program of any depth does not overflow the stack.
    *
    * @param free the Free node to traverse
    * @param <F> the functor type
@@ -70,31 +73,31 @@ public final class ProgramAnalyser {
    */
   private static <F extends WitnessArity<TypeArity.Unary>, A> ProgramAnalysis traverseTree(
       Free<F, A> free) {
-    return switch (free) {
-      case Free.Pure<F, A> _ -> ProgramAnalysis.EMPTY;
-
-      case Free.Suspend<F, A> _ -> new ProgramAnalysis(1, 0, 0, 0, false);
-
-      case Free.FlatMapped<F, ?, A> fm -> {
-        // Analyse the sub-program (visible spine)
-        ProgramAnalysis subAnalysis = traverseTree(fm.sub());
-        // The continuation is opaque — we cannot inspect it without a value
-        yield subAnalysis.combine(new ProgramAnalysis(0, 0, 0, 1, true));
+    ProgramAnalysis analysis = ProgramAnalysis.EMPTY;
+    Free<F, ?> current = free;
+    while (true) {
+      switch (current) {
+        case Free.Pure<F, ?> _ -> {
+          return analysis;
+        }
+        case Free.Suspend<F, ?> _ -> {
+          return analysis.combine(new ProgramAnalysis(1, 0, 0, 0, false));
+        }
+        case Free.FlatMapped<F, ?, ?> fm -> {
+          // The continuation is opaque: we cannot inspect it without a value
+          analysis = analysis.combine(new ProgramAnalysis(0, 0, 0, 1, true));
+          current = fm.sub();
+        }
+        case Free.HandleError<F, ?, ?> he -> {
+          // Count this as a recovery point; handler is opaque
+          analysis = analysis.combine(new ProgramAnalysis(0, 1, 0, 0, false));
+          current = he.program();
+        }
+        case Free.Ap<F, ?> _ -> {
+          // The Ap node wraps a FreeAp. Count it as a parallel scope, without looking inside.
+          return analysis.combine(new ProgramAnalysis(0, 0, 1, 0, false));
+        }
       }
-
-      case Free.HandleError<F, ?, A> he -> {
-        // Analyse the inner program
-        ProgramAnalysis innerAnalysis = traverseTree(he.program());
-        // Count this as a recovery point; handler is opaque
-        yield innerAnalysis.combine(new ProgramAnalysis(0, 1, 0, 0, false));
-      }
-
-      case Free.Ap<F, A> ap -> {
-        // The Ap node wraps a FreeAp. Count it as a parallel scope.
-        // FreeAp sub-tree analysis could be added by traversing the applicative structure,
-        // but for now we count the Ap node itself.
-        yield new ProgramAnalysis(0, 0, 1, 0, false);
-      }
-    };
+    }
   }
 }

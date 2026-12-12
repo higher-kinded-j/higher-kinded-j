@@ -247,4 +247,38 @@ class ProgramAnalyserTest {
           .isEqualTo("ProgramAnalysis[0 suspend, 0 recovery, 0 parallel, 0 flatMap]");
     }
   }
+
+  @Nested
+  @DisplayName("Stack Safety")
+  class StackSafety {
+
+    // Far deeper than the default thread stack holds when each step nests the previous run
+    private static final int DEPTH = 100_000;
+
+    @Test
+    @DisplayName("analyses a long chain of flatMap calls without overflowing the stack")
+    @SuppressWarnings("migration-nudge") // exercises the Free/Inject primitives directly
+    void analysesLongFlatMapChain() {
+      Free<IdKind.Witness, Integer> program = Free.liftF(new Id<>(0), ID_FUNCTOR);
+      for (int i = 0; i < DEPTH; i++) {
+        program = program.flatMap(x -> Free.pure(x + 1));
+      }
+
+      assertThat(ProgramAnalyser.analyse(program))
+          .isEqualTo(new ProgramAnalysis(1, 0, 0, DEPTH, true));
+    }
+
+    @Test
+    @DisplayName("analyses a long chain of handleError calls without overflowing the stack")
+    @SuppressWarnings("migration-nudge") // exercises the Free/Inject primitives directly
+    void analysesLongHandleErrorChain() {
+      Free<IdKind.Witness, Integer> program = Free.liftF(new Id<>(0), ID_FUNCTOR);
+      for (int i = 0; i < DEPTH; i++) {
+        program = program.handleError(RuntimeException.class, _ -> Free.pure(-1));
+      }
+
+      assertThat(ProgramAnalyser.analyse(program))
+          .isEqualTo(new ProgramAnalysis(1, DEPTH, 0, 0, false));
+    }
+  }
 }

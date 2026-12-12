@@ -68,6 +68,17 @@ class TourPagesTest {
     }
 
     @Test
+    @DisplayName("The step for #try shows a success's value and a failure's message")
+    void tryStep() {
+      assertThat(mvc.get().uri("/steps/4"))
+          .hasStatusOk()
+          .bodyText()
+          .contains("Step 4" + of(), "Reading a Try in a template")
+          .contains("<div class=\"demo\"><dl>")
+          .contains("<dd>7</dd>", "<dd>the notes are not loaded</dd>", "<dd>true</dd>");
+    }
+
+    @Test
     @DisplayName("The last step links back, and not on")
     void lastStep() {
       int last = tour.size();

@@ -36,6 +36,12 @@ public class Tour {
               Maybe.nothing()),
           new Step(
               4,
+              "Reading a Try in a template",
+              "#try.value answers what succeeded, and #try.message the failure's message, each"
+                  + " as a Maybe:",
+              Maybe.just("try")),
+          new Step(
+              5,
               "Asking for a step that is not there",
               "Ask for the step after the last one, below. The controller's Either is a Left,"
                   + " which the starter renders at 404, and htmx 4 swaps that in too.",

@@ -17,5 +17,16 @@
   <dd th:text="${#maybe.isNothing(samples.noNickname)}">true</dd>
 </dl>
 <!--/* ANCHOR_END: maybe_demo */-->
+
+<!--/* ANCHOR: try_demo */-->
+<dl th:fragment="try">
+  <dt><code>#maybe.orElse(#try.value(samples.noteCount), 0)</code></dt>
+  <dd th:text="${#maybe.orElse(#try.value(samples.noteCount), 0)}">7</dd>
+  <dt><code>#maybe.orElse(#try.message(samples.unreadNotes), 'no message')</code></dt>
+  <dd th:text="${#maybe.orElse(#try.message(samples.unreadNotes), 'no message')}">the notes are not loaded</dd>
+  <dt><code>#try.isFailure(samples.unreadNotes)</code></dt>
+  <dd th:text="${#try.isFailure(samples.unreadNotes)}">true</dd>
+</dl>
+<!--/* ANCHOR_END: try_demo */-->
 </body>
 </html>

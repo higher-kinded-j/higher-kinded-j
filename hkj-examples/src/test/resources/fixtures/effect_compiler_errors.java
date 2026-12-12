@@ -13,6 +13,7 @@
 // (see build.gradle.kts).
 
 import org.higherkindedj.hkt.effect.EitherPath;
+import org.higherkindedj.hkt.effect.IOPath;
 import org.higherkindedj.hkt.effect.MaybePath;
 import org.higherkindedj.hkt.effect.Path;
 import org.jspecify.annotations.Nullable;

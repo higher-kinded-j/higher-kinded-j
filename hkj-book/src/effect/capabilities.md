@@ -21,15 +21,15 @@ The **Reference** sub-chapter is lookup material rather than narrative: the type
 
 - **This page** - the capability interface hierarchy that determines which operations each Path type supports.
 - **[Type Conversions](conversions.md)** - the rules for converting between Path types as your needs change.
-- **[Common Compiler Errors](compiler_errors.md)** - the five most common errors with full messages and minimal fixes.
+- **[Common Compiler Errors](compiler_errors.md)** - the most common mistakes, with full messages and minimal fixes.
 - **[Production Readiness](production_readiness.md)** - stack traces, allocation overhead, and stack safety. Honest answers for senior engineers.
 ~~~
 
 ~~~admonish info title="What You'll Learn"
-- The capability interface hierarchy: Composable, Combinable, Chainable, Recoverable, Effectful, and Accumulating
+- The capability interface hierarchy: Composable, Combinable, Chainable, Recoverable, Effectful, Accumulating and Deferred
 - How each capability maps to functional programming concepts (Functor, Applicative, Monad, MonadError)
 - Which operations each capability provides
-- Which Path types implement which capabilities
+- Which Path types implement which capabilities, and which wait until you run them
 - How the family parameter lets the compiler check what each chained step returns
 - Why the layering matters for code that composes correctly
 ~~~
@@ -38,54 +38,46 @@ The **Reference** sub-chapter is lookup material rather than narrative: the type
 
 ## The Hierarchy
 
-```
-┌──────────────────────────────────────────────────────────────────────────────┐
-│                     CAPABILITY HIERARCHY                                     │
-├──────────────────────────────────────────────────────────────────────────────┤
-│                                                                              │
-│                          ┌────────────────┐                                  │
-│                          │   Composable   │  map(), peek()                   │
-│                          │   (Functor)    │  "I can transform what's inside" │
-│                          └───────┬────────┘                                  │
-│                                  │                                           │
-│                          ┌───────┴────────┐                                  │
-│                          │   Combinable   │  zipWith()                       │
-│                          │ (Applicative)  │  "I can merge independent work"  │
-│                          └───────┬────────┘                                  │
-│                                  │                                           │
-│                          ┌───────┴────────┐                                  │
-│                          │   Chainable    │  via(), flatMap(), then()        │
-│                          │    (Monad)     │  "I can sequence dependent work" │
-│                          └───────┬────────┘                                  │
-│                                  │                                           │
-│      ┌───────────────────────────┼───────────────────────────┐               │
-│      │                           │                           │               │
-│ ┌────┴───────┐           ┌───────┴────────┐          ┌───────┴────────┐      │
-│ │ Recoverable│           │   Effectful    │          │  Accumulating  │      │
-│ │(MonadError)│           │     (IO)       │          │  (Validated)   │      │
-│ │            │           │                │          │                │      │
-│ │ "I can     │           │ "I defer until │          │ "I collect all │      │
-│ │  handle    │           │  you're ready" │          │  the problems" │      │
-│ │  failure"  │           │                │          │                │      │
-│ └────────────┘           └────────────────┘          └────────────────┘      │
-│                                                                              │
-└──────────────────────────────────────────────────────────────────────────────┘
+```mermaid
+flowchart TD
+    accTitle: The capability hierarchy
+    accDescr: Composable is the root. Combinable extends Composable, and Chainable extends Combinable. Recoverable and Effectful extend Chainable. Accumulating and Deferred extend Composable directly.
+    COMP["Composable<br/>(Functor)<br/>map, peek"]
+    COMB["Combinable<br/>(Applicative)<br/>zipWith"]
+    CHAIN["Chainable<br/>(Monad)<br/>via, flatMap, then"]
+    REC["Recoverable<br/>(MonadError)<br/>recover, recoverWith,<br/>orElse, mapError"]
+    EFF["Effectful<br/>(IO)<br/>unsafeRun, runSafe,<br/>handleError, guarantee"]
+    ACC["Accumulating<br/>(Validated)<br/>zipWithAccum,<br/>andAlso"]
+    DEF["Deferred<br/>a marker,<br/>no methods"]
+
+    COMP --> COMB --> CHAIN
+    CHAIN --> REC
+    CHAIN --> EFF
+    COMP --> ACC
+    COMP --> DEF
+
+    classDef capability fill:#8caaee,stroke:#1e66f5,color:#232634
+    class COMP,COMB,CHAIN,REC,EFF,ACC,DEF capability
 ```
 
-Each level builds on the previous. A `Chainable` type can do everything a
-`Combinable` can do, plus sequential chaining. The three leaf capabilities,
-Recoverable, Effectful, and Accumulating, represent specialised powers that
-only some types possess.
+Each arrow points from a capability to one that extends it. A `Chainable` type
+can do everything a `Combinable` can, plus sequential chaining. `Recoverable`
+and `Effectful` add to `Chainable`. `Accumulating` and `Deferred`
+extend `Composable` alone: collecting every error needs no chaining, and
+`Deferred` only marks the Paths whose work waits until they are run.
+
+Every capability except `Composable` and `Combinable` is sealed, so only the
+library's Path types implement it.
 
 This isn't arbitrary taxonomy. It's how you avoid calling `recover()` on a
-type that never fails, or `unsafeRun()` on a type that doesn't defer execution.
+type that never fails, or `unsafeRun()` on a type with no side effects to run.
 The compiler catches category errors before they become runtime surprises.
 
 ---
 
 ## The Family Parameter {#the-family-parameter}
 
-Every capability from `Combinable` down takes the implementing Path's
+Every capability from `Combinable` down, and `Accumulating`, takes the implementing Path's
 **family** as its first type parameter, `P`. The family is the Path's own
 class with its value type left open: `MaybePath<?>`, or
 `EitherPath<? extends E, ?>`. It works like `String implements Comparable<String>`,
@@ -165,11 +157,11 @@ surrounding structure.
 
 **The analogy:** A translator. The message changes; the envelope stays sealed.
 
+<!-- verify -->
 ```java
-public interface Composable<A> {
-    <B> Composable<B> map(Function<? super A, ? extends B> f);
-    Composable<A> peek(Consumer<? super A> action);
-}
+// public interface Composable<A>
+<B> Composable<B> map(Function<? super A, ? extends B> mapper);
+Composable<A> peek(Consumer<? super A> consumer);
 ```
 
 Every Path type is Composable. It's the minimum viable capability.
@@ -207,13 +199,11 @@ guidelines; they're guarantees the implementation must honour.
 **The analogy:** A meeting coordinator. Everyone works separately, then results
 are combined at the end. If someone fails to deliver, there's nothing to combine.
 
+<!-- verify -->
 ```java
-public interface Combinable<P, A> extends Composable<A> {
-    <B, C> Combinable<P, C> zipWith(
-        Combinable<? extends P, B> other,
-        BiFunction<? super A, ? super B, ? extends C> f
-    );
-}
+// public interface Combinable<P, A> extends Composable<A>
+<B, C> Combinable<P, C> zipWith(
+    Combinable<? extends P, B> other, BiFunction<? super A, ? super B, ? extends C> combiner);
 ```
 
 ~~~admonish note title="`zipWith3` is not on the capability"
@@ -261,12 +251,11 @@ the previous result.
 **The analogy:** A relay race. Each runner receives the baton from the previous
 and decides what to do next. If someone drops the baton, the race ends there.
 
+<!-- verify -->
 ```java
-public interface Chainable<P, A> extends Combinable<P, A> {
-    <B> Chainable<P, B> via(Function<? super A, ? extends Chainable<? extends P, B>> f);
-    <B> Chainable<P, B> flatMap(Function<? super A, ? extends Chainable<? extends P, B>> f);
-    <B> Chainable<P, B> then(Supplier<? extends Chainable<? extends P, B>> next);
-}
+// public sealed interface Chainable<P, A> extends Combinable<P, A>
+<B> Chainable<P, B> via(Function<? super A, ? extends Chainable<? extends P, B>> mapper);
+<B> Chainable<P, B> then(Supplier<? extends Chainable<? extends P, B>> supplier);
 ```
 
 The `via` method is the workhorse:
@@ -283,17 +272,17 @@ EitherPath<AppError, Invoice> invoice =
 Each step receives the previous result and returns a new Path. The railway
 metaphor applies: success continues forward, failure short-circuits to the end.
 
-`flatMap` is an alias for `via`, the same operation with the traditional name. Use
-whichever reads better in context.
+`flatMap` is a default method that calls `via`: the same operation under its
+traditional name. Use whichever reads better in context.
 
 `then` is for sequencing when you don't need the previous value:
 
 <!-- verify -->
 ```java
 IOPath<Unit> workflow =
-    Path.io(() -> log.info("Starting"))
-        .then(() -> Path.io(() -> initialise()))
-        .then(() -> Path.io(() -> process()));
+    Path.ioRunnable(() -> log.info("Starting"))
+        .then(() -> Path.ioRunnable(() -> initialise()))
+        .then(() -> Path.ioRunnable(() -> process()));
 ```
 
 ### The Monad Laws
@@ -315,16 +304,15 @@ success track.
 **The analogy:** A safety net. If you fall, something catches you. You might
 climb back up, or you might stay down, but the fall doesn't have to be fatal.
 
+<!-- verify -->
 ```java
-public interface Recoverable<P, E, A> extends Chainable<P, A> {
-    Recoverable<P, E, A> recover(Function<? super E, ? extends A> handler);
-    Recoverable<P, E, A> recoverWith(
-        Function<? super E, ? extends Recoverable<? extends P, ? extends E, A>> handler
-    );
-    Recoverable<P, E, A> orElse(
-        Supplier<? extends Recoverable<? extends P, ? extends E, A>> alternative);
-    <F> Recoverable<?, F, A> mapError(Function<? super E, ? extends F> f);
-}
+// public sealed interface Recoverable<P, E, A> extends Chainable<P, A>
+Recoverable<P, E, A> recover(Function<? super E, ? extends A> recovery);
+Recoverable<P, E, A> recoverWith(
+    Function<? super E, ? extends Recoverable<? extends P, ? extends E, A>> recovery);
+Recoverable<P, E, A> orElse(
+    Supplier<? extends Recoverable<? extends P, ? extends E, A>> alternative);
+<E2> Recoverable<?, E2, A> mapError(Function<? super E, ? extends E2> mapper);
 ```
 
 Different Path types have different notions of "error":
@@ -358,28 +346,30 @@ which tells you something about the general state of affairs in software.
 
 ## Effectful (IO)
 
-**What it means:** The computation is deferred until you explicitly run it.
+**What it means:** The Path runs side effects when you ask it to, and can
+recover from any `Throwable` they throw.
 
-**The analogy:** A written contract. It describes what will happen, but nothing
-happens until someone signs and executes it.
+**The analogy:** A circuit with a breaker. You switch it on when you are ready,
+and a fault trips the breaker instead of burning the house down.
 
+<!-- verify -->
 ```java
-public interface Effectful<P, A> extends Chainable<P, A> {  // sealed, permits IOPath, VTaskPath
-    A unsafeRun();
-    default Try<A> runSafe() {
-        return Try.of(this::unsafeRun);
-    }
-
-    Effectful<P, A> handleError(Function<? super Throwable, ? extends A> recovery);
-    Effectful<P, A> handleErrorWith(
-        Function<? super Throwable, ? extends Effectful<?, A>> recovery);
-    Effectful<P, A> guarantee(Runnable finalizer);
-}
+// public sealed interface Effectful<P, A> extends Chainable<P, A> permits IOPath, VTaskPath
+A unsafeRun();
+Effectful<P, A> handleError(Function<? super Throwable, ? extends A> recovery);
+Effectful<P, A> handleErrorWith(Function<? super Throwable, ? extends Effectful<?, A>> recovery);
+Effectful<P, A> guarantee(Runnable finalizer);
 ```
 
-`IOPath` and `VTaskPath` implement `Effectful`. All other Path types evaluate
-immediately when you call `map` or `via`. With `IOPath`, nothing happens until
-you call `unsafeRun()` or `runSafe()`:
+`runSafe()` runs the Path and returns the outcome as a `Try`. `IOPath` keeps the
+default method, which calls `unsafeRun()`. `VTaskPath` runs its task directly,
+so a checked exception is held as itself rather than wrapped. On both, a null
+result becomes a `Failure` holding a `NullPointerException`, because a `Success`
+always holds a value, and an `Error` is thrown rather than held.
+
+`IOPath` and `VTaskPath` implement `Effectful`, and both are also
+[Deferred](#deferred). With `IOPath`, nothing happens until you call
+`unsafeRun()` or `runSafe()`:
 
 <!-- verify -->
 ```java
@@ -432,23 +422,18 @@ not scattered throughout.
 back the full list. They don't stop at the first issue and declare the review
 complete.
 
+<!-- verify -->
 ```java
-public interface Accumulating<P, E, A> extends Composable<A> {
-    <B, C> Accumulating<P, E, C> zipWithAccum(
-        Accumulating<? extends P, ? extends E, B> other,
-        BiFunction<? super A, ? super B, ? extends C> combiner
-    );
-
-    <B, C, D> Accumulating<P, E, D> zipWith3Accum(
-        Accumulating<? extends P, ? extends E, B> second,
-        Accumulating<? extends P, ? extends E, C> third,
-        Function3<? super A, ? super B, ? super C, ? extends D> combiner
-    );
-
-    Accumulating<P, E, A> andAlso(Accumulating<? extends P, ? extends E, ?> other);
-
-    <B> Accumulating<P, E, B> andThen(Accumulating<? extends P, ? extends E, B> other);
-}
+// public sealed interface Accumulating<P, E, A> extends Composable<A>
+<B, C> Accumulating<P, E, C> zipWithAccum(
+    Accumulating<? extends P, ? extends E, B> other,
+    BiFunction<? super A, ? super B, ? extends C> combiner);
+<B, C, D> Accumulating<P, E, D> zipWith3Accum(
+    Accumulating<? extends P, ? extends E, B> second,
+    Accumulating<? extends P, ? extends E, C> third,
+    Function3<? super A, ? super B, ? super C, ? extends D> combiner);
+Accumulating<P, E, A> andAlso(Accumulating<? extends P, ? extends E, ?> other);
+<B> Accumulating<P, E, B> andThen(Accumulating<? extends P, ? extends E, B> other);
 ```
 
 `ValidationPath` and `EitherOrBothPath` implement `Accumulating`, each
@@ -486,27 +471,143 @@ once is kinder than making users fix them one by one.
 
 ---
 
+## Deferred {#deferred}
+
+**What it means:** Building the Path describes work, and nothing happens until
+the Path is run.
+
+**The analogy:** A recipe card. Adding a step to it cooks nothing.
+
+`Deferred<A>` extends `Composable<A>` and declares no methods. It is a marker
+the [HKJ checker](../tooling/compile_checks.md) reads to tell a deferred Path
+from an eager one. These Paths are deferred: `IOPath`, `VTaskPath`,
+`VResultPath`, `VStreamPath`, `LazyPath`, `ReaderPath`, `WithStatePath`,
+`StreamPath`, `TrampolinePath` and `FreePath`.
+
+Most of the other Paths, such as `MaybePath`, `EitherPath` and `ListPath`, are
+eager. They hold a value that already exists, so `map` and `via` run their
+function at once:
+
+<!-- verify -->
+```java
+MaybePath<Integer> eager = Path.just(1).map(v -> audit(v));      // audit has already run
+IOPath<Integer> deferred = Path.io(() -> 1).map(v -> audit(v));  // audit has not run
+```
+
+Three Paths are neither marked `Deferred` nor eager in that simple way.
+`CompletableFuturePath` is not deferred, because its future is already running
+when the Path is made. Its `map` and `via` run their function once the future
+completes: at once on a completed future, later on one still running.
+`GenericPath` defers or not according to the type it wraps. `FreeApPath`'s
+steps wait for `foldMap`, as `FreePath`'s do, but it is not `Deferred`, so the
+checker does not see one that is dropped.
+
+### A deferred Path built and dropped {#discarded-effect}
+
+<!-- The HKJ checker's discarded-effect error links to this section: keep its id. -->
+
+A deferred Path, or a `VTask`, written as a statement on its own does nothing.
+It describes work, and the description is thrown away:
+
+<!-- verify -->
+```java
+Path.ioRunnable(() -> log.info("Order placed"));  // built and dropped: nothing is logged
+```
+
+With the build plugin, the HKJ checker's `discarded-effect` check stops the
+build here: "This IOPath is built but never used: it describes work that has not
+run." A call such as `ref.set(7)`, which builds a `VTask`, draws the same error.
+
+The usual fix is to make the work part of the Path you return, so it runs when
+that Path runs:
+
+<!-- verify -->
+```java
+IOPath<Invoice> issued =
+    Path.ioRunnable(() -> log.info("Issuing an invoice"))
+        .then(() -> Path.io(() -> issueInvoice()));  // the log runs when issued runs
+```
+
+Where the program meets the outside world, run it instead:
+
+<!-- verify -->
+```java
+Path.ioRunnable(() -> log.info("Order placed")).unsafeRun();  // logged now
+```
+
+Assigning the Path to a variable also quiets the check, but the work still
+waits for something to run it. So does `run()` on an `IOPath` or a
+`VTaskPath`, which returns the underlying `IO` or `VTask` without running it.
+Each deferred Path runs this way:
+
+| Path | Runs with |
+|------|-----------|
+| `IOPath`, `VTaskPath` | `unsafeRun()` or `runSafe()` |
+| `VResultPath` | `unsafeRun()`, which returns an `Either` |
+| `VStreamPath` | `toList()`, then `unsafeRun()` on the `VTaskPath` it returns |
+| `StreamPath` | `toList()`; `run()` returns a Java `Stream`, which runs at its terminal operation |
+| `LazyPath` | `get()` |
+| `ReaderPath` | `run(environment)` |
+| `WithStatePath` | `run(initialState)` |
+| `TrampolinePath` | `run()` |
+| `FreePath` | `foldMap(interpreter, monad)`, then the target monad's own run, if it has one |
+| `VTask` | `run()` or `runSafe()` |
+
+`foldMap` interprets a `FreePath` into the target monad and goes no further.
+Into an eager monad such as `Id`, the work happens as it interprets. Into `IO`,
+the `GenericPath` it returns holds an `IO` that has not run:
+`IOKindHelper.IO_OP.unsafeRunSync(interpreted.runKind())` runs it, as
+[Running Programs](path_free.md#running-programs) shows.
+
+An eager Path dropped the same way has already done its work and loses only its
+result, so the check leaves it alone.
+
+---
+
 ## Which Capabilities Each Path Type Has
 
-| Path Type | Composable | Combinable | Chainable | Recoverable | Effectful | Accumulating |
-|-----------|:----------:|:----------:|:---------:|:-----------:|:---------:|:------------:|
-| MaybePath | ✓ | ✓ | ✓ | ✓ | · | · |
-| EitherPath | ✓ | ✓ | ✓ | ✓ | · | · |
-| TryPath | ✓ | ✓ | ✓ | ✓ | · | · |
-| IOPath | ✓ | ✓ | ✓ | · | ✓ | · |
-| ValidationPath | ✓ | ✓ | ✓ | ✓ | · | ✓ |
-| IdPath | ✓ | ✓ | ✓ | · | · | · |
-| OptionalPath | ✓ | ✓ | ✓ | · | · | · |
-| GenericPath | ✓ | ✓ | ✓ | * | · | · |
+Every Path is `Composable` and `Combinable`, and every Path but `FreeApPath` is
+`Chainable`. The rest vary:
 
-\* `GenericPath` recovery depends on the underlying monad.
+| Path | Recoverable | Effectful | Accumulating | Deferred |
+|------|:-----------:|:---------:|:------------:|:--------:|
+| `MaybePath` | ✓ | · | · | · |
+| `EitherPath` | ✓ | · | · | · |
+| `TryPath` | ✓ | · | · | · |
+| `ValidationPath` | ✓ | · | ✓ | · |
+| `EitherOrBothPath` | ✓ | · | ✓ | · |
+| `IOPath` | · | ✓ | · | ✓ |
+| `VTaskPath` | · | ✓ | · | ✓ |
+| `VResultPath` | ✓ | · | · | ✓ |
+| `CompletableFuturePath` | ✓ | · | · | · |
+| `IdPath` | · | · | · | · |
+| `OptionalPath` | · | · | · | · |
+| `LazyPath` | · | · | · | ✓ |
+| `ReaderPath` | · | · | · | ✓ |
+| `WithStatePath` | · | · | · | ✓ |
+| `WriterPath` | · | · | · | · |
+| `ListPath` | · | · | · | · |
+| `NonDetPath` | · | · | · | · |
+| `StreamPath` | · | · | · | ✓ |
+| `VStreamPath` | · | · | · | ✓ |
+| `TrampolinePath` | · | · | · | ✓ |
+| `FreePath` | · | · | · | ✓ |
+| `FreeApPath` | · | · | · | · |
+| `GenericPath` | · | · | · | · |
 
-Note that `IdPath` lacks `Recoverable`; it cannot fail, so recovery is
-meaningless. `IOPath` lacks `Recoverable` but has `Effectful`, which includes
-its own error handling via `handleError`. `OptionalPath` lacks `Recoverable`
-too; an empty value is not an error, so it falls back with `orElsePath`
-rather than recovering. These aren't omissions; they're
-the type system being honest about what makes sense.
+Where a Path lacks a capability you might expect, it has a reason and a way
+round:
+
+| Path | Lacks | Because | Instead |
+|------|-------|---------|---------|
+| `IdPath` | `Recoverable` | It cannot fail | Nothing to recover from |
+| `IOPath`, `VTaskPath` | `Recoverable` | Their failure is any `Throwable` | `Effectful`'s `handleError` and `handleErrorWith`; `VTaskPath` also has `mapError` and `catching` |
+| `OptionalPath` | `Recoverable` | An empty value is not an error | `orElsePath` |
+| `FreeApPath` | `Chainable` | Its steps are independent | `zipWith` |
+| `GenericPath` | `Recoverable` | Whether it fails depends on the type it wraps | Its own `recover`, `recoverWith` and `mapError`, which throw `UnsupportedOperationException` unless it was built with a `MonadError` |
+
+These aren't omissions; they're the type system being honest
+about what makes sense.
 
 ---
 
@@ -515,11 +616,12 @@ the type system being honest about what makes sense.
 | Capability | What It Adds | Key Operations |
 |------------|--------------|----------------|
 | **Composable** | Transform values | `map`, `peek` |
-| **Combinable** | Merge independent work | `zipWith`, `zipWith3` |
+| **Combinable** | Merge independent work | `zipWith` |
 | **Chainable** | Sequence dependent work | `via`, `flatMap`, `then` |
 | **Recoverable** | Handle failure | `recover`, `recoverWith`, `mapError`, `orElse` |
-| **Effectful** | Defer execution | `unsafeRun`, `runSafe`, `handleError`, `guarantee` |
+| **Effectful** | Run side effects, recover from any `Throwable` | `unsafeRun`, `runSafe`, `handleError`, `guarantee` |
 | **Accumulating** | Collect all errors | `zipWithAccum`, `andAlso` |
+| **Deferred** | Wait until run | None: a marker |
 
 The hierarchy is designed so you can write code at the appropriate level of
 abstraction. If `map` suffices, use `map`. Reach for `via` only when you need

@@ -87,7 +87,8 @@ class ErrorTypeMismatchCheckerTest {
               "Error type mismatch in via(): the chain is typed on NotFound, and this step fails"
                   + " with OrderError. Type the chain on OrderError where it is typed: write"
                   + " findUser(...).<OrderError>mapError(e -> e).");
-      assertThat(c).hadWarningContaining("effect/compiler_errors.html");
+      assertThat(c)
+          .hadWarningContaining("effect/compiler_errors.html#a-chain-typed-on-one-variant");
     }
 
     @Test

@@ -126,13 +126,13 @@ public final class TreesBook {
             "tools", List.of("garden"));
 
     Fold<String, String> descendants =
-        TreeTraversals.reachable(code -> code, code -> childCodes.getOrDefault(code, List.of()));
+        TreeTraversals.reachable(code -> childCodes.getOrDefault(code, List.of()));
 
     List<String> everything = descendants.getAll("all");
     // all, garden, tools, seeds, home: the step from "tools" back to "garden" is skipped
 
     Fold<String, String> children =
-        TreeTraversals.reachable(code -> code, code -> childCodes.getOrDefault(code, List.of()), 1);
+        TreeTraversals.reachable(code -> childCodes.getOrDefault(code, List.of()), 1);
 
     List<String> oneStep = children.getAll("all");
     // all, garden, home
