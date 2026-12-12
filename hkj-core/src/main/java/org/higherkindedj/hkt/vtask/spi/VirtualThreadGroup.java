@@ -57,6 +57,10 @@ final class VirtualThreadGroup<T, R> implements ScopeEngine.Group<T, R> {
     return carrier == null ? ScopedValue.where(key, key.get()) : carrier.where(key, key.get());
   }
 
+  // Subtasks that do little finish within a few microseconds of being forked. Spinning that long
+  // before parking spares the owner a park and a wake-up, which cost more than the subtasks do.
+  private static final int JOIN_SPINS = 200;
+
   private final Joiner<? super T, ? extends R> joiner;
   private final Thread owner = Thread.currentThread();
   private final @Nullable String name;
@@ -123,6 +127,9 @@ final class VirtualThreadGroup<T, R> implements ScopeEngine.Group<T, R> {
       throw new IllegalStateException("the group is already joined or closed");
     }
     joined = true;
+    for (int spins = 0; spins < JOIN_SPINS && running.get() > 0; spins++) {
+      Thread.onSpinWait();
+    }
     while (running.get() > 0 && !cancelled.get()) {
       LockSupport.park(this);
       if (Thread.interrupted()) {
