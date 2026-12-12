@@ -64,7 +64,9 @@ class ViaNonPathCheckerTest {
       assertThat(c).failed(); // javac's own "method via cannot be applied" error
       assertThat(c).hadErrorContaining("via() needs a function that returns a Path");
       assertThat(c).hadErrorContaining("returns String");
-      assertThat(c).hadErrorContaining("effect/compiler_errors.html");
+      assertThat(c)
+          .hadErrorContaining(
+              "effect/compiler_errors.html#3-method-via-is-not-applicable-for-the-arguments");
     }
 
     @Test

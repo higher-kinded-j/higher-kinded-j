@@ -6,8 +6,8 @@
 // one that shows the declaration. A snippet that declares its own copy shadows this one, and the
 // processor generates from that instead.
 //
-// The wiring example runs against the payment example in this module's main sources, which is on
-// the gate's classpath: it is the real `PaymentEffectsWiring`, not a stand-in.
+// The wiring example builds the generated `AppEffectsSupport.BoundSet` itself, as a reader does,
+// and the interpreting examples fold the composed program it writes, which `program` holds here.
 //
 // NOTE: imports in a fixture serve the snippets it is spliced into. Spotless excludes
 // src/test/resources/fixtures so an "unused import" cleanup cannot break fixtures
@@ -17,7 +17,6 @@ import static org.higherkindedj.hkt.instances.Witnesses.io;
 
 import java.util.Scanner;
 import java.util.function.Function;
-import org.higherkindedj.example.payment.effect.PaymentEffectsWiring;
 import org.higherkindedj.hkt.Kind;
 import org.higherkindedj.hkt.Natural;
 import org.higherkindedj.hkt.Unit;
@@ -121,10 +120,25 @@ class Fixture {
 
   static final String defaultValue = "default";
 
-  static final Free<ConsoleOpKind.Witness, String> program =
+  /** The composed program the "Writing Programs" example builds. */
+  static final Free<EitherFKind.Witness<ConsoleOpKind.Witness, DbOpKind.Witness>, String> program =
+      composedProgram();
+
+  static final Free<ConsoleOpKind.Witness, String> riskyOperation =
       Free.liftF(
           ConsoleOpKindHelper.CONSOLE_OP.widen(new ConsoleOp.ReadLine<String>(s -> s)),
           ConsoleOpFunctor.instance());
 
-  static final Free<ConsoleOpKind.Witness, String> riskyOperation = program;
+  private static Free<EitherFKind.Witness<ConsoleOpKind.Witness, DbOpKind.Witness>, String>
+      composedProgram() {
+    var functor = AppEffectsSupport.functor(ConsoleOpFunctor.instance(), DbOpFunctor.instance());
+    var bounds =
+        new AppEffectsSupport.BoundSet(
+            ConsoleOpOps.boundTo(AppEffectsSupport.injectConsole(), functor),
+            DbOpOps.boundTo(AppEffectsSupport.injectDb(), functor));
+    return bounds
+        .console()
+        .readLine(Function.identity())
+        .flatMap(name -> bounds.db().save(name, Function.identity()));
+  }
 }
