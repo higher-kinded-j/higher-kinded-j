@@ -14,7 +14,22 @@ import org.higherkindedj.hkt.resilience.CircuitBreaker;
 
 /**
  * Binds the application's {@link CircuitBreaker} and {@link Bulkhead} beans to Micrometer, each
- * tagged {@code name} with its bean name, and reads their own counts when scraped.
+ * tagged {@code name} with its bean name.
+ *
+ * <p>For each circuit breaker:
+ *
+ * <ul>
+ *   <li>{@code hkj.circuit_breaker.state}, a gauge: 0 closed, 1 half-open, 2 open;
+ *   <li>{@code hkj.circuit_breaker.calls}, a counter tagged {@code outcome}: {@code successful},
+ *       {@code failed} or {@code rejected};
+ *   <li>{@code hkj.circuit_breaker.transitions}, a counter of its changes of state.
+ * </ul>
+ *
+ * <p>For each bulkhead, the gauges {@code hkj.bulkhead.active}, the calls running now, and {@code
+ * hkj.bulkhead.available}, the permits free.
+ *
+ * <p>Each meter reads the breaker's or bulkhead's own counts when it is scraped, so this keeps no
+ * counts of its own.
  */
 public class HkjResilienceMetrics implements MeterBinder {
 
