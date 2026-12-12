@@ -7,10 +7,10 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.Callable;
-import java.util.concurrent.StructuredTaskScope;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import org.higherkindedj.hkt.function.Function3;
+import org.higherkindedj.hkt.vtask.spi.ScopeEngine;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -77,21 +77,18 @@ public final class Par {
    * @return A {@code VTask} that produces a {@link Tuple2} containing both results. Never null.
    * @throws NullPointerException if either task is null.
    */
-  @SuppressWarnings("preview")
   public static <A, B> VTask<Tuple2<A, B>> zip(VTask<A> taskA, VTask<B> taskB) {
     Objects.requireNonNull(taskA, "taskA cannot be null");
     Objects.requireNonNull(taskB, "taskB cannot be null");
 
     return () -> {
-      try (var scope = StructuredTaskScope.open()) {
+      try (var scope = ScopeEngine.current().open()) {
         var subtaskA = scope.fork(checked(taskA));
         var subtaskB = scope.fork(checked(taskB));
 
         scope.join();
 
         return new Tuple2<>(subtaskA.get(), subtaskB.get());
-      } catch (StructuredTaskScope.FailedException e) {
-        throw e.getCause();
       }
     };
   }
@@ -111,7 +108,6 @@ public final class Par {
    * @return A {@code VTask} that produces a {@link Tuple3} containing all results. Never null.
    * @throws NullPointerException if any task is null.
    */
-  @SuppressWarnings("preview")
   public static <A, B, C> VTask<Tuple3<A, B, C>> zip3(
       VTask<A> taskA, VTask<B> taskB, VTask<C> taskC) {
     Objects.requireNonNull(taskA, "taskA cannot be null");
@@ -119,7 +115,7 @@ public final class Par {
     Objects.requireNonNull(taskC, "taskC cannot be null");
 
     return () -> {
-      try (var scope = StructuredTaskScope.open()) {
+      try (var scope = ScopeEngine.current().open()) {
         var subtaskA = scope.fork(checked(taskA));
         var subtaskB = scope.fork(checked(taskB));
         var subtaskC = scope.fork(checked(taskC));
@@ -127,8 +123,6 @@ public final class Par {
         scope.join();
 
         return new Tuple3<>(subtaskA.get(), subtaskB.get(), subtaskC.get());
-      } catch (StructuredTaskScope.FailedException e) {
-        throw e.getCause();
       }
     };
   }
@@ -146,7 +140,6 @@ public final class Par {
    * @return A {@code VTask} that produces the combined result. Never null.
    * @throws NullPointerException if any argument is null.
    */
-  @SuppressWarnings("preview")
   public static <A, B, R> VTask<R> map2(
       VTask<A> taskA, VTask<B> taskB, BiFunction<? super A, ? super B, ? extends R> combiner) {
     Objects.requireNonNull(taskA, "taskA cannot be null");
@@ -154,7 +147,7 @@ public final class Par {
     Objects.requireNonNull(combiner, "combiner cannot be null");
 
     return () -> {
-      try (var scope = StructuredTaskScope.open()) {
+      try (var scope = ScopeEngine.current().open()) {
         var subtaskA = scope.fork(checked(taskA));
         var subtaskB = scope.fork(checked(taskB));
 
@@ -162,8 +155,6 @@ public final class Par {
 
         return Objects.requireNonNull(
             combiner.apply(subtaskA.get(), subtaskB.get()), "combiner must not return null");
-      } catch (StructuredTaskScope.FailedException e) {
-        throw e.getCause();
       }
     };
   }
@@ -183,7 +174,6 @@ public final class Par {
    * @return A {@code VTask} that produces the combined result. Never null.
    * @throws NullPointerException if any argument is null.
    */
-  @SuppressWarnings("preview")
   public static <A, B, C, R> VTask<R> map3(
       VTask<A> taskA, VTask<B> taskB, VTask<C> taskC, Function3<A, B, C, R> combiner) {
     Objects.requireNonNull(taskA, "taskA cannot be null");
@@ -192,7 +182,7 @@ public final class Par {
     Objects.requireNonNull(combiner, "combiner cannot be null");
 
     return () -> {
-      try (var scope = StructuredTaskScope.open()) {
+      try (var scope = ScopeEngine.current().open()) {
         var subtaskA = scope.fork(checked(taskA));
         var subtaskB = scope.fork(checked(taskB));
         var subtaskC = scope.fork(checked(taskC));
@@ -202,8 +192,6 @@ public final class Par {
         return Objects.requireNonNull(
             combiner.apply(subtaskA.get(), subtaskB.get(), subtaskC.get()),
             "combiner must not return null");
-      } catch (StructuredTaskScope.FailedException e) {
-        throw e.getCause();
       }
     };
   }
@@ -222,7 +210,6 @@ public final class Par {
    * @throws NullPointerException if {@code tasks} is null or contains null.
    * @throws IllegalArgumentException if {@code tasks} is empty.
    */
-  @SuppressWarnings("preview")
   public static <A> VTask<A> race(List<VTask<A>> tasks) {
     List<VTask<A>> racing = copyOfTasks(tasks);
     if (racing.isEmpty()) {
@@ -231,14 +218,12 @@ public final class Par {
 
     return () -> {
       try (var scope =
-          StructuredTaskScope.open(StructuredTaskScope.Joiner.<A>anySuccessfulResultOrThrow())) {
+          ScopeEngine.current().open(ScopeEngine.Joiner.<A>anySuccessfulResultOrThrow())) {
         for (VTask<A> task : racing) {
           scope.fork(checked(task));
         }
 
         return scope.join();
-      } catch (StructuredTaskScope.FailedException e) {
-        throw e.getCause();
       }
     };
   }
@@ -255,7 +240,6 @@ public final class Par {
    * @return A {@code VTask} that produces an unmodifiable list of all results. Never null.
    * @throws NullPointerException if {@code tasks} is null or contains null.
    */
-  @SuppressWarnings("preview")
   public static <A> VTask<List<A>> all(List<VTask<A>> tasks) {
     List<VTask<A>> forking = copyOfTasks(tasks);
 
@@ -264,8 +248,8 @@ public final class Par {
     }
 
     return () -> {
-      try (var scope = StructuredTaskScope.open()) {
-        List<StructuredTaskScope.Subtask<A>> subtasks = new ArrayList<>(forking.size());
+      try (var scope = ScopeEngine.current().open()) {
+        List<ScopeEngine.Subtask<A>> subtasks = new ArrayList<>(forking.size());
 
         for (VTask<A> task : forking) {
           subtasks.add(scope.fork(checked(task)));
@@ -278,8 +262,6 @@ public final class Par {
           results.add(subtask.get());
         }
         return Collections.unmodifiableList(results);
-      } catch (StructuredTaskScope.FailedException e) {
-        throw e.getCause();
       }
     };
   }
@@ -298,7 +280,6 @@ public final class Par {
    * @return A {@code VTask} that produces an unmodifiable list of all results. Never null.
    * @throws NullPointerException if any argument is null.
    */
-  @SuppressWarnings("preview")
   public static <A extends @Nullable Object, B> VTask<List<B>> traverse(
       List<A> items, Function<A, VTask<B>> f) {
     Objects.requireNonNull(items, "items cannot be null");
@@ -310,8 +291,8 @@ public final class Par {
     }
 
     return () -> {
-      try (var scope = StructuredTaskScope.open()) {
-        List<StructuredTaskScope.Subtask<B>> subtasks = new ArrayList<>(processing.size());
+      try (var scope = ScopeEngine.current().open()) {
+        List<ScopeEngine.Subtask<B>> subtasks = new ArrayList<>(processing.size());
 
         for (A item : processing) {
           VTask<B> task = f.apply(item);
@@ -326,8 +307,6 @@ public final class Par {
           results.add(subtask.get());
         }
         return Collections.unmodifiableList(results);
-      } catch (StructuredTaskScope.FailedException e) {
-        throw e.getCause();
       }
     };
   }

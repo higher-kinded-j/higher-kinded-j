@@ -10,7 +10,6 @@ import java.util.Currency;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.StructuredTaskScope;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.higherkindedj.example.book.optics.cast.Customer;
 import org.higherkindedj.example.book.optics.cast.EmailAddress;
@@ -31,10 +30,10 @@ import org.higherkindedj.hkt.vtask.VTask;
  * href="https://higher-kinded-j.github.io/latest/monads/vtask_scope.html">Structured
  * Concurrency</a> page: quotes from three couriers forked into one {@code Scope} and joined in four
  * ways, an order's stock checked line by line with every shortfall kept, a timeout that cancels a
- * courier that never answers, a scope run again by a retry, and a {@code ScopeJoiner} used with a
- * {@code StructuredTaskScope} opened by hand. The page {@code {{#include}}}s the anchored regions,
- * {@code ScopeBookTest} holds the claims the page makes, and the book's output gate runs {@link
- * #main} against the comments in the regions.
+ * courier that never answers, a scope run again by a retry, and a {@code ScopeJoiner} given to a
+ * {@code Scope}. The page {@code {{#include}}}s the anchored regions, {@code ScopeBookTest} holds
+ * the claims the page makes, and the book's output gate runs {@link #main} against the comments in
+ * the regions.
  */
 public final class ScopeBook {
 
@@ -145,18 +144,6 @@ public final class ScopeBook {
 
   // ANCHOR_END: stock
 
-  // ANCHOR: by_hand
-  static List<BigDecimal> twoQuotesByHand(
-      ScopeJoiner<BigDecimal, List<BigDecimal>> policy, Order order) throws InterruptedException {
-    try (var scope = StructuredTaskScope.open(policy.joiner())) {
-      scope.fork(() -> COURIERS.get(0).quote(order));
-      scope.fork(() -> COURIERS.get(1).quote(order));
-      return scope.join();
-    }
-  }
-
-  // ANCHOR_END: by_hand
-
   public static void main(String[] args) throws InterruptedException {
     // ANCHOR: quote_outcomes
     List<BigDecimal> quotes = allQuotes(COURIERS, ORDER).run();
@@ -219,14 +206,11 @@ public final class ScopeBook {
     // ANCHOR: joiner
     ScopeJoiner<BigDecimal, List<BigDecimal>> everyQuote = ScopeJoiner.allSucceed();
 
-    // The same policy for a Scope, and for the StructuredTaskScope opened by hand
+    // One policy, for any number of scopes
     List<BigDecimal> viaScope =
         Scope.withJoiner(everyQuote).forkAll(quotesFrom(COURIERS, ORDER)).join().run();
     // [7.99, 6.50, 9.20]
-    List<BigDecimal> byHand = twoQuotesByHand(everyQuote, ORDER);
-    // [7.99, 6.50]
     // ANCHOR_END: joiner
     System.out.println(viaScope);
-    System.out.println(byHand);
   }
 }

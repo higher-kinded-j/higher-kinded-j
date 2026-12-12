@@ -57,8 +57,18 @@ val testLocale = providers.gradleProperty("testLocale").orElse("en_GB").get()
 val testLanguage = testLocale.substringBefore('_')
 val testCountry = testLocale.substringAfter('_', "")
 
+// -PscopeEngine=structured runs the suite on the StructuredTaskScope engine, which needs the
+// preview flag; with no property it runs on the default engine, with none.
+val structuredEngine = providers.gradleProperty("scopeEngine").orNull == "structured"
+if (structuredEngine) {
+  dependencies { testRuntimeOnly(project(":hkj-structured-jdk25")) }
+}
+
 tasks.test {
   useJUnitPlatform()
+  if (structuredEngine) {
+    jvmArgs("--enable-preview")
+  }
   finalizedBy(tasks.jacocoTestReport)
   // Headroom for large-N stack-safety stress tests (e.g. 200,000-element traversals).
   maxHeapSize = "1g"

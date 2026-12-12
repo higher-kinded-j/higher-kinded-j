@@ -96,6 +96,11 @@ public final class RequestContext {
    */
   public static final ScopedValue<Instant> DEADLINE = ScopedValue.newInstance();
 
+  static {
+    org.higherkindedj.hkt.propagation.ContextPropagation.register(
+        TRACE_ID, CORRELATION_ID, LOCALE, TENANT_ID, REQUEST_TIME, DEADLINE);
+  }
+
   // ===== HELPER METHODS =====
 
   /**

@@ -81,7 +81,7 @@ Java's `StructuredTaskScope` takes a `Joiner`, which decides when the scope is d
 
 For a fallback that answers when the fast path fails, use `anySucceed`: `firstComplete` takes a failure if it comes first.
 
-The scope is opened on the thread that runs the `VTask`, so its tasks see that thread's `ScopedValue` bindings, such as the [request context](../effect/context_request.md). `named(...)` gives the scope a name, which a thread dump in JSON format shows.
+The scope is opened on the thread that runs the `VTask`, so its tasks see that thread's bindings of every registered `ScopedValue` key, such as the [request context](../effect/context_request.md)'s. [`ContextPropagation.register`](context_scoped.md) adds a key of your own. `named(...)` gives the scope a name, which a thread dump in JSON format shows.
 
 ## Keeping every failure {#keeping-every-failure}
 
@@ -149,27 +149,26 @@ The first attempt fails. The second forks both tasks again and joins only those,
 
 ## A joiner of your own {#a-joiner-of-your-own}
 
-A `ScopeJoiner` is a joining policy on its own: `ScopeJoiner.allSucceed()`, `anySucceed()`, `firstComplete()` and `accumulating(mapper)` match the `Scope` factories. `Scope.withJoiner` takes one, and `ScopeJoiner.joiner()` builds the JDK's `Joiner` for a scope you open yourself. These are the extra imports:
+A `ScopeJoiner` is a joining policy on its own: `ScopeJoiner.allSucceed()`, `anySucceed()`, `firstComplete()` and `accumulating(mapper)` match the `Scope` factories. `Scope.withJoiner` takes one. This is the extra import:
 
 <!-- verify -->
 ```java
-import java.util.concurrent.StructuredTaskScope;
 import org.higherkindedj.hkt.vtask.ScopeJoiner;
 ```
 
-`twoQuotesByHand` opens a scope with a `Joiner` from the policy, as Java's own API asks:
-
-```java
-{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/scope/ScopeBook.java:by_hand}}
-```
-
-The same policy serves a `Scope` and the scope opened by hand:
+One policy serves any number of scopes:
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/scope/ScopeBook.java:joiner}}
 ```
 
-A `ScopeJoiner` holds its configuration, not a scope's state. Each call to `joiner()` returns a new `Joiner`, because a `StructuredTaskScope` needs one that no other scope has used, so one `ScopeJoiner` serves any number of scopes.
+A `ScopeJoiner` holds its configuration, not a scope's state. Each call to `joiner()` returns a new joiner, because a scope needs one that no other scope has used.
+
+The policy also serves a `StructuredTaskScope` you open yourself. That needs the opt-in `hkj-structured-jdk25` module, on JDK 25 with `--enable-preview`, whose `StructuredJoiners.of` gives the JDK's `Joiner`:
+
+```java
+{{#include ../../../hkj-structured-jdk25/src/test/java/org/higherkindedj/structured/StructuredBook.java:by_hand}}
+```
 
 `ScopeJoiner.firstSuccessEither()` races tasks that each give an `Either`. The first `Right` wins and cancels the rest. A `Left` does not end the race; if every task gives one, the join gives a `Left` of all their errors, in fork order. A task that throws is not collected: with no `Right`, the join fails with its exception. [`VResultPath.firstSuccess`](../effect/path_vresult.md#outcome-aware-structured-concurrency) races typed paths through it.
 
@@ -184,7 +183,7 @@ A `ScopeJoiner` holds its configuration, not a scope's state. Each call to `join
 | `joinSafe()`, `joinEither()`, `joinMaybe()` | Give a `VTask` that holds a failure as a `Try`, an `Either` or a `Maybe` |
 | `taskCount()`, `hasTimeout()`, `getTimeout()` | Say how many tasks are forked, and whether a timeout is set |
 | `ScopeJoiner.allSucceed()` and the others, `firstSuccessEither()` | Give a joining policy, for `withJoiner` or a scope you open yourself |
-| `joiner.joiner()` | Gives a new JDK `StructuredTaskScope.Joiner` |
+| `joiner.joiner()` | Gives a new joiner, for one run of one scope |
 
 ## When to use a `Scope` {#when-to-use-a-scope}
 

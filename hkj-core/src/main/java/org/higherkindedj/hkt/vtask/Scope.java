@@ -6,15 +6,14 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-import java.util.concurrent.StructuredTaskScope;
 import java.util.concurrent.TimeoutException;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import org.higherkindedj.hkt.either.Either;
 import org.higherkindedj.hkt.maybe.Maybe;
 import org.higherkindedj.hkt.trymonad.Try;
 import org.higherkindedj.hkt.validated.Validated;
 import org.higherkindedj.hkt.vtask.internal.Interrupts;
+import org.higherkindedj.hkt.vtask.spi.ScopeEngine;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -256,42 +255,19 @@ public final class Scope<T, R> {
    *
    * @return a VTask that executes the scope and returns the result
    */
-  @SuppressWarnings("preview")
   public VTask<R> join() {
     return () -> {
-      StructuredTaskScope.Joiner<T, R> joining = joiner.joiner();
-      @Nullable Deadline<T, R> deadline = timeout == null ? null : new Deadline<>(joining, timeout);
-      try (var scope =
-          StructuredTaskScope.open(deadline == null ? joining : deadline, this::configure)) {
+      try (var scope = ScopeEngine.current().<T, R>open(joiner.joiner(), timeout, name)) {
         for (VTask<? extends T> task : tasks) {
           scope.fork(task.asCallable());
         }
-        if (deadline != null) {
-          deadline.fork(scope);
-        }
-
-        // StructuredTaskScope with custom Joiner returns result directly from join()
         return scope.join();
-      } catch (StructuredTaskScope.FailedException e) {
-        throw e.getCause();
-      } catch (StructuredTaskScope.TimeoutException e) {
+      } catch (ScopeEngine.Expired e) {
         TimeoutException timedOut = new TimeoutException("Scope timed out after " + timeout);
         timedOut.initCause(e);
         throw timedOut;
       }
     };
-  }
-
-  @SuppressWarnings("preview")
-  private StructuredTaskScope.Configuration configure(StructuredTaskScope.Configuration config) {
-    StructuredTaskScope.Configuration configured = config;
-    if (timeout != null) {
-      configured = configured.withTimeout(timeout);
-    }
-    if (name != null) {
-      configured = configured.withName(name);
-    }
-    return configured;
   }
 
   /**
@@ -382,83 +358,5 @@ public final class Scope<T, R> {
    */
   public Maybe<Duration> getTimeout() {
     return timeout != null ? Maybe.just(timeout) : Maybe.nothing();
-  }
-
-  /**
-   * Keeps a run's timeout as one more subtask of its scope, on a virtual thread, so the timeout
-   * fires even when every thread of the common {@code ForkJoinPool}, where the JDK's own timer
-   * fires, is blocked. The joiner it wraps never sees the deadline subtask.
-   *
-   * @param <T> the type of values produced by subtasks
-   * @param <R> the type of the final result after joining
-   */
-  @SuppressWarnings("preview")
-  private static final class Deadline<T, R> implements StructuredTaskScope.Joiner<T, R> {
-
-    private final StructuredTaskScope.Joiner<T, R> joining;
-    private final Duration timeout;
-    // One for each subtask still running, and one held until the deadline is forked
-    private final AtomicInteger outstanding = new AtomicInteger(1);
-    // Set and read only on the thread that owns the scope
-    private boolean forkingDeadline;
-    private volatile StructuredTaskScope.@Nullable Subtask<? extends T> deadline;
-    private volatile boolean expired;
-
-    Deadline(StructuredTaskScope.Joiner<T, R> joining, Duration timeout) {
-      this.joining = joining;
-      this.timeout = timeout;
-    }
-
-    void fork(StructuredTaskScope<T, R> scope) {
-      forkingDeadline = true;
-      scope.fork(
-          () -> {
-            Thread.sleep(timeout);
-            return null;
-          });
-    }
-
-    @Override
-    public boolean onFork(StructuredTaskScope.Subtask<? extends T> subtask) {
-      if (forkingDeadline) {
-        deadline = subtask;
-        // When every subtask has already completed, cancel, so the deadline never starts
-        return outstanding.decrementAndGet() == 0;
-      }
-      outstanding.incrementAndGet();
-      return joining.onFork(subtask);
-    }
-
-    @Override
-    public boolean onComplete(StructuredTaskScope.Subtask<? extends T> subtask) {
-      if (subtask == deadline) {
-        expired = true;
-        return true;
-      }
-      boolean cancel = decide(subtask);
-      // The last subtask to complete cancels the deadline
-      return outstanding.decrementAndGet() == 0 || cancel;
-    }
-
-    // A joiner that throws is reported as the JDK reports it, and still counts the subtask, so
-    // the run does not wait out its timeout
-    private boolean decide(StructuredTaskScope.Subtask<? extends T> subtask) {
-      try {
-        return joining.onComplete(subtask);
-      } catch (Throwable t) {
-        Thread.currentThread()
-            .getUncaughtExceptionHandler()
-            .uncaughtException(Thread.currentThread(), t);
-        return false;
-      }
-    }
-
-    @Override
-    public R result() throws Throwable {
-      if (expired) {
-        throw new TimeoutException("Scope timed out after " + timeout);
-      }
-      return joining.result();
-    }
   }
 }

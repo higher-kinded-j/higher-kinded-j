@@ -188,7 +188,7 @@ class BookExampleOutputTest {
           Map.entry("ResourceBook", 12),
           Map.entry("ResourceSafetyBook", 3),
           Map.entry("SafeGetters", 1),
-          Map.entry("ScopeBook", 10),
+          Map.entry("ScopeBook", 9),
           Map.entry("SelectiveBook", 4),
           Map.entry("SharedStateBook", 21),
           Map.entry("SparsePatchBook", 5),

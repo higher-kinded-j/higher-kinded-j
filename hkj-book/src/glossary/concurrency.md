@@ -244,7 +244,7 @@ VTask<Try<List<String>>> safe = Scope.<String>allSucceed()
 
 ## ScopeJoiner
 
-**Definition:** A reusable joining policy for Java 25's `StructuredTaskScope`. A `Scope` takes one to decide how its subtasks' results combine, and `joiner()` builds a new `StructuredTaskScope.Joiner` from it for each scope.
+**Definition:** A reusable joining policy. A `Scope` takes one to decide how its subtasks' results combine, and `joiner()` builds a new joiner from it for each scope.
 
 **Available Joiners:**
 | Joiner | Result Type | Behaviour |
@@ -269,13 +269,9 @@ VTask<List<String>> result = Scope.withJoiner(allSucceed)
     .fork(task1())
     .fork(task2())
     .join();
-
-// Access a Java 25 Joiner for interop: a new one for each StructuredTaskScope
-StructuredTaskScope.Joiner<String, List<String>> java25Joiner =
-    allSucceed.joiner();
 ```
 
-Each call to `joiner()` returns a new `Joiner`, so one `ScopeJoiner` can serve any number of scopes.
+Each call to `joiner()` returns a new joiner, so one `ScopeJoiner` can serve any number of scopes. On JDK 25, the opt-in `hkj-structured-jdk25` module's `StructuredJoiners.of(allSucceed)` gives a `StructuredTaskScope.Joiner` for a scope you open yourself.
 
 **Related:** [Scope](#scope), [Validated](data-effects.md#validated), [ScopeJoiner Documentation](../monads/vtask_scope.md)
 

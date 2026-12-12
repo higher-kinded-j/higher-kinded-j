@@ -59,7 +59,7 @@ subprojects {
         options.compilerArgs.addAll(
             // -Werror ratchet: a new unchecked/raw-type use must carry an explicit,
             // justified @SuppressWarnings or the build fails (see issue #560).
-            listOf("-Xmaxerrs", "10000", "--enable-preview", "-Xlint:unchecked,rawtypes", "-Werror")
+            listOf("-Xmaxerrs", "10000", "-Xlint:unchecked,rawtypes", "-Werror")
         )
         // javac's default implicit policy, set explicitly. An incremental compile of a modular
         // source set reads the javadoc-only package-info.java files from the source path, as
@@ -108,16 +108,7 @@ subprojects {
         }
     }
 
-    tasks.withType<Test>().configureEach {
-        jvmArgs("--enable-preview")
-    }
-
-    tasks.withType<JavaExec>().configureEach {
-        jvmArgs("--enable-preview")
-    }
-
     tasks.withType<Javadoc>().configureEach {
-        (options as StandardJavadocDocletOptions).addBooleanOption("-enable-preview", true)
         (options as StandardJavadocDocletOptions).addStringOption("source", "25")
     }
 

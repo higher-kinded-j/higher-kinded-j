@@ -5,7 +5,6 @@ package org.higherkindedj.hkt.vstream;
 import java.util.Objects;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.Semaphore;
-import java.util.concurrent.StructuredTaskScope;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
@@ -13,6 +12,7 @@ import org.higherkindedj.hkt.Unit;
 import org.higherkindedj.hkt.util.Cleanup;
 import org.higherkindedj.hkt.vstream.VStream.Step;
 import org.higherkindedj.hkt.vtask.VTask;
+import org.higherkindedj.hkt.vtask.spi.ScopeEngine;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -122,12 +122,11 @@ final class CompletionOrderStream {
      * or from an interrupted task, makes the join return at once, and the scope then cancels them.
      * A failed pull stops only the reading, so the join waits for the tasks to finish.
      */
-    @SuppressWarnings("preview")
     private void read() {
       boolean ended = false;
       Throwable pullFailure = null;
       // A task never fails its subtask, so the scope is cancelled only by the interrupt
-      try (var scope = StructuredTaskScope.open(StructuredTaskScope.Joiner.<Object>awaitAll())) {
+      try (var scope = ScopeEngine.current().open(ScopeEngine.Joiner.<Object>awaitAll())) {
         try {
           ended = readSource(scope);
         } catch (Throwable t) {
@@ -147,7 +146,7 @@ final class CompletionOrderStream {
         }
         try {
           scope.join();
-        } catch (InterruptedException e) {
+        } catch (Throwable e) {
           ended = false;
         }
       } finally {
@@ -159,8 +158,7 @@ final class CompletionOrderStream {
       }
     }
 
-    @SuppressWarnings("preview")
-    private boolean readSource(StructuredTaskScope<Object, ?> scope) throws Throwable {
+    private boolean readSource(ScopeEngine.Group<Object, ?> scope) throws Throwable {
       while (true) {
         permits.acquire();
         if (stopped()) {

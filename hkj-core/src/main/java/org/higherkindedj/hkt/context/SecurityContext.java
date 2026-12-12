@@ -96,6 +96,11 @@ public final class SecurityContext {
    */
   public static final ScopedValue<String> SESSION_ID = ScopedValue.newInstance();
 
+  static {
+    org.higherkindedj.hkt.propagation.ContextPropagation.register(
+        PRINCIPAL, ROLES, PERMISSIONS, AUTH_TOKEN, SESSION_ID);
+  }
+
   // ===== AUTHENTICATION CHECKS =====
 
   /**

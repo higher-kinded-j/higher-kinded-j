@@ -28,6 +28,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.higherkindedj.example.book.foundations.vstream.VStreamBook.PagedFeed;
 import org.higherkindedj.example.book.optics.cast.Order;
+import org.higherkindedj.hkt.propagation.ContextPropagation;
 import org.higherkindedj.hkt.trymonad.Try;
 import org.higherkindedj.hkt.vstream.VStream;
 import org.higherkindedj.hkt.vstream.VStreamPar;
@@ -321,6 +322,10 @@ class VStreamParBookTest {
   class Bindings {
 
     private static final ScopedValue<String> CALLER = ScopedValue.newInstance();
+
+    static {
+      ContextPropagation.register(CALLER);
+    }
 
     private static <T> T boundToAda(ScopedValue.CallableOp<T, RuntimeException> work) {
       return ScopedValue.where(CALLER, "Ada").call(work);

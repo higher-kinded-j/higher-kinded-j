@@ -673,6 +673,7 @@ class ScopeTest {
     @Test
     @DisplayName("the subtasks of a timed scope see the caller's scoped values")
     void theSubtasksOfATimedScopeSeeTheCallersScopedValues() {
+      org.higherkindedj.hkt.propagation.ContextPropagation.register(REQUEST);
       VTask<List<String>> join =
           Scope.<String>allSucceed()
               .timeout(Duration.ofSeconds(5))

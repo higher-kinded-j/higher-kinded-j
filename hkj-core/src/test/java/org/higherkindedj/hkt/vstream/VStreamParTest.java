@@ -566,6 +566,7 @@ class VStreamParTest {
     @DisplayName("the tasks do not see the caller's ScopedValue bindings, as parEvalMap's do")
     void scopedValuesAreNotInherited() throws Exception {
       ScopedValue<String> trace = ScopedValue.newInstance();
+      org.higherkindedj.hkt.propagation.ContextPropagation.register(trace);
 
       List<Boolean> unordered =
           ScopedValue.where(trace, "order-run")
