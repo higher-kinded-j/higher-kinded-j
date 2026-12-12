@@ -90,6 +90,7 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 - **A long `Lazy.map` chain no longer overflows the stack** ([#1813](https://github.com/higher-kinded-j/higher-kinded-j/issues/1813)). `Lazy.map` runs in the same loop as `flatMap`, so `LazyPath`'s `map`, `peek`, `zipWith`, `zipWith3` and `then`, and `EitherT` over `Lazy`, run a chain of any length.
 - **Analysing or translating a deep `Free` program no longer overflows the stack** ([#1814](https://github.com/higher-kinded-j/higher-kinded-j/issues/1814)). `ProgramAnalyser.analyse`, `TestBoundary.analyse` and `Free.translate` walk a program of any depth in a loop, as `foldMap` runs it.
 - **A long `VTask` chain runs in one loop.** ([#1736](https://github.com/higher-kinded-j/higher-kinded-j/issues/1736)) This covers a long list traversal or a `Free` program interpreted into `VTask`. A successful chain with `recover` keeps its value at any depth.
+- **A `ForState` step can change the state's type** ([#1863](https://github.com/higher-kinded-j/higher-kinded-j/issues/1863)). `fromInto(step, next)` builds the next state from the current one and the step's result. A state can then be a record per stage, so a step that reads a value no earlier step produced does not compile. See [ForState](../functional/forstate_comprehension.md).
 
 ---
 
