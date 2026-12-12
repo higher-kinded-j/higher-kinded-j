@@ -36,28 +36,39 @@ multi-value world back to single-value effects.
 
 ## Where VStreamPath Fits
 
-VStreamPath implements `Chainable<VStreamPath<?>, A>`, the monadic composition capability in the
-Effect Path hierarchy. It does not implement `Effectful` (no side-effect execution
-model) or `Recoverable` (error handling is on the underlying VStream).
+`VStreamPath` implements these [capabilities](capabilities.md):
 
+- **`Chainable<VStreamPath<?>, A>` brings `map`, `zipWith`, `via` and `then`.**
+- **`Deferred` marks it as lazy.** The [HKJ checker](../tooling/compile_checks.md) reports one dropped as a bare statement, since it would never run.
+
+It is not `Effectful`, so it has no `unsafeRun()`. A terminal operation such as `toList()` gives a `VTaskPath`, and that path's `unsafeRun()` or `runSafe()` runs the stream. It does not implement `Recoverable` either, so code written for any `Recoverable` Path does not accept one. It has `recover` and `recoverWith` of its own, which [When an element fails](../monads/vstream.md#when-an-element-fails) describes.
+
+```mermaid
+flowchart TD
+    accTitle: Where VStreamPath sits among the capabilities
+    accDescr: Combinable extends Composable, Chainable extends Combinable, and Effectful extends Chainable. Deferred extends Composable. VStreamPath implements Chainable and Deferred. VTaskPath and IOPath implement Effectful and Deferred.
+    COMP["Composable<br/>map, peek"]
+    COMB["Combinable<br/>zipWith"]
+    CHAIN["Chainable<br/>via, flatMap, then"]
+    EFF["Effectful<br/>unsafeRun, runSafe"]
+    DEF["Deferred<br/>lazy until run"]
+    VS["VStreamPath<br/>(lazy stream)"]
+    VT["VTaskPath, IOPath<br/>(single value)"]
+
+    COMP --> COMB --> CHAIN --> EFF
+    COMP --> DEF
+    CHAIN --> VS
+    DEF --> VS
+    EFF --> VT
+    DEF --> VT
+
+    classDef capability fill:#8caaee,stroke:#1e66f5,color:#232634
+    classDef path fill:#a6d189,stroke:#40a02b,color:#232634
+    class COMP,COMB,CHAIN,EFF,DEF capability
+    class VS,VT path
 ```
-                  ┌────────────────────┐
-                  │    Composable<A>   │  map, peek
-                  └─────────┬──────────┘
-                            │
-              ┌─────────────┼─────────────┐
-              │             │             │
-   ┌──────────▼──────┐  ┌──▼───────┐  ┌───▼──────────┐
-   │  Combinable     │  │Chainable │  │ Effectful    │
-   │  zipWith        │  │ via,then │  │ run, runSafe │
-   └─────────────────┘  └──┬───────┘  └──────────────┘
-                            │
-       Implemented by:      │
-       ┌────────────────────┼────────────────────┐
-       │                    │                    │
-  VTaskPath<A>      VStreamPath<A>        IOPath<A>
-  (single value)    (lazy stream)     (single value)
-```
+
+In words: `VStreamPath` stops at `Chainable`, while `VTaskPath` and `IOPath` go on to `Effectful`. All three are `Deferred`. Each arrow points from a capability to the capability that extends it, or to the Path that implements it.
 
 **Package**: `org.higherkindedj.hkt.effect`
 **Module**: `hkj-core`
@@ -420,7 +431,7 @@ Try<List<String>> result = task.runSafe();
 * **Focus bridge** lets you navigate into stream elements with lenses and prisms
 * **Conversions** materialise the stream to StreamPath, ListPath, or NonDetPath
 * **Everything is lazy**: no elements are produced until a terminal operation executes
-* **Chainable but not Effectful**: compose with via and map; execute via terminal then VTaskPath.run
+* **Chainable but not Effectful**: compose with `via` and `map`, then run a terminal operation's `VTaskPath` with `unsafeRun()` or `runSafe()`
 ~~~
 
 ~~~admonish tip title="See Also"

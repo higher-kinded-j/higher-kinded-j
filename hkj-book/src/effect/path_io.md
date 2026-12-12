@@ -1,7 +1,7 @@
 # IOPath
 
 `IOPath<A>` wraps `IO<A>` for **deferred** side-effectful computations.
-Unlike other Path types, nothing happens until you explicitly run it.
+Nothing happens until you explicitly run it, as with `VTaskPath` and the other deferred Paths.
 
 > *"Buy the ticket, take the ride... and if it occasionally gets a little
 > heavier than what you had in mind, well... maybe chalk it up to forced
@@ -24,7 +24,7 @@ an `IOPath` is just a description: a plan you haven't committed to yet.
 
 ---
 
-## Creation
+## Creation {#creation}
 
 <!-- verify -->
 ```java
@@ -105,16 +105,23 @@ not scattered throughout your business logic.
 
 <!-- verify -->
 ```java
-IOPath<Config> config = Path.io(() -> loadConfig())
-    // Handle any exception
-    .handleError(ex -> Config.defaults())
+// Recover with a value; this catches an Error too
+IOPath<Config> orDefaults = Path.io(() -> loadConfig())
+    .handleError(ex -> {
+        log("config failed: " + ex);
+        return Config.defaults();
+    });
 
-    // Handle with another effect
-    .handleErrorWith(ex -> Path.io(() -> loadBackupConfig()))
+// Recover with another effect, which runs only when the first fails
+IOPath<Config> withBackup = Path.io(() -> loadConfig())
+    .handleErrorWith(ex -> Path.io(() -> loadBackupConfig()));
 
-    // Ensure cleanup runs regardless of outcome
+// Run cleanup whatever the outcome; a failure stays a failure
+IOPath<Config> withCleanup = Path.io(() -> loadConfig())
     .guarantee(() -> releaseResources());
 ```
+
+`handleError` gives a value for every failure, so a `handleErrorWith` after it sees only a failure of the recovery function itself. `guarantee` combines with either, and its cleanup still runs when chained after one.
 
 ---
 

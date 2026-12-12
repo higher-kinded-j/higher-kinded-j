@@ -124,7 +124,7 @@ VTaskPath<Integer> task = Path.vtask(() -> compute());
 
 // 1. unsafeRun() - Blocks, may throw
 //    Checked exceptions are wrapped in VTaskExecutionException;
-//    RuntimeException and AppError are thrown directly.
+//    RuntimeException and Error are thrown directly.
 try {
     Integer result = task.unsafeRun();
 } catch (VTaskExecutionException e) {
@@ -311,7 +311,7 @@ VTask<List<String>> results = Scope.<String>allSucceed()
     .timeout(Duration.ofSeconds(5))
     .join();
 
-// AppError accumulation with Validated
+// Error accumulation with Validated
 VTask<Validated<List<AppError>, List<String>>> validation =
     Scope.<AppError, String>accumulating(AppError::from)
         .fork(validateField1())
