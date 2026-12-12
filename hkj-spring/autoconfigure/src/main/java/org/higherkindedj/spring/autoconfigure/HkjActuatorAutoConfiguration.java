@@ -3,10 +3,14 @@
 package org.higherkindedj.spring.autoconfigure;
 
 import io.micrometer.core.instrument.MeterRegistry;
+import java.util.Map;
 import java.util.concurrent.Executor;
+import org.higherkindedj.hkt.resilience.Bulkhead;
+import org.higherkindedj.hkt.resilience.CircuitBreaker;
 import org.higherkindedj.spring.actuator.HkjAsyncHealthIndicator;
 import org.higherkindedj.spring.actuator.HkjMetricsEndpoint;
 import org.higherkindedj.spring.actuator.HkjMetricsService;
+import org.higherkindedj.spring.actuator.HkjResilienceMetrics;
 import org.higherkindedj.spring.actuator.HkjVirtualThreadHealthIndicator;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -139,5 +143,12 @@ public class HkjActuatorAutoConfiguration {
       HkjMetricsService metricsService, HkjProperties properties) {
     return new HkjVirtualThreadHealthIndicator(
         metricsService, properties.getVirtualThreads().getHealthErrorThreshold());
+  }
+
+  @Bean
+  @ConditionalOnProperty(name = "hkj.actuator.metrics-enabled", matchIfMissing = true)
+  public HkjResilienceMetrics hkjResilienceMetrics(
+      Map<String, CircuitBreaker> breakers, Map<String, Bulkhead> bulkheads) {
+    return new HkjResilienceMetrics(breakers, bulkheads);
   }
 }

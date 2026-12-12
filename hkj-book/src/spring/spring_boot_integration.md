@@ -1266,6 +1266,7 @@ The starter automatically tracks:
 - **VStreamPath metrics:** Stream completion counts and element distribution
 - **EffectBoundary metrics:** Free-program execution counts and durations (via `ObservableEffectBoundary`)
 - **Thread pool health:** Active threads, queue size, saturation (requires a `hkjAsyncExecutor` bean)
+- **Resilience metrics:** Each `CircuitBreaker` bean's state and calls by outcome, and each `Bulkhead` bean's active calls and free permits, tagged with the bean's name
 
 ### Custom HKJ Endpoint
 
