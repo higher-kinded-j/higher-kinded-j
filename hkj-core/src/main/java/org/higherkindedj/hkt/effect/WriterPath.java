@@ -2,7 +2,10 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.hkt.effect;
 
+import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.List;
 import java.util.Objects;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
@@ -35,6 +38,19 @@ import org.higherkindedj.hkt.writer.Writer;
  *   <li>Collecting metrics
  *   <li>Building output alongside computation
  * </ul>
+ *
+ * <h2>Performance and Lazy Evaluation</h2>
+ *
+ * <p>{@code WriterPath} uses a persistent tree of log nodes ({@link LogNode}) to build the log
+ * incrementally without copying. Each operation runs in O(1) time: {@link #via}, {@link #then}, and
+ * {@link #tell(Object)} append a single entry using an {@link LogNode.Append} node that holds the
+ * prior tree and the new raw value directly, without a wrapper leaf, while {@link #zipWith} and
+ * {@link #zipWith3} join two full sub-trees using a {@link LogNode.Join} node. The combined log is
+ * computed only when needed—on the first call to {@link #written()}, {@link #run()}, {@link
+ * #listen()}, {@link #censor}, {@link #equals}, {@link #hashCode}, or {@link #toString}. After
+ * evaluation the tree is released and replaced by the combined value. If the monoid's {@link
+ * Monoid#combine combine} or {@link Monoid#combineAll combineAll} throws an exception, that
+ * exception surfaces at the first read, not during path construction or chaining.
  *
  * <h2>Creating WriterPath instances</h2>
  *
@@ -73,18 +89,92 @@ import org.higherkindedj.hkt.writer.Writer;
  */
 public final class WriterPath<W, A> implements Chainable<WriterPath<W, ?>, A> {
 
-  private final Writer<W, A> writer;
+  // ---- Persistent log-node tree ----
+  //
+  // LogNode<W> is a persistent tree whose nodes are built in O(1) time and evaluated lazily.
+  //
+  // Leaf   – holds a single W value.
+  // Append – holds a prior sub-tree and a single raw W part to append after it.
+  //          Used by via(), then(), and tell() to avoid allocating a separate Leaf for the
+  //          new entry; one Append node replaces what would otherwise be Join(prior, Leaf(w)).
+  // Join   – holds two arbitrary sub-trees to be combined left-to-right.
+  //          Used by zipWith() and zipWith3() where both sides may be compound trees.
+  //
+  // Sealed so the compiler can prove exhaustiveness in pattern matches and instanceof chains.
+
+  /**
+   * Persistent log-node tree. A {@link Leaf} holds a single {@code W}; an {@link Append} holds a
+   * prior sub-tree and a single raw value to append after it in O(1) without allocating a wrapper
+   * leaf; a {@link Join} defers the combination of two arbitrary sub-trees to evaluation time.
+   */
+  sealed interface LogNode<W> permits LogNode.Leaf, LogNode.Append, LogNode.Join {
+    /** A single log entry. */
+    record Leaf<W>(W value) implements LogNode<W> {}
+
+    /**
+     * Appends a single raw value after a prior sub-tree. Saves one object allocation compared with
+     * {@code Join(left, Leaf(part))} when {@code part} is a fresh single-step entry.
+     */
+    record Append<W>(LogNode<W> left, W part) implements LogNode<W> {}
+
+    /**
+     * Deferred combination of two arbitrary sub-trees: {@code left} entries come before {@code
+     * right} entries. Neither sub-tree is copied on construction.
+     */
+    record Join<W>(LogNode<W> left, LogNode<W> right) implements LogNode<W> {}
+  }
+
+  // ---- Single volatile state field ----
+  //
+  // logState holds one of two shapes:
+  //   - A LogNode<W> (unevaluated): the pending tree of log entries.
+  //   - An Evaluated<W> (evaluated): the already-combined W, computed on first read.
+  //
+  // On first read computeLog() flattens the tree iteratively (no recursion, no stack overflow),
+  // calls monoid.combineAll(), and writes Evaluated back into logState, releasing the tree.
+  // Subsequent reads return the cached W immediately.
+  // No synchronisation block is needed: at worst two threads race to evaluate and both write the
+  // same value.
+
+  /** Sentinel wrapper stored in {@code logState} once evaluation is complete. */
+  private static final class Evaluated<W> {
+    final W value;
+
+    Evaluated(W value) {
+      this.value = value;
+    }
+  }
+
+  /** The computed value; never null after construction. */
+  private final A value;
+
   private final Monoid<W> monoid;
 
   /**
-   * Creates a new WriterPath wrapping the given Writer.
-   *
-   * @param writer the Writer to wrap; must not be null
-   * @param monoid the Monoid for combining logs; must not be null
+   * Either a {@link LogNode}{@code <W>} (unevaluated) or an {@link Evaluated}{@code <W>} (already
+   * combined). Declared {@code volatile} so the write in {@link #computeLog()} is immediately
+   * visible to all threads without a lock.
    */
-  WriterPath(Writer<W, A> writer, Monoid<W> monoid) {
-    this.writer = Objects.requireNonNull(writer, "writer must not be null");
+  private volatile Object logState; // LogNode<W> | Evaluated<W>
+
+  // ===== Internal constructors =====
+
+  /** Constructs a path whose log is a single leaf and whose value is given. */
+  private WriterPath(A value, W initialLog, Monoid<W> monoid) {
+    this.value = Objects.requireNonNull(value, "value must not be null");
     this.monoid = Objects.requireNonNull(monoid, "monoid must not be null");
+    this.logState = new LogNode.Leaf<>(Objects.requireNonNull(initialLog, "log must not be null"));
+  }
+
+  /**
+   * Constructs a path with an arbitrary (possibly compound) log node and a given value. Used by
+   * {@link #via}, {@link #then}, {@link #zipWith}, {@link #zipWith3}, {@link #map}, {@link #tell},
+   * and {@link #censor} to share sub-trees across branches without copying.
+   */
+  private WriterPath(A value, LogNode<W> logNode, Monoid<W> monoid) {
+    this.value = Objects.requireNonNull(value, "value must not be null");
+    this.monoid = Objects.requireNonNull(monoid, "monoid must not be null");
+    this.logState = Objects.requireNonNull(logNode, "logNode must not be null");
   }
 
   // ===== Factory Methods =====
@@ -102,7 +192,7 @@ public final class WriterPath<W, A> implements Chainable<WriterPath<W, ?>, A> {
   public static <W, A> WriterPath<W, A> pure(A value, Monoid<W> monoid) {
     Objects.requireNonNull(value, "value must not be null");
     Objects.requireNonNull(monoid, "monoid must not be null");
-    return new WriterPath<>(Writer.value(monoid, value), monoid);
+    return new WriterPath<>(value, monoid.empty(), monoid);
   }
 
   /**
@@ -120,7 +210,7 @@ public final class WriterPath<W, A> implements Chainable<WriterPath<W, ?>, A> {
   public static <W> WriterPath<W, Unit> tell(W log, Monoid<W> monoid) {
     Objects.requireNonNull(log, "log must not be null");
     Objects.requireNonNull(monoid, "monoid must not be null");
-    return new WriterPath<>(Writer.tell(log), monoid);
+    return new WriterPath<>(Unit.INSTANCE, log, monoid);
   }
 
   /**
@@ -138,18 +228,109 @@ public final class WriterPath<W, A> implements Chainable<WriterPath<W, ?>, A> {
     Objects.requireNonNull(value, "value must not be null");
     Objects.requireNonNull(log, "log must not be null");
     Objects.requireNonNull(monoid, "monoid must not be null");
-    return new WriterPath<>(new Writer<>(log, value), monoid);
+    return new WriterPath<>(value, log, monoid);
+  }
+
+  // ===== Lazy Log Evaluation =====
+
+  /**
+   * Returns the log node currently stored in {@code logState} as a {@link LogNode}. If the state
+   * has already been evaluated, wraps the cached {@link W} in a {@link LogNode.Leaf} so callers
+   * always receive a {@code LogNode} regardless of evaluation state. Used by {@link #zipWith} and
+   * {@link #zipWith3} when joining two full sub-trees.
+   */
+  @SuppressWarnings("unchecked")
+  private LogNode<W> currentLogNode() {
+    Object state = logState;
+    if (state instanceof Evaluated<?> ev) {
+      return new LogNode.Leaf<>((W) ev.value);
+    }
+    return (LogNode<W>) state;
+  }
+
+  /**
+   * Returns an {@link LogNode.Append} when {@code rightState} holds a single raw entry—either a
+   * {@link LogNode.Leaf} or an already-{@link Evaluated} sentinel—saving one object allocation
+   * compared with {@code Join(left, Leaf(w))}. Returns a {@link LogNode.Join} for compound trees.
+   *
+   * <p>Called by {@link #via} and {@link #then} to append a single-step inner path's log to this
+   * path's log without wrapping the new entry in a redundant Leaf node.
+   */
+  @SuppressWarnings("unchecked")
+  private LogNode<W> appendOrJoin(LogNode<W> left, Object rightState) {
+    if (rightState instanceof LogNode.Leaf<?> leaf) {
+      return new LogNode.Append<>(left, (W) leaf.value());
+    }
+    if (rightState instanceof Evaluated<?> ev) {
+      return new LogNode.Append<>(left, (W) ev.value);
+    }
+    // Compound tree: Join records both sub-trees without copying.
+    return new LogNode.Join<>(left, (LogNode<W>) rightState);
+  }
+
+  /**
+   * Flattens {@code logState} to a combined {@code W} on the first call; returns the cached result
+   * on every subsequent call.
+   *
+   * <p>Traversal is fully iterative (explicit stack, zero recursion) so arbitrarily deep chains do
+   * not overflow the call stack. The combined result is stored back into {@code logState} via a
+   * plain volatile write, releasing the pending tree; at worst two threads race to evaluate and
+   * both write the same value.
+   *
+   * <p>If the monoid's {@code combine} or {@code combineAll} throws, the exception surfaces here on
+   * the first read, not during path construction or chaining. Logs are only combined when their
+   * result is actually needed.
+   *
+   * @return the fully combined log value
+   */
+  @SuppressWarnings("unchecked")
+  private W computeLog() {
+    Object state = logState;
+    if (state instanceof Evaluated<?> ev) {
+      return (W) ev.value;
+    }
+
+    // Iterative in-order traversal: collect all leaf/part values left-to-right.
+    LogNode<W> root = (LogNode<W>) state;
+    List<W> parts = new ArrayList<>();
+    ArrayDeque<LogNode<W>> stack = new ArrayDeque<>();
+    stack.push(root);
+    while (!stack.isEmpty()) {
+      LogNode<W> node = stack.pop();
+      if (node instanceof LogNode.Leaf<W> leaf) {
+        parts.add(leaf.value());
+      } else if (node instanceof LogNode.Append<W> append) {
+        // Append(left, part): process left sub-tree first, then the raw part.
+        // Push part as a Leaf so it is collected after left is fully processed.
+        stack.push(new LogNode.Leaf<>(append.part()));
+        stack.push(append.left());
+      } else {
+        // Join: push right first so left is processed first (LIFO).
+        LogNode.Join<W> join = (LogNode.Join<W>) node;
+        stack.push(join.right());
+        stack.push(join.left());
+      }
+    }
+
+    W combined = monoid.combineAll(parts);
+    // Publish the result and release the tree so it can be garbage-collected.
+    // Benign race: both threads compute the same value.
+    logState = new Evaluated<>(combined);
+    return combined;
   }
 
   // ===== Terminal Operations =====
 
   /**
-   * Returns the underlying Writer containing both value and log.
+   * Returns a {@link Writer} containing both the fully-accumulated log and the computed value.
    *
-   * @return the wrapped Writer
+   * <p>The log is the result of combining every entry appended since construction, evaluated lazily
+   * and cached on the first call.
+   *
+   * @return a Writer whose {@code log()} is the full accumulated log
    */
   public Writer<W, A> run() {
-    return writer;
+    return new Writer<>(computeLog(), value);
   }
 
   /**
@@ -158,7 +339,7 @@ public final class WriterPath<W, A> implements Chainable<WriterPath<W, ?>, A> {
    * @return the computed value
    */
   public A value() {
-    return writer.value();
+    return value;
   }
 
   /**
@@ -167,7 +348,7 @@ public final class WriterPath<W, A> implements Chainable<WriterPath<W, ?>, A> {
    * @return the accumulated log
    */
   public W written() {
-    return writer.log();
+    return computeLog();
   }
 
   /**
@@ -184,15 +365,15 @@ public final class WriterPath<W, A> implements Chainable<WriterPath<W, ?>, A> {
   @Override
   public <B> WriterPath<W, B> map(Function<? super A, ? extends B> mapper) {
     Objects.requireNonNull(mapper, "mapper must not be null");
-    return new WriterPath<>(
-        writer.map(a -> Objects.requireNonNull(mapper.apply(a), "mapper must not return null")),
-        monoid);
+    B mapped = Objects.requireNonNull(mapper.apply(value), "mapper must not return null");
+    // Share the same log node: map never touches the log.
+    return new WriterPath<>(mapped, currentLogNode(), monoid);
   }
 
   @Override
   public WriterPath<W, A> peek(Consumer<? super A> consumer) {
     Objects.requireNonNull(consumer, "consumer must not be null");
-    consumer.accept(writer.value());
+    consumer.accept(value);
     return this;
   }
 
@@ -212,13 +393,13 @@ public final class WriterPath<W, A> implements Chainable<WriterPath<W, ?>, A> {
     @SuppressWarnings("unchecked")
     WriterPath<W, B> typedOther = (WriterPath<W, B>) otherWriter;
 
-    W combinedLog = monoid.combine(this.writer.log(), typedOther.writer.log());
     C combinedValue =
         Objects.requireNonNull(
-            combiner.apply(this.writer.value(), typedOther.writer.value()),
-            "combiner must not return null");
+            combiner.apply(this.value, typedOther.value), "combiner must not return null");
 
-    return new WriterPath<>(new Writer<>(combinedLog, combinedValue), monoid);
+    // Build a Join: left side before right side, O(1), no copying.
+    LogNode<W> joined = new LogNode.Join<>(this.currentLogNode(), typedOther.currentLogNode());
+    return new WriterPath<>(combinedValue, joined, monoid);
   }
 
   /**
@@ -240,14 +421,16 @@ public final class WriterPath<W, A> implements Chainable<WriterPath<W, ?>, A> {
     Objects.requireNonNull(third, "third must not be null");
     Objects.requireNonNull(combiner, "combiner must not be null");
 
-    W combinedLog =
-        monoid.combine(monoid.combine(this.writer.log(), second.writer.log()), third.writer.log());
     D combinedValue =
         Objects.requireNonNull(
-            combiner.apply(this.writer.value(), second.writer.value(), third.writer.value()),
-            "combiner must not return null");
+            combiner.apply(this.value, second.value, third.value), "combiner must not return null");
 
-    return new WriterPath<>(new Writer<>(combinedLog, combinedValue), monoid);
+    // Join all three in left-to-right order: Join(Join(first, second), third).
+    LogNode<W> joined =
+        new LogNode.Join<>(
+            new LogNode.Join<>(this.currentLogNode(), second.currentLogNode()),
+            third.currentLogNode());
+    return new WriterPath<>(combinedValue, joined, monoid);
   }
 
   // ===== Chainable implementation =====
@@ -257,13 +440,18 @@ public final class WriterPath<W, A> implements Chainable<WriterPath<W, ?>, A> {
    *
    * <p>The mapper must return a {@code WriterPath} over the same log type {@code W}; another kind
    * of Path or log type does not compile.
+   *
+   * <p>Joins this path's log with the mapper result's log in O(1). When the result carries a single
+   * log entry, an {@link LogNode.Append} node records the prior chain and the new raw value
+   * directly, saving one object allocation. When the result carries a compound tree, a {@link
+   * LogNode.Join} node records both sub-trees without copying either one.
    */
   @Override
   public <B> WriterPath<W, B> via(
       Function<? super A, ? extends Chainable<? extends WriterPath<W, ?>, B>> mapper) {
     Objects.requireNonNull(mapper, "mapper must not be null");
 
-    Chainable<? extends WriterPath<W, ?>, B> result = mapper.apply(writer.value());
+    Chainable<? extends WriterPath<W, ?>, B> result = mapper.apply(value);
     Objects.requireNonNull(result, "mapper must not return null");
 
     if (!(result instanceof WriterPath<?, ?> writerPath)) {
@@ -273,8 +461,10 @@ public final class WriterPath<W, A> implements Chainable<WriterPath<W, ?>, A> {
     @SuppressWarnings("unchecked")
     WriterPath<W, B> typedResult = (WriterPath<W, B>) writerPath;
 
-    W combinedLog = monoid.combine(this.writer.log(), typedResult.writer.log());
-    return new WriterPath<>(new Writer<>(combinedLog, typedResult.writer.value()), monoid);
+    // When the inner path has a single entry, Append avoids allocating a wrapper Leaf.
+    // For compound inner trees, Join records both sub-trees without copying.
+    LogNode<W> joined = appendOrJoin(this.currentLogNode(), typedResult.logState);
+    return new WriterPath<>(typedResult.value, joined, monoid);
   }
 
   @Override
@@ -292,8 +482,9 @@ public final class WriterPath<W, A> implements Chainable<WriterPath<W, ?>, A> {
     @SuppressWarnings("unchecked")
     WriterPath<W, B> typedResult = (WriterPath<W, B>) writerPath;
 
-    W combinedLog = monoid.combine(this.writer.log(), typedResult.writer.log());
-    return new WriterPath<>(new Writer<>(combinedLog, typedResult.writer.value()), monoid);
+    // Same structure as via(): Append for single-entry inner paths, Join otherwise.
+    LogNode<W> joined = appendOrJoin(this.currentLogNode(), typedResult.logState);
+    return new WriterPath<>(typedResult.value, joined, monoid);
   }
 
   // ===== Writer-Specific Operations =====
@@ -310,7 +501,9 @@ public final class WriterPath<W, A> implements Chainable<WriterPath<W, ?>, A> {
    */
   public WriterPath<W, A> censor(Function<? super W, ? extends W> f) {
     Objects.requireNonNull(f, "f must not be null");
-    return new WriterPath<>(new Writer<>(f.apply(writer.log()), writer.value()), monoid);
+    W censored = f.apply(computeLog());
+    Objects.requireNonNull(censored, "f must not return null");
+    return new WriterPath<>(value, censored, monoid);
   }
 
   /**
@@ -335,8 +528,9 @@ public final class WriterPath<W, A> implements Chainable<WriterPath<W, ?>, A> {
    */
   public WriterPath<W, A> tell(W log) {
     Objects.requireNonNull(log, "log must not be null");
-    return new WriterPath<>(
-        new Writer<>(monoid.combine(writer.log(), log), writer.value()), monoid);
+    // Append avoids allocating a separate Leaf for the new entry: one node instead of two.
+    LogNode<W> appended = new LogNode.Append<>(this.currentLogNode(), log);
+    return new WriterPath<>(value, appended, monoid);
   }
 
   /**
@@ -360,8 +554,11 @@ public final class WriterPath<W, A> implements Chainable<WriterPath<W, ?>, A> {
    * @since 0.6.0
    */
   public WriterPath<W, Pair<A, W>> listen() {
-    return new WriterPath<>(
-        new Writer<>(writer.log(), Pair.of(writer.value(), writer.log())), monoid);
+    W log = computeLog();
+    // computeLog() has already evaluated and cached the log. currentLogNode() now returns a
+    // fresh Leaf wrapping that cached value. The new path starts from that single Leaf so
+    // subsequent operations append to it without re-evaluating the prior chain.
+    return new WriterPath<>(Pair.of(value, log), currentLogNode(), monoid);
   }
 
   /**
@@ -428,19 +625,21 @@ public final class WriterPath<W, A> implements Chainable<WriterPath<W, ?>, A> {
   public boolean equals(Object obj) {
     if (this == obj) return true;
     if (!(obj instanceof WriterPath<?, ?> other)) return false;
-    return writer.equals(other.writer) && monoid.equals(other.monoid);
+    return computeLog().equals(other.computeLog())
+        && value.equals(other.value)
+        && monoid.equals(other.monoid);
   }
 
   @Override
   public int hashCode() {
-    return Objects.hash(writer, monoid);
+    return Objects.hash(computeLog(), value, monoid);
   }
 
   @Override
   public String toString() {
-    W log = writer.log();
+    W log = computeLog();
     String renderedLog =
         log instanceof Collection<?> c ? PathToString.elements(c) : String.valueOf(log);
-    return "WriterPath(log=" + renderedLog + ", value=" + writer.value() + ")";
+    return "WriterPath(log=" + renderedLog + ", value=" + value + ")";
   }
 }
