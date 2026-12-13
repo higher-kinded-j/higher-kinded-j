@@ -37,8 +37,9 @@ import org.junit.jupiter.api.Test;
 @DisplayName("Module Export Rules")
 class ModuleExportRules {
 
-  /** The one package hkj-core keeps to itself. */
-  private static final String INTERNAL = "org.higherkindedj.hkt.util";
+  /** The packages hkj-core keeps to itself. */
+  private static final Set<String> INTERNAL =
+      Set.of("org.higherkindedj.hkt.util", "org.higherkindedj.hkt.vtask.internal");
 
   private static JavaClasses classes;
 
@@ -62,9 +63,9 @@ class ModuleExportRules {
                 .collect(Collectors.toSet()))
         .as(
             "export each package that holds API in hkj-core's module-info.java; keep a helper only"
-                + " hkj-core uses in "
+                + " hkj-core uses in one of "
                 + INTERNAL)
-        .isEqualTo(Set.of(INTERNAL));
+        .isEqualTo(INTERNAL);
   }
 
   /**
