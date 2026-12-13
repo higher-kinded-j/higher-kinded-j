@@ -457,13 +457,19 @@ class ProcessorUtilsTest {
     }
 
     @Test
-    @DisplayName("none of them reads inside a type javac could not resolve")
-    void noneReadsInsideAnUnresolvedType() {
+    @DisplayName("neither search reads inside a type javac could not resolve")
+    void neitherSearchReadsInsideAnUnresolvedType() {
       CapturingProcessor probe = probe();
 
       assertThat(probe.unreachable).containsEntry("unresolved", "none");
       assertThat(probe.raw).containsEntry("unresolved", "none");
-      assertThat(probe.named).containsEntry("unresolved", List.of());
+    }
+
+    @Test
+    @DisplayName("typesNamedBy names a type javac could not resolve, and each class written in it")
+    void typesNamedByReadsInsideAnUnresolvedType() {
+      assertThat(probe().named)
+          .containsEntry("unresolved", List.of("Missing", "Hidden", "Subject", "List"));
     }
   }
 
