@@ -11,6 +11,7 @@ import org.higherkindedj.hkt.Monoid;
 import org.higherkindedj.hkt.Monoids;
 import org.higherkindedj.hkt.Pair;
 import org.higherkindedj.hkt.Unit;
+import org.higherkindedj.hkt.Update;
 import org.higherkindedj.hkt.writer.Writer;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -650,7 +651,7 @@ class WriterPathTest {
     }
 
     @Test
-    @DisplayName("10,000 joins in a loop does not StackOverflowError")
+    @DisplayName("10,000 joins with two-part paths does not StackOverflowError")
     void largeChainNoStackOverflow() {
       Monoid<List<Integer>> intListMonoid =
           new Monoid<>() {
@@ -665,13 +666,23 @@ class WriterPathTest {
             }
           };
 
-      WriterPath<List<Integer>, Integer> path = WriterPath.pure(0, intListMonoid);
+      // Seed with a single entry so the loop can run i = 1..4999, each adding two entries.
+      // Total: 1 (seed) + 4999*2 = 9,999 entries — not what we want.
+      // Instead: seed with a two-part path (entries 1,2), loop i=1..4998 step 2 (4999 iters),
+      // each adding entries (2i+1, 2i+2): entries 3,4 / 5,6 / … / 9999,10000.
+      // Seed covers entries 1..2; loop covers entries 3..10000 in pairs.
+      WriterPath<List<Integer>, Integer> path =
+          WriterPath.writer(1, List.of(1), intListMonoid)
+              .zipWith(WriterPath.writer(2, List.of(2), intListMonoid), (a, b) -> b);
 
-      // Build 10,000 joins with the growing path on the left
-      for (int i = 0; i < 10_000; i++) {
-        WriterPath<List<Integer>, Integer> rightSide =
-            WriterPath.writer(i + 1, List.of(i + 1), intListMonoid);
-        path = path.zipWith(rightSide, (a, b) -> b);
+      // Loop appends pairs (3,4), (5,6), … (9_999, 10_000): 4_999 iterations.
+      for (int i = 1; i <= 4_999; i++) {
+        int left = 2 * i + 1;
+        int right = 2 * i + 2;
+        WriterPath<List<Integer>, Integer> twoPart =
+            WriterPath.writer(left, List.of(left), intListMonoid)
+                .zipWith(WriterPath.writer(right, List.of(right), intListMonoid), (a, b) -> b);
+        path = path.zipWith(twoPart, (a, b) -> b);
       }
 
       // Should not throw StackOverflowError when reading
@@ -715,9 +726,7 @@ class WriterPathTest {
         directSum += 0.1;
       }
 
-      double epsilon = 1e-10;
-      assertThat(path.written())
-          .isCloseTo(directSum, org.assertj.core.api.Assertions.within(epsilon));
+      assertThat(path.written()).isEqualTo(directSum);
     }
 
     @Test
@@ -928,6 +937,98 @@ class WriterPathTest {
       int hash2 = combined.hashCode();
       assertThat(hash1).isEqualTo(hash2);
       assertThat(combineCalledCount.get()).isFalse();
+    }
+
+    @Test
+    @DisplayName(
+        "10,000 single-entry steps: combineAll copies each entry once, total well below quadratic")
+    void largeJoinsCopyCounts() {
+      // This test demonstrates that WriterPath defers combination to a single combineAll call
+      // over the flat list of leaf parts, and that a monoid whose combineAll is linear therefore
+      // processes the whole 10,000-entry chain in O(N) entry copies rather than O(N²).
+      //
+      // The counting monoid overrides combineAll to do a single left-to-right pass, counting every
+      // entry it touches exactly once per final combined list element.  For N single-entry parts
+      // the total entries touched equals exactly N (each appended once to the growing result),
+      // which is ≤ 2 * N — well below the quadratic ~50,000,000 that the default pairwise combine
+      // would produce.
+      java.util.concurrent.atomic.AtomicLong copyCount =
+          new java.util.concurrent.atomic.AtomicLong(0);
+
+      Monoid<List<Integer>> countingListMonoid =
+          new Monoid<>() {
+            @Override
+            public List<Integer> empty() {
+              return List.of();
+            }
+
+            @Override
+            public List<Integer> combine(List<Integer> a, List<Integer> b) {
+              copyCount.addAndGet(a.size() + b.size());
+              return Stream.concat(a.stream(), b.stream()).toList();
+            }
+
+            // Linear override: build the result in one pass, counting each source entry once.
+            @Override
+            public List<Integer> combineAll(Iterable<List<Integer>> parts) {
+              java.util.List<Integer> acc = new java.util.ArrayList<>();
+              for (List<Integer> part : parts) {
+                copyCount.addAndGet(part.size());
+                acc.addAll(part);
+              }
+              return java.util.Collections.unmodifiableList(acc);
+            }
+          };
+
+      // 10,000 single-entry steps via via(): each inner path is a single Leaf, so appendOrJoin
+      // builds an Append node rather than a Join, keeping the tree shallow.
+      WriterPath<List<Integer>, Integer> path = WriterPath.pure(0, countingListMonoid);
+      for (int i = 1; i <= 10_000; i++) {
+        final int entry = i;
+        path = path.via(n -> WriterPath.writer(n + 1, List.of(entry), countingListMonoid));
+      }
+
+      List<Integer> result = path.written();
+
+      // Correct content
+      assertThat(result).hasSize(10_000);
+      assertThat(result)
+          .containsExactly(
+              java.util.stream.IntStream.rangeClosed(1, 10_000).boxed().toArray(Integer[]::new));
+
+      // The linear combineAll copies each of the 10,000 single-entry parts exactly once.
+      // Total entries touched = 10,000, which is comfortably within 2 * 10,000.
+      assertThat(copyCount.get()).isLessThanOrEqualTo(2L * 10_000L);
+    }
+
+    @Test
+    @DisplayName("100,000 joins with Monoids.update() does not StackOverflowError")
+    void largeJoinsWithUpdateNoStackOverflow() {
+      Monoid<Update<Long>> updateMonoid = Monoids.update();
+      WriterPath<Update<Long>, Long> path = WriterPath.pure(0L, updateMonoid);
+
+      // Build 100,000 steps: each advances the value by 1 and logs an Update<Long> that adds 1
+      for (int i = 0; i < 100_000; i++) {
+        path = path.via(n -> WriterPath.writer(n + 1L, (Update<Long>) x -> x + 1L, updateMonoid));
+      }
+
+      // Reading the combined log must not throw StackOverflowError
+      Update<Long> combined = path.written();
+
+      // The monoid composes all 100,000 "add 1" functions; applying to 0L gives 100_000
+      assertThat(combined.apply(0L)).isEqualTo(100_000L);
+    }
+
+    @Test
+    @DisplayName("equals() returns false when values differ")
+    void equalsReturnsFalseForDifferentValues() {
+      Monoid<String> monoid = STRING_MONOID;
+
+      WriterPath<String, Integer> path1 = WriterPath.writer(1, "a", monoid);
+      WriterPath<String, Integer> path2 = WriterPath.writer(2, "a", monoid);
+
+      assertThat(path1).isNotEqualTo(path2);
+      assertThat(path1.equals(path2)).isFalse();
     }
   }
 }

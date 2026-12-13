@@ -106,9 +106,9 @@ flowchart TB
     class join1,join2 domain
 ```
 
-The order goes from each step to the next, on the dotted lines, while `AUDIT` joins each step's entries onto the log so far. A `Writer` is a value, not a description of work to run later: `flatMap` calls the next step at once. So `fulfil` has done its work when it returns, and `run()` only reads the result it holds. A chain built in a loop runs without growing the stack, but a step that calls itself through `flatMap` recurses as any Java method does. With `Monoids.list()`, each join copies the log so far, so for a chain of thousands of steps the time grows with the square of the log's length. For a log that long, keep a count or a summary instead, or write each entry out as it happens.
+The order goes from each step to the next, on the dotted lines, while `AUDIT` joins each step's entries onto the log so far. A `Writer` is a value, not a description of work to run later: `flatMap` calls the next step at once. So `fulfil` has done its work when it returns, and `run()` only reads the result it holds. A chain built in a loop runs without growing the stack, but a step that calls itself through `flatMap` recurses as any Java method does.
 
-`Writer.flatMap` has this issue: each join copies the log, so chains grow quadratically. `WriterPath` avoids this by using persistent trees. Its `via`, `then`, and `zipWith` join log sub-trees in O(1) time without copying either one. The combined log is computed only on first read, through a fully iterative traversal that does not overflow the stack. So `WriterPath` chains of thousands of steps incur no quadratic cost with the library's monoids. Custom monoids that copy their values should override `combineAll` to process the full list at once and avoid repeated copying.
+`Writer.flatMap` copies the log on each join, so chains grow quadratically. `WriterPath` doesn't pay that cost with library monoids: its `via`, `then`, and `zipWith` join log sub-trees in O(1) time without copying either one. The combined log is computed once on first read, through a fully iterative traversal that does not overflow the stack. Custom monoids that copy their values should override `combineAll` to process the full list at once, as `Monoids.list()` does, and avoid repeated copying.
 
 ## Choosing the log's `Monoid` {#choosing-the-logs-monoid}
 
