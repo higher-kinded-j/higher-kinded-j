@@ -83,7 +83,7 @@ repositories {
 
 **Symptom:** Compilation fails with errors about preview features.
 
-**Check:** Higher-Kinded-J needs no preview feature, so the plugin adds no flag by default, and "Preview features: disabled" is the usual report. Code of your own that uses a preview feature needs `--enable-preview` from your own build. With `preview = true` the plugin adds the flag and `hkj-structured-jdk25`, and the build must use JDK 25, or it stops with a message that the module "runs only on JDK 25": [Opting In to the Preview Engine](gradle_plugin.md#preview-engine) says what that gives.
+**Check:** Higher-Kinded-J needs no preview feature, so the plugin adds no flag by default, and "Preview features: disabled" is the usual report. Code of your own that uses a preview feature needs `--enable-preview` from your own build. With `preview = true` the plugin adds the flag and `hkj-structured-jdk25`. The build must then use JDK 25, or it stops with a message that the module "runs only on JDK 25". [Opting In to the Preview Engine](gradle_plugin.md#preview-engine) says what that gives.
 
 ### Checker Not Running
 
