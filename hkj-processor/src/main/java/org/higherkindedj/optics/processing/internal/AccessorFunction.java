@@ -47,6 +47,10 @@ import org.higherkindedj.optics.processing.util.ProcessorUtils;
  * another package, is not one of the reference's candidates. Nor is a superinterface's static
  * method, which the type does not inherit.
  *
+ * <p>Where javac may hide a method of the type ({@link HiddenTypes#hidesMethods}), another of the
+ * accessor's name may be among what it hides, so the lambda is written, and the read is taken for
+ * an inexact one: both compile whether or not there is one.
+ *
  * @see ProcessorUtils#canonicalArgument
  * @since 0.6.0
  */
@@ -68,7 +72,7 @@ public final class AccessorFunction {
    *     not be null
    * @param targetPackage the package the generated class is written into; must not be null
    * @return {@code Person::name}, or {@code (Person source) -> source.name()} where a static method
-   *     that one argument of {@code type} can be passed to makes the reference ambiguous
+   *     that one argument of {@code type} can be passed to makes the reference ambiguous, or may
    */
   public static CodeBlock of(
       Elements elements,
@@ -79,11 +83,12 @@ public final class AccessorFunction {
       String targetPackage) {
     TypeMirror argument = types.erasure(type.asType());
     boolean ambiguous =
-        named(elements, type, accessor, targetPackage)
-            .anyMatch(
-                method ->
-                    method.getModifiers().contains(Modifier.STATIC)
-                        && takesOne(types, method, argument));
+        HiddenTypes.hidesMethods(types, type.asType())
+            || named(elements, type, accessor, targetPackage)
+                .anyMatch(
+                    method ->
+                        method.getModifiers().contains(Modifier.STATIC)
+                            && takesOne(types, method, argument));
     return ambiguous
         ? CodeBlock.of("($T source) -> source.$L()", typeName, accessor)
         : CodeBlock.of("$T::$L", typeName, accessor);
@@ -91,20 +96,23 @@ public final class AccessorFunction {
 
   /**
    * Whether {@code type} has another method named {@code accessor}, besides the accessor itself,
-   * that a class generated into {@code targetPackage} can call. The function {@link #of} gives is
-   * then inexact, and a call it is passed to must take its type arguments from a target type or
-   * name them.
+   * that a class generated into {@code targetPackage} can call, or may have one javac hides. The
+   * function {@link #of} gives is then inexact, and a call it is passed to must take its type
+   * arguments from a target type or name them.
    *
    * @param elements the round's element utilities; must not be null
+   * @param types the round's type utilities; must not be null
    * @param type the type the focus is read off; must not be null
    * @param accessor the name of the zero-parameter instance method the focus is read through; must
    *     not be null
    * @param targetPackage the package the generated class is written into; must not be null
-   * @return true when another method the generated class can call shares the accessor's name
+   * @return true when another method the generated class can call shares the accessor's name, or
+   *     may
    */
   public static boolean overloaded(
-      Elements elements, TypeElement type, String accessor, String targetPackage) {
-    return named(elements, type, accessor, targetPackage).count() > 1;
+      Elements elements, Types types, TypeElement type, String accessor, String targetPackage) {
+    return HiddenTypes.hidesMethods(types, type.asType())
+        || named(elements, type, accessor, targetPackage).count() > 1;
   }
 
   /** The methods of {@code type} named {@code accessor} that the generated class can call. */

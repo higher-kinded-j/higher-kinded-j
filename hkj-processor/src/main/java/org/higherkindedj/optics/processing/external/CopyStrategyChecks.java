@@ -30,6 +30,7 @@ import org.higherkindedj.optics.processing.external.SetterChecks.SetterCall;
 import org.higherkindedj.optics.processing.external.SpecAnalysis.CopyStrategyInfo;
 import org.higherkindedj.optics.processing.external.SpecAnalysis.CopyStrategyKind;
 import org.higherkindedj.optics.processing.internal.Diagnostics;
+import org.higherkindedj.optics.processing.internal.HiddenTypes;
 import org.higherkindedj.optics.processing.internal.NamingConvention;
 import org.higherkindedj.optics.processing.internal.ProtobufCollection;
 import org.higherkindedj.optics.processing.internal.Reachability;
@@ -1441,7 +1442,12 @@ final class CopyStrategyChecks {
       TypeMirror focusType,
       String targetPackage) {
     return Optional.ofNullable(primitiveRead(method, receiver, receiverElement, getter, focusType))
-        .map(read -> unboxedFocus(read, writtenParameters(receiverElement, written, targetPackage)))
+        .map(
+            read ->
+                unboxedFocus(
+                    read,
+                    writtenParameters(receiverElement, written, targetPackage),
+                    HiddenTypes.hidesMethods(typeUtils, receiver)))
         .orElse(null);
   }
 
@@ -1479,7 +1485,10 @@ final class CopyStrategyChecks {
                     .builderOf(source, sourceElement, toBuilder, named, targetPackage)
                     .map(
                         builder ->
-                            unboxedFocus(read, writtenParameters(builder, named, targetPackage))))
+                            unboxedFocus(
+                                read,
+                                writtenParameters(builder, named, targetPackage),
+                                HiddenTypes.hidesMethods(typeUtils, builder.asType()))))
         .orElse(null);
   }
 
@@ -1538,13 +1547,23 @@ final class CopyStrategyChecks {
    * <p>Where no candidate takes it, unboxing could move the call, as it would from {@code P(Long,
    * String)} to a {@code P(double, String)} the boxed focus never reached, so the focus is passed
    * as it is. A lone candidate is not overloaded at all and needs no cast to settle it.
+   *
+   * <p>Where javac may hide a candidate, a lone one may be overloaded after all, so it is settled
+   * as if it were. Where none is shown, the method called is one javac hides, taken for the one
+   * that takes {@code read}: a lone one taking its box is bound all the same.
+   *
+   * @param read the primitive the lens reads its focus through
+   * @param candidates the parameter types shown at the focus's place
+   * @param hidden whether javac may hide another candidate
+   * @return the primitive type to unbox the focus to, or null
    */
-  private TypeMirror unboxedFocus(TypeMirror read, List<TypeMirror> candidates) {
-    if (candidates.size() < 2) {
+  private TypeMirror unboxedFocus(TypeMirror read, List<TypeMirror> candidates, boolean hidden) {
+    if (candidates.size() < 2 && !hidden) {
       return null;
     }
     boolean taken =
-        candidates.stream().anyMatch(candidate -> typeUtils.isSameType(candidate, read));
+        candidates.isEmpty()
+            || candidates.stream().anyMatch(candidate -> typeUtils.isSameType(candidate, read));
     return taken ? typeUtils.getPrimitiveType(read.getKind()) : null;
   }
 
@@ -1594,7 +1613,7 @@ final class CopyStrategyChecks {
                         .get(focus))
             .toList();
     return Optional.ofNullable(primitiveRead(method, source, sourceElement, "", focusType))
-        .map(read -> unboxedFocus(read, candidates))
+        .map(read -> unboxedFocus(read, candidates, false))
         .orElse(null);
   }
 

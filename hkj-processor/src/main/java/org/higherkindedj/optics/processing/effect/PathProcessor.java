@@ -113,6 +113,10 @@ public class PathProcessor extends AbstractProcessor {
         continue;
       }
       TypeElement interfaceElement = (TypeElement) element;
+      if (waiting.stale(interfaceElement.asType())) {
+        refuseHiddenInterface(interfaceElement);
+        continue;
+      }
       List<WaitingEffects.Supertype> supertypes = WaitingEffects.supertypesOf(interfaceElement);
       Optional<TypeMirror> hidden =
           supertypes.stream()
@@ -147,9 +151,10 @@ public class PathProcessor extends AbstractProcessor {
    * arguments, the bounds of the interface's type parameters, and the signature of each method it
    * bridges. One a class file names is written down in full, as the class file names it.
    *
-   * <p>A supertype javac hides though a round has brought it is refused before this is asked (see
-   * {@link #refuseHiddenSupertype}); a hidden type elsewhere is not waited for, and is named in
-   * full as javac's compile reads it.
+   * <p>An interface javac hides, or a supertype javac hides, though a round has brought it, is
+   * refused before this is asked (see {@link #refuseHiddenInterface}, {@link
+   * #refuseHiddenSupertype}); a hidden type elsewhere is not waited for, and is named in full as
+   * javac's compile reads it.
    */
   private boolean unresolved(
       TypeElement interfaceElement, List<WaitingEffects.Supertype> supertypes) {
@@ -201,6 +206,24 @@ public class PathProcessor extends AbstractProcessor {
   }
 
   /**
+   * Refuses an interface javac hides from the processors though a round brought it (see {@link
+   * WaitingEffects#stale}): with none of its methods to read, the bridge would be written with
+   * nothing to bridge, where a clean build bridges each {@code @PathVia} method. javac gives the
+   * hidden interface no position, so it is named in full.
+   */
+  private void refuseHiddenInterface(TypeElement interfaceElement) {
+    Diagnostics.error(
+        processingEnv.getMessager(),
+        interfaceElement,
+        BRIDGE_TAG,
+        "the bridge for '"
+            + interfaceElement.getQualifiedName()
+            + "' cannot be generated in this compilation.",
+        HiddenTypes.why("none of its methods"),
+        HiddenTypes.fix("the bridge", interfaceElement));
+  }
+
+  /**
    * Refuses an interface with a supertype javac hides from the processors though a round brought it
    * (see {@link WaitingEffects#stale}): the bridge would be written without the methods that
    * supertype declares, which a clean build bridges. The interface is named in full, as one Gradle
@@ -216,10 +239,7 @@ public class PathProcessor extends AbstractProcessor {
         "the bridge for '"
             + interfaceElement.getQualifiedName()
             + "' cannot be generated in this compilation.",
-        "javac shows annotation processors none of the methods of its supertype '"
-            + hidden.getQualifiedName()
-            + "'. "
-            + HiddenTypes.BECAUSE,
+        HiddenTypes.why("none of the methods of its supertype '" + hidden.getQualifiedName() + "'"),
         HiddenTypes.fix("the bridge", hidden));
   }
 

@@ -25,6 +25,7 @@ import javax.lang.model.util.ElementFilter;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
 import org.higherkindedj.optics.processing.external.SpecInterfaceAnalyser;
+import org.higherkindedj.optics.processing.internal.HiddenTypes;
 import org.higherkindedj.optics.processing.internal.TypeKey;
 import org.higherkindedj.optics.processing.internal.WrittenType;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
@@ -56,7 +57,14 @@ import org.higherkindedj.optics.processing.util.ProcessorUtils;
  * count: it is written once that importer is read, so waiting for it would never end. Static
  * members are not read, and only source declarations are asked: a type the compiler cannot place in
  * a source file is taken for a class file, which would wait for a type missing from the classpath
- * that never comes, and a source declaration that never resolves is javac's own error.
+ * that never comes, and a source declaration that never resolves is javac's own error. A class
+ * literal is the exception: one an importer read from a class file lists, or sets on a member, that
+ * javac could not find waits for the round that brings it, as Gradle's incremental build hands over
+ * an importer whose literal another processor writes. javac then hides the type (see {@link
+ * HiddenTypes}), and it is read as javac shows it. One the classpath lacks waits to the end, and
+ * nothing is imported for it, as javac reports nothing for a class file. A supertype a class file
+ * names is another, of a type a spec reads, but only a spec that cannot be read without it waits
+ * for it, which {@link ImportOpticsProcessor} asks, as it reads specs.
  */
 final class WaitingImporters {
 
@@ -66,6 +74,7 @@ final class WaitingImporters {
   private final Elements elements;
   private final Types types;
   private final Set<String> companions;
+  private final Predicate<TypeMirror> hidden;
 
   /**
    * Creates the waiting rule for one round.
@@ -74,35 +83,62 @@ final class WaitingImporters {
    * @param types the type utilities of the compilation
    * @param companions the classes the importers met so far generate, by qualified and by simple
    *     name, as a type that does not resolve yet may be written either way
+   * @param hidden whether javac hides a type from the processors though a round brought it, which
+   *     no later round resolves
    */
-  WaitingImporters(Elements elements, Types types, Set<String> companions) {
+  WaitingImporters(
+      Elements elements, Types types, Set<String> companions, Predicate<TypeMirror> hidden) {
     this.elements = elements;
     this.types = types;
     this.companions = Set.copyOf(companions);
+    this.hidden = hidden;
   }
 
   /**
-   * An importer as the rounds hold it: a package or a type, by module and qualified name, since two
-   * modules compiled together may declare the same name, the module's empty where the compilation
-   * has none (see {@link TypeKey#moduleOf}). It is looked up afresh each round.
+   * An importer as the rounds hold it: looked up afresh each round by its name, as javac attributes
+   * its annotations again each round, or held as itself where javac hides it, as javac finds such a
+   * type by name in no later round (see {@link HiddenTypes#hidden}).
    */
-  record Key(boolean isPackage, String module, String name) {
+  sealed interface Key permits Named, Held {
 
     static Key of(Elements elements, Element importer) {
-      return new Key(
-          importer.getKind() == ElementKind.PACKAGE,
-          TypeKey.moduleOf(elements, importer),
-          // An @ImportOptics element is a package or a type, and both are qualified names.
-          ((QualifiedNameable) importer).getQualifiedName().toString());
+      return importer instanceof TypeElement type && HiddenTypes.hidden(type)
+          ? new Held(type)
+          : new Named(
+              importer.getKind() == ElementKind.PACKAGE,
+              TypeKey.moduleOf(elements, importer),
+              // An @ImportOptics element is a package or a type, and both are qualified names.
+              ((QualifiedNameable) importer).getQualifiedName().toString());
     }
 
-    Element in(Elements elements) {
+    /** The importer, as the current round presents it. */
+    Element in(Elements elements);
+  }
+
+  /**
+   * A package or a type, by module and qualified name, since two modules compiled together may
+   * declare the same name, the module's empty where the compilation has none (see {@link
+   * TypeKey#moduleOf}).
+   */
+  record Named(boolean isPackage, String module, String name) implements Key {
+
+    @Override
+    public Element in(Elements elements) {
       Set<? extends Element> named =
           isPackage ? elements.getAllPackageElements(name) : elements.getAllTypeElements(name);
       return named.stream()
           .filter(element -> TypeKey.moduleOf(elements, element).equals(module))
           .findFirst()
           .orElseThrow();
+    }
+  }
+
+  /** An importer javac hides, held as itself. */
+  record Held(TypeElement importer) implements Key {
+
+    @Override
+    public Element in(Elements elements) {
+      return importer;
     }
   }
 
@@ -122,10 +158,16 @@ final class WaitingImporters {
                 || builderUnresolved(type));
   }
 
-  /** Whether a class-list entry does not resolve, or names a class whose declaration does not. */
+  /**
+   * Whether a class-list entry does not resolve, or names a class whose declaration does not. javac
+   * hands over a literal written in source that it cannot resolve as something other than a type,
+   * and one a class file names as an error type, which a later round may bring: javac hides such a
+   * type from then on, and it is read as javac shows it.
+   */
   private boolean listsUnresolved(AnnotationValue entry) {
-    // javac hands over a literal it cannot resolve as something other than a type.
-    return !(entry.getValue() instanceof TypeMirror type) || structureUnresolved(type);
+    return !(entry.getValue() instanceof TypeMirror type)
+        || waitsFor(type)
+        || structureUnresolved(type);
   }
 
   /**
@@ -276,7 +318,16 @@ final class WaitingImporters {
         .anyMatch(
             value ->
                 !(value.getValue().getValue() instanceof TypeMirror named)
+                    || waitsFor(named)
                     || structureUnresolved(named));
+  }
+
+  /**
+   * Whether a class literal is one javac could not find that a later round may bring: one it does
+   * not hide, as it hides one a round has brought, which no later round resolves.
+   */
+  private boolean waitsFor(TypeMirror literal) {
+    return literal.getKind() == TypeKind.ERROR && !hidden.test(literal);
   }
 
   /** Whether an annotation element is declared as a {@code Class}. */
@@ -287,13 +338,14 @@ final class WaitingImporters {
 
   /**
    * Whether a type, or a type it is written from (see {@link WrittenType#partsOf}), does not
-   * resolve, other than a class this processor generates. Nothing written inside an unresolved type
-   * is read: the processor can read nothing more of that type before it resolves, so the importer
-   * waits for nothing inside a class it generates itself.
+   * resolve, other than a class this processor generates or one javac hides, which no later round
+   * resolves. Nothing written inside an unresolved type is read: the processor can read nothing
+   * more of that type before it resolves, so the importer waits for nothing inside a class it
+   * generates itself.
    */
   private boolean unresolved(TypeMirror type) {
     return WrittenType.partsOf(type, part -> part.getKind() != TypeKind.ERROR)
-        .filter(part -> part.getKind() == TypeKind.ERROR)
+        .filter(this::waitsFor)
         // An unresolved type keeps the name it was written with, simple or qualified.
         .map(part -> ((TypeElement) ((DeclaredType) part).asElement()).getQualifiedName())
         .anyMatch(name -> !companions.contains(name.toString()));

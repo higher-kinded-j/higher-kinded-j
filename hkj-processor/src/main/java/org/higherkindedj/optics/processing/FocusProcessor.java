@@ -5,8 +5,11 @@ package org.higherkindedj.optics.processing;
 import com.google.auto.service.AutoService;
 import com.palantir.javapoet.*;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 import javax.annotation.processing.*;
@@ -108,6 +111,17 @@ public class FocusProcessor extends AbstractProcessor {
   /** The records waiting for a type a later round brings (see {@link WaitingOptics}). */
   private final WaitingOptics waiting = new WaitingOptics(GenerateFocus.class);
 
+  /**
+   * The records earlier rounds generated for, by qualified name, each with the components its Focus
+   * class gave a navigator. Once a round has brought a type javac hides, a navigator into one of
+   * them restates it from its components, as into a record this round generates for: its Focus
+   * class exists, but where the record reaches a hidden type, its methods name that type as an
+   * error type, which would leave a navigator reading them nothing to step to. Which components
+   * have a navigator is remembered rather than worked out again, since a companion a dependency
+   * lacked in that round may have been written since.
+   */
+  private final Map<String, Set<String>> navigatedEarlier = new HashMap<>();
+
   @Override
   public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
     // First pass: the records this round generates for, which a navigator steps into by the
@@ -139,19 +153,26 @@ public class FocusProcessor extends AbstractProcessor {
         ready.add((TypeElement) element);
       }
     }
-    Set<String> navigableTypes =
-        ready.stream()
-            .map(record -> record.getQualifiedName().toString())
-            .collect(Collectors.toUnmodifiableSet());
+    NavigableRecords navigable =
+        new NavigableRecords(
+            ready.stream()
+                .map(record -> record.getQualifiedName().toString())
+                .collect(Collectors.toUnmodifiableSet()),
+            waiting.broughtHidden() ? navigatedEarlier : Map.of());
 
     // Second pass: generate Focus classes
     for (TypeElement record : ready) {
-      generateFocusFile(record, navigableTypes);
+      navigatedEarlier.put(
+          record.getQualifiedName().toString(), generateFocusFile(record, navigable));
     }
     return true;
   }
 
-  private void generateFocusFile(TypeElement recordElement, Set<String> navigableTypes) {
+  /**
+   * Writes a record's Focus class, and returns the components it gave a navigator, or none where
+   * the record was refused.
+   */
+  private Set<String> generateFocusFile(TypeElement recordElement, NavigableRecords navigable) {
     String recordName = recordElement.getSimpleName().toString();
     String defaultPackage =
         processingEnv.getElementUtils().getPackageOf(recordElement).getQualifiedName().toString();
@@ -167,7 +188,7 @@ public class FocusProcessor extends AbstractProcessor {
         recordElement,
         Reachability.companion(packageName, defaultPackage),
         Reachability.record(recordElement, recordElement.getRecordComponents()))) {
-      return;
+      return Set.of();
     }
     boolean generateNavigators = annotation.generateNavigators();
     int maxNavigatorDepth = annotation.maxNavigatorDepth();
@@ -208,7 +229,7 @@ public class FocusProcessor extends AbstractProcessor {
     // The field-list checks ask the generator which components a navigator can be given, on a
     // record that turns navigators off too, so it is made either way.
     NavigatorClassGenerator navigatorGenerator =
-        new NavigatorClassGenerator(processingEnv, navigableTypes, maxNavigatorDepth, analysis);
+        new NavigatorClassGenerator(processingEnv, navigable, maxNavigatorDepth, analysis);
 
     // A name in a field list that matches no component is an error, but the companion is still
     // written, as it is for a container refused at a component, so that code using its paths does
@@ -217,6 +238,7 @@ public class FocusProcessor extends AbstractProcessor {
         .check(recordElement);
 
     // Generate FocusPath methods for each component
+    Set<String> navigated = new HashSet<>();
     for (RecordComponentElement component : components) {
       // What the Kind analysis passes over, a @TraverseField it cannot apply or a library witness
       // it does not know, is reported here, where each component is seen once, rather than from
@@ -244,6 +266,8 @@ public class FocusProcessor extends AbstractProcessor {
         }
         method =
             createFocusPathMethod(component, recordElement, recordTypeName, widening, packageName);
+      } else {
+        navigated.add(component.getSimpleName().toString());
       }
 
       focusClassBuilder.addMethod(method);
@@ -268,6 +292,7 @@ public class FocusProcessor extends AbstractProcessor {
             + recordName
             + "', whose Focus class takes its name, or set @GenerateFocus(targetPackage) to write"
             + " the class into another package");
+    return Set.copyOf(navigated);
   }
 
   private TypeName getParameterizedTypeName(TypeElement typeElement, String packageName) {
@@ -341,10 +366,10 @@ public class FocusProcessor extends AbstractProcessor {
             .addAnnotations(
                 WideningAnalysis.warningSuppression(
                     processingEnv.getElementUtils(),
+                    processingEnv.getTypeUtils(),
                     component,
                     recordElement,
-                    widening.steps(),
-                    ProcessorUtils.rebuildCalls(processingEnv.getTypeUtils(), recordElement)))
+                    widening.steps()))
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
             .returns(returnTypeName);
 

@@ -10,6 +10,7 @@ import static org.higherkindedj.hkt.maybe.MaybeKindHelper.MAYBE;
 import java.util.List;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.BiFunction;
 import org.higherkindedj.hkt.Kind;
 import org.higherkindedj.hkt.Monad;
 import org.higherkindedj.hkt.MonadZero;
@@ -472,6 +473,129 @@ class ForStateTest {
               () -> ForState.withState(idMonad, Id.of(ctx)).fromThen(_ -> Id.of(true), null))
           .isInstanceOf(NullPointerException.class)
           .hasMessageContaining("lens");
+    }
+  }
+
+  // --- fromInto() Operations: steps that change the state's type ---
+
+  /** A state in stages: each stage adds the value its step produced. */
+  record Placed(String orderId) {
+    Reserved withReservation(String reservation) {
+      return new Reserved(orderId, reservation);
+    }
+  }
+
+  record Reserved(String orderId, String reservation) {
+    Paid withPayment(int payment) {
+      return new Paid(orderId, reservation, payment);
+    }
+  }
+
+  record Paid(String orderId, String reservation, int payment) {}
+
+  @Nested
+  @DisplayName("fromInto() - Execute Operation and Move to the Next State Type")
+  @SuppressWarnings("DataFlowIssue") // null is passed deliberately to verify rejection
+  class FromIntoTests {
+
+    @Test
+    @DisplayName("should build the next state from the current state and the result")
+    void fromIntoBuildsTheNextState() {
+      Kind<IdKind.Witness, Paid> result =
+          ForState.withState(idMonad, Id.of(new Placed("ORD-1")))
+              .fromInto(s -> Id.of("RES-" + s.orderId()), Placed::withReservation)
+              .fromInto(s -> Id.of(s.reservation().length()), Reserved::withPayment)
+              .yield();
+
+      assertThat(IdKindHelper.ID.unwrap(result)).isEqualTo(new Paid("ORD-1", "RES-ORD-1", 9));
+    }
+
+    @Test
+    @DisplayName("should keep the filterable steps across a change of state type")
+    void fromIntoKeepsFilterableSteps() {
+      Kind<MaybeKind.Witness, Paid> result =
+          ForState.withState(maybeMonad, MAYBE.just(new Placed("ORD-1")))
+              .fromInto(_ -> MAYBE.just("RES-1"), Placed::withReservation)
+              .when(s -> s.reservation().startsWith("RES"))
+              .fromInto(_ -> MAYBE.just(42), Reserved::withPayment)
+              .when(s -> s.payment() > 0)
+              .yield();
+
+      assertThat(MAYBE.narrow(result)).isEqualTo(Maybe.just(new Paid("ORD-1", "RES-1", 42)));
+    }
+
+    @Test
+    @DisplayName("should short-circuit without building the next state")
+    void fromIntoShortCircuits() {
+      AtomicInteger built = new AtomicInteger();
+
+      Kind<MaybeKind.Witness, Reserved> result =
+          ForState.withState(maybeMonad, MAYBE.just(new Placed("ORD-1")))
+              .fromInto(
+                  _ -> MAYBE.<String>nothing(),
+                  (s, reservation) -> {
+                    built.incrementAndGet();
+                    return s.withReservation(reservation);
+                  })
+              .yield();
+
+      assertThat(MAYBE.narrow(result)).isEqualTo(Maybe.nothing());
+      assertThat(built).hasValue(0);
+    }
+
+    @Test
+    @DisplayName("should throw on null function")
+    void fromIntoThrowsOnNullFunction() {
+      assertThatThrownBy(
+              () ->
+                  ForState.withState(idMonad, Id.of(new Placed("ORD-1")))
+                      .<String, Reserved>fromInto(null, Placed::withReservation))
+          .isInstanceOf(NullPointerException.class)
+          .hasMessageContaining("function");
+      assertThatThrownBy(
+              () ->
+                  ForState.withState(maybeMonad, MAYBE.just(new Placed("ORD-1")))
+                      .<String, Reserved>fromInto(null, Placed::withReservation))
+          .isInstanceOf(NullPointerException.class)
+          .hasMessageContaining("function");
+    }
+
+    @Test
+    @DisplayName("should throw on null next")
+    void fromIntoThrowsOnNullNext() {
+      BiFunction<Placed, String, Reserved> next = null;
+
+      assertThatThrownBy(
+              () ->
+                  ForState.withState(idMonad, Id.of(new Placed("ORD-1")))
+                      .fromInto(_ -> Id.of("RES-1"), next))
+          .isInstanceOf(NullPointerException.class)
+          .hasMessageContaining("next");
+      assertThatThrownBy(
+              () ->
+                  ForState.withState(maybeMonad, MAYBE.just(new Placed("ORD-1")))
+                      .fromInto(_ -> MAYBE.just("RES-1"), next))
+          .isInstanceOf(NullPointerException.class)
+          .hasMessageContaining("next");
+    }
+
+    @Test
+    @DisplayName("should refuse a null next state")
+    void fromIntoRefusesNullNextState() {
+      BiFunction<Placed, String, Reserved> next = (_, _) -> null;
+
+      assertThatThrownBy(
+              () ->
+                  ForState.withState(idMonad, Id.of(new Placed("ORD-1")))
+                      .fromInto(_ -> Id.of("RES-1"), next))
+          .isInstanceOf(NullPointerException.class)
+          .hasMessageContaining("next must not return null");
+      assertThatThrownBy(
+              () ->
+                  ForState.withState(maybeMonad, MAYBE.just(new Placed("ORD-1")))
+                      .fromInto(_ -> MAYBE.just("RES-1"), next))
+          .isInstanceOf(NullPointerException.class)
+          .hasMessageContaining("next must not return null");
     }
   }
 

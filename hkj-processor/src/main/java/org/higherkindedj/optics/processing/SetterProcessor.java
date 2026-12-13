@@ -168,11 +168,11 @@ public class SetterProcessor extends AbstractProcessor {
             // The setter type and the record's type-parameter bounds are written out here, and the
             // body calls the record's accessors and constructor.
             .addAnnotations(
-                ProcessorUtils.memberSuppression(
+                ProcessorUtils.rebuildSuppression(
                     processingEnv.getElementUtils(),
-                    List.of(component.asType(), recordElement.asType()),
-                    recordElement.getTypeParameters(),
-                    ProcessorUtils.rebuildCalls(processingEnv.getTypeUtils(), recordElement)))
+                    processingEnv.getTypeUtils(),
+                    component.asType(),
+                    recordElement))
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
             .returns(setterTypeName);
 

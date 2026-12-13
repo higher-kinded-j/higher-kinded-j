@@ -84,7 +84,29 @@ final class Reprocessing {
   static Run fromSource(
       Path dir, List<JavaFileObject> sources, List<String> options, Supplier<List<Processor>> ahead)
       throws IOException {
-    return clean(dir, sources, options, ahead).run();
+    return fromSource(dir, List.of(), sources, options, ahead);
+  }
+
+  /**
+   * {@link #fromSource(Path, List, List, Supplier)}, against the class directories {@code
+   * dependencies}, as another module's classes are on the classpath.
+   */
+  static Run fromSource(
+      Path dir,
+      List<Path> dependencies,
+      List<JavaFileObject> sources,
+      List<String> options,
+      Supplier<List<Processor>> ahead)
+      throws IOException {
+    return clean(dir, dependencies, sources, options, ahead).run();
+  }
+
+  /**
+   * The class directory {@code sources} compile to under {@code dir} without the processors, as a
+   * module that does not run them publishes its classes.
+   */
+  static Path unprocessed(Path dir, List<JavaFileObject> sources) throws IOException {
+    return earlierBuild(dir, sources, false, List.of());
   }
 
   /**
@@ -124,8 +146,23 @@ final class Reprocessing {
       List<String> options,
       Supplier<List<Processor>> ahead)
       throws IOException {
+    return fromClassNames(dir, List.of(), sources, recompiled, options, ahead);
+  }
+
+  /**
+   * {@link #fromClassNames(Path, List, List, List, Supplier)}, with both builds against the class
+   * directories {@code dependencies}, as another module's classes are on the classpath.
+   */
+  static Run fromClassNames(
+      Path dir,
+      List<Path> dependencies,
+      List<JavaFileObject> sources,
+      List<JavaFileObject> recompiled,
+      List<String> options,
+      Supplier<List<Processor>> ahead)
+      throws IOException {
     Path first = dir.resolve("first");
-    Build clean = clean(first, sources, options, ahead);
+    Build clean = clean(first, dependencies, sources, options, ahead);
     if (!clean.run().succeeded()) {
       throw new AssertionError("the clean build failed: " + clean.run().diagnostics());
     }
@@ -171,7 +208,7 @@ final class Reprocessing {
             classes,
             files,
             clean.aggregated().stream().filter(type -> !recompiledTypes.contains(type)).toList(),
-            List.of(classes),
+            Stream.concat(Stream.of(classes), dependencies.stream()).toList(),
             options,
             withRegistered(ahead))
         .run();
@@ -287,9 +324,13 @@ final class Reprocessing {
   }
 
   private static Build clean(
-      Path dir, List<JavaFileObject> sources, List<String> options, Supplier<List<Processor>> ahead)
+      Path dir,
+      List<Path> dependencies,
+      List<JavaFileObject> sources,
+      List<String> options,
+      Supplier<List<Processor>> ahead)
       throws IOException {
-    return build(dir, sources, List.of(), options, withRegistered(ahead));
+    return build(dir, sources, dependencies, options, withRegistered(ahead));
   }
 
   /** The processors {@code ahead} supplies, then this module's. */

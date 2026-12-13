@@ -70,10 +70,39 @@ final class WaitingEffects {
   private final Class<? extends Annotation> annotation;
 
   /** The types waiting for a later round, in the order met. */
-  private final Set<TypeKey> waiting = new LinkedHashSet<>();
+  private final Set<Key> waiting = new LinkedHashSet<>();
 
   /** The qualified names of the types the rounds this processor has seen brought as roots. */
   private final Set<String> brought = new HashSet<>();
+
+  /**
+   * A type waiting for a later round: by its key, to be looked up afresh, as javac attributes its
+   * annotations again each round, or as itself where javac hides it, which javac finds by name in
+   * no later round (see {@link HiddenTypes#hidden}).
+   */
+  private sealed interface Key permits Named, Held {
+
+    /** The type, as the current round presents it. */
+    TypeElement in(Elements elements);
+  }
+
+  /** A type looked up afresh by its key. */
+  private record Named(TypeKey key) implements Key {
+
+    @Override
+    public TypeElement in(Elements elements) {
+      return key.in(elements);
+    }
+  }
+
+  /** A type javac hides, held as itself. */
+  private record Held(TypeElement type) implements Key {
+
+    @Override
+    public TypeElement in(Elements elements) {
+      return type;
+    }
+  }
 
   /**
    * Creates the waiting types of one annotation.
@@ -85,16 +114,15 @@ final class WaitingEffects {
   }
 
   /**
-   * The elements a round looks at: each type waiting from an earlier round, looked up afresh, as
-   * javac attributes its annotations again each round, then each element the round brings carrying
-   * the annotation. None in the last round.
+   * The elements a round looks at: each type waiting from an earlier round (see {@link Key}), then
+   * each element the round brings carrying the annotation. None in the last round.
    *
    * @param elements the compilation's element utilities
    * @param roundEnv the round
    * @return the elements, in the order met (non-null, unmodifiable)
    */
   List<Element> round(Elements elements, RoundEnvironment roundEnv) {
-    List<TypeKey> waited = List.copyOf(waiting);
+    List<Key> waited = List.copyOf(waiting);
     waiting.clear();
     ElementFilter.typesIn(roundEnv.getRootElements())
         .forEach(type -> brought.add(type.getQualifiedName().toString()));
@@ -109,7 +137,7 @@ final class WaitingEffects {
 
   /**
    * Whether a type can be generated or checked now: true where it is resolved. One that is not is
-   * held for the next round.
+   * held for the next round (see {@link Key}).
    *
    * @param elements the compilation's element utilities
    * @param type one of the round's elements, of a kind the processor accepts
@@ -121,7 +149,7 @@ final class WaitingEffects {
     if (!unresolved) {
       return true;
     }
-    waiting.add(TypeKey.of(elements, type));
+    waiting.add(HiddenTypes.hidden(type) ? new Held(type) : new Named(TypeKey.of(elements, type)));
     return false;
   }
 
@@ -129,9 +157,9 @@ final class WaitingEffects {
    * Whether javac hides a type from the processors though a round has brought it: an error type
    * whose outermost enclosing type, or itself where none encloses it, is a top-level type that also
    * reads as an error type and that a round this processor has seen brought as a root element. Such
-   * a type keeps its name, modifiers, annotations, permitted subtypes and record components as an
-   * element, and lacks its type parameters, supertypes and other members. A name javac could not
-   * find in a type it can read, as {@code Holder.Typo}, belongs to that type, and is not hidden.
+   * a type keeps as an element what {@link HiddenTypes} says it keeps, and lacks its type
+   * parameters, supertypes and other members. A name javac could not find in a type it can read, as
+   * {@code Holder.Typo}, belongs to that type, and is not hidden.
    *
    * @param type a type the processor reads
    * @return true where the type is an error type that waiting would never resolve, though javac has
@@ -240,15 +268,14 @@ final class WaitingEffects {
    * compile-only is, or hidden (see {@link #stale}): no round brings either, and javac reports
    * neither, as no source writes it. A declaration javac could not resolve, such as a permitted
    * subtype a later round brings, or one it hides, is read from no file a processor may ask about,
-   * and is not taken for source.
+   * and is not taken for source (see {@link ProcessorUtils#compiledFromSource}).
    *
    * @param elements the compilation's element utilities
    * @param declaration the type declaring what a processor reads
    * @return true where the declaration is read from a source file
    */
   static boolean inSource(Elements elements, TypeElement declaration) {
-    return declaration.asType().getKind() != TypeKind.ERROR
-        && ProcessorUtils.compiledFromSource(elements, declaration);
+    return ProcessorUtils.compiledFromSource(elements, declaration);
   }
 
   /**
