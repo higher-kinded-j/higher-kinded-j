@@ -60,9 +60,13 @@ public class HKJDiagnosticsMojo extends AbstractHKJMojo {
         .append("\n");
     sb.append("  Scope engine:       ")
         .append(
-            config.preview()
-                ? "StructuredTaskScope (hkj-structured-jdk25, JDK 25 only)"
-                : "virtual threads (the default)")
+            declaresStructuredModule(project)
+                ? "StructuredTaskScope ("
+                    + HKJLifecycleParticipant.STRUCTURED_MODULE
+                    + ", JDK "
+                    + HKJLifecycleParticipant.PREVIEW_JDK
+                    + " only)"
+                : "built in (the default)")
         .append("\n");
     sb.append("  Spring integration: ")
         .append(config.spring() ? "enabled" : "disabled")
@@ -90,5 +94,18 @@ public class HKJDiagnosticsMojo extends AbstractHKJMojo {
     }
 
     getLog().info(sb.toString().stripTrailing());
+  }
+
+  /**
+   * Whether the project has the opt-in module among its dependencies, through {@code preview} or by
+   * hand, in a scope that reaches the class path its code runs on.
+   */
+  static boolean declaresStructuredModule(MavenProject project) {
+    return project.getDependencies().stream()
+        .anyMatch(
+            dep ->
+                GROUP_ID.equals(dep.getGroupId())
+                    && HKJLifecycleParticipant.STRUCTURED_MODULE.equals(dep.getArtifactId())
+                    && !"test".equals(dep.getScope()));
   }
 }

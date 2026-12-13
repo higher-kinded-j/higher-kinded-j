@@ -12,7 +12,7 @@ The HKJ tooling reports the first kind before your code ever runs, and names the
 ---
 
 ~~~admonish info title="In This Chapter"
-- **[Build Plugins](gradle_plugin.md)**: One-line setup for Gradle or Maven that configures dependencies, preview features, and compile-time checks automatically. This is the recommended way to add Higher-Kinded-J to a project; reach for it first.
+- **[Build Plugins](gradle_plugin.md)**: One-line setup for Gradle or Maven that configures dependencies and compile-time checks automatically. This is the recommended way to add Higher-Kinded-J to a project; reach for it first.
 
 - **[Manual Gradle and Maven Setup](manual_setup.md)**: Full `build.gradle.kts` and `pom.xml` configuration for the projects that cannot use the build plugin (constrained environments, in-house build frameworks, or a conflicting plugin). The fallback, not the starting point.
 

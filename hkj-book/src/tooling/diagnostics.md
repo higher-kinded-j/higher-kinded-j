@@ -35,7 +35,8 @@ With default configuration, the task prints:
 ```
 HKJ Configuration:
   Version:            0.3.7-SNAPSHOT
-  Preview features:   enabled
+  Preview features:   disabled
+  Scope engine:       built in (the default)
   Spring integration: disabled
   Compile-time checks:
     Path type mismatch: enabled
@@ -46,7 +47,6 @@ HKJ Configuration:
   Compiler args added:
     -parameters
     -implicit:class (where a task sets no -implicit policy)
-    --enable-preview
     -Xplugin:HKJChecker
 ```
 
@@ -55,7 +55,8 @@ HKJ Configuration:
 | Section | What It Shows |
 |---------|--------------|
 | **Version** | The HKJ library version used for all dependencies |
-| **Preview features** | Whether `--enable-preview` is added to compile, test, exec, and javadoc tasks |
+| **Preview features** | Whether `preview` is on: `hkj-structured-jdk25` and `--enable-preview` added to compile, test, exec, and javadoc tasks |
+| **Scope engine** | What runs `Par` and `Scope`: the library's own engine, or `StructuredTaskScope` when the build has `hkj-structured-jdk25`, through `preview` or added by hand |
 | **Spring integration** | Whether `hkj-spring-boot-starter` and the `@HkjHttpClient` processor are included |
 | **Compile-time checks** | Which compile-time checks are active |
 | **Dependencies added** | The exact Maven coordinates added to each configuration |
@@ -81,7 +82,7 @@ repositories {
 
 **Symptom:** Compilation fails with errors about preview features.
 
-**Check:** Run `hkjDiagnostics` and verify "Preview features: enabled" appears. If you have set `preview = false`, you must configure preview flags manually.
+**Check:** Higher-Kinded-J needs no preview feature, so the plugin adds no flag by default, and "Preview features: disabled" is the usual report. Code of your own that uses a preview feature needs `--enable-preview` from your own build. With `preview = true` the plugin adds the flag and `hkj-structured-jdk25`, and the build must use JDK 25: [Opting In to the Preview Engine](gradle_plugin.md#preview-engine) says what that gives.
 
 ### Checker Not Running
 

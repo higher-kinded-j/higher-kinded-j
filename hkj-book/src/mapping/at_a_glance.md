@@ -20,7 +20,7 @@ plugins {
 }
 ```
 
-The plugin wires `hkj-core`, the annotation processor, `-parameters` and the preview flags. The
+The plugin wires `hkj-core`, the annotation processor and `-parameters`. The
 build runs on **Java 25** today, with preview features enabled: `javac` accepts `--enable-preview`
 only for the release it is running on, so a later JDK waits on the library moving to it rather than
 on a version bump. Hand-rolled Gradle and Maven builds are in

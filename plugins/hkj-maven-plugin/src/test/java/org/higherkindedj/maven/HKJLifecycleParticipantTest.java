@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
+import org.apache.maven.MavenExecutionException;
 import org.apache.maven.model.Build;
 import org.apache.maven.model.Dependency;
 import org.apache.maven.model.DependencyManagement;
@@ -35,14 +36,14 @@ class HKJLifecycleParticipantTest {
 
   private HKJLifecycleParticipant participant;
   private MavenProject project;
-  private HKJConfiguration defaultConfig;
+  private HKJConfiguration previewConfig;
 
   @BeforeEach
   void setUp() {
     participant = new HKJLifecycleParticipant();
     project = new MavenProject();
     project.setBuild(new Build());
-    defaultConfig = new HKJConfiguration("0.3.7", true, false, false, true);
+    previewConfig = new HKJConfiguration("0.3.7", true, false, false, true);
   }
 
   private Plugin compilerPlugin() {
@@ -130,7 +131,7 @@ class HKJLifecycleParticipantTest {
     void createsDefaults_whenAbsent() {
       addCompilerPlugin(null);
 
-      participant.configureCompilerPlugin(project, defaultConfig);
+      participant.configureCompilerPlugin(project, previewConfig);
 
       Xpp3Dom cfg = (Xpp3Dom) compilerPlugin().getConfiguration();
       assertThat(processorArtifactIds(cfg, "annotationProcessorPaths"))
@@ -148,7 +149,7 @@ class HKJLifecycleParticipantTest {
       cfg.addChild(testPaths);
       addCompilerPlugin(cfg);
 
-      participant.configureCompilerPlugin(project, defaultConfig);
+      participant.configureCompilerPlugin(project, previewConfig);
 
       assertThat(processorArtifactIds(pluginConfig(), "testAnnotationProcessorPaths"))
           .containsExactly("user-test-processor");
@@ -163,7 +164,7 @@ class HKJLifecycleParticipantTest {
       cfg.addChild(testArgs);
       addCompilerPlugin(cfg);
 
-      participant.configureCompilerPlugin(project, defaultConfig);
+      participant.configureCompilerPlugin(project, previewConfig);
 
       Xpp3Dom finalCfg = (Xpp3Dom) compilerPlugin().getConfiguration();
       assertThat(argValues(finalCfg, "testCompilerArgs"))
@@ -182,7 +183,7 @@ class HKJLifecycleParticipantTest {
       cfg.addChild(testArgs);
       addCompilerPlugin(cfg);
 
-      participant.configureCompilerPlugin(project, defaultConfig);
+      participant.configureCompilerPlugin(project, previewConfig);
 
       assertThat(argValues(pluginConfig(), "compilerArgs"))
           .containsExactly("-Xplugin:HKJChecker severity=warn", "-parameters");
@@ -200,7 +201,7 @@ class HKJLifecycleParticipantTest {
       cfg.addChild(args);
       addCompilerPlugin(cfg);
 
-      participant.configureCompilerPlugin(project, defaultConfig);
+      participant.configureCompilerPlugin(project, previewConfig);
 
       assertThat(argValues(pluginConfig(), "compilerArgs"))
           .containsExactly("-Xplugin:HKJChecker severity=warn", "-parameters");
@@ -217,7 +218,7 @@ class HKJLifecycleParticipantTest {
       cfg.addChild(args);
       addCompilerPlugin(cfg);
 
-      participant.configureCompilerPlugin(project, defaultConfig);
+      participant.configureCompilerPlugin(project, previewConfig);
 
       assertThat(argValues(pluginConfig(), "compilerArgs"))
           .containsExactly(
@@ -233,7 +234,7 @@ class HKJLifecycleParticipantTest {
     void doesNotCreateTestCompilerArgs_whenAbsent() {
       addCompilerPlugin(null);
 
-      participant.configureCompilerPlugin(project, defaultConfig);
+      participant.configureCompilerPlugin(project, previewConfig);
 
       assertThat(pluginConfig().getChild("testCompilerArgs")).isNull();
       assertThat(pluginConfig().getChild("testAnnotationProcessorPaths")).isNull();
@@ -258,7 +259,7 @@ class HKJLifecycleParticipantTest {
 
       addCompilerPlugin(null, execution);
 
-      participant.configureCompilerPlugin(project, defaultConfig);
+      participant.configureCompilerPlugin(project, previewConfig);
 
       Xpp3Dom finalExecConfig =
           (Xpp3Dom) compilerPlugin().getExecutions().get(0).getConfiguration();
@@ -273,7 +274,7 @@ class HKJLifecycleParticipantTest {
       // configuration, and they then read nothing from the plugin level.
       addCompilerPlugin(null, execution("default-compile"), execution("default-testCompile"));
 
-      participant.configureCompilerPlugin(project, defaultConfig);
+      participant.configureCompilerPlugin(project, previewConfig);
 
       for (PluginExecution execution : compilerPlugin().getExecutions()) {
         Xpp3Dom cfg = (Xpp3Dom) execution.getConfiguration();
@@ -378,7 +379,7 @@ class HKJLifecycleParticipantTest {
     void addsNoClientProcessor_whenSpringDisabled() {
       addCompilerPlugin(null, execution("default-compile"));
 
-      participant.configureCompilerPlugin(project, defaultConfig);
+      participant.configureCompilerPlugin(project, previewConfig);
 
       assertThat(processorArtifactIds(pluginConfig(), "annotationProcessorPaths"))
           .doesNotContain("hkj-spring-boot-client-processor");
@@ -573,7 +574,7 @@ class HKJLifecycleParticipantTest {
     void leavesNamedList_whenAnotherReleasePinned() {
       addCompilerPlugin(namingConfig(LENS));
 
-      participant.configureCompilerPlugin(project, defaultConfig);
+      participant.configureCompilerPlugin(project, previewConfig);
 
       assertThat(processorNames(pluginConfig())).containsExactly(LENS);
     }
@@ -806,6 +807,10 @@ class HKJLifecycleParticipantTest {
   class Preview {
 
     private List<String> hkjArtifacts() {
+      return hkjArtifacts(project);
+    }
+
+    private static List<String> hkjArtifacts(MavenProject project) {
       return project.getDependencies().stream()
           .filter(dep -> "io.github.higher-kinded-j".equals(dep.getGroupId()))
           .map(dep -> dep.getArtifactId() + ":" + dep.getVersion() + ":" + dep.getScope())
@@ -825,7 +830,7 @@ class HKJLifecycleParticipantTest {
     }
 
     @Test
-    @DisplayName("preview on JDK 25 is accepted, and on any other JDK refused with what to do")
+    @DisplayName("accepts preview on JDK 25, and refuses any other JDK with what to do")
     void previewNeedsJdk25() {
       HKJConfiguration on = new HKJConfiguration("0.3.7", true, false, false, true);
       HKJConfiguration off = new HKJConfiguration("0.3.7", false, false, false, true);
@@ -837,8 +842,114 @@ class HKJLifecycleParticipantTest {
       assertThatThrownBy(() -> HKJLifecycleParticipant.requirePreviewJdk(on, 26))
           .isInstanceOf(IllegalStateException.class)
           .hasMessageContaining("hkj-structured-jdk25, which runs only on JDK 25")
-          .hasMessageContaining("this build runs on JDK 26")
-          .hasMessageContaining("<preview>false</preview>");
+          .hasMessageContaining("Maven is running on JDK 26")
+          .hasMessageContaining("JAVA_HOME")
+          .hasMessageContaining("<preview>false</preview>")
+          .hasMessageContaining("surefire's argLine");
+    }
+
+    @TempDir File root;
+
+    private Plugin hkjPlugin(String preview) {
+      Plugin plugin = new Plugin();
+      plugin.setGroupId("io.github.higher-kinded-j");
+      plugin.setArtifactId("hkj-maven-plugin");
+      plugin.setVersion("0.3.7");
+      Xpp3Dom config = dom("configuration");
+      Xpp3Dom version = dom("version");
+      version.setValue("0.3.7");
+      config.addChild(version);
+      Xpp3Dom previewNode = dom("preview");
+      previewNode.setValue(preview);
+      config.addChild(previewNode);
+      plugin.setConfiguration(config);
+      return plugin;
+    }
+
+    @Test
+    @DisplayName("a project with preview on stops the build on another JDK, before it is changed")
+    void stopsTheBuild_onAnotherJdk() {
+      MavenProject refused = Sessions.project(root);
+      refused.getBuild().addPlugin(hkjPlugin("true"));
+      participant.jdk = () -> 26;
+
+      assertThatThrownBy(() -> participant.afterProjectsRead(Sessions.session(root, refused)))
+          .isInstanceOf(MavenExecutionException.class)
+          .hasMessageContaining("Maven is running on JDK 26");
+      assertThat(hkjArtifacts(refused)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("a project with preview on is configured on JDK 25, and with preview off anywhere")
+    void configuresTheProject_onJdk25OrWithPreviewOff() throws MavenExecutionException {
+      MavenProject onJdk25 = Sessions.project(root);
+      onJdk25.getBuild().addPlugin(hkjPlugin("true"));
+      participant.jdk = () -> 25;
+      participant.afterProjectsRead(Sessions.session(root, onJdk25));
+      assertThat(hkjArtifacts(onJdk25)).contains("hkj-structured-jdk25:0.3.7:compile");
+
+      MavenProject plain = Sessions.project(root);
+      plain.getBuild().addPlugin(hkjPlugin("false"));
+      participant.jdk = () -> 26;
+      participant.afterProjectsRead(Sessions.session(root, plain));
+      assertThat(plain.getDependencies())
+          .extracting(dep -> dep.getArtifactId())
+          .contains("hkj-core")
+          .doesNotContain("hkj-structured-jdk25");
+    }
+
+    @Test
+    @DisplayName("a build that names its own compiler JDK is not judged by the JDK running Maven")
+    void leavesAToolchainBuildAlone() throws MavenExecutionException {
+      assertThat(HKJLifecycleParticipant.choosesItsOwnJdk(project)).isFalse();
+
+      Plugin toolchains = new Plugin();
+      toolchains.setGroupId("org.apache.maven.plugins");
+      toolchains.setArtifactId("maven-toolchains-plugin");
+      MavenProject withToolchain = Sessions.project(root);
+      withToolchain.getBuild().addPlugin(toolchains);
+      withToolchain.getBuild().addPlugin(hkjPlugin("true"));
+      participant.jdk = () -> 26;
+
+      assertThat(HKJLifecycleParticipant.choosesItsOwnJdk(withToolchain)).isTrue();
+      participant.afterProjectsRead(Sessions.session(root, withToolchain));
+      assertThat(hkjArtifacts(withToolchain)).contains("hkj-structured-jdk25:0.3.7:compile");
+    }
+
+    @Test
+    @DisplayName("a compiler with its own executable or jdkToolchain names its own JDK")
+    void compilerSettingsNameAJdk() {
+      for (String setting : List.of("executable", "jdkToolchain")) {
+        MavenProject own = Sessions.project(root);
+        Plugin compiler = new Plugin();
+        compiler.setGroupId("org.apache.maven.plugins");
+        compiler.setArtifactId("maven-compiler-plugin");
+        Xpp3Dom config = dom("configuration");
+        config.addChild(dom(setting));
+        compiler.setConfiguration(config);
+        own.getBuild().addPlugin(compiler);
+
+        assertThat(HKJLifecycleParticipant.choosesItsOwnJdk(own)).as(setting).isTrue();
+      }
+    }
+
+    @Test
+    @DisplayName(
+        "diagnostics sees the module, from preview or added by hand, but not in test scope")
+    void diagnosticsSeesTheModule() {
+      assertThat(HKJDiagnosticsMojo.declaresStructuredModule(project)).isFalse();
+
+      Dependency testOnly = new Dependency();
+      testOnly.setGroupId("io.github.higher-kinded-j");
+      testOnly.setArtifactId("hkj-structured-jdk25");
+      testOnly.setScope("test");
+      project.getDependencies().add(testOnly);
+      assertThat(HKJDiagnosticsMojo.declaresStructuredModule(project)).isFalse();
+
+      MavenProject withPreview = Sessions.project(root);
+      participant.configureDependencies(
+          withPreview, new HKJConfiguration("0.3.7", true, false, false, true));
+      assertThat(HKJDiagnosticsMojo.declaresStructuredModule(withPreview)).isTrue();
     }
   }
 
@@ -883,7 +994,7 @@ class HKJLifecycleParticipantTest {
       java17.setConfiguration(multiRelease);
       addCompilerPlugin(null, execution("default-compile"), java17);
 
-      participant.configureCompilerPlugin(project, defaultConfig);
+      participant.configureCompilerPlugin(project, previewConfig);
 
       Xpp3Dom java17Config = (Xpp3Dom) compilerPlugin().getExecutions().get(1).getConfiguration();
       assertThat(java17Config.getChild("release").getValue()).isEqualTo("17");
@@ -897,7 +1008,7 @@ class HKJLifecycleParticipantTest {
     @Test
     @DisplayName("adds no compiler to a project that has none, such as a pom")
     void addsNoCompiler_whenAbsent() {
-      participant.configureCompilerPlugin(project, defaultConfig);
+      participant.configureCompilerPlugin(project, previewConfig);
 
       assertThat(project.getBuildPlugins()).isEmpty();
     }
@@ -926,7 +1037,7 @@ class HKJLifecycleParticipantTest {
     void addsEnablePreview_toArgLineProperty() {
       Plugin surefire = addSurefire(null, execution("default-test"));
 
-      participant.configureSurefirePlugin(project, defaultConfig);
+      participant.configureSurefirePlugin(project, previewConfig);
 
       assertThat(project.getProperties().getProperty("argLine")).isEqualTo("--enable-preview");
       assertThat(surefire.getConfiguration()).isNull();
@@ -938,7 +1049,7 @@ class HKJLifecycleParticipantTest {
     void keepsArgLinePropertyValue() {
       project.getProperties().setProperty("argLine", "-javaagent:jacoco.jar");
 
-      participant.configureSurefirePlugin(project, defaultConfig);
+      participant.configureSurefirePlugin(project, previewConfig);
 
       assertThat(project.getProperties().getProperty("argLine"))
           .isEqualTo("-javaagent:jacoco.jar --enable-preview");
@@ -951,8 +1062,8 @@ class HKJLifecycleParticipantTest {
       child(cfg, "argLine", "-Xmx1g");
       Plugin surefire = addSurefire(cfg);
 
-      participant.configureSurefirePlugin(project, defaultConfig);
-      participant.configureSurefirePlugin(project, defaultConfig);
+      participant.configureSurefirePlugin(project, previewConfig);
+      participant.configureSurefirePlugin(project, previewConfig);
 
       assertThat(((Xpp3Dom) surefire.getConfiguration()).getChild("argLine").getValue())
           .isEqualTo("-Xmx1g --enable-preview");

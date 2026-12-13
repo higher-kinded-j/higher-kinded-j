@@ -13,6 +13,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Properties;
 import java.util.function.Consumer;
+import java.util.function.IntSupplier;
 import java.util.regex.Pattern;
 import javax.inject.Named;
 import javax.inject.Singleton;
@@ -29,8 +30,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Maven lifecycle participant that configures HKJ dependencies, preview features, and compile-time
- * checks.
+ * Maven lifecycle participant that configures HKJ dependencies and compile-time checks, and, when
+ * asked, the opt-in engine that needs JDK 25's preview features.
  *
  * <p>This extension runs early in the Maven build lifecycle (before dependency resolution),
  * allowing it to add dependencies and configure compiler settings automatically.
@@ -52,11 +53,17 @@ public class HKJLifecycleParticipant extends AbstractMavenLifecycleParticipant {
   private static final String GROUP_ID = "io.github.higher-kinded-j";
   private static final String PLUGIN_KEY = GROUP_ID + ":hkj-maven-plugin";
 
-  /** The opt-in module that runs the parallel operations on the preview StructuredTaskScope. */
-  static final String STRUCTURED_MODULE = "hkj-structured-jdk25";
-
-  /** The one JDK release whose preview features that module is built with. */
+  /** The one JDK release whose preview features the opt-in module is built with. */
   static final int PREVIEW_JDK = 25;
+
+  /** The opt-in module that runs the parallel operations on the preview StructuredTaskScope. */
+  static final String STRUCTURED_MODULE = "hkj-structured-jdk" + PREVIEW_JDK;
+
+  private static final String TOOLCHAINS_PLUGIN_KEY =
+      "org.apache.maven.plugins:maven-toolchains-plugin";
+
+  // The JDK that runs Maven; a field so a test can stand in another
+  IntSupplier jdk = () -> Runtime.version().feature();
 
   private static final String COMPILER_PLUGIN_KEY =
       "org.apache.maven.plugins:maven-compiler-plugin";
@@ -93,11 +100,9 @@ public class HKJLifecycleParticipant extends AbstractMavenLifecycleParticipant {
       HKJConfiguration config;
       try {
         config = HKJConfiguration.fromPlugin(hkjPlugin.get());
-      } catch (IllegalStateException e) {
-        throw new MavenExecutionException(e.getMessage(), project.getFile());
-      }
-      try {
-        requirePreviewJdk(config, Runtime.version().feature());
+        if (!choosesItsOwnJdk(project)) {
+          requirePreviewJdk(config, jdk.getAsInt());
+        }
       } catch (IllegalStateException e) {
         throw new MavenExecutionException(e.getMessage(), project.getFile());
       }
@@ -230,8 +235,10 @@ public class HKJLifecycleParticipant extends AbstractMavenLifecycleParticipant {
   }
 
   /**
-   * Refuses {@code preview} on a JDK it cannot serve: hkj-structured-jdk25 is built with JDK 25's
-   * preview features, so its classes load on that release alone.
+   * Refuses {@code preview} when Maven runs on a JDK it cannot serve: hkj-structured-jdk25 is built
+   * with JDK 25's preview features, so its classes load on that release alone. The JDK that runs
+   * Maven is the one that compiles and tests unless the build chooses another, which {@link
+   * #choosesItsOwnJdk} looks for.
    *
    * @throws IllegalStateException when preview is on and {@code jdk} is not the release it needs
    */
@@ -242,13 +249,32 @@ public class HKJLifecycleParticipant extends AbstractMavenLifecycleParticipant {
               + STRUCTURED_MODULE
               + ", which runs only on JDK "
               + PREVIEW_JDK
-              + ", but this build runs on JDK "
+              + ", but Maven is running on JDK "
               + jdk
-              + ". Build with JDK "
+              + ". Run Maven on JDK "
               + PREVIEW_JDK
-              + ", or set <preview>false</preview>: Higher-Kinded-J needs no preview feature, and"
-              + " a build that wants one of its own can set <enablePreview> itself.");
+              + " (JAVA_HOME), or set <preview>false</preview>: Higher-Kinded-J needs no preview"
+              + " feature, and a build that wants one of its own can set <enablePreview> on the"
+              + " compiler and add --enable-preview to surefire's argLine itself.");
     }
+  }
+
+  /**
+   * Whether the build names the JDK that compiles: a toolchain, or the compiler's own executable.
+   * The JDK that runs Maven then says nothing about the one preview needs, so it is not judged.
+   */
+  static boolean choosesItsOwnJdk(MavenProject project) {
+    if (findPlugin(project, TOOLCHAINS_PLUGIN_KEY).isPresent()) {
+      return true;
+    }
+    return findPlugin(project, COMPILER_PLUGIN_KEY)
+        .map(Plugin::getConfiguration)
+        .filter(Xpp3Dom.class::isInstance)
+        .map(Xpp3Dom.class::cast)
+        .filter(
+            config ->
+                config.getChild("jdkToolchain") != null || config.getChild("executable") != null)
+        .isPresent();
   }
 
   private void addDependency(
@@ -300,7 +326,7 @@ public class HKJLifecycleParticipant extends AbstractMavenLifecycleParticipant {
     // which hkj-structured-jdk25 fixes at 25; without preview, a release the build names is kept.
     if (!ownRelease) {
       if (config.preview()) {
-        setChildValue(configNode, "release", "25");
+        setChildValue(configNode, "release", String.valueOf(PREVIEW_JDK));
         setChildValue(configNode, "enablePreview", "true");
       } else if (childValue(configNode, "release").isEmpty()
           && project.getProperties().getProperty("maven.compiler.release") == null) {

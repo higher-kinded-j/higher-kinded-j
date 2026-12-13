@@ -36,7 +36,7 @@ Maven:
 </build>
 ```
 
-Either plugin adds `hkj-core`, the annotation processors, `-parameters`, the preview flags and the compile-time Path checks. For Spring Boot, set `spring = true` in Gradle's `hkj { }` block or `<spring>true</spring>` in the Maven plugin's `<configuration>`.
+Either plugin adds `hkj-core`, the annotation processors, `-parameters` and the compile-time Path checks, and no preview flag unless `preview` is set to true. For Spring Boot, set `spring = true` in Gradle's `hkj { }` block or `<spring>true</spring>` in the Maven plugin's `<configuration>`.
 
 - [Quickstart](https://higher-kinded-j.github.io/latest/quickstart.md): Gradle and Maven setup, why Java 25 and preview, a first Effect Path
 - [Build Plugins](https://higher-kinded-j.github.io/latest/tooling/gradle_plugin.md): the Gradle `hkj { }` DSL and the Maven plugin's configuration

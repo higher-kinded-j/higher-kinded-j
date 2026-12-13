@@ -19,7 +19,7 @@ import org.codehaus.plexus.util.xml.Xpp3Dom;
  * <pre>{@code
  * <configuration>
  *     <version>0.4.11</version>
- *     <preview>true</preview>
+ *     <preview>false</preview>
  *     <spring>false</spring>
  *     <skills>false</skills>
  *     <pathTypeMismatch>true</pathTypeMismatch>

@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
+import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -21,12 +22,15 @@ import org.gradle.api.artifacts.Configuration;
 import org.gradle.api.file.Directory;
 import org.gradle.api.file.RegularFile;
 import org.gradle.api.internal.project.ProjectInternal;
+import org.gradle.api.tasks.JavaExec;
 import org.gradle.api.tasks.SourceSetContainer;
 import org.gradle.api.tasks.compile.JavaCompile;
 import org.gradle.api.tasks.javadoc.Javadoc;
 import org.gradle.external.javadoc.StandardJavadocDocletOptions;
+import org.gradle.jvm.toolchain.JavaCompiler;
 import org.gradle.jvm.toolchain.JavaInstallationMetadata;
 import org.gradle.jvm.toolchain.JavaLanguageVersion;
+import org.gradle.jvm.toolchain.JavaLauncher;
 import org.gradle.jvm.toolchain.JavadocTool;
 import org.gradle.process.CommandLineArgumentProvider;
 import org.gradle.testfixtures.ProjectBuilder;
@@ -280,15 +284,73 @@ class HKJPluginTest {
     }
 
     @Test
-    @DisplayName("preview on JDK 25 is accepted, and on any other JDK refused with what to do")
-    void previewNeedsJdk25() {
-      assertThatCode(() -> HKJPlugin.requirePreviewJdk(":compileJava", 25))
+    @DisplayName("accepts preview on JDK 25, and refuses any other JDK with what to do")
+    void plugin_requiresJdk25_whenPreviewOn() {
+      assertThatCode(() -> HKJPlugin.requirePreviewJdk(":compileJava", "compiles with", 25))
           .doesNotThrowAnyException();
-      assertThatThrownBy(() -> HKJPlugin.requirePreviewJdk(":compileJava", 26))
+      assertThatThrownBy(() -> HKJPlugin.requirePreviewJdk(":test", "runs on", 26))
           .isInstanceOf(GradleException.class)
           .hasMessageContaining("hkj-structured-jdk25, which runs only on JDK 25")
-          .hasMessageContaining(":compileJava compiles with JDK 26")
+          .hasMessageContaining(":test runs on JDK 26")
+          .hasMessageContaining("JavaLanguageVersion.of(25)")
           .hasMessageContaining("set preview = false");
+    }
+
+    @Test
+    @DisplayName("checks the JDK of each compile, test and run task as it runs, with preview on")
+    void plugin_checksEachTasksJdk_whenPreviewOn() {
+      applyPlugin();
+      project.getExtensions().getByType(HKJExtension.class).getPreview().set(true);
+      project.getTasks().register("run", JavaExec.class);
+      evaluateProject();
+      JavaCompile compile = (JavaCompile) project.getTasks().getByName("compileJava");
+      compile.getJavaCompiler().set(stub(JavaCompiler.class, 26));
+      // Gradle's Test task, which shares its name with JUnit's annotation
+      org.gradle.api.tasks.testing.Test test =
+          (org.gradle.api.tasks.testing.Test) project.getTasks().getByName("test");
+      test.getJavaLauncher().set(stub(JavaLauncher.class, 26));
+      JavaExec run = (JavaExec) project.getTasks().getByName("run");
+      run.getJavaLauncher().set(stub(JavaLauncher.class, 25));
+
+      assertThatThrownBy(() -> compile.getActions().getFirst().execute(compile))
+          .isInstanceOf(GradleException.class)
+          .hasMessageContaining(":compileJava compiles with JDK 26");
+      assertThatThrownBy(() -> test.getActions().getFirst().execute(test))
+          .isInstanceOf(GradleException.class)
+          .hasMessageContaining(":test runs on JDK 26");
+      assertThatCode(() -> run.getActions().getFirst().execute(run)).doesNotThrowAnyException();
+    }
+
+    @Test
+    @DisplayName("adds no JDK check to a task with preview off")
+    void plugin_addsNoJdkCheck_whenPreviewOff() {
+      applyPlugin();
+      evaluateProject();
+      // Gradle's Test task, which shares its name with JUnit's annotation
+      org.gradle.api.tasks.testing.Test test =
+          (org.gradle.api.tasks.testing.Test) project.getTasks().getByName("test");
+      test.getJavaLauncher().set(stub(JavaLauncher.class, 26));
+
+      // The test task's own action comes first: the plugin put none before it
+      assertThat(test.getActions()).hasSize(1);
+    }
+
+    // A compiler or launcher of the given JDK release, as a toolchain would give
+    private static <T> T stub(Class<T> tool, int jdk) {
+      JavaInstallationMetadata metadata =
+          (JavaInstallationMetadata)
+              Proxy.newProxyInstance(
+                  tool.getClassLoader(),
+                  new Class<?>[] {JavaInstallationMetadata.class},
+                  (proxy, method, args) ->
+                      method.getName().equals("getLanguageVersion")
+                          ? JavaLanguageVersion.of(jdk)
+                          : null);
+      return tool.cast(
+          Proxy.newProxyInstance(
+              tool.getClassLoader(),
+              new Class<?>[] {tool},
+              (proxy, method, args) -> method.getName().equals("getMetadata") ? metadata : null));
     }
 
     @Test

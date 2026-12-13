@@ -156,13 +156,13 @@ hkj {
 }
 ```
 
-All HKJ dependencies (`hkj-core`, `hkj-processor-plugins`, `hkj-checker`, `hkj-spring-boot-starter`, `hkj-spring-boot-client-processor`) use the same version.
+All HKJ dependencies (`hkj-core`, `hkj-processor-plugins`, `hkj-checker`, `hkj-structured-jdk25`, `hkj-spring-boot-starter`, `hkj-spring-boot-client-processor`) use the same version.
 
 ---
 
 ## Opting In to the Preview Engine {#preview-engine}
 
-Higher-Kinded-J needs no preview feature: `Par`, `Scope` and the parallel stream operations fork onto virtual threads through an engine of the library's own. On JDK 25 you can run them on the JDK's preview `StructuredTaskScope` instead, which lets a forked task see every `ScopedValue` binding, registered or not:
+Higher-Kinded-J needs no preview feature: `Par`, `Scope` and the parallel stream operations fork onto virtual threads through an engine of the library's own. On JDK 25 you can run them on the JDK's preview `StructuredTaskScope` instead, which lets a forked task see every `ScopedValue` binding, [registered](../monads/context_scoped.md#which-threads-see-a-binding) or not:
 
 ```gradle
 hkj {
@@ -177,10 +177,14 @@ With `preview = true` the plugin adds:
 - `--release`, at the javadoc tool's version, to a `Javadoc` task that passes no `-source` or `--release` of its own: javadoc takes `--enable-preview` only beside one of the two. A task that passes javadoc `--add-exports` for a JDK module sets `options.source` instead, since javadoc refuses that beside `--release`
 
 ~~~admonish warning
-The module is built with JDK 25's preview features, so it runs on that release alone. A compile task on any other JDK fails with a message that says so. A build that wants preview features of its own on another JDK leaves `preview` off and adds `--enable-preview` itself.
+The module is built with JDK 25's preview features, so it runs on that release alone. A compile, test or run task on any other JDK fails with a message that says so. The flag also marks your own class files, so the application needs JDK 25 and `--enable-preview` wherever it runs. To use the engine without that, leave `preview` off, add `hkj-structured-jdk25` yourself, and pass `--enable-preview` only to the JVM that runs it.
 ~~~
 
-`./gradlew hkjDiagnostics` prints which engine a build gets, as `Scope engine`.
+On JDK 25, `preview = true` also serves preview features your own code uses. On any other JDK, leave `preview` off and add `--enable-preview` to your own compile, test and run tasks.
+
+`./gradlew hkjDiagnostics` prints the engine as `Scope engine`, read from the build's dependencies, so it also sees a module added by hand.
+
+---
 
 ## Disabling Features
 
@@ -247,9 +251,13 @@ The plugin automatically adds `hkj-core`, annotation processors and compile-time
 
 The plugin writes `<annotationProcessorPaths>` into every compiler execution, which replaces javac's processor discovery, so list any other processor, such as Lombok, there too. A build that names its processors in `<annotationProcessors>` gets HKJ's added to that list while `<version>` is unset or names the plugin's own release, and no HKJ processor on the path is pinned to another. Otherwise list them yourself: they are the names in that release's `hkj-processor` jar, under `META-INF/services/javax.annotation.processing.Processor`. Run diagnostics with `mvn hkj:diagnostics` or install skills with `mvn hkj:install-skills`.
 
+The plugin sets the compiler's `<release>` to 25 only when the build names none, so a build that names a lower one must raise it: `hkj-core` is compiled for Java 25.
+
+`<preview>true</preview>` is the Maven form of [Opting In to the Preview Engine](#preview-engine). It adds `hkj-structured-jdk25`, sets the compiler's release to 25 with `<enablePreview>`, and adds `--enable-preview` to surefire's `argLine`. Maven itself must then run on JDK 25, or the build stops with a message that says so, unless the build names its own compiler JDK through a toolchain or the compiler's `<executable>`. `mvn hkj:diagnostics` prints the engine as `Scope engine`.
+
 ### Manual Maven Setup
 
-Projects that cannot apply the Maven plugin should see [Manual Gradle and Maven Setup](manual_setup.md) for the full `pom.xml`, including the BOM, annotation processors, the `HKJChecker` compiler plugin, and the preview flags for surefire and exec plugins.
+Projects that cannot apply the Maven plugin should see [Manual Gradle and Maven Setup](manual_setup.md) for the full `pom.xml`, including the BOM, annotation processors and the `HKJChecker` compiler plugin.
 
 ---
 
