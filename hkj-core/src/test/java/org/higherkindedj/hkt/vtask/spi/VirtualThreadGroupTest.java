@@ -6,7 +6,11 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ThreadFactory;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.higherkindedj.hkt.vtask.spi.ScopeEngine.Group;
 import org.higherkindedj.hkt.vtask.spi.ScopeEngine.Joiner;
@@ -113,6 +117,100 @@ class VirtualThreadGroupTest {
 
       assertThat(group.join()).isNull();
     }
+  }
+
+  // A thread that records each interrupt it is sent, and can refuse one
+  private static final class Watched extends Thread {
+    private final AtomicInteger interrupts = new AtomicInteger();
+    private final boolean refuses;
+
+    Watched(Runnable task, boolean refuses) {
+      super(task);
+      this.refuses = refuses;
+      setDaemon(true);
+    }
+
+    @Override
+    public void interrupt() {
+      interrupts.incrementAndGet();
+      if (refuses) {
+        throw new IllegalStateException("the interrupt failed");
+      }
+      super.interrupt();
+    }
+  }
+
+  @Test
+  @Timeout(30)
+  @DisplayName("a subtask that has ended is no longer kept, so closing sends it no interrupt")
+  void endedSubtaskIsLetGo() throws Throwable {
+    List<Watched> threads = new ArrayList<>();
+    ThreadFactory watched =
+        runnable -> {
+          Watched thread = new Watched(runnable, false);
+          threads.add(thread);
+          return thread;
+        };
+    CountDownLatch release = new CountDownLatch(1);
+
+    try (VirtualThreadGroup<String, @Nullable Void> group =
+        new VirtualThreadGroup<>(Joiner.<String>awaitAll(), null, watched)) {
+      group.fork(() -> "ended");
+      group.fork(
+          () -> {
+            release.await();
+            return "running";
+          });
+      threads.get(0).join();
+    }
+
+    assertThat(threads.get(0).interrupts).hasValue(0);
+    assertThat(threads.get(1).interrupts).hasValue(1);
+  }
+
+  @Test
+  @Timeout(30)
+  @DisplayName("an interrupt that fails is reported, and the other subtasks are still interrupted")
+  void failedInterruptDoesNotSpareTheRest() throws Throwable {
+    List<Watched> threads = new ArrayList<>();
+    ThreadFactory watched =
+        runnable -> {
+          Watched thread = new Watched(runnable, threads.isEmpty());
+          threads.add(thread);
+          return thread;
+        };
+    CountDownLatch never = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    AtomicReference<@Nullable Throwable> reported = new AtomicReference<>();
+    Thread owner = Thread.currentThread();
+    Thread.UncaughtExceptionHandler before = owner.getUncaughtExceptionHandler();
+    owner.setUncaughtExceptionHandler((thread, failure) -> reported.set(failure));
+
+    try {
+      try (VirtualThreadGroup<String, @Nullable Void> group =
+          new VirtualThreadGroup<>(Joiner.<String>awaitAll(), null, watched)) {
+        // The first cannot be interrupted, so it is let go once the second has been
+        group.fork(
+            () -> {
+              release.await();
+              return "refused";
+            });
+        group.fork(
+            () -> {
+              try {
+                never.await();
+              } finally {
+                release.countDown();
+              }
+              return "interrupted";
+            });
+      }
+    } finally {
+      owner.setUncaughtExceptionHandler(before);
+    }
+
+    assertThat(reported.get()).hasMessage("the interrupt failed");
+    assertThat(threads.get(1).interrupts).hasValue(1);
   }
 
   @Test

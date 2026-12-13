@@ -187,14 +187,16 @@ class ScopeEngineContractTest {
     }
 
     @Test
-    @DisplayName("a timeout expires a group whose subtasks are still running, and interrupts them")
+    @DisplayName("a timeout expires a group, and interrupts a subtask it had started")
     void timeoutExpires() {
+      AtomicBoolean started = new AtomicBoolean();
       AtomicBoolean interrupted = new AtomicBoolean();
 
       try (Group<String, @Nullable Void> group =
           ENGINE.open(Joiner.<String>awaitAll(), Duration.ofMillis(20), "timed")) {
         group.fork(
             () -> {
+              started.set(true);
               try {
                 TimeUnit.SECONDS.sleep(30);
               } catch (InterruptedException e) {
@@ -205,7 +207,8 @@ class ScopeEngineContractTest {
 
         assertThatThrownBy(group::join).isInstanceOf(ScopeEngine.Expired.class);
       }
-      assertThat(interrupted).isTrue();
+      // A group that expired before the subtask's thread began has started nothing to interrupt
+      assertThat(interrupted.get()).isEqualTo(started.get());
     }
 
     @Test
@@ -223,25 +226,28 @@ class ScopeEngineContractTest {
     }
 
     @Test
-    @DisplayName("an interrupt of the owner in join cancels the group")
-    void interruptedJoinCancels() {
-      AtomicBoolean interrupted = new AtomicBoolean();
+    @DisplayName("an interrupt of the owner in join cancels the group, before it is closed")
+    void interruptedJoinCancels() throws InterruptedException {
+      CountDownLatch started = new CountDownLatch(1);
+      CountDownLatch interrupted = new CountDownLatch(1);
 
       try (Group<String, @Nullable Void> group = ENGINE.open(Joiner.<String>awaitAll())) {
         group.fork(
             () -> {
+              started.countDown();
               try {
                 TimeUnit.SECONDS.sleep(30);
               } catch (InterruptedException e) {
-                interrupted.set(true);
+                interrupted.countDown();
               }
               return "stopped";
             });
+        started.await();
         Thread.currentThread().interrupt();
 
         assertThatThrownBy(group::join).isInstanceOf(InterruptedException.class);
+        assertThat(interrupted.await(30, TimeUnit.SECONDS)).isTrue();
       }
-      assertThat(interrupted).isTrue();
       assertThat(Thread.currentThread().isInterrupted()).isFalse();
     }
 

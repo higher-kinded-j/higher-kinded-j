@@ -74,7 +74,8 @@ final class VirtualThreadGroup<T extends @Nullable Object, R extends @Nullable O
   private final Joiner<? super T, ? extends R> joiner;
   private final Thread owner = Thread.currentThread();
   private final ThreadFactory threads;
-  // Added to by the owner, and read by whoever stops the group, both holding its monitor
+  // The subtasks still running: added by the owner, removed by each as it ends, and read by
+  // whoever stops the group, all holding its monitor
   private final List<Fork<? extends T>> forks = new ArrayList<>();
   private final AtomicInteger running = new AtomicInteger();
   private final AtomicInteger state = new AtomicInteger(OPEN);
@@ -204,7 +205,13 @@ final class VirtualThreadGroup<T extends @Nullable Object, R extends @Nullable O
     for (Fork<? extends T> fork : interrupting) {
       // Interrupting a thread that has ended does nothing
       if (fork.thread != current) {
-        fork.thread.interrupt();
+        try {
+          fork.thread.interrupt();
+        } catch (Throwable t) {
+          // An interrupt closes a channel the thread is blocked in, and that close may throw. The
+          // other subtasks are still interrupted, and the failure is reported as uncaught.
+          current.getUncaughtExceptionHandler().uncaughtException(current, t);
+        }
       }
     }
     LockSupport.unpark(owner);
@@ -216,6 +223,11 @@ final class VirtualThreadGroup<T extends @Nullable Object, R extends @Nullable O
         stop(CANCELLED);
       }
     } finally {
+      // Only the subtasks still running are kept, so a long-lived group does not hold each one
+      // it has ever forked
+      synchronized (forks) {
+        forks.remove(fork);
+      }
       if (running.decrementAndGet() == 0) {
         LockSupport.unpark(owner);
       }

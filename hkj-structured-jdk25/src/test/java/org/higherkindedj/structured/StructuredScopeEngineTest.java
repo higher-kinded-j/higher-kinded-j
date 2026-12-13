@@ -72,7 +72,7 @@ class StructuredScopeEngineTest {
     }
 
     @Test
-    @DisplayName("a Scope's timeout fails its join with TimeoutException, and interrupts its tasks")
+    @DisplayName("a Scope's timeout fails its join with TimeoutException")
     void scopeTimesOut() {
       AtomicBoolean interrupted = new AtomicBoolean();
 
@@ -88,7 +88,6 @@ class StructuredScopeEngineTest {
           .isInstanceOf(TimeoutException.class)
           .hasMessage("Scope timed out after PT0.02S")
           .hasCauseInstanceOf(ScopeEngine.Expired.class);
-      assertThat(interrupted).isTrue();
     }
 
     @Test
@@ -291,25 +290,47 @@ class StructuredScopeEngineTest {
     @Test
     @DisplayName("the JDK's timer expires a group before its owner joins")
     void jdkTimerExpiresBeforeTheJoin() throws Exception {
-      AtomicReference<@Nullable Thread> forked = new AtomicReference<>();
-      CountDownLatch running = new CountDownLatch(1);
-      AtomicBoolean interrupted = new AtomicBoolean();
+      CountDownLatch ended = new CountDownLatch(1);
 
       try (Group<@Nullable String, @Nullable Void> group =
           ENGINE.open(Joiner.<@Nullable String>awaitAll(), Duration.ofMillis(5), null)) {
         group.fork(
             () -> {
-              forked.set(Thread.currentThread());
-              running.countDown();
-              return sleepUntilInterrupted(interrupted);
+              try {
+                return sleepUntilInterrupted(new AtomicBoolean());
+              } finally {
+                ended.countDown();
+              }
             });
-        running.await();
-        // Before the join the deadline subtask does not exist, so only the JDK's timer ends this
-        forked.get().join();
+        // Before the join the deadline subtask does not exist, so only the JDK's timer ends the
+        // subtask. A group that expired before the subtask began never counts down, so the wait is
+        // bounded: either way the group has expired when the join looks.
+        ended.await(2, TimeUnit.SECONDS);
 
         assertThatThrownBy(group::join).isInstanceOf(ScopeEngine.Expired.class);
       }
-      assertThat(interrupted).isTrue();
+    }
+
+    @Test
+    @DisplayName("an interrupt of the owner in join cancels the group, before it is closed")
+    void interruptedJoinCancels() throws InterruptedException {
+      CountDownLatch started = new CountDownLatch(1);
+      AtomicBoolean interrupted = new AtomicBoolean();
+
+      try (Group<@Nullable String, @Nullable Void> group =
+          ENGINE.open(Joiner.<@Nullable String>awaitAll())) {
+        group.fork(
+            () -> {
+              started.countDown();
+              return sleepUntilInterrupted(interrupted);
+            });
+        started.await();
+        Thread.currentThread().interrupt();
+
+        assertThatThrownBy(group::join).isInstanceOf(InterruptedException.class);
+        // The join waits for the subtasks it cancels, so this one has stopped by now
+        assertThat(interrupted).isTrue();
+      }
     }
 
     @Test

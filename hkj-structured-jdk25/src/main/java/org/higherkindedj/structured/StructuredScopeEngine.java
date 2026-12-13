@@ -73,6 +73,11 @@ public final class StructuredScopeEngine implements ScopeEngine {
       }
       try {
         return scope.join();
+      } catch (InterruptedException e) {
+        // The JDK's join leaves its subtasks running when the owner is interrupted. A group is
+        // cancelled then, and closing is how this scope is cancelled from outside its joiner.
+        close();
+        throw e;
       } catch (StructuredTaskScope.FailedException e) {
         throw e.getCause();
       } catch (StructuredTaskScope.TimeoutException e) {

@@ -79,18 +79,22 @@ public interface ScopeEngine {
     Status status();
 
     /**
-     * The value the subtask returned.
+     * The value the subtask returned. A joiner may read it in {@link Joiner#onComplete}, and the
+     * group's owner once it has joined; an engine may refuse an owner that reads it sooner.
      *
      * @return the value
-     * @throws IllegalStateException unless the status is {@link Status#SUCCESS}
+     * @throws IllegalStateException unless the status is {@link Status#SUCCESS}, or when the owner
+     *     reads before it has joined, on an engine that refuses that
      */
     T get();
 
     /**
-     * What the subtask threw.
+     * What the subtask threw. A joiner may read it in {@link Joiner#onComplete}, and the group's
+     * owner once it has joined; an engine may refuse an owner that reads it sooner.
      *
      * @return the failure
-     * @throws IllegalStateException unless the status is {@link Status#FAILED}
+     * @throws IllegalStateException unless the status is {@link Status#FAILED}, or when the owner
+     *     reads before it has joined, on an engine that refuses that
      */
     Throwable exception();
   }
