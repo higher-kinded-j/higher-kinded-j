@@ -706,7 +706,7 @@ public final class WideningAnalysis {
     String name = component.getSimpleName().toString();
     CodeBlock lens =
         !steps.isEmpty()
-                && (AccessorFunction.overloaded(elements, record, name, targetPackage)
+                && (AccessorFunction.overloaded(elements, types, record, name, targetPackage)
                     || NullableAnnotations.hasNullableTypeVariableInside(component.asType()))
             ? CodeBlock.of(
                 "$T.<$T, $T>of",
@@ -817,29 +817,26 @@ public final class WideningAnalysis {
    * The warning suppression a method that widens a component carries: {@code rawtypes} where the
    * component's type or its record's type-parameter bounds name a raw type, {@code unchecked} where
    * a layer's instance is cast to a raw or wildcard container, and {@code deprecation} or {@code
-   * removal} where a type it writes out or a member it calls is deprecated.
+   * removal} where a type it writes out or a member it calls is deprecated, as {@link
+   * ProcessorUtils#rebuildLints} finds them.
    *
    * @param elements the round's element utilities, which read a deprecation
+   * @param types the round's type utilities, which find the record's canonical constructor
    * @param component the component the method widens
-   * @param record the record that declares it, whose type parameters the method redeclares
+   * @param record the record that declares it, which the method's body reads and rebuilds, and
+   *     whose type parameters it redeclares
    * @param steps the layers its widening renders
-   * @param called the record's members the method's body calls, consumed by this call
    * @return the one suppression annotation the method needs, or none
    */
   public static List<AnnotationSpec> warningSuppression(
       Elements elements,
+      Types types,
       RecordComponentElement component,
       TypeElement record,
-      List<Step> steps,
-      Stream<? extends Element> called) {
+      List<Step> steps) {
     return ProcessorUtils.suppression(
         Stream.concat(
-                ProcessorUtils.memberLints(
-                    elements,
-                    List.of(component.asType(), record.asType()),
-                    record.getTypeParameters(),
-                    called)
-                    .stream(),
+                ProcessorUtils.rebuildLints(elements, types, component.asType(), record).stream(),
                 steps.stream().anyMatch(step -> step.undenotableContainer() != null)
                     ? Stream.of(Lint.UNCHECKED)
                     : Stream.<Lint>empty())

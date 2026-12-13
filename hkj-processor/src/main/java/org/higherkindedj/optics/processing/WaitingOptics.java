@@ -4,6 +4,8 @@ package org.higherkindedj.optics.processing;
 
 import java.lang.annotation.Annotation;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -38,6 +40,7 @@ import org.higherkindedj.optics.annotations.GenerateSetters;
 import org.higherkindedj.optics.annotations.GenerateTraversals;
 import org.higherkindedj.optics.annotations.ImportOptics;
 import org.higherkindedj.optics.processing.internal.Diagnostics;
+import org.higherkindedj.optics.processing.internal.HiddenTypes;
 import org.higherkindedj.optics.processing.internal.TypeKey;
 import org.higherkindedj.optics.processing.internal.WrittenType;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
@@ -72,15 +75,28 @@ import org.higherkindedj.optics.processing.util.ProcessorUtils;
  * counts where the annotation is copied, as a type-use one is, or read, as HKJ's own are; another
  * library's annotation on a declaration is neither, so what it sets is not read.
  *
- * <p>Only what a declaration in source names makes an element wait. One Gradle's incremental build
- * hands over by name is read from the class file the last build wrote, and javac does not resolve
- * again, in a later round, a type that class file names, so waiting for it would never end; such a
- * type is named in full, and the companion is written importing it, as from source. Such an element
- * still waits for a declaration in source it reaches, which a later round can still resolve, as a
- * navigator into a record recompiled beside it must. A type read from a class file is read through
- * only where it carries an optics annotation, as each one Gradle hands over does, so a chain of
- * them reaches the declaration in source behind it; a dependency's other types name nothing a later
- * round brings.
+ * <p>What a declaration in source names makes an element wait, and so does a type an element
+ * Gradle's incremental build hands over by name names in its own declaration, read from the class
+ * file the last build wrote. javac does not resolve such a type again, in a later round, but once a
+ * round has brought it, javac hides it (see {@link HiddenTypes}) and shows its annotations and
+ * record components, which a navigator reads; so the element waits only until then. A hidden type
+ * carrying an optics annotation is reached as a declaration in source is, so an element waits with
+ * it where it waits. Such an element also waits for a declaration in source it reaches, which a
+ * later round can still resolve, as a navigator into a record recompiled beside it must. A type
+ * read from a class file is read through only where it carries an optics annotation, as each one
+ * Gradle hands over does, so a chain of them reaches the declaration in source behind it; what such
+ * a type, or a dependency's, names does not count where an element only reaches it, but for one of
+ * the round's elements, which waits for what it names whichever element reaches it first.
+ *
+ * <p>An element javac hides is generated from what javac shows of it where that is all its
+ * generator reads (see {@link HiddenTypes#unreadableAsRecord}), and refused otherwise. javac finds
+ * such a type by name in no later round, so one that waits is held as itself. Its annotation scan
+ * finds no annotation on a member of such a type, so a type nested in one is met where it carries
+ * this processor's annotation and a record component names it: a component of an element, of a type
+ * javac hides that the round brings, or of another nested type so named, whatever that one carries.
+ * A method of such a type, or a nested type nothing so names, is not met. javac finds a type nested
+ * in one it hides by name in no later round either, though it may show it whole, so one of those
+ * that waits is held as itself too.
  *
  * <p>A missing type named as a companion is named does not count, and nor does a type nested in
  * one, such as a navigator. The companions are those of each element carrying an optics annotation
@@ -177,6 +193,15 @@ final class WaitingOptics {
    */
   private final Set<String> brought = new HashSet<>();
 
+  /** Whether a round this processor has seen brought a type javac hides. */
+  private boolean broughtHidden;
+
+  /**
+   * The qualified names of the types nested in one javac hides that this processor has met through
+   * a record component naming them, as javac's annotation scan passes over them.
+   */
+  private final Set<String> nestedMet = new HashSet<>();
+
   /**
    * Creates the waiting elements of one processor.
    *
@@ -187,8 +212,12 @@ final class WaitingOptics {
     this.tag = "@" + annotation.getSimpleName();
   }
 
-  /** An element as the rounds hold it, looked up afresh in each. */
-  private sealed interface Key permits TypeAt, MethodAt {
+  /**
+   * An element as the rounds hold it: looked up afresh in each, as javac attributes its annotations
+   * again each round, but for a type javac hides or one nested in it, which javac finds by name in
+   * no later round.
+   */
+  private sealed interface Key permits TypeAt, MethodAt, Held {
 
     /** The element this key names, as the current round presents it. */
     Stream<Element> in(Elements elements);
@@ -215,12 +244,28 @@ final class WaitingOptics {
     }
   }
 
+  /**
+   * A type javac hides (see {@link HiddenTypes#hidden}), or one nested in it, which javac may show
+   * whole, held as itself.
+   */
+  private record Held(TypeElement type) implements Key {
+
+    @Override
+    public Stream<Element> in(Elements elements) {
+      return Stream.of(type);
+    }
+  }
+
   private static Stream<ExecutableElement> named(Element type, String name) {
     return ElementFilter.methodsIn(type.getEnclosedElements()).stream()
         .filter(method -> method.getSimpleName().contentEquals(name));
   }
 
   private static Key keyOf(Elements elements, Element element) {
+    if (element instanceof TypeElement type
+        && (HiddenTypes.hidden(type) || HiddenTypes.nestedInHidden(type))) {
+      return new Held(type);
+    }
     if (element instanceof ExecutableElement method) {
       Element type = method.getEnclosingElement();
       String name = method.getSimpleName().toString();
@@ -233,18 +278,28 @@ final class WaitingOptics {
   }
 
   /**
-   * One round's elements, those waiting from an earlier round, looked up afresh, then those the
-   * round brings, with what the round has read of each declaration they reach.
+   * One round's elements, those waiting from an earlier round, looked up afresh but for a type
+   * javac hides, then those the round brings, with what the round has read of each declaration they
+   * reach.
    */
   final class Round {
 
     private final ProcessingEnvironment processingEnv;
     private final List<Element> elements;
+
+    /** The types the nested walk read: the hidden roots it starts from, and those it passes. */
+    private final Set<TypeElement> walkRead;
+
     private final Reader reader;
 
-    private Round(ProcessingEnvironment processingEnv, List<Element> elements, Reader reader) {
+    private Round(
+        ProcessingEnvironment processingEnv,
+        List<Element> elements,
+        Set<TypeElement> walkRead,
+        Reader reader) {
       this.processingEnv = processingEnv;
       this.elements = elements;
+      this.walkRead = Set.copyOf(walkRead);
       this.reader = reader;
     }
 
@@ -260,17 +315,64 @@ final class WaitingOptics {
     /**
      * Whether an element of this round can be generated now: true where it names nothing javac
      * could not resolve, as a type, an annotation or a value, in a declaration in source it reads
-     * or reaches. One that does is held for the next round.
+     * or reaches. One that does is held for the next round. A type javac hides though a round
+     * brought it is refused where the generator needs what javac hides of it (see {@link
+     * HiddenTypes#unreadableAsRecord}), and is otherwise held as itself where it waits, as javac
+     * finds it by name in no later round.
      *
      * @param element one of {@link #elements}
      * @return true where the element is generated in this round
      */
     boolean ready(Element element) {
+      // A round meets a type javac hides, but no method of one, as javac finds no annotation on it.
+      if (HiddenTypes.hidden(element) && refusesHidden((TypeElement) element)) {
+        return false;
+      }
       if (!reader.waits(element)) {
         return true;
       }
       waiting.add(keyOf(processingEnv.getElementUtils(), element));
       return false;
+    }
+
+    /**
+     * Refuses a type javac hides from the processors though a round brought it, where the generator
+     * reads more of it than javac shows, and says whether it refused it. It is named in full, as
+     * javac gives it no position. A method of such a type is never met: javac finds no annotation
+     * on a member it hides.
+     */
+    private boolean refusesHidden(TypeElement type) {
+      Optional<String> shown = HiddenTypes.unreadableAsRecord(type, namedWithArguments(type));
+      shown.ifPresent(
+          what ->
+              Diagnostics.error(
+                  processingEnv.getMessager(),
+                  type,
+                  tag,
+                  "the "
+                      + COMPANIONS.get(annotation)
+                      + " class of '"
+                      + type.getQualifiedName()
+                      + "' cannot be generated in this compilation.",
+                  HiddenTypes.why(what),
+                  HiddenTypes.fix("it", type)));
+      return shown.isPresent();
+    }
+
+    /**
+     * Whether a record component of an element this round meets, or of a type its nested walk
+     * reads, names a type javac hides with type arguments, as a class file writes {@code
+     * LaterLine<String>}: the one trace of a type parameter no component of that type names.
+     */
+    private boolean namedWithArguments(TypeElement hidden) {
+      return Stream.concat(ElementFilter.typesIn(elements).stream(), walkRead.stream())
+          .flatMap(met -> met.getRecordComponents().stream())
+          .flatMap(component -> WrittenType.partsOf(component.asType()))
+          .anyMatch(
+              part ->
+                  part.getKind() == TypeKind.ERROR
+                      && ((DeclaredType) part).asElement().equals(hidden)
+                      && !((DeclaredType) part).getTypeArguments().isEmpty());
     }
 
     /**
@@ -318,15 +420,16 @@ final class WaitingOptics {
                 .flatMap(annotated -> roundEnv.getElementsAnnotatedWith(annotated).stream()),
             waited.stream())
         .forEach(element -> noteCompanions(processingEnv, element));
-    ElementFilter.typesIn(roundEnv.getRootElements()).forEach(this::bring);
-    Reader reader = new Reader(elements, new Exempt(companions, unplaced, brought));
+    Set<TypeElement> roots = ElementFilter.typesIn(roundEnv.getRootElements());
+    roots.forEach(this::bring);
     if (roundEnv.processingOver()) {
+      Reader reader = new Reader(elements, new Exempt(companions, unplaced, brought), waited);
       if (!roundEnv.errorRaised()) {
         waited.forEach(element -> report(processingEnv, element, reader));
       }
-      return new Round(processingEnv, List.of(), reader);
+      return new Round(processingEnv, List.of(), Set.of(), reader);
     }
-    List<Element> met =
+    List<Element> annotated =
         Stream.<Stream<? extends Element>>of(
                 waited.stream(),
                 heldBack.stream(),
@@ -334,7 +437,70 @@ final class WaitingOptics {
             .<Element>flatMap(Function.identity())
             .distinct()
             .toList();
-    return new Round(processingEnv, met, reader);
+    // A nested type so named may name another, which is walked in turn whatever it carries; one
+    // carrying this processor's annotation is met. A type javac hides that the round brings is
+    // walked from too, as it may name a type nested in it that nothing else names.
+    List<TypeElement> nested = new ArrayList<>();
+    Set<TypeElement> walked = new HashSet<>();
+    List<TypeElement> hiddenRoots = roots.stream().filter(HiddenTypes::hidden).toList();
+    Deque<Element> naming =
+        Stream.concat(annotated.stream(), hiddenRoots.stream())
+            .collect(Collectors.toCollection(ArrayDeque::new));
+    while (!naming.isEmpty()) {
+      for (TypeElement type : nestedInHiddenNamedBy(naming.removeFirst())) {
+        if (walked.add(type)) {
+          naming.add(type);
+          if (carriesThisAnnotation(type) && nestedMet.add(type.getQualifiedName().toString())) {
+            nested.add(type);
+          }
+        }
+      }
+    }
+    nested.forEach(type -> noteCompanions(processingEnv, type));
+    // javac's scan finds no type nested in one it hides, and nestedMet keeps one met in an earlier
+    // round, now waiting, from being met again; the distinct keeps an element from being generated
+    // twice were either ever to change.
+    List<Element> met = Stream.concat(annotated.stream(), nested.stream()).distinct().toList();
+    Reader reader = new Reader(elements, new Exempt(companions, unplaced, brought), met);
+    Set<TypeElement> walkRead = new HashSet<>(walked);
+    walkRead.addAll(hiddenRoots);
+    return new Round(processingEnv, met, walkRead, reader);
+  }
+
+  /**
+   * The types nested in one javac hides that a record component of a type names. javac's annotation
+   * scan finds no annotation on a member of a type it hides, so such a type is met through the
+   * record naming it, once a round has brought the type it is nested in. javac shows it as it shows
+   * a type it hides, or, where no processor looked it up before the round brought it, whole.
+   */
+  private static List<TypeElement> nestedInHiddenNamedBy(Element element) {
+    return element instanceof TypeElement type
+        ? type.getRecordComponents().stream()
+            .flatMap(component -> WrittenType.partsOf(component.asType()))
+            .filter(part -> part.getKind() == TypeKind.DECLARED || part.getKind() == TypeKind.ERROR)
+            // Cast, not a pattern: a declared or error type's element is a type.
+            .map(part -> (TypeElement) ((DeclaredType) part).asElement())
+            .filter(HiddenTypes::nestedInHidden)
+            .toList()
+        : List.of();
+  }
+
+  /** Whether a type carries this processor's annotation. */
+  private boolean carriesThisAnnotation(TypeElement type) {
+    String annotationName = annotation.getCanonicalName();
+    return type.getAnnotationMirrors().stream()
+        .anyMatch(mirror -> qualifiedName(mirror).equals(annotationName));
+  }
+
+  /**
+   * Whether a round this processor has seen brought a type javac hides (see {@link HiddenTypes}).
+   * Where one has, a companion an earlier round wrote may name such a type, which reads there as an
+   * error type, so what it publishes cannot be read back whole.
+   *
+   * @return true from the round that brings the first such type on
+   */
+  boolean broughtHidden() {
+    return broughtHidden;
   }
 
   /**
@@ -346,6 +512,9 @@ final class WaitingOptics {
    */
   private void bring(TypeElement type) {
     brought.add(type.getQualifiedName().toString());
+    if (HiddenTypes.hidden(type)) {
+      broughtHidden = true;
+    }
     ElementFilter.typesIn(type.getEnclosedElements()).forEach(this::bring);
   }
 
@@ -372,10 +541,11 @@ final class WaitingOptics {
 
   /**
    * An element as a report names it: by its simple name in source, where the report points at it,
-   * and in full where it was read from a class file, which gives it no position.
+   * and in full where it was read from a class file, or is a type javac hides, which gives it no
+   * position.
    */
   private static String nameOf(Elements elements, Element element) {
-    if (!ProcessorUtils.readFromClassFile(elements, element)) {
+    if (!ProcessorUtils.readFromClassFile(elements, element) && !HiddenTypes.hidden(element)) {
       return element.getSimpleName().toString();
     }
     return element instanceof ExecutableElement method
@@ -465,6 +635,16 @@ final class WaitingOptics {
               .anyMatch(companions::contains)
           || Stream.of(name.split("\\.")).anyMatch(unplaced::contains);
     }
+
+    /**
+     * Whether javac hides a type javac could not resolve, though a round brought it or the type
+     * enclosing it (see {@link HiddenTypes#hiding}). No later round resolves it.
+     */
+    boolean hidden(TypeMirror type) {
+      return HiddenTypes.hiding(
+              type, outermost -> brought.contains(outermost.getQualifiedName().toString()))
+          .isPresent();
+    }
   }
 
   /** What one declaration names that javac could not resolve, and the declarations it reaches. */
@@ -493,9 +673,16 @@ final class WaitingOptics {
     /** Declarations that name, or reach one that names, something javac could not resolve. */
     private final Set<Element> dirty = new HashSet<>();
 
-    Reader(Elements elements, Exempt exempt) {
+    /**
+     * The round's elements: a declaration an element reaches that is one of them counts the types
+     * it names itself, as it does as the element, whichever element reaches it first.
+     */
+    private final Set<Element> met;
+
+    Reader(Elements elements, Exempt exempt, Collection<? extends Element> met) {
       this.elements = elements;
       this.exempt = exempt;
+      this.met = Set.copyOf(met);
     }
 
     /**
@@ -510,7 +697,8 @@ final class WaitingOptics {
       Deque<Element> pending = new ArrayDeque<>(List.of(element));
       while (!pending.isEmpty()) {
         Element next = pending.removeFirst();
-        Found found = next.equals(element) ? Scan.of(elements, exempt, element, true) : read(next);
+        Found found =
+            next.equals(element) ? Scan.of(elements, exempt, element, Site.OWN) : read(next);
         if (dirty.contains(next) || !found.names().isEmpty()) {
           // Each declaration back along the way to the element reaches the name too.
           for (Element at = next; !at.equals(element); at = from.get(at)) {
@@ -534,7 +722,7 @@ final class WaitingOptics {
      * then each it reaches, nearest first, with where each was read.
      */
     List<String> awaited(Element element) {
-      Found own = Scan.of(elements, exempt, element, true);
+      Found own = Scan.of(elements, exempt, element, Site.OWN);
       Set<String> awaited = new LinkedHashSet<>(own.names());
       Set<Element> seen = new HashSet<>(Set.of(element));
       Deque<Element> pending = new ArrayDeque<>(own.reached());
@@ -552,15 +740,31 @@ final class WaitingOptics {
     /** What a declaration an element reaches names, read once a round. */
     private Found read(Element declaration) {
       return reached.computeIfAbsent(
-          declaration, reachable -> Scan.of(elements, exempt, reachable, false));
+          declaration,
+          reachable ->
+              Scan.of(
+                  elements, exempt, reachable, met.contains(reachable) ? Site.MET : Site.REACHED));
     }
+  }
+
+  /** Which declaration a {@link Scan} reads, as the reading of an element sees it. */
+  private enum Site {
+
+    /** The element the reading is for, whose names need no saying where. */
+    OWN,
+
+    /** Another of the round's elements it reaches, which counts the types it names itself. */
+    MET,
+
+    /** Any other declaration it reaches. */
+    REACHED
   }
 
   /**
    * The reading of one declaration, {@code site}: its annotations, then a type's declaration or a
    * method's return type, noting each declaration it reaches rather than reading it. What a site
-   * read from a class file names does not count. Where {@code own}, the site is the element the
-   * reading is for, and what it names needs no saying where.
+   * read from a class file names does not count, but for a type the declaration of one of the
+   * round's elements names, which a later round may bring (see {@link Site}).
    */
   private static final class Scan {
 
@@ -569,20 +773,22 @@ final class WaitingOptics {
     private final Element site;
     private final boolean own;
     private final boolean counts;
+    private final boolean countsTypes;
     private final Set<String> names = new LinkedHashSet<>();
     private final Set<Element> next = new LinkedHashSet<>();
 
-    private Scan(Elements elements, Exempt exempt, Element site, boolean own) {
+    private Scan(Elements elements, Exempt exempt, Element site, Site reading) {
       this.elements = elements;
       this.exempt = exempt;
       this.site = site;
-      this.own = own;
+      this.own = reading == Site.OWN;
       this.counts = !ProcessorUtils.readFromClassFile(elements, site);
+      this.countsTypes = counts || reading != Site.REACHED;
     }
 
     /** What {@code site} names that javac could not resolve, and the declarations it reaches. */
-    static Found of(Elements elements, Exempt exempt, Element site, boolean own) {
-      Scan scan = new Scan(elements, exempt, site, own);
+    static Found of(Elements elements, Exempt exempt, Element site, Site reading) {
+      Scan scan = new Scan(elements, exempt, site, reading);
       scan.annotations(site);
       // The optics annotations sit on a type or a method, and what is reached is a type.
       if (site instanceof ExecutableElement method) {
@@ -628,9 +834,17 @@ final class WaitingOptics {
     private void part(TypeMirror part, Element member) {
       part.getAnnotationMirrors().forEach(mirror -> annotation(mirror, member, true));
       if (part.getKind() == TypeKind.ERROR) {
-        String name = ((DeclaredType) part).asElement().toString();
-        if (!exempt.companion(name) && !exempt.brought().contains(name)) {
-          name(name + in());
+        Element named = ((DeclaredType) part).asElement();
+        String name = named.toString();
+        if (exempt.hidden(part)) {
+          // No later round resolves it, but javac shows what a navigator reads of it, which is read
+          // as a declaration in source is, so the element waits with it.
+          if (carriesOptics(named)) {
+            next.add(named);
+          }
+        } else if (countsTypes && !exempt.companion(name)) {
+          // A class file the element was read from names in full a type a later round may bring.
+          names.add(name + in());
         }
       } else if (part.getKind() == TypeKind.DECLARED) {
         Element element = ((DeclaredType) part).asElement();

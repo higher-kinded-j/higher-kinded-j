@@ -131,14 +131,14 @@ public final class GeneratedNames {
   }
 
   /**
-   * Writes {@code file} unless its name is refused, and says whether it wrote it, with the
-   * originating elements its {@code TypeSpec} names. A name is refused where its package is not a
-   * package name, or where a class no HKJ generator wrote already has it (see {@link
-   * #refusesTaken(ProcessingEnvironment, Element, AnnotationMirror, AnnotationValue, String,
-   * ClassName, String)}). A failed write is reported at {@code at}: a name the Filer had already
-   * given out as a generated class of that name, a package more than one module being compiled
-   * declares as {@link Diagnostics#sharedPackage} says, and any other failure with what the Filer
-   * said.
+   * Writes {@code file} unless its name is refused, and says whether it wrote it, with each
+   * originating element its {@code TypeSpec} names that the Filer can be handed (see {@link
+   * #placeableOrigins}). A name is refused where its package is not a package name, or where a
+   * class no HKJ generator wrote already has it (see {@link #refusesTaken(ProcessingEnvironment,
+   * Element, AnnotationMirror, AnnotationValue, String, ClassName, String)}). A failed write is
+   * reported at {@code at}: a name the Filer had already given out as a generated class of that
+   * name, a package more than one module being compiled declares as {@link
+   * Diagnostics#sharedPackage} says, and any other failure with what the Filer said.
    *
    * @param env the processing environment; must not be null
    * @param at the element the class is generated for; must not be null
@@ -207,7 +207,7 @@ public final class GeneratedNames {
 
   /**
    * {@link #writeAll}, for classes a generator writes as text, with {@code at} as each one's
-   * originating element.
+   * originating element where the Filer can be handed it (see {@link #placeableOrigins}).
    *
    * @param env the processing environment; must not be null
    * @param at the element the classes are generated for, and originate from; must not be null
@@ -233,7 +233,8 @@ public final class GeneratedNames {
                         () -> {
                           try (Writer writer =
                               env.getFiler()
-                                  .createSourceFile(source.name().canonicalName(), at)
+                                  .createSourceFile(
+                                      source.name().canonicalName(), placeableOrigins(List.of(at)))
                                   .openWriter()) {
                             writer.write(source.text());
                           }
@@ -256,9 +257,30 @@ public final class GeneratedNames {
     if (file.typeSpec().name() == null) {
       throw new IllegalArgumentException("file must declare a named class");
     }
+    ClassName name = ClassName.get(file.packageName(), file.typeSpec().name());
+    // The text JavaFile.writeTo(Filer) writes, naming only the origins the Filer can place.
     return new Pending(
-        ClassName.get(file.packageName(), file.typeSpec().name()),
-        () -> file.writeTo(env.getFiler()));
+        name,
+        () -> {
+          try (Writer writer =
+              env.getFiler()
+                  .createSourceFile(
+                      name.canonicalName(), placeableOrigins(file.typeSpec().originatingElements()))
+                  .openWriter()) {
+            file.writeTo(writer);
+          }
+        });
+  }
+
+  /**
+   * The originating elements javac's Filer can be handed: each it can place (see {@link
+   * HiddenTypes#placeable}). The Filer asks which file each was read from, and javac throws for a
+   * type it hides, as it hides one another processor writes where a class file names it in Gradle's
+   * incremental build. Gradle reads no originating element of an aggregating processor's file, as
+   * every generator in hkj-processor is, so leaving one out loses nothing.
+   */
+  private static Element[] placeableOrigins(List<? extends Element> originating) {
+    return originating.stream().filter(HiddenTypes::placeable).toArray(Element[]::new);
   }
 
   private static boolean writeEach(

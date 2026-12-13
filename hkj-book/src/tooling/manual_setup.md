@@ -187,12 +187,33 @@ A class file keeps no annotation retained in source alone, so what such an annot
 
 A type-use annotation another processor writes reaches an optic from source alone too, for another reason. Where Gradle reads a record from its class file and deletes that processor's output, javac never resolves the annotation in that compilation again. That holds in the class file and in a record recompiled beside it, so the optic leaves it off. Under `@NullMarked` a `@Nullable` left off changes the optic's signature; the next clean build writes it.
 
-Where a class file Gradle reads names a type another processor writes, javac shows the effect processors only its name, modifiers, annotations, permitted subtypes and record components, though its own compile reads all of it:
+Where a class file Gradle reads names a type another processor writes, javac shows the processors only its name, kind, modifiers, annotations, permitted subtypes and record components, though its own compile reads all of it. The optics, assembly and envelope processors read it so:
+
+| An annotation over such a type | In the build after a change |
+|---|---|
+| `@GenerateLenses`, `@GenerateFocus`, `@GenerateTraversals`, `@GenerateGetters`, `@GenerateSetters` or `@GenerateFolds`, on a record | generates what a clean build does, from its components |
+| The same, on a record with a type parameter its components name, or that a record the same generator reads in that round names with type arguments | refuses it, `the … class of '…' cannot be generated in this compilation`, as its type parameters cannot be read |
+| `@GeneratePrisms`, on a sealed interface or an enum | refuses it the same way, as its type parameters or constants cannot be read |
+| `@GenerateFocus`, on a record a navigator steps into | navigates into it as a clean build does, but for a record whose type parameter leaves no trace |
+| An optics annotation on a type nested in it | generates or refuses as on a type of its own, where a record component names the nested type: one of the type it is nested in, of a record the generator meets, or of another type nested there that one of these names. Where none does, generates nothing, with no message |
+| `@GenerateIsos`, on a method of it | generates nothing, with no message |
+| `@ImportOptics`, listing it | imports a record as a clean build does, raw where a type parameter no component names leaves no trace, and refuses anything else, or a record whose components name a type parameter, `the optics of '…' cannot be imported in this compilation` |
+| `@ImportOptics`, on it | imports what a class lists as a clean build does, and refuses an interface, `the importer '…' cannot be read in this compilation`, as the supertypes that tell a spec apart cannot be read |
+| `@ImportOptics`, on a spec whose source type or `@InstanceOf` target it is | refuses the spec, `the spec '…' cannot be read in this compilation`, as that type's methods, constructors or supertypes cannot be read |
+| `@ImportOptics`, on a spec whose source type or `@InstanceOf` target extends or implements it | generates what a clean build does where the spec reads nothing inherited through it, and otherwise refuses the spec the same way |
+| `@GenerateAssembly` or `@GenerateErrorEnvelope`, on it | generates what a clean build does; one with a type parameter, which a clean build refuses, fails in the generated code, or compiles naming it raw |
+
+The generated code can differ from a clean build's in a cast, a lambda or a `@SuppressWarnings`, and behaves the same. javac does not show whether such a type has a deprecated constructor, or another constructor or method a generated call could bind, so the code allows for one.
+
+javac's annotation scan passes over the members of such a type, so a type nested in it is met only where a record component names it, as the table says. A type parameter no component names, and no record the generator reads in that round gives an argument, leaves no trace. The record is then generated as if it declared none, naming it raw, so a caller cannot give it a type argument, and a navigator steps into it where a clean build gives a path. Under `-Xlint:rawtypes` javac warns of the raw type, which `-Werror` makes fatal. The effect processors read such a type so:
 
 | An effect annotation over such a type | In the build after a change |
 |---|---|
 | `@PathSource`, naming it as the witness or error type, or as a supertype of the witness | generates the Path a clean build does, and leaves checking that type to javac's compile of the Path |
+| `@PathSource`, on it | generates the Path a clean build does |
 | `@Handles`, naming it as the algebra | checks the interpreter as a clean build does |
+| `@Handles`, on it | refuses it, `the handlers of '…' cannot be checked in this compilation`, as its methods cannot be read |
+| `@ComposeEffects`, on it | generates the support class a clean build does |
 | `@EffectAlgebra`, on it | refuses it, `the support classes of '…' cannot be generated in this compilation`, as its type parameter and `mapK` cannot be read |
 | `@EffectAlgebra`, naming it in an operation's component | generates the classes a clean build does |
 | `@EffectAlgebra`, naming it in the `permits` clause | refuses the algebra, `the support classes of '…' cannot be generated in this compilation`, as the operation's type parameter and supertypes cannot be read |
@@ -200,9 +221,10 @@ Where a class file Gradle reads names a type another processor writes, javac sho
 | `@ComposeEffects`, naming an algebra that permits it | refuses the component, `which @EffectAlgebra rejects because javac shows annotation processors none of the type parameters or supertypes of its operation '…'` |
 | `@GeneratePathBridge`, naming it in a bridged signature or a bound | generates the bridge a clean build does |
 | `@GeneratePathBridge`, on an interface extending it | refuses the interface, `the bridge for '…' cannot be generated in this compilation`, whatever that type declares, as the methods it inherits cannot be read |
+| `@GeneratePathBridge`, on it | refuses it the same way, as its methods cannot be read |
 | `@GeneratePathBridge` or `@EffectAlgebra`, naming it as a type-use annotation in what it copies | generates what a clean build does, without that annotation, as an optic leaves one off |
 
-An algebra carrying `@EffectAlgebra` that is such a type, or that permits one, is refused whichever annotation names it. So is a `@GeneratePathBridge` interface with a type another processor writes, which a class file names, anywhere among its supertypes, even a supertype declaring no `@PathVia` method. A clean build generates both, and each incremental build after a change refuses them again, so declare such an algebra, operation or supertype in source to build incrementally.
+An algebra carrying `@EffectAlgebra` that is such a type, or that permits one, is refused whichever annotation names it. So is a `@GeneratePathBridge` interface that is such a type, or that has one anywhere among its supertypes, even a supertype declaring no `@PathVia` method. A clean build generates or checks each type these tables refuse, and each incremental build after a change refuses it again. To build incrementally, declare in source the type the refusal's last sentence names. Or have its processor write it in a source set of its own, with `hkj-processor` there too where the type carries an HKJ annotation. An effect or mapping annotation on a type nested in such a type is not met at all, and nothing says so.
 
 Unregistered third-party processors on the same processor path disable incrementality for the whole source set, so if compile times regress, audit the other entries on the path first. Gradle's `--info` output names the cause of a full recompilation, as in `Full recompilation is required because ...`.
 
@@ -248,10 +270,11 @@ A spec may also name an `Impl` the mapping processors write, its own or another 
 
 In Gradle's [incremental build](#incremental-compilation), javac may never resolve an `Impl` that a class file named before a round wrote it, so a spec waits for an `Impl` only until a round writes it. A component of that type is then read as javac leaves it, and may fail in the generated code where a clean build gives the processor's own message.
 
-A type another processor writes is not read that way. Once a class file of that build names it, as an unchanged spec's does, javac shows the processors none of its supertypes or methods, in that round or any later one. The mapping processors then refuse each spec that would read it, rather than wait for a type that never comes and leave the `Impl` missing with no message:
+A type another processor writes is not read that way. Once a class file of that build names it, as an unchanged spec's does, javac shows the processors none of its supertypes or methods, in that round or any later one. The mapping processors then refuse each spec that is one or would read it, rather than wait for a type that never comes and leave the `Impl` missing with no message:
 
 | Where the type is named | What the mapping processors do in an incremental build |
 |---|---|
+| The spec itself | Refuse the spec: `the Impl of '…' cannot be generated in this compilation`, as its supertypes and methods cannot be read. A source set of its own needs `hkj-processor` beside the processor writing it |
 | A spec's domain or wire type, a merge's source or target, an interface the spec itself extends, or the signature of a method its `Impl` inherits from the spec | Refuse the spec: `the Impl of '…' cannot be generated in this compilation`, naming the type |
 | A record, bean or mix-in the spec reads, which Gradle recompiled | Refuse the spec the same way |
 | A record, bean or mix-in the spec reads from its class file | Read it as javac leaves it. A component only copied across maps as in a clean build. One needing a nested spec is refused as having `no usable source`, since that spec is itself refused. A bean whose superclass or builder is the hidden type can map fewer properties, or one way only, with no message |
@@ -268,9 +291,9 @@ A clean build compiles every type from source, and generates them all. To avoid 
 
 The optics generators wait in the same way. A type carrying `@GenerateLenses`, `@GenerateFocus`, `@GeneratePrisms`, `@GenerateGetters`, `@GenerateSetters`, `@GenerateFolds` or `@GenerateTraversals`, or a `@GenerateIsos` method, that names a type not written yet is generated once that type exists. So is one that reads a constant such a type declares, as `@GenerateLenses(targetPackage = Packages.OPTICS)` does. In a clean build, the generated class is exactly what it would be were the type written by hand.
 
-The wait covers a component's type with every type argument in it, a type-parameter bound, a permitted subtype, a superclass or interface, an iso method's return type, and a type-use annotation. Each type in your sources that the declaration reaches is read the same way, so a record waits with a record it holds, and a navigator never steps into one still waiting. A record Gradle's [incremental build](#incremental-compilation) reads from its class file waits only for a declaration recompiled beside it that it reaches, since the class file names each of its own types in full. There, an optic may lose a type-use annotation another processor writes.
+The wait covers a component's type with every type argument in it, a type-parameter bound, a permitted subtype, a superclass or interface, an iso method's return type, and a type-use annotation. Each type in your sources that the declaration reaches is read the same way, so a record waits with a record it holds, and a navigator never steps into one still waiting. A record Gradle's [incremental build](#incremental-compilation) reads from its class file waits for a type its class file names until a round brings it. Of what it reaches, it waits only with one recompiled or handed over beside it, or an optics type javac hides. There, an optic may lose a type-use annotation another processor writes.
 
-If the type never appears, the generator writes nothing for the declaration, and says so there with what never resolved, as [Compiler Messages](../optics/compiler_errors.md#generated-nothing-no-round-resolved) shows. A declaration read from its class file has no position, so the message names it in full. javac's own error names the missing type where the source writes it.
+If the type never appears, the generator writes nothing for the declaration, and says so there with what never resolved, as [Compiler Messages](../optics/compiler_errors.md#generated-nothing-no-round-resolved) shows. A declaration read from its class file, or one javac hides, has no position, so the message names it in full. javac's own error names the missing type where the source writes it.
 
 ## Effect annotations naming what other processors generate {#effect-annotations-naming-what-other-processors-generate}
 
