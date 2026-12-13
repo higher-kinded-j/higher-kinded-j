@@ -9,7 +9,6 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Objects;
 import java.util.Properties;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -52,10 +51,10 @@ public class HKJPlugin implements Plugin<Project> {
   private static final String GROUP_ID = "io.github.higher-kinded-j";
   private static final String EXTENSION_NAME = "hkj";
 
-  /** The opt-in module that runs the parallel operations on the preview StructuredTaskScope. */
   /** The one JDK release whose preview features the opt-in module is built with. */
   private static final int PREVIEW_JDK = 25;
 
+  /** The opt-in module that runs the parallel operations on the preview StructuredTaskScope. */
   private static final String STRUCTURED_MODULE = "hkj-structured-jdk" + PREVIEW_JDK;
 
   private static final String INSTALL_SKILLS = "hkjInstallSkills";
@@ -209,7 +208,6 @@ public class HKJPlugin implements Plugin<Project> {
               if (task.getJvmArgs() == null || !task.getJvmArgs().contains("--enable-preview")) {
                 task.jvmArgs("--enable-preview");
               }
-              task.doFirst(t -> requirePreviewJdk((JavaExec) t));
             });
 
     project
@@ -227,9 +225,10 @@ public class HKJPlugin implements Plugin<Project> {
   /**
    * Fails a task that {@code preview = true} cannot serve: hkj-structured-jdk25 is built with JDK
    * 25's preview features, so its classes load on that release alone. Deciding as the task runs
-   * reads the JDK the task will really use, toolchain or not, and only for a task that runs.
+   * reads the JDK the task will really use, toolchain or not, and only for a task that runs. A run
+   * task is left alone: it may run a tool that never loads the module, on a JDK of its own.
    */
-  static void requirePreviewJdk(JavaCompile task) {
+  private static void requirePreviewJdk(JavaCompile task) {
     requirePreviewJdk(
         task.getPath(),
         "compiles with",
@@ -237,15 +236,7 @@ public class HKJPlugin implements Plugin<Project> {
   }
 
   /** As {@link #requirePreviewJdk(JavaCompile)}, for the JDK a test task forks. */
-  static void requirePreviewJdk(Test task) {
-    requirePreviewJdk(
-        task.getPath(),
-        "runs on",
-        task.getJavaLauncher().get().getMetadata().getLanguageVersion().asInt());
-  }
-
-  /** As {@link #requirePreviewJdk(JavaCompile)}, for the JDK a run task forks. */
-  static void requirePreviewJdk(JavaExec task) {
+  private static void requirePreviewJdk(Test task) {
     requirePreviewJdk(
         task.getPath(),
         "runs on",
@@ -254,7 +245,8 @@ public class HKJPlugin implements Plugin<Project> {
 
   // Package-private for testing with a JDK other than the one the tests run on
   static void requirePreviewJdk(String taskPath, String uses, int jdk) {
-    if (jdk != PREVIEW_JDK) {
+    // Gradle gives no release for a JDK it cannot probe, and nothing can be said about that one
+    if (jdk > 0 && jdk != PREVIEW_JDK) {
       throw new GradleException(
           "hkj { preview = true } adds "
               + STRUCTURED_MODULE
@@ -396,14 +388,17 @@ public class HKJPlugin implements Plugin<Project> {
   /**
    * Whether the build declares the opt-in module, through {@code preview = true} or by hand, in a
    * configuration that reaches its runtime class path. Declared dependencies are read without
-   * resolving anything.
+   * resolving anything, so a module that only another library brings in is not seen.
    */
   private static boolean declaresStructuredModule(ConfigurationContainer configurations) {
-    return Stream.of("implementation", "api", "runtimeOnly")
-        .map(configurations::findByName)
-        .filter(Objects::nonNull)
-        .flatMap(configuration -> configuration.getDependencies().stream())
-        .anyMatch(dependency -> STRUCTURED_MODULE.equals(dependency.getName()));
+    // The runtime class path's declared dependencies include those of every configuration it
+    // extends: implementation, api, runtimeOnly and any the build adds to them
+    return Stream.ofNullable(configurations.findByName("runtimeClasspath"))
+        .flatMap(configuration -> configuration.getAllDependencies().stream())
+        .anyMatch(
+            dependency ->
+                GROUP_ID.equals(dependency.getGroup())
+                    && STRUCTURED_MODULE.equals(dependency.getName()));
   }
 
   /**

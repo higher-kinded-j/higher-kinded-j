@@ -6,6 +6,7 @@
 - Maven plugin configuration via `<configuration>` block
 - How to enable Spring Boot integration
 - How to override the HKJ library version
+- How to opt in to the preview `StructuredTaskScope` engine on JDK 25
 - Manual setup for projects not using the plugins
 ~~~
 
@@ -177,12 +178,12 @@ With `preview = true` the plugin adds:
 - `--release`, at the javadoc tool's version, to a `Javadoc` task that passes no `-source` or `--release` of its own: javadoc takes `--enable-preview` only beside one of the two. A task that passes javadoc `--add-exports` for a JDK module sets `options.source` instead, since javadoc refuses that beside `--release`
 
 ~~~admonish warning
-The module is built with JDK 25's preview features, so it runs on that release alone. A compile, test or run task on any other JDK fails with a message that says so. The flag also marks your own class files, so the application needs JDK 25 and `--enable-preview` wherever it runs. To use the engine without that, leave `preview` off, add `hkj-structured-jdk25` yourself, and pass `--enable-preview` only to the JVM that runs it.
+The module is built with JDK 25's preview features, so it runs on that release alone. A compile or test task on any other JDK fails with a message that says so, and a run on another JDK fails at its first parallel operation. The flag also marks your own class files, so the application needs JDK 25 and `--enable-preview` wherever it runs. To keep your own class files unmarked, leave `preview` off, add `hkj-structured-jdk25` yourself, and pass `--enable-preview` to each JVM that runs it, tests included; that JVM must still be JDK 25.
 ~~~
 
 On JDK 25, `preview = true` also serves preview features your own code uses. On any other JDK, leave `preview` off and add `--enable-preview` to your own compile, test and run tasks.
 
-`./gradlew hkjDiagnostics` prints the engine as `Scope engine`, read from the build's dependencies, so it also sees a module added by hand.
+`./gradlew hkjDiagnostics` prints the engine as `Scope engine`, read from the dependencies the build declares, so it also sees a module added by hand. A module that only another library brings in is not shown.
 
 ---
 
@@ -253,7 +254,7 @@ The plugin writes `<annotationProcessorPaths>` into every compiler execution, wh
 
 The plugin sets the compiler's `<release>` to 25 only when the build names none, so a build that names a lower one must raise it: `hkj-core` is compiled for Java 25.
 
-`<preview>true</preview>` is the Maven form of [Opting In to the Preview Engine](#preview-engine). It adds `hkj-structured-jdk25`, sets the compiler's release to 25 with `<enablePreview>`, and adds `--enable-preview` to surefire's `argLine`. Maven itself must then run on JDK 25, or the build stops with a message that says so, unless the build names its own compiler JDK through a toolchain or the compiler's `<executable>`. `mvn hkj:diagnostics` prints the engine as `Scope engine`.
+`<preview>true</preview>` is the Maven form of [Opting In to the Preview Engine](#preview-engine). It adds `hkj-structured-jdk25`, sets the compiler's release to 25 with `<enablePreview>`, and adds `--enable-preview` to surefire's `argLine`. Maven itself must then run on JDK 25, or the build stops with a message that says so, unless the build names its own compiler JDK through a toolchain or the compiler's forked `<executable>`. The tests then need JDK 25 too, through the same toolchain or surefire's `<jvm>`. `mvn hkj:diagnostics` prints the engine as `Scope engine`.
 
 ### Manual Maven Setup
 

@@ -13,8 +13,8 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Properties;
 import java.util.function.Consumer;
-import java.util.function.IntSupplier;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import javax.inject.Named;
 import javax.inject.Singleton;
 import org.apache.maven.AbstractMavenLifecycleParticipant;
@@ -62,9 +62,6 @@ public class HKJLifecycleParticipant extends AbstractMavenLifecycleParticipant {
   private static final String TOOLCHAINS_PLUGIN_KEY =
       "org.apache.maven.plugins:maven-toolchains-plugin";
 
-  // The JDK that runs Maven; a field so a test can stand in another
-  IntSupplier jdk = () -> Runtime.version().feature();
-
   private static final String COMPILER_PLUGIN_KEY =
       "org.apache.maven.plugins:maven-compiler-plugin";
   private static final String SUREFIRE_PLUGIN_KEY =
@@ -90,6 +87,12 @@ public class HKJLifecycleParticipant extends AbstractMavenLifecycleParticipant {
 
   @Override
   public void afterProjectsRead(MavenSession session) throws MavenExecutionException {
+    configureProjects(session, Runtime.version().feature());
+  }
+
+  // Package-private for testing with a JDK other than the one the tests run on
+  void configureProjects(MavenSession session, int jdk) throws MavenExecutionException {
+    Logger log = LoggerFactory.getLogger(HKJLifecycleParticipant.class);
     List<MavenProject> wantSkills = new ArrayList<>();
     for (MavenProject project : session.getProjects()) {
       Optional<Plugin> hkjPlugin = findPlugin(project, PLUGIN_KEY);
@@ -100,8 +103,14 @@ public class HKJLifecycleParticipant extends AbstractMavenLifecycleParticipant {
       HKJConfiguration config;
       try {
         config = HKJConfiguration.fromPlugin(hkjPlugin.get());
-        if (!choosesItsOwnJdk(project)) {
-          requirePreviewJdk(config, jdk.getAsInt());
+        if (!config.preview() || !choosesItsOwnJdk(project)) {
+          requirePreviewJdk(config, jdk);
+        } else if (jdk != PREVIEW_JDK) {
+          log.info(
+              "HKJ: preview is on and Maven runs on JDK {}; the build names its own compiler JDK,"
+                  + " which must be JDK {}, as must the JDK its tests run on",
+              jdk,
+              PREVIEW_JDK);
         }
       } catch (IllegalStateException e) {
         throw new MavenExecutionException(e.getMessage(), project.getFile());
@@ -116,7 +125,6 @@ public class HKJLifecycleParticipant extends AbstractMavenLifecycleParticipant {
     skillsHome(wantSkills, session.getRequest().getMultiModuleProjectDirectory())
         .flatMap(home -> findPlugin(home, PLUGIN_KEY))
         .ifPresent(this::bindInstallSkills);
-    Logger log = LoggerFactory.getLogger(HKJLifecycleParticipant.class);
     reportStrayCopies(session, log::info);
   }
 
@@ -253,28 +261,41 @@ public class HKJLifecycleParticipant extends AbstractMavenLifecycleParticipant {
               + jdk
               + ". Run Maven on JDK "
               + PREVIEW_JDK
-              + " (JAVA_HOME), or set <preview>false</preview>: Higher-Kinded-J needs no preview"
+              + " (JAVA_HOME), compile and test through a JDK "
+              + PREVIEW_JDK
+              + " toolchain, or set <preview>false</preview>: Higher-Kinded-J needs no preview"
               + " feature, and a build that wants one of its own can set <enablePreview> on the"
               + " compiler and add --enable-preview to surefire's argLine itself.");
     }
   }
 
   /**
-   * Whether the build names the JDK that compiles: a toolchain, or the compiler's own executable.
-   * The JDK that runs Maven then says nothing about the one preview needs, so it is not judged.
+   * Whether the build names the JDK that compiles: a toolchain, or an executable the compiler
+   * forks. The JDK that runs Maven then says nothing about the one preview needs, so it is not
+   * judged.
    */
   static boolean choosesItsOwnJdk(MavenProject project) {
     if (findPlugin(project, TOOLCHAINS_PLUGIN_KEY).isPresent()) {
       return true;
     }
-    return findPlugin(project, COMPILER_PLUGIN_KEY)
-        .map(Plugin::getConfiguration)
+    // An execution reads its own configuration, into which Maven has merged the plugin's
+    return findPlugin(project, COMPILER_PLUGIN_KEY).stream()
+        .flatMap(
+            compiler ->
+                Stream.concat(
+                    Stream.of(compiler.getConfiguration()),
+                    compiler.getExecutions().stream().map(PluginExecution::getConfiguration)))
         .filter(Xpp3Dom.class::isInstance)
         .map(Xpp3Dom.class::cast)
-        .filter(
-            config ->
-                config.getChild("jdkToolchain") != null || config.getChild("executable") != null)
-        .isPresent();
+        .anyMatch(HKJLifecycleParticipant::namesACompilerJdk);
+  }
+
+  // The compiler uses an executable only when it forks
+  private static boolean namesACompilerJdk(Xpp3Dom node) {
+    return node.getChild("jdkToolchain") != null
+        || node.getChild("executable") != null
+            && node.getChild("fork") != null
+            && Boolean.parseBoolean(node.getChild("fork").getValue());
   }
 
   private void addDependency(

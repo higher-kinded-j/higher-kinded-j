@@ -831,7 +831,7 @@ class HKJLifecycleParticipantTest {
 
     @Test
     @DisplayName("accepts preview on JDK 25, and refuses any other JDK with what to do")
-    void previewNeedsJdk25() {
+    void refusesAnotherJdk_whenPreviewOn() {
       HKJConfiguration on = new HKJConfiguration("0.3.7", true, false, false, true);
       HKJConfiguration off = new HKJConfiguration("0.3.7", false, false, false, true);
 
@@ -871,9 +871,8 @@ class HKJLifecycleParticipantTest {
     void stopsTheBuild_onAnotherJdk() {
       MavenProject refused = Sessions.project(root);
       refused.getBuild().addPlugin(hkjPlugin("true"));
-      participant.jdk = () -> 26;
 
-      assertThatThrownBy(() -> participant.afterProjectsRead(Sessions.session(root, refused)))
+      assertThatThrownBy(() -> participant.configureProjects(Sessions.session(root, refused), 26))
           .isInstanceOf(MavenExecutionException.class)
           .hasMessageContaining("Maven is running on JDK 26");
       assertThat(hkjArtifacts(refused)).isEmpty();
@@ -884,14 +883,12 @@ class HKJLifecycleParticipantTest {
     void configuresTheProject_onJdk25OrWithPreviewOff() throws MavenExecutionException {
       MavenProject onJdk25 = Sessions.project(root);
       onJdk25.getBuild().addPlugin(hkjPlugin("true"));
-      participant.jdk = () -> 25;
-      participant.afterProjectsRead(Sessions.session(root, onJdk25));
+      participant.configureProjects(Sessions.session(root, onJdk25), 25);
       assertThat(hkjArtifacts(onJdk25)).contains("hkj-structured-jdk25:0.3.7:compile");
 
       MavenProject plain = Sessions.project(root);
       plain.getBuild().addPlugin(hkjPlugin("false"));
-      participant.jdk = () -> 26;
-      participant.afterProjectsRead(Sessions.session(root, plain));
+      participant.configureProjects(Sessions.session(root, plain), 26);
       assertThat(plain.getDependencies())
           .extracting(dep -> dep.getArtifactId())
           .contains("hkj-core")
@@ -900,7 +897,7 @@ class HKJLifecycleParticipantTest {
 
     @Test
     @DisplayName("a build that names its own compiler JDK is not judged by the JDK running Maven")
-    void leavesAToolchainBuildAlone() throws MavenExecutionException {
+    void skipsTheJdkCheck_whenTheBuildNamesItsOwn() throws MavenExecutionException {
       assertThat(HKJLifecycleParticipant.choosesItsOwnJdk(project)).isFalse();
 
       Plugin toolchains = new Plugin();
@@ -909,34 +906,71 @@ class HKJLifecycleParticipantTest {
       MavenProject withToolchain = Sessions.project(root);
       withToolchain.getBuild().addPlugin(toolchains);
       withToolchain.getBuild().addPlugin(hkjPlugin("true"));
-      participant.jdk = () -> 26;
 
       assertThat(HKJLifecycleParticipant.choosesItsOwnJdk(withToolchain)).isTrue();
-      participant.afterProjectsRead(Sessions.session(root, withToolchain));
+      participant.configureProjects(Sessions.session(root, withToolchain), 26);
       assertThat(hkjArtifacts(withToolchain)).contains("hkj-structured-jdk25:0.3.7:compile");
     }
 
-    @Test
-    @DisplayName("a compiler with its own executable or jdkToolchain names its own JDK")
-    void compilerSettingsNameAJdk() {
-      for (String setting : List.of("executable", "jdkToolchain")) {
-        MavenProject own = Sessions.project(root);
-        Plugin compiler = new Plugin();
-        compiler.setGroupId("org.apache.maven.plugins");
-        compiler.setArtifactId("maven-compiler-plugin");
-        Xpp3Dom config = dom("configuration");
-        config.addChild(dom(setting));
-        compiler.setConfiguration(config);
-        own.getBuild().addPlugin(compiler);
-
-        assertThat(HKJLifecycleParticipant.choosesItsOwnJdk(own)).as(setting).isTrue();
+    private MavenProject withCompiler(Xpp3Dom pluginConfig, PluginExecution... executions) {
+      MavenProject own = Sessions.project(root);
+      Plugin compiler = new Plugin();
+      compiler.setGroupId("org.apache.maven.plugins");
+      compiler.setArtifactId("maven-compiler-plugin");
+      compiler.setConfiguration(pluginConfig);
+      for (PluginExecution execution : executions) {
+        compiler.addExecution(execution);
       }
+      own.getBuild().addPlugin(compiler);
+      return own;
+    }
+
+    private static Xpp3Dom configuration(String... settings) {
+      Xpp3Dom config = dom("configuration");
+      for (int i = 0; i < settings.length; i += 2) {
+        Xpp3Dom child = dom(settings[i]);
+        child.setValue(settings[i + 1]);
+        config.addChild(child);
+      }
+      return config;
+    }
+
+    @Test
+    @DisplayName("a compiler names its own JDK with a jdkToolchain, or an executable it forks")
+    void namesItsOwnJdk_whenTheCompilerDoes() {
+      assertThat(
+              HKJLifecycleParticipant.choosesItsOwnJdk(
+                  withCompiler(configuration("jdkToolchain", ""))))
+          .isTrue();
+      assertThat(
+              HKJLifecycleParticipant.choosesItsOwnJdk(
+                  withCompiler(configuration("executable", "/jdk25/bin/javac", "fork", "true"))))
+          .isTrue();
+      // An executable is used only by a compiler that forks
+      assertThat(
+              HKJLifecycleParticipant.choosesItsOwnJdk(
+                  withCompiler(configuration("executable", "/jdk25/bin/javac"))))
+          .isFalse();
+      assertThat(
+              HKJLifecycleParticipant.choosesItsOwnJdk(
+                  withCompiler(configuration("executable", "/jdk25/bin/javac", "fork", "false"))))
+          .isFalse();
+      assertThat(HKJLifecycleParticipant.choosesItsOwnJdk(withCompiler(null))).isFalse();
+    }
+
+    @Test
+    @DisplayName("a compiler execution that names its own JDK counts, as the plugin's does")
+    void namesItsOwnJdk_whenAnExecutionDoes() {
+      PluginExecution compile = execution("default-compile");
+      compile.setConfiguration(configuration("jdkToolchain", ""));
+
+      assertThat(HKJLifecycleParticipant.choosesItsOwnJdk(withCompiler(null, compile))).isTrue();
     }
 
     @Test
     @DisplayName(
         "diagnostics sees the module, from preview or added by hand, but not in test scope")
-    void diagnosticsSeesTheModule() {
+    void diagnosticsSeesTheModule_whenItReachesTheRunClassPath() {
       assertThat(HKJDiagnosticsMojo.declaresStructuredModule(project)).isFalse();
 
       Dependency testOnly = new Dependency();
@@ -944,6 +978,8 @@ class HKJLifecycleParticipantTest {
       testOnly.setArtifactId("hkj-structured-jdk25");
       testOnly.setScope("test");
       project.getDependencies().add(testOnly);
+      assertThat(HKJDiagnosticsMojo.declaresStructuredModule(project)).isFalse();
+      testOnly.setScope("provided");
       assertThat(HKJDiagnosticsMojo.declaresStructuredModule(project)).isFalse();
 
       MavenProject withPreview = Sessions.project(root);

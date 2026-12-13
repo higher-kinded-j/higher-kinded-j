@@ -23,7 +23,7 @@ _Run the tasks for several elements at the same time, batch elements for a bulk 
 `mapTask` runs one element's task at a time, so four courier quotes that each take a second take four seconds. `VStreamPar` runs several at once, each on a virtual thread.
 
 ~~~admonish warning title="A preview API"
-`VStreamPar` is built on `StructuredTaskScope`, a preview feature in Java 25, so code that names it needs `--enable-preview` to compile and to run. `VStreamPath`'s `parEvalMap` and `parEvalMapUnordered` compile without it and need it when they run, as the [VTask](vtask_monad.md#on-a-vtaskpath) page explains for `VTaskPath`. The [HKJ Gradle or Maven plugin](../tooling/gradle_plugin.md#preview-engine) adds it when you set `preview = true`.
+`VStreamPar` is built on `StructuredTaskScope`, a preview feature in Java 25, so code that names it needs `--enable-preview` to compile and to run. `VStreamPath`'s `parEvalMap` and `parEvalMapUnordered` compile without it and need it when they run, as the [VTask](vtask_monad.md#on-a-vtaskpath) page explains for `VTaskPath`.
 ~~~
 
 The code on this page uses the order feed and the `Courier` from the [VStream](vstream.md#reading-a-feed-one-page-at-a-time) page, with these imports:

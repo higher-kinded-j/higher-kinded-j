@@ -297,20 +297,15 @@ class HKJPluginTest {
     }
 
     @Test
-    @DisplayName("checks the JDK of each compile, test and run task as it runs, with preview on")
+    @DisplayName("checks the JDK of each compile and test task as it runs, with preview on")
     void plugin_checksEachTasksJdk_whenPreviewOn() {
       applyPlugin();
       project.getExtensions().getByType(HKJExtension.class).getPreview().set(true);
-      project.getTasks().register("run", JavaExec.class);
       evaluateProject();
       JavaCompile compile = (JavaCompile) project.getTasks().getByName("compileJava");
       compile.getJavaCompiler().set(stub(JavaCompiler.class, 26));
-      // Gradle's Test task, which shares its name with JUnit's annotation
-      org.gradle.api.tasks.testing.Test test =
-          (org.gradle.api.tasks.testing.Test) project.getTasks().getByName("test");
+      var test = gradleTestTask();
       test.getJavaLauncher().set(stub(JavaLauncher.class, 26));
-      JavaExec run = (JavaExec) project.getTasks().getByName("run");
-      run.getJavaLauncher().set(stub(JavaLauncher.class, 25));
 
       assertThatThrownBy(() -> compile.getActions().getFirst().execute(compile))
           .isInstanceOf(GradleException.class)
@@ -318,21 +313,38 @@ class HKJPluginTest {
       assertThatThrownBy(() -> test.getActions().getFirst().execute(test))
           .isInstanceOf(GradleException.class)
           .hasMessageContaining(":test runs on JDK 26");
-      assertThatCode(() -> run.getActions().getFirst().execute(run)).doesNotThrowAnyException();
     }
 
     @Test
-    @DisplayName("adds no JDK check to a task with preview off")
-    void plugin_addsNoJdkCheck_whenPreviewOff() {
+    @DisplayName("adds a JDK check to no run task, and to no task at all with preview off")
+    void plugin_leavesRunTasksUnchecked_andEveryTaskWithPreviewOff() {
       applyPlugin();
+      project.getTasks().register("run", JavaExec.class);
       evaluateProject();
-      // Gradle's Test task, which shares its name with JUnit's annotation
-      org.gradle.api.tasks.testing.Test test =
-          (org.gradle.api.tasks.testing.Test) project.getTasks().getByName("test");
-      test.getJavaLauncher().set(stub(JavaLauncher.class, 26));
+      int ownActions = gradleTestTask().getActions().size();
+      int runActions = project.getTasks().getByName("run").getActions().size();
 
-      // The test task's own action comes first: the plugin put none before it
-      assertThat(test.getActions()).hasSize(1);
+      Project withPreview = ProjectBuilder.builder().build();
+      withPreview.getPluginManager().apply(HKJPlugin.class);
+      withPreview.getExtensions().getByType(HKJExtension.class).getPreview().set(true);
+      withPreview.getTasks().register("run", JavaExec.class);
+      ((ProjectInternal) withPreview).evaluate();
+
+      // Preview adds one action, the check, to the test task, and none to the run task
+      assertThat(withPreview.getTasks().getByName("test").getActions()).hasSize(ownActions + 1);
+      assertThat(withPreview.getTasks().getByName("run").getActions()).hasSize(runActions);
+    }
+
+    @Test
+    @DisplayName("says nothing about a JDK whose release Gradle cannot tell")
+    void plugin_acceptsAnUnknownJdk_whenPreviewOn() {
+      assertThatCode(() -> HKJPlugin.requirePreviewJdk(":test", "runs on", -1))
+          .doesNotThrowAnyException();
+    }
+
+    // Gradle's Test task, which shares its simple name with JUnit's annotation
+    private org.gradle.api.tasks.testing.Test gradleTestTask() {
+      return (org.gradle.api.tasks.testing.Test) project.getTasks().getByName("test");
     }
 
     // A compiler or launcher of the given JDK release, as a toolchain would give

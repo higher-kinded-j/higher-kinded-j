@@ -442,7 +442,7 @@ plugins {
 }
 ```
 
-This single line configures dependencies, preview features, annotation processors, and compile-time checks.
+This single line configures dependencies, annotation processors, and compile-time checks.
 
 It also adds **`-parameters`** to every compile task automatically. Do not add it by hand: the
 plugin (and the Maven lifecycle participant) wire it unconditionally, `@GenerateMapping` relies on

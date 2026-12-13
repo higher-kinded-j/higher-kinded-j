@@ -43,8 +43,8 @@ plugins {
 }
 ```
 
-That single line wires the dependencies, the annotation processor, `-parameters` and the preview
-flags. For a hand-rolled build, or for Maven, see [Manual setup](../tooling/manual_setup.md). To
+That single line wires the dependencies, the annotation processor and `-parameters`. For a
+hand-rolled build, or for Maven, see [Manual setup](../tooling/manual_setup.md). To
 answer with an HTTP response at the end of step 3, add the Spring starter,
 `hkj-spring-boot-starter`.
 
