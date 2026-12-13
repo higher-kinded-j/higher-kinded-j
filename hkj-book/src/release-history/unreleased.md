@@ -66,6 +66,8 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 
 ## Optics {#optics}
 
+- **A sorted map with a wildcard key gets its traversal again** ([#1452](https://github.com/higher-kinded-j/higher-kinded-j/issues/1452)). Generated `PSortedMap` traversals keep the original keys and comparator while updating values. Wildcard sorted-set elements and Focus widening of wildcard components are still refused.
+
 - **`Edits.diff` compares two full values into edits that say what changed** ([#815](https://github.com/higher-kinded-j/higher-kinded-j/issues/815)). Each field that differs becomes a `Change`: a pure `Edit` that also records its path and both values. A merge after a re-read can then share a sparse PATCH's write-back, and the changes are the audit history. See [From two full values](../optics/multi_edit.md#from-two-full-values-editsdiff).
 - **`TreeTraversals` reaches every node of a tree** ([#811](https://github.com/higher-kinded-j/higher-kinded-j/issues/811), [#1849](https://github.com/higher-kinded-j/higher-kinded-j/issues/1849)). `nested` traverses a record that holds a list of its own type, `rows` a flat list of rows that name their parent, and `reachable` folds over the nodes a lookup reaches. None overflows the stack on a deep tree, and no cycle makes `rows` or `reachable` loop. See [Tree Traversals](../optics/tree_traversals.md).
 - **Generated optics leave off type-use annotations the classpath's version cannot take** ([#1749](https://github.com/higher-kinded-j/higher-kinded-j/issues/1749)). One leaving a member of a missing type to its default used to fail the generated file, as did one whose `@Target` leaves out `TYPE_USE` or names an `ElementType` constant this JDK lacks. Each is now left off. See [Production Readiness](../optics/production_readiness.md#build-time-impact).
@@ -138,6 +140,8 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 ## Upgrading from 0.6.0 {#upgrading}
 
 ### Before you upgrade {#before-you-upgrade}
+
+A `PSortedMap` with a wildcard key gets a traversal again. Existing generator plugins keep their previous refusal behaviour until they opt in through `supportsWildcardOrderedTypeArgument()`.
 
 ### What a running program can notice {#runtime-changes}
 

@@ -517,6 +517,9 @@ class ProcessorArchitectureRules {
     assertThat(callersOf(TRAVERSABLE_GENERATOR, "getOrderedTypeArgumentIndex"))
         .as("ask GeneratorRegistry.ordersByWildcard, which every route reads")
         .isEqualTo(Set.of("GeneratorRegistry.ordersByWildcard"));
+    assertThat(callersOf(TRAVERSABLE_GENERATOR, "supportsWildcardOrderedTypeArgument"))
+        .as("ask GeneratorRegistry.ordersByWildcard, which every route reads")
+        .isEqualTo(Set.of("GeneratorRegistry.ordersByWildcard"));
   }
 
   /**

@@ -23,8 +23,8 @@ import org.higherkindedj.optics.util.Traversals;
  * <p>Each PCollections map implements {@link java.util.Map}, so the source field is handed to
  * {@link Traversals#traverseMapValues} as it stands. A JDK {@link Map} comes back, which the
  * persistent type's {@code from(Map)} factory turns into an instance of the field's own type. A
- * sorted map's generator overrides {@link #rebuild(String)} to hand that factory the source's
- * comparator too.
+ * sorted map's generator uses {@link Traversals#traverseSortedMapValues} and rebuilds from the
+ * sorted result.
  */
 public abstract class PCollectionsBaseMapValueTraversableGenerator
     extends BaseTraversableGenerator {
@@ -151,8 +151,9 @@ public abstract class PCollectionsBaseMapValueTraversableGenerator
         //    PCollections map implements java.util.Map, so it is handed over as it stands and a
         //    JDK Map comes back.
         .addStatement(
-            "final var effectOfMap = $T.traverseMapValues(source.$L(), f, applicative)",
+            "final var effectOfMap = $T.$L(source.$L(), f, applicative)",
             Traversals.class,
+            traversalMethod(),
             componentName)
         // 2. Reconstruct the record, handing the rebuilt JDK Map to the persistent factory inline
         //    so that the call is in a position where javac infers the factory's type arguments
@@ -162,6 +163,15 @@ public abstract class PCollectionsBaseMapValueTraversableGenerator
             recordTypeName(component, recordClassName),
             buildConstructorArgsWithFromCall(componentName, allComponents))
         .build();
+  }
+
+  /**
+   * Returns the name of the Traversals method that traverses the component's values.
+   *
+   * @return the traversal helper's method name
+   */
+  protected String traversalMethod() {
+    return "traverseMapValues";
   }
 
   /**

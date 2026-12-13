@@ -12,6 +12,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.SortedMap;
+import java.util.TreeMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiFunction;
 import java.util.function.Function;
@@ -761,6 +763,46 @@ public final class Traversals {
     final MapEntries<K, V> entries = MapEntries.of(map);
     final Kind<F, List<W>> newValues = traverseList(entries.values(), f, applicative);
     return applicative.map(entries::rebuild, newValues);
+  }
+
+  /**
+   * Traverses a sorted map's values in key order, keeping the source's keys and comparator.
+   *
+   * <p>The source is read once and left unchanged. Each result is a new {@link TreeMap} built with
+   * the source comparator, or in natural order if the comparator is null. The key type is captured
+   * at the call, so a caller can pass a map whose key type is a wildcard.
+   *
+   * @param source the sorted map to traverse
+   * @param f the effectful function to apply to each value
+   * @param applicative the applicative instance for the effect
+   * @param <F> the effect's witness type
+   * @param <K> the source and result key type
+   * @param <V> the source value type
+   * @param <W> the result value type
+   * @return the rebuilt sorted map in the applicative effect
+   * @since 0.7.0
+   */
+  public static <
+          F extends WitnessArity<TypeArity.Unary>,
+          K,
+          V extends @Nullable Object,
+          W extends @Nullable Object>
+      Kind<F, SortedMap<K, W>> traverseSortedMapValues(
+          final SortedMap<K, V> source,
+          final Function<? super V, ? extends Kind<F, ? extends W>> f,
+          final Applicative<F> applicative) {
+    final var comparator = source.comparator();
+    final MapEntries<K, V> entries = MapEntries.of(source);
+    final List<K> keys = entries.keys();
+    return applicative.map(
+        values -> {
+          final SortedMap<K, W> result = new TreeMap<>(comparator);
+          for (int i = 0; i < keys.size(); i++) {
+            result.put(keys.get(i), values.get(i));
+          }
+          return result;
+        },
+        traverseList(entries.values(), f, applicative));
   }
 
   /**

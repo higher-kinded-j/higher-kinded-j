@@ -10,7 +10,14 @@ import static org.higherkindedj.optics.processing.GeneratorTestHelper.assertGene
 
 import com.google.testing.compile.Compilation;
 import com.google.testing.compile.JavaFileObjects;
+import java.util.List;
+import java.util.OptionalInt;
+import javax.lang.model.type.DeclaredType;
+import javax.lang.model.type.TypeKind;
+import javax.lang.model.type.TypeMirror;
 import javax.tools.JavaFileObject;
+import org.higherkindedj.optics.processing.spi.TraversableGenerator;
+import org.higherkindedj.optics.processing.testspi.TestMarkerGenerators.OrdGenerator;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -128,6 +135,41 @@ class OrderedContainerRefusalTest {
     assertThat(errorFor(compilation, "Holder.raw"))
         .contains("has a raw Ord.")
         .doesNotContain("@GenerateTraversals");
+  }
+
+  @Test
+  @DisplayName("should accept an ordered wildcard only after a generator opts in")
+  void shouldRequireExplicitWildcardOrderingCapability() {
+    var wildcard =
+        GeneratorTestHelper.stub(
+            TypeMirror.class,
+            (method, args) -> {
+              if (method.equals("getKind")) {
+                return TypeKind.WILDCARD;
+              }
+              throw new AssertionError(method);
+            });
+    var container =
+        GeneratorTestHelper.stub(
+            DeclaredType.class,
+            (method, args) -> {
+              if (method.equals("getTypeArguments")) {
+                return List.of(wildcard);
+              }
+              throw new AssertionError(method);
+            });
+    var optedIn =
+        GeneratorTestHelper.stub(
+            TraversableGenerator.class,
+            (method, args) ->
+                switch (method) {
+                  case "getOrderedTypeArgumentIndex" -> OptionalInt.of(0);
+                  case "supportsWildcardOrderedTypeArgument" -> true;
+                  default -> throw new AssertionError(method);
+                });
+
+    assertThat(GeneratorRegistry.ordersByWildcard(container, new OrdGenerator())).isTrue();
+    assertThat(GeneratorRegistry.ordersByWildcard(container, optedIn)).isFalse();
   }
 
   /** The one error reported against the named component. */

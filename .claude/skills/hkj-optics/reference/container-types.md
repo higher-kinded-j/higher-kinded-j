@@ -227,6 +227,8 @@ public class ResultGenerator extends BaseTraversableGenerator {
 
 A container that keeps its contents in an order of its own, such as a sorted set or map, also overrides `getOrderedTypeArgumentIndex()` to name the argument it is ordered by, and rebuilds with the source's comparator: `EachInstances.fromIterableRebuilding((source, list) -> ...)` in `generateOpticExpression()`.
 
+A generator can return true from `supportsWildcardOrderedTypeArgument()` when its generated traversal reads the component once and captures its ordering type through the rebuild. `PSortedMap` does so with `Traversals.traverseSortedMapValues()`, which keeps the source keys and comparator. Wildcard sorted-set elements and wildcard components widened by `@GenerateFocus` are still refused.
+
 ### Step 2: Register via META-INF/services
 
 File: `src/main/resources/META-INF/services/org.higherkindedj.optics.processing.spi.TraversableGenerator`

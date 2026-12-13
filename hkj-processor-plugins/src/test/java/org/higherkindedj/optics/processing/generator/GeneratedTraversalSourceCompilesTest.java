@@ -192,7 +192,21 @@ class GeneratedTraversalSourceCompilesTest {
               "PSortedSet<Leaf>",
               "PSortedMap<Leaf, Leaf>",
               "TreeMultiSet<Leaf>"),
-          // A wildcard where a sorted container is ordered types the source's comparator for an
+          shape(
+              "sorted map with concrete or wildcard keys and values",
+              "Integer",
+              "PSortedMap<String, Integer>",
+              "PSortedMap<? extends String, Integer>",
+              "PSortedMap<? super String, Integer>",
+              "PSortedMap<?, Integer>"),
+          shape(
+              "sorted map with wildcard values and concrete or wildcard keys",
+              "Number",
+              "PSortedMap<String, ? extends Number>",
+              "PSortedMap<? extends String, ? extends Number>",
+              "PSortedMap<? super String, ? extends Number>",
+              "PSortedMap<?, ? extends Number>"),
+          // A wildcard where a sorted set is ordered types the source's comparator for an
           // unknown type, which the rebuilt container cannot be given, so the processor notes the
           // component and generates nothing for it.
           shape(
@@ -202,8 +216,6 @@ class GeneratedTraversalSourceCompilesTest {
               "ImmutableSortedSet<? extends Leaf>",
               "PSortedSet<? extends Leaf>",
               "PSortedSet<? extends String>",
-              "PSortedMap<? extends String, Leaf>",
-              "PSortedMap<?, Leaf>",
               "TreeMultiSet<? extends Leaf>",
               "TreeMultiSet<? super Leaf>"));
 
@@ -230,7 +242,8 @@ class GeneratedTraversalSourceCompilesTest {
         .isEmpty();
     assertThat(locatedIn(compilation.warnings(), GENERATED_OUTPUT))
         .as(
-            "%s: the generated source draws a warning under -Xlint:all, which fails a -Werror build",
+            "%s: the generated source draws a warning under -Xlint:all, which fails a -Werror"
+                + " build",
             label)
         .isEmpty();
 

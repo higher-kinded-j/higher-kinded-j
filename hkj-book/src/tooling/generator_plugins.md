@@ -241,10 +241,15 @@ public interface TraversableGenerator {
     /**
      * The type argument the container orders its contents by (0-indexed): a sorted
      * set's element, a sorted map's key. Default is empty, for a container that keeps
-     * no order of its own. A component with a wildcard there is refused a traversal.
+     * no order of its own. A component with a wildcard there needs a capture-safe rebuild.
      */
     default OptionalInt getOrderedTypeArgumentIndex() {
         return OptionalInt.empty();
+    }
+
+    /** Whether a traversal can rebuild a wildcard ordering argument safely. */
+    default boolean supportsWildcardOrderedTypeArgument() {
+        return false;
     }
 
     /**
@@ -434,7 +439,8 @@ The `TraversalProcessor` will now discover your `NonEmptyListGenerator` via `Ser
 - **Reuse `Traversals.traverseList()`** when your type can be converted to a `java.util.List`. Most third-party generators follow this pattern: convert to list, traverse, convert back. A map-shaped type hands itself to `Traversals.traverseMapValues()` instead, which keeps the keys and gives back a JDK `Map` to rebuild from.
 - **Name `Traversals` with `ClassName.get`**, as the example does: it is in hkj-core, which a generator module does not depend on, so `Traversals.class` does not compile there.
 - **Override `getFocusTypeArgumentIndex()`** if your type's traversal target is not the first type parameter (e.g. `Either<L, R>` focuses on index 1).
-- **Override `getOrderedTypeArgumentIndex()`** if your container keeps its contents in an order of its own, such as a sorted set's element or a sorted map's key, and its rebuild reuses the source's comparator. A wildcard at that argument is then refused: `@GenerateTraversals` notes the component and generates no traversal, and `@GenerateFocus` rejects it where it widens the component.
+- **Override `getOrderedTypeArgumentIndex()`** if your container keeps its contents in its own order, such as a sorted set's element or a sorted map's key.
+- **Return true from `supportsWildcardOrderedTypeArgument()`** only when your generated rebuild reads the component once and keeps the captured ordering type. For sorted maps, `Traversals.traverseSortedMapValues()` returns a new JDK sorted map with the original keys and comparator. The capability defaults to false. It enables generated traversals for supported components, while Focus widening still rejects them.
 - **Widen a sorted container through `EachInstances.fromIterableRebuilding` or `mapValuesEachRebuilding`** in `generateOpticExpression()`. Their rebuild is handed the source as well, so a Focus path keeps the comparator too.
 - **Override `getCardinality()`** to return `Cardinality.ZERO_OR_ONE` for optional-like types (e.g. `Either`, `Try`, `Validated`). The default `ZERO_OR_MORE` is correct for collection-like types and does not need overriding.
 - **Override `generateOpticExpression()` and `getRequiredImports()`** for the field to widen under `@GenerateFocus`: name the `Affine` or `Each` that reads and rebuilds your container. Without them the Focus path stops at the container.
