@@ -118,11 +118,7 @@ public class ExternalLensGenerator {
     // Generate traversal methods for container fields
     final NestedTypeNames names = new NestedTypeNames(lensesClassName);
     for (FieldInfo field : analysis.fields()) {
-      // Persistent sorted maps use the same traversal registry rule as the other routes.
-      if (field.hasTraversal()
-          || (field.type() instanceof DeclaredType declared
-              && declared.asElement() instanceof TypeElement element
-              && element.getQualifiedName().contentEquals("org.pcollections.PSortedMap"))) {
+      if (field.hasTraversal()) {
         NestedOptic traversal =
             createTraversal(field, recordElement, components, recordTypeName, names, targetPackage);
         if (traversal != null) {

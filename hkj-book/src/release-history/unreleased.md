@@ -141,8 +141,6 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 
 ### Before you upgrade {#before-you-upgrade}
 
-A `PSortedMap` with a wildcard key gets a traversal again. Existing generator plugins keep their previous refusal behaviour until they opt in through `supportsWildcardOrderedTypeArgument()`.
-
 ### What a running program can notice {#runtime-changes}
 
 - **A publisher that over-sends no longer loses its completion or failure in a full queue** ([#1574](https://github.com/higher-kinded-j/higher-kinded-j/issues/1574)). `fromPublisher` reads the buffered elements, then delivers the first end signal instead of hanging. Publishers that honour demand keep the same behaviour.

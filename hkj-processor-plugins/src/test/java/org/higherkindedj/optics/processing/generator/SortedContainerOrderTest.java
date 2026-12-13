@@ -12,14 +12,12 @@ import java.util.List;
 import javax.tools.Diagnostic;
 import javax.tools.JavaFileObject;
 import org.higherkindedj.optics.processing.FocusProcessor;
-import org.higherkindedj.optics.processing.ImportOpticsProcessor;
 import org.higherkindedj.optics.processing.TraversalProcessor;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
-import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * A traversal and a Focus path over a sorted container keep the order the source keeps.
@@ -355,12 +353,10 @@ class SortedContainerOrderTest {
                     .doesNotContain("@GenerateTraversals"));
   }
 
-  @ParameterizedTest
-  @ValueSource(booleans = {false, true})
-  @DisplayName("should traverse all sorted map shapes through both annotation routes")
-  void shouldTraverseAllSortedMapShapes(boolean imported) throws Exception {
+  @Test
+  @DisplayName("should traverse all sorted map shapes")
+  void shouldTraverseAllSortedMapShapes() throws Exception {
     var records = new ArrayList<JavaFileObject>();
-    var declarations = new ArrayList<String>();
     var checks = new StringBuilder();
     for (String value : List.of("Integer", "? extends Number")) {
       for (String key : List.of("String", "? extends String", "? super String", "?")) {
@@ -368,22 +364,13 @@ class SortedContainerOrderTest {
         records.add(
             source(
                 name,
-                (imported ? "" : "@GenerateTraversals\n")
-                    + "public record %s(PSortedMap<%s, %s> map) {}".formatted(name, key, value)));
-        declarations.add(name + ".class");
-        String factory = imported ? name + "Lenses.mapTraversal()" : name + "Traversals.map()";
+                "@GenerateTraversals\npublic record %s(PSortedMap<%s, %s> map) {}"
+                    .formatted(name, key, value)));
+        String factory = name + "Traversals.map()";
         checks.append(
             "verify(org.higherkindedj.optics.util.Traversals.modify(%s, n -> n.intValue() * 10, new %s(source)).map(), source, first, last);\n"
                 .formatted(factory, name));
       }
-    }
-    if (imported) {
-      records.add(
-          source(
-              "Imports",
-              "@org.higherkindedj.optics.annotations.ImportOptics({"
-                  + String.join(", ", declarations)
-                  + "}) public interface Imports {}"));
     }
     records.add(
         source(
@@ -424,10 +411,7 @@ class SortedContainerOrderTest {
             """
                 .formatted(checks)));
     var compiled =
-        javac()
-            .withProcessors(imported ? new ImportOpticsProcessor() : new TraversalProcessor())
-            .withOptions("-Xlint:all")
-            .compile(records);
+        javac().withProcessors(new TraversalProcessor()).withOptions("-Xlint:all").compile(records);
     assertThat(compiled.errors().stream().map(SortedContainerOrderTest::describe)).isEmpty();
     assertThat(
             compiled.warnings().stream()
