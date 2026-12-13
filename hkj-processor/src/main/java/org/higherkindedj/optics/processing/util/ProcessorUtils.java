@@ -287,7 +287,8 @@ public final class ProcessorUtils {
    * <p>Written out, a type names more than its own head: {@code Iso<Box<Secret>, String>} names
    * {@code Secret}, and a field declaring it does not compile wherever {@code Secret} cannot be
    * seen. So the walk descends through type arguments, array components, wildcard bounds and
-   * enclosing types, the same layers a type variable can hide in.
+   * enclosing types, the same layers a type variable can hide in. A type javac could not resolve
+   * counts as reachable, and nothing written inside it is read.
    *
    * @param elements the round's element utilities
    * @param type the type the generated source will write out
@@ -297,41 +298,22 @@ public final class ProcessorUtils {
    */
   public static TypeElement firstUnreachableIn(
       Elements elements, TypeMirror type, String targetPackage) {
-    switch (type.getKind()) {
-      case ARRAY -> {
-        return firstUnreachableIn(elements, ((ArrayType) type).getComponentType(), targetPackage);
-      }
-      case WILDCARD -> {
-        WildcardType wildcard = (WildcardType) type;
-        for (TypeMirror bound :
-            new TypeMirror[] {wildcard.getExtendsBound(), wildcard.getSuperBound()}) {
-          if (bound != null) {
-            TypeElement unreachable = firstUnreachableIn(elements, bound, targetPackage);
-            if (unreachable != null) {
-              return unreachable;
-            }
-          }
-        }
-        return null;
-      }
-      case DECLARED -> {
-        DeclaredType declared = (DeclaredType) type;
-        TypeElement element = (TypeElement) declared.asElement();
-        if (!reachableFrom(elements, element, targetPackage)) {
-          return element;
-        }
-        for (TypeMirror argument : declared.getTypeArguments()) {
-          TypeElement unreachable = firstUnreachableIn(elements, argument, targetPackage);
-          if (unreachable != null) {
-            return unreachable;
-          }
-        }
-        return firstUnreachableIn(elements, declared.getEnclosingType(), targetPackage);
-      }
-      default -> {
-        return null;
-      }
-    }
+    return declaredTypesIn(type)
+        .map(declared -> (TypeElement) declared.asElement())
+        .filter(element -> !reachableFrom(elements, element, targetPackage))
+        .findFirst()
+        .orElse(null);
+  }
+
+  /**
+   * Each declared type written in {@code type}, itself first, then its arguments, then its
+   * enclosing type, through array components and wildcard bounds. A type javac could not resolve is
+   * not among them, and nothing written inside it is read.
+   */
+  private static Stream<DeclaredType> declaredTypesIn(TypeMirror type) {
+    return WrittenType.partsOf(type, part -> part.getKind() != TypeKind.ERROR)
+        .filter(part -> part.getKind() == TypeKind.DECLARED)
+        .map(DeclaredType.class::cast);
   }
 
   /**
@@ -368,8 +350,9 @@ public final class ProcessorUtils {
    * {@code List} inside an argument or a wildcard bound, a {@code List[]} component. The enclosing
    * link counts too: {@code Outer.Inner} is raw in {@code Outer} even where {@code Inner} declares
    * nothing of its own (JLS 4.8); an absent or static enclosing type is a {@code NoType}, which
-   * ends the walk. A caller that copies the type verbatim into generated source asks this first,
-   * because every raw name it copies is a {@code [rawtypes]} warning in the file it lands in.
+   * ends the walk. A type javac could not resolve is not raw, and nothing written inside it is
+   * read. A caller that copies the type verbatim into generated source asks this first, because
+   * every raw name it copies is a {@code [rawtypes]} warning in the file it lands in.
    *
    * <p>An intersection is not walked: a type parameter's bounds are read from {@code getBounds()},
    * which flattens them into one bound per type, never from {@code getUpperBound()}, which hands
@@ -382,42 +365,11 @@ public final class ProcessorUtils {
   public static TypeElement firstRawIn(TypeMirror type) {
     // hkj-spring's client processor keeps a copy of this walk in its RawTypes, with an arm for an
     // intersection; a change here belongs there too.
-    switch (type.getKind()) {
-      case ARRAY -> {
-        return firstRawIn(((ArrayType) type).getComponentType());
-      }
-      case WILDCARD -> {
-        // A bound is written out with the wildcard that carries it, so `? extends List` puts a
-        // raw List in the generated file as surely as a bare one does.
-        WildcardType wildcard = (WildcardType) type;
-        for (TypeMirror bound :
-            new TypeMirror[] {wildcard.getExtendsBound(), wildcard.getSuperBound()}) {
-          if (bound != null) {
-            TypeElement raw = firstRawIn(bound);
-            if (raw != null) {
-              return raw;
-            }
-          }
-        }
-        return null;
-      }
-      case DECLARED -> {
-        DeclaredType declared = (DeclaredType) type;
-        if (isRaw(declared)) {
-          return (TypeElement) declared.asElement();
-        }
-        for (TypeMirror argument : declared.getTypeArguments()) {
-          TypeElement raw = firstRawIn(argument);
-          if (raw != null) {
-            return raw;
-          }
-        }
-        return firstRawIn(declared.getEnclosingType());
-      }
-      default -> {
-        return null;
-      }
-    }
+    return declaredTypesIn(type)
+        .filter(ProcessorUtils::isRaw)
+        .map(declared -> (TypeElement) declared.asElement())
+        .findFirst()
+        .orElse(null);
   }
 
   /**
@@ -932,24 +884,10 @@ public final class ProcessorUtils {
     // hkj-spring's client processor keeps a copy of this walk in its Deprecations, with an arm for
     // an intersection, which a client reads its method's type variables' bounds as; a change here
     // belongs there too.
-    return switch (type.getKind()) {
-      case ARRAY -> typesNamedBy(((ArrayType) type).getComponentType());
-      case WILDCARD -> {
-        WildcardType wildcard = (WildcardType) type;
-        yield Stream.of(wildcard.getExtendsBound(), wildcard.getSuperBound())
-            .filter(Objects::nonNull)
-            .flatMap(ProcessorUtils::typesNamedBy);
-      }
-      case DECLARED, ERROR -> {
-        DeclaredType declared = (DeclaredType) type;
-        yield Stream.of(
-                enclosingTypes((TypeElement) declared.asElement()),
-                declared.getTypeArguments().stream().flatMap(ProcessorUtils::typesNamedBy),
-                typesNamedBy(declared.getEnclosingType()))
-            .flatMap(Function.identity());
-      }
-      default -> Stream.empty();
-    };
+    return WrittenType.partsOf(type)
+        .filter(part -> part.getKind() == TypeKind.DECLARED || part.getKind() == TypeKind.ERROR)
+        .map(part -> (TypeElement) ((DeclaredType) part).asElement())
+        .flatMap(ProcessorUtils::enclosingTypes);
   }
 
   /**
