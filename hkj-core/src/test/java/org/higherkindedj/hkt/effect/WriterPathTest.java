@@ -604,6 +604,26 @@ class WriterPathTest {
 
       assertThat(path.toString()).contains("WriterPath");
     }
+
+    @Test
+    @DisplayName("equals() returns false when logs differ (same value)")
+    void equalsReturnsFalseForDifferentLogs() {
+      // Exercises the first && short-circuit: computeLog() not equal → false before value check.
+      WriterPath<String, Integer> path1 = WriterPath.writer(1, "a", STRING_MONOID);
+      WriterPath<String, Integer> path2 = WriterPath.writer(1, "b", STRING_MONOID);
+
+      assertThat(path1.equals(path2)).isFalse();
+    }
+
+    @Test
+    @DisplayName("equals() returns false when value differs (same log)")
+    void equalsReturnsFalseForSameLogDifferentValue() {
+      // Exercises the second && short-circuit: log equal, value not equal → false before monoid.
+      WriterPath<String, Integer> path1 = WriterPath.writer(1, "a", STRING_MONOID);
+      WriterPath<String, Integer> path2 = WriterPath.writer(2, "a", STRING_MONOID);
+
+      assertThat(path1.equals(path2)).isFalse();
+    }
   }
 
   @Nested
@@ -1017,6 +1037,23 @@ class WriterPathTest {
 
       // The monoid composes all 100,000 "add 1" functions; applying to 0L gives 100_000
       assertThat(combined.apply(0L)).isEqualTo(100_000L);
+    }
+
+    @Test
+    @DisplayName("appendOrJoin uses Append when inner path's logState is Evaluated")
+    void appendOrJoinUsesAppendForEvaluatedInnerPath() {
+      // Force evaluation of a single-entry path so its logState becomes Evaluated.
+      WriterPath<String, Integer> right = WriterPath.writer(2, "right|", STRING_MONOID);
+      right.written(); // triggers computeLog(); logState is now Evaluated("right|")
+
+      // via() passes typedResult.logState directly to appendOrJoin.
+      // Because logState is Evaluated, appendOrJoin takes the Evaluated branch (line 264-265)
+      // and builds Append(left, "right|") — same O(1) allocation as the Leaf branch.
+      WriterPath<String, String> left = WriterPath.writer("x", "left|", STRING_MONOID);
+      WriterPath<String, Integer> combined = left.via(ignored -> right);
+
+      assertThat(combined.value()).isEqualTo(2);
+      assertThat(combined.written()).isEqualTo("left|right|");
     }
 
     @Test
