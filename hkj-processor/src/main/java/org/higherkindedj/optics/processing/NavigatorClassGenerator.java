@@ -33,6 +33,7 @@ import org.higherkindedj.optics.processing.WideningAnalysis.Step;
 import org.higherkindedj.optics.processing.WideningAnalysis.Tier;
 import org.higherkindedj.optics.processing.WideningAnalysis.Widening;
 import org.higherkindedj.optics.processing.internal.Diagnostics;
+import org.higherkindedj.optics.processing.internal.HiddenTypes;
 import org.higherkindedj.optics.processing.internal.Reachability;
 import org.higherkindedj.optics.processing.internal.WrittenType;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
@@ -71,8 +72,9 @@ import org.higherkindedj.optics.processing.util.ProcessorUtils;
  * <p>A navigation method never works a container's widening out for itself: it composes the static
  * Focus method the target record's own companion generated, so the two report the same path type
  * for the same declaration by construction. For a target generated in this round, {@link
- * WideningAnalysis} says what that method is about to return; for any other target, the return type
- * is read from the method its companion actually published.
+ * WideningAnalysis} says what that method is about to return, as it does for one an earlier round
+ * of this compilation generated where a round has brought a type javac hides; for any other target,
+ * the return type is read from the method its companion actually published.
  *
  * <p>Each navigator has a form nested in it for each tier wider than its own, {@code AffineForm} or
  * {@code TraversalForm}: the same navigator over that wider path. Composing a field's path with a
@@ -95,7 +97,7 @@ public class NavigatorClassGenerator {
       ClassName.get("org.higherkindedj.optics.annotations", "Generated");
 
   private final ProcessingEnvironment processingEnv;
-  private final Set<String> navigableTypes;
+  private final NavigableRecords navigable;
   private final int maxDepth;
   private final WideningAnalysis analysis;
 
@@ -106,17 +108,18 @@ public class NavigatorClassGenerator {
    * Creates a new navigator class generator.
    *
    * @param processingEnv the processing environment
-   * @param navigableTypes set of fully qualified type names that have @GenerateFocus
+   * @param navigable the records whose shape is worked out by the analysis rather than read from a
+   *     published companion
    * @param maxDepth maximum depth for navigator chains
    * @param analysis the analysis that answers what a component's Focus method returns
    */
   public NavigatorClassGenerator(
       ProcessingEnvironment processingEnv,
-      Set<String> navigableTypes,
+      NavigableRecords navigable,
       int maxDepth,
       WideningAnalysis analysis) {
     this.processingEnv = processingEnv;
-    this.navigableTypes = navigableTypes;
+    this.navigable = navigable;
     this.maxDepth = Math.max(1, Math.min(10, maxDepth));
     this.analysis = analysis;
   }
@@ -1738,17 +1741,24 @@ public class NavigatorClassGenerator {
    * The shape of the static Focus method a navigation method composes.
    *
    * <p>A target generated in this round has no companion to read yet, so its shape is worked out by
-   * the same analysis its companion is about to be generated from. Any other target, from a
-   * dependency or from an earlier round, already has one, so its shape is read from the method that
-   * was actually published rather than worked out again: a dependency may have been built under a
-   * different processor path, version or classpath, and composing anything but what it published
-   * would name something that is not there.
+   * the same analysis its companion is about to be generated from. So is one an earlier round of
+   * this compilation generated, where a round has brought a type javac hides: its companion may
+   * name that type, which reads there as an error type. That companion has a navigator only where
+   * the round that wrote it gave one, which {@link NavigableRecords} remembers, whatever the
+   * analysis would give the field now. Any other target, from a dependency or from an earlier
+   * round, already has one, so its shape is read from the method that was actually published rather
+   * than worked out again: a dependency may have been built under a different processor path,
+   * version or classpath, and composing anything but what it published would name something that is
+   * not there.
    */
   private FieldShape fieldShape(
       TypeElement targetRecord, ClassName targetFocusClass, RecordComponentElement component) {
-    if (navigableTypes.contains(targetRecord.getQualifiedName().toString())) {
+    if (navigable.contains(targetRecord)) {
       Widening widening = widening(targetRecord, component);
-      Target target = navigatorTarget(targetRecord, component);
+      Target target =
+          navigable.mayNavigate(targetRecord, component)
+              ? navigatorTarget(targetRecord, component)
+              : null;
       return target == null
           ? new FieldShape.Path(widening.tier(), widening.focusType())
           : new FieldShape.Navigator(
@@ -2124,11 +2134,12 @@ public class NavigatorClassGenerator {
    * How a type relates to navigation: navigable, a record whose companion cannot be composed, or
    * neither.
    *
-   * <p>Two questions, and both are load-bearing. {@code navigableTypes} holds the records generated
-   * for in this round, whose {@code Focus} classes this round is about to write and so cannot yet
-   * look up. A type outside that set, from a dependency or from an earlier round, is answered by
-   * the annotation instead, which is why {@link GenerateFocus} is retained in the class file: a
-   * record in one module stays navigable from another's {@code Focus}.
+   * <p>Two questions, and both are load-bearing. {@code navigable} holds the records generated for
+   * in this round, whose {@code Focus} classes this round is about to write and so cannot yet look
+   * up, and, where a round has brought a type javac hides, those an earlier round generated for. A
+   * type outside that set, from a dependency or from an earlier round, is answered by the
+   * annotation instead, which is why {@link GenerateFocus} is retained in the class file: a record
+   * in one module stays navigable from another's {@code Focus}.
    *
    * <p>Such a type is held to what was actually published. Navigating into it composes its {@code
    * Focus} class from generated code in another package, so a record whose module did not run the
@@ -2155,13 +2166,25 @@ public class NavigatorClassGenerator {
     return reach;
   }
 
-  /** Whether a type is navigable, published or neither, before asking what its navigator names. */
+  /**
+   * Whether a type is navigable, published or neither, before asking what its navigator names. A
+   * type javac hides from the processors though a round brought it reads as an error type, and
+   * shows a navigator what it reads: its annotations and record components (see {@link
+   * HiddenTypes}), but not its type parameters, so one named with type arguments is not navigable.
+   * A name javac could not find shows neither, and is no record.
+   */
   private Reach published(TypeMirror type) {
-    if (type.getKind() != TypeKind.DECLARED) {
+    if (type.getKind() != TypeKind.DECLARED && type.getKind() != TypeKind.ERROR) {
       return new Reach.None();
     }
     TypeElement typeElement = (TypeElement) ((DeclaredType) type).asElement();
-    if (navigableTypes.contains(typeElement.getQualifiedName().toString())) {
+    boolean errorType = type.getKind() == TypeKind.ERROR;
+    // javac shows none of a hidden record's type parameters, so a navigator into one named with
+    // type arguments could not be declared to take them.
+    if (errorType && !((DeclaredType) type).getTypeArguments().isEmpty()) {
+      return new Reach.None();
+    }
+    if (navigable.contains(typeElement)) {
       return new Reach.Navigable(typeElement);
     }
     if (typeElement.getKind() != ElementKind.RECORD
@@ -2173,9 +2196,12 @@ public class NavigatorClassGenerator {
         processingEnv
             .getElementUtils()
             .getTypeElement(focusClassOf(typeElement, settings).canonicalName());
-    return companion != null && companion.getModifiers().contains(Modifier.PUBLIC)
-        ? new Reach.Navigable(typeElement)
-        : new Reach.Unpublished(typeElement);
+    if (companion != null && companion.getModifiers().contains(Modifier.PUBLIC)) {
+      return new Reach.Navigable(typeElement);
+    }
+    // A record javac hides is generated for in this compilation or refused, never published by
+    // another module's build.
+    return errorType ? new Reach.None() : new Reach.Unpublished(typeElement);
   }
 
   /**
@@ -2768,10 +2794,10 @@ public class NavigatorClassGenerator {
             .addAnnotations(
                 WideningAnalysis.warningSuppression(
                     processingEnv.getElementUtils(),
+                    processingEnv.getTypeUtils(),
                     component,
                     recordElement,
-                    declared.steps(),
-                    ProcessorUtils.rebuildCalls(processingEnv.getTypeUtils(), recordElement)))
+                    declared.steps()))
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
             .returns(returnType);
 

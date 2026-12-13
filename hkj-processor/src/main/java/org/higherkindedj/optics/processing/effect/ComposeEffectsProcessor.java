@@ -28,7 +28,9 @@ import javax.tools.Diagnostic;
 import org.higherkindedj.hkt.effect.annotation.ComposeEffects;
 import org.higherkindedj.hkt.effect.annotation.EffectAlgebra;
 import org.higherkindedj.hkt.effect.annotation.Handles;
+import org.higherkindedj.optics.processing.internal.Diagnostics;
 import org.higherkindedj.optics.processing.internal.GeneratedNames;
+import org.higherkindedj.optics.processing.internal.HiddenTypes;
 import org.higherkindedj.optics.processing.internal.Reachability;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
 
@@ -680,6 +682,10 @@ public class ComposeEffectsProcessor extends AbstractProcessor {
               || algebraUnseen(interpreterType))) {
         continue;
       }
+      if (interpreters.stale(interpreterType.asType())) {
+        refuseHiddenInterpreter(interpreterType);
+        continue;
+      }
 
       // Get the referenced effect algebra class
       TypeElement algebraType = getHandlesAlgebraType(interpreterType);
@@ -740,6 +746,23 @@ public class ComposeEffectsProcessor extends AbstractProcessor {
         }
       }
     }
+  }
+
+  /**
+   * Refuses an interpreter javac hides from the processors though a round brought it (see {@link
+   * WaitingEffects#stale}): with none of its methods to read, every handler would be reported
+   * missing. javac gives the hidden interpreter no position, so it is named in full.
+   */
+  private void refuseHiddenInterpreter(TypeElement interpreterType) {
+    Diagnostics.error(
+        processingEnv.getMessager(),
+        interpreterType,
+        "@Handles",
+        "the handlers of '"
+            + interpreterType.getQualifiedName()
+            + "' cannot be checked in this compilation.",
+        HiddenTypes.why("none of its methods"),
+        HiddenTypes.fix("it", interpreterType));
   }
 
   /** Returns the type's name within its package, including any enclosing types. */

@@ -315,9 +315,13 @@ public class TypeKindAnalyser {
    * so it is not one either; the search is by parameter type rather than by declaring type for that
    * reason.
    *
+   * <p>A supertype that reads as an error type, as one javac hides does, shows no methods, so it
+   * may declare one, and counts as if it did.
+   *
    * @param classElement the class the wither is read on
    * @param wither the wither method
-   * @return true when the class, or a supertype, declares another one-parameter method of the name
+   * @return true when the class, or a supertype, declares another one-parameter method of the name,
+   *     or may
    */
   private boolean isOverloaded(TypeElement classElement, ExecutableElement wither) {
     TypeMirror declared = wither.getParameters().getFirst().asType();
@@ -333,7 +337,10 @@ public class TypeKindAnalyser {
     queue.add(classElement.asType());
     while (!queue.isEmpty()) {
       TypeMirror current = queue.poll();
-      // Every supertype of a class is declared; nothing else reaches the queue.
+      if (current.getKind() == TypeKind.ERROR) {
+        return true;
+      }
+      // Every other supertype of a class is declared; nothing else reaches the queue.
       TypeElement element = (TypeElement) ((DeclaredType) current).asElement();
       if (!seen.add(element.getQualifiedName().toString())) {
         continue;

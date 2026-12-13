@@ -1144,8 +1144,7 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
         "the support classes of '"
             + algebra.getQualifiedName()
             + "' cannot be generated in this compilation",
-        "javac shows annotation processors none of its type parameters or methods. "
-            + HiddenTypes.BECAUSE,
+        HiddenTypes.why("none of its type parameters or methods"),
         HiddenTypes.fix("it", algebra));
   }
 
@@ -1165,11 +1164,10 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
         "the support classes of '"
             + algebra.getQualifiedName()
             + "' cannot be generated in this compilation",
-        "javac shows annotation processors none of the type parameters or supertypes of its"
-            + " operation '"
-            + operation.getQualifiedName()
-            + "'. "
-            + HiddenTypes.BECAUSE,
+        HiddenTypes.why(
+            "none of the type parameters or supertypes of its operation '"
+                + operation.getQualifiedName()
+                + "'"),
         HiddenTypes.fix("the algebra", operation));
   }
 
