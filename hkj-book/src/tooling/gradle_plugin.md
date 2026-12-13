@@ -15,7 +15,7 @@
 
 ### Without the Plugin
 
-A manual setup requires dependencies, annotation processors, the compile-time checker, preview flags and compiler flags wired into every task that needs them. The full build file runs to roughly 30 lines; see [Manual Gradle and Maven Setup](manual_setup.md) for the complete configuration.
+A manual setup requires dependencies, annotation processors, the compile-time checker and compiler flags wired into every task that needs them. The full build file runs to roughly 30 lines; see [Manual Gradle and Maven Setup](manual_setup.md) for the complete configuration.
 
 ### With the Plugin
 
@@ -26,7 +26,7 @@ plugins {
 }
 ```
 
-That is it. The plugin wires in dependencies, preview flags, compile-time checks, and Javadoc configuration automatically. It also enables `-parameters`, which keeps parameter names in the compiled class files: some copy strategies and the [record mapper](../mapping/ch_intro.md) read them, and an [incremental build](manual_setup.md#incremental-compilation) needs them to write what a clean build writes. In a multi-module build, apply the plugin to **every** module that declares mapping specs or `@GenerateFocus` records other modules navigate into, not only the one that consumes them: a spec is nested through its generated `Impl` and a record is navigated through its generated `Focus`, so each must exist. See [Multi-module builds](manual_setup.md#multi-module-builds).
+That is it. The plugin wires in dependencies and compile-time checks automatically. It also enables `-parameters`, which keeps parameter names in the compiled class files: some copy strategies and the [record mapper](../mapping/ch_intro.md) read them, and an [incremental build](manual_setup.md#incremental-compilation) needs them to write what a clean build writes. In a multi-module build, apply the plugin to **every** module that declares mapping specs or `@GenerateFocus` records other modules navigate into, not only the one that consumes them: a spec is nested through its generated `Impl` and a record is navigated through its generated `Focus`, so each must exist. See [Multi-module builds](manual_setup.md#multi-module-builds).
 
 A build that applies the plugin can turn on Gradle's [configuration cache](https://docs.gradle.org/current/userguide/configuration_cache.html).
 
@@ -72,7 +72,7 @@ The plugin creates an `hkj` extension block with these options:
 ```gradle
 hkj {
     version = "LATEST_VERSION"       // HKJ library version (default: plugin version)
-    preview = true           // add --enable-preview flags (default: true)
+    preview = false          // run Par and Scope on JDK 25's preview StructuredTaskScope (default: false)
     spring = false           // add the starter and the @HkjHttpClient processor (default: false)
     skills = false           // install Claude Code skills (default: false)
     checks {
@@ -86,7 +86,7 @@ hkj {
 | Property | Default | Description |
 |----------|---------|-------------|
 | `version` | Plugin version | Version of HKJ libraries to use |
-| `preview` | `true` | Adds `--enable-preview` to compile, test, exec, and javadoc tasks, with the `--release` javadoc needs beside it |
+| `preview` | `false` | When `true`, adds `hkj-structured-jdk25` to `implementation` and `--enable-preview` to compile, test, exec, and javadoc tasks, with the `--release` javadoc needs beside it. The build must then compile with JDK 25 |
 | `spring` | `false` | Adds `hkj-spring-boot-starter` to `implementation`, and the `@HkjHttpClient` processor to every annotation processor configuration |
 | `skills` | `false` | Installs Claude Code skills into `.claude/skills/` at the root of the build, before `classes` |
 | `checks.pathTypeMismatch` | `true` | Adds the HKJ compile-time checker, whose [checks](compile_checks.md) explain a rejected chain step and report mistakes javac accepts |
@@ -96,8 +96,6 @@ With default settings, the plugin adds:
 - `hkj-core` to `implementation`
 - `hkj-processor-plugins` to every source set's annotation processor configuration, such as `annotationProcessor`
 - `hkj-checker` to every source set's annotation processor configuration
-- `--enable-preview` to `JavaCompile`, `Test`, `JavaExec`, and `Javadoc` tasks
-- `--release`, at the javadoc tool's version, to a `Javadoc` task that passes no `-source` or `--release` of its own: javadoc takes `--enable-preview` only beside one of the two. A task that passes javadoc `--add-exports` for a JDK module sets `options.source` instead, since javadoc refuses that beside `--release`
 - `-parameters` to every `JavaCompile` task (unconditional)
 - `-implicit:class` to every `JavaCompile` task that sets no `-implicit` policy of its own, so a modular source set's incremental build passes under `-Werror` (see [Incremental compilation](manual_setup.md#incremental-compilation))
 - `-Xplugin:HKJChecker` to every `JavaCompile` task, or nothing to a task that already names the checker, such as one that [sets the checker's options](compile_checks.md#configuration)
@@ -162,21 +160,29 @@ All HKJ dependencies (`hkj-core`, `hkj-processor-plugins`, `hkj-checker`, `hkj-s
 
 ---
 
-## Disabling Features
+## Opting In to the Preview Engine {#preview-engine}
 
-### Disable Preview Features
-
-If your project manages preview flags separately:
+Higher-Kinded-J needs no preview feature: `Par`, `Scope` and the parallel stream operations fork onto virtual threads through an engine of the library's own. On JDK 25 you can run them on the JDK's preview `StructuredTaskScope` instead, which lets a forked task see every `ScopedValue` binding, registered or not:
 
 ```gradle
 hkj {
-    preview = false
+    preview = true
 }
 ```
 
+With `preview = true` the plugin adds:
+
+- `hkj-structured-jdk25` to `implementation`, which switches the engine with no change to your code
+- `--enable-preview` to `JavaCompile`, `Test`, `JavaExec`, and `Javadoc` tasks
+- `--release`, at the javadoc tool's version, to a `Javadoc` task that passes no `-source` or `--release` of its own: javadoc takes `--enable-preview` only beside one of the two. A task that passes javadoc `--add-exports` for a JDK module sets `options.source` instead, since javadoc refuses that beside `--release`
+
 ~~~admonish warning
-With `preview = false` the plugin adds no `--enable-preview` flags, so code that reaches the preview classes fails to compile or to load. Add the flags yourself for that code; [Prerequisites](../quickstart.md#prerequisites) says which code it is.
+The module is built with JDK 25's preview features, so it runs on that release alone. A compile task on any other JDK fails with a message that says so. A build that wants preview features of its own on another JDK leaves `preview` off and adds `--enable-preview` itself.
 ~~~
+
+`./gradlew hkjDiagnostics` prints which engine a build gets, as `Scope engine`.
+
+## Disabling Features
 
 ### Disable Compile-Time Checks {#disable-compile-time-checks}
 
@@ -227,12 +233,12 @@ The HKJ Maven plugin provides similar automation to the Gradle plugin. Add it wi
 </build>
 ```
 
-The plugin automatically adds `hkj-core`, annotation processors, compile-time checks, and preview feature flags. Configure options in the `<configuration>` block:
+The plugin automatically adds `hkj-core`, annotation processors and compile-time checks. Configure options in the `<configuration>` block:
 
 ```xml
 <configuration>
     <version>LATEST_VERSION</version>   <!-- HKJ library version (default: plugin version) -->
-    <preview>true</preview>              <!-- add --enable-preview flags (default: true) -->
+    <preview>false</preview>             <!-- run Par and Scope on JDK 25's preview StructuredTaskScope (default: false) -->
     <spring>false</spring>               <!-- add hkj-spring-boot-starter and the @HkjHttpClient processor (default: false) -->
     <skills>false</skills>               <!-- install Claude Code skills at the root of the build (default: false) -->
     <pathTypeMismatch>true</pathTypeMismatch>  <!-- add the HKJ compile-time checker (default: true) -->
@@ -249,7 +255,7 @@ Projects that cannot apply the Maven plugin should see [Manual Gradle and Maven 
 
 ~~~admonish info title="Key Takeaways"
 * **One line** (Gradle) or a short plugin block (Maven) replaces extensive build configuration
-* **Sensible defaults** enable preview features and compile-time checks out of the box
+* **Sensible defaults** enable compile-time checks out of the box, with no preview feature
 * **Claude Code skills** bring contextual HKJ guidance directly into your editor
 * **Everything is optional** and can be disabled or overridden through DSL/configuration
 * **The BOM** manages versions across all HKJ modules for both Gradle and Maven

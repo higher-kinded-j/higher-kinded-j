@@ -3,6 +3,8 @@
 package org.higherkindedj.maven;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.File;
 import java.io.IOException;
@@ -796,6 +798,47 @@ class HKJLifecycleParticipantTest {
       participant.bindInstallSkills(plugin);
 
       assertThat(plugin.getExecutions()).containsExactly(declared);
+    }
+  }
+
+  @Nested
+  @DisplayName("preview")
+  class Preview {
+
+    private List<String> hkjArtifacts() {
+      return project.getDependencies().stream()
+          .filter(dep -> "io.github.higher-kinded-j".equals(dep.getGroupId()))
+          .map(dep -> dep.getArtifactId() + ":" + dep.getVersion() + ":" + dep.getScope())
+          .toList();
+    }
+
+    @Test
+    @DisplayName("adds hkj-structured-jdk25 when preview is on, and not when it is off")
+    void addsTheStructuredModule_whenPreviewOn() {
+      participant.configureDependencies(
+          project, new HKJConfiguration("0.3.7", false, false, false, true));
+      assertThat(hkjArtifacts()).noneMatch(dep -> dep.startsWith("hkj-structured-jdk25"));
+
+      participant.configureDependencies(
+          project, new HKJConfiguration("0.3.7", true, false, false, true));
+      assertThat(hkjArtifacts()).contains("hkj-structured-jdk25:0.3.7:compile");
+    }
+
+    @Test
+    @DisplayName("preview on JDK 25 is accepted, and on any other JDK refused with what to do")
+    void previewNeedsJdk25() {
+      HKJConfiguration on = new HKJConfiguration("0.3.7", true, false, false, true);
+      HKJConfiguration off = new HKJConfiguration("0.3.7", false, false, false, true);
+
+      assertThatCode(() -> HKJLifecycleParticipant.requirePreviewJdk(on, 25))
+          .doesNotThrowAnyException();
+      assertThatCode(() -> HKJLifecycleParticipant.requirePreviewJdk(off, 26))
+          .doesNotThrowAnyException();
+      assertThatThrownBy(() -> HKJLifecycleParticipant.requirePreviewJdk(on, 26))
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessageContaining("hkj-structured-jdk25, which runs only on JDK 25")
+          .hasMessageContaining("this build runs on JDK 26")
+          .hasMessageContaining("<preview>false</preview>");
     }
   }
 

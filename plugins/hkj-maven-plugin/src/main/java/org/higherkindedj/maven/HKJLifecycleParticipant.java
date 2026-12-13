@@ -52,6 +52,12 @@ public class HKJLifecycleParticipant extends AbstractMavenLifecycleParticipant {
   private static final String GROUP_ID = "io.github.higher-kinded-j";
   private static final String PLUGIN_KEY = GROUP_ID + ":hkj-maven-plugin";
 
+  /** The opt-in module that runs the parallel operations on the preview StructuredTaskScope. */
+  static final String STRUCTURED_MODULE = "hkj-structured-jdk25";
+
+  /** The one JDK release whose preview features that module is built with. */
+  static final int PREVIEW_JDK = 25;
+
   private static final String COMPILER_PLUGIN_KEY =
       "org.apache.maven.plugins:maven-compiler-plugin";
   private static final String SUREFIRE_PLUGIN_KEY =
@@ -87,6 +93,11 @@ public class HKJLifecycleParticipant extends AbstractMavenLifecycleParticipant {
       HKJConfiguration config;
       try {
         config = HKJConfiguration.fromPlugin(hkjPlugin.get());
+      } catch (IllegalStateException e) {
+        throw new MavenExecutionException(e.getMessage(), project.getFile());
+      }
+      try {
+        requirePreviewJdk(config, Runtime.version().feature());
       } catch (IllegalStateException e) {
         throw new MavenExecutionException(e.getMessage(), project.getFile());
       }
@@ -201,7 +212,7 @@ public class HKJLifecycleParticipant extends AbstractMavenLifecycleParticipant {
     return project.getBuildPlugins().stream().filter(p -> pluginKey.equals(p.getKey())).findFirst();
   }
 
-  private void configureDependencies(MavenProject project, HKJConfiguration config) {
+  void configureDependencies(MavenProject project, HKJConfiguration config) {
     addDependency(project, "hkj-core", config.version(), "compile");
     addDependency(project, "hkj-processor-plugins", config.version(), "provided");
 
@@ -209,8 +220,34 @@ public class HKJLifecycleParticipant extends AbstractMavenLifecycleParticipant {
       addDependency(project, "hkj-checker", config.version(), "provided");
     }
 
+    if (config.preview()) {
+      addDependency(project, STRUCTURED_MODULE, config.version(), "compile");
+    }
+
     if (config.spring()) {
       addDependency(project, "hkj-spring-boot-starter", config.version(), "compile");
+    }
+  }
+
+  /**
+   * Refuses {@code preview} on a JDK it cannot serve: hkj-structured-jdk25 is built with JDK 25's
+   * preview features, so its classes load on that release alone.
+   *
+   * @throws IllegalStateException when preview is on and {@code jdk} is not the release it needs
+   */
+  static void requirePreviewJdk(HKJConfiguration config, int jdk) {
+    if (config.preview() && jdk != PREVIEW_JDK) {
+      throw new IllegalStateException(
+          "<preview>true</preview> adds "
+              + STRUCTURED_MODULE
+              + ", which runs only on JDK "
+              + PREVIEW_JDK
+              + ", but this build runs on JDK "
+              + jdk
+              + ". Build with JDK "
+              + PREVIEW_JDK
+              + ", or set <preview>false</preview>: Higher-Kinded-J needs no preview feature, and"
+              + " a build that wants one of its own can set <enablePreview> itself.");
     }
   }
 
@@ -259,8 +296,8 @@ public class HKJLifecycleParticipant extends AbstractMavenLifecycleParticipant {
 
   private void configureCompilerNode(
       Xpp3Dom configNode, MavenProject project, HKJConfiguration config, boolean ownRelease) {
-    // hkj-core is compiled for Java 25, and preview ties the release to the JDK's own; without
-    // preview, a release the build already names is kept.
+    // hkj-core is compiled for Java 25. Preview features tie a compile to the JDK's own release,
+    // which hkj-structured-jdk25 fixes at 25; without preview, a release the build names is kept.
     if (!ownRelease) {
       if (config.preview()) {
         setChildValue(configNode, "release", "25");

@@ -13,7 +13,7 @@ import org.gradle.api.provider.Property;
  * <pre>{@code
  * hkj {
  *     version = "0.3.7-SNAPSHOT"
- *     preview = true
+ *     preview = false
  *     spring = false
  *     skills = false
  *     checks {
@@ -44,7 +44,10 @@ public abstract class HKJExtension {
   public abstract Property<String> getVersion();
 
   /**
-   * Whether to add --enable-preview flags. Defaults to true.
+   * Whether to run {@code Par}, {@code Scope} and the parallel stream operations on JDK 25's
+   * preview {@code StructuredTaskScope}. When true, the plugin adds hkj-structured-jdk25 to {@code
+   * implementation} and {@code --enable-preview} to the compile, test, run and Javadoc tasks, and
+   * the build must compile with JDK 25. Defaults to false: the library needs no preview feature.
    *
    * @return the preview property
    */

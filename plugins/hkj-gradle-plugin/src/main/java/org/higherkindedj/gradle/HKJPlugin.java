@@ -30,8 +30,8 @@ import org.gradle.external.javadoc.StandardJavadocDocletOptions;
 /**
  * Gradle plugin for Higher-Kinded-J projects.
  *
- * <p>This plugin configures HKJ dependencies, Java preview features, and compile-time Path type
- * mismatch checking. Apply it with:
+ * <p>This plugin configures HKJ dependencies and compile-time Path type mismatch checking, and,
+ * when asked, the opt-in engine that needs JDK 25's preview features. Apply it with:
  *
  * <pre>{@code
  * plugins {
@@ -49,6 +49,13 @@ public class HKJPlugin implements Plugin<Project> {
 
   private static final String GROUP_ID = "io.github.higher-kinded-j";
   private static final String EXTENSION_NAME = "hkj";
+
+  /** The opt-in module that runs the parallel operations on the preview StructuredTaskScope. */
+  private static final String STRUCTURED_MODULE = "hkj-structured-jdk25";
+
+  /** The one JDK release whose preview features that module is built with. */
+  private static final int PREVIEW_JDK = 25;
+
   private static final String INSTALL_SKILLS = "hkjInstallSkills";
 
   /**
@@ -64,7 +71,7 @@ public class HKJPlugin implements Plugin<Project> {
 
     // Set defaults - use the plugin's own published version, not the consuming project's version
     extension.getVersion().convention(readPluginVersion());
-    extension.getPreview().convention(true);
+    extension.getPreview().convention(false);
     extension.getSpring().convention(false);
     extension.getSkills().convention(false);
     extension.getChecks().getPathTypeMismatch().convention(true);
@@ -117,8 +124,9 @@ public class HKJPlugin implements Plugin<Project> {
               }
             });
 
-    // Preview features
+    // The StructuredTaskScope engine, and the preview flags it needs
     if (Boolean.TRUE.equals(extension.getPreview().get())) {
+      deps.add("implementation", GROUP_ID + ":" + STRUCTURED_MODULE + ":" + version);
       configurePreviewFeatures(project);
     }
 
@@ -177,6 +185,7 @@ public class HKJPlugin implements Plugin<Project> {
               if (!task.getOptions().getCompilerArgs().contains("--enable-preview")) {
                 task.getOptions().getCompilerArgs().add("--enable-preview");
               }
+              task.doFirst(t -> requirePreviewJdk((JavaCompile) t));
             });
 
     project
@@ -209,6 +218,35 @@ public class HKJPlugin implements Plugin<Project> {
               options.addBooleanOption("-enable-preview", true);
               task.doFirst(t -> addReleaseUnlessSet((Javadoc) t));
             });
+  }
+
+  /**
+   * Fails a compile that {@code preview = true} cannot serve: hkj-structured-jdk25 is built with
+   * JDK 25's preview features, so its classes load on that release alone. Deciding as the task runs
+   * reads the compiler the task will really use, toolchain or not, and only for a task that runs.
+   */
+  static void requirePreviewJdk(JavaCompile task) {
+    requirePreviewJdk(
+        task.getPath(), task.getJavaCompiler().get().getMetadata().getLanguageVersion().asInt());
+  }
+
+  // Package-private for testing with a JDK other than the one the tests run on
+  static void requirePreviewJdk(String taskPath, int jdk) {
+    if (jdk != PREVIEW_JDK) {
+      throw new GradleException(
+          "hkj { preview = true } adds "
+              + STRUCTURED_MODULE
+              + ", which runs only on JDK "
+              + PREVIEW_JDK
+              + ", but "
+              + taskPath
+              + " compiles with JDK "
+              + jdk
+              + ". Compile with JDK "
+              + PREVIEW_JDK
+              + ", or set preview = false: Higher-Kinded-J needs no preview feature, and a build"
+              + " that wants one of its own can add --enable-preview itself.");
+    }
   }
 
   /**
@@ -356,6 +394,10 @@ public class HKJPlugin implements Plugin<Project> {
         depsAdded.add(padLabel(configuration + ":", width) + GROUP_ID + ":hkj-checker:" + version);
       }
     }
+    if (preview) {
+      depsAdded.add(
+          padLabel("implementation:", width) + GROUP_ID + ":" + STRUCTURED_MODULE + ":" + version);
+    }
     if (spring) {
       depsAdded.add(
           padLabel("implementation:", width) + GROUP_ID + ":hkj-spring-boot-starter:" + version);
@@ -381,6 +423,12 @@ public class HKJPlugin implements Plugin<Project> {
     sb.append("HKJ Configuration:\n");
     sb.append("  Version:            ").append(version).append("\n");
     sb.append("  Preview features:   ").append(preview ? "enabled" : "disabled").append("\n");
+    sb.append("  Scope engine:       ")
+        .append(
+            preview
+                ? "StructuredTaskScope (" + STRUCTURED_MODULE + ", JDK " + PREVIEW_JDK + " only)"
+                : "virtual threads (the default)")
+        .append("\n");
     sb.append("  Spring integration: ").append(spring ? "enabled" : "disabled").append("\n");
     sb.append("  Claude Code skills: ").append(skills ? "enabled" : "disabled").append("\n");
     sb.append("  Compile-time checks:\n");

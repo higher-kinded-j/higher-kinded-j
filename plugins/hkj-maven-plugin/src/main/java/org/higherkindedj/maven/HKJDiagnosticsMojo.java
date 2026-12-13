@@ -58,6 +58,12 @@ public class HKJDiagnosticsMojo extends AbstractHKJMojo {
     sb.append("  Preview features:   ")
         .append(config.preview() ? "enabled" : "disabled")
         .append("\n");
+    sb.append("  Scope engine:       ")
+        .append(
+            config.preview()
+                ? "StructuredTaskScope (hkj-structured-jdk25, JDK 25 only)"
+                : "virtual threads (the default)")
+        .append("\n");
     sb.append("  Spring integration: ")
         .append(config.spring() ? "enabled" : "disabled")
         .append("\n");

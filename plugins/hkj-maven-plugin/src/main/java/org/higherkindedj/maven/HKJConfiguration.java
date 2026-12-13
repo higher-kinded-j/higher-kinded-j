@@ -58,7 +58,7 @@ record HKJConfiguration(
     String version =
         readString(config, "version")
             .orElseGet(() -> pluginVersion(BUNDLED_VERSION, nonBlank(plugin.getVersion())));
-    boolean preview = readBoolean(config, "preview", true);
+    boolean preview = readBoolean(config, "preview", false);
     boolean spring = readBoolean(config, "spring", false);
     boolean skills = readBoolean(config, "skills", false);
     boolean pathTypeMismatch = readBoolean(config, "pathTypeMismatch", true);
@@ -73,7 +73,7 @@ record HKJConfiguration(
    */
   static HKJConfiguration defaults() {
     return new HKJConfiguration(
-        pluginVersion(BUNDLED_VERSION, Optional.empty()), true, false, false, true);
+        pluginVersion(BUNDLED_VERSION, Optional.empty()), false, false, false, true);
   }
 
   /**

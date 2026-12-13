@@ -4,6 +4,7 @@ package org.higherkindedj.gradle;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -13,6 +14,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.StreamSupport;
 import org.codehaus.groovy.runtime.GStringImpl;
+import org.gradle.api.GradleException;
 import org.gradle.api.Project;
 import org.gradle.api.Task;
 import org.gradle.api.artifacts.Configuration;
@@ -180,14 +182,18 @@ class HKJPluginTest {
     }
 
     @Test
-    @DisplayName("adds --enable-preview to JavaCompile tasks when preview is enabled")
-    void plugin_addsPreviewFlags_whenEnabled() {
+    @DisplayName("adds neither --enable-preview nor hkj-structured-jdk25 by default")
+    void plugin_leavesPreviewOff_byDefault() {
       applyPlugin();
       evaluateProject();
 
       assertThat(javaCompileTasks())
           .allSatisfy(
-              task -> assertThat(task.getOptions().getCompilerArgs()).contains("--enable-preview"));
+              task ->
+                  assertThat(task.getOptions().getCompilerArgs())
+                      .doesNotContain("--enable-preview"));
+      assertThat(dependencyNotations("implementation"))
+          .noneMatch(dep -> dep.contains("hkj-structured-jdk25"));
     }
 
     @Test
@@ -259,18 +265,30 @@ class HKJPluginTest {
   class CustomConfiguration {
 
     @Test
-    @DisplayName("skips --enable-preview when preview is disabled")
-    void plugin_skipsPreviewFlags_whenDisabled() {
+    @DisplayName("adds --enable-preview and hkj-structured-jdk25 when preview is on")
+    void plugin_addsPreviewFlagsAndModule_whenEnabled() {
       applyPlugin();
       HKJExtension ext = project.getExtensions().getByType(HKJExtension.class);
-      ext.getPreview().set(false);
+      ext.getPreview().set(true);
       evaluateProject();
 
       assertThat(javaCompileTasks())
           .allSatisfy(
-              task ->
-                  assertThat(task.getOptions().getCompilerArgs())
-                      .doesNotContain("--enable-preview"));
+              task -> assertThat(task.getOptions().getCompilerArgs()).contains("--enable-preview"));
+      assertThat(dependencyNotations("implementation"))
+          .anyMatch(dep -> dep.contains("hkj-structured-jdk25"));
+    }
+
+    @Test
+    @DisplayName("preview on JDK 25 is accepted, and on any other JDK refused with what to do")
+    void previewNeedsJdk25() {
+      assertThatCode(() -> HKJPlugin.requirePreviewJdk(":compileJava", 25))
+          .doesNotThrowAnyException();
+      assertThatThrownBy(() -> HKJPlugin.requirePreviewJdk(":compileJava", 26))
+          .isInstanceOf(GradleException.class)
+          .hasMessageContaining("hkj-structured-jdk25, which runs only on JDK 25")
+          .hasMessageContaining(":compileJava compiles with JDK 26")
+          .hasMessageContaining("set preview = false");
     }
 
     @Test
