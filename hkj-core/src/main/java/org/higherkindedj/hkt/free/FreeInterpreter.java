@@ -75,10 +75,14 @@ final class FreeInterpreter {
     }
   }
 
-  /** What a program is interpreted into. */
+  /**
+   * What a program is interpreted into, and whether the monad's {@code map} runs its function at
+   * once. A monad whose {@code map} waits, such as {@code IO}, never shows a result to look at, so
+   * its values are not mapped to look.
+   */
   private record Target<
       F extends WitnessArity<TypeArity.Unary>, M extends WitnessArity<TypeArity.Unary>>(
-      Natural<F, M> transform, Monad<M> monad) {}
+      Natural<F, M> transform, Monad<M> monad, boolean strict) {}
 
   /**
    * What mapping over a value found: how often the mapper ran, the result it last saw, and whether
@@ -107,7 +111,8 @@ final class FreeInterpreter {
    */
   static <F extends WitnessArity<TypeArity.Unary>, M extends WitnessArity<TypeArity.Unary>, A>
       Kind<M, A> foldMap(Free<F, A> program, Natural<F, M> transform, Monad<M> monad) {
-    return interpret(program, null, null, isStrict(monad), new Target<>(transform, monad));
+    boolean strict = isStrict(monad);
+    return interpret(program, null, null, strict, new Target<>(transform, monad, strict));
   }
 
   /** Whether {@code monad}'s {@code map} runs its function at once, rather than deferring it. */
@@ -179,7 +184,7 @@ final class FreeInterpreter {
           context = (Kind<M, ?>) handler.outer();
           rest = handler.rest();
           continue;
-        } else {
+        } else if (target.strict()) {
           Probe probe = probe(looked, monad);
           if (probe.calls() == 1) {
             if (!probe.nothingElse()) {
