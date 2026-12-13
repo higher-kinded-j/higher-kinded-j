@@ -17,6 +17,7 @@ import org.higherkindedj.hkt.vtask.spi.ScopeEngine;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 @DisplayName("VStream: an engine that fails")
 class ScopeEngineFailureTest {
@@ -101,6 +102,7 @@ class ScopeEngineFailureTest {
   }
 
   @Test
+  @Timeout(30)
   @DisplayName("merge fails with a fork's failure, not with the interrupt that stops the sources")
   @SuppressWarnings({"unchecked", "rawtypes"}) // the queue's signal type is private to VStreamPar
   void mergeFailsWithTheForkFailure() throws InterruptedException {

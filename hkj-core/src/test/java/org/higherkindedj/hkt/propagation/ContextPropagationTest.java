@@ -20,10 +20,16 @@ class ContextPropagationTest {
   @Test
   @DisplayName("the request and security contexts register their own keys")
   void contextsRegisterTheirKeys() {
-    // Naming a key initialises its class, which is when it registers
-    assertThat(ContextPropagation.keys())
-        .contains(RequestContext.TRACE_ID, RequestContext.DEADLINE)
-        .contains(SecurityContext.PRINCIPAL, SecurityContext.SESSION_ID);
+    // Naming a key initialises its class, which is when it registers, so the keys are named
+    // before the registered ones are read
+    List<ScopedValue<?>> named =
+        List.of(
+            RequestContext.TRACE_ID,
+            RequestContext.DEADLINE,
+            SecurityContext.PRINCIPAL,
+            SecurityContext.SESSION_ID);
+
+    assertThat(ContextPropagation.keys()).containsAll(named);
   }
 
   @Test

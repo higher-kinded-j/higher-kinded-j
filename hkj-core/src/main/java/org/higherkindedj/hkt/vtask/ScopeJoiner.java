@@ -137,8 +137,9 @@ public sealed interface ScopeJoiner<T, R>
    *
    * @param <E> the error type after mapping
    * @param <T> the type of values produced by subtasks
-   * @param errorMapper function to convert exceptions to error type E; must not be null
-   * @return a joiner that accumulates all errors
+   * @param errorMapper function to convert exceptions to error type E; must not be null, and must
+   *     not return null
+   * @return a joiner that accumulates all errors, in lists that cannot be changed
    * @throws NullPointerException if errorMapper is null
    */
   static <E, T> ScopeJoiner<T, Validated<List<E>, List<T>>> accumulating(
@@ -367,6 +368,11 @@ final class AccumulatingJoiner<E, T> implements ScopeJoiner<T, Validated<List<E>
     return newJoiner(errorMapper);
   }
 
+  private static <E> E mapped(Function<Throwable, E> errorMapper, Throwable failure) {
+    return Objects.requireNonNull(
+        errorMapper.apply(failure), "the errorMapper returned null for a failure");
+  }
+
   private static <E, T> ScopeEngine.Joiner<T, Validated<List<E>, List<T>>> newJoiner(
       Function<Throwable, E> errorMapper) {
     List<ScopeEngine.Subtask<? extends T>> allSubtasks =
@@ -390,10 +396,10 @@ final class AccumulatingJoiner<E, T> implements ScopeJoiner<T, Validated<List<E>
         synchronized (allSubtasks) {
           for (ScopeEngine.Subtask<? extends T> subtask : allSubtasks) {
             if (subtask.status() == ScopeEngine.Status.FAILED) {
-              errors.add(errorMapper.apply(subtask.exception()));
+              errors.add(mapped(errorMapper, subtask.exception()));
             } else if (subtask.get() == null) {
               // A hand-written task may still return null, which counts as a failure
-              errors.add(errorMapper.apply(new NullPointerException(NULL_TASK_RESULT)));
+              errors.add(mapped(errorMapper, new NullPointerException(NULL_TASK_RESULT)));
             } else {
               successes.add(subtask.get());
             }

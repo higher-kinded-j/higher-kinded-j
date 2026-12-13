@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.*;
 import java.io.IOException;
 import java.util.List;
 import org.higherkindedj.hkt.either.Either;
+import org.higherkindedj.hkt.trymonad.Try;
 import org.higherkindedj.hkt.validated.Validated;
 import org.higherkindedj.hkt.vtask.spi.ScopeEngine;
 import org.junit.jupiter.api.DisplayName;
@@ -264,8 +265,7 @@ class ScopeJoinerTest {
     @Test
     @DisplayName("the first completion cancels the scope, and a later one does not displace it")
     void firstCompletionCancelsTheScope() throws Throwable {
-      // Subtask is a sealed type, so we obtain real, already-completed ones from a throwaway,
-      // fully-joined scope rather than stubbing them.
+      // Real, already-completed subtasks, taken from a throwaway scope that has joined
       ScopeEngine.Subtask<String> first;
       ScopeEngine.Subtask<String> later;
       try (var scope = ScopeEngine.current().open(ScopeJoiner.<String>allSucceed().joiner())) {
@@ -311,8 +311,7 @@ class ScopeJoinerTest {
     @Test
     @DisplayName("a second successful subtask does not overwrite the winner (deterministic)")
     void secondSuccessDoesNotOverwriteWinner() throws Throwable {
-      // Subtask is a sealed type, so we obtain real, already-completed Rights from a throwaway,
-      // fully-joined scope rather than stubbing them.
+      // Real, already-completed Rights, taken from a throwaway scope that has joined
       ScopeEngine.Subtask<Either<String, String>> won;
       ScopeEngine.Subtask<Either<String, String>> runnerUp;
       try (var scope =
@@ -565,6 +564,20 @@ class ScopeJoinerTest {
       assertThat(joiner.onComplete(failed(first))).isTrue();
       assertThat(joiner.onComplete(failed(new IOException("second")))).isFalse();
       assertThatThrownBy(joiner::result).isSameAs(first);
+    }
+
+    @Test
+    @DisplayName("accumulating refuses a null from the errorMapper by name")
+    void accumulatingRefusesANullError() {
+      Try<Validated<List<String>, List<String>>> outcome =
+          Scope.<String, String>accumulating(Throwable::getMessage)
+              .fork(VTask.fail(new IOException()))
+              .join()
+              .runSafe();
+
+      assertThat(((Try.Failure<Validated<List<String>, List<String>>>) outcome).cause())
+          .isInstanceOf(NullPointerException.class)
+          .hasMessage("the errorMapper returned null for a failure");
     }
 
     @Test

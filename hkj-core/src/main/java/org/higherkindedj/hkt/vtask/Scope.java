@@ -141,7 +141,8 @@ public final class Scope<T, R> {
    *
    * @param <E> the error type after mapping
    * @param <T> the type of values produced by subtasks
-   * @param errorMapper function to convert exceptions to error type E; must not be null
+   * @param errorMapper function to convert exceptions to error type E; must not be null, and must
+   *     not return null
    * @return a new Scope builder configured for error accumulation
    * @throws NullPointerException if errorMapper is null
    */
@@ -191,9 +192,10 @@ public final class Scope<T, R> {
 
   /**
    * Sets a name for the scope, for monitoring and debugging. On the default engine each subtask's
-   * thread is named {@code name/fork-N}, which any thread dump shows. On the {@code
-   * hkj-structured-jdk25} engine the scope itself carries the name, which a thread dump in JSON
-   * format, such as {@code jcmd <pid> Thread.dump_to_file -format=json <file>} writes, shows.
+   * thread is named {@code name/fork-N}. The threads are virtual, so {@code jcmd <pid>
+   * Thread.dump_to_file <file>} lists them and {@code jstack} does not. On the {@code
+   * hkj-structured-jdk25} engine the scope itself carries the name, which the same command shows
+   * with {@code -format=json}.
    *
    * @param name the name for this scope; must not be null
    * @return a new Scope with the name configured
@@ -265,8 +267,8 @@ public final class Scope<T, R> {
           scope.fork(task.asCallable());
         }
         return scope.join();
-      } catch (SubtaskExpired subtasks) {
-        throw subtasks.expired;
+      } catch (SubtaskExpired carried) {
+        throw carried.expired;
       } catch (ScopeEngine.Expired e) {
         TimeoutException timedOut = new TimeoutException("Scope timed out after " + timeout);
         timedOut.initCause(e);

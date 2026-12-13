@@ -202,7 +202,7 @@ Resource<Lock> lock = Resource.make(
 
 ## Scope
 
-**Definition:** A fluent builder for structured concurrent computations in Higher-Kinded-J. Scope gives structured concurrency functional result handling, providing factory methods for common joining strategies. The `VTask` from `join()` can run any number of times, and each run joins only its own subtasks.
+**Definition:** A fluent builder for structured concurrent computations in Higher-Kinded-J. Scope adds functional result handling to structured concurrency, providing factory methods for common joining strategies. The `VTask` from `join()` can run any number of times, and each run joins only its own subtasks.
 
 **Factory Methods:**
 | Method | Behaviour |

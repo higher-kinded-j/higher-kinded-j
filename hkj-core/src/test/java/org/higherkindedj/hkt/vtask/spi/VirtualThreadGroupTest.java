@@ -14,6 +14,7 @@ import org.higherkindedj.hkt.vtask.spi.ScopeEngine.Subtask;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 /**
  * What is the default engine's own; {@link ScopeEngineContractTest} holds what every engine
@@ -90,6 +91,7 @@ class VirtualThreadGroupTest {
   }
 
   @Test
+  @Timeout(30)
   @DisplayName("a fork whose thread cannot start is taken back, so closing does not wait for it")
   void forkThatCannotStartIsTakenBack() throws Throwable {
     // A thread that has already run cannot be started again
@@ -117,24 +119,30 @@ class VirtualThreadGroupTest {
   @DisplayName("the timer's thread takes nothing from the thread that starts it")
   void timerThreadIsItsOwn() throws Exception {
     ClassLoader callers = new ClassLoader() {};
+    InheritableThreadLocal<String> inheritable = new InheritableThreadLocal<>();
     AtomicReference<@Nullable Thread> made = new AtomicReference<>();
+    AtomicReference<@Nullable String> inherited = new AtomicReference<>("unset");
     Thread caller =
         Thread.ofPlatform()
             .priority(Thread.MAX_PRIORITY)
             .start(
                 () -> {
                   Thread.currentThread().setContextClassLoader(callers);
-                  made.set(VirtualThreadGroup.timerThread(() -> {}));
+                  inheritable.set("the caller's");
+                  made.set(VirtualThreadGroup.timerThread(() -> inherited.set(inheritable.get())));
                 });
     caller.join();
 
     Thread timer = made.get();
     assertThat(timer).isNotNull();
+    timer.start();
+    timer.join();
     assertThat(timer.getName()).isEqualTo("hkj-scope-timer");
     assertThat(timer.isDaemon()).isTrue();
     assertThat(timer.getPriority()).isEqualTo(Thread.NORM_PRIORITY);
     assertThat(timer.getContextClassLoader())
         .isSameAs(VirtualThreadGroup.class.getClassLoader())
         .isNotSameAs(callers);
+    assertThat(inherited.get()).isNull();
   }
 }

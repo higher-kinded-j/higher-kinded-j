@@ -77,7 +77,7 @@ Java's `StructuredTaskScope` takes a `Joiner`, which decides when the scope is d
 
 For a fallback that answers when the fast path fails, use `anySucceed`: `firstComplete` takes a failure if it comes first.
 
-The scope is opened on the thread that runs the `VTask`, so its tasks see that thread's bindings of every registered `ScopedValue` key, such as the [request context](../effect/context_request.md)'s. [`ContextPropagation.register`](context_scoped.md#which-threads-see-a-binding) adds a key of your own. `named(...)` gives the scope a name, which a thread dump shows in the name of each task's thread.
+The scope is opened on the thread that runs the `VTask`, so its tasks see that thread's bindings of every registered `ScopedValue` key, such as the [request context](../effect/context_request.md)'s. [`ContextPropagation.register`](context_scoped.md#which-threads-see-a-binding) adds a key of your own. `named(...)` gives the scope a name, which `jcmd <pid> Thread.dump_to_file` shows in the name of each task's thread.
 
 ## Keeping every failure {#keeping-every-failure}
 
@@ -122,7 +122,7 @@ import java.time.Duration;
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/scope/ScopeBook.java:timeout}}
 ```
 
-A scope's timeout cancels the tasks still running, as [`VTask.timeout`](vtask_monad.md#on-a-vtaskpath) cancels its one task. A task that ignores interruption, such as one spinning in a loop, holds the failure back until it finishes. Each run's timeout starts when that run opens its scope. A timeout of zero or less expires at once, so the run fails unless its tasks have already finished.
+A scope's timeout cancels the tasks still running, as [`VTask.timeout`](vtask_monad.md#on-a-vtaskpath) cancels its one task. A task that ignores interruption, such as one spinning in a loop, holds the failure back until it finishes. Each run's timeout starts when that run opens its scope. A timeout of zero or less expires at once: the run starts no task and fails with a `TimeoutException`.
 
 ## Running a scope again {#running-a-scope-again}
 

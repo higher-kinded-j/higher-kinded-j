@@ -5,6 +5,7 @@ package org.higherkindedj.hkt.vtask.spi;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.concurrent.Callable;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
@@ -28,9 +29,6 @@ import org.jspecify.annotations.Nullable;
 final class VirtualThreadGroup<T extends @Nullable Object, R extends @Nullable Object>
     implements ScopeEngine.Group<T, R> {
 
-  // A platform thread keeps the timeouts, so one fires even while every carrier is busy
-  private static final ScheduledThreadPoolExecutor TIMER = timer();
-
   // Subtasks that do little finish within a few microseconds of being forked. Spinning that long
   // before parking spares the owner a park and a wake-up, which cost more than the subtasks do.
   private static final int JOIN_SPINS = 200;
@@ -53,6 +51,7 @@ final class VirtualThreadGroup<T extends @Nullable Object, R extends @Nullable O
           .inheritInheritableThreadLocals(false)
           .factory();
 
+  // Package-private for testing
   static Thread timerThread(Runnable runnable) {
     Thread thread = TIMER_PLATFORM.newThread(runnable);
     thread.setContextClassLoader(VirtualThreadGroup.class.getClassLoader());
@@ -68,6 +67,9 @@ final class VirtualThreadGroup<T extends @Nullable Object, R extends @Nullable O
     executor.allowCoreThreadTimeOut(true);
     return executor;
   }
+
+  // A platform thread keeps the timeouts, so one fires even while every carrier is busy
+  private static final ScheduledThreadPoolExecutor TIMER = timer();
 
   private final Joiner<? super T, ? extends R> joiner;
   private final Thread owner = Thread.currentThread();
@@ -119,7 +121,7 @@ final class VirtualThreadGroup<T extends @Nullable Object, R extends @Nullable O
     boolean starting = false;
     synchronized (forks) {
       if (state.get() == OPEN) {
-        fork.thread = threads.newThread(fork);
+        fork.thread = Objects.requireNonNull(threads.newThread(fork), "the factory gave no thread");
         running.incrementAndGet();
         forks.add(fork);
         starting = true;
@@ -233,7 +235,7 @@ final class VirtualThreadGroup<T extends @Nullable Object, R extends @Nullable O
     // never starts has none, and nothing reads it.
     private Thread thread;
 
-    private volatile Status state = Status.UNAVAILABLE;
+    private volatile Status status = Status.UNAVAILABLE;
     private volatile @Nullable U value;
     private volatile @Nullable Throwable failure;
 
@@ -245,24 +247,24 @@ final class VirtualThreadGroup<T extends @Nullable Object, R extends @Nullable O
     public void run() {
       try {
         value = task.call();
-        state = Status.SUCCESS;
+        status = Status.SUCCESS;
       } catch (Throwable t) {
         failure = t;
-        state = Status.FAILED;
+        status = Status.FAILED;
       }
       completed(this);
     }
 
     @Override
     public Status status() {
-      return state;
+      return status;
     }
 
     @Override
     @SuppressWarnings("NullableProblems") // null is a value when U admits it
     public U get() {
-      if (state != Status.SUCCESS) {
-        throw new IllegalStateException("the subtask has no result: " + state);
+      if (status != Status.SUCCESS) {
+        throw new IllegalStateException("the subtask has no result: " + status);
       }
       return value;
     }
@@ -272,7 +274,7 @@ final class VirtualThreadGroup<T extends @Nullable Object, R extends @Nullable O
       Throwable failed = failure;
       // A fork holds a failure exactly when it failed
       if (failed == null) {
-        throw new IllegalStateException("the subtask did not fail: " + state);
+        throw new IllegalStateException("the subtask did not fail: " + status);
       }
       return failed;
     }

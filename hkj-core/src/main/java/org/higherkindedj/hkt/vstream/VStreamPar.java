@@ -397,15 +397,6 @@ public final class VStreamPar {
    * discarded (only the first is reported). A failed element stops the merge in the same way, and
    * the source's position moves past it, so the stream after it is closed with the source.
    */
-  // The joiner waits and never fails, so what the scope throws is the engine's own failure to open,
-  // fork or join: the merge stops and fails with it, as with a source's, unless it has stopped
-  private static <A> void failMerge(
-      Throwable failure, LinkedBlockingQueue<MergeSignal<A>> queue, AtomicBoolean cancelled) {
-    if (!cancelled.getAndSet(true)) {
-      queue.offer(new MergeSignal.SourceError<>(failure));
-    }
-  }
-
   private static <A> Void consumeSource(
       int index,
       AtomicReferenceArray<@Nullable VStream<A>> positions,
@@ -446,6 +437,15 @@ public final class VStreamPar {
         queue.offer(new MergeSignal.SourceError<>(t));
       }
       return null;
+    }
+  }
+
+  // The joiner waits and never fails, so what the scope throws is the engine's own failure to open,
+  // fork or join: the merge stops and fails with it, as with a source's, unless it has stopped
+  private static <A> void failMerge(
+      Throwable failure, LinkedBlockingQueue<MergeSignal<A>> queue, AtomicBoolean cancelled) {
+    if (!cancelled.getAndSet(true)) {
+      queue.offer(new MergeSignal.SourceError<>(failure));
     }
   }
 

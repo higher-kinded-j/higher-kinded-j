@@ -79,7 +79,7 @@ class ScopeEngineContractTest {
 
     @Test
     @DisplayName("a subtask gives its value only on success, and its failure only on failure")
-    void subtaskReadsMatchItsState() throws Throwable {
+    void subtaskReadsMatchItsStatus() throws Throwable {
       try (Group<String, @Nullable Void> group = ENGINE.open(Joiner.<String>awaitAll())) {
         Subtask<String> succeeded = group.fork(() -> "a");
         Subtask<String> failing =

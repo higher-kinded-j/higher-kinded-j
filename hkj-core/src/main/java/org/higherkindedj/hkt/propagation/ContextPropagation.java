@@ -30,10 +30,10 @@ import org.jspecify.annotations.Nullable;
  * }
  * }</pre>
  *
- * <p>The request and security contexts register their own keys, and the library registers a key or
- * two of its own. The registry is one for the whole JVM, registering is thread-safe and a key
- * registers once however often it is given. A key stays registered, so register keys held in {@code
- * static final} fields, not ones made for each call.
+ * <p>The request and security contexts register their own keys, and the library registers its own.
+ * The registry is one for the whole JVM, registering is thread-safe and a key registers once
+ * however often it is given. A key stays registered, so register keys held in {@code static final}
+ * fields, not ones made for each call.
  *
  * <p>An engine that inherits every binding, as the {@code hkj-structured-jdk25} module's does on
  * JDK 25, has no need of the registry: its forks see unregistered keys too.
@@ -85,8 +85,7 @@ public final class ContextPropagation {
    *     binds each one around it
    * @throws NullPointerException if {@code task} is null
    */
-  public static <U extends @Nullable Object> Callable<? extends U> carrying(
-      Callable<? extends U> task) {
+  public static <U extends @Nullable Object> Callable<U> carrying(Callable<U> task) {
     Objects.requireNonNull(task, "task must not be null");
     ScopedValue.Carrier carrier = null;
     for (ScopedValue<?> key : KEYS.get()) {

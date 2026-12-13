@@ -289,16 +289,50 @@ class StructuredScopeEngineTest {
     }
 
     @Test
-    @DisplayName("the JDK's timer expires a group whose subtasks have already completed")
-    void expiresAfterItsSubtasks() throws Exception {
-      Group<String, @Nullable Void> group =
-          ENGINE.open(Joiner.<String>awaitAll(), Duration.ofMillis(5), null);
-      try (group) {
-        group.fork(() -> "a");
-        // Well past the timeout before the join, so the group has expired when the join looks
-        TimeUnit.MILLISECONDS.sleep(100);
+    @DisplayName("the JDK's timer expires a group before its owner joins")
+    void jdkTimerExpiresBeforeTheJoin() throws Exception {
+      AtomicReference<@Nullable Thread> forked = new AtomicReference<>();
+      CountDownLatch running = new CountDownLatch(1);
+      AtomicBoolean interrupted = new AtomicBoolean();
+
+      try (Group<@Nullable String, @Nullable Void> group =
+          ENGINE.open(Joiner.<@Nullable String>awaitAll(), Duration.ofMillis(5), null)) {
+        group.fork(
+            () -> {
+              forked.set(Thread.currentThread());
+              running.countDown();
+              return sleepUntilInterrupted(interrupted);
+            });
+        running.await();
+        // Before the join the deadline subtask does not exist, so only the JDK's timer ends this
+        forked.get().join();
 
         assertThatThrownBy(group::join).isInstanceOf(ScopeEngine.Expired.class);
+      }
+      assertThat(interrupted).isTrue();
+    }
+
+    @Test
+    @DisplayName("a timed group whose subtasks ended before the join gives its result at once")
+    void timedGroupJoinsFinishedSubtasks() throws Throwable {
+      AtomicReference<@Nullable Thread> forked = new AtomicReference<>();
+      CountDownLatch running = new CountDownLatch(1);
+
+      try (Group<String, @Nullable Void> group =
+          ENGINE.open(Joiner.<String>awaitAll(), Duration.ofMinutes(1), null)) {
+        Subtask<String> done =
+            group.fork(
+                () -> {
+                  forked.set(Thread.currentThread());
+                  running.countDown();
+                  return "a";
+                });
+        running.await();
+        // The thread ends only after the joiner has been told the subtask completed
+        forked.get().join();
+
+        assertThat(group.join()).isNull();
+        assertThat(done.get()).isEqualTo("a");
       }
     }
 

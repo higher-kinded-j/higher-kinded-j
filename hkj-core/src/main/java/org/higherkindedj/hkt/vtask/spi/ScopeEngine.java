@@ -230,7 +230,9 @@ public interface ScopeEngine {
   interface Group<T extends @Nullable Object, R extends @Nullable Object> extends AutoCloseable {
 
     /**
-     * Forks a subtask, which starts on a thread of its own unless the group is cancelled.
+     * Forks a subtask, which starts on a thread of its own unless the group is cancelled. Fork with
+     * the bindings the group was opened in: an engine may refuse a fork made inside a binding added
+     * since.
      *
      * @param task what the subtask runs; must not be null
      * @param <U> the type of the subtask's value

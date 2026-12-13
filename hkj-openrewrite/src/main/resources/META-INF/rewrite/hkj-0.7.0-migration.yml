@@ -12,8 +12,9 @@
 # pure(value, monadError), and a ScopeJoiner.joiner() call, which gave the
 # JDK's StructuredTaskScope.Joiner, becomes StructuredJoiners.of(scopeJoiner).
 #
-# Run it with hkj-openrewrite 0.6.x while the project is on 0.6.x: it matches
-# the deprecated signatures, which 0.7.0 removes. toList() compiles against
+# Run it while the project is on 0.6.x: it matches the deprecated signatures,
+# which 0.7.0 removes. Take hkj-openrewrite 0.7.0, which adds the joiner()
+# rewrite; 0.6.x carries the rest. toList() compiles against
 # 0.4.x and later. fold takes the failure function first only from 0.6.0, so
 # the rename leaves a file alone unless its foldFailureFirst is deprecated.
 # The rewritten Natural code builds on 0.6.x, where GenericPath.mapK takes a
@@ -24,12 +25,11 @@
 # before the run: the @PathSource recipe reads each generated Path from the
 # build, and without one finds nothing to change.
 #
-# One rewrite is the exception. The joiner() rewrite is in hkj-openrewrite
-# 0.7.0 only, so take that version of the recipes, with the project still on
-# 0.6.x, and run the migration as the last step before the move to 0.7.0. The
-# rewritten code names StructuredJoiners, from the opt-in hkj-structured-jdk25
-# module, which 0.7.0 adds and the recipe does not add to the build. It needs
-# JDK 25 with --enable-preview. A method reference to joiner() is marked.
+# The joiner() rewrite is the one whose result does not build on 0.6.x: it
+# names StructuredJoiners, from the opt-in hkj-structured-jdk25 module, which
+# arrives with 0.7.0 and which the recipe does not add to the build. So run
+# the migration as the last step before the move, then add the module. It
+# needs JDK 25 with --enable-preview. A method reference to joiner() is marked.
 #
 # Usage:
 #   rewrite {

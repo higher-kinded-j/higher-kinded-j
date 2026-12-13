@@ -16,7 +16,7 @@ import org.higherkindedj.hkt.vtask.VTask;
  * Examples demonstrating structured concurrency with Scope and ScopeJoiner.
  *
  * <p>Scope provides a fluent API for coordinating concurrent tasks with configurable joining
- * strategies. It gives structured concurrency functional result handling.
+ * strategies. It adds functional result handling to structured concurrency.
  *
  * <p>This example demonstrates:
  *
