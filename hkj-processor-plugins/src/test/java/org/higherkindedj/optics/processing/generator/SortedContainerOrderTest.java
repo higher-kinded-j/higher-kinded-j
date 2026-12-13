@@ -7,6 +7,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.google.testing.compile.Compilation;
 import com.google.testing.compile.JavaFileObjects;
+import java.util.ArrayList;
 import java.util.List;
 import javax.tools.Diagnostic;
 import javax.tools.JavaFileObject;
@@ -316,6 +317,114 @@ class SortedContainerOrderTest {
         loader.load("com.example.Probe").getMethod("run", String.class).invoke(null, route);
 
     assertThat(result).isEqualTo(List.of(expected.split(", ")));
+  }
+
+  @Test
+  @DisplayName("should offer traversal as a fix only for the wildcard sorted map")
+  void shouldOfferTraversalForWildcardSortedMap() {
+    var result =
+        javac()
+            .withProcessors(new FocusProcessor())
+            .compile(
+                source(
+                    "WildcardFocus",
+                    """
+                    @GenerateFocus(widenCollections = true)
+                    public record WildcardFocus<V>(
+                        PSortedMap<? extends String, V> map, PSortedSet<? extends String> set) {}
+                    """));
+
+    assertThat(result.errors().stream().map(diagnostic -> diagnostic.getMessage(null)))
+        .hasSize(2)
+        .anySatisfy(
+            message ->
+                assertThat(message)
+                    .contains(
+                        "'WildcardFocus.map'",
+                        "has a wildcard type argument",
+                        "@GenerateLenses and @GenerateTraversals"))
+        .anySatisfy(
+            message ->
+                assertThat(message)
+                    .contains(
+                        "'WildcardFocus.set'",
+                        "has a wildcard type argument",
+                        "@GenerateLenses composes no optic instance")
+                    .doesNotContain("@GenerateTraversals"));
+  }
+
+  @Test
+  @DisplayName("should traverse all sorted map shapes")
+  void shouldTraverseAllSortedMapShapes() throws Exception {
+    var records = new ArrayList<JavaFileObject>();
+    var checks = new StringBuilder();
+    for (String value : List.of("Integer", "? extends Number")) {
+      for (String key : List.of("String", "? extends String", "? super String", "?")) {
+        var name = "Shape" + records.size();
+        records.add(
+            source(
+                name,
+                "@GenerateTraversals\npublic record %s(PSortedMap<%s, %s> map) {}"
+                    .formatted(name, key, value)));
+        String factory = name + "Traversals.map()";
+        checks.append(
+            "verify(org.higherkindedj.optics.util.Traversals.modify(%s, n -> n.intValue() * 10, new %s(source)).map(), source, first, last);\n"
+                .formatted(factory, name));
+      }
+    }
+    records.add(
+        source(
+            "WildcardProbe",
+            """
+            public class WildcardProbe {
+              public static void run(boolean reverse) {
+                String a = new String(new char[] {'a'});
+                String b = new String(new char[] {'b'});
+                String first = reverse ? b : a;
+                String last = reverse ? a : b;
+                var backing = new TreeMap<String, Integer>(reverse ? Comparator.reverseOrder() : null);
+                backing.put(a, 1);
+                backing.put(b, 2);
+                PSortedMap<String, Integer> source = sortedMapView(backing);
+                %s
+              }
+
+              @SuppressWarnings("unchecked") // Every method used delegates to the typed backing map.
+              private static PSortedMap<String, Integer> sortedMapView(SortedMap<String, Integer> map) {
+                return (PSortedMap<String, Integer>) java.lang.reflect.Proxy.newProxyInstance(
+                    PSortedMap.class.getClassLoader(), new Class<?>[] {PSortedMap.class},
+                    (_, method, args) ->
+                        SortedMap.class.getMethod(method.getName(), method.getParameterTypes())
+                            .invoke(map, args));
+              }
+
+              private static void verify(PSortedMap<?, ?> result, PSortedMap<String, Integer> source,
+                  String first, String last) {
+                boolean reversed = first.compareTo(last) > 0;
+                if (result.firstKey() != first || result.lastKey() != last
+                    || !new ArrayList<>(result.values()).equals(reversed ? List.of(20, 10) : List.of(10, 20))
+                    || !new ArrayList<>(source.values()).equals(reversed ? List.of(2, 1) : List.of(1, 2))) {
+                  throw new AssertionError(result);
+                }
+              }
+            }
+            """
+                .formatted(checks)));
+    var compiled =
+        javac().withProcessors(new TraversalProcessor()).withOptions("-Xlint:all").compile(records);
+    assertThat(compiled.errors().stream().map(SortedContainerOrderTest::describe)).isEmpty();
+    assertThat(
+            compiled.warnings().stream()
+                .filter(warning -> warning.getSource() != null)
+                .filter(warning -> warning.getSource().getName().contains("SOURCE_OUTPUT"))
+                .map(SortedContainerOrderTest::describe))
+        .isEmpty();
+    var run =
+        new GeneratedClassLoader(compiled)
+            .load("com.example.WildcardProbe")
+            .getMethod("run", boolean.class);
+    run.invoke(null, true);
+    run.invoke(null, false);
   }
 
   private static String describe(Diagnostic<? extends JavaFileObject> diagnostic) {

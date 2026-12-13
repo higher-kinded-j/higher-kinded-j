@@ -37,9 +37,9 @@ public class PSortedMapValueGeneratorTest {
 
     final String expectedBody =
         """
-        final var effectOfMap = Traversals.traverseMapValues(source.properties(), f, applicative);
+        final var effectOfMap = Traversals.traverseSortedMapValues(source.properties(), f, applicative);
         return applicative.map(
-            jdkMap -> new Config(source.id(), TreePMap.from(TreePMap.fromSortedMap(source.properties()).comparator(), jdkMap)),
+            jdkMap -> new Config(source.id(), TreePMap.fromSortedMap(jdkMap)),
             effectOfMap);
         """;
 

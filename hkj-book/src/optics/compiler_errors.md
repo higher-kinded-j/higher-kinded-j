@@ -489,7 +489,7 @@ class Shop {
 
 A container that the processor widens through the optic its SPI generator supplies is declared raw, or with a wildcard type argument. The same error covers `Either`, `Try`, `Validated`, `Map` and every other such container, and is also reported as *"has a raw Either"*. A `Map` or another collection draws it only once something widens it. The five built-in containers, `Optional`, `Maybe`, `List`, `Set` and `Collection`, never draw it.
 
-**Fix.** Name the type arguments, `Either<String, Widget>` rather than `Either<String, ? extends Widget>`. For a wildcard, you can instead drop `@GenerateFocus` from the record and keep `@GenerateLenses` and `@GenerateTraversals`, which compose no optic instance. The lens keeps the component's type as written. The traversal focuses [the type the wildcard stands for](traversals.md#wildcard-element-types): `Widget` for `? extends Widget`, and `Object` for `?` or `? super Widget`. A raw container has no element type for `@GenerateTraversals` to focus. Nor can it rebuild a sorted container with a wildcard where it is ordered, such as `MutableSortedSet<? extends Widget>`, since the wildcard leaves the source's comparator typed for an unknown type. Either draws a note and no traversal there, so the fix line offers `@GenerateLenses` alone. See [Custom Containers](focus_containers.md#supported-container-types).
+**Fix.** Name the type arguments, `Either<String, Widget>` rather than `Either<String, ? extends Widget>`. For a wildcard, you can instead drop `@GenerateFocus` from the record and keep `@GenerateLenses` and `@GenerateTraversals`, which compose no optic instance. The lens keeps the component's type as written. The traversal focuses [the type the wildcard stands for](traversals.md#wildcard-element-types): `Widget` for `? extends Widget`, and `Object` for `?` or `? super Widget`. A raw container has no element type for `@GenerateTraversals` to focus. Nor can it rebuild a sorted container with a wildcard where it is ordered, such as `MutableSortedSet<? extends Widget>`, since the wildcard leaves the source's comparator typed for an unknown type. Both shapes draw a note and get no traversal, so the fix line offers `@GenerateLenses` alone. For `PSortedMap<? extends String, V>`, the fix also offers `@GenerateTraversals`, which can rebuild the map while keeping its key order. See [Custom Containers](focus_containers.md#supported-container-types).
 
 ~~~admonish note title="Why" collapsible=true
 That optic, such as `Affines.eitherRight()`, has its own type arguments worked out from the component's type. A raw container gives javac nothing to work from, and a wildcard stands for no one type. A built-in container is exempt because the processor names its instance for the element the arguments stand for, and casts it to the type the field declares.
@@ -910,7 +910,9 @@ The component unmistakably holds elements, being a `java.util.Collection` or a `
 
 - a raw `List` or `Set` "is written without a type argument, so there is no element type to focus";
 - a generator whose focused type argument the type does not have says which argument it wanted;
-- a sorted container with a wildcard where it is ordered, `MutableSortedSet<? extends Tag>` or `PSortedMap<? extends String, Integer>`, "is rebuilt with the source's comparator", which that wildcard leaves typed for an unknown type.
+- a sorted container whose generator cannot rebuild a wildcard ordering argument, such as `MutableSortedSet<? extends Tag>`, "is rebuilt with the source's comparator", which that wildcard leaves typed for an unknown type.
+
+`PSortedMap` supports a wildcard key, so that shape gets a traversal.
 
 A component that is not a container at all is passed over without comment: a `String`, an `int`, or a `java.nio.file.Path`, which implements `Iterable` and is why a bare `Iterable` is not the bar.
 
