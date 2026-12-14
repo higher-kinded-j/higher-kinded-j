@@ -291,6 +291,16 @@ public class PathSourceProcessor extends AbstractProcessor {
     TypeSpec.Builder classBuilder =
         TypeSpec.classBuilder(pathClassName)
             .addAnnotation(GENERATED)
+            // Nearly every member names the witness, and a recovering Path's the error type, so the
+            // class answers for a deprecated one.
+            .addAnnotations(
+                ProcessorUtils.suppression(
+                    ProcessorUtils.deprecationNamedBy(
+                            processingEnv.getElementUtils(),
+                            recovers
+                                ? List.of(witnessTypeMirror, errorTypeMirror)
+                                : List.of(witnessTypeMirror))
+                        .toList()))
             .addJavadoc(
                 "Generated Path wrapper for {@link $T}.\n\n"
                     + "<p>Provides fluent composition methods for working with $L values.\n\n"

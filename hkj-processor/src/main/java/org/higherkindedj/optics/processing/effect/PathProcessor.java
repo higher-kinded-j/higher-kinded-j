@@ -300,13 +300,6 @@ public class PathProcessor extends AbstractProcessor {
     TypeSpec.Builder classBuilder =
         TypeSpec.classBuilder(bridgeClassName)
             .addAnnotation(GENERATED)
-            // The bridge repeats the interface's own bounds in its declaration, which no member
-            // annotation reaches, so a raw bound is answered on the class.
-            .addAnnotations(
-                ProcessorUtils.rawTypesSuppression(
-                    interfaceElement.getTypeParameters().stream()
-                        .flatMap(parameter -> parameter.getBounds().stream())
-                        .toList()))
             .addJavadoc(
                 "Generated Path bridge for {@link $T}.\n\n<p>Do not edit.\n", interfaceClassName)
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
@@ -357,6 +350,7 @@ public class PathProcessor extends AbstractProcessor {
     // Validated's appended Semigroup both move it, and two methods landing on one signature are a
     // generated file that does not compile.
     Map<String, ExecutableElement> claimed = new LinkedHashMap<>();
+    List<BridgeableMethod> bridged = new ArrayList<>();
     for (ExecutableElement method : pathViaMethods) {
       BridgeableMethod bridgeable =
           analyseBridgeMethod(method, interfaceType, interfaceElement, packageName);
@@ -377,7 +371,21 @@ public class PathProcessor extends AbstractProcessor {
         continue;
       }
       classBuilder.addMethod(emitBridgeMethod(bridgeable, interfaceElement, packageName));
+      bridged.add(bridgeable);
     }
+
+    // The bridge repeats the interface's own bounds in its declaration, which no member annotation
+    // reaches, and its field and constructor name the interface, so the class answers for a raw
+    // bound, and for a deprecated interface, method or type a bridged signature names.
+    classBuilder.addAnnotations(
+        ProcessorUtils.memberSuppression(
+            processingEnv.getElementUtils(),
+            Stream.concat(
+                    Stream.of(interfaceElement.asType()),
+                    bridged.stream().flatMap(method -> method.written().stream()))
+                .toList(),
+            interfaceElement.getTypeParameters(),
+            bridged.stream().map(BridgeableMethod::method)));
 
     // Write the file
     JavaFile javaFile =
@@ -445,6 +453,8 @@ public class PathProcessor extends AbstractProcessor {
    *
    * @param method the delegate method
    * @param asMember its signature as the annotated interface has it
+   * @param written the types that signature names: its return, parameters, thrown types and the
+   *     bounds of its own type parameters
    * @param effect the Path its return type bridges to
    * @param typeVariables the method's own parameters, with their bounds under the instantiation
    * @param bridgeName the name the bridge method is declared with
@@ -453,6 +463,7 @@ public class PathProcessor extends AbstractProcessor {
   private record BridgeableMethod(
       ExecutableElement method,
       ExecutableType asMember,
+      List<TypeMirror> written,
       Effect effect,
       List<TypeVariableName> typeVariables,
       String bridgeName,
@@ -636,7 +647,8 @@ public class PathProcessor extends AbstractProcessor {
             ? bridgeSignature(types, bridgeName, asMember) + "+Semigroup"
             : bridgeSignature(types, bridgeName, asMember);
 
-    return new BridgeableMethod(method, asMember, effect, typeVariables, bridgeName, signature);
+    return new BridgeableMethod(
+        method, asMember, List.copyOf(written), effect, typeVariables, bridgeName, signature);
   }
 
   private static String bridgeSignature(Types types, String bridgeName, ExecutableType asMember) {
