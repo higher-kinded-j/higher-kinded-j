@@ -158,7 +158,6 @@ tasks.named<Test>("test") {
     exclude("**/tutorial/expression/**")
     exclude("**/tutorial/effecthandlers/**")
     exclude("**/tutorial/context/**")
-    exclude("**/tutorial/mtl/**")
     exclude("**/tutorial/transformers/**")
     exclude("**/tutorial/resilience/**")
     // Solutions are in tutorial/solutions/ and will run
@@ -307,7 +306,8 @@ tasks.register<Test>("tutorialTest") {
     include("**/tutorial/effect/**")
     include("**/tutorial/expression/**")
     include("**/tutorial/effecthandlers/**")
-    include("**/tutorial/mtl/**")
+    include("**/tutorial/context/**")
+    include("**/tutorial/transformers/**")
     include("**/tutorial/resilience/**")
     exclude("**/tutorial/solutions/**")
     // Don't fail the build - tutorials are expected to fail

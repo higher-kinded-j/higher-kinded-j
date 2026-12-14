@@ -153,6 +153,8 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 
 ## Documentation {#documentation}
 
+- **Tutorial commands run the exercises** ([#1901](https://github.com/higher-kinded-j/higher-kinded-j/issues/1901)). The tutorial task includes the Context and Transformers journeys, and the journey pages point to its test report.
+
 - **The book describes a library that needs no preview feature** ([#1882](https://github.com/higher-kinded-j/higher-kinded-j/issues/1882)). Quickstart, manual setup and the pages on `Par`, `Scope` and the parallel stream operations drop `--enable-preview`. The Context page shows how to register a key of your own. A new page, [Preview Features (Opt-In)](../tooling/preview_engine.md), covers the `hkj-structured-jdk25` module.
 - **The Path Types page lists every Path** ([#1715](https://github.com/higher-kinded-j/higher-kinded-j/issues/1715)). Its Quick Reference, its list by category and its summary gain the eight it left out, from `CompletableFuturePath` to `WriterPath`. The glossary's Effect Path entry links to the Quick Reference, in place of a shorter table.
 - **`ConsoleProgram` in the examples gives each instruction a continuation** ([#1295](https://github.com/higher-kinded-j/higher-kinded-j/issues/1295)). Its functor's `map` ignored its function and returned the instruction unchanged, so its interpreters wrapped each result in `Free.pure` to make up for it. Now `map` composes onto the continuation, and the interpreters hand it their result, as for an `@EffectAlgebra` instruction set.
