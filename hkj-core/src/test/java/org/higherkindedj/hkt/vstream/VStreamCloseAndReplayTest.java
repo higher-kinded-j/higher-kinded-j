@@ -1243,6 +1243,24 @@ class VStreamCloseAndReplayTest {
       assertThatThrownBy(() -> zipped.toList().run()).hasMessage("right failed");
       assertThat(left).hasValue(1);
     }
+
+    @Test
+    @DisplayName("zipWith closes the first stream's rest when the second is interrupted")
+    void zipClosesLeftWhenRightIsInterrupted() {
+      AtomicInteger left = new AtomicInteger();
+      InterruptedException stopped = new InterruptedException("right stopped");
+
+      VStream<Integer> zipped =
+          VStream.defer(
+              () -> finalised(left).zipWith(VStream.<Integer>fail(stopped), Integer::sum));
+
+      try {
+        assertThatThrownBy(() -> zipped.toList().run()).hasCause(stopped);
+        assertThat(left).hasValue(1);
+      } finally {
+        Thread.interrupted(); // leave the test thread's interrupt status clear
+      }
+    }
   }
 
   @Nested

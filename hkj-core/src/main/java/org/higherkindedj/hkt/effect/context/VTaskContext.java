@@ -16,6 +16,7 @@ import org.higherkindedj.hkt.resilience.CircuitBreaker;
 import org.higherkindedj.hkt.resilience.RetryPolicy;
 import org.higherkindedj.hkt.trymonad.Try;
 import org.higherkindedj.hkt.vtask.VTask;
+import org.higherkindedj.hkt.vtask.internal.Interrupts;
 
 /**
  * Effect context for deferred computations that may block, run alone or at the same time as others
@@ -238,7 +239,8 @@ public final class VTaskContext<A> {
    * Recovers from an error by providing a fallback value.
    *
    * <p>If this context fails, the recovery function is applied to produce a success value. If this
-   * context succeeds, it is returned unchanged.
+   * context succeeds, it is returned unchanged. An interrupt passes through unchanged and the
+   * function does not see it, as {@link VTaskPath#handleError(Function)} describes.
    *
    * @param recovery the function to apply to the error to produce a value; must not be null, and
    *     must not return null
@@ -254,7 +256,8 @@ public final class VTaskContext<A> {
    * Recovers from an error by providing a fallback VTaskContext.
    *
    * <p>If this context fails, the recovery function is applied to produce an alternative context.
-   * If this context succeeds, it is returned unchanged.
+   * If this context succeeds, it is returned unchanged. An interrupt passes through unchanged, as
+   * {@link VTaskPath#handleError(Function)} describes.
    *
    * @param recovery the function to apply to the error to produce a fallback context; must not be
    *     null
@@ -276,7 +279,8 @@ public final class VTaskContext<A> {
   /**
    * Provides an alternative context if this one fails.
    *
-   * <p>This is a convenience method that ignores the specific error and provides a fallback.
+   * <p>This is a convenience method that ignores the specific error and provides a fallback. An
+   * interrupt passes through unchanged, as {@link #recoverWith(Function)} does.
    *
    * @param alternative provides the fallback context; must not be null
    * @return either this context (if successful) or the alternative
@@ -436,7 +440,9 @@ public final class VTaskContext<A> {
   }
 
   /**
-   * Executes the computation and returns the result, or a default on failure.
+   * Executes the computation and returns the result, or a default on failure. An interrupt is a
+   * stop, not a failure, so it is thrown as {@link #runOrThrow()} throws it, in a {@code
+   * VTaskExecutionException}.
    *
    * @param defaultValue the value to return if the computation fails; must not be null
    * @return the success value or the default
@@ -447,6 +453,7 @@ public final class VTaskContext<A> {
     try {
       return path.unsafeRun();
     } catch (Exception e) {
+      Interrupts.throwIfInterruptUnchecked(e);
       return defaultValue;
     }
   }
@@ -454,7 +461,8 @@ public final class VTaskContext<A> {
   /**
    * Executes the computation and returns the result, or applies a handler on failure.
    *
-   * <p>The handler receives the exception the computation threw, a checked one included.
+   * <p>The handler receives the exception the computation threw, a checked one included. An
+   * interrupt is thrown instead, as {@link #runOrElse(Object)} throws it.
    *
    * @param errorHandler the function to apply to the error to produce a value; must not be null,
    *     and must not return null
@@ -465,9 +473,11 @@ public final class VTaskContext<A> {
     Objects.requireNonNull(errorHandler, "errorHandler must not be null");
     return path.runSafe()
         .fold(
-            error ->
-                Objects.requireNonNull(
-                    errorHandler.apply(error), "errorHandler must not return null"),
+            error -> {
+              Interrupts.throwIfInterruptUnchecked(error);
+              return Objects.requireNonNull(
+                  errorHandler.apply(error), "errorHandler must not return null");
+            },
             value -> value);
   }
 

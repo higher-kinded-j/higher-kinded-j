@@ -538,7 +538,8 @@ class IOPathResourceAndParallelTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource(CLOSING_USES)
     @DisplayName(
-        "an InterruptedException from close() fails the use and restores the interrupt status")
+        "an InterruptedException from close() fails the use as VTask.run() reports it, setting the"
+            + " interrupt status")
     void interruptedCloseRestoresInterruptStatus(ClosingUse method) {
       InterruptedException closeFailure = new InterruptedException("close interrupted");
 
@@ -553,7 +554,7 @@ class IOPathResourceAndParallelTest {
 
       try {
         assertThatThrownBy(path::unsafeRun)
-            .isExactlyInstanceOf(RuntimeException.class)
+            .isExactlyInstanceOf(VTaskExecutionException.class)
             .cause()
             .isSameAs(closeFailure);
         assertThat(Thread.currentThread().isInterrupted()).isTrue();

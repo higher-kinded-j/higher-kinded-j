@@ -120,7 +120,7 @@ VTask<Response> resilientCall = Resilience.<Response>builder(
 Response response = resilientCall.run();
 ```
 
-The builder methods can be called in any order; patterns are always applied in the correct sequence. The fallback runs for any failure but an `InterruptedException`, which passes through. Without `withTimeout`, a bulkhead wait, or a retry that an interrupt stops between attempts, throws its own exception with the interrupt status set, and the fallback runs for that.
+The builder methods can be called in any order; patterns are always applied in the correct sequence. The fallback runs for any failure but an [interrupt](../monads/vtask_monad.md#an-interrupt-is-a-stop), which passes through. Without `withTimeout`, a bulkhead wait, or a retry that an interrupt stops between attempts, throws its own exception with the interrupt status set, and the fallback runs for that.
 
 ~~~admonish tip title="Why this matters"
 A misordered chain is silent: hand-wired resilience with the breaker accidentally outside the retry compiles, runs, and even works in tests, then misreports service health in production, where one logical failure counts once instead of once per attempt. `ResilienceBuilder` makes that accident unrepresentable: whatever order you call its methods in, the layers land with the timeout outermost and the breaker innermost. The principle is the same as the mapper's [truthful tiers](../mapping/tiers.md): make the accidental composition unrepresentable, and name the deliberate one.

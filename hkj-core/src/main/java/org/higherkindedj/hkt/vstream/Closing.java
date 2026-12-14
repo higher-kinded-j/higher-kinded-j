@@ -9,6 +9,7 @@ import java.util.function.Predicate;
 import org.higherkindedj.hkt.Unit;
 import org.higherkindedj.hkt.util.Cleanup;
 import org.higherkindedj.hkt.vtask.VTask;
+import org.higherkindedj.hkt.vtask.internal.Interrupts;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -64,7 +65,9 @@ final class Closing {
    * reach, then fails as before.
    */
   static <T> VTask<T> closingOnFailure(VTask<T> task, VStream<?>... held) {
-    return task.recoverWith(
+    // On an interrupt too, which a plain recoverWith lets through without closing
+    return Interrupts.recoverWithAnyFailure(
+        task,
         failure ->
             () -> {
               runAfterFailure(closeAll(held), failure);

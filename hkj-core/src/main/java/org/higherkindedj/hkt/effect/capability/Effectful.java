@@ -104,6 +104,10 @@ public sealed interface Effectful<P, A> extends Chainable<P, A> permits IOPath, 
    * Recovers from any exception thrown while running this effect by supplying a pure fallback
    * value. The returned effect has the same concrete type as this one.
    *
+   * <p>An interrupt, an {@link InterruptedException} bare or as {@code VTask.run()} wraps it, is a
+   * stop, not a failure: it passes through unchanged, and {@code recovery} does not see it. So a
+   * cancelled request stays cancelled, rather than becoming the fallback value.
+   *
    * <p>Example:
    *
    * <pre>{@code
@@ -125,7 +129,8 @@ public sealed interface Effectful<P, A> extends Chainable<P, A> permits IOPath, 
    *
    * <p>Unlike {@link #via(Function)}, the recovery is not held to this path's family: it can return
    * either effect type, so an {@link IOPath} can recover into a {@link VTaskPath} and the other way
-   * round. The returned effect has the same concrete type as this one.
+   * round. The returned effect has the same concrete type as this one. An interrupt passes through
+   * unchanged, as {@link #handleError(Function)} describes.
    *
    * <p>Example:
    *

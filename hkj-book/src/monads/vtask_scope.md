@@ -101,7 +101,7 @@ Both shortfalls are reported at once. Each scope calls `mapper` on the thread th
 
 ## Holding the result as a value {#holding-the-result-as-a-value}
 
-`join()` gives a task that fails when the scope does. `joinSafe()`, `joinEither()` and `joinMaybe()` give one that always succeeds, holding the failure as a `Try`, an `Either` with the exception on the left, or a `Maybe` that is `Nothing`. Use them to handle a failure inside the pipeline, rather than where the task is run. These are the extra imports:
+`join()` gives a task that fails when the scope does. `joinSafe()`, `joinEither()` and `joinMaybe()` give one that succeeds, holding the failure as a `Try`, an `Either` with the exception on the left, or a `Maybe` that is `Nothing`. `joinSafe()` and `joinEither()` hold an interrupt too, and set the thread's interrupt status again. `joinMaybe()` lets one through, since `Nothing` would hide it, as [An interrupt is a stop](vtask_monad.md#an-interrupt-is-a-stop) explains. Use them to handle a failure inside the pipeline, rather than where the task is run. These are the extra imports:
 
 <!-- verify -->
 ```java

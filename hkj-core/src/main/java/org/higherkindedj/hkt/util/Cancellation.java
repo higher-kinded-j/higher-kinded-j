@@ -5,7 +5,8 @@ package org.higherkindedj.hkt.util;
 /**
  * Tells a run that was cancelled from one whose work failed. {@code VTask.memoize} and {@code Lazy}
  * keep no failure of a cancelled run, so a run waiting on it does the work instead, and both read a
- * failure by this one rule.
+ * failure by this one rule. A recovery reads a failure by a narrower one, {@code
+ * vtask.internal.Interrupts}, which looks at the failure alone.
  *
  * <p>Used internally: the package is not exported.
  */

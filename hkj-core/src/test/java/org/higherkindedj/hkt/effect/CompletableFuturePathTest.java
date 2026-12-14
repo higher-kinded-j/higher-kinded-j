@@ -17,6 +17,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.higherkindedj.hkt.effect.capability.Recoverable;
 import org.higherkindedj.hkt.resilience.RetryPolicy;
+import org.higherkindedj.hkt.vtask.VTaskExecutionException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -1515,7 +1516,7 @@ class CompletableFuturePathTest {
       interrupter.start();
 
       assertThatThrownBy(() -> path.join(Duration.ofSeconds(5)))
-          .isInstanceOf(CompletionException.class)
+          .isInstanceOf(VTaskExecutionException.class)
           .hasCauseInstanceOf(InterruptedException.class);
       // join(Duration) restores the interrupt status: clear it, or interrupter.join can throw
       assertThat(Thread.interrupted()).isTrue();

@@ -4,6 +4,7 @@ package org.higherkindedj.hkt.vtask;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.higherkindedj.hkt.assertions.EitherAssert.assertThatEither;
 import static org.higherkindedj.hkt.assertions.TryAssert.assertThatTry;
 import static org.higherkindedj.hkt.id.IdKindHelper.ID;
 import static org.higherkindedj.hkt.list.ListKindHelper.LIST;
@@ -22,6 +23,8 @@ import java.util.function.Function;
 import java.util.stream.IntStream;
 import org.higherkindedj.hkt.Kind;
 import org.higherkindedj.hkt.Natural;
+import org.higherkindedj.hkt.effect.Path;
+import org.higherkindedj.hkt.effect.VResultPath;
 import org.higherkindedj.hkt.exception.KindUnwrapException;
 import org.higherkindedj.hkt.free.Free;
 import org.higherkindedj.hkt.id.Id;
@@ -100,6 +103,30 @@ class VTaskStackSafetyTest {
 
       assertThat(onPlatformThread(VTASK.narrow(program.foldMap(toVTask, VTaskMonad.INSTANCE))::run))
           .isEqualTo(DEPTH);
+    }
+
+    @Test
+    @DisplayName("A hundred thousand handlers let one interrupt through, as it was thrown")
+    void deepHandlersPassAnInterruptOn() throws Exception {
+      InterruptedException interrupt = new InterruptedException("cancelled");
+      VTask<Integer> task = VTask.fail(interrupt);
+      for (int i = 0; i < DEPTH; i++) {
+        task = task.recover(_ -> 0).recoverWith(_ -> VTask.succeed(0)).mapError(_ -> new Error());
+      }
+
+      assertThatTry(onPlatformThread(task::runSafe))
+          .isFailure()
+          .hasExceptionSatisfying(failure -> assertThat(failure).isSameAs(interrupt));
+    }
+
+    @Test
+    @DisplayName("Brackets can nest a hundred thousand deep, each releasing its resource")
+    void deepBrackets() throws Exception {
+      AtomicInteger released = new AtomicInteger();
+
+      assertThatEither(onPlatformThread(nestedBrackets(DEPTH, released).run()::run)).hasRight(0);
+
+      assertThat(released).hasValue(DEPTH + 1);
     }
 
     @Test
@@ -187,15 +214,15 @@ class VTaskStackSafetyTest {
     }
 
     @Test
-    @DisplayName("A handler sees InterruptedException and the caller keeps its interrupt flag")
+    @DisplayName("A handler runs on the interrupted caller, which keeps its interrupt flag")
     void retainsInterruptStatusAcrossSteps() throws Throwable {
-      InterruptedException cancelled = new InterruptedException("cancelled");
+      IOException cutShort = new IOException("cut short");
       Thread caller = Thread.currentThread();
       VTask<Integer> task =
-          VTask.<Integer>fail(cancelled)
+          VTask.<Integer>fail(cutShort)
               .recoverWith(
                   error -> {
-                    assertThat(error).isSameAs(cancelled);
+                    assertThat(error).isSameAs(cutShort);
                     assertThat(caller.isInterrupted()).isTrue();
                     return VTask.succeed(1);
                   })
@@ -311,6 +338,14 @@ class VTaskStackSafetyTest {
 
       assertThat(Par.all(List.of(task, task)).run()).containsExactlyInAnyOrder(33, 34);
     }
+  }
+
+  private static VResultPath<String, Integer> nestedBrackets(int n, AtomicInteger released) {
+    return VResultPath.bracketOutcome(
+        Path.vresultRight(n),
+        held -> held == 0 ? Path.vresultRight(0) : nestedBrackets(held - 1, released),
+        (held, outcome) -> VTask.exec(released::incrementAndGet),
+        Throwable::toString);
   }
 
   private static VTask<Integer> countdown(int n) {

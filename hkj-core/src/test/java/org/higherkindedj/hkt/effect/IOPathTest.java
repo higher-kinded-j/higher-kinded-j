@@ -1425,9 +1425,11 @@ class IOPathTest {
 
       Thread.currentThread().interrupt();
       try {
-        assertThatExceptionOfType(RetryExhaustedException.class)
+        // The timeout reports the caller's interrupt as VTask.run() does, and the retry passes it
+        // on as it came
+        assertThatExceptionOfType(VTaskExecutionException.class)
             .isThrownBy(retried::unsafeRun)
-            .withMessage("Retry interrupted after 1 attempts");
+            .withCauseInstanceOf(InterruptedException.class);
         assertThat(Thread.currentThread().isInterrupted()).isTrue();
       } finally {
         Thread.interrupted();

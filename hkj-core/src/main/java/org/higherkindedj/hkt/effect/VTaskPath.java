@@ -49,9 +49,11 @@ import org.jspecify.annotations.Nullable;
  * {@link #runSafe()} or {@link #toTryPath()}, sees the exception the computation threw, a checked
  * one included. Only {@link #unsafeRun()}, which cannot throw a checked exception, wraps one in a
  * {@link org.higherkindedj.hkt.vtask.VTaskExecutionException}, and so does the {@code IOPath} that
- * {@link #toIOPath()} gives, since an {@code IO} cannot throw one either. An {@link
- * InterruptedException} sets the thread's interrupt status again as it passes each step, so a
- * handler that recovers from it does not lose the cancellation.
+ * {@link #toIOPath()} gives, since an {@code IO} cannot throw one either.
+ *
+ * <p>An interrupt is a stop, not a failure. It passes {@link #handleError}, {@link #catching} and
+ * the other recoveries, which do not see it, and sets the thread's interrupt status again on its
+ * way. {@link #runSafe()}, {@link #asTry()} and {@link #toTryPath()} hold one as a value.
  *
  * <h2>Creating VTaskPath instances</h2>
  *
@@ -227,7 +229,12 @@ public sealed interface VTaskPath<A> extends VTaskKind<A>, Effectful<VTaskPath<?
    * Handles exceptions that occur during execution.
    *
    * <p>If an exception is thrown during execution, the recovery function is applied to produce an
-   * alternative value.
+   * alternative value. An interrupt, an {@link InterruptedException} bare or as {@link
+   * org.higherkindedj.hkt.vtask.VTask#run()} wraps it, is a stop, not a failure: it passes through
+   * unchanged, with the interrupt status set again, and the function does not see it. A {@code
+   * TimeoutException} is a failure, and is recovered. So is any other exception, even one a
+   * cancellation caused, such as the {@code RetryExhaustedException} of a retry an interrupt
+   * stopped.
    *
    * @param recovery the function to apply if an exception occurs; must not be null, and must not
    *     return null
@@ -243,7 +250,8 @@ public sealed interface VTaskPath<A> extends VTaskKind<A>, Effectful<VTaskPath<?
    * <p>If an exception is thrown during execution, the recovery function is applied to produce an
    * alternative {@link Effectful} computation whose result is used instead. The recovery function
    * may return any {@code Effectful<?, A>} (for example an {@code IOPath<A>} or another {@code
-   * VTaskPath<A>}); the returned value is always a {@code VTaskPath<A>}.
+   * VTaskPath<A>}); the returned value is always a {@code VTaskPath<A>}. An interrupt passes
+   * through unchanged, as {@link #handleError(Function)} describes.
    *
    * @param recovery the function to apply if an exception occurs; must not be null and must not
    *     return null
@@ -428,8 +436,9 @@ public sealed interface VTaskPath<A> extends VTaskKind<A>, Effectful<VTaskPath<?
    * Wraps the result in an Either, catching exceptions.
    *
    * <p>Success produces {@code Either.right(value)}; failure produces {@code Either.left(mapped)}.
-   * The mapper sees the exception the task threw, a checked one included, and an {@link
-   * InterruptedException} sets the interrupt status again. A Right always holds a value, so a task
+   * The mapper sees the exception the task threw, a checked one included. An interrupt passes
+   * through unchanged, as {@link #handleError(Function)} describes, so it never becomes a {@code
+   * Left}. To hold one as a value, use {@link #asTry()}. A Right always holds a value, so a task
    * that returns null is treated as a failure: the mapper sees a {@link NullPointerException}.
    *
    * @param exceptionMapper function to map exceptions to the left type; must not be null, and must
@@ -441,9 +450,10 @@ public sealed interface VTaskPath<A> extends VTaskKind<A>, Effectful<VTaskPath<?
   <E> VTaskPath<Either<E, A>> catching(Function<? super Throwable, ? extends E> exceptionMapper);
 
   /**
-   * Converts exceptions to Nothing, success to Just.
+   * Converts exceptions to Nothing, success to Just. An interrupt passes through unchanged, as
+   * {@link #handleError(Function)} describes, so it never becomes Nothing.
    *
-   * @return a new VTaskPath that always succeeds with a Maybe
+   * @return a new VTaskPath that succeeds with a Maybe, unless it is interrupted
    */
   VTaskPath<Maybe<A>> asMaybe();
 
@@ -459,7 +469,9 @@ public sealed interface VTaskPath<A> extends VTaskKind<A>, Effectful<VTaskPath<?
   // ===== Error Transformation =====
 
   /**
-   * Transforms the exception without affecting success values.
+   * Transforms the exception without affecting success values. An interrupt passes through
+   * unchanged, as {@link #handleError(Function)} describes, so it is never turned into another
+   * exception.
    *
    * @param f the exception mapping function; must not be null
    * @return a new VTaskPath with mapped errors

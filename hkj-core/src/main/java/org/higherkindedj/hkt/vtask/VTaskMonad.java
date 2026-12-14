@@ -31,6 +31,11 @@ import org.higherkindedj.hkt.util.validation.Validation;
  *   <li><b>handleErrorWith:</b> Recovers from errors using a handler function.
  * </ul>
  *
+ * <p>An interrupt is a stop, not a failure, so {@code handleErrorWith} lets one through, as {@link
+ * VTask#recover} does. The law {@code handleErrorWith(raiseError(e), f) == f(e)} therefore holds
+ * for every {@code e} but an {@link InterruptedException}, bare or as {@link VTask#run()} wraps it
+ * in a {@link VTaskExecutionException}.
+ *
  * <p>This class is a stateless singleton, accessible via {@link #INSTANCE}.
  *
  * @see MonadError
@@ -111,7 +116,8 @@ public class VTaskMonad extends VTaskApplicative
   /**
    * Handles an error within the VTask context. If the VTask succeeds, the result is returned
    * unchanged. If the VTask fails, the handler function is applied to the exception to potentially
-   * recover with a new VTask.
+   * recover with a new VTask. An interrupt passes through unchanged and the handler does not see
+   * it, as {@link VTask#recover(Function)} describes.
    *
    * @param <A> The type of the value within the VTask.
    * @param ma The VTask potentially containing an error. Must not be null.
