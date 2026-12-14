@@ -171,7 +171,7 @@ hkj {
 }
 ```
 
-With `preview = true` the plugin adds:
+[Preview Features (Opt-In)](preview_engine.md) says what the module gives, what it costs, and how to add it by hand. With `preview = true` the plugin adds:
 
 - `hkj-structured-jdk25` to `implementation`, which switches the engine with no change to your code
 - `--enable-preview` to `JavaCompile`, `Test`, `JavaExec`, and `Javadoc` tasks

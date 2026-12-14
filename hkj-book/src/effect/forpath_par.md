@@ -36,7 +36,7 @@ MaybePath<String> result =
 
 ## VTaskPath: True Parallel Execution
 
-This is where `par()` really shines. For `VTaskPath`, it uses `Par.map2`/`Par.map3` under the hood, which spawns virtual threads via `StructuredTaskScope`. Independent computations genuinely execute concurrently, so the total time is the *maximum* of the individual times rather than the *sum*:
+This is where `par()` really shines. For `VTaskPath`, it uses `Par.map2`/`Par.map3` under the hood, which forks each onto a virtual thread. Independent computations genuinely execute concurrently, so the total time is the *maximum* of the individual times rather than the *sum*:
 
 <!-- verify -->
 ```java

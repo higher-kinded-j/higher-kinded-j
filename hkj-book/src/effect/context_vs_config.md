@@ -43,7 +43,7 @@ User user = fetchUser.runWithSync(productionConfig);
 
 ### Context: Implicit Thread-Scoped Propagation
 
-`Context<R, A>` reads from a `ScopedValue<R>`: Java's thread-scoped value container. The value is bound to a scope and automatically available to all code in that scope, including forked virtual threads.
+`Context<R, A>` reads from a `ScopedValue<R>`: Java's thread-scoped value container. The value is bound to a scope and automatically available to all code in that scope. Tasks forked by `Par` and `Scope` see it too, once you [register the key](../monads/context_scoped.md#a-key-of-your-own).
 
 <!-- verify -->
 ```java
@@ -113,7 +113,12 @@ ConfigContext<IOKind.Witness, RequestInfo, Result> process =
 
 <!-- verify -->
 ```java
-ScopedValue<RequestInfo> REQUEST = ScopedValue.newInstance();
+static final ScopedValue<RequestInfo> REQUEST = ScopedValue.newInstance();
+
+static {
+    // Register the key once, so the tasks a Scope forks see its binding
+    ContextPropagation.register(REQUEST);
+}
 
 VTask<Result> process = VTask.delay(() -> {
     return Scope.<PartialResult>allSucceed()
@@ -167,7 +172,7 @@ Result result = ScopedValue
 │ └─────┘   └─────┘                  └─────┘   └─────┘                │
 │                                                                     │
 │   Children don't inherit            Children inherit automatically  │
-│   Must pass explicitly              via ScopedValue binding         │
+│   Must pass explicitly              once KEY is registered          │
 │                                                                     │
 └─────────────────────────────────────────────────────────────────────┘
 ```
@@ -232,8 +237,7 @@ If **no** → Use `ConfigContext` (or plain parameter passing)
 | Aspect | ConfigContext | Context                                   |
 |--------|---------------|-------------------------------------------|
 | **Underlying mechanism** | `ReaderT` monad transformer | `ScopedValue` API                         |
-| **Java version required** | Any | Java 25 (preview)       |
-| **Thread inheritance** | No (must pass explicitly) | Yes (automatic)                           |
+| **Thread inheritance** | No (must pass explicitly) | Yes, for [registered keys](../monads/context_scoped.md#a-key-of-your-own) |
 | **Scope definition** | `runWithSync(value)` call | `ScopedValue.where().run()` block         |
 | **Multiple values** | Single `R` type (use record for multiple) | Multiple `ScopedValue`s, each independent |
 | **Type safety** | Compile-time via generics | Runtime via `ScopedValue.get()`           |
@@ -402,6 +406,11 @@ ConfigContext<IOKind.Witness, RequestInfo, Result> process =
 
 // After: Automatic propagation
 static final ScopedValue<RequestInfo> REQUEST_INFO = ScopedValue.newInstance();
+
+static {
+    // Register the key once, so the tasks a Scope forks see its binding
+    ContextPropagation.register(REQUEST_INFO);
+}
 
 VTask<Result> inherited = Scope.<Data>allSucceed()
     .fork(() -> {

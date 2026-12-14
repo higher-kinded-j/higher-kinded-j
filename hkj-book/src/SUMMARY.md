@@ -285,6 +285,7 @@
 - [Tooling](tooling/ch_intro.md)
   - [Build Plugins](tooling/gradle_plugin.md)
   - [Manual Gradle and Maven Setup](tooling/manual_setup.md)
+  - [Preview Features (Opt-In)](tooling/preview_engine.md)
   - [Compile-Time Checks](tooling/compile_checks.md)
   - [Migration Recipes](tooling/openrewrite.md)
   - [Diagnostics](tooling/diagnostics.md)

@@ -27,7 +27,7 @@ A `Scope` is where they join up: it forks its tasks, and the `VTask` from its `j
 
 ## Tasks that start and end together {#tasks-that-start-and-end-together}
 
-A task handed to an `ExecutorService` can outlive the method that submitted it, and a failure in one task leaves the others running. Java 25's `StructuredTaskScope` ([JEP 505](https://openjdk.org/jeps/505)) ties tasks to a block instead, as [Nathaniel J. Smith's essay](https://vorpus.org/blog/notes-on-structured-concurrency-or-go-statement-considered-harmful/) argued for: they are forked inside a `try`, and the block does not end until each has finished. A `Scope` holds the same shape as a value. You fork `VTask`s into it. `join()` gives a `VTask` that, when it runs, opens a scope of the same kind, forks each task on a virtual thread of its own, and waits for them. It needs no preview feature; the opt-in `hkj-structured-jdk25` module runs it on the JDK's `StructuredTaskScope` itself.
+A task handed to an `ExecutorService` can outlive the method that submitted it, and a failure in one task leaves the others running. Java 25's `StructuredTaskScope` ([JEP 505](https://openjdk.org/jeps/505)) ties tasks to a block instead, as [Nathaniel J. Smith's essay](https://vorpus.org/blog/notes-on-structured-concurrency-or-go-statement-considered-harmful/) argued for: they are forked inside a `try`, and the block does not end until each has finished. A `Scope` holds the same shape as a value. You fork `VTask`s into it. `join()` gives a `VTask` that, when it runs, opens a scope of the same kind, forks each task on a virtual thread of its own, and waits for them. It needs no preview feature. The opt-in [`hkj-structured-jdk25` module](../tooling/preview_engine.md) runs it on the JDK's `StructuredTaskScope` itself.
 
 The code on this page uses these imports, with `Order` and `LineItem` from the order records the [Optics](../optics/ch_intro.md) chapter introduces:
 
@@ -160,7 +160,7 @@ One policy serves any number of scopes:
 
 A `ScopeJoiner` holds its configuration, not a scope's state. Each call to `joiner()` returns a new joiner, because a scope needs one that no other scope has used.
 
-The policy also serves a `StructuredTaskScope` you open yourself. That needs the opt-in `io.github.higher-kinded-j:hkj-structured-jdk25` module, on JDK 25 with `--enable-preview`, whose `StructuredJoiners.of` gives the JDK's `Joiner`. This one example is in that module's [StructuredBook.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-structured-jdk25/src/test/java/org/higherkindedj/structured/StructuredBook.java), and imports `java.util.concurrent.StructuredTaskScope` and `org.higherkindedj.structured.StructuredJoiners`:
+The policy also serves a `StructuredTaskScope` you open yourself. That needs the [opt-in `hkj-structured-jdk25` module](../tooling/preview_engine.md), on JDK 25 with `--enable-preview`, whose `StructuredJoiners.of` gives the JDK's `Joiner`. This one example is in that module's [StructuredBook.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-structured-jdk25/src/test/java/org/higherkindedj/structured/StructuredBook.java), and imports `java.util.concurrent.StructuredTaskScope` and `org.higherkindedj.structured.StructuredJoiners`:
 
 ```java
 {{#include ../../../hkj-structured-jdk25/src/test/java/org/higherkindedj/structured/StructuredBook.java:by_hand}}

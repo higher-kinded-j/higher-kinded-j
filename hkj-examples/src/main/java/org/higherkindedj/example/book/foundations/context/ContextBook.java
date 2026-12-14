@@ -23,6 +23,7 @@ import org.higherkindedj.hkt.context.Context;
 import org.higherkindedj.hkt.context.ContextKind;
 import org.higherkindedj.hkt.context.RequestContext;
 import org.higherkindedj.hkt.instances.Instances;
+import org.higherkindedj.hkt.propagation.ContextPropagation;
 import org.higherkindedj.hkt.trymonad.Try;
 import org.higherkindedj.hkt.vtask.Par;
 import org.higherkindedj.hkt.vtask.VTask;
@@ -32,10 +33,10 @@ import org.higherkindedj.hkt.vtask.VTask;
  * href="https://higher-kinded-j.github.io/latest/monads/context_scoped.html">Context</a> page: an
  * audit line that reads the request's trace id from a {@code ScopedValue}, a binding made around
  * building a task and one made around running it, the forks that see a binding and one that does
- * not, two keys of different types read together, a key nobody bound, and the instance over {@code
- * Kind}. The page {@code {{#include}}}s the anchored regions, {@code ContextBookTest} holds the
- * claims the page makes, and the book's output gate runs {@link #main} against the comments in the
- * regions.
+ * not, a key of the application's own registered for its forks, two keys of different types read
+ * together, a key nobody bound, and the instance over {@code Kind}. The page {@code {{#include}}}s
+ * the anchored regions, {@code ContextBookTest} holds the claims the page makes, and the book's
+ * output gate runs {@link #main} against the comments in the regions.
  */
 public final class ContextBook {
 
@@ -50,6 +51,26 @@ public final class ContextBook {
           OrderStatus.PAID);
 
   private ContextBook() {}
+
+  // ANCHOR: own_key
+  // The channel an order came in by: a key of the application's own
+  static final ScopedValue<String> CHANNEL = ScopedValue.newInstance();
+
+  static {
+    // A task that Par or Scope forks then sees CHANNEL as the forking thread has it bound
+    ContextPropagation.register(CHANNEL);
+  }
+
+  // A key nobody registered: a forked task finds it unbound
+  static final ScopedValue<String> CAMPAIGN = ScopedValue.newInstance();
+
+  // Reads a key in one fork of two, and gives what that fork saw
+  static VTask<String> readInAFork(ScopedValue<String> key) {
+    return Par.map2(
+        Context.ask(key).toVTask(), VTask.succeed("seen in a fork"), (value, where) -> value);
+  }
+
+  // ANCHOR_END: own_key
 
   // ANCHOR: audit
   // The trace id comes from the binding, not from a parameter
@@ -142,6 +163,16 @@ public final class ContextBook {
     // ANCHOR_END: forks
     System.out.println(forked);
     System.out.println(ownThread);
+
+    // ANCHOR: own_key_outcome
+    Try<String> registered = ScopedValue.where(CHANNEL, "web").call(readInAFork(CHANNEL)::runSafe);
+    // Success(web)
+    Try<String> unregistered =
+        ScopedValue.where(CAMPAIGN, "spring").call(readInAFork(CAMPAIGN)::runSafe);
+    // Failure(java.util.NoSuchElementException: ScopedValue not bound)
+    // ANCHOR_END: own_key_outcome
+    System.out.println(registered);
+    System.out.println(unregistered);
 
     // ANCHOR: carry_outcome
     VTask<String> carried = detachedWithTrace(paid, Duration.ofSeconds(30));

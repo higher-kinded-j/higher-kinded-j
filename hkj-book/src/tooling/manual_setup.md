@@ -8,7 +8,7 @@
 
 Most projects should use the [HKJ build plugin](gradle_plugin.md): a single line replaces all the boilerplate below. This page documents the full manual configuration for the projects that cannot use the plugin (constrained environments, in-house build frameworks, or plugins that conflict with the HKJ plugin). If the plugin is an option for you, start there instead.
 
-Both configurations below pin the release to **25** and enable preview features, which go together: `javac` accepts `--enable-preview` only for the release it is running on, so the toolchain has to be Java 25 as well. [Prerequisites](../quickstart.md#prerequisites) explains what the flag is for, and where it is genuinely needed. A Maven build that sets neither a release nor a source compiles at Java 8, where the mapping processors [refuse every spec](../mapping/rules.md#java-level).
+Both configurations on this page set the release to **25**, the lowest the library runs on; a later release works as well. Neither needs a preview flag. To run `Par` and `Scope` on JDK 25's preview `StructuredTaskScope`, see [Preview Features (Opt-In)](preview_engine.md#by-hand). A Maven build that sets neither a release nor a source compiles at Java 8, where the mapping processors [refuse every spec](../mapping/rules.md#java-level).
 
 The Spring Boot starter, and the processor that generates `@HkjHttpClient` clients, are not covered here: [Declarative HTTP Clients](../spring/declarative_http_clients.md#step-1-add-the-starter) shows both, for Gradle and Maven.
 
@@ -33,18 +33,9 @@ dependencies {
     annotationProcessor("io.github.higher-kinded-j:hkj-processor-plugins:LATEST_VERSION")
 }
 
-// Enable Java preview features, for code that reaches the preview classes (see Prerequisites).
 // -parameters and -implicit:class keep incremental builds sound (see Incremental compilation).
 tasks.withType<JavaCompile>().configureEach {
-    options.compilerArgs.addAll(listOf("--enable-preview", "-parameters", "-implicit:class"))
-}
-
-tasks.withType<Test>().configureEach {
-    jvmArgs("--enable-preview")
-}
-
-tasks.withType<JavaExec>().configureEach {
-    jvmArgs("--enable-preview")
+    options.compilerArgs.addAll(listOf("-parameters", "-implicit:class"))
 }
 ```
 
@@ -68,7 +59,6 @@ repositories {
 ```xml
 <properties>
     <maven.compiler.release>25</maven.compiler.release>
-    <maven.compiler.enablePreview>true</maven.compiler.enablePreview>
 </properties>
 
 <dependencies>
@@ -96,25 +86,6 @@ repositories {
                 </annotationProcessorPaths>
             </configuration>
         </plugin>
-        <!-- Enable preview features for tests, for code that reaches the preview classes -->
-        <plugin>
-            <groupId>org.apache.maven.plugins</groupId>
-            <artifactId>maven-surefire-plugin</artifactId>
-            <configuration>
-                <argLine>--enable-preview</argLine>
-            </configuration>
-        </plugin>
-        <!-- Enable preview features for application execution, for code that reaches the preview classes -->
-        <plugin>
-            <groupId>org.codehaus.mojo</groupId>
-            <artifactId>exec-maven-plugin</artifactId>
-            <configuration>
-                <executable>java</executable>
-                <arguments>
-                    <argument>--enable-preview</argument>
-                </arguments>
-            </configuration>
-        </plugin>
     </plugins>
 </build>
 ```
@@ -138,7 +109,7 @@ For SNAPSHOT versions, add the Sonatype snapshots repository to your `pom.xml`:
 ---
 
 ~~~admonish tip title="Prefer the Plugin"
-The [HKJ build plugin](gradle_plugin.md) handles all of the above (dependencies, compiler flags, annotation processors, and compile-time Path type checking, with the preview flags when you set `preview = true`) with a single `plugins { }` block. Unless you have a specific reason to avoid it, the plugin is the recommended path.
+The [HKJ build plugin](gradle_plugin.md) handles all of the above (dependencies, compiler flags, annotation processors, and compile-time Path type checking) with a single `plugins { }` block. Unless you have a specific reason to avoid it, the plugin is the recommended path.
 ~~~
 
 ---
@@ -314,4 +285,4 @@ If what it waits for never appears, the processor generates nothing for the decl
 ---
 
 **Previous:** [Build Plugins](gradle_plugin.md)
-**Next:** [Compile-Time Checks](compile_checks.md)
+**Next:** [Preview Features (Opt-In)](preview_engine.md)

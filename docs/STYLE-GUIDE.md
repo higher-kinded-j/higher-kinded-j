@@ -311,7 +311,7 @@ Where the chapter has a limits or rules reference page, the same absence also ta
 
 Outside that one sentence, rule prose carries no "for now", "yet", "today", "still" or "has always": they date the page and narrate delivery order, which the [no issue or PR references](#no-issue-or-pr-references) rule already rules out.
 
-**One carve-out: a supported version.** A statement about the JDK, or about a dependency the library tracks, is a fact that legitimately dates, and writing it open-endedly ("Java 25 or later") claims a future nobody has tested. State the release the library is built on and mark it as current ("built on Java 25 today"), so the sentence is true when written and visibly needs revisiting when the library moves.
+**One carve-out: a supported version.** A statement about a dependency the library tracks is a fact that legitimately dates, and writing it open-endedly claims a future nobody has tested. State the release the library is built on and mark it as current ("built on Spring Boot 4.1 today"), so the sentence is true when written and visibly needs revisiting when the library moves. The JDK is stated as a floor, "Java 25 or later": the library's class files carry no preview marker, so a later JVM loads them. A module tied to one release, as `hkj-structured-jdk25` is to JDK 25, says so.
 
 ### Counts in Prose
 
