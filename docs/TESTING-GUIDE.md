@@ -467,7 +467,8 @@ approach for new type-class tests, and the only one you can reuse against your o
 #### `*Laws` — shipped law helpers
 
 `hkj-test` exposes one flat `*Laws` class per algebra under `org.higherkindedj.hkt.laws`
-(`FunctorLaws`, `ApplicativeLaws`, `MonadLaws`, `SelectiveLaws`, `TraverseLaws`, `BifunctorLaws`).
+(`FunctorLaws`, `ApplicativeLaws`, `MonadLaws`, `MonadErrorLaws`, `SelectiveLaws`, `TraverseLaws`,
+`BifunctorLaws`).
 Each helper checks one law for a single fixture and takes the instance under test plus a structural
 equality predicate — so library users can verify their own instances:
 
@@ -579,8 +580,8 @@ Conventions that keep this uniform:
 
 - **Laws block owns laws; contract owns the rest.** Use `verifyOnly(OPERATIONS, VALIDATIONS,
   EXCEPTIONS)` for the contract smoke so laws run once. (Exceptions: **Foldable** has no laws, so use
-  `.verify()`; **MonadError** adds no laws beyond Monad, so it has no Laws block and relies on the
-  Monad laws in `XMonadTest`; a **value that holds a function it has not run** leaves out
+  `.verify()`. For **MonadError**, `XMonadTest` checks the Monad laws and `MonadErrorLawsTestFactory`
+  checks the three error-handling laws. A **value that holds a function it has not run** leaves out
   `EXCEPTIONS`, for the reason the bullet on comparing one gives.)
 - **Shared fixtures, not copy-paste.** Hoist the law fixture streams into `XLawFixtures`
   (referenced by a fully-qualified `@MethodSource`) and the jqwik generators into `XArbitraries`

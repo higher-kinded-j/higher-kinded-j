@@ -89,7 +89,7 @@ No compiler checks how `map` and `flatMap` behave. A `map` that turned an `Ok` i
 - **`MonadLaws`** checks left identity, right identity and associativity, as [Monad's laws](../functional/monad.md#three-laws) states them.
 - **`KindEquivalence.byEqualsAfter(RESULT::narrow)`** says when two `Kind`s count as the same: narrow both, then compare with `equals`, which a record already has.
 
-Every law that takes a `Result` runs on an `Ok` and on a `Failed`, since each record has its own branch. `verifyEmail` always fails, so left identity is checked with a failing step too. `ApplicativeLaws` checks `ap` the same way, in the same test file. A law checker for `MonadError` is not supported yet.
+Every law that takes a `Result` runs on an `Ok` and on a `Failed`, since each record has its own branch. `verifyEmail` always fails, so left identity is checked with a failing step too. `ApplicativeLaws` checks `ap` the same way, in the same test file. If your instance is a `MonadError`, use `MonadErrorLaws` to check its [three error-handling laws](../functional/monad_error.md#three-laws).
 
 The law checkers ship in [`hkj-test`](../tooling/test_assertions.md#adding-the-dependency). `ORDER` is any `Order`, and the test uses these imports, with JUnit's:
 

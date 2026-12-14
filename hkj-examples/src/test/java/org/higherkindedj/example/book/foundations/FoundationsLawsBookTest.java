@@ -64,6 +64,7 @@ import org.higherkindedj.hkt.io.IOKind;
 import org.higherkindedj.hkt.laws.ApplicativeLaws;
 import org.higherkindedj.hkt.laws.BifunctorLaws;
 import org.higherkindedj.hkt.laws.FunctorLaws;
+import org.higherkindedj.hkt.laws.MonadErrorLaws;
 import org.higherkindedj.hkt.laws.MonadLaws;
 import org.higherkindedj.hkt.laws.SelectiveLaws;
 import org.higherkindedj.hkt.laws.TraverseLaws;
@@ -199,22 +200,11 @@ class FoundationsLawsBookTest {
     Function<Order, Kind<F, Customer>> findCustomer = order -> monadError.of(order.customer());
 
     // handling a raised error is the handler, given that same error
-    assertThat(
-            same.test(
-                monadError.handleErrorWith(monadError.<E>raiseError(error), giveBackTheError),
-                giveBackTheError.apply(error)))
-        .isTrue();
+    MonadErrorLaws.assertRecovery(monadError, error, giveBackTheError, same);
     // a success is never handled
-    assertThat(
-            same.test(
-                monadError.handleErrorWith(monadError.of("kept"), handled), monadError.of("kept")))
-        .isTrue();
+    MonadErrorLaws.assertSuccessPassthrough(monadError, "kept", handled, same);
     // a raised error skips every step
-    assertThat(
-            same.test(
-                monadError.flatMap(findCustomer, monadError.<Order>raiseError(error)),
-                monadError.raiseError(error)))
-        .isTrue();
+    MonadErrorLaws.assertLeftZero(monadError, error, findCustomer, same);
   }
 
   @Test

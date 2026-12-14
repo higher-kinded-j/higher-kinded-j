@@ -195,11 +195,10 @@ A `MonadError` keeps the three [monad laws](monad.md#three-laws), and three more
 
 Two containers are equal when they hold equal values, or equal errors, in the same shape. For a deferred container such as `VTask`, they are equal when running both gives equal results or the same error. The laws assume values and errors that are never `null`, and functions that never return one, and [Values, never null](../hkts/core-concepts.md#values-never-null) says what each type does with one.
 
-Checking these three laws with an [`hkj-test`](../tooling/test_assertions.md#adding-the-dependency) helper is not supported yet. The test checks them by hand on `Either`, `Try` and `Maybe`, with an equality from `KindEquivalence.byEqualsAfter` that unwraps both sides and compares them with `equals`. Its first handler gives back the error it receives, so the first law fails if an instance hands the handler a different error. `ORDER` is any `Order`, and the test uses these imports, with JUnit's:
+`MonadErrorLaws`, in [`hkj-test`](../tooling/test_assertions.md#adding-the-dependency)'s `org.higherkindedj.hkt.laws` package, checks all three laws on any instance. The test checks them on `Either`, `Try` and `Maybe`. It uses `KindEquivalence.byEqualsAfter` to unwrap both sides and compare them with `equals`. Its recovery handler gives back the error it receives, so the first law fails if an instance hands the handler a different error. `ORDER` is any `Order`, and the test uses these imports, with JUnit's:
 
 <!-- verify -->
 ```java
-import static org.assertj.core.api.Assertions.assertThat;
 import static org.higherkindedj.hkt.either.EitherKindHelper.EITHER;
 import static org.higherkindedj.hkt.instances.Witnesses.either;
 import static org.higherkindedj.hkt.instances.Witnesses.maybe;
@@ -219,6 +218,7 @@ import org.higherkindedj.hkt.WitnessArity;
 import org.higherkindedj.hkt.assertions.KindEquivalence;
 import org.higherkindedj.hkt.either.EitherKind;
 import org.higherkindedj.hkt.instances.Instances;
+import org.higherkindedj.hkt.laws.MonadErrorLaws;
 import org.higherkindedj.hkt.maybe.MaybeKind;
 import org.higherkindedj.hkt.trymonad.TryKind;
 ```

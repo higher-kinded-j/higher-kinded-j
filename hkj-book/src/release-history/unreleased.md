@@ -131,6 +131,7 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 ## Testing {#testing}
 
 - **`SelectiveLaws` checks that `ifS` and `whenS` skip the branch the condition does not pick** ([#1403](https://github.com/higher-kinded-j/higher-kinded-j/issues/1403)). The new `assertIfSTrue`, `assertIfSFalse` and `assertWhenSFalse` fail against an instance that runs every branch, as the default `ifS` and `whenS` did before [#1358](https://github.com/higher-kinded-j/higher-kinded-j/pull/1358), so a `Selective` of your own can be tested for the skip. See [Selective](../functional/selective.md#laws).
+- **`MonadErrorLaws` checks a `MonadError` of your own** ([#1716](https://github.com/higher-kinded-j/higher-kinded-j/issues/1716)). `assertRecovery`, `assertSuccessPassthrough` and `assertLeftZero` check that a handler sees the error raised and never a success, and that a raised error skips every step. See [MonadError's three laws](../functional/monad_error.md#three-laws).
 
 ---
 
