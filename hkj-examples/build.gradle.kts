@@ -430,7 +430,7 @@ tasks.register("tutorialProgress") {
 
 // Runs ParallelSmoke as an application would: from the jars, with no JVM flag, on the build's
 // JDK or on the one -PtestJdk names.
-// Usage: ./gradlew :hkj-examples:consumerSmoke -PtestJdk=27
+// Usage: ./gradlew :hkj-examples:consumerSmoke -PtestJdk=<n>
 tasks.register<JavaExec>("consumerSmoke") {
     description = "Runs each kind of parallel operation once from the built jars, with no JVM flag"
     group = "verification"

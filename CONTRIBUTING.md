@@ -74,14 +74,14 @@ CI builds and tests on JDK 25, the release the library is compiled for. The libr
 
 * the tests on the latest GA JDK, against the classes compiled for Java 25. Three modules are left out, each tied to JDK 25 by what its tests run: `hkj-structured-jdk25`, `hkj-gradle-plugin` and `hkj-openrewrite`;
 * a small program that uses each kind of parallel operation, run from the jars with no JVM flag on both JDKs;
-* the `releaseReadiness` gate, which adds the benchmarks and their assertions to what CI runs.
+* the `releaseReadiness` gate: CI's spelling, formatting, golden file and build checks, then the benchmarks and their assertions.
 
 It runs weekly on `main`, and on demand:
 
-* **On a pull request**, when a maintainer adds the `pre-release-checks` label. Ask for it when your change touches `Par`, `Scope`, the parallel stream operations or the engine beneath them.
+* **On a pull request**, when a maintainer adds the `pre-release-checks` label. This runs the later-JDK tests and the small program, on each push from then on, and not the gate. Ask for it when your change touches `Par`, `Scope`, the parallel stream operations or the engine beneath them.
 * **By hand**, from the **Actions** tab, with **Run workflow** on any branch. The manual run can include the full mutation tests.
 
-It must pass on a commit before that commit is tagged as a release.
+Before a commit is tagged as a release, the manual run must pass on it with the mutation tests ticked.
 
 ### Keeping Your Branch Up to Date
 
@@ -106,7 +106,7 @@ To set up your own machine instead:
     * Build the project: `./gradlew build`
     * Run tests: `./gradlew test`
     * Check optic signatures under a nullness checker: `./gradlew :hkj-processor:nullnessTest` (part of `build`, not of `test`)
-    * Run the tests on a later JDK: `./gradlew test -PtestJdk=27`. The classes are still compiled for Java 25; only the JVM the tests run on changes. Gradle downloads that JDK if you have none.
+    * Run the tests on a later JDK: `./gradlew test -PtestJdk=<n>`, and `./gradlew :hkj-examples:consumerSmoke -PtestJdk=<n>` for a small program run from the jars. The classes are still compiled for Java 25; only the JVM changes. Gradle downloads that JDK if you have none, and skips the three modules [The Pre-release Checks](#the-pre-release-checks) names.
     * Generate JaCoCo coverage reports: `./gradlew test jacocoTestReport` (HTML report at `build/reports/jacoco/test/html/index.html`)
 
 ## Project Modules

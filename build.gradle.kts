@@ -30,9 +30,10 @@ rewrite {
 
 // Modules that use java-platform instead of java-library
 val platformModules = setOf("hkj-bom")
+// Modules whose tests run on JDK 25 alone, and are skipped when -PtestJdk names another.
 val testsTiedToJdk25 = setOf("hkj-structured-jdk25", "hkj-gradle-plugin", "hkj-openrewrite")
 
-// The JDK the tests run on, when it is not the one the build compiles with: -PtestJdk=27.
+// The JDK the tests run on, when it is not the one the build compiles with: -PtestJdk=<n>.
 val testJdk: Int? = providers.gradleProperty("testJdk").orNull?.let { given ->
     requireNotNull(given.toIntOrNull()?.takeIf { it >= 25 }) {
         "-PtestJdk=$given names no JDK the library runs on: give a release number, 25 or later"
@@ -67,8 +68,8 @@ subprojects {
     }
 
     // -PtestJdk=<n> runs the tests on JDK <n>, against the classes this build compiled for 25.
-    // The tasks that write or compare golden files keep the build's own JDK, since another
-    // compiler may word its output differently. Three modules' tests are skipped on any other
+    // The two tasks that regenerate the golden files keep the build's own JDK, so the committed
+    // copies are always written by one JDK. Three modules' tests are skipped on any other
     // JDK, each tied to 25 by what it runs: hkj-structured-jdk25 loads on JDK 25 alone,
     // hkj-gradle-plugin's tests start Gradle itself on the test JVM, and hkj-openrewrite's use
     // OpenRewrite's parser for Java 25.

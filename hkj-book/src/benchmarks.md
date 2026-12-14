@@ -362,6 +362,8 @@ The `releaseReadiness` task is a single-command quality gate that runs the build
 
 If any step fails, the build stops immediately. All seven must pass before a release.
 
+The **Pre-release checks** workflow runs the gate on GitHub. Its weekly run on `main` leaves out step 7. A manual run includes it when the mutation tests box is ticked, as the run before a release does.
+
 - **Step 1** lists each American spelling it finds. `node .github/scripts/british-spelling-check.cjs --fix` rewrites them.
 - **Step 3** refuses to start while a golden file has uncommitted changes, since it regenerates every golden file and would overwrite them. When it fails after regenerating, the regenerated files are left in place to review and commit.
 - **Step 4** leaves out `hkj-benchmarks`, whose build includes the benchmark assertion tests: they run as step 6, once step 5 has written fresh results.
