@@ -147,7 +147,7 @@ class BookExampleOutputTest {
           Map.entry("CompletableFutureBook", 4),
           Map.entry("ConfigOptics", 6),
           Map.entry("ConstBook", 4),
-          Map.entry("ContextBook", 7),
+          Map.entry("ContextBook", 9),
           Map.entry("CoyonedaBook", 5),
           Map.entry("EitherBook", 5),
           Map.entry("EitherFBook", 4),

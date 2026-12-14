@@ -1,10 +1,11 @@
 # Higher-Kinded-J
 
-> Higher-Kinded-J is a functional programming library for Java 25. Its three main features are typed, composable error handling (the Effect Path API), optics for immutable records and sealed interfaces with the Focus DSL, and compile-time DTO mapping (`@GenerateMapping`), an alternative to MapStruct and Bean Validation that reports every bad field at once. It also offers for-comprehensions, monad transformers, virtual-thread concurrency, resilience patterns and Spring Boot integration.
+> Higher-Kinded-J is a functional programming library for Java 25 and later. Its three main features are typed, composable error handling (the Effect Path API), optics for immutable records and sealed interfaces with the Focus DSL, and compile-time DTO mapping (`@GenerateMapping`), an alternative to MapStruct and Bean Validation that reports every bad field at once. It also offers for-comprehensions, monad transformers, virtual-thread concurrency, resilience patterns and Spring Boot integration.
 
 Key facts:
 
-- Build on Java 25. Parts of `hkj-core` use preview features: the structured concurrency behind `VTask`'s `Scope` and `Par`, and the parallel stream operations in `VStreamPar`. The build plugins set `--enable-preview` only when `preview` is set to true; `javac` accepts the flag only on the release it runs on, so such a build must use JDK 25 itself. Without the flag, code that reaches those classes fails at run time, including `VTaskPath.zipWith`, parallel `ForPath` steps and `TraversalPath.traverseWith`.
+- Needs Java 25 or later, and no preview feature: the library itself never needs `--enable-preview`, though a project may pass it for its own code. `Par`, `Scope` and the parallel stream operations fork onto virtual threads through the library's own engine. A forked task sees the caller's `ScopedValue` bindings of registered keys only: the library's request and security keys are registered, and `ContextPropagation.register(KEY)` registers your own.
+- Opt-in, JDK 25 only: the `hkj-structured-jdk25` module (`preview = true` in either build plugin) runs the same operations on the JDK's preview `StructuredTaskScope`, and needs `--enable-preview` at run time. See [Preview Features (Opt-In)](https://higher-kinded-j.github.io/latest/tooling/preview_engine.md).
 - Maven group `io.github.higher-kinded-j`. Main artefact `hkj-core`. The annotation processor is `hkj-processor`; put `hkj-processor-plugins` on the processor path, and it brings the processor in. `hkj-bom` aligns versions.
 - `LATEST_VERSION` in a snippet stands for the newest release on [Maven Central](https://central.sonatype.com/artifact/io.github.higher-kinded-j/hkj-core). These docs follow the main branch, which can be ahead of that release; [Unreleased](https://higher-kinded-j.github.io/latest/release-history/unreleased.md) lists what is not out yet.
 - Annotation processors write plain Java at compile time: no reflection, no runtime registry.
@@ -36,11 +37,12 @@ Maven:
 </build>
 ```
 
-Either plugin adds `hkj-core`, the annotation processors, `-parameters` and the compile-time Path checks, and no preview flag unless `preview` is set to true. For Spring Boot, set `spring = true` in Gradle's `hkj { }` block or `<spring>true</spring>` in the Maven plugin's `<configuration>`.
+Either plugin adds `hkj-core`, the annotation processors, `-parameters` and the compile-time Path checks. For Spring Boot, set `spring = true` in Gradle's `hkj { }` block or `<spring>true</spring>` in the Maven plugin's `<configuration>`.
 
-- [Quickstart](https://higher-kinded-j.github.io/latest/quickstart.md): Gradle and Maven setup, why Java 25 and preview, a first Effect Path
+- [Quickstart](https://higher-kinded-j.github.io/latest/quickstart.md): Gradle and Maven setup, the Java 25 floor, a first Effect Path
 - [Build Plugins](https://higher-kinded-j.github.io/latest/tooling/gradle_plugin.md): the Gradle `hkj { }` DSL and the Maven plugin's configuration
 - [Manual Gradle and Maven Setup](https://higher-kinded-j.github.io/latest/tooling/manual_setup.md): builds that cannot use a plugin, and the processor order with Lombok
+- [Preview Features (Opt-In)](https://higher-kinded-j.github.io/latest/tooling/preview_engine.md): the `hkj-structured-jdk25` module, which runs `Par` and `Scope` on JDK 25's preview `StructuredTaskScope`
 - [Where to Start](https://higher-kinded-j.github.io/latest/where_to_start.md): which tool fits the problem you have
 - [Cheat Sheet](https://higher-kinded-j.github.io/latest/cheatsheet.md): every Path type, its operators, and the way back to plain Java
 

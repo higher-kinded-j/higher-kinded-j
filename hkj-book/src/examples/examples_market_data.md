@@ -131,7 +131,7 @@ limit.
 
 ### Structured Concurrency Throughout
 
-All parallelism in the pipeline uses `StructuredTaskScope`:
+All parallelism in the pipeline is structured, so forked tasks end before the scope that forked them:
 - `Par.map2` forks two tasks within a scope
 - `parEvalMap` forks a batch of tasks within a scope
 - `Scope.allSucceed` forks alert channels within a scope

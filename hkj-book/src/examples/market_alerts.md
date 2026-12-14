@@ -123,8 +123,8 @@ public VTask<Unit> dispatchOne(Alert alert) {
               join() ──▶ all succeeded ──▶ Alert₁ passes through
 ```
 
-`Scope.allSucceed` uses structured concurrency: all forked tasks run within a
-`StructuredTaskScope`, and if **any** channel fails, the entire dispatch fails fast and
+`Scope.allSucceed` uses structured concurrency: all forked tasks run within one
+scope, and if **any** channel fails, the entire dispatch fails fast and
 remaining channels are cancelled.
 
 ~~~admonish tip title="The Imperative Alternative"

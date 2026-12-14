@@ -16,6 +16,8 @@ The HKJ tooling reports the first kind before your code ever runs, and names the
 
 - **[Manual Gradle and Maven Setup](manual_setup.md)**: Full `build.gradle.kts` and `pom.xml` configuration for the projects that cannot use the build plugin (constrained environments, in-house build frameworks, or a conflicting plugin). The fallback, not the starting point.
 
+- **[Preview Features (Opt-In)](preview_engine.md)**: The `hkj-structured-jdk25` module, which runs `Par` and `Scope` on JDK 25's preview `StructuredTaskScope`. The library needs no preview feature; this page says what the opt-in gives, what it costs and how to turn it on.
+
 - **[Compile-Time Checks](compile_checks.md)**: A javac plugin that reports Path mistakes javac accepts, and adds a line naming the fix beside the errors it reports. Follows a strict no-false-positives policy.
 
 - **[Migration Recipes](openrewrite.md)**: The `hkj-openrewrite` recipe catalogue for upgrading between Higher-Kinded-J releases. Covers the 0.2.x to 0.3.0 arity migration, detection-only effect-algebra helpers, the 0.5.0 and 0.6.0 deprecation migrations and the 0.6.0 Path family; runnable from Gradle or Maven.
@@ -37,14 +39,15 @@ The HKJ tooling reports the first kind before your code ever runs, and names the
 
 1. [Build Plugins](gradle_plugin.md) - One-line project setup for Gradle and Maven (recommended)
 2. [Manual Gradle and Maven Setup](manual_setup.md) - Full manual build configuration (fallback)
-3. [Compile-Time Checks](compile_checks.md) - Path type mismatch detection
-4. [Migration Recipes](openrewrite.md) - OpenRewrite recipes for upgrading between releases
-5. [Diagnostics](diagnostics.md) - Configuration reporting and troubleshooting
-6. [Traversal Generator Plugins](generator_plugins.md) - Supported types and custom generators
-7. [PCollections Integration](pcollections_integration.md) - PCollections compatibility through `ListKind`
-8. [PCollections Optics](pcollections_optics.md) - `@GenerateTraversals` plugins for PCollections types
-9. [Claude Code Skills](claude_code_skills.md) - In-editor guidance via Claude Code
-10. [Testing With hkj-test](test_assertions.md) - Fluent assertions for HKJ types
+3. [Preview Features (Opt-In)](preview_engine.md) - The opt-in StructuredTaskScope engine for JDK 25
+4. [Compile-Time Checks](compile_checks.md) - Path type mismatch detection
+5. [Migration Recipes](openrewrite.md) - OpenRewrite recipes for upgrading between releases
+6. [Diagnostics](diagnostics.md) - Configuration reporting and troubleshooting
+7. [Traversal Generator Plugins](generator_plugins.md) - Supported types and custom generators
+8. [PCollections Integration](pcollections_integration.md) - PCollections compatibility through `ListKind`
+9. [PCollections Optics](pcollections_optics.md) - `@GenerateTraversals` plugins for PCollections types
+10. [Claude Code Skills](claude_code_skills.md) - In-editor guidance via Claude Code
+11. [Testing With hkj-test](test_assertions.md) - Fluent assertions for HKJ types
 
 ---
 

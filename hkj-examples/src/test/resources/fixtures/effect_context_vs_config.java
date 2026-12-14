@@ -13,6 +13,7 @@ import java.util.List;
 import org.higherkindedj.hkt.context.Context;
 import org.higherkindedj.hkt.effect.context.ConfigContext;
 import org.higherkindedj.hkt.io.IOKind;
+import org.higherkindedj.hkt.propagation.ContextPropagation;
 import org.higherkindedj.hkt.trymonad.Try;
 import org.higherkindedj.hkt.vtask.Scope;
 import org.higherkindedj.hkt.vtask.VTask;

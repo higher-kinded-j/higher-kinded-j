@@ -12,7 +12,7 @@
 **Tutorials**: 3 (VTask, VTaskPath, ForPath with VTaskPath) | **Exercises**: 28 (26 graded + 2 diagnostic)
 <!-- exercises: concurrency/TutorialVTask concurrency/TutorialVTaskPath concurrency/TutorialVTaskForPath -->
 
-**Requirements**: Java 25 (virtual threads and structured concurrency)
+**Requirements**: Java 25 or later
 
 ~~~admonish tip title="Where This Fits in the Bigger Picture"
 `VTask` is the deferred-effect type for virtual-thread-based concurrency; it is what we reach for when the `orders.find(id)` step in [One Line, Six Layers](../../hkts/one_line_six_layers.md) waits on a database, as it would in production. `VTaskPath` lifts `VTask` into the [Effect Path API](../effect/effect_journey.md), so the same fluent shape works for sync and async code.
@@ -99,7 +99,7 @@ Master virtual thread-based concurrency with functional composition.
 - Racing tasks with `Par.race`
 - Collecting results with `Par.all`
 
-**Key insight**: Par combinators use `StructuredTaskScope` under the hood, ensuring proper cancellation if any task fails.
+**Key insight**: Par combinators fork their tasks inside one scope, ensuring proper cancellation if any task fails.
 
 **Exercise 7**: Execute two tasks in parallel and combine results
 **Exercise 8**: Race multiple tasks and get the first result

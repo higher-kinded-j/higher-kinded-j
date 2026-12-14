@@ -48,7 +48,7 @@ The `hkj-benchmarks` module's benchmark classes cover every major type in the li
 | `IOBenchmark` | `IO<A>` | Lazy construction and platform thread execution |
 | `VTaskBenchmark` | `VTask<A>` | Virtual thread execution, map/flatMap chains |
 | `VStreamBenchmark` | `VStream<A>` | Pull-based stream construction, combinator pipelines, parallel ops, chunking, Java Stream comparison |
-| `VTaskParBenchmark` | `Par` combinators | Parallel zip, all, race, traverse via StructuredTaskScope |
+| `VTaskParBenchmark` | `Par` combinators | Parallel zip, all, race and traverse, each task on a virtual thread |
 | `ScopeBenchmark` | `Scope`, `Resource` | Scope joiner strategies (allSucceed, anySucceed, accumulating), Resource bracket overhead |
 
 ### Effect Path Wrappers
@@ -171,8 +171,8 @@ For figures worth quoting, run the benchmark jar directly: more iterations, four
 
 ```bash
 ./gradlew :hkj-benchmarks:jmhJar
-java --enable-preview -jar hkj-benchmarks/build/libs/hkj-benchmarks-<version>-jmh.jar MappingBenchmark \
-  -wi 3 -w 1s -i 5 -r 1s -f 4 -bm avgt -tu ns -jvmArgs "--enable-preview" -prof gc
+java -jar hkj-benchmarks/build/libs/hkj-benchmarks-<version>-jmh.jar MappingBenchmark \
+  -wi 3 -w 1s -i 5 -r 1s -f 4 -bm avgt -tu ns -prof gc
 ```
 
 Run it on a quiet machine. Another build running at the same time shows up as forks that disagree with each other.

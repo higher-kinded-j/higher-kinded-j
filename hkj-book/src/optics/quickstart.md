@@ -13,7 +13,7 @@ _Change a field three records deep in one line, then a list, a sealed type and a
 **The code on this page is [QuickstartBook.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/book/optics/quickstart/QuickstartBook.java) and its [QuickstartBookTest.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/test/java/org/higherkindedj/example/book/optics/quickstart/QuickstartBookTest.java)**: the page includes them directly, so the build compiles and runs them.
 ~~~
 
-Your project needs Java 25 and the annotation processor `hkj-processor`, which the HKJ build plugin wires in; the [chapter introduction](ch_intro.md) sets both out.
+Your project needs Java 25 or later and the annotation processor `hkj-processor`, which the HKJ build plugin wires in; the [chapter introduction](ch_intro.md) sets both out.
 
 You do **not** need to understand higher-kinded types, profunctors, or `Applicative` to use any of the code on this page. The annotations generate plain Java classes you call with familiar method chains.
 

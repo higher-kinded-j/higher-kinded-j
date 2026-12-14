@@ -292,5 +292,5 @@ anything the compiler cannot see.
 
 ---
 
-**Previous:** [Manual Gradle and Maven Setup](manual_setup.md)
+**Previous:** [Preview Features (Opt-In)](preview_engine.md)
 **Next:** [Migration Recipes](openrewrite.md)

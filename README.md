@@ -79,12 +79,12 @@ Nobody wrote a line of error-handling code to produce it. The [mapping capstone]
 
 ### Requirements
 
-* **JDK 25**, the release Higher-Kinded-J is built on today. Parts of it are compiled with preview features, which ties a build to that release rather than setting a floor, so a project whose default JDK is another release points a Gradle or Maven toolchain at 25. [Prerequisites](https://higher-kinded-j.github.io/latest/quickstart.html#prerequisites) says where `--enable-preview` is actually needed.
+* **JDK 25 or later**, with no preview feature, from 0.7.0. Releases before it need JDK 25 exactly, with `--enable-preview`. [Prerequisites](https://higher-kinded-j.github.io/latest/quickstart.html#prerequisites) has the detail, and [Preview Features (Opt-In)](https://higher-kinded-j.github.io/latest/tooling/preview_engine.html) covers running on JDK 25's preview `StructuredTaskScope`.
 * Gradle or Maven. The build plugins below configure everything but the JDK; [Manual Gradle and Maven Setup](https://higher-kinded-j.github.io/latest/tooling/manual_setup.html) covers projects that cannot apply them.
 
 | Higher-Kinded-J | Spring Boot | Jackson | Java |
 |-----------------|-------------|---------|------|
-| 0.4.7 and later | 4.1.0+ | 3.x (`tools.jackson`) | 25 |
+| 0.4.7 and later | 4.1.0+ | 3.x (`tools.jackson`) | 25; 25 or later from 0.7.0 |
 
 ### Gradle
 

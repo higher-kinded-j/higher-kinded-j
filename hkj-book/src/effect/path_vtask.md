@@ -254,7 +254,7 @@ The `Par` utility provides combinators for running VTasks concurrently:
 │  │  (A, B)  │   │ (A,B)→R  │   │ [A]→[A]  │   │ first A  │    │
 │  └──────────┘   └──────────┘   └──────────┘   └──────────┘    │
 │                                                               │
-│  All use StructuredTaskScope for proper lifecycle management  │
+│  Each forks virtual threads that start and end together       │
 └───────────────────────────────────────────────────────────────┘
 ```
 
@@ -291,7 +291,7 @@ VTask<String> fastest = Par.race(List.of(
 ```
 
 ~~~admonish tip title="Structured Concurrency"
-Par combinators use Java's `StructuredTaskScope` internally. If any task
+Par combinators fork their tasks inside one scope. If any task
 fails, sibling tasks are cancelled automatically. This prevents resource
 leaks and ensures clean shutdown semantics.
 ~~~

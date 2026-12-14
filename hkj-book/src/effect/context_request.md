@@ -82,7 +82,7 @@ public final class RequestContext {
 
 - **Flexibility**: Bind only the values you need; others remain unbound
 - **Granularity**: Different parts of your system can read different values
-- **Composition**: Easily add custom scoped values alongside standard ones
+- **Composition**: Easily add custom scoped values alongside standard ones. [Register a custom key](../monads/context_scoped.md#a-key-of-your-own), so forked tasks see it as they see these
 - **Compatibility**: Works naturally with `ScopedValue.where().where()` chaining
 ~~~
 
