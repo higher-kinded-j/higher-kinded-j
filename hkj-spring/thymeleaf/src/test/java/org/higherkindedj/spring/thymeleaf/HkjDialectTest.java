@@ -28,26 +28,30 @@ class HkjDialectTest {
   }
 
   @Test
-  @DisplayName("Offers #maybe")
-  void offersMaybe() {
+  @DisplayName("Offers #maybe, #try and #validated")
+  void offersExpressionObjects() {
     assertThat(expressionObjects.getAllExpressionObjectNames())
-        .containsExactlyInAnyOrder("maybe", "try");
+        .containsExactlyInAnyOrder("maybe", "try", "validated");
+
     assertThat(expressionObjects.buildObject(CONTEXT, "maybe"))
         .isInstanceOf(MaybeExpressions.class);
-  }
 
-  @Test
-  @DisplayName("Offers #try")
-  void offersTry() {
     assertThat(expressionObjects.buildObject(CONTEXT, "try")).isInstanceOf(TryExpressions.class);
+
+    assertThat(expressionObjects.buildObject(CONTEXT, "validated"))
+        .isInstanceOf(ValidatedExpressions.class);
   }
 
   @Test
   @DisplayName("Shares one instance of each object, which Thymeleaf may cache")
   void sharesOneInstance() {
-    assertThat(expressionObjects.buildObject(CONTEXT, "maybe"))
-        .isSameAs(new HkjDialect().getExpressionObjectFactory().buildObject(CONTEXT, "maybe"));
-    assertThat(expressionObjects.isCacheable("maybe")).isTrue();
+    IExpressionObjectFactory anotherFactory = new HkjDialect().getExpressionObjectFactory();
+
+    for (String name : expressionObjects.getAllExpressionObjectNames()) {
+      assertThat(expressionObjects.buildObject(CONTEXT, name))
+          .isSameAs(anotherFactory.buildObject(CONTEXT, name));
+      assertThat(expressionObjects.isCacheable(name)).isTrue();
+    }
   }
 
   @Test

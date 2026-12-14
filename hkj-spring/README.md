@@ -326,6 +326,7 @@ hkj-spring/
 │   ├── HkjDialect                      # Gives every template the expression objects
 │   ├── MaybeExpressions                # #maybe: isJust, isNothing, orNull, orElse
 │   ├── TryExpressions                  # #try: isSuccess, isFailure, value, message
+│   ├── ValidatedExpressions            # #validated: isValid, isInvalid, value, error
 │   └── HkjThymeleafAutoConfiguration   # Registers the dialect (hkj.thymeleaf.enabled)
 ├── starter/           # Dependency aggregator
 ├── example/           # Path handlers server example (Level 0)
