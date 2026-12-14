@@ -20,6 +20,14 @@ public final class ParallelSmoke {
 
   private ParallelSmoke() {}
 
+  /**
+   * Prints the Java version, then runs each kind of parallel operation once and checks its result.
+   *
+   * @param args ignored
+   * @throws AssertionError if an operation returns something other than what it should, naming the
+   *     operation
+   * @throws Exception if an operation fails, or the scoped value cannot be read in a fork
+   */
   public static void main(String[] args) throws Exception {
     System.out.println("Java " + Runtime.version());
 

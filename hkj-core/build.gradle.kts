@@ -65,7 +65,7 @@ require(scopeEngine == null || scopeEngine == "structured") {
 }
 val structuredEngine = scopeEngine == "structured"
 val testJdk = providers.gradleProperty("testJdk").orNull
-require(!structuredEngine || testJdk == null || testJdk == "25") {
+require(!structuredEngine || testJdk == null || testJdk.toIntOrNull() == 25) {
   "-PscopeEngine=structured runs on JDK 25 alone, so it cannot be combined with -PtestJdk=$testJdk"
 }
 if (structuredEngine) {
