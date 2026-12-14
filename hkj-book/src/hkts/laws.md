@@ -34,7 +34,7 @@ Each type class links the section that states its laws.
 
 Each checker for a type class over one parameter takes the instance, a few values, and an equality from `KindEquivalence.byEqualsAfter`. `BifunctorLaws` takes an equality over `Kind2` values, and `KindHelperLaws` takes the type's `widen` and `narrow`. [Prove your instance](extending-simulation.md#prove-your-instance) runs them on a type of your own.
 
-Where a type class reads "Not supported yet", check its laws in a test of your own, as the sections for [`MonadError`](../functional/monad_error.md#three-laws) and [`Alternative`](../functional/alternative.md#laws) do. `TraverseLaws` checks identity only, so a `Traverse` instance's naturality and composition need a test of your own too.
+Where a type class reads "Not supported yet", check its laws in a test of your own, as the section for [`Alternative`](../functional/alternative.md#laws) does. `TraverseLaws` checks identity only, so a `Traverse` instance's naturality and composition need a test of your own too.
 
 `SelectiveLaws` checks left pure and right pure, and that `ifS` and `whenS` leave out the branch the condition does not pick. The laws of the [Selective paper](https://dl.acm.org/doi/10.1145/3341694) require none of these, and the checker checks none of the paper's laws. The library's instances keep them. The paper does not require a `select` to skip the function for a `Right`. An instance of your own can keep its laws and still fail right pure, or the checks of `ifS` and `whenS`.
 
