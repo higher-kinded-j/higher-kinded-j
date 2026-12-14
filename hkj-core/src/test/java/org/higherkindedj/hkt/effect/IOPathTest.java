@@ -362,7 +362,7 @@ class IOPathTest {
   }
 
   @Nested
-  @DisplayName("Stack Safety (map, via, then)")
+  @DisplayName("Stack Safety (map, via, then, zipWith)")
   class StackSafetyTests {
 
     private static final int STEPS = 100_000;
@@ -399,6 +399,28 @@ class IOPathTest {
       }
 
       assertThat(path.unsafeRun()).isEqualTo(STEPS);
+    }
+
+    @Test
+    @DisplayName("a long chain of zipWith() runs without overflowing the stack")
+    void longZipWithChainRuns() {
+      IOPath<Integer> path = Path.ioPure(0);
+      for (int i = 0; i < STEPS; i++) {
+        path = path.zipWith(Path.ioPure(1), Integer::sum);
+      }
+
+      assertThat(path.unsafeRun()).isEqualTo(STEPS);
+    }
+
+    @Test
+    @DisplayName("a long chain of zipWith3() runs without overflowing the stack")
+    void longZipWith3ChainRuns() {
+      IOPath<Integer> path = Path.ioPure(0);
+      for (int i = 0; i < STEPS; i++) {
+        path = path.zipWith3(Path.ioPure(1), Path.ioPure(1), (a, b, c) -> a + b + c);
+      }
+
+      assertThat(path.unsafeRun()).isEqualTo(2 * STEPS);
     }
   }
 
