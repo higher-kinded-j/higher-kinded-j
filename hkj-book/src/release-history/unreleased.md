@@ -68,6 +68,8 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 
 ## Optics {#optics}
 
+- **A record with a wildcard component, such as `List<? extends Address>`, gets Focus code that compiles on JDK 27** ([#1908](https://github.com/higher-kinded-j/higher-kinded-j/issues/1908)). JDK 27's `javac` kept a capture of the wildcard in the generated lens, and refused the call that followed. The lens now names its type, as it did for a nullable type variable.
+- **A generator plugin built against an earlier `hkj-processor` is reported as one that does not link on JDK 27** ([#1908](https://github.com/higher-kinded-j/higher-kinded-j/issues/1908)). JDK 27 wraps the linkage error, so the plugin used to get the message for a plain load failure.
 - **A sorted map with a wildcard key gets its traversal again** ([#1452](https://github.com/higher-kinded-j/higher-kinded-j/issues/1452)). Generated `PSortedMap` traversals keep the original keys and comparator while updating values. Wildcard sorted-set elements and Focus widening of wildcard components are still refused.
 
 - **`Edits.diff` compares two full values into edits that say what changed** ([#815](https://github.com/higher-kinded-j/higher-kinded-j/issues/815)). Each field that differs becomes a `Change`: a pure `Edit` that also records its path and both values. A merge after a re-read can then share a sparse PATCH's write-back, and the changes are the audit history. See [From two full values](../optics/multi_edit.md#from-two-full-values-editsdiff).

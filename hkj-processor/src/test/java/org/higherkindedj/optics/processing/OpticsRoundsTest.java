@@ -520,6 +520,16 @@ class OpticsRoundsTest {
     return JavaFileObjects.forSourceString(name, body);
   }
 
+  /**
+   * Whether a diagnostic carries a report, read without {@code com.gen}, the package the sources
+   * import their unresolved names from. JDK 27's javac gives an unresolved import its package
+   * ({@code com.gen.Profile}); earlier releases give the name as written, and both are the name the
+   * report is meant to give.
+   */
+  private static boolean reports(String diagnostic, String report) {
+    return diagnostic.replace("com.gen.", "").contains(report.replace("com.gen.", ""));
+  }
+
   /** The optics sources a compilation generated, by file name, leaving out what was written. */
   private static Map<String, String> opticsSourcesOf(
       Compilation compilation, List<Source> written) {
@@ -583,10 +593,11 @@ class OpticsRoundsTest {
               + "', as no round of this compilation resolved what it names: "
               + later.awaited
               + ".";
-      assertThat(compilation).hadErrorContaining(report).inFile(later.sources.getFirst());
       Assertions.assertThat(compilation.errors())
-          .filteredOn(error -> error.getMessage(null).contains(report))
-          .hasSize(1);
+          .filteredOn(error -> reports(error.getMessage(null), report))
+          .singleElement()
+          .extracting(error -> error.getSource().getName())
+          .isEqualTo(later.sources.getFirst().getName());
       Assertions.assertThat(compilation.errors())
           .noneMatch(
               error ->
@@ -1575,12 +1586,14 @@ class OpticsRoundsTest {
       Assertions.assertThat(recompiled.diagnostics())
           .anyMatch(
               line ->
-                  line.contains(
+                  reports(
+                      line,
                       "@GenerateFocus: generated nothing for 'com.example.Person', as no round of"
                           + " this compilation resolved what it names: Profile in Address."))
           .anyMatch(
               line ->
-                  line.contains(
+                  reports(
+                      line,
                       "@GenerateIsos: generated nothing for 'com.example.Wrap.street', as no round"
                           + " of this compilation resolved what it names: Profile in Address."));
     }
