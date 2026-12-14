@@ -141,6 +141,8 @@ The tour's fourth step shows `#try` working:
 
 As with `#maybe`, a `null` in place of the `Try` fails the template, naming the method.
 
+Reading an `Either` in a template is not supported yet.
+
 ## Read a `Validated` with `#validated` {#read-a-validated}
 
 A `Validated<E, A>` holds either a valid value or an error. The `#validated` expression object
@@ -155,25 +157,6 @@ It provides four methods:
 | `#validated.value(v)` | A `Maybe<A>`: the value for `Valid`, empty for `Invalid` |
 | `#validated.error(v)` | A `Maybe<E>`: the error for `Invalid`, empty for `Valid` |
 
-The `value` and `error` methods return `Maybe`, so use `#maybe` to read their results. For example,
-a template can display the valid email or a fallback:
-
-```html
-<span th:text="${#maybe.orElse(#validated.value(form.email), 'invalid')}">ada@example.com</span>
-```
-
-When the error is a list, `th:each` can iterate over the result of `#maybe.orNull`:
-
-```html
-<ul>
-  <li th:each="problem : ${#maybe.orNull(#validated.error(form.email))}"
-      th:text="${problem}">needs a domain</li>
-</ul>
-```
-
-For a `Valid`, `#validated.error` returns an empty `Maybe`; `#maybe.orNull` produces `null`, so
-the iteration renders no items.
-
 The showcase demonstrates these methods together:
 
 ```html
@@ -184,7 +167,7 @@ As with `#maybe` and `#try`, a `null` in place of the `Validated` fails the temp
 
 ## Return an `Either`, and let htmx swap it {#either-and-htmx}
 
-htmx is a small JavaScript library that swaps HTML from the server into the page, as its `hx-`
+htmx is a small JavaScript library that swaps HTML from the server into the page, as its `hx-*`
 attributes ask. The showcase serves it from its webjar, which needs two runtime dependencies,
 `org.webjars.npm:htmx.org` and `org.webjars:webjars-locator-lite`, and one line in the page:
 
@@ -253,7 +236,8 @@ when you need it.
 ## The fine print {#the-fine-print}
 
 - **A `null` in place of a `Maybe`, `Try` or `Validated` fails the template.** Each expression method
-  names itself, and Thymeleaf adds the template and the line.
+  names itself, and Thymeleaf adds the template and the line. For example,
+  `#maybe.isJust needs a Maybe, not null`.
 - **`orElse` refuses a `null` fallback, as `Maybe.orElse`'s contract asks.** The message is
   `#maybe.orElse needs a fallback, not null: use #maybe.orNull for null`.
 - **A fallback may be of another type than the value.** SpEL calls `orElse` without its type

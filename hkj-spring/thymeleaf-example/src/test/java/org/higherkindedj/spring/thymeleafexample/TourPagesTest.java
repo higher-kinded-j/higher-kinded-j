@@ -81,7 +81,7 @@ class TourPagesTest {
     @Test
     @DisplayName("The validated step shows a valid value and its errors")
     void validatedStep() {
-      int validatedStep = tour.size();
+      int validatedStep = 5;
 
       assertThat(mvc.get().uri("/steps/{n}", validatedStep))
           .hasStatusOk()
@@ -146,7 +146,7 @@ class TourPagesTest {
     @Test
     @DisplayName("A partial request for the validated step gets its demo")
     void validatedPanelAlone() {
-      int validatedStep = tour.size();
+      int validatedStep = 5;
 
       assertThat(mvc.get().uri("/steps/{n}", validatedStep).header(REQUEST_TYPE, "partial"))
           .hasStatusOk()

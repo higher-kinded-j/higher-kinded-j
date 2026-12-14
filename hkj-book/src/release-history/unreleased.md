@@ -24,9 +24,9 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 <div class="hkj-spotlight-card">
 <span class="hkj-spotlight-chip">Thymeleaf</span>
 
-**[Thymeleaf templates read `Maybe`, `Try` and `Validated` with expression objects](../spring/thymeleaf_and_htmx.md)**
+**[A Thymeleaf template reads a `Maybe` with `#maybe`](../spring/thymeleaf_and_htmx.md)**
 
-`#maybe` reads optional values, `#try` reads success values or failure messages, and `#validated` reads a `Validated` value or its errors. The `hkj-spring/thymeleaf-example` tour shows all three in a browser, with htmx.
+`#maybe.orNull(page.previous)?.title` reads a value that may not be there, with no controller unwrapping it to `null`. The `hkj-spring/thymeleaf-example` tour shows it in a browser, with htmx.
 
 </div>
 <div class="hkj-spotlight-card">
@@ -48,7 +48,7 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 - **The checker's `path-type-mismatch` note no longer suggests a call that does not compile**, where it used to write `()` after a conversion that needs an argument.
 - **A failed `@Valid` request gets the located 422 a `Validated` gets**, and a page controller returns its `Either`.
 - **The OpenAPI document shows what each controller really sends**, error statuses included, from one module beside springdoc.
-- **A Thymeleaf template reads `Maybe`, `Try` and `Validated` with `#maybe`, `#try` and `#validated`**, from one module beside Spring Boot's Thymeleaf starter.
+- **A Thymeleaf template reads a `Maybe` with `#maybe`**, from one module beside Spring Boot's Thymeleaf starter.
 - **`TreeTraversals` reaches every node of a tree**, whether it is nested in a record, flat in a table's rows or behind a lookup.
 ~~~
 
@@ -120,7 +120,7 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 - **springdoc documents the responses the handlers write** ([#804](https://github.com/higher-kinded-j/higher-kinded-j/issues/804)). Add `hkj-spring-boot-openapi` beside springdoc. A controller returning `Either` then documents its `Right` value and one response per status its `Left` can take, and a `@Valid` parameter documents its 422. A custom resolver or strategy can answer for a type too, through the new `resolveType` or `statusCodeForType`. See [OpenAPI Documents](../spring/openapi.md).
 - **A Thymeleaf template reads a `Maybe` with `#maybe`** ([#814](https://github.com/higher-kinded-j/higher-kinded-j/issues/814)). Add `hkj-spring-boot-thymeleaf` beside `spring-boot-starter-thymeleaf`, and every template can ask `#maybe.isJust(m)`, or read a value through `#maybe.orNull(m)?.title`, with no controller unwrapping it to `null`. The `hkj-spring/thymeleaf-example` showcase, a tour built with htmx, runs in a browser. See [Thymeleaf and htmx](../spring/thymeleaf_and_htmx.md).
 - **A Thymeleaf template reads a `Try` with `#try`** ([#1846](https://github.com/higher-kinded-j/higher-kinded-j/issues/1846)). `#try.isSuccess(t)` and `#try.isFailure(t)` test a `Try`, and `#try.value(t)` and `#try.message(t)` read the success's value or the failure's message as a `Maybe`, so a template never calls `get()` on a `Failure`. See [Read a `Try` with `#try`](../spring/thymeleaf_and_htmx.md#read-a-try).
-- **A Thymeleaf template reads a `Validated` with `#validated`** ([#1845](https://github.com/higher-kinded-j/higher-kinded-j/issues/1845)). `#validated.isValid` and `#validated.isInvalid` test its state; `#validated.value` and `#validated.error` return a `Maybe`, so a template can read the valid value or iterate over its errors with `#maybe`. See [Thymeleaf and htmx](../spring/thymeleaf_and_htmx.md).
+- **A Thymeleaf template reads a `Validated` with `#validated`** ([#1845](https://github.com/higher-kinded-j/higher-kinded-j/issues/1845)). `#validated.isValid(v)` and `#validated.isInvalid(v)` test a `Validated`, and `#validated.value(v)` and `#validated.error(v)` read its valid value or validation error as a `Maybe`, so a template can inspect either outcome without unwrapping it in a controller. See [Read a `Validated` with `#validated`](../spring/thymeleaf_and_htmx.md#read-a-validated).
 - **A status outside 100 to 999 stops the application at startup** ([#1659](https://github.com/higher-kinded-j/higher-kinded-j/issues/1659)). A typo in `hkj.web.error-status-mappings`, or in a property that holds one status, used to start cleanly and go unreported. The context now fails, naming the key and the value. A custom `ErrorStatusCodeStrategy` outside the range fails the response, naming the error type. See [Error Status Mapping](../spring/spring_boot_integration.md#error-status-mapping).
 - **A 4xx failure no longer logs at ERROR** ([#1658](https://github.com/higher-kinded-j/higher-kinded-j/issues/1658)). Every handler used to log it at ERROR with a stack trace. A 4xx failure, declared or configured, is now one WARN line naming its type, message and status, with no stack trace. A 5xx stays at ERROR, and each failure is counted in the metrics. See [Logging a failure](../spring/spring_boot_integration.md#logging-a-failure).
 - **A `@WebMvcTest` slice renders an `Either` as the running application does** ([#795](https://github.com/higher-kinded-j/higher-kinded-j/issues/795)). The starter joins Spring Boot's `@WebMvcTest` and `@JsonTest` slices, so a `Left(NotFound)` in a slice test is a 404, not a 200 carrying a serialised `Either`. A `@WebMvcTest`'s `@ImportAutoConfiguration` of the three `Hkj*AutoConfiguration` classes can go. See [Slice Testing with `@WebMvcTest`](../spring/spring_boot_integration.md#slice-testing-with-webmvctest).
