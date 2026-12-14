@@ -110,11 +110,12 @@ class HKJConfigurationTest {
   class DefaultConfiguration {
 
     @Test
-    @DisplayName("preview defaults to true")
-    void previewDefaultsToTrue() {
+    @DisplayName("preview defaults to false")
+    void previewDefaultsToFalse() {
       HKJConfiguration config = HKJConfiguration.fromPlugin(plugin);
 
-      assertThat(config.preview()).isTrue();
+      assertThat(config.preview()).isFalse();
+      assertThat(HKJConfiguration.defaults().preview()).isFalse();
     }
 
     @Test
@@ -217,7 +218,7 @@ class HKJConfigurationTest {
       HKJConfiguration result = HKJConfiguration.fromPlugin(plugin);
 
       assertThat(result.version()).isEqualTo(EXPECTED_VERSION);
-      assertThat(result.preview()).isTrue();
+      assertThat(result.preview()).isFalse();
     }
   }
 

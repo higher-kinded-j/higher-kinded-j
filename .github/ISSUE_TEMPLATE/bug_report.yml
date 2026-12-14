@@ -12,7 +12,7 @@ body:
 
         **Using an AI assistant?** Bugs found with one are welcome. Before you file, ask it:
 
-        > Using higher-kinded-j version X.Y.Z, the one in my build, on JDK 25 with `--enable-preview`, write the smallest JUnit test or `main` method that shows this bug. For a bug in generated code, make it a small project that the annotation processor compiles. Run it, and give me the code and its full output. If you cannot run it, say so, and do not write the output you expect. If it passes, say so: the bug may not be real.
+        > Using higher-kinded-j version X.Y.Z, the one in my build, on the JDK my build uses, write the smallest JUnit test or `main` method that shows this bug. For a bug in generated code, make it a small project that the annotation processor compiles. Run it, and give me the code and its full output. If you cannot run it, say so, and do not write the output you expect. If it passes, say so: the bug may not be real.
 
         If your build applies the HKJ Gradle or Maven plugin, `./gradlew hkjInstallSkills` or `mvn hkj:install-skills` installs the HKJ skills, so your assistant can also check what the docs promise.
 

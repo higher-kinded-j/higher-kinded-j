@@ -100,6 +100,22 @@ class ContextBookTest {
     }
 
     @Test
+    @DisplayName(
+        "a fork sees a registered key of the application's own, and not an unregistered one")
+    void aForkSeesARegisteredKey() {
+      assertThat(
+              ScopedValue.where(ContextBook.CHANNEL, "web")
+                  .call(ContextBook.readInAFork(ContextBook.CHANNEL)::runSafe))
+          .isEqualTo(Try.success("web"));
+      assertThat(
+              failureOf(
+                  ScopedValue.where(ContextBook.CAMPAIGN, "spring")
+                      .call(ContextBook.readInAFork(ContextBook.CAMPAIGN)::runSafe),
+                  NoSuchElementException.class))
+          .hasMessage("ScopedValue not bound");
+    }
+
+    @Test
     @DisplayName("a binding made while building a task has ended before the task runs")
     void bindAroundTheRun() {
       assertThat(

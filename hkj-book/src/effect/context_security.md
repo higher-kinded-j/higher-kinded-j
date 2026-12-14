@@ -576,7 +576,7 @@ public class AuthenticatedHttpClient {
 
 ## Security Context in Concurrent Operations
 
-Security context propagates to forked virtual threads:
+Security context propagates to forked virtual threads, since `SecurityContext` registers its keys. [Register a key of your own](../monads/context_scoped.md#a-key-of-your-own) the same way:
 
 <!-- verify -->
 ```java

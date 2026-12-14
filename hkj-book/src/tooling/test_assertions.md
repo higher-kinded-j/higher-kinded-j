@@ -293,7 +293,7 @@ Stepping is atomic (safe to advance from the test thread while virtual threads r
 
 ## Java 25: One-line Module Import
 
-`hkj-test` is published as a proper JPMS module named `org.higherkindedj.test`. On Java 25 with `--enable-preview` (already enabled across the HKJ project), JEP 511's module-import syntax reduces the per-class import boilerplate to a single line:
+`hkj-test` is published as a proper JPMS module named `org.higherkindedj.test`. JEP 511's module-import syntax, standard from Java 25, reduces the per-class import boilerplate to a single line:
 
 ```java
 import module org.higherkindedj.test;

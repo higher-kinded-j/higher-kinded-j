@@ -2,7 +2,7 @@
 
 ~~~admonish info title="What You'll Learn"
 - How to add Higher-Kinded-J to a Gradle or Maven project
-- Java 25 preview mode configuration (required)
+- Check your Java release: 25 or later, with no preview flag
 - Your first Effect Paths in under 5 minutes
 ~~~
 
@@ -10,19 +10,10 @@
 
 ## Prerequisites {#prerequisites}
 
-Higher-Kinded-J is built on **Java 25** today, and parts of it are compiled with **preview features**, so the build sets `--enable-preview`.
+Higher-Kinded-J needs **Java 25 or later**, and no preview feature. Its class files are compiled for Java 25, so a build on that release or any later one reads them, with no `--enable-preview`.
 
-Preview ties the build to that one release, which makes this a version to match rather than a floor:
-
-- `javac` accepts `--enable-preview` only for the release it is running on, so a later JDK cannot target 25 with preview enabled (`error: invalid source release 25 with --enable-preview`).
-- The classes compiled that way carry a preview marker: the structured concurrency behind `VTask`'s `Scope` and `Par`, and the virtual-thread stream's parallel operations. A JVM of any other version refuses to load them: `UnsupportedClassVersionError: Preview features are not enabled for org/higherkindedj/hkt/vstream/VStreamPar (class file version 69.65535)`.
-
-So build on Java 25 until the library itself moves to a later release.
-
-~~~admonish note title="Where the flag is actually needed"
-Most of the library needs no flag at all: code using `Either`, `Validated`, the mapper, the plain `VStream` operations or sequential optics compiles and runs on Java 25 without `--enable-preview`. The flag is needed for code that reaches the structured-concurrency classes: `VTask`'s `Scope` and `Par`, and the parallel stream operations in `VStreamPar`. Several everyday methods reach them, such as `VTaskPath.zipWith`, parallel `ForPath` steps and `TraversalPath.traverseWith`, as do the stream paths, throttles and bulkheads built on `VStreamPar`. Code needs the flag at compile time where it names one of these classes, and at run time wherever it reaches one.
-
-The build plugins add it everywhere rather than asking you to work out which of your code touches those paths. If you configure the flags by hand and see the `UnsupportedClassVersionError` above at run time, that is the one you have missed.
+~~~admonish note title="An opt-in for JDK 25"
+`VTask`'s `Par` and `Scope`, and the parallel stream operations, fork onto virtual threads through an engine of the library's own. On JDK 25 you can run them on the JDK's preview `StructuredTaskScope` instead. [Preview Features (Opt-In)](tooling/preview_engine.md) says what that gives and what it costs.
 ~~~
 
 ---
@@ -38,7 +29,7 @@ plugins {
 }
 ```
 
-This single line configures dependencies, preview features, annotation processors, `-parameters` (constructor parameter names read by copy strategies), and compile-time Path type checking automatically. See the [Gradle Plugin](tooling/gradle_plugin.md) documentation for the full DSL reference.
+This single line configures dependencies, annotation processors, `-parameters` (constructor parameter names read by copy strategies), and compile-time Path type checking automatically. See the [Gradle Plugin](tooling/gradle_plugin.md) documentation for the full DSL reference.
 
 For **SNAPSHOT** versions of the plugin, add the Sonatype snapshots repository to your `settings.gradle.kts`:
 
@@ -90,7 +81,7 @@ If your project cannot apply the HKJ plugin, see [Manual Gradle and Maven Setup]
 </build>
 ```
 
-The plugin automatically adds `hkj-core`, annotation processors, compile-time checks, and `--enable-preview` flags. See the [Build Plugins](tooling/gradle_plugin.md) documentation for the full configuration reference.
+The plugin automatically adds `hkj-core`, annotation processors and compile-time checks. See the [Build Plugins](tooling/gradle_plugin.md) documentation for the full configuration reference.
 
 ### Prefer Not to Use the Plugin?
 
@@ -122,7 +113,7 @@ import module org.higherkindedj.core;
 This gives you access to `Path`, `MaybePath`, `EitherPath`, `ValidationPath`, `VTaskPath`, `FocusPath`, `AffinePath`, `TraversalPath`, and all other exported types from the core module.
 
 ~~~admonish note
-Module imports require `--enable-preview` on Java 23–24. On Java 25+, the feature is standard and no flag is needed for module imports themselves (though HKJ still requires `--enable-preview` for other features).
+Module imports are a standard feature from Java 25, the lowest release the library runs on, so they need no flag.
 ~~~
 
 ---

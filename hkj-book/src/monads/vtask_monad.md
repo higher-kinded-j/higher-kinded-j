@@ -64,9 +64,7 @@ Application code holds tasks on a `VTaskPath`. `Path.vtask` puts a `Callable` on
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/vtask/VTaskBook.java:path}}
 ```
 
-~~~admonish warning title="A preview API"
-`parZipWith` runs its tasks through `Par`, which with [`Scope`](vtask_scope.md) and `ScopeJoiner` is built on Java 25's structured concurrency API, [JEP 505](https://openjdk.org/jeps/505), a preview feature. Their class files are marked as using it. Code that names `Par`, `Scope` or `ScopeJoiner` needs `--enable-preview` to compile and to run. Code that reaches them only through a Path, such as a `VTaskPath`'s `zipWith`, `zipWith3`, `parZipWith` or `race`, compiles without it and needs it when it runs. The [HKJ Gradle plugin](../tooling/gradle_plugin.md) adds it by default. The JDK's API may change in a later release; your code calls the library's types, not the JDK's.
-~~~
+`parZipWith` runs its tasks through [`Par`](#parallel-composition-with-par), which forks each onto a virtual thread of its own. It needs no preview feature, as [Prerequisites](../quickstart.md#prerequisites) says.
 
 `LIVE_RATES` and `RATES_DOWN` stand in for the rate service, answering 1.17 or failing. `COURIER` stands in for the courier, which quotes 7.99 and counts its quotes in `QUOTES`. `ORDER` is worth 92.50 in pounds, and `inEuros` adds the shipping and converts the sum, so the live rate gives (92.50 + 7.99) × 1.17 = 117.57:
 

@@ -1107,4 +1107,4 @@ For field-aware status decisions (e.g. `MfaThrottledError.retryAfterSeconds() > 
 - Spring Boot 4.1.0+, which manages Jackson 3 (the `tools.jackson` namespace).
 - `hkj-spring-boot-thymeleaf` needs Thymeleaf's Spring integration, which `spring-boot-starter-thymeleaf` brings.
 - `@HkjHttpClient` needs no extra dependency: the starter brings `spring-boot-restclient`, which binds the `spring.http.serviceclient.*` properties and applies them to the client groups.
-- Java 25 with `--enable-preview`
+- Java 25 or later, with no preview flag

@@ -24,15 +24,11 @@ The spec, the endpoint and the test are included from the hkj-spring example app
 
 ## Before you start
 
-~~~admonish warning title="Java 25, with preview features enabled"
-Higher-Kinded-J is built on **Java 25** today, and parts of it use preview language features.
-Preview ties that to one release: `javac` accepts `--enable-preview` only for the JDK it is running
-on, and some of the library's own class files load on no other version. A later JDK therefore waits
-on the library moving to it.
+~~~admonish warning title="Java 25 or later"
+Higher-Kinded-J needs **Java 25 or later**, and no preview feature.
 
-Decide this first. On a team still on Java 21, or one whose platform is already moving past 25,
-that is a conversation rather than a dependency bump. The [Quickstart](../quickstart.md) has the
-details, and the Gradle plugin below sets the flags for you.
+Decide this first. On a team still on Java 21, that is a conversation rather than a dependency
+bump. The [Quickstart](../quickstart.md#prerequisites) has the details.
 ~~~
 
 ## 1. Add the plugin
@@ -43,8 +39,8 @@ plugins {
 }
 ```
 
-That single line wires the dependencies, the annotation processor, `-parameters` and the preview
-flags. For a hand-rolled build, or for Maven, see [Manual setup](../tooling/manual_setup.md). To
+That single line wires the dependencies, the annotation processor and `-parameters`. For a
+hand-rolled build, or for Maven, see [Manual setup](../tooling/manual_setup.md). To
 answer with an HTTP response at the end of step 3, add the Spring starter,
 `hkj-spring-boot-starter`.
 

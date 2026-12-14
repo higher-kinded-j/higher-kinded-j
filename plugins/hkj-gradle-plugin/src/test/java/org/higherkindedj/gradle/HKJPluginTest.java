@@ -4,8 +4,10 @@ package org.higherkindedj.gradle;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.IOException;
+import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
@@ -13,18 +15,22 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.StreamSupport;
 import org.codehaus.groovy.runtime.GStringImpl;
+import org.gradle.api.GradleException;
 import org.gradle.api.Project;
 import org.gradle.api.Task;
 import org.gradle.api.artifacts.Configuration;
 import org.gradle.api.file.Directory;
 import org.gradle.api.file.RegularFile;
 import org.gradle.api.internal.project.ProjectInternal;
+import org.gradle.api.tasks.JavaExec;
 import org.gradle.api.tasks.SourceSetContainer;
 import org.gradle.api.tasks.compile.JavaCompile;
 import org.gradle.api.tasks.javadoc.Javadoc;
 import org.gradle.external.javadoc.StandardJavadocDocletOptions;
+import org.gradle.jvm.toolchain.JavaCompiler;
 import org.gradle.jvm.toolchain.JavaInstallationMetadata;
 import org.gradle.jvm.toolchain.JavaLanguageVersion;
+import org.gradle.jvm.toolchain.JavaLauncher;
 import org.gradle.jvm.toolchain.JavadocTool;
 import org.gradle.process.CommandLineArgumentProvider;
 import org.gradle.testfixtures.ProjectBuilder;
@@ -180,14 +186,18 @@ class HKJPluginTest {
     }
 
     @Test
-    @DisplayName("adds --enable-preview to JavaCompile tasks when preview is enabled")
-    void plugin_addsPreviewFlags_whenEnabled() {
+    @DisplayName("adds neither --enable-preview nor hkj-structured-jdk25 by default")
+    void plugin_leavesPreviewOff_byDefault() {
       applyPlugin();
       evaluateProject();
 
       assertThat(javaCompileTasks())
           .allSatisfy(
-              task -> assertThat(task.getOptions().getCompilerArgs()).contains("--enable-preview"));
+              task ->
+                  assertThat(task.getOptions().getCompilerArgs())
+                      .doesNotContain("--enable-preview"));
+      assertThat(dependencyNotations("implementation"))
+          .noneMatch(dep -> dep.contains("hkj-structured-jdk25"));
     }
 
     @Test
@@ -259,18 +269,100 @@ class HKJPluginTest {
   class CustomConfiguration {
 
     @Test
-    @DisplayName("skips --enable-preview when preview is disabled")
-    void plugin_skipsPreviewFlags_whenDisabled() {
+    @DisplayName("adds --enable-preview and hkj-structured-jdk25 when preview is on")
+    void plugin_addsPreviewFlagsAndModule_whenEnabled() {
       applyPlugin();
       HKJExtension ext = project.getExtensions().getByType(HKJExtension.class);
-      ext.getPreview().set(false);
+      ext.getPreview().set(true);
       evaluateProject();
 
       assertThat(javaCompileTasks())
           .allSatisfy(
-              task ->
-                  assertThat(task.getOptions().getCompilerArgs())
-                      .doesNotContain("--enable-preview"));
+              task -> assertThat(task.getOptions().getCompilerArgs()).contains("--enable-preview"));
+      assertThat(dependencyNotations("implementation"))
+          .anyMatch(dep -> dep.contains("hkj-structured-jdk25"));
+    }
+
+    @Test
+    @DisplayName("accepts preview on JDK 25, and refuses any other JDK with what to do")
+    void plugin_requiresJdk25_whenPreviewOn() {
+      assertThatCode(() -> HKJPlugin.requirePreviewJdk(":compileJava", "compiles with", 25))
+          .doesNotThrowAnyException();
+      assertThatThrownBy(() -> HKJPlugin.requirePreviewJdk(":test", "runs on", 26))
+          .isInstanceOf(GradleException.class)
+          .hasMessageContaining("hkj-structured-jdk25, which runs only on JDK 25")
+          .hasMessageContaining(":test runs on JDK 26")
+          .hasMessageContaining("JavaLanguageVersion.of(25)")
+          .hasMessageContaining("set preview = false");
+    }
+
+    @Test
+    @DisplayName("checks the JDK of each compile and test task as it runs, with preview on")
+    void plugin_checksEachTasksJdk_whenPreviewOn() {
+      applyPlugin();
+      project.getExtensions().getByType(HKJExtension.class).getPreview().set(true);
+      evaluateProject();
+      JavaCompile compile = (JavaCompile) project.getTasks().getByName("compileJava");
+      compile.getJavaCompiler().set(stub(JavaCompiler.class, 26));
+      var test = gradleTestTask();
+      test.getJavaLauncher().set(stub(JavaLauncher.class, 26));
+
+      assertThatThrownBy(() -> compile.getActions().getFirst().execute(compile))
+          .isInstanceOf(GradleException.class)
+          .hasMessageContaining(":compileJava compiles with JDK 26");
+      assertThatThrownBy(() -> test.getActions().getFirst().execute(test))
+          .isInstanceOf(GradleException.class)
+          .hasMessageContaining(":test runs on JDK 26");
+    }
+
+    @Test
+    @DisplayName("adds a JDK check to no run task, and to no task at all with preview off")
+    void plugin_leavesRunTasksUnchecked_andEveryTaskWithPreviewOff() {
+      applyPlugin();
+      project.getTasks().register("run", JavaExec.class);
+      evaluateProject();
+      int ownActions = gradleTestTask().getActions().size();
+      int runActions = project.getTasks().getByName("run").getActions().size();
+
+      Project withPreview = ProjectBuilder.builder().build();
+      withPreview.getPluginManager().apply(HKJPlugin.class);
+      withPreview.getExtensions().getByType(HKJExtension.class).getPreview().set(true);
+      withPreview.getTasks().register("run", JavaExec.class);
+      ((ProjectInternal) withPreview).evaluate();
+
+      // Preview adds one action, the check, to the test task, and none to the run task
+      assertThat(withPreview.getTasks().getByName("test").getActions()).hasSize(ownActions + 1);
+      assertThat(withPreview.getTasks().getByName("run").getActions()).hasSize(runActions);
+    }
+
+    @Test
+    @DisplayName("says nothing about a JDK whose release Gradle cannot tell")
+    void plugin_acceptsAnUnknownJdk_whenPreviewOn() {
+      assertThatCode(() -> HKJPlugin.requirePreviewJdk(":test", "runs on", -1))
+          .doesNotThrowAnyException();
+    }
+
+    // Gradle's Test task, which shares its simple name with JUnit's annotation
+    private org.gradle.api.tasks.testing.Test gradleTestTask() {
+      return (org.gradle.api.tasks.testing.Test) project.getTasks().getByName("test");
+    }
+
+    // A compiler or launcher of the given JDK release, as a toolchain would give
+    private static <T> T stub(Class<T> tool, int jdk) {
+      JavaInstallationMetadata metadata =
+          (JavaInstallationMetadata)
+              Proxy.newProxyInstance(
+                  tool.getClassLoader(),
+                  new Class<?>[] {JavaInstallationMetadata.class},
+                  (proxy, method, args) ->
+                      method.getName().equals("getLanguageVersion")
+                          ? JavaLanguageVersion.of(jdk)
+                          : null);
+      return tool.cast(
+          Proxy.newProxyInstance(
+              tool.getClassLoader(),
+              new Class<?>[] {tool},
+              (proxy, method, args) -> method.getName().equals("getMetadata") ? metadata : null));
     }
 
     @Test

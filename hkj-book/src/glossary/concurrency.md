@@ -321,7 +321,7 @@ Scope.<Result>allSucceed()
 // Guaranteed: both tasks complete before we continue
 ```
 
-**No preview feature needed:** `Scope` and `ScopeJoiner` run on virtual threads through Higher-Kinded-J's own engine. Java's structured concurrency API (JEP 505/525) is in preview; the opt-in `hkj-structured-jdk25` module runs them on it, on JDK 25 with `--enable-preview`.
+**No preview feature needed:** `Scope` and `ScopeJoiner` run on virtual threads through Higher-Kinded-J's own engine. Java's structured concurrency API (JEP 505/525) is in preview; the opt-in [`hkj-structured-jdk25` module](../tooling/preview_engine.md) runs them on it, on JDK 25 with `--enable-preview`.
 
 **Related:** [Scope](#scope), [ScopeJoiner](#scopejoiner), [Virtual Thread](#virtual-thread)
 

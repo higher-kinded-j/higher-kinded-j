@@ -26,10 +26,10 @@ import org.junit.jupiter.api.Test;
  *
  * <p>Pain → Promise. Coordinating multiple threads in plain Java means juggling {@code
  * ExecutorService}, {@code Future.get()} loops, manual cancellation, and ad-hoc "if any fails,
- * cancel the rest" logic per call site. {@link Scope} wraps Java 25's {@code StructuredTaskScope}
- * in a fluent value-returning API. Different joining strategies (allSucceed, anySucceed,
- * firstComplete, accumulating) capture the cancellation policy in the type rather than in
- * hand-rolled finally blocks; safe variants ({@code joinSafe}, {@code joinEither}, {@code
+ * cancel the rest" logic per call site. {@link Scope} gives the shape of Java's {@code
+ * StructuredTaskScope} as a fluent value-returning API. Different joining strategies (allSucceed,
+ * anySucceed, firstComplete, accumulating) capture the cancellation policy in the type rather than
+ * in hand-rolled finally blocks; safe variants ({@code joinSafe}, {@code joinEither}, {@code
  * joinMaybe}) return {@link Try} / {@link Either} / {@link Maybe} instead of throwing.
  *
  * <p>Java idiom anchor:
@@ -489,7 +489,7 @@ public class TutorialScope {
    * <p>Key Takeaways:
    *
    * <ul>
-   *   <li>Scope wraps StructuredTaskScope with a fluent, functional API
+   *   <li>Scope gives structured concurrency a fluent, functional API
    *   <li>Choose allSucceed when you need all results; anySucceed for racing
    *   <li>Use accumulating for validation scenarios where you want all errors
    *   <li>Safe wrappers (Try, Either, Maybe) enable functional error handling
