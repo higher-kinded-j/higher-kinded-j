@@ -548,7 +548,8 @@ Each deferred Path runs this way:
 | `ReaderPath` | `run(environment)` |
 | `WithStatePath` | `run(initialState)` |
 | `TrampolinePath` | `run()` |
-| `FreePath`, `FreeApPath` | `foldMap(interpreter, monad)` or `foldMapKind(interpreter, applicative)`, then the target's own run, if it has one |
+| `FreePath` | `foldMap(interpreter, monad)`, then the target monad's own run, if it has one |
+| `FreeApPath` | `foldMap(interpreter, monad)` or `foldMapKind(interpreter, applicative)`, then the target's own run, if it has one |
 | `VTask` | `run()` or `runSafe()` |
 
 `foldMap` interprets a `FreePath` or `FreeApPath` into the target monad and goes no further.
