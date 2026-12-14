@@ -31,6 +31,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
+import javax.annotation.processing.AbstractProcessor;
 import javax.annotation.processing.Completion;
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.annotation.processing.Processor;
@@ -553,9 +554,50 @@ class HkjHttpClientProcessorClasspathTest {
     Assertions.assertThat(generatedSource(own, "com.downstream.ChildApiClient"))
         .contains("this.retry.repeating(() -> this.http.getAll())");
     // The control: the same classpath warns once Tagged is looked into, so the count above means
-    // something.
+    // something. JDK 27's javac no longer warns of an unknown enum constant, so there the count
+    // shows nothing, and the control is left out.
     assertThat(none).succeeded();
-    assertThat(none).hadWarningContaining("unknown enum constant com.upstream.Level.HIGH");
+    if (Runtime.version().feature() < 27 || warnsOfUnknownEnumConstants(base)) {
+      assertThat(none).hadWarningContaining("unknown enum constant com.upstream.Level.HIGH");
+    }
+  }
+
+  /**
+   * Whether this javac warns of an unknown enum constant where a processor reads the annotations of
+   * an annotation that names one, which {@code base} holds.
+   */
+  private static boolean warnsOfUnknownEnumConstants(Path base) {
+    Compilation probe =
+        compiler(base)
+            .withProcessors(new LooksTwoLevelsIntoTagged())
+            .compile(
+                JavaFileObjects.forSourceString(
+                    "com.downstream.Probe",
+                    "package com.downstream; @com.upstream.Tagged public interface Probe {}"));
+    return probe.warnings().stream()
+        .anyMatch(warning -> warning.getMessage(null).contains("unknown enum constant"));
+  }
+
+  /** Reads the annotations of each annotation on {@code Tagged}, as a processor can. */
+  private static final class LooksTwoLevelsIntoTagged extends AbstractProcessor {
+    @Override
+    public Set<String> getSupportedAnnotationTypes() {
+      return Set.of("*");
+    }
+
+    @Override
+    public SourceVersion getSupportedSourceVersion() {
+      return SourceVersion.latestSupported();
+    }
+
+    @Override
+    public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment round) {
+      TypeElement tagged = processingEnv.getElementUtils().getTypeElement("com.upstream.Tagged");
+      tagged.getAnnotationMirrors().stream()
+          .flatMap(mirror -> mirror.getAnnotationType().asElement().getAnnotationMirrors().stream())
+          .forEach(mirror -> mirror.getElementValues().toString());
+      return false;
+    }
   }
 
   @Test

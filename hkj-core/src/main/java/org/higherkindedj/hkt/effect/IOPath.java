@@ -185,12 +185,17 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
     @SuppressWarnings("unchecked")
     IOPath<B> typedOther = (IOPath<B>) otherIO;
 
+    // Through IO's flatMap and map, so a long chain of zipWiths runs in its loop
     return new IOPath<>(
-        IO.delay(
-            () -> {
-              A a = this.unsafeRun();
-              B b = typedOther.unsafeRun();
-              return Objects.requireNonNull(combiner.apply(a, b), "combiner must not return null");
+        value.flatMap(
+            a -> {
+              Objects.requireNonNull(a, NULL_RESULT);
+              return typedOther.value.map(
+                  b -> {
+                    Objects.requireNonNull(b, NULL_RESULT);
+                    return Objects.requireNonNull(
+                        combiner.apply(a, b), "combiner must not return null");
+                  });
             }));
   }
 
@@ -213,14 +218,21 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
     Objects.requireNonNull(third, "third must not be null");
     Objects.requireNonNull(combiner, "combiner must not be null");
 
+    // Through IO's flatMap and map, so a long chain of zipWith3s runs in its loop
     return new IOPath<>(
-        IO.delay(
-            () -> {
-              A a = this.unsafeRun();
-              B b = second.unsafeRun();
-              C c = third.unsafeRun();
-              return Objects.requireNonNull(
-                  combiner.apply(a, b, c), "combiner must not return null");
+        value.flatMap(
+            a -> {
+              Objects.requireNonNull(a, NULL_RESULT);
+              return second.value.flatMap(
+                  b -> {
+                    Objects.requireNonNull(b, NULL_RESULT);
+                    return third.value.map(
+                        c -> {
+                          Objects.requireNonNull(c, NULL_RESULT);
+                          return Objects.requireNonNull(
+                              combiner.apply(a, b, c), "combiner must not return null");
+                        });
+                  });
             }));
   }
 
