@@ -19,8 +19,9 @@ import org.junit.jupiter.api.Test;
  *
  * <p>Pain → Promise. Spring Security's {@code SecurityContextHolder} is a {@code ThreadLocal} that
  * does not propagate to virtual threads automatically. {@link SecurityContext} is the value-level
- * form: bind the principal at the boundary, read it from any downstream code, across virtual
- * threads, with strong-typed access checks instead of stringly-typed roles.
+ * form: bind the principal at the boundary, read it from any downstream code and from the tasks
+ * that {@code Par} and {@code Scope} fork, with strong-typed access checks instead of
+ * stringly-typed roles.
  *
  * <p>Java idiom anchor: {@code SecurityContext} ↔ {@code SecurityContextHolder}, but as a value
  * with type-safe role and permission checks.
@@ -448,7 +449,7 @@ public class Tutorial04_SecurityContextPatterns {
    *   <li>hasX() methods return Boolean for conditional logic
    *   <li>requireX() methods throw exceptions for guard clauses
    *   <li>null PRINCIPAL means anonymous/unauthenticated
-   *   <li>Security context propagates to child virtual threads
+   *   <li>The tasks that Par and Scope fork see the security context too
    * </ul>
    *
    * <p>Next: Tutorial 05 - Context with VTask for concurrent operations

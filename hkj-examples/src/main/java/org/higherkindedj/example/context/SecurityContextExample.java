@@ -12,8 +12,8 @@ import org.higherkindedj.hkt.context.SecurityContext;
  * Examples demonstrating SecurityContext for authentication and authorisation patterns.
  *
  * <p>SecurityContext provides pre-defined ScopedValue constants for security-related data:
- * principal, roles, permissions, auth token, and session ID. These enable consistent security
- * context propagation through virtual thread hierarchies.
+ * principal, roles, permissions, auth token, and session ID. The tasks that {@code Par} and {@code
+ * Scope} fork see them too.
  *
  * <p>This example demonstrates:
  *

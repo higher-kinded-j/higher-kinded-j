@@ -4,8 +4,8 @@
 // audit logging. Every snippet that declares a class is a sibling of Fixture rather than a
 // subclass, so the whole cast is declared at top level here.
 //
-// `SecurityContext` is declared in full: several snippets show one method at a time on it, and
-// each of those shadows this copy for its own compilation unit.
+// `SecurityContext` and the exceptions its checks throw are the library's own. Declare neither
+// here: a stand-in would let a snippet catch a type the library never throws.
 //
 // NOTE: imports in a fixture serve the snippets it is spliced into. Spotless excludes
 // src/test/resources/fixtures so an "unused import" cleanup cannot break fixtures
@@ -123,33 +123,7 @@ record AuthResult(
   }
 }
 
-abstract sealed class SecurityException extends RuntimeException
-    permits UnauthenticatedException, UnauthorisedException, ForbiddenException {
-
-  SecurityException(String message) {
-    super(message);
-  }
-
-  SecurityException(String message, Throwable cause) {
-    super(message, cause);
-  }
-}
-
-final class UnauthenticatedException extends SecurityException {
-
-  UnauthenticatedException(String message) {
-    super(message);
-  }
-}
-
-final class UnauthorisedException extends SecurityException {
-
-  UnauthorisedException(String message) {
-    super(message);
-  }
-}
-
-final class ForbiddenException extends SecurityException {
+final class ForbiddenException extends RuntimeException {
 
   ForbiddenException(String message) {
     super(message);

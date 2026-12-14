@@ -10,7 +10,7 @@ Both `Context<R, A>` and `ConfigContext<F, R, A>` solve the problem of accessing
 >
 > — Graham Greene, *The End of the Affair*
 
-The choice between them isn't about which is "better"; it's about where your story begins. Does your environment value exist at application startup, passed through a call chain? Or does it flow implicitly through thread scopes, inherited by forked virtual threads? The answer determines your tool.
+The choice between them isn't about which is "better"; it's about where your story begins. Does your environment value exist at application startup, passed through a call chain? Or does it belong to a request, and to the tasks forked for it? The answer determines your tool.
 
 ~~~admonish info title="What You'll Learn"
 - The fundamental difference between Context and ConfigContext
@@ -43,7 +43,7 @@ User user = fetchUser.runWithSync(productionConfig);
 
 ### Context: Implicit Thread-Scoped Propagation
 
-`Context<R, A>` reads from a `ScopedValue<R>`: Java's thread-scoped value container. The value is bound to a scope and automatically available to all code in that scope. Tasks forked by `Par` and `Scope` see it too, once you [register the key](../monads/context_scoped.md#a-key-of-your-own).
+`Context<R, A>` reads from a `ScopedValue<R>`: Java's thread-scoped value container. The value is bound to a scope and automatically available to all code in that scope. Tasks forked by [`Par`](../monads/vtask_monad.md#parallel-composition-with-par) and [`Scope`](../monads/vtask_scope.md), which run them at the same time on virtual threads, see it too, once you [register the key](../monads/context_scoped.md#a-key-of-your-own). [Some threads see no binding](context_request.md#integration-with-vtask-and-scope), such as the one `runAsync` starts.
 
 <!-- verify -->
 ```java
@@ -71,6 +71,8 @@ The critical difference emerges with virtual threads and structured concurrency.
 
 ### ConfigContext: Must Pass Explicitly to Forked Tasks
 
+`ConfigContext.io` hands the environment to the function you give it. A lambda inside that function can read it, in a forked task too. A method the lambda calls cannot, unless you pass it on:
+
 <!-- verify -->
 ```java
 ConfigContext<IOKind.Witness, RequestInfo, Result> process =
@@ -79,12 +81,11 @@ ConfigContext<IOKind.Witness, RequestInfo, Result> process =
 
         return Scope.<PartialResult>allSucceed()
             .fork(VTask.delay(() -> {
-                // ❌ requestInfo is NOT available here!
-                // Forked virtual threads don't inherit ConfigContext
+                // ❌ fetchData() cannot see requestInfo: nothing passed it on
                 return fetchData();
             }))
             .fork(VTask.delay(() -> {
-                // ❌ Also not available here
+                // ❌ Nor can fetchMoreData()
                 return fetchMoreData();
             }))
             .join()
@@ -93,13 +94,13 @@ ConfigContext<IOKind.Witness, RequestInfo, Result> process =
     });
 ```
 
-To propagate `ConfigContext` values to forked tasks, you must pass them explicitly:
+So pass it to each method that a forked task calls:
 
 <!-- verify -->
 ```java
 ConfigContext<IOKind.Witness, RequestInfo, Result> process =
     ConfigContext.io(requestInfo -> {
-        // Must capture and pass explicitly
+        // Each lambda captures requestInfo and passes it on
         return Scope.<PartialResult>allSucceed()
             .fork(VTask.delay(() -> fetchData(requestInfo)))      // Pass explicitly
             .fork(VTask.delay(() -> fetchMoreData(requestInfo)))  // Pass explicitly
@@ -110,6 +111,8 @@ ConfigContext<IOKind.Witness, RequestInfo, Result> process =
 ```
 
 ### Context: Automatic Inheritance in Forked Tasks
+
+A registered key needs no passing. `ContextPropagation` is in `org.higherkindedj.hkt.propagation`:
 
 <!-- verify -->
 ```java
@@ -123,7 +126,7 @@ static {
 VTask<Result> process = VTask.delay(() -> {
     return Scope.<PartialResult>allSucceed()
         .fork(VTask.delay(() -> {
-            // ✓ REQUEST is automatically available!
+            // ✓ REQUEST is bound here, and in any code this task calls
             RequestInfo info = REQUEST.get();
             return fetchData(info);
         }))
@@ -137,7 +140,7 @@ VTask<Result> process = VTask.delay(() -> {
         .run();
 });
 
-// Bind once, propagates to all forked tasks
+// Bind once, and each task the Scope forks sees it
 Result result = ScopedValue
     .where(REQUEST, requestInfo)
     .call(() -> process.run());
@@ -183,9 +186,9 @@ Result result = ScopedValue
 
 ### The Key Question
 
-> **"Does this value need to automatically propagate to child virtual threads?"**
+> **"Does this value belong to the request, and to the tasks forked for it?"**
 
-If **yes** → Use `Context` with `ScopedValue`
+If **yes** → Use `Context` with `ScopedValue`, and register its key
 If **no** → Use `ConfigContext` (or plain parameter passing)
 
 ### Scenario-Based Recommendations
@@ -193,13 +196,13 @@ If **no** → Use `ConfigContext` (or plain parameter passing)
 | Scenario | Recommended | Reasoning |
 |----------|-------------|-----------|
 | **Request trace ID** | Context | Must follow forked tasks for distributed tracing |
-| **User authentication** | Context | Security context must propagate to all operations |
+| **User authentication** | Context | A check in a forked task must see the same user |
 | **Request locale** | Context | Formatting should be consistent across parallel ops |
 | **Database config** | ConfigContext | Set once at startup, no thread propagation needed |
 | **Feature flags** | ConfigContext | App-level config, doesn't need per-thread inheritance |
 | **API base URLs** | ConfigContext | Static configuration, passed explicitly |
-| **Tenant ID (multi-tenant)** | Context | Must propagate to all data access operations |
-| **Transaction context** | Context | All operations must participate in same transaction |
+| **Tenant ID (multi-tenant)** | Context | Data access in a forked task must use the same tenant |
+| **Transaction** | Neither | Spring binds a transaction to the thread that began it, so a forked task runs outside it: keep its work on that thread |
 | **Logging configuration** | ConfigContext | Static, doesn't vary per request |
 | **Request deadline/timeout** | Context | Must be visible to all forked operations |
 
@@ -240,7 +243,7 @@ If **no** → Use `ConfigContext` (or plain parameter passing)
 | **Thread inheritance** | No (must pass explicitly) | Yes, for [registered keys](../monads/context_scoped.md#a-key-of-your-own) |
 | **Scope definition** | `runWithSync(value)` call | `ScopedValue.where().run()` block         |
 | **Multiple values** | Single `R` type (use record for multiple) | Multiple `ScopedValue`s, each independent |
-| **Type safety** | Compile-time via generics | Runtime via `ScopedValue.get()`           |
+| **Type safety** | Compile-time via generics | The value's type at compile time; an unbound key fails at run time |
 | **Effect integration** | Built-in (`IOKind.Witness`) | Convert with `toVTask()`                  |
 | **Composability** | Via `flatMap`, `map` | Via `flatMap`, `map`                      |
 | **Testing** | Pass mock at `runWithSync()` | Bind mock in `ScopedValue.where()`        |
@@ -279,10 +282,14 @@ User user = getUser("123").runWithSync(appConfig);
 
 <!-- verify -->
 ```java
-// Define scoped values for request data
-public final class RequestContext {
-    public static final ScopedValue<String> TRACE_ID = ScopedValue.newInstance();
+// A key of the application's own, beside the library's RequestContext.TRACE_ID
+public final class RequestKeys {
     public static final ScopedValue<String> USER_ID = ScopedValue.newInstance();
+
+    static {
+        // Register the key once, so the tasks Par and Scope fork see its binding
+        ContextPropagation.register(USER_ID);
+    }
 }
 
 // Use Context for request-scoped data
@@ -294,7 +301,7 @@ public class OrderProcessor {
     public VTask<Order> createOrder(OrderRequest request) {
         return VTask.delay(() -> {
             String traceId = RequestContext.TRACE_ID.get();
-            String userId = RequestContext.USER_ID.get();
+            String userId = RequestKeys.USER_ID.get();
 
             log.info("[{}] Creating order for user {}", traceId, userId);
             return orderRepository.create(request, userId);
@@ -306,8 +313,8 @@ public class OrderProcessor {
 public Try<Order> handleRequest(HttpRequest request) {
     return ScopedValue
         .where(RequestContext.TRACE_ID, request.traceId())
-        .where(RequestContext.USER_ID, request.userId())
-        .call(() -> orderService.createOrder(new OrderRequest("sku-1")).runSafe());
+        .where(RequestKeys.USER_ID, request.userId())
+        .call(() -> new OrderProcessor().createOrder(new OrderRequest("sku-1")).runSafe());
 }
 ```
 
@@ -322,8 +329,8 @@ public class OrderController {
         return request.userId();
     }
 
-    private String authenticate(HttpRequest request) {
-        return request.userId();
+    private Principal authenticate(HttpRequest request) {
+        return request::userId;
     }
 
     private OrderRequest parseBody(HttpRequest request) {
@@ -342,10 +349,10 @@ public class OrderController {
         // 2. Bind request context and process
         return ScopedValue
             .where(RequestContext.TRACE_ID, request.traceId())
-            .where(RequestContext.USER_ID, extractUserId(request))
+            .where(RequestKeys.USER_ID, extractUserId(request))
             .where(SecurityContext.PRINCIPAL, authenticate(request))
             .call(() -> {
-                // Service methods can read from RequestContext
+                // Service methods can read the keys bound here
                 Order order = service.createOrder(parseBody(request)).run();
                 return Response.ok(order);
             });
@@ -517,7 +524,7 @@ static final ScopedValue<DatabaseUrl> DB_URL = ScopedValue.newInstance();
 | Logging configuration | ConfigContext | Static, no propagation needed |
 
 **The rule of thumb:**
-- **Changes per-request** and **needs thread inheritance** → `Context`
+- **Changes per-request** and **read by the request's forked tasks** → `Context`
 - **Set at startup** and **passed through call chain** → `ConfigContext`
 
 ~~~admonish tip title="See Also"

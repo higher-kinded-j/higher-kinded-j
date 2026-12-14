@@ -12,7 +12,7 @@ The unauthorised request looks just like any other. Same headers, same format, s
 
 Yesterday's unvalidated request is today's security incident. Yesterday's missing role check is today's data breach. Security isn't a feature you add later; it's context that must flow through every layer of your application, verified at every boundary, never assumed.
 
-`SecurityContext` provides patterns for propagating authentication state and performing authorisation checks within the scoped context system, ensuring security decisions flow correctly through virtual thread boundaries.
+`SecurityContext` provides patterns for propagating authentication state and performing authorisation checks within the scoped context system. [`Par`](../monads/vtask_monad.md#parallel-composition-with-par) and [`Scope`](../monads/vtask_scope.md) run tasks at the same time on virtual threads, and a check in a task they fork reads the same user as the code that forked it. [Security Context in Concurrent Operations](#security-context-in-concurrent-operations) names the threads that see no user.
 
 ~~~admonish info title="What You'll Learn"
 - Propagating authentication state through concurrent operations
@@ -31,43 +31,15 @@ Yesterday's unvalidated request is today's security incident. Yesterday's missin
 
 ## The SecurityContext Utility Class
 
-`SecurityContext` provides pre-defined `ScopedValue` instances for authentication and authorisation:
+`SecurityContext`, in `org.higherkindedj.hkt.context`, provides pre-defined `ScopedValue` instances for authentication and authorisation. It is not Spring Security's class of the same name, and binding one does not set the other:
 
-```java
-public final class SecurityContext {
-    private SecurityContext() {}  // Utility class -- no instantiation
-
-    /**
-     * The authenticated principal (user identity).
-     * Null if the request is anonymous/unauthenticated.
-     * Unbound ScopedValue indicates a configuration error.
-     */
-    public static final ScopedValue<Principal> PRINCIPAL = ScopedValue.newInstance();
-
-    /**
-     * Set of roles granted to the current user.
-     * Empty set for anonymous users, never null.
-     */
-    public static final ScopedValue<Set<String>> ROLES = ScopedValue.newInstance();
-
-    /**
-     * Set of fine-grained permissions granted to the current user.
-     * For systems that need more granularity than roles.
-     */
-    public static final ScopedValue<Set<String>> PERMISSIONS = ScopedValue.newInstance();
-
-    /**
-     * Authentication token for propagation to downstream services.
-     * Typically a JWT or OAuth token.
-     */
-    public static final ScopedValue<String> AUTH_TOKEN = ScopedValue.newInstance();
-
-    /**
-     * Session identifier for audit and tracking.
-     */
-    public static final ScopedValue<String> SESSION_ID = ScopedValue.newInstance();
-}
-```
+| Key | Type | Holds |
+|---|---|---|
+| `PRINCIPAL` | `Principal` | The authenticated user, or `null` for an anonymous one |
+| `ROLES` | `Set<String>` | The roles granted to the user: an empty set for an anonymous one |
+| `PERMISSIONS` | `Set<String>` | The permissions granted to the user, such as `document:read`, for a system that needs more than roles |
+| `AUTH_TOKEN` | `String` | The token to send to downstream services, typically a JWT or an OAuth token |
+| `SESSION_ID` | `String` | The session, for audit and tracking |
 
 ~~~admonish warning title="Security Principle: Defence in Depth"
 Never rely solely on context propagation for security. Always:
@@ -84,7 +56,7 @@ Never rely solely on context propagation for security. Always:
 The `PRINCIPAL` represents the authenticated user. It can be:
 - **Non-null**: An authenticated user
 - **Null**: An anonymous/unauthenticated user
-- **Unbound**: A configuration error (security context not established)
+- **Unbound**: No security context reached this thread. Either nothing established one, which is a configuration error, or the code runs on [a thread that sees no user](#security-context-in-concurrent-operations)
 
 A `Context` always gives a value, so `Context.ask(PRINCIPAL)` fails for an anonymous user. Read the principal with `asks`, as `isAuthenticated` and `principalIfPresent` do.
 
@@ -110,7 +82,7 @@ public record UserPrincipal(
 }
 ```
 
-### Establishing Security Context
+### Establishing Security Context {#establishing-security-context}
 
 At your authentication boundary (filter, interceptor):
 
@@ -162,60 +134,30 @@ record AuthResult(
 
 ## Authentication Checks
 
+Each check on this page returns a [`Context`](../monads/context_scoped.md), which does nothing until it runs. So a statement such as `SecurityContext.requireRole("ADMIN");` on its own checks nobody. Chain the guarded work onto the check and turn it into a [`VTask`](../monads/vtask_monad.md), as the examples do, or call `run()` on it.
+
 ### isAuthenticated: Query Authentication State
 
+`isAuthenticated()` gives `true` for an authenticated user and `false` for an anonymous one. Branch on it inside the task, so the check reads the user when the task runs:
+
+<!-- verify -->
 ```java
-public final class SecurityContext {
-    public static final ScopedValue<Principal> PRINCIPAL = ScopedValue.newInstance();
-    // ... the other ScopedValue declarations ...
-
-    /**
-     * Check if the current context has an authenticated principal.
-     * Returns false for anonymous users (null principal).
-     *
-     * @return Context that evaluates to true if authenticated
-     */
-    public static Context<Principal, Boolean> isAuthenticated() {
-        return Context.asks(PRINCIPAL, principal -> principal != null);
-    }
-}
-
-// Usage
-public VTask<Response> handleRequest(Request request) {
-    boolean authenticated = SecurityContext.isAuthenticated()
+VTask<Response> handleRequest(Request request) {
+    return SecurityContext.isAuthenticated()
         .toVTask()
-        .runSafe()
-        .fold(e -> false, value -> value);
-
-    if (authenticated) {
-        return handleAuthenticatedRequest(request);
-    } else {
-        return handleAnonymousRequest(request);
-    }
+        .flatMap(authenticated -> authenticated
+            ? handleAuthenticatedRequest(request)
+            : handleAnonymousRequest(request));
 }
 ```
 
 ### requireAuthenticated: Enforce Authentication
 
+`requireAuthenticated()` gives the principal, and fails with `SecurityContext.UnauthenticatedException` for an anonymous user. Use it to protect an endpoint:
+
+<!-- verify -->
 ```java
-public final class SecurityContext {
-    public static final ScopedValue<Principal> PRINCIPAL = ScopedValue.newInstance();
-
-    /**
-     * Require authentication, failing if the user is anonymous.
-     *
-     * @return Context containing the Principal, or failing with UnauthenticatedException
-     */
-    public static Context<Principal, Principal> requireAuthenticated() {
-        return principalIfPresent().flatMap(principal ->
-            principal.isJust()
-                ? Context.succeed(principal.get())
-                : Context.fail(new UnauthenticatedException("Authentication required")));
-    }
-}
-
-// Usage -- protect an endpoint
-public VTask<UserProfile> getMyProfile() {
+VTask<UserProfile> getMyProfile() {
     return SecurityContext.requireAuthenticated()
         .map(principal -> profileService.getProfile(principal.getName()))
         .toVTask();
@@ -224,24 +166,11 @@ public VTask<UserProfile> getMyProfile() {
 
 ### principalIfPresent: Optional Access
 
+`principalIfPresent()` gives the principal as a `Maybe`, which is `Nothing` for an anonymous user. Use it for a feature that serves both:
+
+<!-- verify -->
 ```java
-public final class SecurityContext {
-    public static final ScopedValue<Principal> PRINCIPAL = ScopedValue.newInstance();
-
-    /**
-     * Get the principal if authenticated, or empty Maybe if anonymous.
-     * Useful for features that work differently for authenticated vs anonymous users.
-     *
-     * @return Context containing Maybe of the Principal
-     */
-    public static Context<Principal, Maybe<Principal>> principalIfPresent() {
-        return Context.asks(PRINCIPAL, principal ->
-            principal != null ? Maybe.just(principal) : Maybe.nothing());
-    }
-}
-
-// Usage -- personalised vs generic greeting
-public VTask<String> getGreeting() {
+VTask<String> getGreeting() {
     return SecurityContext.principalIfPresent()
         .map(maybePrincipal -> maybePrincipal
             .map(p -> "Welcome back, " + p.getName() + "!")
@@ -256,48 +185,7 @@ public VTask<String> getGreeting() {
 
 ### hasRole: Query Role Membership
 
-```java
-public final class SecurityContext {
-    public static final ScopedValue<Set<String>> ROLES = ScopedValue.newInstance();
-
-    /**
-     * Check if the current user has a specific role.
-     * Returns false if user is anonymous or doesn't have the role.
-     *
-     * @param role The role to check
-     * @return Context that evaluates to true if user has the role
-     */
-    public static Context<Set<String>, Boolean> hasRole(String role) {
-        Objects.requireNonNull(role, "role cannot be null");
-        return Context.asks(ROLES, roles -> roles.contains(role));
-    }
-
-    /**
-     * Check if the current user has any of the specified roles.
-     *
-     * @param roles The roles to check (at least one must match)
-     * @return Context that evaluates to true if user has any of the roles
-     */
-    public static Context<Set<String>, Boolean> hasAnyRole(String... roles) {
-        Objects.requireNonNull(roles, "roles cannot be null");
-        Set<String> required = Set.of(roles);
-        return Context.asks(ROLES, userRoles ->
-            userRoles.stream().anyMatch(required::contains));
-    }
-
-    /**
-     * Check if the current user has all of the specified roles.
-     *
-     * @param roles The roles to check (all must match)
-     * @return Context that evaluates to true if user has all the roles
-     */
-    public static Context<Set<String>, Boolean> hasAllRoles(String... roles) {
-        Objects.requireNonNull(roles, "roles cannot be null");
-        Set<String> required = Set.of(roles);
-        return Context.asks(ROLES, userRoles -> userRoles.containsAll(required));
-    }
-}
-```
+`hasRole(role)` gives `true` when the user has the role. `hasAnyRole(roles...)` asks for at least one of several roles, and `hasAllRoles(roles...)` for every one. An anonymous user has an empty set of roles, so a check for any role gives `false`.
 
 ### Using Role Checks for Conditional Logic
 
@@ -331,67 +219,7 @@ VTask<List<MenuItem>> getMenuItems() {
 
 ### requireRole: Enforce Role Membership
 
-```java
-public final class SecurityContext {
-    public static final ScopedValue<Set<String>> ROLES = ScopedValue.newInstance();
-
-    private static Context<Set<String>, Boolean> hasRole(String role) {
-        return Context.asks(ROLES, roles -> roles.contains(role));
-    }
-
-    private static Context<Set<String>, Boolean> hasAnyRole(String... roles) {
-        Set<String> required = Set.of(roles);
-        return Context.asks(ROLES, userRoles ->
-            userRoles.stream().anyMatch(required::contains));
-    }
-
-    private static Context<Set<String>, Boolean> hasAllRoles(String... roles) {
-        Set<String> required = Set.of(roles);
-        return Context.asks(ROLES, userRoles -> userRoles.containsAll(required));
-    }
-
-    /**
-     * Require a specific role, failing if the user doesn't have it.
-     *
-     * @param role The required role
-     * @return Context containing Unit on success, or failing with UnauthorisedException
-     */
-    public static Context<Set<String>, Unit> requireRole(String role) {
-        Objects.requireNonNull(role, "role cannot be null");
-        return hasRole(role).flatMap(has -> has
-            ? Context.succeed(Unit.INSTANCE)
-            : Context.fail(new UnauthorisedException("Role required: " + role)));
-    }
-
-    /**
-     * Require any of the specified roles.
-     *
-     * @param roles The roles (at least one required)
-     * @return Context containing Unit on success, or failing with UnauthorisedException
-     */
-    public static Context<Set<String>, Unit> requireAnyRole(String... roles) {
-        Objects.requireNonNull(roles, "roles cannot be null");
-        return hasAnyRole(roles).flatMap(has -> has
-            ? Context.succeed(Unit.INSTANCE)
-            : Context.fail(new UnauthorisedException(
-                "One of these roles required: " + String.join(", ", roles))));
-    }
-
-    /**
-     * Require all of the specified roles.
-     *
-     * @param roles The roles (all required)
-     * @return Context containing Unit on success, or failing with UnauthorisedException
-     */
-    public static Context<Set<String>, Unit> requireAllRoles(String... roles) {
-        Objects.requireNonNull(roles, "roles cannot be null");
-        return hasAllRoles(roles).flatMap(has -> has
-            ? Context.succeed(Unit.INSTANCE)
-            : Context.fail(new UnauthorisedException(
-                "All of these roles required: " + String.join(", ", roles))));
-    }
-}
-```
+`requireRole(role)`, `requireAnyRole(roles...)` and `requireAllRoles(roles...)` make the same checks, and give `Unit` when the check passes. When it does not, they fail with `SecurityContext.UnauthorisedException`, whose message names the roles required.
 
 ### Using requireRole as a Guard
 
@@ -407,8 +235,10 @@ VTask<Report> generateFinancialReport(ReportRequest request) {
 // Pattern: Guard with detailed error
 VTask<Unit> deleteUser(String userId) {
     return SecurityContext.requireRole("ADMIN")
-        .mapError(e -> new ForbiddenException(
-            "Cannot delete user: " + e.getMessage()))
+        // Only a refusal becomes a ForbiddenException. An unbound key stays the error it is
+        .mapError(e -> e instanceof SecurityContext.UnauthorisedException
+            ? new ForbiddenException("Cannot delete user: " + e.getMessage())
+            : e)
         .flatMap(_ -> Context.<Set<String>, Unit>succeed(userService.delete(userId)))
         .toVTask();
 }
@@ -425,33 +255,10 @@ VTask<AuditLog> viewAuditLog(String resourceId) {
 
 ## Permission-Based Access Control
 
-For systems needing finer granularity than roles:
+For systems needing finer granularity than roles, `hasPermission(permission)` and `requirePermission(permission)` check `PERMISSIONS` as `hasRole` and `requireRole` check `ROLES`:
 
+<!-- verify -->
 ```java
-public final class SecurityContext {
-    public static final ScopedValue<Set<String>> PERMISSIONS = ScopedValue.newInstance();
-
-    /**
-     * Check if the current user has a specific permission.
-     */
-    public static Context<Set<String>, Boolean> hasPermission(String permission) {
-        Objects.requireNonNull(permission, "permission cannot be null");
-        return Context.asks(PERMISSIONS, perms -> perms.contains(permission));
-    }
-
-    /**
-     * Require a specific permission.
-     */
-    public static Context<Set<String>, Unit> requirePermission(String permission) {
-        Objects.requireNonNull(permission, "permission cannot be null");
-        return hasPermission(permission).flatMap(has -> has
-            ? Context.succeed(Unit.INSTANCE)
-            : Context.fail(new UnauthorisedException(
-                "Permission required: " + permission)));
-    }
-}
-
-// Usage with fine-grained permissions
 VTask<Document> readDocument(String documentId) {
     return SecurityContext.requirePermission("document:read")
         .flatMap(_ -> Context.<Set<String>, Document>succeed(documentService.get(documentId)))
@@ -465,9 +272,9 @@ VTask<Unit> updateDocument(String documentId, DocumentUpdate update) {
         .toVTask();
 }
 
-public VTask<Unit> deleteDocument(String documentId) {
+VTask<Unit> deleteDocument(String documentId) {
     return SecurityContext.requirePermission("document:delete")
-        .flatMap(_ -> Context.succeed(documentService.delete(documentId)))
+        .flatMap(_ -> Context.<Set<String>, Unit>succeed(documentService.delete(documentId)))
         .toVTask();
 }
 ```
@@ -564,10 +371,10 @@ public class AuthenticatedHttpClient {
      * Useful for service-to-service calls with different credentials.
      */
     public <T> VTask<T> getWithToken(String url, String token, Class<T> responseType) {
-        T value = ScopedValue
+        // Bind inside the task, so the request is sent when the task runs, not when it is built
+        return () -> ScopedValue
             .where(SecurityContext.AUTH_TOKEN, token)
-            .call(() -> get(url, responseType).run());
-        return VTask.succeed(value);
+            .call(get(url, responseType)::execute);
     }
 }
 ```
@@ -576,12 +383,12 @@ public class AuthenticatedHttpClient {
 
 ## Security Context in Concurrent Operations
 
-Security context propagates to forked virtual threads, since `SecurityContext` registers its keys. [Register a key of your own](../monads/context_scoped.md#a-key-of-your-own) the same way:
+`SecurityContext` registers its keys, so a task that `Scope` or `Par` forks sees the user the forking thread has bound. [Register a key of your own](../monads/context_scoped.md#a-key-of-your-own) the same way. The binding must be in place when the task runs, not when `validateOrder` builds it:
 
 <!-- verify -->
 ```java
 VTask<OrderValidation> validateOrder(Order order) {
-    // All forked tasks inherit security context
+    // Each forked task sees the keys bound where this task runs
     return Scope.<ValidationResult>allSucceed()
         // Has access to PRINCIPAL, ROLES, etc.
         .fork(validateInventory(order))
@@ -644,11 +451,19 @@ VTask<ValidationResult> validatePaymentMethod(Order order) {
 └──────────────────────────────────────────────────────────────────────┘
 ```
 
+On an `IOPath`, a `VTaskPath` or a `VResultPath`, a retry, a bulkhead, a timeout and a circuit breaker run their work on the thread that runs the path, so they see its user too.
+
+~~~admonish warning title="Threads that see no user"
+`runAsync`, `detachOnCancel` and an `IOPath`'s parallel operators run their work on a thread that nothing carries the keys to. [Integration with VTask and Scope](context_request.md#integration-with-vtask-and-scope) lists these operators. When a controller returns a `VTaskPath` or a `VStreamPath`, the Spring Boot starter runs it on such a thread too. [A controller that returns a path](context_request.md#a-controller-that-returns-a-path) shows how to carry the keys onto it.
+
+A `requireRole` there fails with a `NoSuchElementException`, not an `UnauthorisedException`, so the call is refused with an error rather than a 403. Code that asks `isBound()` first gets no such warning: the [HTTP client](#token-propagation-to-downstream-services) sends no token, and the [audit log](#audit-logging-with-security-context) names the user `unknown`.
+~~~
+
 ---
 
 ## Audit Logging with Security Context
 
-Log security-relevant events with full context:
+Log security-relevant events with full context. An unbound `PRINCIPAL` is not an anonymous user, so the log keeps the two apart:
 
 <!-- verify -->
 ```java
@@ -656,27 +471,25 @@ public class SecurityAuditLogger {
     private static final ContextLogger log = new ContextLogger(SecurityAuditLogger.class);
 
     public void logAccess(String resource, String action) {
-        String principalName = SecurityContext.PRINCIPAL.isBound()
-            && SecurityContext.PRINCIPAL.get() != null
-            ? SecurityContext.PRINCIPAL.get().getName()
-            : "anonymous";
-
         String sessionId = SecurityContext.SESSION_ID.isBound()
             ? SecurityContext.SESSION_ID.get()
             : "no-session";
 
         log.info("AUDIT: user={} session={} action={} resource={}",
-            principalName, sessionId, action, resource);
+            userName(), sessionId, action, resource);
     }
 
     public void logAccessDenied(String resource, String action, String reason) {
-        String principalName = SecurityContext.PRINCIPAL.isBound()
-            && SecurityContext.PRINCIPAL.get() != null
-            ? SecurityContext.PRINCIPAL.get().getName()
-            : "anonymous";
-
         log.warn("AUDIT_DENIED: user={} action={} resource={} reason={}",
-            principalName, action, resource, reason);
+            userName(), action, resource, reason);
+    }
+
+    private static String userName() {
+        if (!SecurityContext.PRINCIPAL.isBound()) {
+            return "unknown";  // No security context reached this thread
+        }
+        Principal principal = SecurityContext.PRINCIPAL.get();
+        return principal != null ? principal.getName() : "anonymous";
     }
 
     public void logAuthenticationSuccess(Principal principal) {
@@ -696,50 +509,21 @@ public class SecurityAuditLogger {
 
 ## Exception Types
 
-Define clear exception types for security failures:
+The checks throw two exceptions of the library's own. Both are nested in `SecurityContext`, and both extend `RuntimeException`:
+
+| Exception | Thrown by | Answer with |
+|---|---|---|
+| `SecurityContext.UnauthenticatedException` | `requireAuthenticated()` | 401 |
+| `SecurityContext.UnauthorisedException` | `requireRole`, `requireAnyRole`, `requireAllRoles`, `requirePermission` | 403 |
+
+Nothing sets that status for you. Catch them around the call that runs the work, as [the request handler](#combining-security-and-request-context) does. When a path that a controller returns fails with one, the Spring Boot starter makes that call, and answers with its failure status, 500 by default. To answer 403 there, turn the refusal into an exception of your own with `mapError`, as [the `deleteUser` guard](#using-requirerole-as-a-guard) does, and put `@ErrorStatus(403)` on it. [Error Status Mapping](../spring/spring_boot_integration.md#error-status-mapping) describes the annotation.
+
+Define your own for a failure they do not cover, such as access to one resource:
 
 <!-- verify -->
 ```java
-/**
- * Base exception for all security-related failures.
- */
-public abstract sealed class SecurityException extends RuntimeException
-    permits UnauthenticatedException, UnauthorisedException, ForbiddenException {
-
-    public SecurityException(String message) {
-        super(message);
-    }
-
-    public SecurityException(String message, Throwable cause) {
-        super(message, cause);
-    }
-}
-
-/**
- * Thrown when authentication is required but not present.
- * Maps to HTTP 401 Unauthorized.
- */
-public final class UnauthenticatedException extends SecurityException {
-    public UnauthenticatedException(String message) {
-        super(message);
-    }
-}
-
-/**
- * Thrown when the user lacks required roles or permissions.
- * Maps to HTTP 403 Forbidden.
- */
-public final class UnauthorisedException extends SecurityException {
-    public UnauthorisedException(String message) {
-        super(message);
-    }
-}
-
-/**
- * Thrown when access to a specific resource is denied.
- * Maps to HTTP 403 Forbidden.
- */
-public final class ForbiddenException extends SecurityException {
+/** Thrown when access to a specific resource is denied. */
+public final class ForbiddenException extends RuntimeException {
     public ForbiddenException(String message) {
         super(message);
     }
@@ -770,6 +554,7 @@ public class SecureRequestHandler {
             // Security context
             .where(SecurityContext.PRINCIPAL, auth.principal())
             .where(SecurityContext.ROLES, auth.roles())
+            .where(SecurityContext.PERMISSIONS, auth.permissions())
             .where(SecurityContext.AUTH_TOKEN, auth.token())
             .where(SecurityContext.SESSION_ID, auth.sessionId())
             .call(() -> {
@@ -778,23 +563,19 @@ public class SecureRequestHandler {
 
                 try {
                     return processRequest(request);
-                } catch (SecurityException e) {
+                } catch (SecurityContext.UnauthenticatedException e) {
                     audit.logAccessDenied(request.path(), request.method(), e.getMessage());
-                    return mapSecurityException(e);
+                    return Response.unauthorized(e.getMessage());
+                } catch (SecurityContext.UnauthorisedException | ForbiddenException e) {
+                    audit.logAccessDenied(request.path(), request.method(), e.getMessage());
+                    return Response.forbidden(e.getMessage());
                 }
             });
     }
 
     private Response processRequest(HttpRequest request) {
+        SecurityContext.requirePermission("document:read").run();  // Throws when it is missing
         return Response.ok(request.path());
-    }
-
-    private Response mapSecurityException(SecurityException e) {
-        return switch (e) {
-            case UnauthenticatedException _ -> Response.unauthorized("Authentication required");
-            case UnauthorisedException _ -> Response.forbidden(e.getMessage());
-            case ForbiddenException _ -> Response.forbidden(e.getMessage());
-        };
     }
 }
 ```
@@ -839,7 +620,7 @@ void shouldThrowWhenRoleRequired() {
         .where(SecurityContext.PRINCIPAL, user)
         .where(SecurityContext.ROLES, Set.of("USER"))
         .call(() -> SecurityContext.requireRole("ADMIN").run()))
-        .isInstanceOf(UnauthorisedException.class)
+        .isInstanceOf(SecurityContext.UnauthorisedException.class)
         .hasMessageContaining("ADMIN");
 }
 ```

@@ -3,7 +3,7 @@
 ~~~admonish info title="What We'll Learn"
 - Working with `ScopedValue`-backed contexts as composable values
 - Threading request, security, and trace contexts through a workflow without `ThreadLocal`
-- Propagating context across virtual-thread boundaries with VTask
+- Reading a request's context in the tasks that `Par` and `Scope` fork
 - Combining contexts with the Effect Path API for production-shaped flows
 ~~~
 
@@ -20,11 +20,11 @@ Each tutorial opens with a Pain → Promise header showing the imperative-Java p
 
 | # | Tutorial | Focus |
 |---|----------|-------|
-| 01 | Context Basics | `ScopedValue`-backed contexts, the `ContextValue` constructor pair |
+| 01 | Context Basics | `ScopedValue`-backed contexts, read with `Context.ask` and `asks` |
 | 02 | Context Composition | `flatMap`, the Functor / Monad / Applicative instance |
 | 03 | RequestContext Patterns | Distributed tracing, request id propagation |
 | 04 | SecurityContext Patterns | Authentication and authorisation as values |
-| 05 | Context with VTask | Propagation across virtual-thread boundaries |
+| 05 | Context with VTask | A request's context in forked tasks |
 | 06 | Advanced Context Patterns | Error handling and recovery |
 
 ## Running the Tutorials

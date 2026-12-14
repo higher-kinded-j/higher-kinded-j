@@ -11,6 +11,10 @@
 // (see build.gradle.kts).
 
 import org.higherkindedj.hkt.context.RequestContext;
+import org.higherkindedj.hkt.effect.Path;
+import org.higherkindedj.hkt.effect.VTaskPath;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 import java.math.BigDecimal;
@@ -192,6 +196,10 @@ final class OrderService {
 
   Order create(OrderRequest request) {
     return new Order("o-1", BigDecimal.ZERO, LocalDate.EPOCH, OrderStatus.NEW);
+  }
+
+  VTaskPath<Order> find(String id) {
+    return Path.vtask(() -> new Order(id, BigDecimal.ZERO, LocalDate.EPOCH, OrderStatus.NEW));
   }
 }
 

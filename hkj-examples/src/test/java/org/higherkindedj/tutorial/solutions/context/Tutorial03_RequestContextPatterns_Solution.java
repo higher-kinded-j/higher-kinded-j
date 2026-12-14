@@ -65,8 +65,8 @@ public class Tutorial03_RequestContextPatterns_Solution {
      * <p>Alternative: pass the trace id as a method parameter everywhere. Possible but pollutes
      * every signature in the call chain.
      *
-     * <p>Common wrong attempt: stash the trace id in a {@code ThreadLocal}. Works on platform
-     * threads; virtual threads need {@code ScopedValue} for inheritance to survive task spawning.
+     * <p>Common wrong attempt: stash the trace id in a {@code ThreadLocal}. A task that {@code Par}
+     * or {@code Scope} forks does not see it, while it does see {@code TRACE_ID}, a registered key.
      */
     @Test
     @DisplayName("Exercise 2: Read trace ID")

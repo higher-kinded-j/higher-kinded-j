@@ -108,9 +108,9 @@ public class Tutorial05_ContextWithVTask_Solution {
      * <p>Alternative: pass the value into the {@code VTask.of} closure manually. Loses the
      * scoped-value propagation that makes the pattern useful in the first place.
      *
-     * <p>Common wrong attempt: read the scoped value before calling {@code VTask.of}. The supplier
-     * captures the value at creation time and the task may run on a different thread without the
-     * binding.
+     * <p>Common wrong attempt: read the scoped value before calling {@code VTask.of}. The task then
+     * holds the value bound where it was built, not the one bound where it runs. Read it first only
+     * for a thread that sees no binding, such as one {@code runAsync} starts.
      */
     @Test
     @DisplayName("Exercise 3: Read context in VTask")
@@ -131,14 +131,15 @@ public class Tutorial05_ContextWithVTask_Solution {
 
     /**
      * Why this is idiomatic: {@code Scope.allSucceed().fork(...).fork(...).join()} runs the two
-     * tasks concurrently. Both share the parent's scoped values — the trace id propagates into each
-     * forked virtual thread.
+     * tasks concurrently. Both see the forking thread's trace id, since {@code RequestContext}
+     * registers its keys.
      *
      * <p>Alternative: spawn raw {@code Thread}s and replicate the bindings by hand. Possible but
-     * error-prone; structured concurrency does the propagation for you.
+     * error-prone; {@code Scope} carries the registered keys for you.
      *
-     * <p>Common wrong attempt: assume the scoped value is lost across forks. Modern structured
-     * concurrency inherits scoped values on fork; that is the entire point.
+     * <p>Common wrong attempt: assume a key of your own crosses too. A fork sees registered keys
+     * only, so register it once with {@code
+     * org.higherkindedj.hkt.propagation.ContextPropagation.register}.
      */
     @Test
     @DisplayName("Exercise 4: Parallel tasks share context")
@@ -181,8 +182,8 @@ public class Tutorial05_ContextWithVTask_Solution {
 
     /**
      * Why this is idiomatic: bind multiple scoped values (trace id and tenant id) and fork tasks
-     * that read different ones. Each task picks up only the bindings it needs; the runtime
-     * propagates everything.
+     * that read different ones. Each task picks up only the bindings it needs; {@code Scope}
+     * carries every registered key.
      *
      * <p>Alternative: pass each scoped value explicitly into the task closures. Works but
      * undermines the propagation guarantee that scoped values exist to provide.
