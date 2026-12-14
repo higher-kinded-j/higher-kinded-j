@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.hkt.effect.capability;
 
+import org.higherkindedj.hkt.effect.FreeApPath;
 import org.higherkindedj.hkt.effect.FreePath;
 import org.higherkindedj.hkt.effect.IOPath;
 import org.higherkindedj.hkt.effect.LazyPath;
@@ -50,7 +51,8 @@ import org.higherkindedj.hkt.effect.WithStatePath;
  * @param <A> the type of the value the deferred computation produces
  */
 public sealed interface Deferred<A> extends Composable<A>
-    permits FreePath,
+    permits FreeApPath,
+        FreePath,
         IOPath,
         LazyPath,
         ReaderPath,
