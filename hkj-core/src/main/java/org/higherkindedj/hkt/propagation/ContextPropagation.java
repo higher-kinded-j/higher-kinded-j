@@ -38,6 +38,10 @@ import org.jspecify.annotations.Nullable;
  * <p>An engine that inherits every binding, as the {@code hkj-structured-jdk25} module's does on
  * JDK 25, has no need of the registry: its forks see unregistered keys too.
  *
+ * <p>The Spring Boot starter uses the registry with any engine. It runs a {@code VTaskPath} or a
+ * {@code VStreamPath} that a controller returns on a thread of its own, and carries these keys from
+ * the request's thread to that one.
+ *
  * <p>The name is this library's own; it has nothing to do with Micrometer's context-propagation
  * library.
  */

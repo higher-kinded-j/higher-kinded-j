@@ -3,16 +3,22 @@
 package org.higherkindedj.spring.web.returnvalue;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.awaitility.Awaitility.await;
 
 import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import jakarta.servlet.AsyncEvent;
 import java.time.Duration;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import org.higherkindedj.hkt.context.RequestContext;
 import org.higherkindedj.hkt.effect.Path;
 import org.higherkindedj.hkt.effect.VTaskPath;
+import org.higherkindedj.hkt.vtask.VTask;
+import org.higherkindedj.spring.http.HttpStatusCarrier;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -224,6 +230,106 @@ class VTaskPathReturnValueHandlerTest {
       noTimeout.handleReturnValue(Path.vtaskPure("done"), returnType, mavContainer, webRequest);
 
       assertThat(mockRequest.getAsyncContext().getTimeout()).isZero();
+    }
+  }
+
+  @Nested
+  @DisplayName("handleReturnValue - The Request's Registered Keys")
+  class RequestKeysTests {
+
+    /** A body that reads the request while the response is written. */
+    public static class TracedBody {
+      public String getTraceId() {
+        return RequestContext.TRACE_ID.orElse("unbound");
+      }
+    }
+
+    /** A failure that declares a status by reading the request. */
+    static class TracedFailure extends RuntimeException implements HttpStatusCarrier {
+      @Override
+      public int httpStatus() {
+        return RequestContext.TRACE_ID.isBound() ? HttpStatus.CONFLICT.value() : 418;
+      }
+    }
+
+    @Test
+    @DisplayName("The body is written with them, by the thread that ran the task")
+    void theBodyIsWrittenWithThem() throws Exception {
+      handleThenSettle(TracedBody::new);
+
+      assertThat(mockResponse.getContentAsString()).isEqualTo("{\"traceId\":\"req-7\"}");
+    }
+
+    @Test
+    @DisplayName("A failure declares its status with them, on the thread that ran the task")
+    void aFailureDeclaresItsStatusWithThem() throws Exception {
+      handleThenSettle(
+          () -> {
+            throw new TracedFailure();
+          });
+
+      assertThat(mockResponse.getStatus()).isEqualTo(HttpStatus.CONFLICT.value());
+    }
+
+    @Test
+    @DisplayName("The timeout still writes 504 and interrupts a task that carries them")
+    void theTimeoutInterruptsATaskThatCarriesThem() throws Exception {
+      CountDownLatch started = new CountDownLatch(1);
+      CompletableFuture<String> onInterrupt = new CompletableFuture<>();
+
+      handleWithTraceId(
+          Path.vtask(
+              () -> {
+                started.countDown();
+                try {
+                  Thread.sleep(5000);
+                  return "too late";
+                } catch (InterruptedException e) {
+                  onInterrupt.complete(RequestContext.TRACE_ID.orElse("unbound"));
+                  throw e;
+                }
+              }));
+      assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+      asyncWebRequest.onTimeout(new AsyncEvent(mockRequest.getAsyncContext()));
+
+      assertThat(mockResponse.getStatus()).isEqualTo(HttpStatus.GATEWAY_TIMEOUT.value());
+      assertThat(onInterrupt.get(5, TimeUnit.SECONDS)).isEqualTo("req-7");
+    }
+
+    @Test
+    @DisplayName("A task that returns null fails as it does when run on its own")
+    void aNullResultKeepsItsMessage() {
+      VTask<String> returnsNull = () -> null;
+
+      assertThatThrownBy(() -> RequestKeys.carriedInto(returnsNull).run())
+          .isInstanceOf(NullPointerException.class)
+          .hasMessage("the task returned null, and a VTask always gives a value");
+    }
+
+    /** Holds the task until the handler has returned, so the request's thread cannot write. */
+    private void handleThenSettle(Callable<Object> result) throws Exception {
+      CountDownLatch handled = new CountDownLatch(1);
+      handleWithTraceId(
+          Path.vtask(
+              () -> {
+                if (!handled.await(5, TimeUnit.SECONDS)) {
+                  throw new IllegalStateException("the handler did not return");
+                }
+                return result.call();
+              }));
+      handled.countDown();
+      await()
+          .atMost(Duration.ofSeconds(5))
+          .until(() -> WebAsyncUtils.getAsyncManager(webRequest).hasConcurrentResult());
+    }
+
+    private void handleWithTraceId(VTaskPath<?> path) throws Exception {
+      ScopedValue.where(RequestContext.TRACE_ID, "req-7")
+          .call(
+              () -> {
+                handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+                return mavContainer;
+              });
     }
   }
 }

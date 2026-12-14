@@ -451,10 +451,10 @@ VTask<ValidationResult> validatePaymentMethod(Order order) {
 └──────────────────────────────────────────────────────────────────────┘
 ```
 
-On an `IOPath`, a `VTaskPath` or a `VResultPath`, a retry, a bulkhead, a timeout and a circuit breaker run their work on the thread that runs the path, so they see its user too.
+On an `IOPath`, a `VTaskPath` or a `VResultPath`, a retry, a bulkhead, a timeout and a circuit breaker run their work on the thread that runs the path, so they see its user too. When a controller returns a `VTaskPath` or a `VStreamPath`, the Spring Boot starter runs it on another thread and [carries the user onto it](context_request.md#a-controller-that-returns-a-path).
 
 ~~~admonish warning title="Threads that see no user"
-`runAsync`, `detachOnCancel` and an `IOPath`'s parallel operators run their work on a thread that nothing carries the keys to. [Integration with VTask and Scope](context_request.md#integration-with-vtask-and-scope) lists these operators. When a controller returns a `VTaskPath` or a `VStreamPath`, the Spring Boot starter runs it on such a thread too. [A controller that returns a path](context_request.md#a-controller-that-returns-a-path) shows how to carry the keys onto it.
+`runAsync`, `detachOnCancel`, an `IOPath`'s parallel operators and a `VStreamPath`'s `parEvalMapUnordered` run their work on a thread that nothing carries the keys to. [Integration with VTask and Scope](context_request.md#integration-with-vtask-and-scope) lists the Path operators, and [Which threads see a binding](../monads/context_scoped.md#which-threads-see-a-binding) the stream ones.
 
 A `requireRole` there fails with a `NoSuchElementException`, not an `UnauthorisedException`, so the call is refused with an error rather than a 403. Code that asks `isBound()` first gets no such warning: the [HTTP client](#token-propagation-to-downstream-services) sends no token, and the [audit log](#audit-logging-with-security-context) names the user `unknown`.
 ~~~

@@ -457,11 +457,15 @@ public VTaskPath<User> getUser(@PathVariable String id) {
 
 The handler:
 1. Checks if return type is `VTaskPath`
-2. Calls `VTask.runAsync()` to execute on a virtual thread
+2. Runs the task on a virtual thread, with the request's registered `ScopedValue` keys bound there
 3. Wraps result in a Spring `DeferredResult` with configurable timeout
 4. On success: writes JSON with HTTP 200
 5. On failure: writes error JSON with configured status code
 6. On timeout: writes HTTP 504 and interrupts the task, without waiting for it to stop
+
+`RequestContext` and `SecurityContext`, in `org.higherkindedj.hkt.context`, register their keys, so a
+servlet filter that binds them reaches the path. Register a key of your own with
+`ContextPropagation.register`. A plain `ThreadLocal` does not cross.
 
 ### Virtual Thread SSE Streaming with VStreamPath
 
@@ -475,7 +479,7 @@ public VStreamPath<User> streamUsers() {
 
 The handler:
 1. Checks if return type is `VStreamPath`
-2. Runs the stream on a virtual thread
+2. Runs the stream on a virtual thread, with the request's registered `ScopedValue` keys bound there
 3. Emits each element as an SSE `data:` event with JSON payload
 4. Sends a completion or error event when the stream ends
 

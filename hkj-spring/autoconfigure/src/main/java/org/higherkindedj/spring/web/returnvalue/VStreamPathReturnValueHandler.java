@@ -80,6 +80,13 @@ import tools.jackson.databind.json.JsonMapper;
  * }
  * }</pre>
  *
+ * <p>The stream reads each {@link ScopedValue} key registered with {@link
+ * org.higherkindedj.hkt.propagation.ContextPropagation#register} as the request's thread has it
+ * bound, such as the {@code RequestContext} and {@code SecurityContext} keys a servlet filter
+ * binds. So does code that runs while its events are written. Every other key, and a plain {@link
+ * ThreadLocal}, stays on that thread. Work the stream puts on a thread of its own, as {@code
+ * parEvalMapUnordered} does, sees no key.
+ *
  * @see VStreamPath
  * @see org.higherkindedj.hkt.vstream.VStream
  */
@@ -196,10 +203,9 @@ public class VStreamPathReturnValueHandler
     WebAsyncUtils.getAsyncManager(webRequest)
         .startDeferredResultProcessing(deferredResult, mavContainer);
 
-    // Execute the VStream on a virtual thread, pulling elements and writing SSE events
-    Thread.ofVirtual()
-        .name("hkj-vstream-handler")
-        .start(
+    // Pulls the elements and writes the SSE events
+    VTask<Unit> streaming =
+        VTask.exec(
             () -> {
               AtomicLong elementCount = new AtomicLong(0);
               // The rest of the stream not yet read, closed on the way out so a timeout, an abort,
@@ -332,6 +338,7 @@ public class VStreamPathReturnValueHandler
                 }
               }
             });
+    Thread.ofVirtual().name("hkj-vstream-handler").start(RequestKeys.carriedInto(streaming)::run);
   }
 
   /**

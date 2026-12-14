@@ -462,6 +462,20 @@ public VTaskPath<Either<DomainError, User>> getUserVTask(@PathVariable String id
 }
 ```
 
+The path runs on a virtual thread, not the request's. The starter carries the registered `ScopedValue`
+keys onto it, so the path's steps, and the tasks `Par` and `Scope` fork for it, read what a servlet
+filter bound to `RequestContext.TRACE_ID` or `SecurityContext.PRINCIPAL` (both in
+`org.higherkindedj.hkt.context`). A returned `VStreamPath` follows the same rule.
+
+- Register a key of your own with `ContextPropagation.register(KEY)`, in
+  `org.higherkindedj.hkt.propagation`. An unregistered key reads as unbound in the path.
+- Work under `detachOnCancel`, `parEvalMapUnordered` or `VStreamPar.merge` loses the keys: read the key
+  in an earlier step and bind it again inside that work.
+- A plain `ThreadLocal` does not cross. That includes the logging MDC and, by default, Spring Security's
+  `SecurityContextHolder`. Read it in the controller method, before building the path.
+- A returned `IOPath` or `FreePath` runs on the request's thread. Nothing is carried to a
+  `CompletableFuturePath`, whose work has already started.
+
 ### VStreamPath: Server-Sent Events
 
 <!-- verify -->
