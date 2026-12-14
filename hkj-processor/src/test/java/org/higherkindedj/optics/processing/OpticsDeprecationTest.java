@@ -18,10 +18,15 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import javax.annotation.processing.Processor;
 import javax.tools.Diagnostic;
 import javax.tools.JavaFileObject;
+import org.higherkindedj.optics.processing.effect.EffectAlgebraProcessor;
+import org.higherkindedj.optics.processing.effect.PathProcessor;
+import org.higherkindedj.optics.processing.effect.PathSourceProcessor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.io.TempDir;
@@ -281,8 +286,146 @@ class OpticsDeprecationTest {
       return Stream.of(shape.fromAJar(), shape.alongside());
     }
 
+    /**
+     * A source of {@code com.example} with the legacy mark on {@code element} where that is the one
+     * named, importing what the effect annotations' fixtures name.
+     */
+    private static String effectSource(String legacyOn, String source) {
+      return """
+          package com.example;
+
+          import java.util.Optional;
+          import java.util.function.Function;
+          import org.higherkindedj.hkt.TypeArity;
+          import org.higherkindedj.hkt.Unit;
+          import org.higherkindedj.hkt.WitnessArity;
+          import org.higherkindedj.hkt.effect.annotation.*;
+
+          """
+          + source.replace("<" + legacyOn + ">", "LEGACY").replaceAll("<[a-z ]+>", "");
+    }
+
+    private static Stream<Shape> effects(
+        String label, Supplier<Processor> processor, List<String> elements, String... sources) {
+      return elements.stream()
+          .map(
+              legacyOn ->
+                  new Shape(
+                      label + legacyOn,
+                      processor,
+                      false,
+                      IntStream.range(0, sources.length / 2)
+                          .boxed()
+                          .collect(
+                              Collectors.toUnmodifiableMap(
+                                  at -> "com.example." + sources[2 * at],
+                                  at -> effectSource(legacyOn, sources[2 * at + 1]))),
+                      Map.of()));
+    }
+
+    private static Stream<Shape> bridges() {
+      return effects(
+          "Path bridge over a deprecated ",
+          PathProcessor::new,
+          List.of(
+              "interface",
+              "method",
+              "return type",
+              "parameter type",
+              "thrown type",
+              "bound of the interface",
+              "bound of the method",
+              "type argument of a generic base"),
+          "Found",
+          "<return type>\npublic record Found() {}\n",
+          "Key",
+          "<parameter type>\npublic record Key() {}\n",
+          "Refused",
+          "<thrown type>\npublic class Refused extends RuntimeException {}\n",
+          "Region",
+          "<bound of the interface>\npublic interface Region {}\n",
+          "Shape",
+          "<bound of the method>\npublic interface Shape {}\n",
+          "Item",
+          "<type argument of a generic base>\npublic record Item() {}\n",
+          "Base",
+          """
+          public interface Base<T> {
+            @PathVia
+            Optional<T> first();
+          }
+          """,
+          "Service",
+          """
+          <interface>
+          @GeneratePathBridge
+          public interface Service<R extends Region> extends Base<Item> {
+            @PathVia
+            Optional<Found> find(Key key) throws Refused;
+
+            @PathVia
+            <S extends Shape> Optional<S> shaped(S like);
+
+            <method>
+            @PathVia
+            Optional<String> named(R region);
+          }
+          """);
+    }
+
+    private static Stream<Shape> algebras() {
+      return effects(
+          "Effect algebra over a deprecated ",
+          EffectAlgebraProcessor::new,
+          List.of("algebra", "map method", "operation", "operation constructor", "component type"),
+          "Line",
+          "<component type>\npublic record Line() {}\n",
+          "Console",
+          """
+          <algebra>
+          @EffectAlgebra
+          public sealed interface Console<A> permits Console.Print {
+            <map method>
+            <B> Console<B> mapK(Function<? super A, ? extends B> f);
+
+            <operation>
+            record Print<A>(Line line, Function<Unit, A> k) implements Console<A> {
+              <operation constructor>
+              public Print {}
+
+              @Override
+              public <B> Console<B> mapK(Function<? super A, ? extends B> f) {
+                return new Print<>(line, k.andThen(f));
+              }
+            }
+          }
+          """);
+    }
+
+    private static Stream<Shape> pathSources() {
+      return effects(
+          "Path over a deprecated ",
+          PathSourceProcessor::new,
+          List.of("witness", "error type"),
+          "Trouble",
+          "<error type>\npublic record Trouble() {}\n",
+          "Marker",
+          "<witness>\npublic final class Marker implements WitnessArity<TypeArity.Unary> {}\n",
+          "Api",
+          """
+          @PathSource(
+              witness = Marker.class,
+              errorType = Trouble.class,
+              capability = PathSource.Capability.RECOVERABLE)
+          public interface Api<A> {}
+          """);
+    }
+
     static Stream<Shape> shapes() {
       return Stream.of(
+              bridges(),
+              algebras(),
+              pathSources(),
               Stream.of(
                   new Shape(
                       "Prisms over a deprecated permitted subtype",
