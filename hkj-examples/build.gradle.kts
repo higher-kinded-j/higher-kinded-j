@@ -427,3 +427,24 @@ tasks.register("tutorialProgress") {
         println("     to focus on a single journey.")
     }
 }
+
+// Runs ParallelSmoke as an application would: from the jars, with no JVM flag, on the build's
+// JDK or on the one -PtestJdk names.
+// Usage: ./gradlew :hkj-examples:consumerSmoke -PtestJdk=27
+tasks.register<JavaExec>("consumerSmoke") {
+    description = "Runs each kind of parallel operation once from the built jars, with no JVM flag"
+    group = "verification"
+    mainClass.set("org.higherkindedj.example.smoke.ParallelSmoke")
+    classpath = files(tasks.jar) + configurations.runtimeClasspath.get()
+    val testJdk = providers.gradleProperty("testJdk").map { it.toInt() }
+    javaLauncher.set(
+        javaToolchains.launcherFor {
+            languageVersion.set(testJdk.map { JavaLanguageVersion.of(it) }.orElse(java.toolchain.languageVersion))
+        }
+    )
+    doFirst {
+        check(allJvmArgs.none { it == "--enable-preview" }) {
+            "consumerSmoke must run with no preview flag, but its JVM arguments hold --enable-preview"
+        }
+    }
+}

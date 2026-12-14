@@ -30,6 +30,7 @@ jobs:
         with:
           java-version: '25'
           distribution: 'temurin'
+          check-latest: true # the newest JDK 25 update, not the one the runner image has cached
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v6

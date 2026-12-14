@@ -20,7 +20,6 @@ class KindValueNarrowCheckerTest {
     return javac()
         .withOptions(
             "-Xplugin:HKJChecker" + (pluginArgs.isEmpty() ? "" : " " + pluginArgs),
-            "--enable-preview",
             "--release",
             "25")
         .compile(source);

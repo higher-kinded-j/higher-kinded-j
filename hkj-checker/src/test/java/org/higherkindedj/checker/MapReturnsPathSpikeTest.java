@@ -24,7 +24,7 @@ class MapReturnsPathSpikeTest {
   void mapReturningPath_compilesSilently() {
     Compilation c =
         javac()
-            .withOptions("--enable-preview", "--release", "25")
+            .withOptions("--release", "25")
             .compile(
                 JavaFileObjects.forSourceString(
                     "test.M1",

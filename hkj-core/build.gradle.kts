@@ -64,6 +64,10 @@ require(scopeEngine == null || scopeEngine == "structured") {
   "-PscopeEngine=$scopeEngine names no engine: give structured, or leave the property out"
 }
 val structuredEngine = scopeEngine == "structured"
+val testJdk = providers.gradleProperty("testJdk").orNull
+require(!structuredEngine || testJdk == null || testJdk == "25") {
+  "-PscopeEngine=structured runs on JDK 25 alone, so it cannot be combined with -PtestJdk=$testJdk"
+}
 if (structuredEngine) {
   dependencies { testRuntimeOnly(project(":hkj-structured-jdk25")) }
 }

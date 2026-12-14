@@ -26,7 +26,7 @@ class KindValueSpikeTest {
   void valueOnKind_isCompileError() {
     Compilation c =
         javac()
-            .withOptions("--enable-preview", "--release", "25")
+            .withOptions("--release", "25")
             .compile(
                 JavaFileObjects.forSourceString(
                     "test.K1",

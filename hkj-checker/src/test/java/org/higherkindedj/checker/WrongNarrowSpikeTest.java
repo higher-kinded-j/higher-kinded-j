@@ -34,7 +34,7 @@ class WrongNarrowSpikeTest {
 
   private Compilation javacOnly(String name, String body) {
     return javac()
-        .withOptions("--enable-preview", "--release", "25")
+        .withOptions("--release", "25")
         .compile(JavaFileObjects.forSourceString(name, body));
   }
 

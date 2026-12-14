@@ -28,8 +28,7 @@ class WitnessArityDetectorSpikeTest {
   private List<String> observe(String name, String body) {
     Compilation c =
         javac()
-            .withOptions(
-                "-Xplugin:HKJWitnessArityDetectorSpike", "--enable-preview", "--release", "25")
+            .withOptions("-Xplugin:HKJWitnessArityDetectorSpike", "--release", "25")
             .compile(JavaFileObjects.forSourceString(name, body));
     System.out.println("=== " + name + " (" + c.status() + ") ===");
     WitnessArityDetectorSpikeProbe.OBSERVATIONS.forEach(o -> System.out.println("  " + o));

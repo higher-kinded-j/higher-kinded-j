@@ -34,7 +34,7 @@ class TransformerInferenceSpikeTest {
   void fromEither_unconstrainedL_compiles() {
     Compilation c =
         javac()
-            .withOptions("--enable-preview", "--release", "25")
+            .withOptions("--release", "25")
             .compile(
                 JavaFileObjects.forSourceString(
                     "test.T4",
