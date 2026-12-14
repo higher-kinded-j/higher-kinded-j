@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.fail;
 
 import java.io.IOException;
+import java.io.StringWriter;
 import java.io.UncheckedIOException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -398,6 +399,7 @@ class BookSnippetVerificationTest {
   private static DiagnosticCollector<JavaFileObject> compile(String slug, String source) {
     JavaCompiler javac = ToolProvider.getSystemJavaCompiler();
     DiagnosticCollector<JavaFileObject> diagnostics = new DiagnosticCollector<>();
+    StringWriter output = new StringWriter();
 
     try (StandardJavaFileManager files =
         javac.getStandardFileManager(diagnostics, Locale.ROOT, StandardCharsets.UTF_8)) {
@@ -427,18 +429,26 @@ class BookSnippetVerificationTest {
         options.add(PROCESSOR_PATH);
       }
 
+      boolean succeeded;
       try {
-        javac
-            .getTask(
-                null,
-                files,
-                diagnostics,
-                options,
-                null,
-                List.of(new InMemorySource("bookverify." + slug, source)))
-            .call();
+        succeeded =
+            javac
+                .getTask(
+                    output,
+                    files,
+                    diagnostics,
+                    options,
+                    null,
+                    List.of(new InMemorySource("bookverify." + slug, source)))
+                .call();
       } finally {
         deleteRecursively(out);
+      }
+      // javac reports no diagnostic for a crash of its own, which would pass the snippet as clean.
+      if (!succeeded
+          && diagnostics.getDiagnostics().stream()
+              .noneMatch(diagnostic -> diagnostic.getKind() == Diagnostic.Kind.ERROR)) {
+        fail("javac failed on " + slug + " and reported no error. It printed:\n" + output);
       }
       return diagnostics;
     } catch (IOException e) {
