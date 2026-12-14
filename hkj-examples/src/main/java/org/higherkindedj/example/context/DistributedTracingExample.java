@@ -13,6 +13,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicLong;
 import org.higherkindedj.hkt.context.RequestContext;
 import org.higherkindedj.hkt.context.SecurityContext;
+import org.higherkindedj.hkt.propagation.ContextPropagation;
 import org.higherkindedj.hkt.trymonad.Try;
 import org.higherkindedj.hkt.vtask.Scope;
 import org.higherkindedj.hkt.vtask.VTask;
@@ -284,6 +285,11 @@ public class DistributedTracingExample {
 
   private static final ScopedValue<String> CURRENT_SPAN_ID = ScopedValue.newInstance();
   private static final ScopedValue<String> PARENT_SPAN_ID = ScopedValue.newInstance();
+
+  static {
+    // The service calls are forked, and each fork reads the span it was forked from
+    ContextPropagation.register(CURRENT_SPAN_ID, PARENT_SPAN_ID);
+  }
 
   private static String generateSpanId() {
     return "span-" + spanCounter.getAndIncrement();

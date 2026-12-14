@@ -2,7 +2,7 @@
  * AssertJ assertion helpers for Higher-Kinded-J types.
  *
  * <p>Consumers can pull in every assertion in one line with Java 25's module-import syntax (JEP
- * 511, requires {@code --enable-preview}):
+ * 511):
  *
  * <pre>{@code
  * import module org.higherkindedj.test;

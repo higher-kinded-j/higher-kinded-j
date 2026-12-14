@@ -38,8 +38,8 @@ import org.higherkindedj.hkt.util.validation.Validation;
  *       when explicitly run.
  *   <li><b>Virtual Threads:</b> {@link #runAsync()}, {@link Par} and {@link Scope} execute tasks on
  *       virtual threads, enabling millions of concurrent tasks with minimal memory overhead.
- *   <li><b>Structured Concurrency:</b> {@link Par} and {@link Scope} use Java 25's {@code
- *       StructuredTaskScope} for proper cancellation and error propagation.
+ *   <li><b>Structured Concurrency:</b> {@link Par} and {@link Scope} fork tasks into a scope that
+ *       cancels the rest when one fails, and that none outlives.
  *   <li><b>Composability:</b> {@code VTask} operations can be easily chained using {@link
  *       #map(Function)}, {@link #flatMap(Function)}, and other combinators.
  *   <li><b>HKT Integration:</b> {@code VTask<A>} directly extends {@link VTaskKind VTaskKind<A>},
@@ -89,7 +89,7 @@ public interface VTask<A> extends VTaskKind<A> {
   A execute() throws Throwable;
 
   /**
-   * Returns this VTask as a {@link Callable} for use with {@code StructuredTaskScope.fork()}.
+   * Returns this VTask as a {@link Callable} for a scope to fork.
    *
    * <p>The callable throws whatever {@link #execute()} throws, unchanged. That includes a {@link
    * Throwable} that is neither an {@link Exception} nor an {@link Error}, which {@code

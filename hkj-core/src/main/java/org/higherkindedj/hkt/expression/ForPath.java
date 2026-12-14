@@ -534,8 +534,7 @@ public final class ForPath {
    * Combines two independent VTaskPath computations using true parallel execution.
    *
    * <p>Unlike other path types which use sequential applicative semantics, VTaskPath {@code par()}
-   * methods use {@link Par#map2} to execute both computations concurrently on virtual threads via
-   * {@code StructuredTaskScope}.
+   * methods use {@link Par#map2} to execute both computations concurrently on virtual threads.
    *
    * @param a the first computation
    * @param b the second computation

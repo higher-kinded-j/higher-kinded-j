@@ -68,7 +68,7 @@ public class VTaskParBenchmark {
   /**
    * Parallel zip of two tasks.
    *
-   * <p>Measures overhead of StructuredTaskScope for parallel execution.
+   * <p>Measures the overhead of a structured scope for parallel execution.
    */
   @Benchmark
   public Par.Tuple2<Integer, Integer> zipTwoTasks() {

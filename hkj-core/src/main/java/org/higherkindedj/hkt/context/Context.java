@@ -24,16 +24,18 @@ import org.higherkindedj.hkt.vtask.internal.Interrupts;
  *
  * <p>{@code Context<R, A>} is the functional interface for working with Java's {@link ScopedValue}
  * API in a composable way. It enables context propagation patterns that work correctly with virtual
- * threads and structured concurrency, where child threads automatically inherit scoped value
- * bindings from their parent.
+ * threads and structured concurrency, where a task forked by {@code Par} or {@code Scope} sees its
+ * parent's binding of each key registered with {@link
+ * org.higherkindedj.hkt.propagation.ContextPropagation#register}.
  *
  * <p><b>Key Characteristics:</b>
  *
  * <ul>
  *   <li><b>Scoped Value Access:</b> Reads from thread-scoped {@link ScopedValue} containers rather
  *       than requiring explicit parameter passing.
- *   <li><b>Thread Inheritance:</b> Values bound in a parent thread are automatically visible to
- *       child virtual threads forked within the same scope.
+ *   <li><b>Thread Inheritance:</b> A value bound in a parent thread is visible to the tasks {@code
+ *       Par} and {@code Scope} fork from it, for a registered key. The request and security
+ *       contexts register theirs; register a key of your own once, where you declare it.
  *   <li><b>Composability:</b> Supports {@link #map(Function)}, {@link #flatMap(Function)}, and
  *       other functional composition methods.
  *   <li><b>HKT Integration:</b> Implements {@link ContextKind} for use with Higher-Kinded-J type

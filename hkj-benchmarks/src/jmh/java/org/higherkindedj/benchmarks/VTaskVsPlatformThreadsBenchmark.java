@@ -101,7 +101,7 @@ public class VTaskVsPlatformThreadsBenchmark {
   /**
    * VTask with Par.all for parallel execution of CPU-bound work.
    *
-   * <p>Uses StructuredTaskScope internally for structured concurrency.
+   * <p>Forks its tasks into one structured scope.
    */
   @Benchmark
   public List<Integer> vtask_parAll() {

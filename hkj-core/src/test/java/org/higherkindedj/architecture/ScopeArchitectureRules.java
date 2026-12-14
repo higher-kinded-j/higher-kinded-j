@@ -202,7 +202,7 @@ class ScopeArchitectureRules {
   /**
    * ScopeJoiner must provide access to underlying joiner.
    *
-   * <p>The joiner() method provides access to Java's native Joiner for interoperability.
+   * <p>The joiner() method gives an engine the joiner for one run of a scope.
    */
   @Test
   @DisplayName("ScopeJoiner must have joiner() accessor")

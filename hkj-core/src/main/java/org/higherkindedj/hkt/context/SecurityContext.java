@@ -7,6 +7,7 @@ import java.util.Objects;
 import java.util.Set;
 import org.higherkindedj.hkt.Unit;
 import org.higherkindedj.hkt.maybe.Maybe;
+import org.higherkindedj.hkt.propagation.ContextPropagation;
 
 /**
  * Pre-defined {@link ScopedValue} instances for security context values and helper methods for
@@ -95,6 +96,11 @@ public final class SecurityContext {
    * <p>Links requests to a user session for audit logging and session management.
    */
   public static final ScopedValue<String> SESSION_ID = ScopedValue.newInstance();
+
+  static {
+    // A task forked by Par or Scope sees these keys as the forking thread has them bound
+    ContextPropagation.register(PRINCIPAL, ROLES, PERMISSIONS, AUTH_TOKEN, SESSION_ID);
+  }
 
   // ===== AUTHENTICATION CHECKS =====
 

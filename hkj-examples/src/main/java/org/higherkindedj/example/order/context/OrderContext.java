@@ -8,6 +8,7 @@ import java.time.Instant;
 import java.util.Set;
 import java.util.UUID;
 import org.higherkindedj.hkt.context.Context;
+import org.higherkindedj.hkt.propagation.ContextPropagation;
 
 /**
  * ScopedValue keys for order workflow context propagation.
@@ -22,9 +23,9 @@ import org.higherkindedj.hkt.context.Context;
  *   <li><b>ROLES</b> - Authorisation roles for feature access
  * </ul>
  *
- * <p>These scoped values automatically propagate to child virtual threads when using structured
- * concurrency with {@link org.higherkindedj.hkt.vtask.Scope}, enabling consistent context access
- * across parallel operations.
+ * <p>The class registers each key with {@link ContextPropagation}, so the tasks that {@link
+ * org.higherkindedj.hkt.vtask.Scope} forks see the forking thread's binding of it, for consistent
+ * context access across parallel operations.
  *
  * <h2>Usage Example</h2>
  *
@@ -94,6 +95,10 @@ public final class OrderContext {
    * <p>Used for feature access control (e.g., premium features, admin operations).
    */
   public static final ScopedValue<Set<String>> ROLES = ScopedValue.newInstance();
+
+  static {
+    ContextPropagation.register(TRACE_ID, TENANT_ID, DEADLINE, REQUEST_TIME, PRINCIPAL, ROLES);
+  }
 
   // ==================== Utility Methods ====================
 

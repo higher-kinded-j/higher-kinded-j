@@ -28,6 +28,8 @@ include(
     "hkj-openrewrite",
     "hkj-checker",
     "hkj-bom",
+    // Opt-in: the StructuredTaskScope engine, built with JDK 25 preview features
+    "hkj-structured-jdk25",
     // Plugin modules (under plugins/ directory)
     "hkj-gradle-plugin",
     "hkj-maven-plugin",
