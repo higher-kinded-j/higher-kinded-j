@@ -252,9 +252,9 @@ The plugin automatically adds `hkj-core`, annotation processors and compile-time
 
 The plugin writes `<annotationProcessorPaths>` into every compiler execution, which replaces javac's processor discovery, so list any other processor, such as Lombok, there too. A build that names its processors in `<annotationProcessors>` gets HKJ's added to that list while `<version>` is unset or names the plugin's own release, and no HKJ processor on the path is pinned to another. Otherwise list them yourself: they are the names in that release's `hkj-processor` jar, under `META-INF/services/javax.annotation.processing.Processor`. Run diagnostics with `mvn hkj:diagnostics` or install skills with `mvn hkj:install-skills`.
 
-The plugin sets the compiler's `<release>` to 25 only when the build names none, so a build that names a lower one must raise it: `hkj-core` is compiled for Java 25.
+Without `preview`, the plugin sets the compiler's `<release>` to 25 only when the build names none, so a build that names a lower one must raise it: `hkj-core` is compiled for Java 25.
 
-`<preview>true</preview>` is the Maven form of [Opting In to the Preview Engine](#preview-engine). It adds `hkj-structured-jdk25`, sets the compiler's release to 25 with `<enablePreview>`, and adds `--enable-preview` to surefire's `argLine`. Maven itself must then run on JDK 25, or the build stops with a message that says so, unless the build names its own compiler JDK through a toolchain or the compiler's forked `<executable>`. The tests then need JDK 25 too, through the same toolchain or surefire's `<jvm>`. `mvn hkj:diagnostics` prints the engine as `Scope engine`.
+`<preview>true</preview>` is the Maven form of [Opting In to the Preview Engine](#preview-engine). It adds `hkj-structured-jdk25`, sets the compiler's release to 25 with `<enablePreview>`, in place of a release the build names, and adds `--enable-preview` to surefire's `argLine`. Maven itself must then run on JDK 25, or the build stops with a message that says so, unless the build names its own compiler JDK through a toolchain or the compiler's forked `<executable>`. The tests then need JDK 25 too, through the same toolchain or surefire's `<jvm>`. `mvn hkj:diagnostics` prints the engine as `Scope engine`.
 
 ### Manual Maven Setup
 

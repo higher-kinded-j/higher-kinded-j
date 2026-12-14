@@ -42,7 +42,7 @@
                     <type>java.lang.Boolean</type>
                     <required>false</required>
                     <editable>true</editable>
-                    <description>Whether to run Par and Scope on JDK 25's preview StructuredTaskScope: adds hkj-structured-jdk25 and --enable-preview, and needs JDK 25 (default: false)</description>
+                    <description>Whether to run Par and Scope on JDK 25's preview StructuredTaskScope: adds hkj-structured-jdk25 and --enable-preview, and needs JDK 25. Set it in the plugin's own configuration, not an execution's (default: false)</description>
                 </parameter>
                 <parameter>
                     <name>spring</name>
@@ -110,7 +110,7 @@
                     <type>java.lang.Boolean</type>
                     <required>false</required>
                     <editable>true</editable>
-                    <description>Whether to run Par and Scope on JDK 25's preview StructuredTaskScope: adds hkj-structured-jdk25 and --enable-preview, and needs JDK 25 (default: false)</description>
+                    <description>Whether to run Par and Scope on JDK 25's preview StructuredTaskScope: adds hkj-structured-jdk25 and --enable-preview, and needs JDK 25. Set it in the plugin's own configuration, not an execution's (default: false)</description>
                 </parameter>
                 <parameter>
                     <name>spring</name>

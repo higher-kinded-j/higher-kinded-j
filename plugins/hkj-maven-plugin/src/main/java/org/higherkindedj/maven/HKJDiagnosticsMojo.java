@@ -106,7 +106,6 @@ public class HKJDiagnosticsMojo extends AbstractHKJMojo {
             dep ->
                 GROUP_ID.equals(dep.getGroupId())
                     && HKJLifecycleParticipant.STRUCTURED_MODULE.equals(dep.getArtifactId())
-                    && !"test".equals(dep.getScope())
-                    && !"provided".equals(dep.getScope()));
+                    && HKJLifecycleParticipant.reachesTheRunClassPath(dep));
   }
 }

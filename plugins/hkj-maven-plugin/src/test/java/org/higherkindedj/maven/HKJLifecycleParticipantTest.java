@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
+import java.util.Properties;
 import org.apache.maven.MavenExecutionException;
 import org.apache.maven.model.Build;
 import org.apache.maven.model.Dependency;
@@ -959,6 +960,49 @@ class HKJLifecycleParticipantTest {
     }
 
     @Test
+    @DisplayName("a compiler names its own JDK through the maven.compiler properties too")
+    void namesItsOwnJdk_whenPropertiesDo() {
+      MavenProject fromProperties = Sessions.project(root);
+      fromProperties.getProperties().setProperty("maven.compiler.executable", "/jdk25/bin/javac");
+      assertThat(HKJLifecycleParticipant.choosesItsOwnJdk(fromProperties)).isFalse();
+      fromProperties.getProperties().setProperty("maven.compiler.fork", "true");
+      assertThat(HKJLifecycleParticipant.choosesItsOwnJdk(fromProperties)).isTrue();
+
+      // The command line's properties count, and the configuration wins over a property
+      Properties commandLine = new Properties();
+      commandLine.setProperty("maven.compiler.fork", "true");
+      commandLine.setProperty("maven.compiler.executable", "/jdk25/bin/javac");
+      assertThat(HKJLifecycleParticipant.choosesItsOwnJdk(Sessions.project(root), commandLine))
+          .isTrue();
+      assertThat(
+              HKJLifecycleParticipant.choosesItsOwnJdk(
+                  withCompiler(configuration("fork", "false")), commandLine))
+          .isFalse();
+      assertThat(
+              HKJLifecycleParticipant.choosesItsOwnJdk(
+                  withCompiler(configuration("executable", "/jdk25/bin/javac")), commandLine))
+          .isTrue();
+    }
+
+    @Test
+    @DisplayName("preview keeps a module the build declares in a narrower scope, as it is")
+    void keepsANarrowerDeclaration_whenPreviewIsOn() {
+      MavenProject own = Sessions.project(root);
+      Dependency testOnly = new Dependency();
+      testOnly.setGroupId("io.github.higher-kinded-j");
+      testOnly.setArtifactId("hkj-structured-jdk25");
+      testOnly.setVersion("0.3.7");
+      testOnly.setScope("test");
+      own.getDependencies().add(testOnly);
+
+      participant.configureDependencies(
+          own, new HKJConfiguration("0.3.7", true, false, false, true));
+
+      assertThat(hkjArtifacts(own)).contains("hkj-structured-jdk25:0.3.7:test");
+      assertThat(HKJDiagnosticsMojo.declaresStructuredModule(own)).isFalse();
+    }
+
+    @Test
     @DisplayName("a compiler execution that names its own JDK counts, as the plugin's does")
     void namesItsOwnJdk_whenAnExecutionDoes() {
       PluginExecution compile = execution("default-compile");
@@ -981,6 +1025,11 @@ class HKJLifecycleParticipantTest {
       assertThat(HKJDiagnosticsMojo.declaresStructuredModule(project)).isFalse();
       testOnly.setScope("provided");
       assertThat(HKJDiagnosticsMojo.declaresStructuredModule(project)).isFalse();
+      testOnly.setScope("system");
+      assertThat(HKJDiagnosticsMojo.declaresStructuredModule(project)).isFalse();
+      testOnly.setScope("runtime");
+      assertThat(HKJDiagnosticsMojo.declaresStructuredModule(project)).isTrue();
+      testOnly.setScope("test");
 
       MavenProject withPreview = Sessions.project(root);
       participant.configureDependencies(

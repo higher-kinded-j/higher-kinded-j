@@ -13,6 +13,7 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Properties;
 import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
 import javax.inject.Named;
@@ -103,7 +104,7 @@ public class HKJLifecycleParticipant extends AbstractMavenLifecycleParticipant {
       HKJConfiguration config;
       try {
         config = HKJConfiguration.fromPlugin(hkjPlugin.get());
-        if (!config.preview() || !choosesItsOwnJdk(project)) {
+        if (!config.preview() || !choosesItsOwnJdk(project, session.getUserProperties())) {
           requirePreviewJdk(config, jdk);
         } else if (jdk != PREVIEW_JDK) {
           log.info(
@@ -234,6 +235,7 @@ public class HKJLifecycleParticipant extends AbstractMavenLifecycleParticipant {
     }
 
     if (config.preview()) {
+      warnIfTheModuleStopsShortOfTheRunClassPath(project);
       addDependency(project, STRUCTURED_MODULE, config.version(), "compile");
     }
 
@@ -275,27 +277,72 @@ public class HKJLifecycleParticipant extends AbstractMavenLifecycleParticipant {
    * judged.
    */
   static boolean choosesItsOwnJdk(MavenProject project) {
+    return choosesItsOwnJdk(project, new Properties());
+  }
+
+  /**
+   * As {@link #choosesItsOwnJdk(MavenProject)}, also reading the properties given on the command
+   * line. The compiler takes {@code fork} and {@code executable} from {@code maven.compiler.fork}
+   * and {@code maven.compiler.executable} where its configuration names neither.
+   */
+  static boolean choosesItsOwnJdk(MavenProject project, Properties userProperties) {
     if (findPlugin(project, TOOLCHAINS_PLUGIN_KEY).isPresent()) {
       return true;
     }
+    UnaryOperator<String> property =
+        name -> userProperties.getProperty(name, project.getProperties().getProperty(name));
     // An execution reads its own configuration, into which Maven has merged the plugin's
-    return findPlugin(project, COMPILER_PLUGIN_KEY).stream()
-        .flatMap(
-            compiler ->
-                Stream.concat(
-                    Stream.of(compiler.getConfiguration()),
-                    compiler.getExecutions().stream().map(PluginExecution::getConfiguration)))
-        .filter(Xpp3Dom.class::isInstance)
-        .map(Xpp3Dom.class::cast)
-        .anyMatch(HKJLifecycleParticipant::namesACompilerJdk);
+    List<Xpp3Dom> configurations =
+        findPlugin(project, COMPILER_PLUGIN_KEY).stream()
+            .flatMap(
+                compiler ->
+                    Stream.concat(
+                        Stream.of(compiler.getConfiguration()),
+                        compiler.getExecutions().stream().map(PluginExecution::getConfiguration)))
+            .filter(Xpp3Dom.class::isInstance)
+            .map(Xpp3Dom.class::cast)
+            .toList();
+    // A compiler with no configuration still reads the properties
+    return configurations.isEmpty()
+        ? namesACompilerJdk(new Xpp3Dom("configuration"), property)
+        : configurations.stream().anyMatch(node -> namesACompilerJdk(node, property));
   }
 
   // The compiler uses an executable only when it forks
-  private static boolean namesACompilerJdk(Xpp3Dom node) {
+  private static boolean namesACompilerJdk(Xpp3Dom node, UnaryOperator<String> property) {
     return node.getChild("jdkToolchain") != null
-        || node.getChild("executable") != null
-            && node.getChild("fork") != null
-            && Boolean.parseBoolean(node.getChild("fork").getValue());
+        || setting(node, "executable", property) != null
+            && Boolean.parseBoolean(setting(node, "fork", property));
+  }
+
+  // What the compiler reads for a parameter: its configuration, else the maven.compiler property
+  private static String setting(Xpp3Dom node, String name, UnaryOperator<String> property) {
+    Xpp3Dom child = node.getChild(name);
+    return child != null ? child.getValue() : property.apply("maven.compiler." + name);
+  }
+
+  /** Whether a dependency's scope puts it on the class path the application runs on. */
+  static boolean reachesTheRunClassPath(Dependency dep) {
+    String scope = dep.getScope();
+    return scope == null || "compile".equals(scope) || "runtime".equals(scope);
+  }
+
+  // A declaration the build already has is kept as it is, so preview cannot widen its scope
+  private void warnIfTheModuleStopsShortOfTheRunClassPath(MavenProject project) {
+    project.getDependencies().stream()
+        .filter(dep -> GROUP_ID.equals(dep.getGroupId()))
+        .filter(dep -> STRUCTURED_MODULE.equals(dep.getArtifactId()))
+        .filter(dep -> !reachesTheRunClassPath(dep))
+        .findFirst()
+        .ifPresent(
+            dep ->
+                LoggerFactory.getLogger(HKJLifecycleParticipant.class)
+                    .warn(
+                        "HKJ: preview is on, but the build declares {} in {} scope, so the application"
+                            + " runs on the default engine. Remove the declaration, or give it compile"
+                            + " scope.",
+                        STRUCTURED_MODULE,
+                        dep.getScope()));
   }
 
   private void addDependency(
