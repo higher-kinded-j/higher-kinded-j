@@ -149,7 +149,7 @@ mavenPublishing {
 
     pom {
         name.set("Higher-Kinded-J Maven Plugin")
-        description.set("Maven plugin that configures HKJ dependencies, preview features, and compile-time checks")
+        description.set("Maven plugin that configures HKJ dependencies, compile-time checks, and the opt-in preview engine")
         packaging = "maven-plugin"
         url.set("https://github.com/higher-kinded-j/higher-kinded-j")
 

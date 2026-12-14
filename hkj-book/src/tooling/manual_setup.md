@@ -138,7 +138,7 @@ For SNAPSHOT versions, add the Sonatype snapshots repository to your `pom.xml`:
 ---
 
 ~~~admonish tip title="Prefer the Plugin"
-The [HKJ build plugin](gradle_plugin.md) handles all of the above (dependencies, preview flags, compiler flags, annotation processors, and compile-time Path type checking) with a single `plugins { }` block. Unless you have a specific reason to avoid it, the plugin is the recommended path.
+The [HKJ build plugin](gradle_plugin.md) handles all of the above (dependencies, compiler flags, annotation processors, and compile-time Path type checking, with the preview flags when you set `preview = true`) with a single `plugins { }` block. Unless you have a specific reason to avoid it, the plugin is the recommended path.
 ~~~
 
 ---

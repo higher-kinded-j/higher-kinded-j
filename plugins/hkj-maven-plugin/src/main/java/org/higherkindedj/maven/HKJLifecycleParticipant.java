@@ -13,7 +13,9 @@ import java.util.Objects;
 import java.util.Optional;
 import java.util.Properties;
 import java.util.function.Consumer;
+import java.util.function.UnaryOperator;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 import javax.inject.Named;
 import javax.inject.Singleton;
 import org.apache.maven.AbstractMavenLifecycleParticipant;
@@ -29,8 +31,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * Maven lifecycle participant that configures HKJ dependencies, preview features, and compile-time
- * checks.
+ * Maven lifecycle participant that configures HKJ dependencies and compile-time checks, and, when
+ * asked, the opt-in engine that needs JDK 25's preview features.
  *
  * <p>This extension runs early in the Maven build lifecycle (before dependency resolution),
  * allowing it to add dependencies and configure compiler settings automatically.
@@ -51,6 +53,15 @@ public class HKJLifecycleParticipant extends AbstractMavenLifecycleParticipant {
 
   private static final String GROUP_ID = "io.github.higher-kinded-j";
   private static final String PLUGIN_KEY = GROUP_ID + ":hkj-maven-plugin";
+
+  /** The one JDK release whose preview features the opt-in module is built with. */
+  static final int PREVIEW_JDK = 25;
+
+  /** The opt-in module that runs the parallel operations on the preview StructuredTaskScope. */
+  static final String STRUCTURED_MODULE = "hkj-structured-jdk" + PREVIEW_JDK;
+
+  private static final String TOOLCHAINS_PLUGIN_KEY =
+      "org.apache.maven.plugins:maven-toolchains-plugin";
 
   private static final String COMPILER_PLUGIN_KEY =
       "org.apache.maven.plugins:maven-compiler-plugin";
@@ -77,6 +88,12 @@ public class HKJLifecycleParticipant extends AbstractMavenLifecycleParticipant {
 
   @Override
   public void afterProjectsRead(MavenSession session) throws MavenExecutionException {
+    configureProjects(session, Runtime.version().feature());
+  }
+
+  // Package-private for testing with a JDK other than the one the tests run on
+  void configureProjects(MavenSession session, int jdk) throws MavenExecutionException {
+    Logger log = LoggerFactory.getLogger(HKJLifecycleParticipant.class);
     List<MavenProject> wantSkills = new ArrayList<>();
     for (MavenProject project : session.getProjects()) {
       Optional<Plugin> hkjPlugin = findPlugin(project, PLUGIN_KEY);
@@ -87,6 +104,15 @@ public class HKJLifecycleParticipant extends AbstractMavenLifecycleParticipant {
       HKJConfiguration config;
       try {
         config = HKJConfiguration.fromPlugin(hkjPlugin.get());
+        if (!config.preview() || !choosesItsOwnJdk(project, session.getUserProperties())) {
+          requirePreviewJdk(config, jdk);
+        } else if (jdk != PREVIEW_JDK) {
+          log.info(
+              "HKJ: preview is on and Maven runs on JDK {}; the build names its own compiler JDK,"
+                  + " which must be JDK {}, as must the JDK its tests run on",
+              jdk,
+              PREVIEW_JDK);
+        }
       } catch (IllegalStateException e) {
         throw new MavenExecutionException(e.getMessage(), project.getFile());
       }
@@ -100,7 +126,6 @@ public class HKJLifecycleParticipant extends AbstractMavenLifecycleParticipant {
     skillsHome(wantSkills, session.getRequest().getMultiModuleProjectDirectory())
         .flatMap(home -> findPlugin(home, PLUGIN_KEY))
         .ifPresent(this::bindInstallSkills);
-    Logger log = LoggerFactory.getLogger(HKJLifecycleParticipant.class);
     reportStrayCopies(session, log::info);
   }
 
@@ -201,7 +226,7 @@ public class HKJLifecycleParticipant extends AbstractMavenLifecycleParticipant {
     return project.getBuildPlugins().stream().filter(p -> pluginKey.equals(p.getKey())).findFirst();
   }
 
-  private void configureDependencies(MavenProject project, HKJConfiguration config) {
+  void configureDependencies(MavenProject project, HKJConfiguration config) {
     addDependency(project, "hkj-core", config.version(), "compile");
     addDependency(project, "hkj-processor-plugins", config.version(), "provided");
 
@@ -209,9 +234,115 @@ public class HKJLifecycleParticipant extends AbstractMavenLifecycleParticipant {
       addDependency(project, "hkj-checker", config.version(), "provided");
     }
 
+    if (config.preview()) {
+      warnIfTheModuleStopsShortOfTheRunClassPath(project);
+      addDependency(project, STRUCTURED_MODULE, config.version(), "compile");
+    }
+
     if (config.spring()) {
       addDependency(project, "hkj-spring-boot-starter", config.version(), "compile");
     }
+  }
+
+  /**
+   * Refuses {@code preview} when Maven runs on a JDK it cannot serve: hkj-structured-jdk25 is built
+   * with JDK 25's preview features, so its classes load on that release alone. The JDK that runs
+   * Maven is the one that compiles and tests unless the build chooses another, which {@link
+   * #choosesItsOwnJdk} looks for.
+   *
+   * @throws IllegalStateException when preview is on and {@code jdk} is not the release it needs
+   */
+  static void requirePreviewJdk(HKJConfiguration config, int jdk) {
+    if (config.preview() && jdk != PREVIEW_JDK) {
+      throw new IllegalStateException(
+          "<preview>true</preview> adds "
+              + STRUCTURED_MODULE
+              + ", which runs only on JDK "
+              + PREVIEW_JDK
+              + ", but Maven is running on JDK "
+              + jdk
+              + ". Run Maven on JDK "
+              + PREVIEW_JDK
+              + " (JAVA_HOME), compile and test through a JDK "
+              + PREVIEW_JDK
+              + " toolchain, or set <preview>false</preview>: Higher-Kinded-J needs no preview"
+              + " feature, and a build that wants one of its own can set <enablePreview> on the"
+              + " compiler and add --enable-preview to surefire's argLine itself.");
+    }
+  }
+
+  /**
+   * Whether the build names the JDK that compiles: a toolchain, or an executable the compiler
+   * forks. The JDK that runs Maven then says nothing about the one preview needs, so it is not
+   * judged.
+   */
+  static boolean choosesItsOwnJdk(MavenProject project) {
+    return choosesItsOwnJdk(project, new Properties());
+  }
+
+  /**
+   * As {@link #choosesItsOwnJdk(MavenProject)}, also reading the properties given on the command
+   * line. The compiler takes {@code fork} and {@code executable} from {@code maven.compiler.fork}
+   * and {@code maven.compiler.executable} where its configuration names neither.
+   */
+  static boolean choosesItsOwnJdk(MavenProject project, Properties userProperties) {
+    if (findPlugin(project, TOOLCHAINS_PLUGIN_KEY).isPresent()) {
+      return true;
+    }
+    UnaryOperator<String> property =
+        name -> userProperties.getProperty(name, project.getProperties().getProperty(name));
+    // An execution reads its own configuration, into which Maven has merged the plugin's
+    List<Xpp3Dom> configurations =
+        findPlugin(project, COMPILER_PLUGIN_KEY).stream()
+            .flatMap(
+                compiler ->
+                    Stream.concat(
+                        Stream.of(compiler.getConfiguration()),
+                        compiler.getExecutions().stream().map(PluginExecution::getConfiguration)))
+            .filter(Xpp3Dom.class::isInstance)
+            .map(Xpp3Dom.class::cast)
+            .toList();
+    // A compiler with no configuration still reads the properties
+    return configurations.isEmpty()
+        ? namesACompilerJdk(new Xpp3Dom("configuration"), property)
+        : configurations.stream().anyMatch(node -> namesACompilerJdk(node, property));
+  }
+
+  // The compiler uses an executable only when it forks
+  private static boolean namesACompilerJdk(Xpp3Dom node, UnaryOperator<String> property) {
+    return node.getChild("jdkToolchain") != null
+        || setting(node, "executable", property) != null
+            && Boolean.parseBoolean(setting(node, "fork", property));
+  }
+
+  // What the compiler reads for a parameter: its configuration, else the maven.compiler property
+  private static String setting(Xpp3Dom node, String name, UnaryOperator<String> property) {
+    Xpp3Dom child = node.getChild(name);
+    return child != null ? child.getValue() : property.apply("maven.compiler." + name);
+  }
+
+  /** Whether a dependency's scope puts it on the class path the application runs on. */
+  static boolean reachesTheRunClassPath(Dependency dep) {
+    String scope = dep.getScope();
+    return scope == null || "compile".equals(scope) || "runtime".equals(scope);
+  }
+
+  // A declaration the build already has is kept as it is, so preview cannot widen its scope
+  private void warnIfTheModuleStopsShortOfTheRunClassPath(MavenProject project) {
+    project.getDependencies().stream()
+        .filter(dep -> GROUP_ID.equals(dep.getGroupId()))
+        .filter(dep -> STRUCTURED_MODULE.equals(dep.getArtifactId()))
+        .filter(dep -> !reachesTheRunClassPath(dep))
+        .findFirst()
+        .ifPresent(
+            dep ->
+                LoggerFactory.getLogger(HKJLifecycleParticipant.class)
+                    .warn(
+                        "HKJ: preview is on, but the build declares {} in {} scope, so the application"
+                            + " runs on the default engine. Remove the declaration, or give it compile"
+                            + " scope.",
+                        STRUCTURED_MODULE,
+                        dep.getScope()));
   }
 
   private void addDependency(
@@ -259,11 +390,11 @@ public class HKJLifecycleParticipant extends AbstractMavenLifecycleParticipant {
 
   private void configureCompilerNode(
       Xpp3Dom configNode, MavenProject project, HKJConfiguration config, boolean ownRelease) {
-    // hkj-core is compiled for Java 25, and preview ties the release to the JDK's own; without
-    // preview, a release the build already names is kept.
+    // hkj-core is compiled for Java 25. Preview features tie a compile to the JDK's own release,
+    // which hkj-structured-jdk25 fixes at 25; without preview, a release the build names is kept.
     if (!ownRelease) {
       if (config.preview()) {
-        setChildValue(configNode, "release", "25");
+        setChildValue(configNode, "release", String.valueOf(PREVIEW_JDK));
         setChildValue(configNode, "enablePreview", "true");
       } else if (childValue(configNode, "release").isEmpty()
           && project.getProperties().getProperty("maven.compiler.release") == null) {

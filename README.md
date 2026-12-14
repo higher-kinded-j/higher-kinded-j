@@ -95,7 +95,7 @@ plugins {
 }
 ```
 
-One line configures the dependencies, the annotation processors, `-parameters`, the preview flags and compile-time Path type checking.
+One line configures the dependencies, the annotation processors, `-parameters` and compile-time Path type checking.
 
 ### Maven
 

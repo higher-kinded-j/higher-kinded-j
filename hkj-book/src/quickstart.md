@@ -38,7 +38,7 @@ plugins {
 }
 ```
 
-This single line configures dependencies, preview features, annotation processors, `-parameters` (constructor parameter names read by copy strategies), and compile-time Path type checking automatically. See the [Gradle Plugin](tooling/gradle_plugin.md) documentation for the full DSL reference.
+This single line configures dependencies, annotation processors, `-parameters` (constructor parameter names read by copy strategies), and compile-time Path type checking automatically. See the [Gradle Plugin](tooling/gradle_plugin.md) documentation for the full DSL reference.
 
 For **SNAPSHOT** versions of the plugin, add the Sonatype snapshots repository to your `settings.gradle.kts`:
 
@@ -90,7 +90,7 @@ If your project cannot apply the HKJ plugin, see [Manual Gradle and Maven Setup]
 </build>
 ```
 
-The plugin automatically adds `hkj-core`, annotation processors, compile-time checks, and `--enable-preview` flags. See the [Build Plugins](tooling/gradle_plugin.md) documentation for the full configuration reference.
+The plugin automatically adds `hkj-core`, annotation processors and compile-time checks. See the [Build Plugins](tooling/gradle_plugin.md) documentation for the full configuration reference.
 
 ### Prefer Not to Use the Plugin?
 

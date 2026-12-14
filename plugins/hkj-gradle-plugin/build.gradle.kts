@@ -12,7 +12,7 @@ gradlePlugin {
             id = "io.github.higher-kinded-j.hkj"
             implementationClass = "org.higherkindedj.gradle.HKJPlugin"
             displayName = "Higher-Kinded-J Plugin"
-            description = "Configures HKJ dependencies, preview features, and compile-time checks"
+            description = "Configures HKJ dependencies, compile-time checks, and the opt-in preview engine"
             tags.set(listOf("higher-kinded-types", "functional-programming", "java"))
         }
     }
@@ -99,7 +99,7 @@ mavenPublishing {
 
     pom {
         name.set("Higher-Kinded-J Gradle Plugin")
-        description.set("Gradle plugin that configures HKJ dependencies, preview features, and compile-time checks")
+        description.set("Gradle plugin that configures HKJ dependencies, compile-time checks, and the opt-in preview engine")
         url.set("https://github.com/higher-kinded-j/higher-kinded-j")
 
         licenses {
