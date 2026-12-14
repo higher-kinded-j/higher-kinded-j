@@ -22,7 +22,8 @@ import org.junit.jupiter.params.provider.ValueSource;
  * argument as {@code T}, and the widening's step would not take the lens. Any other component keeps
  * {@code Lens.of(...)}. The suite in {@code nullnessTest} runs NullAway over the result.
  */
-@DisplayName("A widened path names its lens's type arguments over a nullable type variable")
+@DisplayName(
+    "A widened path names its lens's type arguments over a nullable type variable or a wildcard")
 class FocusNullableTypeVariableTest {
 
   private static Compilation compilation;
@@ -83,20 +84,20 @@ class FocusNullableTypeVariableTest {
   }
 
   @ParameterizedTest(name = "{0}")
-  @ValueSource(strings = {"items", "later", "loose", "sink", "arrays", "inners"})
+  @ValueSource(strings = {"items", "later", "loose", "sink", "arrays", "inners", "bounded", "any"})
   @DisplayName(
       "a nullable type variable at any depth, through an array's component or an enclosing type,"
-          + " names them")
+          + " or a wildcard argument, names them")
   void aNullableTypeVariableNamesTheTypeArguments(String component) throws IOException {
     assertThat(generated())
         .containsPattern("Lens\\.<Holder<T>, .*>of\\(Holder<T>::" + component + ",");
   }
 
   @ParameterizedTest(name = "{0}")
-  @ValueSource(strings = {"plain", "words", "bounded", "any", "rows", "plainArrays", "plainInners"})
+  @ValueSource(strings = {"plain", "words", "rows", "plainArrays", "plainInners"})
   @DisplayName(
-      "a type variable left unannotated, a nullable argument of another kind, a wildcard with no"
-          + " such bound, and an array argument keep Lens.of")
+      "a type variable left unannotated, a nullable argument of another kind, and an array"
+          + " argument keep Lens.of")
   void anyOtherComponentKeepsLensOf(String component) throws IOException {
     assertThat(generated()).contains("Lens.of(Holder<T>::" + component + ",");
   }

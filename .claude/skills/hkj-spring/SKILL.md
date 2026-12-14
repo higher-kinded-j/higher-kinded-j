@@ -551,6 +551,8 @@ implementation("org.springframework.boot:spring-boot-starter-thymeleaf")
 | `#maybe.orElse(m, fallback)` | The value, or `fallback` (never `null`: use `orNull`) |
 | `#try.isSuccess(t)` / `#try.isFailure(t)` | Whether `t` is a `Success` or a `Failure` |
 | `#try.value(t)` / `#try.message(t)` | The success's value or the failure's message, as a `Maybe` for `#maybe` to read |
+| `#validated.isValid(v)` / `#validated.isInvalid(v)` | Whether `v` is valid or invalid |
+| `#validated.value(v)` / `#validated.error(v)` | The valid value or validation error, as a `Maybe` for `#maybe` to read |
 
 Bind the value once on an enclosing `th:block`, then test it:
 
@@ -566,7 +568,7 @@ Bind the value once on an enclosing `th:block`, then test it:
   for no value.
 - **There is no `map` or `fold`.** SpEL has no lambdas; read into a value with
   `#maybe.orNull(m)?.field`.
-- **Reading an `Either` or `Validated` in a template is not supported yet.**
+- **Reading an `Either` in a template is not supported yet.**
 - **A `null` in place of the `Maybe` fails the template**, naming the method and the line.
 - **`hkj.thymeleaf.enabled=false` registers no dialect.** An application that builds its own
   template engine calls `engine.addDialect(new HkjDialect())`.

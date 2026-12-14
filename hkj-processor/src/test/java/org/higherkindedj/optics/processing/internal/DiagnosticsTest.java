@@ -5,6 +5,7 @@ package org.higherkindedj.optics.processing.internal;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
+import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
@@ -66,9 +67,7 @@ class DiagnosticsTest {
           Proxy.newProxyInstance(
               getClass().getClassLoader(),
               new Class<?>[] {Element.class},
-              (proxy, method, args) -> {
-                throw new UnsupportedOperationException(method.getName());
-              });
+              DiagnosticsTest::refused);
 
   @Test
   @DisplayName("format joins the annotation tag and the three sentences")
@@ -104,9 +103,21 @@ class DiagnosticsTest {
         Proxy.newProxyInstance(
             DiagnosticsTest.class.getClassLoader(),
             new Class<?>[] {type},
-            (proxy, method, args) -> {
-              throw new UnsupportedOperationException(method.getName());
-            }));
+            DiagnosticsTest::refused));
+  }
+
+  /**
+   * What a double that answers nothing does with a call: it refuses it, other than {@code equals},
+   * {@code hashCode} and {@code toString}, which it answers as an object does. A record holding the
+   * double compares it with {@code equals}, which JDK 27 calls even for the same instance.
+   */
+  private static Object refused(Object proxy, Method method, Object[] args) {
+    return switch (method.getName()) {
+      case "equals" -> proxy == args[0];
+      case "hashCode" -> System.identityHashCode(proxy);
+      case "toString" -> "a double that answers nothing";
+      default -> throw new UnsupportedOperationException(method.getName());
+    };
   }
 
   @Test
