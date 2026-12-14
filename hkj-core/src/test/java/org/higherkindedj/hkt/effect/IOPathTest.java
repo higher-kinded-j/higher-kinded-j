@@ -6,12 +6,15 @@ import static org.assertj.core.api.Assertions.*;
 
 import java.io.Closeable;
 import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
 import org.higherkindedj.hkt.Unit;
 import org.higherkindedj.hkt.io.IO;
 import org.higherkindedj.hkt.resilience.Bulkhead;
@@ -467,6 +470,26 @@ class IOPathTest {
 
       assertThat(firstExecuted).isTrue();
       assertThat(secondExecuted).isTrue();
+    }
+
+    @Test
+    @DisplayName("zipWith() and zipWith3() run the paths in order, this one first")
+    void zipWithRunsThePathsInOrder() {
+      List<Integer> ran = new ArrayList<>();
+      Function<Integer, IOPath<Integer>> step =
+          n ->
+              Path.io(
+                  () -> {
+                    ran.add(n);
+                    return n;
+                  });
+
+      step.apply(1).zipWith(step.apply(2), Integer::sum).unsafeRun();
+      assertThat(ran).containsExactly(1, 2);
+
+      ran.clear();
+      step.apply(1).zipWith3(step.apply(2), step.apply(3), (a, b, c) -> a + b + c).unsafeRun();
+      assertThat(ran).containsExactly(1, 2, 3);
     }
 
     @Test

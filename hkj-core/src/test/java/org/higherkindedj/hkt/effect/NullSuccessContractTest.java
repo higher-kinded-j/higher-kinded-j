@@ -10,6 +10,7 @@ import static org.higherkindedj.hkt.instances.Witnesses.either;
 
 import java.time.Duration;
 import java.util.Arrays;
+import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -616,6 +617,16 @@ class NullSuccessContractTest {
       assertThatNullPointerException()
           .isThrownBy(() -> io.zipWith(io, (a, b) -> a + b).unsafeRun())
           .withMessage(IO_GIVES);
+      IOPath<String> one = Path.ioPure("one");
+      for (IOPath<String> zipped :
+          List.of(
+              io.zipWith(one, (a, b) -> "zipped"),
+              one.zipWith(io, (a, b) -> "zipped"),
+              io.zipWith3(one, one, (a, b, c) -> "zipped"),
+              one.zipWith3(io, one, (a, b, c) -> "zipped"),
+              one.zipWith3(one, io, (a, b, c) -> "zipped"))) {
+        assertThatNullPointerException().isThrownBy(zipped::unsafeRun).withMessage(IO_GIVES);
+      }
       assertThatNullPointerException()
           .isThrownBy(() -> io.guarantee(() -> {}).unsafeRun())
           .withMessage(IO_GIVES);
