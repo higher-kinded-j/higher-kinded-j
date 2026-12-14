@@ -17,6 +17,8 @@ import org.thymeleaf.expression.IExpressionObjectFactory;
  * <ul>
  *   <li>{@code #maybe}, a {@link MaybeExpressions}, reads a {@link
  *       org.higherkindedj.hkt.maybe.Maybe}.
+ *   <li>{@code #validated}, a {@link ValidatedExpressions}, reads a {@link
+ *       org.higherkindedj.hkt.validated.Validated}.
  * </ul>
  *
  * <p>In a Spring Boot application, {@link
@@ -36,7 +38,7 @@ public final class HkjDialect extends AbstractDialect implements IExpressionObje
 
   /** Each expression object, by the name a template writes after {@code #}. */
   private static final Map<String, Object> EXPRESSION_OBJECTS =
-      Map.of("maybe", new MaybeExpressions());
+      Map.of("maybe", new MaybeExpressions(), "validated", new ValidatedExpressions());
 
   /** Creates the dialect. */
   public HkjDialect() {

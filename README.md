@@ -212,6 +212,35 @@ public class UserController {
 }
 ```
 
+### Thymeleaf integration
+
+The **hkj-spring-boot-thymeleaf** module adds `#maybe` and `#validated` expression objects to Thymeleaf templates. Read a `Maybe` without manually unwrapping it in the controller, or inspect a `Validated` value and its errors directly in the template.
+
+Add the module alongside the Spring Boot starter and Thymeleaf starter:
+
+```gradle
+dependencies {
+    implementation("io.github.higher-kinded-j:hkj-spring-boot-starter:LATEST_VERSION")
+    implementation("io.github.higher-kinded-j:hkj-spring-boot-thymeleaf:LATEST_VERSION")
+    implementation("org.springframework.boot:spring-boot-starter-thymeleaf")
+}
+```
+
+Use `#maybe` to inspect optional values and `#validated` to check validation state or read its value and errors. The `value` and `error` methods return a `Maybe`, which can be read using `#maybe`:
+
+```html
+<span th:text="${#maybe.orElse(#validated.value(form.email), 'invalid')}">
+    ada@example.com
+</span>
+
+<ul>
+    <li th:each="problem : ${#maybe.orNull(#validated.error(form.email))}"
+        th:text="${problem}">needs a domain</li>
+</ul>
+```
+
+See the [Thymeleaf and htmx guide](https://higher-kinded-j.github.io/latest/spring/thymeleaf_and_htmx.html) for the complete integration and runnable showcase.
+
 An error type can [state its own status](https://higher-kinded-j.github.io/latest/spring/spring_boot_integration.html#error-status-mapping) with `@ErrorStatus(409)` or `HttpStatusCarrier`, from `hkj-spring-boot-http`, which depends on nothing from Spring, so a shared API module can declare it. A type that states none can still be read by its name, so `UserNotFoundError` gives 404.
 
 When one service calls another, `@HkjHttpClient` generates a declarative client that returns Effect Paths and decodes the response back into a typed error, so the error channel survives the network hop:
@@ -229,7 +258,7 @@ public interface UserClientApi {
 
 The client is generated at compile time by `io.github.higher-kinded-j:hkj-spring-boot-client-processor`, and a dependency never adds to the processor path, so the starter cannot bring it. Add it to Gradle's `annotationProcessor` or to Maven's `<annotationProcessorPaths>` beside `hkj-processor-plugins`, or enable `spring` on the HKJ build plugin (`spring = true`, `<spring>true</spring>`), which adds the starter and the processor together.
 
-See [Spring Boot Integration](https://higher-kinded-j.github.io/latest/spring/spring_boot_integration.html), [Declarative HTTP Clients](https://higher-kinded-j.github.io/latest/spring/declarative_http_clients.html) and the [Migration Guide](https://higher-kinded-j.github.io/latest/spring/migrating_to_functional_errors.html).
+See [Spring Boot Integration](https://higher-kinded-j.github.io/latest/spring/spring_boot_integration.html), [Thymeleaf and htmx](https://higher-kinded-j.github.io/latest/spring/thymeleaf_and_htmx.html), [Declarative HTTP Clients](https://higher-kinded-j.github.io/latest/spring/declarative_http_clients.html) and the [Migration Guide](https://higher-kinded-j.github.io/latest/spring/migrating_to_functional_errors.html).
 
 ---
 

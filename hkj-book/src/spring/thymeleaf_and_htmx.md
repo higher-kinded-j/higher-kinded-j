@@ -1,11 +1,13 @@
-<!-- description: Read a Maybe in a Thymeleaf template with #maybe, return an Either from a page controller, and let htmx swap the panel, a Left included. -->
+<!-- description: Read Maybe and Validated in a Thymeleaf template with #maybe and #validated, return an Either from a page controller, and let htmx swap the panel, a Left included. -->
 
 # Thymeleaf and htmx: Higher-Kinded-J Types in Server-Rendered Pages
-_Read a `Maybe` in a template, and let htmx swap a page controller's `Either`, its `Left` included._
+
+_Read `Maybe` and `Validated` in a template, and let htmx swap a page controller's `Either`, its `Left` included._
 
 ~~~admonish info title="What You'll Learn"
-- Add `hkj-spring-boot-thymeleaf` and read a `Maybe` in a template with `#maybe`
+- Add `hkj-spring-boot-thymeleaf` and read a `Maybe` with `#maybe` and a `Validated` with `#validated`
 - Bind a `Maybe`'s value once, so a link renders only where there is a value
+- Read a `Validated` value or its errors, and iterate over validation errors
 - Return an `Either` from a page controller, and let htmx swap its `Left` in at 404
 - Serve the whole page to a visit and the panel alone to htmx
 ~~~
@@ -106,7 +108,47 @@ step shows `orElse` and `isNothing` working:
 {{#include ../../../hkj-spring/thymeleaf-example/src/main/resources/templates/demos.html:maybe_demo}}
 ```
 
-Reading an `Either`, a `Validated` or a `Try` in a template is not supported yet.
+### Read a `Validated` with `#validated` {#read-a-validated}
+
+A `Validated<E, A>` holds either a valid value or an error. The `#validated` expression object
+lets a template inspect either side without the controller unwrapping the value first.
+
+It provides four methods:
+
+| Method | Answers |
+|---|---|
+| `#validated.isValid(v)` | `true` when `v` holds a valid value |
+| `#validated.isInvalid(v)` | `true` when `v` holds an error |
+| `#validated.value(v)` | A `Maybe<A>`: the value for `Valid`, empty for `Invalid` |
+| `#validated.error(v)` | A `Maybe<E>`: the error for `Invalid`, empty for `Valid` |
+
+The `value` and `error` methods return `Maybe`, so use `#maybe` to read their results. For example,
+a template can display the valid email or a fallback:
+
+```html
+<span th:text="${#maybe.orElse(#validated.value(form.email), 'invalid')}">ada@example.com</span>
+```
+
+When the error is a list, `th:each` can iterate over the result of `#maybe.orNull`:
+
+```html
+<ul>
+  <li th:each="problem : ${#maybe.orNull(#validated.error(form.email))}"
+      th:text="${problem}">needs a domain</li>
+</ul>
+```
+
+For a `Valid`, `#validated.error` returns an empty `Maybe`; `#maybe.orNull` produces `null`, so
+the iteration renders no items.
+
+The showcase demonstrates these methods together:
+
+```html
+{{#include ../../../hkj-spring/thymeleaf-example/src/main/resources/templates/demos.html:validated_demo}}
+```
+
+Reading an `Either` or a `Try` in a template is not supported yet. Use `#validated` to read a
+`Validated`.
 
 ~~~admonish warning title="Test the bound value with != null"
 Thymeleaf runs `th:if` before `th:with` on the same element. So
@@ -177,27 +219,28 @@ Open `http://localhost:8082`, click through the tour, then ask for the step afte
 GitHub Codespace, the dev container forwards port 8082.
 
 ~~~admonish tip title="You can ship now"
-A template reads a `Maybe` with `#maybe`, and a page controller returns its `Either` for htmx to
-swap in, a `Left` included. The rest of the page is for when you need it.
+A template reads a `Maybe` with `#maybe` and a `Validated` with `#validated`. A page controller
+returns its `Either` for htmx to swap in, a `Left` included. The rest of the page is for when you
+need it.
 ~~~
 
 ---
 
 ## The fine print {#the-fine-print}
 
-- **A `null` in place of the `Maybe` fails the template.** Each method names itself, as in
-  `#maybe.isJust needs a Maybe, not null`, and Thymeleaf adds the template and the line.
+- **A `null` in place of a `Maybe` or `Validated` fails the template.** Each expression method names
+  itself, and Thymeleaf adds the template and the line.
 - **`orElse` refuses a `null` fallback, as `Maybe.orElse`'s contract asks.** The message is
   `#maybe.orElse needs a fallback, not null: use #maybe.orNull for null`.
 - **A fallback may be of another type than the value.** SpEL calls `orElse` without its type
   arguments, so `#maybe.orElse(page.previous, 'none')` answers a `Step` or the `String`.
-- **There is no `map` or `fold`.** Thymeleaf evaluates expressions with SpEL under Spring, and SpEL
-  has no lambda syntax, so a template cannot pass a function. `orNull` with `?.` reads into a value
-  instead.
+- **There is no `map` or `fold` on these expression objects.** Thymeleaf evaluates expressions with
+  SpEL under Spring, and SpEL has no lambda syntax, so a template cannot pass a function. `orNull`
+  with `?.` reads into a value instead.
 - **Without the dialect, `#maybe` is `null`.** A template then fails with SpEL's
   `EL1011E: Method call: Attempted to call method isJust(...) on null context object`, which does
-  not name the module.
-  Check that the module is on the classpath and that `hkj.thymeleaf.enabled` is not `false`.
+  not name the module. Check that the module is on the classpath and that `hkj.thymeleaf.enabled`
+  is not `false`.
 - **An application that builds its own template engine adds the dialect itself.** Call
   `engine.addDialect(new HkjDialect())`.
 - **Spring's SpEL reads some of a `Maybe` without the module.** `${page.previous.just}` reads
@@ -208,8 +251,9 @@ swap in, a `Left` included. The rest of the page is for when you need it.
   reaches the page.
 - **htmx 2 sends no `HX-Request-Type`.** Map the panel's handler with
   `headers = {"HX-Request=true", "!HX-History-Restore-Request"}` instead, which leaves a history
-  restore to the whole page. Have both handlers set `Vary: HX-Request, HX-History-Restore-Request`
-  in place of `HX-Request-Type`, or a cache can serve the panel to a visit.
+  restore to the whole page. Have both handlers set
+  `Vary: HX-Request, HX-History-Restore-Request` in place of `HX-Request-Type`, or a cache can serve
+  the panel to a visit.
 
 - **Built and tested on Thymeleaf 3.1.5 and htmx 4.0.2 today**, with Spring Boot 4.1.
 
@@ -217,6 +261,7 @@ swap in, a `Left` included. The rest of the page is for when you need it.
 - [Bean Validation and Views](bean_validation_and_views.md): how the starter renders a page controller's `Either`, and how a `Left` names its view
 - [Error Status Mapping](spring_boot_integration.md#error-status-mapping): every rule that gives a `Left` its status
 - [Maybe](../monads/maybe_monad.md): the type `#maybe` reads
+- [Validated](../monads/validated_monad.md): the type `#validated` reads
 ~~~
 
 ---

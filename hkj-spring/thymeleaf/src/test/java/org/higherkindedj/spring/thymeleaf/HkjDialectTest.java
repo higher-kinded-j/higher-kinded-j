@@ -28,11 +28,16 @@ class HkjDialectTest {
   }
 
   @Test
-  @DisplayName("Offers #maybe")
-  void offersMaybe() {
-    assertThat(expressionObjects.getAllExpressionObjectNames()).containsExactlyInAnyOrder("maybe");
+  @DisplayName("Offers #maybe and #validated")
+  void offersMaybeAndValidated() {
+    assertThat(expressionObjects.getAllExpressionObjectNames())
+        .containsExactlyInAnyOrder("maybe", "validated");
+
     assertThat(expressionObjects.buildObject(CONTEXT, "maybe"))
         .isInstanceOf(MaybeExpressions.class);
+
+    assertThat(expressionObjects.buildObject(CONTEXT, "validated"))
+        .isInstanceOf(ValidatedExpressions.class);
   }
 
   @Test
@@ -40,7 +45,10 @@ class HkjDialectTest {
   void sharesOneInstance() {
     assertThat(expressionObjects.buildObject(CONTEXT, "maybe"))
         .isSameAs(new HkjDialect().getExpressionObjectFactory().buildObject(CONTEXT, "maybe"));
+
     assertThat(expressionObjects.isCacheable("maybe")).isTrue();
+    assertThat(expressionObjects.buildObject(CONTEXT, "validated"))
+        .isSameAs(new HkjDialect().getExpressionObjectFactory().buildObject(CONTEXT, "validated"));
   }
 
   @Test

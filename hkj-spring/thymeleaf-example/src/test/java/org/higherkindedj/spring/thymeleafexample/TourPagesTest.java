@@ -68,6 +68,23 @@ class TourPagesTest {
     }
 
     @Test
+    @DisplayName("The validated step shows a valid value and its errors")
+    void validatedStep() {
+      int validatedStep = tour.size();
+
+      assertThat(mvc.get().uri("/steps/{n}", validatedStep))
+          .hasStatusOk()
+          .bodyText()
+          .contains(
+              "Step " + validatedStep + of(),
+              "Reading a Validated in a template",
+              "<dd>ada@example.com</dd>",
+              "<li>needs an @</li>",
+              "<li>needs a domain</li>",
+              "<dd>true</dd>");
+    }
+
+    @Test
     @DisplayName("The last step links back, and not on")
     void lastStep() {
       int last = tour.size();
@@ -112,6 +129,23 @@ class TourPagesTest {
           .bodyText()
           .startsWith("<section id=\"panel\" class=\"panel\">")
           .contains("Step 2" + of(), "Reading a Maybe in a template", "<dd>Ada</dd>")
+          .doesNotContain("<html");
+    }
+
+    @Test
+    @DisplayName("A partial request for the validated step gets its demo")
+    void validatedPanelAlone() {
+      int validatedStep = tour.size();
+
+      assertThat(mvc.get().uri("/steps/{n}", validatedStep).header(REQUEST_TYPE, "partial"))
+          .hasStatusOk()
+          .bodyText()
+          .startsWith("<section id=\"panel\" class=\"panel\">")
+          .contains(
+              "Reading a Validated in a template",
+              "<dd>ada@example.com</dd>",
+              "<li>needs an @</li>",
+              "<li>needs a domain</li>")
           .doesNotContain("<html");
     }
   }

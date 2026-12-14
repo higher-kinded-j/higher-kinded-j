@@ -39,7 +39,13 @@ public class Tour {
               "Asking for a step that is not there",
               "Ask for the step after the last one, below. The controller's Either is a Left,"
                   + " which the starter renders at 404, and htmx 4 swaps that in too.",
-              Maybe.nothing()));
+              Maybe.nothing()),
+          new Step(
+              5,
+              "Reading a Validated in a template",
+              "The #validated expression object reads a valid value or its validation errors"
+                  + " without the controller unwrapping the Validated first:",
+              Maybe.just("validated")));
 
   /** Creates the tour. */
   public Tour() {}
