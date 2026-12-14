@@ -57,7 +57,7 @@ HKJ Configuration:
 |---------|--------------|
 | **Version** | The HKJ library version used for all dependencies |
 | **Preview features** | Whether `preview` is on: `hkj-structured-jdk25` and `--enable-preview` added to the compiler and the tests, and in Gradle to exec and javadoc tasks |
-| **Scope engine** | What runs `Par` and `Scope`: the library's own engine, or `StructuredTaskScope` when the build has `hkj-structured-jdk25`, through `preview` or added by hand. It reads the dependencies the build declares, so it does not show a JVM run with `-Dhkj.scope.engine=virtual` |
+| **Scope engine** | What runs `Par` and `Scope`: the library's own engine, or `StructuredTaskScope` when the build has `hkj-structured-jdk25`, through `preview` or added by hand. It reads the dependencies the build declares, so it shows neither a module that only another library brings in nor a JVM run with `-Dhkj.scope.engine=virtual` |
 | **Spring integration** | Whether `hkj-spring-boot-starter` and the `@HkjHttpClient` processor are included |
 | **Compile-time checks** | Which compile-time checks are active |
 | **Dependencies added** | The exact Maven coordinates added to each configuration |

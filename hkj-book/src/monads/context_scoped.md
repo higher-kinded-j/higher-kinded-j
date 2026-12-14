@@ -59,6 +59,7 @@ import java.util.Locale;
 import org.higherkindedj.example.book.optics.cast.Order;
 import org.higherkindedj.hkt.context.Context;
 import org.higherkindedj.hkt.context.RequestContext;
+import org.higherkindedj.hkt.propagation.ContextPropagation;
 import org.higherkindedj.hkt.trymonad.Try;
 import org.higherkindedj.hkt.vtask.Par;
 import org.higherkindedj.hkt.vtask.VTask;

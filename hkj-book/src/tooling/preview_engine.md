@@ -25,7 +25,7 @@ Java has a structured concurrency API of its own, `StructuredTaskScope`, which i
 
 Choose it in one of two cases:
 
-- **A forked task must see a `ScopedValue` you cannot register**, such as a private key in another library.
+- **A forked task must see a `ScopedValue` you cannot register**, such as a private key in another library. This covers the tasks `Par`, `Scope` and `parEvalMap` fork, and not the stream operations that [read on threads of their own](../monads/context_scoped.md#onto-a-thread-that-sees-none).
 - **You open a `StructuredTaskScope` of your own**, and want a [`ScopeJoiner`](../monads/vtask_scope.md#a-joiner-of-your-own) to decide its result.
 
 Otherwise leave it off, and [register your own keys](../monads/context_scoped.md#a-key-of-your-own). For preview features in your own code, see the [plugin page](gradle_plugin.md#preview-engine): this module is not needed for them.
@@ -38,7 +38,7 @@ The module is built with JDK 25's preview features, so its classes load on JDK 2
 
 ## With the Build Plugins {#with-the-plugins}
 
-Set `preview` in the plugin's configuration. The plugin adds the module and passes `--enable-preview` to the compiler and to the tests. The flag marks your own class files as well, so they too need JDK 25 wherever they run.
+Set `preview` in the plugin's configuration. The plugin adds the module and passes `--enable-preview` to the compiler and to the tests. A class of yours that uses a preview API itself, as a caller of `StructuredJoiners.of` does, is marked by the compiler and needs JDK 25 as well. The rest of your class files stay unmarked.
 
 ```gradle
 // build.gradle.kts
@@ -52,7 +52,7 @@ hkj {
 <preview>true</preview>
 ```
 
-Compiling and testing then need JDK 25, and the build stops with a message that says so on another. The Maven plugin does not configure `exec-maven-plugin` or Javadoc, so pass the flag to those yourself. [Opting In to the Preview Engine](gradle_plugin.md#preview-engine) has the detail for each build tool.
+Compiling and testing then need JDK 25, and the build stops with a message that says so on another. A Maven build that names its own compiler JDK, through a toolchain or a forked `<executable>`, is not checked: make sure that JDK and the one the tests run on are both 25. The Maven plugin does not configure `exec-maven-plugin` or Javadoc, so pass the flag to those yourself. [Opting In to the Preview Engine](gradle_plugin.md#preview-engine) has the detail for each build tool.
 
 ---
 
