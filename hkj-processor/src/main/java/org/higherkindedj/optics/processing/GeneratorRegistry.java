@@ -234,7 +234,7 @@ public final class GeneratorRegistry {
       Throwable failure, boolean readFailure, Set<String> reported, Messager messager) {
     String report = jvmReport(failure);
     // Two plugins can fail alike, as two extending the same missing class do: one error.
-    if (reported.add(report)) {
+    if (reported.add(alike(failure, report))) {
       messager.printMessage(Diagnostic.Kind.ERROR, unloadable(failure, readFailure, report));
     }
   }
@@ -290,8 +290,14 @@ public final class GeneratorRegistry {
       this.fix = fix;
     }
 
+    /**
+     * Why a failure to load a plugin happened. JDK 25 lets the linkage error out of the loader as
+     * it is; later JDKs wrap it in a ServiceConfigurationError, naming it as the cause.
+     */
     static Unloadable of(Throwable failure, boolean readFailure) {
-      if (failure instanceof IncompatibleClassChangeError) {
+      if (failure instanceof IncompatibleClassChangeError
+          || failure instanceof ServiceConfigurationError
+              && failure.getCause() instanceof IncompatibleClassChangeError) {
         return DOES_NOT_LINK;
       }
       return readFailure ? UNREADABLE : FAILED;
@@ -306,14 +312,33 @@ public final class GeneratorRegistry {
    * Where the plugin's own code threw, the report ends with the frame it threw from.
    */
   static String jvmReport(Throwable failure) {
+    Throwable root = rootOf(failure);
+    String report = root == failure ? failure.toString() : failure + ", caused by " + root;
+    return report + thrownFrom(root).map(frame -> ", at " + frame).orElse("");
+  }
+
+  /** The deepest of a failure's causes, or the failure itself where it has none. */
+  private static Throwable rootOf(Throwable failure) {
     Set<Throwable> seen = Collections.newSetFromMap(new IdentityHashMap<>());
     seen.add(failure);
     Throwable root = failure;
     while (root.getCause() != null && seen.add(root.getCause())) {
       root = root.getCause();
     }
-    String report = root == failure ? failure.toString() : failure + ", caused by " + root;
-    return report + thrownFrom(root).map(frame -> ", at " + frame).orElse("");
+    return root;
+  }
+
+  /**
+   * What makes two failures alike. Where a class is missing or does not link, it is the JVM's
+   * report of that class alone: JDK 25 lets the error out as it is, so two plugins that need the
+   * same class report alike, and later JDKs wrap it in a ServiceConfigurationError that names the
+   * plugin as well, which would set them apart. Any other failure is alike in its whole report.
+   */
+  private static String alike(Throwable failure, String report) {
+    Throwable root = rootOf(failure);
+    return root instanceof ClassNotFoundException || root instanceof LinkageError
+        ? root.toString()
+        : report;
   }
 
   /** The packages whose frames are the JDK's, not a plugin's. */

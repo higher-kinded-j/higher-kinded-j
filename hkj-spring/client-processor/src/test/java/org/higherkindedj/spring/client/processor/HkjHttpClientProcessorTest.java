@@ -2578,6 +2578,10 @@ class HkjHttpClientProcessorTest {
                           "@SuppressWarnings\\(\\{\\s*\"deprecation\",\\s*\"removal\""));
     }
 
+    private static String withoutGenPackage(String message) {
+      return message.replace("com.gen.", "");
+    }
+
     @ParameterizedTest(name = "{0}")
     @EnumSource(LaterRound.class)
     @DisplayName("a client reports what it names that no round brings")
@@ -2587,14 +2591,21 @@ class HkjHttpClientProcessorTest {
               .withProcessors(new HkjHttpClientProcessor())
               .compile(later.client, USER_DTO, USER_ERROR);
 
-      assertThat(compilation)
-          .hadErrorContaining(
-              "@HkjHttpClient generated nothing for UserApi, as no round of this compilation"
-                  + " resolved what it names: "
-                  + later.awaited
-                  + ". Correct each name or make it accessible, or add the dependency or the"
-                  + " processor that writes it.")
-          .inFile(later.client);
+      String report =
+          "@HkjHttpClient generated nothing for UserApi, as no round of this compilation"
+              + " resolved what it names: "
+              + later.awaited
+              + ". Correct each name or make it accessible, or add the dependency or the"
+              + " processor that writes it.";
+      // JDK 27's javac gives an unresolved import its package, com.gen.Profile; earlier releases
+      // give the name as written, and the report names whichever javac gave. Both are read here
+      // without the package the later round would write them into.
+      Assertions.assertThat(compilation.errors())
+          .filteredOn(
+              error ->
+                  withoutGenPackage(error.getMessage(null)).contains(withoutGenPackage(report)))
+          .singleElement()
+          .satisfies(error -> Assertions.assertThat(error.getSource()).isEqualTo(later.client));
       Assertions.assertThat(compilation.errors())
           .noneMatch(error -> error.getMessage(null).contains("Failed to generate"))
           .noneMatch(CopiedAnnotations::isInGeneratedSource);
