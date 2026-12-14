@@ -67,6 +67,7 @@ higher-kinded-j.github.io/
    - `update_versions.py`: Updates versions.json metadata
    - `root-index.html`: Landing page with version selection
    - `announcement-check.cjs`: Checks `announcement.json` in Book Checks and before the deploy copies it
+   - `redirect_old_root.py`: Turns a copy of the book left at the root into redirects to `/latest/`, run by `cleanup-old-docs.yml`
 
 ## Usage
 
@@ -200,7 +201,7 @@ If you're viewing a version that's not the latest or stable, a warning banner ap
 
 ### Old Workflow
 
-The old workflow (`.github/workflows/deploy-mdbook.yml`) deployed directly to the root of `higher-kinded-j.github.io` on every push to main.
+The old workflow (`.github/workflows/deploy-mdbook.yml`) deployed directly to the root of `higher-kinded-j.github.io`. Its push trigger was turned off when versioning arrived, but it could still be run by hand, and a run of it left a copy of the book at the root, which search engines indexed beside `/latest/`. It has been removed. [Cleanup Old Root Documentation](#cleanup-old-root-documentation) turns such a copy into redirects.
 
 ### New Workflow
 
@@ -209,8 +210,8 @@ The new workflow (`.github/workflows/deploy-mdbook-versioned.yml`) deploys to ve
 ### Transition Plan
 
 1. ✅ New workflow created
-2. ⏳ Test the new workflow
-3. ⏳ Disable or remove old workflow once confirmed working
+2. ✅ Test the new workflow
+3. ✅ Remove the old workflow
 4. ⏳ Optionally backfill previous versions
 
 ## Troubleshooting
@@ -235,27 +236,29 @@ The new workflow (`.github/workflows/deploy-mdbook-versioned.yml`) deploys to ve
 
 ## Cleanup Old Root Documentation
 
-If you migrated from the old (non-versioned) documentation system, old files may still exist at the root of the gh-pages repository. To clean these up:
+A copy of the book that the old workflow wrote to the root of the gh-pages repository may still be there. None of its pages names a `/latest/` page as canonical, so search engines index them beside `/latest/`. To turn it into redirects:
 
-1. Go to **Actions** → **Cleanup Old Root Documentation**
-2. Click **Run workflow**
-3. First run with `dry_run=true` to see what would be deleted
-4. If the list looks correct, run again with `dry_run=false` to actually delete
+1. Wait until no deploy is running: both workflows push to the gh-pages repository's `main`, and a push that loses the race is rejected (nothing is lost; run it again).
+2. Go to **Actions** → **Cleanup Old Root Documentation** and click **Run workflow**.
+3. Run first with `dry_run=true`. The log lists each page it would rewrite (`REDIRECT`) and each file it would delete (`REMOVE`), then a summary. No `REDIRECT` or `REMOVE` line should name `latest/`, a version directory or a file in the list below. A version directory is kept only if its name is `v` and a digit, as a release tag's is, so check one deployed by hand under any other name.
+4. If the list looks correct, run again with `dry_run=false` to make the changes.
 
-The cleanup workflow removes all root-level files except:
+The workflow runs `.github/scripts/redirect_old_root.py`, which replaces each old page that has a page at the same path under `/latest/` with the book's redirect page (`hkj-book/theme/redirect.hbs`), pointed at that page. Where the `/latest/` page is itself one of the book's redirects, it points at the page that one reaches. It deletes every other file at the root, `print.html` and `toc.html` included, except:
 - `index.html` (redirect page)
 - `versions.json` (version metadata)
 - `404.html`, `robots.txt`, `llms.txt`, `llms-full.txt`, `preview.png` and `announcement.json` (written to the root by the deploy)
 - `latest/` (snapshot directory)
-- `v*/` (versioned release directories)
+- the version directories, such as `v0.6.0/`
 - `.nojekyll` and `CNAME` (GitHub Pages config)
+
+Running it again changes nothing while `/latest/` and `redirect.hbs` stay as they are.
 
 ## Future Enhancements
 
 Potential improvements to consider:
 
 - [ ] Version comparison view
-- [x] ~~Automated version archival (remove old versions)~~ - Addressed with a manual cleanup workflow (`cleanup-old-docs.yml`).
+- [ ] Automated version archival (remove old versions)
 - [x] ~~Better 404 handling for missing pages in specific versions~~ - Custom 404.html redirects old root URLs to `/latest/`.
 - [ ] Version-specific search indices
 - [ ] RSS feed for documentation updates
@@ -265,4 +268,5 @@ Potential improvements to consider:
 
 - Workflow: `.github/workflows/deploy-mdbook-versioned.yml`
 - Scripts: `.github/scripts/update_versions.py`, `.github/scripts/root-index.html`, `.github/scripts/announcement.json`, `.github/scripts/announcement-check.cjs`
+- Root cleanup: `.github/workflows/cleanup-old-docs.yml`, `.github/scripts/redirect_old_root.py`
 - Theme files: `hkj-book/theme/index.hbs`, `hkj-book/theme/version-switcher.js`, `hkj-book/theme/announcement.js`, `hkj-book/theme/additional-hkj.css`

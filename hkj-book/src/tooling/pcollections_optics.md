@@ -86,7 +86,9 @@ If you are operating on a hot path and the persistent type matters more than the
 - An element, or a key, needs no natural order of its own. A `PSortedSet<Leaf>` sorted by `Comparator.comparing(Leaf::name)` is traversed as a `PSortedSet<String>` is.
 - A sorted collection in natural order stays in natural order. PCollections' own report `Comparator.naturalOrder()` as their comparator. Another implementation of `PSortedSet` or `PSortedMap` may report `null`, as `SortedSet` allows, and the comparator is read through `TreePSet.fromSortedSet` or `TreePMap.fromSortedMap`, which take `null` as natural order.
 
-One shape is refused: a wildcard where the container is ordered, such as `PSortedSet<? extends Leaf>` or `PSortedMap<? extends String, Integer>`. The source's comparator then compares an unknown type, so a rebuild that reuses it would not compile. `@GenerateTraversals` notes the component and generates no traversal for it, and `@GenerateFocus` rejects it where `widenCollections` or `widenFields` widens it. Declare the component with concrete type arguments, such as `PSortedSet<Leaf>`. `@GenerateTraversals` traverses a wildcard in a sorted map's value, `PSortedMap<String, ? extends Leaf>`, as in any other map.
+`@GenerateTraversals` supports a wildcard key in a `PSortedMap`, such as `PSortedMap<? extends String, Integer>`. The traversal reads the component once and keeps its original keys and comparator. A wildcard value is supported too.
+
+A `PSortedSet<? extends Leaf>` still draws a note and gets no generated traversal. A traversal over that set would have to write elements back under a comparator whose type is unknown. Declare the element type concretely, such as `PSortedSet<Leaf>`. Focus widening still rejects wildcard components in both containers.
 
 ---
 

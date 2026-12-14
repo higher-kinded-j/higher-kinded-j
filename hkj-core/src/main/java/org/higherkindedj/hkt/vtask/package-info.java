@@ -18,8 +18,8 @@
  *   <li><b>Virtual Threads:</b> {@code run()} executes a computation on the calling thread, and
  *       {@code runAsync()}, {@code Par} and {@code Scope} on virtual threads, enabling
  *       high-concurrency scenarios with minimal overhead.
- *   <li><b>Structured Concurrency:</b> Uses Java 25's {@code StructuredTaskScope} for proper
- *       cancellation semantics.
+ *   <li><b>Structured Concurrency:</b> A scope cancels the subtasks still running when one fails,
+ *       and none outlives it.
  *   <li><b>Composability:</b> Operations can be chained using {@code map}, {@code flatMap}, and
  *       other combinators to build complex effectful workflows.
  * </ul>

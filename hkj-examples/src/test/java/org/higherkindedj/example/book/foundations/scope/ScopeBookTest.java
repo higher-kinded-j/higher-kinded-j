@@ -24,6 +24,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.higherkindedj.hkt.either.Either;
 import org.higherkindedj.hkt.maybe.Maybe;
+import org.higherkindedj.hkt.propagation.ContextPropagation;
 import org.higherkindedj.hkt.validated.Validated;
 import org.higherkindedj.hkt.vtask.Scope;
 import org.higherkindedj.hkt.vtask.ScopeJoiner;
@@ -282,9 +283,10 @@ class ScopeBookTest {
     }
 
     @Test
-    @DisplayName("the scope's tasks see the ScopedValue bindings of the thread that runs it")
+    @DisplayName("the scope's tasks see the registered bindings of the thread that runs it")
     void tasksSeeTheScopedValues() throws Exception {
       ScopedValue<String> customer = ScopedValue.newInstance();
+      ContextPropagation.register(customer);
 
       List<String> seen =
           ScopedValue.where(customer, "Ada")

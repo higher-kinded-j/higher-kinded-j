@@ -51,7 +51,6 @@ import org.higherkindedj.hkt.vtask.Par;
  * <p>Run with: {@code ./gradlew :hkj-examples:run
  * -PmainClass=org.higherkindedj.example.market.runner.MarketDataDemo}
  */
-@SuppressWarnings("preview")
 public class MarketDataDemo {
 
   // Common symbols used across demos

@@ -2,9 +2,6 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.optics.processing.external;
 
-import java.util.ArrayDeque;
-import java.util.Deque;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -25,6 +22,7 @@ import javax.lang.model.util.Types;
 import org.higherkindedj.optics.processing.external.SetterChecks.Receiver;
 import org.higherkindedj.optics.processing.external.SetterChecks.SetterCall;
 import org.higherkindedj.optics.processing.internal.Diagnostics;
+import org.higherkindedj.optics.processing.internal.HiddenTypes;
 import org.higherkindedj.optics.processing.internal.NamingConvention;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
 
@@ -190,7 +188,7 @@ final class BuilderChainChecks {
     // A builder read from a class file can extend a type missing from the classpath, which no
     // round brings; one declared in source is waited for until it resolves (WaitingImporters).
     // The chain is written out as it stands, for javac to report.
-    if (hierarchyUnresolved(builderType)) {
+    if (HiddenTypes.hidesMethods(typeUtils, builderType)) {
       return new BuilderChain.Rebuilds("");
     }
     // A toBuilder() the source type inherits hands back its declaring class's builder, which sets
@@ -713,7 +711,7 @@ final class BuilderChainChecks {
     // no round brings; the chain is then written out as it stands, for javac to report.
     if (bounds.size() == 1
         || bounds.stream().anyMatch(bound -> !methodsNamed(bound, name, targetPackage).isEmpty())
-        || bounds.stream().anyMatch(this::hierarchyUnresolved)) {
+        || bounds.stream().anyMatch(bound -> HiddenTypes.hidesMethods(typeUtils, bound))) {
       return false;
     }
     boolean setter = attribute.equals("setter");
@@ -865,24 +863,5 @@ final class BuilderChainChecks {
   /** The element of a type a generated call is made on, or null where the type has none. */
   private TypeElement elementOf(TypeMirror type) {
     return typeUtils.asElement(type) instanceof TypeElement element ? element : null;
-  }
-
-  /**
-   * Whether a type's hierarchy holds a supertype that does not resolve, so the members it inherits
-   * cannot all be read this round. Each supertype is walked once.
-   */
-  private boolean hierarchyUnresolved(TypeMirror type) {
-    Deque<TypeMirror> pending = new ArrayDeque<>(List.of(type));
-    Set<Element> walked = new HashSet<>();
-    while (!pending.isEmpty()) {
-      List<? extends TypeMirror> supertypes = typeUtils.directSupertypes(pending.pop());
-      if (supertypes.stream().anyMatch(supertype -> supertype.getKind() == TypeKind.ERROR)) {
-        return true;
-      }
-      supertypes.stream()
-          .filter(supertype -> walked.add(typeUtils.asElement(supertype)))
-          .forEach(pending::add);
-    }
-    return false;
   }
 }

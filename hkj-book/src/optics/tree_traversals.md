@@ -84,13 +84,15 @@ A write puts each row back where it was read, so the list keeps its order and si
 
 ## Children behind a lookup
 
-Sometimes a node does not hold its children and no list holds the whole tree: the children come from a query, a registry or a map. `reachable` takes a function for a node's key and the lookup, and returns a [Fold](folds.md) from a start node over everything the lookup reaches:
+Sometimes a node does not hold its children and no list holds the whole tree: the children come from a query, a registry or a map. `reachable` takes the lookup and returns a [Fold](folds.md) from a start node over everything the lookup reaches:
 
 ``` java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/optics/trees/TreesBook.java:reachable}}
 ```
 
-It is a `Fold` because a lookup can read a node's children and has nowhere to write them back. Each key is visited once, so a lookup that loops ends that branch instead of the program. The optional third argument limits the depth: the start node is at depth zero, and `reachable` never looks up the children of a node at the limit. A search such as `find` or `exists` stops the walk, and its lookups, at the answer.
+Each code here is its own key, so the lookup is all `reachable` needs. Where a node makes a poor key, such as a record whose `equals` compares more than the walk needs, pass a function for its key before the lookup.
+
+It is a `Fold` because a lookup can read a node's children and has nowhere to write them back. Each key is visited once, so a lookup that loops ends that branch instead of the program. An optional last argument limits the depth: the start node is at depth zero, and `reachable` never looks up the children of a node at the limit. A search such as `find` or `exists` stops the walk, and its lookups, at the answer.
 
 The lookup can lead anywhere, not only down: one that returns a type's supertype walks an inheritance chain upwards.
 

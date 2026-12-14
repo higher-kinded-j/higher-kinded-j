@@ -32,21 +32,6 @@ dependencies {
   testRuntimeOnly(libs.junit.platform.launcher)
 }
 
-// Enable preview features for JMH compilation (required for VTask benchmarks)
-tasks.named<JavaCompile>("compileJmhJava") {
-  options.compilerArgs.addAll(listOf("--enable-preview"))
-}
-
-// Enable preview features for JMH bytecode generator (runs as separate JVM process)
-tasks.named("jmhRunBytecodeGenerator") {
-  (this as me.champeau.jmh.JmhBytecodeGeneratorTask).jvmArgs.add("--enable-preview")
-}
-
-// Enable preview features for JMH annotation processing
-tasks.named<JavaCompile>("jmhCompileGeneratedClasses") {
-  options.compilerArgs.addAll(listOf("--enable-preview"))
-}
-
 // The benchmark assertion tests read the results of the last jmh run, and a run with -Pincludes
 // writes only part of the suite there. So they run only when asked for: by path, as
 // :hkj-benchmarks:test, or through benchmarkValidation or releaseReadiness, which run the whole
@@ -106,8 +91,8 @@ val coldStartBenchmarks = "\\.ColdStartBenchmark\\."
 // -Pjmh.benchmarkParameters.<name>=<values> sets a @Param, for both tasks
 val parameterPrefix = "jmh.benchmarkParameters."
 
-// The forks' JVM arguments, for both tasks: preview features for VTask, and a fixed heap
-val forkJvmArgs = listOf("-Xms512M", "-Xmx512M", "--enable-preview")
+// The forks' JVM arguments, for both tasks: a fixed heap
+val forkJvmArgs = listOf("-Xms512M", "-Xmx512M")
 
 jmh {
   // The plugin brings its own JMH for the bytecode generator; use the catalogue's, so the
@@ -217,7 +202,6 @@ tasks {
     val results = layout.buildDirectory.file("reports/jmh/cold-start.json")
     classpath(named<Jar>("jmhJar").flatMap { it.archiveFile })
     mainClass = "org.openjdk.jmh.Main"
-    jvmArgs("--enable-preview")
     args(
       textProperty("includes") ?: coldStartBenchmarks,
       // Leave out every benchmark outside the cold-start class, whatever -Pincludes selects
@@ -472,7 +456,7 @@ tasks {
     classpath(named<Jar>("jmhJar").flatMap { it.archiveFile })
     mainClass = "org.openjdk.jmh.Main"
     // JMH 1.37 reads field offsets through sun.misc.Unsafe, which JDK 25 warns about; allow it quietly
-    jvmArgs("--enable-preview", "--sun-misc-unsafe-memory-access=allow")
+    jvmArgs("--sun-misc-unsafe-memory-access=allow")
     val output = results.map { File(it.path.removeSuffix(".json") + ".txt") }
     isIgnoreExitValue = true
     inputs.file(allocationBaselineFile)
@@ -489,7 +473,7 @@ tasks {
         listOf("^${benchmarkPackage.replace(".", "\\.")}($names)$") + params + listOf(
           "-prof", "gc",
           "-f", "$forks", "-wi", "3", "-i", "3", "-w", "300ms", "-r", "300ms",
-          "-jvmArgs", "-Xms512M -Xmx512M --enable-preview",
+          "-jvmArgs", "-Xms512M -Xmx512M",
           "-foe", "true",
           "-rf", "json", "-rff", results.get().path,
           "-o", output.get().path)

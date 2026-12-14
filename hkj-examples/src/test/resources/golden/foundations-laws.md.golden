@@ -8,7 +8,7 @@
 | [`Applicative`](../functional/applicative.md#four-laws) | `ApplicativeLaws`: identity, homomorphism, interchange, composition |
 | [`Selective`](../functional/selective.md#laws) | `SelectiveLaws`: left pure, right pure, if s true, if s false, when s false |
 | [`Monad`](../functional/monad.md#three-laws) | `MonadLaws`: left identity, right identity, associativity |
-| [`MonadError`](../functional/monad_error.md#three-laws) | Not supported yet |
+| [`MonadError`](../functional/monad_error.md#three-laws) | `MonadErrorLaws`: recovery, success passthrough, left zero |
 | [`Alternative`](../functional/alternative.md#laws) | Not supported yet |
 | [`MonadZero`](../functional/monad_zero.md#two-laws) | Not supported yet |
 | [`Foldable`](../functional/foldable_and_traverse.md#the-traverse-laws) | Not supported yet |

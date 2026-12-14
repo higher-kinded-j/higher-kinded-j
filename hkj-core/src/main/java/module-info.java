@@ -9,12 +9,14 @@ module org.higherkindedj.core {
   exports org.higherkindedj.hkt.coyoneda;
   exports org.higherkindedj.hkt.tuple;
   exports org.higherkindedj.hkt.effect;
+  exports org.higherkindedj.hkt.effect.boundary;
   exports org.higherkindedj.hkt.effect.capability;
   exports org.higherkindedj.hkt.effect.context;
   exports org.higherkindedj.hkt.effect.spi;
   exports org.higherkindedj.hkt.util.validation;
 
   uses org.higherkindedj.hkt.effect.spi.PathProvider;
+  uses org.higherkindedj.hkt.vtask.spi.ScopeEngine;
 
   // On the module path, ServiceLoader reads this clause and ignores META-INF/services, so every
   // provider that file registers is listed here too, in its order; a test holds the two together.
@@ -68,6 +70,8 @@ module org.higherkindedj.core {
   exports org.higherkindedj.optics.edit;
   exports org.higherkindedj.optics.validated;
   exports org.higherkindedj.hkt.vtask;
+  exports org.higherkindedj.hkt.vtask.spi;
+  exports org.higherkindedj.hkt.propagation;
   exports org.higherkindedj.hkt.vstream;
   exports org.higherkindedj.hkt.context;
 }

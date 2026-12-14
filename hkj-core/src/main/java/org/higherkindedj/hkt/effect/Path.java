@@ -1021,7 +1021,7 @@ public final class Path {
   public static <W, A> WriterPath<W, A> writer(Writer<W, A> writer, Monoid<W> monoid) {
     Objects.requireNonNull(writer, "writer must not be null");
     Objects.requireNonNull(monoid, "monoid must not be null");
-    return new WriterPath<>(writer, monoid);
+    return WriterPath.writer(writer.value(), writer.log(), monoid);
   }
 
   /**

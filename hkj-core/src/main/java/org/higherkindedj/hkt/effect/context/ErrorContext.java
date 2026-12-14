@@ -22,6 +22,7 @@ import org.higherkindedj.hkt.io.IO;
 import org.higherkindedj.hkt.io.IOKind;
 import org.higherkindedj.hkt.io.IOMonad;
 import org.higherkindedj.hkt.lazy.ThrowableSupplier;
+import org.higherkindedj.hkt.vtask.internal.Interrupts;
 
 /**
  * Effect context for typed error handling across effectful operations.
@@ -79,7 +80,10 @@ public final class ErrorContext<F extends WitnessArity<TypeArity.Unary>, E, A>
    *
    * <p>Exceptions thrown during computation are caught and converted to the error type via the
    * provided mapper. A success always holds a value, so a computation that returns null is treated
-   * the same way: the mapper sees a {@link NullPointerException}.
+   * the same way: the mapper sees a {@link NullPointerException}. An interrupt, an {@link
+   * InterruptedException} bare or as {@code VTask.run()} wraps it, is a stop, not a failure: the
+   * mapper does not see it, and it passes on as {@code run()} reports it, in a {@code
+   * VTaskExecutionException}, setting the interrupt status for a bare one.
    *
    * @param computation the computation to execute; must not be null, and must not return null
    * @param errorMapper converts exceptions to the error type; must not be null, and must not return
@@ -101,6 +105,7 @@ public final class ErrorContext<F extends WitnessArity<TypeArity.Unary>, E, A>
                 return Either.right(
                     Objects.requireNonNull(computation.get(), "computation must not return null"));
               } catch (Throwable t) {
+                Interrupts.throwIfInterruptUnchecked(t);
                 return Either.left(mappedError(errorMapper, t));
               }
             });

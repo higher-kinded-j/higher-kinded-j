@@ -24,8 +24,8 @@
  * <h2>Key Features</h2>
  *
  * <ul>
- *   <li><b>Thread-Safe Propagation:</b> Values bound in a parent thread are automatically visible
- *       to child virtual threads forked within the same scope
+ *   <li><b>Thread-Safe Propagation:</b> A value bound in a parent thread is visible to the tasks
+ *       {@code Par} and {@code Scope} fork from it, for each registered key
  *   <li><b>Composability:</b> Full support for {@code map}, {@code flatMap}, and integration with
  *       Higher-Kinded-J type classes
  *   <li><b>Error Handling:</b> Built-in support for recovery and error transformation
@@ -59,8 +59,9 @@
  *
  * <ul>
  *   <li><b>Reader:</b> Requires explicit parameter passing at {@code run(r)}
- *   <li><b>Context:</b> Reads from thread-scoped {@link java.lang.ScopedValue}, inherits
- *       automatically across virtual thread boundaries
+ *   <li><b>Context:</b> Reads from thread-scoped {@link java.lang.ScopedValue}, which a task forked
+ *       by {@code Par} or {@code Scope} sees for each key registered with {@link
+ *       org.higherkindedj.hkt.propagation.ContextPropagation#register}
  * </ul>
  *
  * <p>Use {@code Context} when values need to propagate to child threads without explicit passing.

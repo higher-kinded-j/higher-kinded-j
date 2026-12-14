@@ -31,6 +31,8 @@ TryPath<Integer> parsed = Path.tryOf(() -> Integer.parseInt(input));
 TryPath<Config> config = Path.tryPath(loadConfigTry());
 ```
 
+A `TryPath` that succeeds always holds a value. `Path.success(null)` throws at the call. A `Path.tryOf` supplier that returns null gives a `Failure` holding a `NullPointerException`. So does a `map` function that returns null. [Values, never null](../hkts/core-concepts.md#values-never-null) has the rule for every type.
+
 ---
 
 ## Core Operations
@@ -57,23 +59,29 @@ TryPath<String> combined = file1.zipWith(file2, (a, b) -> a + "\n" + b);
 
 ## Error Handling
 
+Each example uses one recovery method on its own:
+
 <!-- verify -->
 ```java
-TryPath<Integer> parsed = Path.tryOf(() -> Integer.parseInt(input))
-    // Recover with value
-    .recover(ex -> 0)
+// Recover with a value from any exception
+TryPath<Integer> orZero = Path.tryOf(() -> Integer.parseInt(input))
+    .recover(ex -> 0);
 
-    // Recover based on exception type
+// A missing file reads as empty; any other failure stays a failure
+TryPath<String> orEmpty = Path.tryPath(Try.attempt(() -> Files.readString(path)))
     .recoverWith(ex -> {
-        if (ex instanceof NumberFormatException) {
-            return Path.success(-1);
+        if (ex instanceof NoSuchFileException) {
+            return Path.success("");
         }
         return Path.failure(ex);
-    })
+    });
 
-    // Alternative
-    .orElse(() -> Path.success(defaultValue));
+// Fall back to another computation, which runs only on a failure
+TryPath<Integer> orFallback = Path.tryOf(() -> Integer.parseInt(input))
+    .orElse(() -> Path.tryOf(() -> Integer.parseInt(fallbackInput)));
 ```
+
+To use more than one, chain the narrowest first. `recover` gives a success for every failure, so a `recoverWith` or `orElse` after it sees only a failure of the recovery function itself.
 
 `mapError` returns an `EitherPath` with the mapped error.
 `mapException` changes the exception and stays a `TryPath`.
@@ -90,7 +98,7 @@ Try<Integer> tryValue = path.run();
 Integer value = path.getOrElse(-1);
 
 String message = tryValue.fold(
-    cause -> "AppError: " + cause.getMessage(),
+    cause -> "Error: " + cause.getMessage(),
     ok    -> "Value: " + ok);
 ```
 

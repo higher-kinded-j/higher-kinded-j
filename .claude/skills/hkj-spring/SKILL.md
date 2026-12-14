@@ -1,6 +1,6 @@
 ---
 name: hkj-spring
-description: "Higher-Kinded-J Spring Boot integration (hkj-spring-boot-starter). Use PROACTIVELY for: (1) a @RestController, or a @Controller rendering views or htmx fragments, that returns Either, Validated, EitherOrBoth or an Effect Path such as EitherPath, VTaskPath or FreePath, takes a @Valid parameter, or applies a sparse PATCH via an UpdateSpec; (2) a sealed DomainError, *Error or *Failure hierarchy as the Left of an Either; (3) Jackson 3 serialisation of HKJ types; (4) an hkj.* configuration key such as hkj.web.* or hkj.client.*; (5) mapping a domain error to an HTTP status (409, 422, 429, 503); (6) @ErrorStatus, HttpStatusCarrier, ErrorStatusResolver or HttpHeaderCarrier (Retry-After); (7) @WebMvcTest or @JsonTest slices; (8) EffectBoundary, @Interpreter or @EffectTest; (9) the starter's auto-configuration, or its OpenAPI or Thymeleaf (#maybe and #validated) module; (10) calling another service over HTTP with @HkjHttpClient, @OnStatus, ResponseErrorDecoder, ClientErrorResponse or spring.http.serviceclient.*."
+description: "Higher-Kinded-J Spring Boot integration (hkj-spring-boot-starter). Use PROACTIVELY for: (1) a @RestController, or a @Controller rendering views or htmx fragments, that returns Either, Validated, EitherOrBoth or an Effect Path such as EitherPath, VTaskPath or FreePath, takes a @Valid parameter, or applies a sparse PATCH via an UpdateSpec; (2) a sealed DomainError, *Error or *Failure hierarchy as the Left of an Either; (3) Jackson 3 serialisation of HKJ types; (4) an hkj.* configuration key such as hkj.web.* or hkj.client.*; (5) mapping a domain error to an HTTP status (409, 422, 429, 503); (6) @ErrorStatus, HttpStatusCarrier, ErrorStatusResolver or HttpHeaderCarrier (Retry-After); (7) @WebMvcTest or @JsonTest slices; (8) EffectBoundary, @Interpreter or @EffectTest; (9) the starter's auto-configuration, or its OpenAPI or Thymeleaf (#maybe, #try and #validated) module; (10) calling another service over HTTP with @HkjHttpClient, @OnStatus, ResponseErrorDecoder, ClientErrorResponse or spring.http.serviceclient.*."
 ---
 
 # Higher-Kinded-J Spring Boot Integration
@@ -533,12 +533,13 @@ table in the Jackson section. A view-returning method is left to springdoc.
 
 ---
 
+
 ## Thymeleaf Templates (`hkj-spring-boot-thymeleaf`)
 
 A template that receives a `Maybe` has `isJust()` and `get()`, and `get()` on an empty one throws
 mid-render, so templates guard and repeat the expression, or controllers unwrap to `null` first.
-Add the optional module beside Spring Boot's Thymeleaf starter, and every template gets `#maybe`
-and `#validated`:
+Add the optional module beside Spring Boot's Thymeleaf starter, and every template gets `#maybe`,
+`#try` and `#validated`:
 
 ```gradle
 implementation("io.github.higher-kinded-j:hkj-spring-boot-thymeleaf")   // version from hkj-bom
@@ -553,13 +554,12 @@ implementation("org.springframework.boot:spring-boot-starter-thymeleaf")
 | `#maybe.orNull(m)` | The value, or `null`, for SpEL's `?.` and a `th:if` |
 | `#maybe.orElse(m, fallback)` | The value, or `fallback` (never `null`: use `orNull`) |
 
-Bind the value once on an enclosing `th:block`, then test it:
+### `#try`
 
-```html
-<th:block th:with="prev=${#maybe.orNull(page.previous)}">
-  <a th:if="${prev != null}" th:href="@{/steps/{n}(n=${prev.number})}" th:text="${prev.title}">Back</a>
-</th:block>
-```
+| Method | Answers |
+|---|---|
+| `#try.isSuccess(t)` / `#try.isFailure(t)` | Whether `t` is a `Success` or a `Failure` |
+| `#try.value(t)` / `#try.message(t)` | The success's value or the failure's message, as a `Maybe` for `#maybe` to read |
 
 ### `#validated`
 
@@ -594,12 +594,12 @@ For a `Valid`, `#validated.error` returns an empty `Maybe`; `#maybe.orNull` prod
 - **Never put `th:with` and `th:if` on one element.** Thymeleaf runs `th:if` first, so the variable is unbound and the element never renders, even for a `Just`.
 - **Test the bound value with `!= null`.** A bare `th:if="${v}"` takes `0`, `false` or `"off"` for no value.
 - **There is no `map` or `fold` on these expression objects.** SpEL has no lambdas; read into a value with `#maybe.orNull(m)?.field`.
-- **`#validated` reads `Validated`; `Either` and `Try` are not supported by the Thymeleaf expression objects.** Use `#validated.value(v)` or `#validated.error(v)` and then read the returned `Maybe` with `#maybe`.
-- **A `null` in place of a `Maybe` or `Validated` fails the template**, naming the expression method and the line.
+- **`#try` reads `Try`; `#validated` reads `Validated`.** `Either` is not supported by the Thymeleaf expression objects.
+- **A `null` in place of a `Maybe`, `Try` or `Validated` fails the template**, naming the expression method and the line.
 - **`hkj.thymeleaf.enabled=false` registers no dialect.** An application that builds its own template engine calls `engine.addDialect(new HkjDialect())`.
 - **htmx fragments pair with view-returning controllers.** Return `Either<E, String>` or `Either<E, ModelAndView>` with the fragment as the view (`"tour :: panel"`), and give the `Left` a `ViewCarrier` naming the same view. htmx 4 sends `HX-Request-Type: partial` when it wants part of a page, so `@GetMapping(value = "/steps/{n}", headers = "HX-Request-Type=partial")` serves the panel and a second mapping without the header serves the whole page. Set `Vary: HX-Request-Type` on both, so a cache keeps them apart. htmx 2 sends no `HX-Request-Type`: map on `HX-Request=true` and `!HX-History-Restore-Request` instead.
 
-The `hkj-spring/thymeleaf-example` showcase demonstrates `#maybe` and `#validated` in a browser tour (`./gradlew :hkj-spring:thymeleaf-example:bootRun`, port 8082).
+The `hkj-spring/thymeleaf-example` showcase demonstrates `#maybe`, `#try` and `#validated` in a browser tour (`./gradlew :hkj-spring:thymeleaf-example:bootRun`, port 8082).
 
 
 ## Calling Other Services with `@HkjHttpClient`

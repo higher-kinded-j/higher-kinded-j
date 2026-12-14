@@ -125,7 +125,7 @@ The generated source cannot hold a wildcard: `Traversal<Roster, ? extends Player
 
 Modifying through the traversal builds a **fresh** container and hands it to the record's constructor, so a narrower list the field was constructed from is never written into.
 
-A sorted container with a wildcard where it is ordered, such as `PSortedSet<? extends Player>`, is the exception. It is rebuilt with the source's comparator, which that wildcard leaves typed for an unknown type, so it draws a note and no traversal. [Sorted Variants and Comparators](../tooling/pcollections_optics.md#sorted-variants-and-comparators) explains.
+A sorted container with a wildcard where it is ordered, such as `PSortedSet<? extends Player>`, is refused unless its generator supports a capture-safe rebuild. The set is rebuilt with the source's comparator, which that wildcard leaves typed for an unknown type, so it draws a note and no traversal. A `PSortedMap` with a wildcard key gets a traversal that keeps its keys and comparator. [Sorted Variants and Comparators](../tooling/pcollections_optics.md#sorted-variants-and-comparators) explains.
 
 #### Generic Records
 

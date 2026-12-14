@@ -24,6 +24,7 @@ Unlike unit tests which verify correctness, these benchmarks:
 | `MaybeBenchmark` | `Maybe<A>` | Instance reuse, nullable interop |
 | `IOBenchmark` | `IO<A>` | Lazy construction, platform thread execution |
 | `VTaskBenchmark` | `VTask<A>` | Virtual thread execution |
+| `ShortChainBenchmark` | `VTask<A>` | Prebuilt and freshly built `map` and `flatMap` chains at 3 and 50 steps |
 | `VTaskParBenchmark` | `Par` combinators | Parallel execution with StructuredTaskScope |
 | `ScopeBenchmark` | `Scope`, `Resource` | Joiner strategies and resource bracketing, against direct `Par` combinators |
 | `VTaskPathBenchmark` | `VTaskPath<A>` | Effect Path wrapper overhead |

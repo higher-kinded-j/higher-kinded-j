@@ -20,6 +20,7 @@ import java.util.stream.IntStream;
 import org.awaitility.Awaitility;
 import org.higherkindedj.hkt.Semigroup;
 import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
+import org.higherkindedj.hkt.trymonad.Try;
 import org.higherkindedj.hkt.vtask.VTaskExecutionException;
 import org.higherkindedj.optics.Each;
 import org.higherkindedj.optics.each.EachInstances;
@@ -800,20 +801,24 @@ class PathOpsTest {
     }
 
     @Test
-    @DisplayName("firstVTaskSuccess() wraps checked exception in RuntimeException when all fail")
-    void firstVTaskSuccessWrapsCheckedExceptionWhenAllFail() {
+    @DisplayName("firstVTaskSuccess() gives the last checked exception as thrown when all fail")
+    void firstVTaskSuccessKeepsCheckedExceptionWhenAllFail() {
+      Exception checked = new Exception("checked exception");
       List<VTaskPath<String>> paths =
           List.of(
               Path.vtask(
                   () -> {
-                    throw new Exception("checked exception");
+                    throw checked;
                   }));
 
       VTaskPath<String> result = PathOps.firstVTaskSuccess(paths);
 
+      assertThat(result.runSafe()).isEqualTo(Try.failure(checked));
+      // unsafeRun() wraps a checked exception, as it does for any task
       assertThatThrownBy(result::unsafeRun)
-          .isInstanceOf(RuntimeException.class)
-          .hasCauseInstanceOf(Exception.class);
+          .isInstanceOf(VTaskExecutionException.class)
+          .cause()
+          .isSameAs(checked);
     }
 
     @Test

@@ -31,7 +31,11 @@
 #   and an incremental one then report the same error (ClassFileReprocessingTest holds each
 #   generator to it);
 # - Gradle compiles into the directory its last build wrote, first on the classpath, so a type read
-#   from a class file there is the source set's own (ProcessorUtils.ofThisSourceSet).
+#   from a class file there is the source set's own (ProcessorUtils.ofThisSourceSet);
+# - javac hides from every processor a type another processor writes once such a class file names
+#   it, and its Filer throws on such a type as an originating element, so GeneratedNames leaves it
+#   out. Gradle reads no originating element of an AGGREGATING processor's file; an ISOLATING one
+#   needs exactly one, so a generator moving to ISOLATING has to keep that type's file another way.
 #
 # CompanionAnnotationProcessor only claims the annotations the others read or write. It generates
 # nothing, so the one-origin-per-file rule holds for it trivially. ISOLATING leaves Gradle nothing to

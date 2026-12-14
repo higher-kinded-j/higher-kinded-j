@@ -27,6 +27,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * Tests for {@link VStreamReactive} Flow.Publisher bridge.
@@ -36,6 +38,276 @@ import org.junit.jupiter.api.Timeout;
  */
 @DisplayName("VStreamReactive Test Suite")
 class VStreamReactiveTest {
+
+  @Nested
+  @DisplayName("fromPublisher terminal delivery with a full queue")
+  class FullQueueTerminalTests {
+
+    @Test
+    @DisplayName("an asynchronous publisher's last element is read before its completion")
+    void asynchronousLastElementPrecedesCompletion() {
+      assertTimeoutPreemptively(
+          Duration.ofSeconds(10),
+          () -> {
+            for (int run = 0; run < 1_000; run++) {
+              CountDownLatch subscribed = new CountDownLatch(1);
+              try (SubmissionPublisher<Integer> publisher = new SubmissionPublisher<>()) {
+                Thread sender =
+                    Thread.startVirtualThread(
+                        () -> {
+                          try {
+                            subscribed.await();
+                            publisher.submit(1);
+                            publisher.close();
+                          } catch (InterruptedException e) {
+                            Thread.currentThread().interrupt();
+                          }
+                        });
+                try {
+                  Flow.Publisher<Integer> source =
+                      subscriber -> {
+                        publisher.subscribe(subscriber);
+                        subscribed.countDown();
+                      };
+                  assertThat(VStreamReactive.fromPublisher(source, 1).toList().run())
+                      .as("run %s keeps its last element", run)
+                      .containsExactly(1);
+                  sender.join(Duration.ofSeconds(1));
+                  assertThat(sender.isAlive()).isFalse();
+                } finally {
+                  sender.interrupt();
+                  sender.join(Duration.ofSeconds(1));
+                }
+              }
+            }
+          });
+    }
+
+    @ParameterizedTest(name = "{1}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock =
+            """
+            1  | an element sent on an interrupted thread fails the run after a full queue
+            2  | a null element fails the run after a full queue
+            3  | a completion sent on an interrupted thread ends the run after a full queue
+            4  | an error sent on an interrupted thread fails the run after a full queue
+            5  | a request that sends an element and throws fails the run after that element
+            6  | a completion from another thread ends the run after a full queue
+            7  | a request that sends an element and completes ends the run after that element
+            8  | a publisher that keeps to its demand ends the run after its elements
+            9  | a completion sent as the publisher subscribes ends the run after a full queue
+            11 | a failed request keeps its failure when a completion follows
+            """)
+    @DisplayName("keeps the buffered elements and the first terminal signal")
+    void keepsBufferedElementsAndFirstEnd(int row, String shape) throws InterruptedException {
+      List<String> received = new CopyOnWriteArrayList<>();
+      AtomicReference<Throwable> failure = new AtomicReference<>();
+      AtomicReference<Flow.Subscriber<? super String>> subscriberRef = new AtomicReference<>();
+      AtomicReference<Thread> sender = new AtomicReference<>();
+      AtomicBoolean cancelled = new AtomicBoolean();
+      AtomicBoolean interruptKept = new AtomicBoolean();
+      AtomicReference<Throwable> refusedNull = new AtomicReference<>();
+      RuntimeException expected = new RuntimeException("publisher failed");
+
+      Flow.Publisher<String> publisher =
+          subscriber -> {
+            subscriberRef.set(subscriber);
+            subscriber.onSubscribe(
+                new Flow.Subscription() {
+                  private int requests;
+
+                  @Override
+                  public void request(long n) {
+                    requests++;
+                    if (row == 8) {
+                      if (requests <= 2) {
+                        subscriber.onNext(requests == 1 ? "a" : "b");
+                      } else {
+                        subscriber.onComplete();
+                      }
+                    } else if (row == 5 || row == 7 || row == 11) {
+                      if (requests == 1) {
+                        subscriber.onNext("a");
+                        subscriber.onNext("b");
+                      } else if (requests == 2) {
+                        subscriber.onNext("c");
+                        if (row == 7) {
+                          subscriber.onComplete();
+                        } else {
+                          throw expected;
+                        }
+                      }
+                    }
+                  }
+
+                  @Override
+                  public void cancel() {
+                    cancelled.set(true);
+                  }
+                });
+            if (row == 5 || row == 7 || row == 8 || row == 11) {
+              return;
+            }
+            subscriber.onNext("a");
+            subscriber.onNext("b");
+            if (row == 6) {
+              sender.set(Thread.startVirtualThread(subscriber::onComplete));
+            } else if (row == 9) {
+              subscriber.onComplete();
+            } else if (row == 2) {
+              try {
+                subscriber.onNext(null);
+              } catch (NullPointerException e) {
+                refusedNull.set(e);
+              }
+            } else {
+              Thread.currentThread().interrupt();
+              try {
+                if (row == 1) {
+                  subscriber.onNext("c");
+                } else if (row == 3) {
+                  subscriber.onComplete();
+                } else {
+                  subscriber.onError(expected);
+                }
+              } finally {
+                interruptKept.set(Thread.interrupted());
+              }
+            }
+          };
+
+      Thread reader =
+          Thread.startVirtualThread(
+              () -> {
+                VStream<String> current = VStreamReactive.fromPublisher(publisher, 1);
+                try {
+                  while (true) {
+                    switch (current.pull().execute()) {
+                      case VStream.Step.Emit<String> e -> {
+                        received.add(e.value());
+                        current = e.tail();
+                        if (row == 11 && received.size() == 2) {
+                          subscriberRef.get().onComplete();
+                        }
+                      }
+                      case VStream.Step.Skip<String> s -> current = s.tail();
+                      case VStream.Step.Fail<String> f -> throw f.error();
+                      case VStream.Step.Done<String> _ -> {
+                        return;
+                      }
+                    }
+                  }
+                } catch (Throwable t) {
+                  failure.set(t);
+                } finally {
+                  current.close().runSafe();
+                }
+              });
+      try {
+        reader.join(Duration.ofSeconds(1));
+        assertThat(reader.isAlive()).as("row %s finishes within one second", row).isFalse();
+        assertThat(received)
+            .containsExactlyElementsOf(
+                row == 5 || row == 7 || row == 11 ? List.of("a", "b", "c") : List.of("a", "b"));
+        if (row == 1) {
+          assertThat(failure.get()).isInstanceOf(InterruptedException.class);
+          assertThat(cancelled).isTrue();
+        } else if (row == 2) {
+          assertThat(failure.get())
+              .isInstanceOf(NullPointerException.class)
+              .isSameAs(refusedNull.get());
+          assertThat(cancelled).isTrue();
+        } else if (row == 4 || row == 5 || row == 11) {
+          assertThat(failure.get()).isSameAs(expected);
+        } else {
+          assertThat(failure.get()).isNull();
+        }
+        if (row == 1 || row == 3 || row == 4) {
+          assertThat(interruptKept).as("the publisher keeps its interrupt status").isTrue();
+        }
+        Thread sending = sender.get();
+        if (sending != null) {
+          sending.join(Duration.ofSeconds(1));
+          assertThat(sending.isAlive()).isFalse();
+        }
+      } finally {
+        reader.interrupt();
+        reader.join(Duration.ofSeconds(1));
+        Thread sending = sender.get();
+        if (sending != null) {
+          sending.interrupt();
+          sending.join(Duration.ofSeconds(1));
+        }
+      }
+    }
+
+    @Test
+    @DisplayName("issue 1574, row 10: closing frees a publisher blocked in onNext")
+    void closingFreesBlockedPublisher() throws InterruptedException {
+      AtomicReference<Thread> sender = new AtomicReference<>();
+      AtomicBoolean cancelled = new AtomicBoolean();
+      Flow.Publisher<String> publisher =
+          subscriber -> {
+            subscriber.onSubscribe(
+                new Flow.Subscription() {
+                  @Override
+                  public void request(long n) {}
+
+                  @Override
+                  public void cancel() {
+                    cancelled.set(true);
+                  }
+                });
+            sender.set(
+                Thread.startVirtualThread(
+                    () -> {
+                      for (String item : List.of("a", "b", "c", "d")) {
+                        subscriber.onNext(item);
+                      }
+                    }));
+          };
+      AtomicReference<VStream<String>> tail = new AtomicReference<>();
+      AtomicReference<Throwable> failure = new AtomicReference<>();
+      Thread reader =
+          Thread.startVirtualThread(
+              () -> {
+                try {
+                  VStream.Step<String> first =
+                      VStreamReactive.fromPublisher(publisher, 1).pull().execute();
+                  tail.set(((VStream.Step.Emit<String>) first).tail());
+                } catch (Throwable t) {
+                  failure.set(t);
+                }
+              });
+      try {
+        reader.join(Duration.ofSeconds(1));
+        assertThat(reader.isAlive()).isFalse();
+        assertThat(failure.get()).isNull();
+        Thread sending = sender.get();
+        await()
+            .atMost(Duration.ofSeconds(1))
+            .pollInterval(Duration.ofMillis(1))
+            .until(() -> sending.getState() == Thread.State.WAITING);
+        tail.get().close().run();
+        sending.join(Duration.ofSeconds(1));
+        assertThat(sending.isAlive()).isFalse();
+        assertThat(cancelled).isTrue();
+      } finally {
+        reader.interrupt();
+        reader.join(Duration.ofSeconds(1));
+        VStream<String> rest = tail.get();
+        if (rest != null) {
+          rest.close().runSafe();
+        }
+        Thread sending = sender.get();
+        if (sending != null) {
+          sending.interrupt();
+          sending.join(Duration.ofSeconds(1));
+        }
+      }
+    }
+  }
 
   @Nested
   @DisplayName("toPublisher")
@@ -1665,6 +1937,16 @@ class VStreamReactiveTest {
       assertThat(cancelCalled).isTrue();
       assertThat(interruptKept).isTrue();
       assertThat(((VStream.Step.Emit<String>) first).value()).isEqualTo("a");
+      assertTimeoutPreemptively(
+          Duration.ofSeconds(1),
+          () -> {
+            VStream.Step.Emit<String> second =
+                (VStream.Step.Emit<String>)
+                    ((VStream.Step.Emit<String>) first).tail().pull().execute();
+            assertThat(second.value()).isEqualTo("b");
+            assertThatThrownBy(() -> second.tail().pull().execute())
+                .isInstanceOf(InterruptedException.class);
+          });
     }
 
     @Test

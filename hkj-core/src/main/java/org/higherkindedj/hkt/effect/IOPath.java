@@ -33,6 +33,7 @@ import org.higherkindedj.hkt.trymonad.Try;
 import org.higherkindedj.hkt.util.Cleanup;
 import org.higherkindedj.hkt.vtask.VTask;
 import org.higherkindedj.hkt.vtask.VTaskExecutionException;
+import org.higherkindedj.hkt.vtask.internal.Interrupts;
 import org.higherkindedj.optics.focus.AffinePath;
 import org.higherkindedj.optics.focus.FocusPath;
 import org.jspecify.annotations.NonNull;
@@ -287,7 +288,12 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    * Handles exceptions that occur during execution.
    *
    * <p>If an exception is thrown during execution, the recovery function is applied to produce an
-   * alternative value.
+   * alternative value. An interrupt, an {@link InterruptedException} bare or as {@link
+   * org.higherkindedj.hkt.vtask.VTask#run()} wraps it, is a stop, not a failure: the function does
+   * not see it, and it passes on as {@code run()} reports it, in a {@link VTaskExecutionException},
+   * setting the interrupt status for a bare one. {@link #withTimeout(java.time.Duration)} reports
+   * an interrupt of the caller that way. Any other exception is a failure, even one a cancellation
+   * caused, and is recovered.
    *
    * @param recovery the function to apply if an exception occurs; must not be null, and must not
    *     return null
@@ -303,6 +309,7 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
               try {
                 return this.unsafeRun();
               } catch (Throwable t) {
+                Interrupts.throwIfInterruptUnchecked(t);
                 return Objects.requireNonNull(recovery.apply(t), "recovery must not return null");
               }
             }));
@@ -314,7 +321,8 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    * <p>If an exception is thrown during execution, the recovery function is applied to produce an
    * alternative {@link Effectful} computation whose result is used instead. The recovery function
    * may return any {@code Effectful<?, A>} (for example an {@code IOPath<A>} or a {@code
-   * VTaskPath<A>}); the returned value is always an {@code IOPath<A>}.
+   * VTaskPath<A>}); the returned value is always an {@code IOPath<A>}. An interrupt passes through
+   * unchanged, as {@link #handleError(Function)} describes.
    *
    * @param recovery the function to apply if an exception occurs; must not be null and must not
    *     return null
@@ -331,6 +339,7 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
               try {
                 return this.unsafeRun();
               } catch (Throwable t) {
+                Interrupts.throwIfInterruptUnchecked(t);
                 Effectful<?, A> fallback = recovery.apply(t);
                 Objects.requireNonNull(fallback, "recovery must not return null");
                 return fallback.unsafeRun();
@@ -524,9 +533,9 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
 
   /**
    * Closes a resource after a successful use, with the interrupt status cleared, failing with an
-   * exception from {@code close()}: an {@link IOException} as an {@link UncheckedIOException}, and
-   * another checked exception as a {@link RuntimeException} whose cause it is, setting the
-   * interrupt status for an {@link InterruptedException}.
+   * exception from {@code close()}: an {@link IOException} as an {@link UncheckedIOException}, an
+   * {@link InterruptedException} as {@code VTask.run()} reports one, setting the interrupt status,
+   * and another checked exception as a {@link RuntimeException} whose cause it is.
    */
   private static void closeAfterUse(AutoCloseable resource) {
     try {
@@ -536,8 +545,9 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
     } catch (IOException e) {
       throw new UncheckedIOException(e);
     } catch (InterruptedException e) {
+      // As VTask.run() reports it, so a recovery further along lets it through
       Thread.currentThread().interrupt();
-      throw new RuntimeException(e);
+      throw new VTaskExecutionException(e);
     } catch (Exception e) {
       throw new RuntimeException(e);
     }
@@ -765,13 +775,13 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    * path fails once it has stopped, so a computation that ignores interruption holds the failure
    * back until it finishes. A {@code TimeoutException} thrown inside the computation is reported as
    * the budget running out too, with that exception as its cause, where the budget's own has none.
-   * The computation runs on a fresh virtual thread, so caller {@code ThreadLocal}s and {@code
-   * ScopedValue} bindings are not visible inside it. An interrupt of the caller is passed on to the
+   * The computation runs on the caller's thread, so the caller's {@code ThreadLocal}s and {@code
+   * ScopedValue} bindings are visible inside it. An interrupt of the caller reaches the
    * computation: once it stops, this path fails with a {@code VTaskExecutionException} wrapping the
-   * {@code InterruptedException}, with the interrupt status set. To fail when the budget runs out
-   * instead, whether or not the computation can stop at once, time out {@link #detachOnCancel()}.
-   * To land a timeout on the typed channel instead, use {@link EitherPath#withTimeout(Supplier,
-   * Duration, Supplier)}.
+   * {@code InterruptedException} that {@code VTask.timeout} reports, with the interrupt status set.
+   * To fail when the budget runs out instead, whether or not the computation can stop at once, time
+   * out {@link #detachOnCancel()}. To land a timeout on the typed channel instead, use {@link
+   * EitherPath#withTimeout(Supplier, Duration, Supplier)}.
    *
    * <p>When combining with {@link #withRetry(RetryPolicy)}, note the wrapping: a retry predicate
    * must match the {@code CompletionException} (e.g. {@code policy.retryIf(t -> t.getCause()
@@ -823,8 +833,8 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    * counts as a breaker failure and surfaces as a {@code VTaskExecutionException} wrapping the
    * checked {@code TimeoutException}, once the interrupted computation has stopped; to count one
    * that cannot stop at once when the time runs out, chain {@code
-   * detachOnCancel().withCircuitBreaker(breaker)}. The computation runs on a fresh virtual thread
-   * (see the {@link #withTimeout(Duration)} caveats).
+   * detachOnCancel().withCircuitBreaker(breaker)}. The computation runs on the caller's thread (see
+   * the {@link #withTimeout(Duration)} caveats).
    *
    * @param circuitBreaker the (shareable) breaker; must not be null
    * @return an IOPath protected by the breaker
@@ -839,8 +849,7 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    * Returns an IOPath that executes through the bulkhead, bounding how many callers run this
    * computation concurrently. A caller that finds no permit free <em>waits</em> up to the
    * bulkhead's configured {@code waitTimeout} (5 seconds by default) before {@link
-   * BulkheadFullException} is thrown. Unlike the breaker, the computation runs on the caller's
-   * thread.
+   * BulkheadFullException} is thrown. The computation runs on the caller's thread.
    *
    * @param bulkhead the (shareable) bulkhead; must not be null
    * @return an IOPath protected by the bulkhead
@@ -862,7 +871,9 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    * NullPointerException}.
    *
    * <p>This method is useful for converting exception-throwing computations into typed error
-   * handling, enabling composition with other Either-based operations.
+   * handling, enabling composition with other Either-based operations. An interrupt passes on, as
+   * {@link #handleError(Function)} describes, so it never becomes a {@code Left}; {@link #asTry()}
+   * holds one as a value.
    *
    * <p>Example:
    *
@@ -891,6 +902,7 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
               try {
                 return Either.right(this.unsafeRun());
               } catch (Throwable t) {
+                Interrupts.throwIfInterruptUnchecked(t);
                 return Either.left(
                     ErrorResults.fromException(exceptionMapper, t, "exceptionMapper"));
               }
@@ -901,7 +913,8 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    * Wraps the IO result in a Maybe, treating exceptions as Nothing.
    *
    * <p>If the computation succeeds, the result is wrapped in {@link Maybe#just}. If it throws an
-   * exception, the result is {@link Maybe#nothing()}.
+   * exception, the result is {@link Maybe#nothing()}. An interrupt passes through unchanged, as
+   * {@link #handleError(Function)} describes, so it never becomes Nothing.
    *
    * <p>This method is useful when you want to convert a potentially failing computation into an
    * optional result without preserving error information.
@@ -927,6 +940,7 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
               try {
                 return Maybe.just(this.unsafeRun());
               } catch (Throwable t) {
+                Interrupts.throwIfInterruptUnchecked(t);
                 return Maybe.nothing();
               }
             }));

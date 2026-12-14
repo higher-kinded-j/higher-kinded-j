@@ -35,8 +35,8 @@ import org.junit.jupiter.api.Test;
  * <p>Java idiom anchor:
  *
  * <ul>
- *   <li>{@code Scope.allSucceed()} ↔ {@code StructuredTaskScope.ShutdownOnFailure}.
- *   <li>{@code Scope.anySucceed()} ↔ {@code ShutdownOnSuccess}.
+ *   <li>{@code Scope.allSucceed()} ↔ {@code StructuredTaskScope.Joiner.allSuccessfulOrThrow()}.
+ *   <li>{@code Scope.anySucceed()} ↔ {@code Joiner.anySuccessfulResultOrThrow()}.
  *   <li>{@code Scope.firstComplete()} ↔ "winner takes all" race semantics.
  *   <li>{@code Scope.accumulating()} ↔ {@code allOf} that keeps both successes and failures.
  * </ul>
@@ -103,7 +103,7 @@ public class TutorialScope {
       VTask<String> slow =
           VTask.of(
               () -> {
-                Thread.sleep(50);
+                Thread.sleep(1000); // cancelled once fast wins
                 return "slow";
               });
 
@@ -154,7 +154,7 @@ public class TutorialScope {
       VTask<String> slowButSafe =
           VTask.of(
               () -> {
-                Thread.sleep(100);
+                Thread.sleep(1000); // cancelled once fastButRisky completes
                 return "slow result";
               });
 
@@ -458,7 +458,7 @@ public class TutorialScope {
         VTask.of(
             () -> {
               for (int i = 0; i < 5; i++) {
-                Thread.sleep(50);
+                Thread.sleep(200);
                 counter.incrementAndGet();
               }
               return "slow-done";

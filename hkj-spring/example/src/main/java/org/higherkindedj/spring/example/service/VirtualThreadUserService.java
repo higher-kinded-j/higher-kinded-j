@@ -92,7 +92,6 @@ public class VirtualThreadUserService {
    * @param id the user ID
    * @return VTaskPath with enriched user data
    */
-  @SuppressWarnings("preview")
   public VTaskPath<EnrichedUser> getEnrichedUser(String id) {
     VTask<User> userTask =
         VTask.of(

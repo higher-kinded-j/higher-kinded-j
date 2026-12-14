@@ -4,6 +4,7 @@ package org.higherkindedj.hkt.expression;
 
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.function.Predicate;
 import org.higherkindedj.hkt.Kind;
@@ -156,6 +157,30 @@ public final class ForState {
      */
     <A extends @Nullable Object> Steps<M, S> fromThen(
         Function<S, Kind<M, @NonNull A>> f, Lens<S, A> lens);
+
+    /**
+     * Performs a monadic operation and uses the result to move the state on to a new type.
+     *
+     * <p>Where {@link #fromThen(Function, Lens)} writes the result into a field the state already
+     * has, this step builds the next state from the current one and the result, so the state's type
+     * can say which values are present. A state made of stages, each adding one accessor, turns a
+     * read of a value no earlier step produced into a compile error:
+     *
+     * <pre>{@code
+     * ForState.withState(monad, monad.of(Stages.start(order)))      // Steps<M, Start>
+     *     .fromInto(s -> reserve(s.order()), Start::withReservation) // Steps<M, WithReservation>
+     *     .fromInto(s -> pay(s.reservation()), WithReservation::withPayment)
+     *     .yield(s -> receipt(s.payment()));
+     * }</pre>
+     *
+     * @param f A function that takes the current state and returns a monadic computation.
+     * @param next Builds the next state from the current state and the computation's result.
+     * @param <A> The type of the computation result.
+     * @param <T> The type of the next state.
+     * @return A new builder, over the next state type, with the operation queued.
+     * @throws NullPointerException if any argument is null, or if {@code next} returns null.
+     */
+    <A, T> Steps<M, T> fromInto(Function<S, Kind<M, A>> f, BiFunction<S, A, T> next);
 
     /**
      * Updates a field in the state using a lens and a pure function.
@@ -434,6 +459,9 @@ public final class ForState {
         Function<S, Kind<M, @NonNull A>> f, Lens<S, A> lens);
 
     @Override
+    <A, T> FilterableSteps<M, T> fromInto(Function<S, Kind<M, A>> f, BiFunction<S, A, T> next);
+
+    @Override
     <A extends @Nullable Object> FilterableSteps<M, S> modify(
         Lens<S, A> lens, Function<A, A> modifier);
 
@@ -609,6 +637,22 @@ public final class ForState {
       Objects.requireNonNull(lens, "lens must not be null");
       Kind<M, S> newState =
           monad.flatMap(s -> monad.map(result -> lens.set(result, s), f.apply(s)), state);
+      return new ForStateStepsImpl<>(monad, newState);
+    }
+
+    @Override
+    public <A, T> Steps<M, T> fromInto(Function<S, Kind<M, A>> f, BiFunction<S, A, T> next) {
+      Objects.requireNonNull(f, "function must not be null");
+      Objects.requireNonNull(next, "next must not be null");
+      Kind<M, T> newState =
+          monad.flatMap(
+              s ->
+                  monad.map(
+                      result ->
+                          Objects.requireNonNull(
+                              next.apply(s, result), "next must not return null"),
+                      f.apply(s)),
+              state);
       return new ForStateStepsImpl<>(monad, newState);
     }
 
@@ -791,6 +835,23 @@ public final class ForState {
       Objects.requireNonNull(lens, "lens must not be null");
       Kind<M, S> newState =
           monad.flatMap(s -> monad.map(result -> lens.set(result, s), f.apply(s)), state);
+      return new ForStateFilterableStepsImpl<>(monad, newState);
+    }
+
+    @Override
+    public <A, T> FilterableSteps<M, T> fromInto(
+        Function<S, Kind<M, A>> f, BiFunction<S, A, T> next) {
+      Objects.requireNonNull(f, "function must not be null");
+      Objects.requireNonNull(next, "next must not be null");
+      Kind<M, T> newState =
+          monad.flatMap(
+              s ->
+                  monad.map(
+                      result ->
+                          Objects.requireNonNull(
+                              next.apply(s, result), "next must not return null"),
+                      f.apply(s)),
+              state);
       return new ForStateFilterableStepsImpl<>(monad, newState);
     }
 

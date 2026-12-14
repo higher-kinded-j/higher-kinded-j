@@ -475,6 +475,7 @@ class GeneratorSpiMethodsTest {
     @DisplayName("PSortedSetGenerator")
     void psortedSet() {
       var gen = new PSortedSetGenerator();
+      assertFalse(gen.supportsWildcardOrderedTypeArgument());
       assertEquals(Cardinality.ZERO_OR_MORE, gen.getCardinality());
       assertEquals(
           "EachInstances.fromIterableRebuilding((source, list) ->"
@@ -520,6 +521,7 @@ class GeneratorSpiMethodsTest {
     @DisplayName("PSortedMapValueGenerator")
     void psortedMapValue() {
       var gen = new PSortedMapValueGenerator();
+      assertTrue(gen.supportsWildcardOrderedTypeArgument());
       assertEquals(Cardinality.ZERO_OR_MORE, gen.getCardinality());
       assertEquals(1, gen.getFocusTypeArgumentIndex());
       assertEquals(

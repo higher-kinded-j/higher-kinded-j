@@ -104,7 +104,7 @@ import org.higherkindedj.hkt.either.Either;
 
 ## Running a task {#running-a-task}
 
-`VTaskPath.run()` hands you the `VTask` inside, without running it. That `VTask` runs in one of three ways. Its `run()` runs it on the calling thread and waits. `runSafe()` does the same, and holds a failure in a [Try](try_monad.md); prefer it in code that handles failures as values. `runAsync()` starts it on a new virtual thread and returns a `CompletableFuture`, whose `cancel(true)` interrupts the task. Running a task does not move it to a virtual thread: `main` runs on a platform thread, an ordinary thread the operating system schedules, and `run()` keeps the task there. Only `runAsync()`, `timeout`, `Par` and `Scope` move work to a virtual thread. These are the extra imports:
+`VTaskPath.run()` hands you the `VTask` inside, without running it. That `VTask` runs in one of three ways. Its `run()` runs it on the calling thread and waits. `runSafe()` does the same, and holds a failure in a [Try](try_monad.md); prefer it in code that handles failures as values. `runAsync()` starts it on a new virtual thread and returns a `CompletableFuture`, whose `cancel(true)` interrupts the task. Running a task does not move it to a virtual thread: `main` runs on a platform thread, an ordinary thread the operating system schedules, and `run()` keeps the task there. Only `runAsync()`, `detachOnCancel()`, `Par` and `Scope` move work to a virtual thread; `timeout` keeps it on the calling thread. These are the extra imports:
 
 <!-- verify -->
 ```java
@@ -123,6 +123,34 @@ On a failure, a `VTask`'s `runSafe()` holds the exception the task threw, a chec
 ```
 
 `run()` throws an unchecked exception as it is. It declares no checked exception, so it wraps a checked one in a `VTaskExecutionException`, whose `getCause()` gives the original. The future from `runAsync()` fails with the task's exception: `join()` throws it wrapped in a `CompletionException`, and `get()` in an `ExecutionException`.
+
+### An interrupt is a stop {#an-interrupt-is-a-stop}
+
+An interrupt is a stop, not a failure. A recovery lets it through, so a cancelled task stays cancelled rather than becoming a recovery value. An interrupt here is an `InterruptedException`, bare or as `run()` wraps it in a `VTaskExecutionException`. These are the recoveries that let one through:
+
+| Type | Recoveries |
+|---|---|
+| `VTask` | `recover`, `recoverWith`, `mapError`, and the `VTaskMonad` instance's `handleErrorWith` |
+| `VTaskPath` | `handleError`, `handleErrorWith`, `mapError`, `catching`, `asMaybe` |
+| `IOPath` | `handleError`, `handleErrorWith`, `catching`, `asMaybe`, which pass a bare one on as `run()` reports it |
+| `VTaskContext` | `recover`, `recoverWith`, `orElse`, `runOrElse`, `runOrElseGet` |
+| `ErrorContext` | The error mapper of `ErrorContext.io` |
+| `Context` | `recover`, `recoverWith`, `mapError`, `toMaybe` |
+| `Scope` | `joinMaybe` |
+| `ResilienceBuilder` | `withFallback` |
+
+Any other exception is a failure, even one a cancellation caused, and a recovery runs for it:
+
+| Failure | Where it comes from |
+|---|---|
+| An exception of your own, or a library's, with the `InterruptedException` as its cause | Code that catches the interrupt and throws something else |
+| `RetryExhaustedException` | A retry that an interrupt stopped between attempts |
+| `BulkheadFullException` | A bulkhead wait that an interrupt cut short |
+| `TimeoutException` | A timeout that ran out, so `task.timeout(d).recover(e -> fallback)` gives the fallback |
+
+To stop a task from code that catches the interrupt, throw the `InterruptedException` itself. A `Supplier`, such as the one `Path.io` takes, cannot throw it: call `Thread.currentThread().interrupt()`, then throw `new VTaskExecutionException(e)`.
+
+`runSafe()`, a path's `asTry()`, and `Scope`'s `joinSafe()` and `joinEither()` hold an interrupt as a value. For cleanup that must run on a cancellation too, use a [`Resource`](vtask_resource.md) or a path's `guarantee`, not a recovery.
 
 ## Running tasks at the same time {#parallel-composition-with-par}
 
@@ -171,8 +199,8 @@ The factories and functions of every lazy type follow the same rule: `IO`, `VStr
 | `VTask.of(callable)`, `delay(supplier)`, `exec(runnable)` | Describe work; nothing runs until the task does |
 | `VTask.succeed(value)`, `VTask.fail(exception)` | Give a task that has already succeeded or failed |
 | `map(f)`, `flatMap(f)`, `via(f)`, `then(next)` | Build a new task, running nothing |
-| `recover(f)`, `recoverWith(f)`, `mapError(f)` | Give a value or another task in place of a failure, or change the exception |
-| `timeout(duration)` | Runs the task on a virtual thread of its own; if it has not finished in time, interrupts it and fails with a `TimeoutException` once it has stopped |
+| `recover(f)`, `recoverWith(f)`, `mapError(f)` | Give a value or another task in place of a failure, or change the exception; an interrupt passes through |
+| `timeout(duration)` | Runs the task on the calling thread; if it has not finished in time, interrupts it and fails with a `TimeoutException` once it has stopped |
 | `run()`, `runSafe()` | Run the task on the calling thread, throwing its failure or holding it in a `Try` |
 | `runAsync()` | Starts the task on a new virtual thread, and returns a `CompletableFuture` |
 | `Par.map2`, `zip`, `all`, `traverse`, `race` | Run tasks at the same time, each on a virtual thread |
@@ -199,7 +227,7 @@ import org.higherkindedj.hkt.vtask.VTaskKind;
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/vtask/VTaskBook.java:kind}}
 ```
 
-The handler receives the exception the task threw. This one ignores it and gives a constant, which the instance's [`recover`](../functional/monad_error.md#constant-fallbacks-recover-and-recoverwith) says directly, given the widened task and `CACHED_RATE`. Those instance-level forms take the `Kind` first. The fluent `recover` on a `VTask` takes a function of the exception.
+The handler receives the exception the task threw, except an [interrupt](#an-interrupt-is-a-stop), which passes it by. This one ignores it and gives a constant, which the instance's [`recover`](../functional/monad_error.md#constant-fallbacks-recover-and-recoverwith) says directly, given the widened task and `CACHED_RATE`. Those instance-level forms take the `Kind` first. The fluent `recover` on a `VTask` takes a function of the exception.
 
 The instance's `ap`, and `map2` to `map5`, run their tasks one after another, so a failure in the first stops the second from running; `Par` runs tasks at the same time. Widening allocates nothing: `VTask` implements `VTaskKind` itself, so `widen` checks for `null` and returns the same object.
 

@@ -3578,6 +3578,52 @@ class TraversalsTest {
     }
   }
 
+  @Nested
+  @DisplayName("traverseSortedMapValues")
+  class TraverseSortedMapValuesTests {
+    @Test
+    @DisplayName("should keep the reverse comparator, the original keys and the source")
+    void shouldKeepReverseOrderAndKeyIdentity() {
+      var reverse = Comparator.<String>reverseOrder();
+      var source = new TreeMap<String, Integer>(reverse);
+      var first = new String(new char[] {'a'});
+      var last = new String(new char[] {'z'});
+      source.put(first, 1);
+      source.put(last, 2);
+
+      var result =
+          IdKindHelper.ID
+              .narrow(
+                  Traversals.traverseSortedMapValues(
+                      source, n -> Id.of(n * 10), Instances.monad(id())))
+              .value();
+
+      assertThat(result.comparator()).isSameAs(reverse);
+      assertThat(result.firstKey()).isSameAs(last);
+      assertThat(result.lastKey()).isSameAs(first);
+      assertThat(result.values()).containsExactly(20, 10);
+      assertThat(source.values()).containsExactly(2, 1);
+    }
+
+    @Test
+    @DisplayName("should preserve natural order with a null comparator")
+    void shouldKeepNaturalOrder() {
+      var source = new TreeMap<>(Map.of("b", 2, "a", 1));
+
+      var result =
+          IdKindHelper.ID
+              .narrow(
+                  Traversals.traverseSortedMapValues(
+                      source, n -> Id.of(n * 10), Instances.monad(id())))
+              .value();
+
+      assertThat(result.comparator()).isNull();
+      assertThat(result.keySet()).containsExactly("a", "b");
+      assertThat(result.values()).containsExactly(10, 20);
+      assertThat(source.values()).containsExactly(1, 2);
+    }
+  }
+
   // =============================================================================
   // traverseMapValues Tests
   // =============================================================================

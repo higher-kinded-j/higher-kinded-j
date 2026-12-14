@@ -202,7 +202,7 @@ Resource<Lock> lock = Resource.make(
 
 ## Scope
 
-**Definition:** A fluent builder for structured concurrent computations in Higher-Kinded-J. Scope wraps Java's `StructuredTaskScope` with functional result handling, providing factory methods for common joining strategies. The `VTask` from `join()` can run any number of times, and each run joins only its own subtasks.
+**Definition:** A fluent builder for structured concurrent computations in Higher-Kinded-J. Scope adds functional result handling to structured concurrency, providing factory methods for common joining strategies. The `VTask` from `join()` can run any number of times, and each run joins only its own subtasks.
 
 **Factory Methods:**
 | Method | Behaviour |
@@ -244,7 +244,7 @@ VTask<Try<List<String>>> safe = Scope.<String>allSucceed()
 
 ## ScopeJoiner
 
-**Definition:** A reusable joining policy for Java 25's `StructuredTaskScope`. A `Scope` takes one to decide how its subtasks' results combine, and `joiner()` builds a new `StructuredTaskScope.Joiner` from it for each scope.
+**Definition:** A reusable joining policy. A `Scope` takes one to decide how its subtasks' results combine, and `joiner()` builds a new joiner from it for each scope.
 
 **Available Joiners:**
 | Joiner | Result Type | Behaviour |
@@ -269,13 +269,9 @@ VTask<List<String>> result = Scope.withJoiner(allSucceed)
     .fork(task1())
     .fork(task2())
     .join();
-
-// Access a Java 25 Joiner for interop: a new one for each StructuredTaskScope
-StructuredTaskScope.Joiner<String, List<String>> java25Joiner =
-    allSucceed.joiner();
 ```
 
-Each call to `joiner()` returns a new `Joiner`, so one `ScopeJoiner` can serve any number of scopes.
+Each call to `joiner()` returns a new joiner, so one `ScopeJoiner` can serve any number of scopes. On JDK 25 with `--enable-preview`, the opt-in `hkj-structured-jdk25` module's `StructuredJoiners.of(allSucceed)` gives a `StructuredTaskScope.Joiner` for a scope you open yourself.
 
 **Related:** [Scope](#scope), [Validated](data-effects.md#validated), [ScopeJoiner Documentation](../monads/vtask_scope.md)
 
@@ -325,7 +321,7 @@ Scope.<Result>allSucceed()
 // Guaranteed: both tasks complete before we continue
 ```
 
-**Preview API Notice:** Structured concurrency APIs in Java (JEP 505/525) are currently in preview. The `Scope` and `ScopeJoiner` abstractions in Higher-Kinded-J provide a buffer against potential API changes whilst the feature stabilises, expected in a near-future Java release.
+**No preview feature needed:** `Scope` and `ScopeJoiner` run on virtual threads through Higher-Kinded-J's own engine. Java's structured concurrency API (JEP 505/525) is in preview; the opt-in `hkj-structured-jdk25` module runs them on it, on JDK 25 with `--enable-preview`.
 
 **Related:** [Scope](#scope), [ScopeJoiner](#scopejoiner), [Virtual Thread](#virtual-thread)
 

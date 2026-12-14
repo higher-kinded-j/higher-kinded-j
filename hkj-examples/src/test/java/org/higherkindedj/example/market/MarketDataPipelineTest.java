@@ -39,7 +39,6 @@ import org.junit.jupiter.api.Test;
 
 /** Tests for the Market Data Aggregation Pipeline. */
 @DisplayName("Market Data Pipeline")
-@SuppressWarnings("preview")
 class MarketDataPipelineTest {
 
   private static final List<Symbol> SYMBOLS =

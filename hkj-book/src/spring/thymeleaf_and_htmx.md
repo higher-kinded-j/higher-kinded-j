@@ -1,12 +1,13 @@
-<!-- description: Read Maybe and Validated in a Thymeleaf template with #maybe and #validated, return an Either from a page controller, and let htmx swap the panel, a Left included. -->
+<!-- description: Read Maybe, Try and Validated in a Thymeleaf template with #maybe, #try and #validated, return an Either from a page controller, and let htmx swap the panel, a Left included. -->
 
 # Thymeleaf and htmx: Higher-Kinded-J Types in Server-Rendered Pages
 
-_Read `Maybe` and `Validated` in a template, and let htmx swap a page controller's `Either`, its `Left` included._
+_Read `Maybe`, `Try` and `Validated` in a template, and let htmx swap a page controller's `Either`, its `Left` included._
 
 ~~~admonish info title="What You'll Learn"
-- Add `hkj-spring-boot-thymeleaf` and read a `Maybe` with `#maybe` and a `Validated` with `#validated`
+- Add `hkj-spring-boot-thymeleaf` and read a `Maybe`, `Try` and `Validated` with `#maybe`, `#try` and `#validated`
 - Bind a `Maybe`'s value once, so a link renders only where there is a value
+- Read a `Try`'s success value or failure message
 - Read a `Validated` value or its errors, and iterate over validation errors
 - Return an `Either` from a page controller, and let htmx swap its `Left` in at 404
 - Serve the whole page to a visit and the panel alone to htmx
@@ -108,7 +109,39 @@ step shows `orElse` and `isNothing` working:
 {{#include ../../../hkj-spring/thymeleaf-example/src/main/resources/templates/demos.html:maybe_demo}}
 ```
 
-### Read a `Validated` with `#validated` {#read-a-validated}
+~~~admonish warning title="Test the bound value with != null"
+Thymeleaf runs `th:if` before `th:with` on the same element. So
+`<a th:with="prev=${#maybe.orNull(page.previous)}" th:if="${prev != null}">` never sees `prev`, and
+renders nothing even when there is a previous step. Bind on an enclosing `th:block`, as the showcase
+does. Test the value with `!= null`, not a bare `th:if="${prev}"`, which takes `0`, `false` or
+`"off"` for no value.
+~~~
+
+## Read a `Try` with `#try` {#read-a-try}
+
+A template that receives a `Try` and calls `get()` on it throws in the middle of rendering when the
+`Try` is a `Failure`. The `#try` expression object reads it without that risk:
+
+| Expression | Answers |
+|---|---|
+| `#try.isSuccess(t)` | `true` when `t` is a `Success` |
+| `#try.isFailure(t)` | `true` when `t` is a `Failure` |
+| `#try.value(t)` | The `Success`'s value as a `Maybe`, empty for a `Failure` |
+| `#try.message(t)` | The `Failure`'s message as a `Maybe`, empty for a `Success`, or for a failure whose exception has no message |
+
+`value` and `message` answer a `Maybe`, so a template reads them with `#maybe`, as in
+`${#maybe.orElse(#try.message(result), 'Something went wrong')}`. `#try` answers the failure's
+message and not the exception, since Thymeleaf 3.1 does not let a template read a member of a JDK
+class. A page that needs more should have the controller turn the failure into a domain error first.
+The tour's fourth step shows `#try` working:
+
+```html
+{{#include ../../../hkj-spring/thymeleaf-example/src/main/resources/templates/demos.html:try_demo}}
+```
+
+As with `#maybe`, a `null` in place of the `Try` fails the template, naming the method.
+
+## Read a `Validated` with `#validated` {#read-a-validated}
 
 A `Validated<E, A>` holds either a valid value or an error. The `#validated` expression object
 lets a template inspect either side without the controller unwrapping the value first.
@@ -147,20 +180,11 @@ The showcase demonstrates these methods together:
 {{#include ../../../hkj-spring/thymeleaf-example/src/main/resources/templates/demos.html:validated_demo}}
 ```
 
-Reading an `Either` or a `Try` in a template is not supported yet. Use `#validated` to read a
-`Validated`.
-
-~~~admonish warning title="Test the bound value with != null"
-Thymeleaf runs `th:if` before `th:with` on the same element. So
-`<a th:with="prev=${#maybe.orNull(page.previous)}" th:if="${prev != null}">` never sees `prev`, and
-renders nothing even when there is a previous step. Bind on an enclosing `th:block`, as the showcase
-does. Test the value with `!= null`, not a bare `th:if="${prev}"`, which takes `0`, `false` or
-`"off"` for no value.
-~~~
+As with `#maybe` and `#try`, a `null` in place of the `Validated` fails the template, naming the method.
 
 ## Return an `Either`, and let htmx swap it {#either-and-htmx}
 
-htmx is a small JavaScript library that swaps HTML from the server into the page, as its `hx-*`
+htmx is a small JavaScript library that swaps HTML from the server into the page, as its `hx-`
 attributes ask. The showcase serves it from its webjar, which needs two runtime dependencies,
 `org.webjars.npm:htmx.org` and `org.webjars:webjars-locator-lite`, and one line in the page:
 
@@ -219,17 +243,17 @@ Open `http://localhost:8082`, click through the tour, then ask for the step afte
 GitHub Codespace, the dev container forwards port 8082.
 
 ~~~admonish tip title="You can ship now"
-A template reads a `Maybe` with `#maybe` and a `Validated` with `#validated`. A page controller
-returns its `Either` for htmx to swap in, a `Left` included. The rest of the page is for when you
-need it.
+A template reads a `Maybe`, `Try` and `Validated` with `#maybe`, `#try` and `#validated`. A page
+controller returns its `Either` for htmx to swap in, a `Left` included. The rest of the page is for
+when you need it.
 ~~~
 
 ---
 
 ## The fine print {#the-fine-print}
 
-- **A `null` in place of a `Maybe` or `Validated` fails the template.** Each expression method names
-  itself, and Thymeleaf adds the template and the line.
+- **A `null` in place of a `Maybe`, `Try` or `Validated` fails the template.** Each expression method
+  names itself, and Thymeleaf adds the template and the line.
 - **`orElse` refuses a `null` fallback, as `Maybe.orElse`'s contract asks.** The message is
   `#maybe.orElse needs a fallback, not null: use #maybe.orNull for null`.
 - **A fallback may be of another type than the value.** SpEL calls `orElse` without its type
@@ -261,6 +285,7 @@ need it.
 - [Bean Validation and Views](bean_validation_and_views.md): how the starter renders a page controller's `Either`, and how a `Left` names its view
 - [Error Status Mapping](spring_boot_integration.md#error-status-mapping): every rule that gives a `Left` its status
 - [Maybe](../monads/maybe_monad.md): the type `#maybe` reads
+- [Try](../monads/try_monad.md): the type `#try` reads
 - [Validated](../monads/validated_monad.md): the type `#validated` reads
 ~~~
 

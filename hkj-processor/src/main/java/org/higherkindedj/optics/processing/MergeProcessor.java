@@ -134,6 +134,7 @@ public class MergeProcessor extends AbstractProcessor {
         .filter(element -> element.getKind() != ElementKind.INTERFACE)
         .forEach(element -> processSpec(element, List.of()));
     WaitingSpecs.bring(elements, roundEnv);
+    WaitingSpecs.refuseHiddenSpecs(processingEnv.getMessager(), TAG, annotated);
     unprocessed.addAll(WaitingSpecs.interfaces(elements, annotated));
     List<TypeElement> metMerges = WaitingSpecs.meetMerges(elements, annotated);
     List<TypeElement> merges = unprocessed.stream().map(merge -> merge.in(elements)).toList();

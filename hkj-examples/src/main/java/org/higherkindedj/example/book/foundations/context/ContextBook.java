@@ -77,15 +77,16 @@ public final class ContextBook {
   // ANCHOR_END: handlers
 
   // ANCHOR: carry
-  // Read the trace id on the thread that runs the task, then bind it again inside the timed task,
-  // which runs on a thread of its own. Only TRACE_ID is carried, so a step that reads another key
-  // needs that key bound again too
-  static VTask<String> timedWithTrace(Context<String, String> step, Duration limit) {
+  // Read the trace id on the thread that runs the task, then bind it again inside the detached
+  // task, which runs on a thread of its own. Only TRACE_ID is carried, so a step that reads another
+  // key needs that key bound again too
+  static VTask<String> detachedWithTrace(Context<String, String> step, Duration limit) {
     return Context.ask(RequestContext.TRACE_ID)
         .toVTask()
         .flatMap(
             traceId ->
                 VTask.of(() -> ScopedValue.where(RequestContext.TRACE_ID, traceId).call(step::run))
+                    .detachOnCancel()
                     .timeout(limit));
   }
 
@@ -131,25 +132,25 @@ public final class ContextBook {
             paid.toVTask(),
             auditLine(ORDER, "receipt sent").toVTask(),
             (first, second) -> first + "; " + second);
-    VTask<String> timed = paid.toVTask().timeout(Duration.ofSeconds(30));
+    VTask<String> detached = paid.toVTask().detachOnCancel();
 
     Try<String> forked = ScopedValue.where(RequestContext.TRACE_ID, "req-7").call(both::runSafe);
     // Success([req-7] payment taken for Ada; [req-7] receipt sent for Ada)
     Try<String> ownThread =
-        ScopedValue.where(RequestContext.TRACE_ID, "req-7").call(timed::runSafe);
+        ScopedValue.where(RequestContext.TRACE_ID, "req-7").call(detached::runSafe);
     // Failure(java.util.NoSuchElementException: ScopedValue not bound)
     // ANCHOR_END: forks
     System.out.println(forked);
     System.out.println(ownThread);
 
     // ANCHOR: carry_outcome
-    VTask<String> carried = timedWithTrace(paid, Duration.ofSeconds(30));
+    VTask<String> carried = detachedWithTrace(paid, Duration.ofSeconds(30));
 
-    Try<String> timedAndTraced =
+    Try<String> detachedAndTraced =
         ScopedValue.where(RequestContext.TRACE_ID, "req-7").call(carried::runSafe);
     // Success([req-7] payment taken for Ada)
     // ANCHOR_END: carry_outcome
-    System.out.println(timedAndTraced);
+    System.out.println(detachedAndTraced);
 
     // ANCHOR: two_keys_outcome
     VTask<String> confirm = confirmation(ORDER);

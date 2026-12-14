@@ -37,6 +37,8 @@ import org.higherkindedj.hkt.Monoids;
 import org.higherkindedj.hkt.Natural;
 import org.higherkindedj.hkt.Pair;
 import org.higherkindedj.hkt.Semigroups;
+import org.higherkindedj.hkt.TypeArity;
+import org.higherkindedj.hkt.WitnessArity;
 import org.higherkindedj.hkt.either.Either;
 import org.higherkindedj.hkt.either.EitherKind;
 import org.higherkindedj.hkt.eitherorboth.EitherOrBoth;
@@ -59,6 +61,7 @@ import org.higherkindedj.hkt.writer.Writer;
 import org.higherkindedj.hkt.writer.WriterKind;
 import org.higherkindedj.hkt.writer_t.WriterT;
 import org.higherkindedj.hkt.writer_t.WriterTKind;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -244,6 +247,38 @@ class FreeInterpreterTest {
   /** An instruction's value is the next program: the label it was lifted with, held as a Pure. */
   private static String label(Object next) {
     return String.valueOf(((Free.Pure<?, ?>) next).value());
+  }
+
+  /** Counts how often the interpreter calls {@code map} on a target monad. */
+  private static final class CountingMaps<M extends WitnessArity<TypeArity.Unary>>
+      implements Monad<M> {
+    private final Monad<M> delegate;
+    private int maps;
+
+    CountingMaps(Monad<M> delegate) {
+      this.delegate = delegate;
+    }
+
+    @Override
+    public <A> Kind<M, A> of(@Nullable A value) {
+      return delegate.of(value);
+    }
+
+    @Override
+    public <A, B> Kind<M, B> map(Function<? super A, ? extends B> f, Kind<M, A> fa) {
+      maps++;
+      return delegate.map(f, fa);
+    }
+
+    @Override
+    public <A, B> Kind<M, B> ap(Kind<M, ? extends Function<A, B>> ff, Kind<M, A> fa) {
+      return delegate.ap(ff, fa);
+    }
+
+    @Override
+    public <A, B> Kind<M, B> flatMap(Function<? super A, ? extends Kind<M, B>> f, Kind<M, A> ma) {
+      return delegate.flatMap(f, ma);
+    }
   }
 
   @Nested
@@ -450,6 +485,18 @@ class FreeInterpreterTest {
       assertThat(ran).isEmpty();
       assertThat(io.unsafeRunSync()).isEqualTo("ab");
       assertThat(ran).containsExactly("mapped a");
+    }
+
+    @Test
+    @DisplayName("into IO, a step's value is not mapped to look inside it")
+    void ioStepIsNotMappedToProbe() {
+      CountingMaps<IOKind.Witness> monad = new CountingMaps<>(Instances.monad(io()));
+
+      IO<String> io = IO_OP.narrow(rightNested(1_000).foldMap(TO_IO, monad));
+
+      assertThat(monad.maps).isEqualTo(1);
+      assertThat(io.unsafeRunSync()).isEqualTo("x");
+      assertThat(monad.maps).isEqualTo(1);
     }
 
     @Test

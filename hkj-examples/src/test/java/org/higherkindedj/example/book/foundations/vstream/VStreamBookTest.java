@@ -432,9 +432,7 @@ class VStreamBookTest {
     }
 
     @Test
-    @DisplayName(
-        "a recover outside the timeout gives a value, and one inside it gives a value the timeout"
-            + " discards")
+    @DisplayName("a recover outside the timeout gives a value, and one inside it does not run")
     void recoverOutsideTheTimeout() {
       List<Integer> outside =
           VStream.repeat(1)
@@ -444,14 +442,16 @@ class VStreamBookTest {
               .run();
 
       assertThat(outside).isEmpty();
+      AtomicInteger insideRan = new AtomicInteger();
       assertThatTry(
               VStream.repeat(1)
                   .toList()
-                  .recover(error -> List.of(-1))
+                  .recover(error -> List.of(insideRan.incrementAndGet()))
                   .timeout(Duration.ofMillis(50))
                   .runSafe())
           .isFailure()
           .hasExceptionSatisfying(error -> assertThat(error).isInstanceOf(TimeoutException.class));
+      assertThat(insideRan).hasValue(0);
     }
   }
 

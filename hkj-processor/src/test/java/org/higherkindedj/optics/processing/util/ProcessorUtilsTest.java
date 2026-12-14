@@ -338,6 +338,142 @@ class ProcessorUtilsTest {
   }
 
   /**
+   * Contract tests for {@link ProcessorUtils#firstUnreachableIn}, {@link ProcessorUtils#firstRawIn}
+   * and {@link ProcessorUtils#typesNamedBy}, driven through a real compilation so the type mirrors
+   * are javac's own, an unresolved one among them. Each probe method's single parameter type is the
+   * type to read. {@code Hidden} is private, so no generated class can name it.
+   */
+  @Nested
+  @DisplayName("firstUnreachableIn, firstRawIn and typesNamedBy")
+  class TypeAsWrittenWalks {
+
+    /** Captures each method's answer for each probe method, keyed by its name. */
+    private static final class CapturingProcessor extends AbstractProcessor {
+      private final Map<String, String> unreachable = new LinkedHashMap<>();
+      private final Map<String, String> raw = new LinkedHashMap<>();
+      private final Map<String, List<String>> named = new LinkedHashMap<>();
+
+      @Override
+      public Set<String> getSupportedAnnotationTypes() {
+        return Set.of("*");
+      }
+
+      @Override
+      public SourceVersion getSupportedSourceVersion() {
+        return SourceVersion.latestSupported();
+      }
+
+      @Override
+      public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment round) {
+        TypeElement subject = processingEnv.getElementUtils().getTypeElement("com.test.Subject");
+        if (subject == null || !unreachable.isEmpty()) {
+          return false;
+        }
+        for (ExecutableElement method : ElementFilter.methodsIn(subject.getEnclosedElements())) {
+          String name = method.getSimpleName().toString();
+          TypeMirror read = method.getParameters().getFirst().asType();
+          unreachable.put(
+              name,
+              nameOf(
+                  ProcessorUtils.firstUnreachableIn(
+                      processingEnv.getElementUtils(), read, "com.test")));
+          raw.put(name, nameOf(ProcessorUtils.firstRawIn(read)));
+          named.put(
+              name,
+              ProcessorUtils.typesNamedBy(read)
+                  .map(type -> type.getSimpleName().toString())
+                  .toList());
+        }
+        return false;
+      }
+
+      private static String nameOf(TypeElement found) {
+        return found == null ? "none" : found.getSimpleName().toString();
+      }
+    }
+
+    /** Compiles the subject once and hands back the processor holding the answers. */
+    private CapturingProcessor probe() {
+      var outer =
+          JavaFileObjects.forSourceString(
+              "com.test.Outer",
+              """
+              package com.test;
+              public class Outer<X> {
+                  public class Inner {}
+              }
+              """);
+      var subject =
+          JavaFileObjects.forSourceString(
+              "com.test.Subject",
+              """
+              package com.test;
+              import java.util.List;
+              @SuppressWarnings("rawtypes")
+              public abstract class Subject {
+                  private static class Hidden {}
+                  abstract void argument(List<Hidden> p);
+                  abstract void arrayComponent(Hidden[] p);
+                  abstract void wildcardBound(List<? extends Hidden> p);
+                  abstract void enclosingType(Outer<Hidden>.Inner p);
+                  abstract void rawArgument(List<List> p);
+                  abstract void rawBound(List<? super List> p);
+                  abstract void plain(List<String> p);
+                  abstract void unresolved(Missing<Hidden, List> p);
+              }
+              """);
+      var processor = new CapturingProcessor();
+      javac().withProcessors(processor).compile(outer, subject);
+      return processor;
+    }
+
+    @Test
+    @DisplayName("firstUnreachableIn finds a type no generated class can name, at any depth")
+    void firstUnreachableInFindsAnUnreachableTypeWhereverItIsWritten() {
+      assertThat(probe().unreachable)
+          .containsEntry("argument", "Hidden")
+          .containsEntry("arrayComponent", "Hidden")
+          .containsEntry("wildcardBound", "Hidden")
+          .containsEntry("enclosingType", "Hidden")
+          .containsEntry("plain", "none");
+    }
+
+    @Test
+    @DisplayName("firstRawIn finds a raw type, at any depth")
+    void firstRawInFindsARawTypeWhereverItIsWritten() {
+      assertThat(probe().raw)
+          .containsEntry("rawArgument", "List")
+          .containsEntry("rawBound", "List")
+          .containsEntry("plain", "none");
+    }
+
+    @Test
+    @DisplayName("typesNamedBy names each class written, then each class it is nested in")
+    void typesNamedByNamesEachClassWrittenAndEachClassItIsNestedIn() {
+      assertThat(probe().named)
+          .containsEntry("argument", List.of("List", "Hidden", "Subject"))
+          .containsEntry("arrayComponent", List.of("Hidden", "Subject"))
+          .containsEntry("plain", List.of("List", "String"));
+    }
+
+    @Test
+    @DisplayName("neither search reads inside a type javac could not resolve")
+    void neitherSearchReadsInsideAnUnresolvedType() {
+      CapturingProcessor probe = probe();
+
+      assertThat(probe.unreachable).containsEntry("unresolved", "none");
+      assertThat(probe.raw).containsEntry("unresolved", "none");
+    }
+
+    @Test
+    @DisplayName("typesNamedBy names a type javac could not resolve, and each class written in it")
+    void typesNamedByReadsInsideAnUnresolvedType() {
+      assertThat(probe().named)
+          .containsEntry("unresolved", List.of("Missing", "Hidden", "Subject", "List"));
+    }
+  }
+
+  /**
    * Contract tests for {@link ProcessorUtils#mentions}, driven through a real compilation so the
    * type mirrors are javac's own. The subject declares one method per shape; each method's single
    * parameter type is the type to search, and {@code T} the parameter to look for.
@@ -2442,7 +2578,16 @@ class ProcessorUtilsTest {
 
     private static final URI ELSEWHERE = URI.create("file:///deps/com/example/Address.class");
 
-    private static final TypeElement ADDRESS = stub(TypeElement.class, (method, args) -> null);
+    /** A type the compiler resolved, as each one asked about here is. */
+    private static final TypeElement ADDRESS =
+        stub(
+            TypeElement.class,
+            (method, args) ->
+                "asType".equals(method)
+                    ? stub(
+                        DeclaredType.class,
+                        (kind, none) -> "getKind".equals(kind) ? TypeKind.DECLARED : null)
+                    : null);
 
     @ParameterizedTest(name = "the Filer throwing {0}")
     @ValueSource(classes = {IOException.class, IllegalArgumentException.class})
@@ -2514,6 +2659,48 @@ class ProcessorUtilsTest {
                   new SimpleJavaFileObject(URI.create(output), JavaFileObject.Kind.CLASS) {});
 
       assertThat(ProcessorUtils.ofThisSourceSet(env, ADDRESS)).isFalse();
+    }
+  }
+
+  @Nested
+  @DisplayName("Where javac read a type it hides from")
+  class HiddenTypeOrigin {
+
+    /**
+     * A type javac hides, as one another processor writes and a class file names: an error type.
+     */
+    private final TypeElement hidden =
+        stub(
+            TypeElement.class,
+            (method, args) ->
+                "asType".equals(method)
+                    ? stub(
+                        DeclaredType.class,
+                        (kind, none) -> "getKind".equals(kind) ? TypeKind.ERROR : null)
+                    : null);
+
+    /** A record component of it. */
+    private final Element member =
+        stub(Element.class, (method, args) -> "getEnclosingElement".equals(method) ? hidden : null);
+
+    /** javac's element utilities, which throw on such a type, as javac does. */
+    private final Elements elements =
+        stub(
+            Elements.class,
+            (method, args) -> {
+              if ("getFileObjectOf".equals(method)) {
+                throw new NullPointerException("enclClass() is null");
+              }
+              return null;
+            });
+
+    @Test
+    @DisplayName("is neither source nor a class file, and javac is not asked about it or a member")
+    void isNeitherSourceNorAClassFile() {
+      assertThat(ProcessorUtils.compiledFromSource(elements, hidden)).isFalse();
+      assertThat(ProcessorUtils.readFromClassFile(elements, hidden)).isFalse();
+      assertThat(ProcessorUtils.compiledFromSource(elements, member)).isFalse();
+      assertThat(ProcessorUtils.readFromClassFile(elements, member)).isFalse();
     }
   }
 }

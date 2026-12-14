@@ -56,7 +56,7 @@ class DiscardedEffectCheckerTest {
                   """));
       assertThat(c).failed();
       assertThat(c).hadErrorContaining("IOPath is built but never used");
-      assertThat(c).hadErrorContaining("effect/capabilities.html");
+      assertThat(c).hadErrorContaining("effect/capabilities.html#discarded-effect");
     }
 
     @Test
@@ -101,7 +101,8 @@ class DiscardedEffectCheckerTest {
       assertThat(c).failed();
       assertThat(c).hadErrorCount(3);
       assertThat(c).hadErrorContaining("VTask is built but never used");
-      assertThat(c).hadErrorContaining("run(), unsafeRun() or an interpreter");
+      assertThat(c)
+          .hadErrorContaining("unsafeRun() or runSafe(), run() on a VTask, or an interpreter");
     }
 
     @Test
@@ -122,6 +123,28 @@ class DiscardedEffectCheckerTest {
                   """));
       assertThat(c).failed();
       assertThat(c).hadErrorContaining("VTask is built but never used");
+    }
+
+    @Test
+    @DisplayName("bare FreeApPath chain statement")
+    void bareFreeApPathChain() {
+      Compilation c =
+          compile(
+              src(
+                  "test.BareFreeAp",
+                  """
+                  package test;
+                  import org.higherkindedj.hkt.effect.Path;
+                  import org.higherkindedj.hkt.id.IdMonad;
+                  public class BareFreeAp {
+                      void m() {
+                          Path.freeApPure(1, IdMonad.instance()).map(x -> x + 1);
+                      }
+                  }
+                  """));
+      assertThat(c).failed();
+      assertThat(c).hadErrorContaining("FreeApPath is built but never used");
+      assertThat(c).hadErrorContaining("effect/capabilities.html#discarded-effect");
     }
   }
 
@@ -265,6 +288,29 @@ class DiscardedEffectCheckerTest {
                   public class VoidCall {
                       void helper() { Path.io(() -> 1).unsafeRun(); }
                       void m() { helper(); }
+                  }
+                  """));
+      assertThat(c).succeeded();
+    }
+
+    @Test
+    @DisplayName("interpreted FreeApPath compiles")
+    void interpretedFreeApPath() {
+      Compilation c =
+          compile(
+              src(
+                  "test.InterpretedFreeAp",
+                  """
+                  package test;
+                  import org.higherkindedj.hkt.Natural;
+                  import org.higherkindedj.hkt.effect.Path;
+                  import org.higherkindedj.hkt.id.IdMonad;
+                  public class InterpretedFreeAp {
+                      void m() {
+                          Path.freeApPure(1, IdMonad.instance())
+                              .map(x -> x + 1)
+                              .foldMap(Natural.identity(), IdMonad.instance());
+                      }
                   }
                   """));
       assertThat(c).succeeded();

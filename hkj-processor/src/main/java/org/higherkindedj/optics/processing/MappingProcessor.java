@@ -317,6 +317,7 @@ public class MappingProcessor extends AbstractProcessor {
         .filter(element -> element.getKind() != ElementKind.INTERFACE)
         .forEach(element -> processSpec(element, List.of()));
     WaitingSpecs.bring(elements, roundEnv);
+    WaitingSpecs.refuseHiddenSpecs(processingEnv.getMessager(), TAG, annotated);
     unprocessed.addAll(WaitingSpecs.interfaces(elements, annotated));
     List<TypeElement> specs = WaitingSpecs.meetMappings(elements, annotated);
     // Every merge spec the compilation has met, recorded here too, as this processor runs first in

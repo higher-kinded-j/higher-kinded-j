@@ -88,7 +88,7 @@ ErrorContext<IOKind.Witness, ApiError, User> user = ErrorContext.io(
 );
 ```
 
-The computation is *deferred*; nothing executes until you call `runIO()`. Exceptions thrown during execution are caught and converted to the error type.
+The computation is *deferred*; nothing executes until you call `runIO()`. Exceptions thrown during execution are caught and converted to the error type. An interrupt passes through, as [An interrupt is a stop](../monads/vtask_monad.md#an-interrupt-is-a-stop) explains.
 
 ### From Either-Returning Computations
 

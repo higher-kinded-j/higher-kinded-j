@@ -1,17 +1,18 @@
 # Common Compiler Errors
 
-Java's type inference works well for most Effect Path usage, but generic-heavy code occasionally produces confusing messages. This page covers the five things that most often go wrong. Find your symptom in the [Find your message](#find-your-message) table and follow it to its section.
+Java's type inference works well for most Effect Path usage, but generic-heavy code occasionally produces confusing messages. This page covers the things that most often go wrong. Find your symptom in the [Find your message](#find-your-message) table and follow it to its section.
 
 ~~~admonish info title="What You'll Learn"
-- Which Path mistakes javac catches, and the one nothing catches
+- Which Path mistakes javac catches, which ones only the HKJ checker catches, and the one nothing catches
 - How to read a message that names `Chainable<? extends EitherPath<? extends AppError,?>,B>`
 - How to pin the error type `E` so it never silently becomes `Object`
 - How to convert at the boundary when a step returns the wrong kind of Path
 - When to reach for `map` rather than `via`, and how to unblock a lambda javac cannot infer
 ~~~
 
-~~~admonish warning title="Four of these five are javac errors"
+~~~admonish warning title="§2 to §5 are javac errors"
 - **§2 to §5 stop the build.** The message is quoted in each section. With the build plugin, the HKJ checker adds a line beside javac's for §2 and §5, and for a lambda in §3, that names the fix. See [Compile-Time Checks](../tooling/compile_checks.md).
+- **§6 compiles, and the HKJ checker warns.** With the build plugin, a `map` whose function returns a Path draws a warning.
 - **§1 compiles, and nothing reports it.** `E` becomes `Object` and stays there, until a chain typed on a real error rejects it.
 
 The silent case carries a snippet the book's build compiles, asserting that it still compiles. A change that makes it loud fails that build rather than passing in silence.
@@ -32,31 +33,39 @@ The silent case carries a snippet the book's build compiles, asserting that it s
 | [`EitherPath<String,User> cannot be converted to Chainable<? extends EitherPath<? extends AppError,?>,B>`](#5-a-step-that-fails-with-another-error-type) | A step fails with an error the chain does not carry | javac, and the `error-type-mismatch` note |
 | [`Chainable<? extends EitherPath<? extends UserNotFound,?>,B>`, naming one variant](#a-chain-typed-on-one-variant) | The chain is typed on one variant of the error | javac, and the `error-type-mismatch` note |
 | [`inference variable E has incompatible bounds`](#a-chain-typed-on-one-variant) | The same, where the step's error is inferred too | javac, and the `error-type-mismatch` note |
+| [`map() here nests the effect`](#map-nests-effect) | The function passed to `map` returns a Path | The HKJ checker's `map-nests-effect` warning |
+| [`is built but never used`](capabilities.md#discarded-effect) | A deferred Path or a `VTask` is never run | The HKJ checker's `discarded-effect` error |
 
 Who speaks depends on the mistake:
 
 ```mermaid
 flowchart TD
     accTitle: Who speaks when a Path chain is wrong
-    accDescr: If javac rejects the chain, the build stops, as in sections 2 to 5, and the HKJ checker names the fix for sections 2 and 5 and for a lambda in section 3. If javac accepts it, nothing says a word, as in section 1.
+    accDescr: If javac rejects the chain, the build stops, as in sections 2 to 5, and the HKJ checker names the fix for sections 2 and 5 and for a lambda in section 3. If javac accepts it, the HKJ checker warns about a map that nests a Path, as in section 6, and nothing says a word about the rest, as in section 1.
     C["Your Path chain"]
     J{"Does javac<br/>reject it?"}
     JE["Build stops: §2 to §5<br/>the HKJ checker names the fix<br/>for §2, §5 and a lambda in §3"]
+    K{"Does the HKJ<br/>checker see it?"}
+    W["A warning names the fix: §6"]
     N["Nothing says a word: §1"]
 
     C --> J
     J -->|yes| JE
-    J -->|no| N
+    J -->|no| K
+    K -->|yes| W
+    K -->|no| N
 
     classDef step fill:#8caaee,stroke:#1e66f5,color:#232634
     classDef decision fill:#e5c890,stroke:#df8e1d,color:#232634
     classDef caught fill:#a6d189,stroke:#40a02b,color:#232634
     classDef missed fill:#e78284,stroke:#d20f39,color:#232634
     class C step
-    class J decision
-    class JE caught
+    class J,K decision
+    class JE,W caught
     class N missed
 ```
+
+In words: javac stops §2 to §5, the HKJ checker warns about §6, and nothing reports §1. A deferred Path that is built and dropped is on [Capability Interfaces](capabilities.md#discarded-effect).
 
 ---
 
@@ -122,7 +131,9 @@ The HKJ compile-time checker does not flag the bare `E = Object` default, becaus
 
 ---
 
-## 2. A step that returns the wrong kind of Path
+## 2. A step that returns the wrong kind of Path {#2-a-step-that-returns-the-wrong-kind-of-path}
+
+<!-- The HKJ checker's path-type-mismatch note links to this section: keep its id. -->
 
 **A javac error.** A step passed to `via`, `then`, `zipWith`, `recoverWith` or `orElse` must be a Path of the chain's own kind, so a step that returns another kind does not compile.
 
@@ -182,7 +193,9 @@ Each Path still checks a step's kind, for code that reaches `via` through a raw 
 
 ---
 
-## 3. "Method via is not applicable for the arguments"
+## 3. "Method via is not applicable for the arguments" {#3-method-via-is-not-applicable-for-the-arguments}
+
+<!-- The HKJ checker's via-non-path note links to this section: keep its id. -->
 
 **A javac error.** `via` is the Effect Path equivalent of `flatMap`, so it requires a function returning a `Chainable`, which every Path type implements. A function returning a plain value needs `map`.
 
@@ -234,7 +247,7 @@ EitherPath<AppError, Order> chained =
 - `via`: your function takes `A` and returns a `Path<B>`, of any Path type that matches the chain
 
 ~~~admonish tip title="The HKJ checker explains a lambda step"
-For a lambda that returns a plain value, the `via-non-path` check adds a line beside javac's error, with the actionable "use `map` for a plain transformation" message. It does not read a method reference such as `this::processOrder`. See [Compile-Time Checks](../tooling/compile_checks.md).
+For a lambda that returns a plain value, the `via-non-path` check adds a line beside javac's error. It names the fix: "For a plain transformation use map() instead; use via() only when the function itself returns a Path." It does not read a method reference such as `this::processOrder`. See [Compile-Time Checks](../tooling/compile_checks.md).
 ~~~
 
 ---
@@ -307,6 +320,8 @@ EitherPath<AppError, Double> total =
 ---
 
 ## 5. A step that fails with another error type {#5-a-step-that-fails-with-another-error-type}
+
+<!-- The HKJ checker's error-type-mismatch notes link to this section and the next: keep their ids. -->
 
 **A javac error.** A step must fail with the chain's error type, or a subtype of it such as one variant of a sealed error. A step whose error the chain does not carry does not compile.
 
@@ -441,11 +456,60 @@ A step's error must be assignable to the chain's, because the chain hands that e
 
 ---
 
+## 6. A `map` whose function returns a Path {#map-nests-effect}
+
+<!-- The HKJ checker's map-nests-effect warning links to this section: keep its id. -->
+
+**This compiles, and the HKJ checker warns.** With the build plugin, `map` given a function that returns a Path draws a warning. `map` takes a function from `A` to `B`. When that function returns a Path, `B` is itself a Path, so the result is one Path inside another, and the inner one never joins the chain.
+
+**The warning:**
+
+```
+warning: map() here nests the effect: the function returns IOPath, so the result is one IOPath inside another. map() is for plain A->B transformations; to chain a Path-returning function use via() (the Path flatMap) instead. See: https://higher-kinded-j.github.io/latest/effect/compiler_errors.html#map-nests-effect
+```
+
+**The trigger:**
+
+<!-- verify -->
+```java
+IOPath<IOPath<User>> nested =
+    Path.io(() -> userId)
+        .map(id -> Path.io(() -> repository.findById(id)));  // an IOPath of an IOPath
+```
+
+**The fix:** chain a function that returns a Path with `via`, which runs the inner Path as the next step:
+
+<!-- verify -->
+```java
+IOPath<User> found =
+    Path.io(() -> userId)
+        .via(id -> Path.io(() -> repository.findById(id)));
+```
+
+The warning covers a lambda that returns the same kind of Path as the chain. It does not read a method reference, and a function that returns another kind of Path needs a conversion first, as [§2](#2-a-step-that-returns-the-wrong-kind-of-path) shows. Where the variable is declared with the type you meant, javac rejects the `map` itself, because the declared `User` and the function's `IOPath` both bind `map`'s result type:
+
+<!-- verify:rejects "inference variable B has incompatible bounds" -->
+```java
+IOPath<User> found =
+    Path.io(() -> userId)
+        .map(id -> Path.io(() -> repository.findById(id)));
+```
+
+```
+error: incompatible types: inference variable B has incompatible bounds
+    equality constraints: User
+    lower bounds: IOPath<A>
+```
+
+For a nest you mean, `@SuppressWarnings("map-nests-effect")` on the declaration keeps the warning quiet, as [Compile-Time Checks](../tooling/compile_checks.md) shows.
+
+---
+
 ~~~admonish info title="Key Takeaways"
-* **Four of the five are javac errors.** The build plugin's checker adds a line beside javac's that names the fix.
+* **§2 to §5 are javac errors.** The build plugin's checker adds a line beside javac's that names the fix.
 * **Pin `E` at the source.** `Path.<E, A>right(...)` costs nothing at runtime and stops `Object` leaking into an error type.
 * **A step must be the chain's own kind of Path.** Convert at the boundary with `toEitherPath` or `toMaybePath`.
-* **`map` transforms, `via` chains.** A function returning a plain value belongs in `map`; one returning a Path belongs in `via`.
+* **`map` transforms, `via` chains.** A function returning a plain value belongs in `map`; one returning a Path belongs in `via`, and the HKJ checker warns about a `map` given one.
 * **A step may fail with a variant of the chain's error, not a wider one.** Type the chain on the wider error where it starts, or map the step's error into the chain's.
 ~~~
 

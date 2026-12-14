@@ -1,7 +1,7 @@
 # IOPath
 
 `IOPath<A>` wraps `IO<A>` for **deferred** side-effectful computations.
-Unlike other Path types, nothing happens until you explicitly run it.
+Nothing happens until you explicitly run it, as with `VTaskPath` and the other deferred Paths.
 
 > *"Buy the ticket, take the ride... and if it occasionally gets a little
 > heavier than what you had in mind, well... maybe chalk it up to forced
@@ -24,7 +24,7 @@ an `IOPath` is just a description: a plan you haven't committed to yet.
 
 ---
 
-## Creation
+## Creation {#creation}
 
 <!-- verify -->
 ```java
@@ -105,16 +105,23 @@ not scattered throughout your business logic.
 
 <!-- verify -->
 ```java
-IOPath<Config> config = Path.io(() -> loadConfig())
-    // Handle any exception
-    .handleError(ex -> Config.defaults())
+// Recover with a value; this catches an Error too
+IOPath<Config> orDefaults = Path.io(() -> loadConfig())
+    .handleError(ex -> {
+        log("config failed: " + ex);
+        return Config.defaults();
+    });
 
-    // Handle with another effect
-    .handleErrorWith(ex -> Path.io(() -> loadBackupConfig()))
+// Recover with another effect, which runs only when the first fails
+IOPath<Config> withBackup = Path.io(() -> loadConfig())
+    .handleErrorWith(ex -> Path.io(() -> loadBackupConfig()));
 
-    // Ensure cleanup runs regardless of outcome
+// Run cleanup whatever the outcome; a failure stays a failure
+IOPath<Config> withCleanup = Path.io(() -> loadConfig())
     .guarantee(() -> releaseResources());
 ```
+
+`handleError` gives a value for every failure, so a `handleErrorWith` after it sees only a failure of the recovery function itself. `guarantee` combines with either, and its cleanup still runs when chained after one.
 
 ---
 
@@ -191,7 +198,7 @@ IOPath<String> resilient = Path.io(() -> callFlakyService())
 
 `retryOn` matches the class thrown, not its cause. A `Path.io` supplier cannot throw a checked `IOException`, so name the unchecked exception your client throws, here `UncheckedIOException`. `retry(maxAttempts, initialDelay)` is shorthand for `withRetry` with exponential backoff and jitter from that delay, retrying every exception but an open circuit's rejection. Use one retry per chain: two nest, and their attempts multiply.
 
-`IOPath` has no typed error channel, so failures surface on the failure channel: `withTimeout` fails with a `CompletionException` wrapping the `TimeoutException` (the same surfacing as `CompletableFuturePath.withTimeout`), a circuit breaker that turns the call away throws `CircuitOpenException`, and a full bulkhead throws `BulkheadFullException`. When the time runs out, the computation is interrupted, and the path fails once it has stopped; to fail on time whether or not it can stop, put `detachOnCancel()` before `withTimeout`, as [VTaskPath](path_vtask.md#timeouts) explains. An interrupt of the caller reaches it too, and surfaces as a `VTaskExecutionException` wrapping the `InterruptedException`, with the interrupt status set. To land a timeout or rejection as a typed `Left` instead, use the static `EitherPath` combinators (`EitherPath.withTimeout(step, duration, onTimeout)` and friends).
+`IOPath` has no typed error channel, so failures surface on the failure channel: `withTimeout` fails with a `CompletionException` wrapping the `TimeoutException` (the same surfacing as `CompletableFuturePath.withTimeout`), a circuit breaker that turns the call away throws `CircuitOpenException`, and a full bulkhead throws `BulkheadFullException`. When the time runs out, the computation is interrupted, and the path fails once it has stopped; to fail on time whether or not it can stop, put `detachOnCancel()` before `withTimeout`, as [VTaskPath](path_vtask.md#timeouts) explains. An interrupt of the caller reaches it too, and surfaces as a `VTaskExecutionException` wrapping the `InterruptedException`, with the interrupt status set. `handleError`, `handleErrorWith`, `catching` and `asMaybe` let it through, as [An interrupt is a stop](../monads/vtask_monad.md#an-interrupt-is-a-stop) explains. To land a timeout or rejection as a typed `Left` instead, use the static `EitherPath` combinators (`EitherPath.withTimeout(step, duration, onTimeout)` and friends).
 
 See [Resilience Patterns](../resilience/ch_intro.md) for the per-carrier availability table, and [Patterns and Recipes](patterns.md) for more recipes.
 

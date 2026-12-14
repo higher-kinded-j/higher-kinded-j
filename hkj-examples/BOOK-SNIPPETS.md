@@ -219,6 +219,17 @@ parameters may be bounded (`class Fixture<G extends WitnessArity<TypeArity.Unary
 a page about a Free program written against an unknown witness needs; the wrapper declares the
 bound and passes the parameter on by name.
 
+The same loan lets a page quote an interface it cannot declare. `effect/capabilities.md` quotes the
+abstract methods of each sealed capability (`Chainable`, `Recoverable`, ...) under a comment line
+that gives the declaration, `// public sealed interface Chainable<P, A> extends Combinable<P, A>`.
+A comment is dropped and a body-less signature kept, so the block compiles as an interface that
+takes the fixture's `<P, E, A>`. That holds what each signature names: a type that does not exist,
+a wrong number of type arguments or an undeclared type variable fails. It does not hold the
+signatures to the real interface: a misspelt method name, a changed parameter type, a method the
+quotation leaves out, and the comment line itself all pass. Quoting the real interfaces instead
+would need copies of them, and a copy without `sealed` is the one thing a reader must not take
+from them.
+
 ## When a snippet cannot compile
 
 A block that is *meant* not to compile is not one of these: it goes under `verify:rejects`, above.
@@ -226,10 +237,6 @@ A block that is *meant* not to compile is not one of these: it goes under `verif
 A block is left unmarked only when it cannot be a compilation unit at all. The two that once were
 (`record_mapping`'s `@GenerateErrorEnvelope` hierarchy and its `editContext` interface `default`
 method) are now `{{#include}}`d from a real example, where they compile naturally.
-
-One in the effect chapter still is: `effect_handlers.md`'s `boundSet()` snippet calls a wiring
-class the reader writes for their own composition, and the page has none of its own to call. The
-algebras and the generated support around it are gated; that one line is not.
 
 Some shapes recur across the book and are left unmarked deliberately. The list below records
 the ones met so far and the page that prompted each; it is **not** a closed set, and an unmarked
@@ -278,7 +285,10 @@ book. The deliberate ones are pseudo-code (`hkts/draughts.md`, `glossary/type-sy
   worth doing - it fires correctly on both, and on a dozen other pages - but it is a change to what
   every gated snippet must satisfy, so it belongs in its own change rather than this sweep. The
   page's third unmarked fence is unrelated: a `StateOps` class over an undefined `op` and
-  `functor()`, which is the undeclared-helper shape rather than a checker case.
+  `functor()`, which is the undeclared-helper shape rather than a checker case. Where a page says
+  javac accepts such code, as `effect/capabilities.md` does for a discarded `IOPath` and
+  `effect/compiler_errors.md` does for a `map` that nests one, a plain `verify` holds that half; it
+  becomes `verify:rejects` or `verify:reports` once the gate runs the checker.
 - **A generic varargs call the caller cannot make quietly.** `alternative.md` shows
   `orElseAll(first, () -> second, () -> third, ...)`. `Alternative.orElseAll` is a `default`
   method, so it cannot carry `@SafeVarargs`, and every call with three or more alternatives raises
@@ -377,12 +387,6 @@ book. The deliberate ones are pseudo-code (`hkts/draughts.md`, `glossary/type-sy
   operation left blank, and generated classes shown with `{ ... }` bodies. The blocks on both pages
   that are real code - running a context to its answer, the service the path bridge generates from,
   the widen/narrow round trip, the composed optic paths - are gated.
-- **A quotation of the library's own capability hierarchy.** `effect/capabilities.md` quotes
-  `Composable`, `Combinable`, `Chainable`, `Recoverable`, `Effectful` and `Accumulating`, each
-  extending the one above. They were briefly gated against fixture copies declared *without*
-  `sealed`, which is the one thing a reader must not take from them: the real interfaces permit a
-  fixed list, so `implements Chainable<A>` does not compile outside it. The quotations are now
-  unmarked and every worked use below them is gated against the real types.
 - **A page whose subject is a class the gate must not clone.** `effect/context_security.md` and
   `effect/context_request.md` document `SecurityContext` and `RequestContext`. Gating their
   quotations meant supplying a copy, and a copy is exactly what stops the gate noticing that the

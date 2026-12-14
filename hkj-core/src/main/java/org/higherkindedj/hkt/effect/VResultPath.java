@@ -37,6 +37,7 @@ import org.higherkindedj.hkt.vtask.Scope;
 import org.higherkindedj.hkt.vtask.ScopeJoiner;
 import org.higherkindedj.hkt.vtask.VTask;
 import org.higherkindedj.hkt.vtask.VTaskExecutionException;
+import org.higherkindedj.hkt.vtask.internal.Interrupts;
 
 /**
  * A fluent path wrapper for asynchronous computations that may fail with a typed, domain error.
@@ -815,10 +816,10 @@ public final class VResultPath<E, A>
    * does not carry a failure the computation threw while it stopped, such as a failed rollback. A
    * {@code TimeoutException} thrown by code <em>inside</em> the pipeline is indistinguishable from
    * the budget running out, so it is also mapped to {@code onTimeout}. An interrupt of the caller
-   * is passed on to the computation, and its {@code InterruptedException} is thrown once the
-   * computation stops; it is not mapped to {@code onTimeout}. To give the typed timeout when the
-   * budget runs out instead, whether or not the computation can stop at once, time out {@link
-   * #detachOnCancel()}.
+   * reaches the computation, and the {@code InterruptedException} {@link VTask#timeout} reports is
+   * thrown once the computation stops; it is not mapped to {@code onTimeout}, unless the time ran
+   * out before the computation stopped. To give the typed timeout when the budget runs out instead,
+   * whether or not the computation can stop at once, time out {@link #detachOnCancel()}.
    *
    * @param duration the time budget; must not be null
    * @param onTimeout supplies the typed error for the timeout case; must not be null, and must not
@@ -1161,9 +1162,10 @@ public final class VResultPath<E, A>
                             // it and release still observes a real outcome - never a leak.
                             useOutcome = VTask.fail(defect);
                           }
-                          return useOutcome
-                              .map(outcome -> Settled.<E, B>returned(outcome))
-                              .recoverWith(defect -> VTask.succeed(settle(onDefect, defect)))
+                          // Every defect is typed, an interrupt included, so release observes it
+                          return Interrupts.<Settled<E, B>>recoverWithAnyFailure(
+                                  useOutcome.map(outcome -> Settled.<E, B>returned(outcome)),
+                                  defect -> VTask.succeed(settle(onDefect, defect)))
                               .flatMap(
                                   settlement -> releaseThenRaise(release, resource, settlement));
                         })));
@@ -1194,8 +1196,9 @@ public final class VResultPath<E, A>
           }
           return Unit.INSTANCE;
         };
-    return released
-        .recoverWith(releaseDefect -> VTask.fail(settlement.carriedBy(releaseDefect)))
+    // An interrupt from release carries the pending failure too
+    return Interrupts.recoverWithAnyFailure(
+            released, releaseDefect -> VTask.<Unit>fail(settlement.carriedBy(releaseDefect)))
         .flatMap(ignored -> settlement.raise());
   }
 

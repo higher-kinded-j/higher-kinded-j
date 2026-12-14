@@ -67,6 +67,7 @@ import javax.lang.model.util.SimpleAnnotationValueVisitor14;
 import javax.lang.model.util.Types;
 import javax.tools.JavaFileObject;
 import javax.tools.StandardLocation;
+import org.higherkindedj.optics.processing.internal.HiddenTypes;
 import org.higherkindedj.optics.processing.internal.WrittenType;
 
 /**
@@ -286,7 +287,8 @@ public final class ProcessorUtils {
    * <p>Written out, a type names more than its own head: {@code Iso<Box<Secret>, String>} names
    * {@code Secret}, and a field declaring it does not compile wherever {@code Secret} cannot be
    * seen. So the walk descends through type arguments, array components, wildcard bounds and
-   * enclosing types, the same layers a type variable can hide in.
+   * enclosing types, the same layers a type variable can hide in. A type javac could not resolve
+   * counts as reachable, and nothing written inside it is read.
    *
    * @param elements the round's element utilities
    * @param type the type the generated source will write out
@@ -296,41 +298,22 @@ public final class ProcessorUtils {
    */
   public static TypeElement firstUnreachableIn(
       Elements elements, TypeMirror type, String targetPackage) {
-    switch (type.getKind()) {
-      case ARRAY -> {
-        return firstUnreachableIn(elements, ((ArrayType) type).getComponentType(), targetPackage);
-      }
-      case WILDCARD -> {
-        WildcardType wildcard = (WildcardType) type;
-        for (TypeMirror bound :
-            new TypeMirror[] {wildcard.getExtendsBound(), wildcard.getSuperBound()}) {
-          if (bound != null) {
-            TypeElement unreachable = firstUnreachableIn(elements, bound, targetPackage);
-            if (unreachable != null) {
-              return unreachable;
-            }
-          }
-        }
-        return null;
-      }
-      case DECLARED -> {
-        DeclaredType declared = (DeclaredType) type;
-        TypeElement element = (TypeElement) declared.asElement();
-        if (!reachableFrom(elements, element, targetPackage)) {
-          return element;
-        }
-        for (TypeMirror argument : declared.getTypeArguments()) {
-          TypeElement unreachable = firstUnreachableIn(elements, argument, targetPackage);
-          if (unreachable != null) {
-            return unreachable;
-          }
-        }
-        return firstUnreachableIn(elements, declared.getEnclosingType(), targetPackage);
-      }
-      default -> {
-        return null;
-      }
-    }
+    return declaredTypesIn(type)
+        .map(declared -> (TypeElement) declared.asElement())
+        .filter(element -> !reachableFrom(elements, element, targetPackage))
+        .findFirst()
+        .orElse(null);
+  }
+
+  /**
+   * Each declared type written in {@code type}, itself first, then its arguments, then its
+   * enclosing type, through array components and wildcard bounds. A type javac could not resolve is
+   * not among them, and nothing written inside it is read.
+   */
+  private static Stream<DeclaredType> declaredTypesIn(TypeMirror type) {
+    return WrittenType.partsOf(type, part -> part.getKind() != TypeKind.ERROR)
+        .filter(part -> part.getKind() == TypeKind.DECLARED)
+        .map(DeclaredType.class::cast);
   }
 
   /**
@@ -367,8 +350,9 @@ public final class ProcessorUtils {
    * {@code List} inside an argument or a wildcard bound, a {@code List[]} component. The enclosing
    * link counts too: {@code Outer.Inner} is raw in {@code Outer} even where {@code Inner} declares
    * nothing of its own (JLS 4.8); an absent or static enclosing type is a {@code NoType}, which
-   * ends the walk. A caller that copies the type verbatim into generated source asks this first,
-   * because every raw name it copies is a {@code [rawtypes]} warning in the file it lands in.
+   * ends the walk. A type javac could not resolve is not raw, and nothing written inside it is
+   * read. A caller that copies the type verbatim into generated source asks this first, because
+   * every raw name it copies is a {@code [rawtypes]} warning in the file it lands in.
    *
    * <p>An intersection is not walked: a type parameter's bounds are read from {@code getBounds()},
    * which flattens them into one bound per type, never from {@code getUpperBound()}, which hands
@@ -381,42 +365,11 @@ public final class ProcessorUtils {
   public static TypeElement firstRawIn(TypeMirror type) {
     // hkj-spring's client processor keeps a copy of this walk in its RawTypes, with an arm for an
     // intersection; a change here belongs there too.
-    switch (type.getKind()) {
-      case ARRAY -> {
-        return firstRawIn(((ArrayType) type).getComponentType());
-      }
-      case WILDCARD -> {
-        // A bound is written out with the wildcard that carries it, so `? extends List` puts a
-        // raw List in the generated file as surely as a bare one does.
-        WildcardType wildcard = (WildcardType) type;
-        for (TypeMirror bound :
-            new TypeMirror[] {wildcard.getExtendsBound(), wildcard.getSuperBound()}) {
-          if (bound != null) {
-            TypeElement raw = firstRawIn(bound);
-            if (raw != null) {
-              return raw;
-            }
-          }
-        }
-        return null;
-      }
-      case DECLARED -> {
-        DeclaredType declared = (DeclaredType) type;
-        if (isRaw(declared)) {
-          return (TypeElement) declared.asElement();
-        }
-        for (TypeMirror argument : declared.getTypeArguments()) {
-          TypeElement raw = firstRawIn(argument);
-          if (raw != null) {
-            return raw;
-          }
-        }
-        return firstRawIn(declared.getEnclosingType());
-      }
-      default -> {
-        return null;
-      }
-    }
+    return declaredTypesIn(type)
+        .filter(ProcessorUtils::isRaw)
+        .map(declared -> (TypeElement) declared.asElement())
+        .findFirst()
+        .orElse(null);
   }
 
   /**
@@ -844,6 +797,55 @@ public final class ProcessorUtils {
   }
 
   /**
+   * The categories a generated member raises that reads and rebuilds a record: those {@link
+   * #memberLints} finds for a member generated around {@code written} that redeclares {@code
+   * record}'s type parameters, names {@code record} and makes its {@link #rebuildCalls}. Where
+   * javac hides the record, it shows no constructor to ask whether it is deprecated, though it
+   * shows each accessor, so both {@link Lint#DEPRECATION} and {@link Lint#REMOVAL} are drawn: it
+   * may be either, and suppressing both covers the call.
+   *
+   * @param elements the round's element utilities, which read a deprecation; must not be null
+   * @param types the round's type utilities; must not be null
+   * @param written the type the member is generated around, such as the component's; must not be
+   *     null
+   * @param record the record the member's body reads and rebuilds; must not be null
+   * @return the categories raised, possibly with repeats, which {@link #suppression} merges
+   * @since 0.7.0
+   */
+  public static List<Lint> rebuildLints(
+      Elements elements, Types types, TypeMirror written, TypeElement record) {
+    return Stream.concat(
+            memberLints(
+                elements,
+                List.of(written, record.asType()),
+                record.getTypeParameters(),
+                rebuildCalls(types, record))
+                .stream(),
+            HiddenTypes.hidden(record)
+                ? Stream.of(Lint.DEPRECATION, Lint.REMOVAL)
+                : Stream.<Lint>empty())
+        .toList();
+  }
+
+  /**
+   * The one {@code @SuppressWarnings} a generated member carries that reads and rebuilds a record,
+   * as a lens, a setter or a traversal does: the categories {@link #rebuildLints} finds, merged as
+   * {@link #suppression} merges them.
+   *
+   * @param elements the round's element utilities, which read a deprecation; must not be null
+   * @param types the round's type utilities; must not be null
+   * @param written the type the member is generated around, such as the component's; must not be
+   *     null
+   * @param record the record the member's body reads and rebuilds; must not be null
+   * @return the suppression, or no annotations when none of the categories applies
+   * @since 0.7.0
+   */
+  public static List<AnnotationSpec> rebuildSuppression(
+      Elements elements, Types types, TypeMirror written, TypeElement record) {
+    return suppression(rebuildLints(elements, types, written, record));
+  }
+
+  /**
    * The deprecation categories raised by writing these types out: those of the deprecated classes
    * {@link #typesNamedBy} finds, each once, in {@link Lint}'s order, read as {@link
    * #deprecationOf(Elements, Stream)} reads them, a javadoc tag included.
@@ -871,7 +873,8 @@ public final class ProcessorUtils {
    *
    * <p>A type variable names none: it is written by its own name, and its bounds only where it is
    * declared, so a generator that redeclares type parameters asks of their bounds itself. A
-   * primitive names none.
+   * primitive names none. A type that reads as an error type names its own class as any other does:
+   * javac shows the annotations of one it hides, and none on a name it could not find.
    *
    * @param type the type as it is written; must not be null
    * @return the classes it names, possibly with repeats
@@ -881,24 +884,10 @@ public final class ProcessorUtils {
     // hkj-spring's client processor keeps a copy of this walk in its Deprecations, with an arm for
     // an intersection, which a client reads its method's type variables' bounds as; a change here
     // belongs there too.
-    return switch (type.getKind()) {
-      case ARRAY -> typesNamedBy(((ArrayType) type).getComponentType());
-      case WILDCARD -> {
-        WildcardType wildcard = (WildcardType) type;
-        yield Stream.of(wildcard.getExtendsBound(), wildcard.getSuperBound())
-            .filter(Objects::nonNull)
-            .flatMap(ProcessorUtils::typesNamedBy);
-      }
-      case DECLARED -> {
-        DeclaredType declared = (DeclaredType) type;
-        yield Stream.of(
-                enclosingTypes((TypeElement) declared.asElement()),
-                declared.getTypeArguments().stream().flatMap(ProcessorUtils::typesNamedBy),
-                typesNamedBy(declared.getEnclosingType()))
-            .flatMap(Function.identity());
-      }
-      default -> Stream.empty();
-    };
+    return WrittenType.partsOf(type)
+        .filter(part -> part.getKind() == TypeKind.DECLARED || part.getKind() == TypeKind.ERROR)
+        .map(part -> (TypeElement) ((DeclaredType) part).asElement())
+        .flatMap(ProcessorUtils::enclosingTypes);
   }
 
   /**
@@ -3067,18 +3056,21 @@ public final class ProcessorUtils {
    * to bind to: {@code type} declares more than one constructor taking {@code arity} parameters.
    * Only those compete. The phases of overload resolution before variable arity (JLS 15.12.2.2 and
    * 15.12.2.3) read a constructor at its declared parameter count, and the constructor meant is
-   * applicable by the second of them.
+   * applicable by the second of them. Where javac hides the type, it shows none of its
+   * constructors, so another may compete, and this answers as if one did.
    *
    * @param type the type constructed; must not be null
    * @param arity the number of arguments the call passes
-   * @return true when more than one constructor of {@code type} takes {@code arity} parameters
+   * @return true when more than one constructor of {@code type} takes {@code arity} parameters, or
+   *     may
    * @since 0.4.11
    */
   public static boolean overloadsConstructor(TypeElement type, int arity) {
-    return ElementFilter.constructorsIn(type.getEnclosedElements()).stream()
-            .filter(constructor -> constructor.getParameters().size() == arity)
-            .count()
-        > 1;
+    return HiddenTypes.hidden(type)
+        || ElementFilter.constructorsIn(type.getEnclosedElements()).stream()
+                .filter(constructor -> constructor.getParameters().size() == arity)
+                .count()
+            > 1;
   }
 
   /**
@@ -3523,9 +3515,11 @@ public final class ProcessorUtils {
    * unless the compiler overrides it, as javac does, so this answers without asking where the
    * compiler cannot say: an element the compiler cannot place is not taken for source, and each
    * caller treats it as it treats one read from a class file, rather than the compilation aborting
-   * on the unsupported operation. A {@code false} is therefore no confirmation of a class file: it
-   * is also the answer for an element read from no file at all, such as a package without a {@code
-   * package-info.java}. {@link #readFromClassFile} confirms one.
+   * on the unsupported operation. Nor can it place a type that reads as an error type, or a member
+   * of one, such as a type javac hides from processors in Gradle's incremental build, where another
+   * processor writes a type a class file names: javac throws if asked. A {@code false} is therefore
+   * no confirmation of a class file: it is also the answer for an element read from no file at all,
+   * such as a package without a {@code package-info.java}. {@link #readFromClassFile} confirms one.
    *
    * @param elements the compilation's element utilities; must not be null
    * @param element a type, a member, or a package; must not be null
@@ -3689,9 +3683,15 @@ public final class ProcessorUtils {
   /**
    * The file the compiler read an element from. Only the compiler can say, through {@code
    * Elements.getFileObjectOf}, a default method that throws {@link UnsupportedOperationException}
-   * unless the compiler overrides it, as javac does; there the file is unknown.
+   * unless the compiler overrides it, as javac does; there the file is unknown. It is unknown too
+   * for a type that reads as an error type and for a member of one, which javac cannot place and
+   * throws on where it hides the type (see {@link HiddenTypes#placeable}), so such an element is
+   * not asked about.
    */
   private static Optional<JavaFileObject> fileOf(Elements elements, Element element) {
+    if (!HiddenTypes.placeable(element)) {
+      return Optional.empty();
+    }
     try {
       return Optional.ofNullable(elements.getFileObjectOf(element));
     } catch (UnsupportedOperationException unsupported) {

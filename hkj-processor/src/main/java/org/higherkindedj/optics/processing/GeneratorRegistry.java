@@ -371,18 +371,20 @@ public final class GeneratorRegistry {
   }
 
   /**
-   * Whether {@code generator} orders {@code container} by a type argument written as a wildcard, so
-   * that the rebuild it writes for the container cannot be typed.
+   * Whether a wildcard ordering argument prevents {@code generator} from rebuilding {@code
+   * container}.
    *
    * <p>A sorted container is rebuilt with the source's comparator, and a wildcard where it is
    * ordered leaves that comparator typed for an unknown type: see {@link
-   * TraversableGenerator#getOrderedTypeArgumentIndex()}. Each route that generates a traversal
-   * reads this one answer, so {@code @GenerateTraversals}, {@code @ImportOptics} and the fix line
-   * {@code @GenerateFocus} writes cannot disagree about which components are refused a traversal.
+   * TraversableGenerator#getOrderedTypeArgumentIndex()}. A capture-safe generator can opt in via
+   * {@link TraversableGenerator#supportsWildcardOrderedTypeArgument()}. Each route that generates a
+   * traversal reads this one answer, so {@code @GenerateTraversals}, {@code @ImportOptics} and the
+   * fix line {@code @GenerateFocus} writes cannot disagree about which components are refused a
+   * traversal.
    *
    * @param container the container type, as the component declares it
    * @param generator the generator that supports it
-   * @return true when the argument the generator orders by is a wildcard
+   * @return true when the ordering argument is a wildcard the generator cannot rebuild
    */
   public static boolean ordersByWildcard(DeclaredType container, TraversableGenerator generator) {
     OptionalInt index = generator.getOrderedTypeArgumentIndex();
@@ -390,7 +392,8 @@ public final class GeneratorRegistry {
     // A raw container has no argument at the index, so names no wildcard there.
     return index.isPresent()
         && index.getAsInt() < arguments.size()
-        && arguments.get(index.getAsInt()).getKind() == TypeKind.WILDCARD;
+        && arguments.get(index.getAsInt()).getKind() == TypeKind.WILDCARD
+        && !generator.supportsWildcardOrderedTypeArgument();
   }
 
   /** Warns that two generators of equal priority both claim a type, and which one won. */

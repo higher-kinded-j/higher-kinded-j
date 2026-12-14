@@ -1,8 +1,8 @@
 // Fixture for hkj-book/src/effect/capabilities.md
 //
-// The page quotes each capability interface and then shows a path type using it. The interface
-// quotations are not compiled, so this fixture imports the real `Chainable` and `Effectful` that
-// the compiled snippets name.
+// The page quotes each capability interface's abstract methods and then shows a path type using
+// it. A quotation of body-less signatures compiles as an interface, which takes this fixture's
+// type parameters, so `P`, `E` and `A` in a quoted signature resolve as they do in the library.
 //
 // NOTE: imports in a fixture serve the snippets it is spliced into. Spotless excludes
 // src/test/resources/fixtures so an "unused import" cleanup cannot break fixtures
@@ -24,8 +24,12 @@ import org.higherkindedj.hkt.function.Function3;
 import org.higherkindedj.hkt.Semigroups;
 import org.higherkindedj.hkt.effect.ValidationPath;
 import org.higherkindedj.hkt.maybe.Maybe;
+import org.higherkindedj.hkt.effect.capability.Accumulating;
 import org.higherkindedj.hkt.effect.capability.Chainable;
+import org.higherkindedj.hkt.effect.capability.Combinable;
+import org.higherkindedj.hkt.effect.capability.Composable;
 import org.higherkindedj.hkt.effect.capability.Effectful;
+import org.higherkindedj.hkt.effect.capability.Recoverable;
 import org.higherkindedj.hkt.trymonad.Try;
 
 record User(String name, String email, Integer age) {
@@ -58,7 +62,7 @@ record Data(String value) {}
 
 record Resource(String name) {}
 
-class Fixture {
+class Fixture<P, E, A> {
 
   static final java.nio.file.Path path = java.nio.file.Path.of("data.txt");
 
@@ -136,19 +140,22 @@ class Fixture {
     return Either.right(new Config("app"));
   }
 
-  static Unit initialise() {
-    return Unit.INSTANCE;
+  static void initialise() {}
+
+  static void process() {}
+
+  static Invoice issueInvoice() {
+    return new Invoice("i-2");
   }
 
-  static Unit process() {
-    return Unit.INSTANCE;
+  /** A side effect for the eager-or-deferred example to show running, or not. */
+  static int audit(int value) {
+    return value;
   }
 
-  /** Stands in for whatever logger the reader has. */
+  /** Stands in for whatever logger the reader has, with SLF4J's void {@code info}. */
   static final class Logger {
 
-    Unit info(String message) {
-      return Unit.INSTANCE;
-    }
+    void info(String message) {}
   }
 }

@@ -101,9 +101,10 @@ final class Deprecations {
    * and every class each is nested in, since a qualified name such as {@code Outer.Inner} names
    * {@code Outer} as well. A type variable names none: it is written by its own name, and its
    * bounds only where it is declared, so a declaration that declares one passes its bounds. A
-   * primitive names none, and nor does a type javac could not resolve. javac does not report a
-   * deprecated class reached only through a wildcard's capture, so a wildcard's bound is a wider
-   * answer than javac's, which only widens where a suppression lands.
+   * primitive names none. A type that reads as an error type names its own class as any other does:
+   * javac shows the annotations of one it hides, and none on a name it could not find. javac does
+   * not report a deprecated class reached only through a wildcard's capture, so a wildcard's bound
+   * is a wider answer than javac's, which only widens where a suppression lands.
    *
    * <p>hkj-processor's twin has no intersection arm, as it reads a type parameter's bounds from its
    * declaration, one by one; a client reads a method's own type variables as a member of the
@@ -123,7 +124,7 @@ final class Deprecations {
       }
       case INTERSECTION ->
           ((IntersectionType) type).getBounds().stream().flatMap(Deprecations::typesNamedBy);
-      case DECLARED -> {
+      case DECLARED, ERROR -> {
         DeclaredType declared = (DeclaredType) type;
         yield Stream.of(
                 enclosingTypes((TypeElement) declared.asElement()),

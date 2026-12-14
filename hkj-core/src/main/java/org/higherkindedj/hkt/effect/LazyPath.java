@@ -16,6 +16,7 @@ import org.higherkindedj.hkt.lazy.Lazy;
 import org.higherkindedj.hkt.lazy.ThrowableSupplier;
 import org.higherkindedj.hkt.maybe.Maybe;
 import org.higherkindedj.hkt.trymonad.Try;
+import org.higherkindedj.hkt.vtask.VTaskExecutionException;
 
 /**
  * A fluent path wrapper for {@link Lazy} computations.
@@ -159,13 +160,18 @@ public final class LazyPath<A> implements Chainable<LazyPath<?>, A>, Deferred<A>
    *
    * @return the computed value
    * @throws RuntimeException wrapping a checked exception the computation throws; an unchecked
-   *     exception or an {@link Error} is thrown as it is
+   *     exception or an {@link Error} is thrown as it is, and an {@link InterruptedException} as
+   *     {@code VTask.run()} reports one, in a {@code VTaskExecutionException} with the interrupt
+   *     status set, so a recovery further along lets it through
    */
   public A get() {
     try {
       return lazy.force();
     } catch (RuntimeException | Error e) {
       throw e;
+    } catch (InterruptedException interrupt) {
+      Thread.currentThread().interrupt();
+      throw new VTaskExecutionException(interrupt);
     } catch (Throwable t) {
       throw new RuntimeException("LazyPath computation failed", t);
     }

@@ -124,7 +124,7 @@ VTaskPath<Integer> task = Path.vtask(() -> compute());
 
 // 1. unsafeRun() - Blocks, may throw
 //    Checked exceptions are wrapped in VTaskExecutionException;
-//    RuntimeException and AppError are thrown directly.
+//    RuntimeException and Error are thrown directly.
 try {
     Integer result = task.unsafeRun();
 } catch (VTaskExecutionException e) {
@@ -152,7 +152,8 @@ maintaining functional error handling throughout your codebase. Use `unsafeRun()
 at system boundaries where you need to interact with exception-based APIs.
 
 `runSafe()`, `catching` and `handleError` see the exception the task threw,
-a checked one included. Only `unsafeRun()`, which cannot throw a checked
+a checked one included. An interrupt passes `catching` and `handleError`
+without reaching their function. Only `unsafeRun()`, which cannot throw a checked
 exception, wraps one in `VTaskExecutionException`.
 ~~~
 
@@ -172,6 +173,8 @@ VTaskPath<Config> withDefault = loadConfig
 VTaskPath<Config> withFallback = loadConfig
     .handleErrorWith(error -> Path.vtask(() -> loadFallbackConfig()));
 ```
+
+Neither sees an interrupt, so a cancelled request stays cancelled, as [An interrupt is a stop](../monads/vtask_monad.md#an-interrupt-is-a-stop) explains.
 
 ### Fallback Chains
 
@@ -219,7 +222,7 @@ VTaskPath<Data> guarded = Path.vtask(() -> fetchData())
 
 The breaker counts each attempt. The retry repeats only an `IOException`, so it stops at the first attempt the open circuit turns away. Every retry stops there unless its policy retries the rejection and waits with `delayFrom(RetryAfterHint::read)`. The timeout bounds the whole of it, waits included.
 
-When the time runs out, the computation is interrupted, and the `TimeoutException` arrives once it has stopped, so the computation is not left running. A computation that ignores interruption holds the failure back until it finishes, as in a [`Scope` with a `timeout`](../monads/vtask_scope.md#timing-a-scope-out). So does one blocked where an interrupt cannot reach it, such as in `CompletableFuture.join()`, `Lock.lock()` or a `synchronized` block. Never wait on a timeout while holding a lock the computation needs: it cannot finish, and the timeout waits for it.
+The computation runs on the caller's own thread, so it sees the caller's `ScopedValue` bindings and `ThreadLocal`s, such as the [request context](context_request.md) or a logging context. A shared timer interrupts it when the time runs out, and the `TimeoutException` arrives once it has stopped, so the computation is not left running. A computation that ignores interruption holds the failure back until it finishes, as in a [`Scope` with a `timeout`](../monads/vtask_scope.md#timing-a-scope-out). So does one blocked where an interrupt cannot reach it, such as in `CompletableFuture.join()`, `Lock.lock()` or a `synchronized` block. On a platform thread, such as a servlet container's worker without virtual threads, a blocking socket read is one of these, as a JDBC driver or `HttpURLConnection` makes: only a virtual thread's interrupt stops one. Run the caller on a virtual thread, give the client a read timeout, or detach the call, as the next example does.
 
 To fail when the time runs out instead, put `detachOnCancel()` before the timeout. The computation is still interrupted, but nothing waits for it to stop:
 
@@ -232,9 +235,9 @@ VTaskPath<Data> onTime = Path.vtask(() -> fetchData())
 
 Put it inside the timeout: `withTimeout(d).detachOnCancel()` changes nothing for that timeout. A [circuit breaker](../resilience/circuit_breaker.md) guarding a call that can hang works the same way: protect the detached call, and the breaker counts it when its `callTimeout` runs out.
 
-Detach only work whose leftovers are harmless, since it may still be running after the caller has moved on. A cancelled detached call no longer counts against a bulkhead's limit, and each retry after a timeout can leave one more behind.
+Detach only work whose leftovers are harmless, since it may still be running after the caller has moved on. A detached call runs on a thread of its own, so it sees neither the caller's `ScopedValue` bindings nor its plain `ThreadLocal`s: bind again inside it what it reads. A cancelled detached call no longer counts against a bulkhead's limit, and each retry after a timeout can leave one more behind.
 
-A `TimeoutException` thrown inside the computation is reported as the budget running out too, with that exception as its cause, where the budget's own has none. A cancellation reaches it too: when the thread waiting for the result is interrupted, so is the computation, and the timeout throws `InterruptedException` once it stops. The path's `unsafeRun()` reports it wrapped in `VTaskExecutionException`, and `runSafe()` holds the `InterruptedException` itself; each sets the interrupt status. To land the timeout as a typed `Left` instead of a failure, use [`VResultPath.withTimeout(duration, onTimeout)`](path_vresult.md#resilience). See [Resilience Patterns](../resilience/ch_intro.md) for the per-carrier availability table.
+A `TimeoutException` thrown inside the computation is reported as the budget running out too, with that exception as its cause, where the budget's own has none. An interrupt of the caller reaches the computation directly, since both run on one thread. Once the computation stops, the timeout throws `InterruptedException`, unless the computation swallowed the interrupt and left no sign of it, or the time ran out first. The path's `unsafeRun()` reports it wrapped in `VTaskExecutionException`, and `runSafe()` holds the `InterruptedException` itself; each sets the interrupt status. To land the timeout as a typed `Left` instead of a failure, use [`VResultPath.withTimeout(duration, onTimeout)`](path_vresult.md#resilience). See [Resilience Patterns](../resilience/ch_intro.md) for the per-carrier availability table.
 
 ---
 
@@ -311,7 +314,7 @@ VTask<List<String>> results = Scope.<String>allSucceed()
     .timeout(Duration.ofSeconds(5))
     .join();
 
-// AppError accumulation with Validated
+// Error accumulation with Validated
 VTask<Validated<List<AppError>, List<String>>> validation =
     Scope.<AppError, String>accumulating(AppError::from)
         .fork(validateField1())
@@ -403,6 +406,8 @@ VTaskPath<Dashboard> loadDashboard(UserId userId) {
 // Usage
 Try<Dashboard> dashboard = loadDashboard(userId).runSafe();
 ```
+
+`handleError` gives the empty dashboard when the five seconds run out or a service fails. When the thread running it is interrupted, as when a request is cancelled, the interrupt passes through `handleError`, and `runSafe()` gives a `Failure` holding the `InterruptedException`.
 
 ---
 

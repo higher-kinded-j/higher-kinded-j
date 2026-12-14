@@ -4,6 +4,7 @@ package org.higherkindedj.spring.thymeleafexample.tour;
 
 import org.higherkindedj.hkt.maybe.Maybe;
 import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
+import org.higherkindedj.hkt.trymonad.Try;
 import org.higherkindedj.hkt.validated.Validated;
 
 /**
@@ -12,12 +13,16 @@ import org.higherkindedj.hkt.validated.Validated;
  *
  * @param nickname a {@code Maybe} that holds a value
  * @param noNickname a {@code Maybe} that holds none
+ * @param noteCount a {@code Try} that succeeded
+ * @param unreadNotes a {@code Try} that failed
  * @param email a {@code Validated} that holds a valid email address
  * @param badEmail a {@code Validated} that holds validation errors
  */
 public record Samples(
     Maybe<String> nickname,
     Maybe<String> noNickname,
+    Try<Integer> noteCount,
+    Try<Integer> unreadNotes,
     Validated<NonEmptyList<String>, String> email,
     Validated<NonEmptyList<String>, String> badEmail) {
 
@@ -26,6 +31,8 @@ public record Samples(
       new Samples(
           Maybe.just("Ada"),
           Maybe.nothing(),
+          Try.success(7),
+          Try.failure(new IllegalStateException("the notes are not loaded")),
           Validated.valid("ada@example.com"),
           Validated.invalid(NonEmptyList.of("needs an @", "needs a domain")));
 }

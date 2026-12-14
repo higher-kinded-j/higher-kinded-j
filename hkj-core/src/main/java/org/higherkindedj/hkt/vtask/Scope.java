@@ -6,23 +6,22 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
-import java.util.concurrent.StructuredTaskScope;
 import java.util.concurrent.TimeoutException;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
 import org.higherkindedj.hkt.either.Either;
 import org.higherkindedj.hkt.maybe.Maybe;
+import org.higherkindedj.hkt.propagation.ContextPropagation;
 import org.higherkindedj.hkt.trymonad.Try;
 import org.higherkindedj.hkt.validated.Validated;
+import org.higherkindedj.hkt.vtask.internal.Interrupts;
+import org.higherkindedj.hkt.vtask.spi.ScopeEngine;
 import org.jspecify.annotations.Nullable;
 
 /**
- * A fluent builder for structured concurrent computations using Java 25's {@link
- * StructuredTaskScope}.
+ * A fluent builder for structured concurrent computations.
  *
- * <p>Scope provides a functional interface for structured concurrency, wrapping Java 25's preview
- * APIs with HKJ's effect types. It enables forking multiple subtasks, joining their results, and
- * handling errors functionally.
+ * <p>Scope provides a functional interface for structured concurrency with HKJ's effect types. It
+ * enables forking multiple subtasks, joining their results, and handling errors functionally.
  *
  * <h2>Basic Usage</h2>
  *
@@ -40,7 +39,7 @@ import org.jspecify.annotations.Nullable;
  *     .join();
  *
  * // Accumulate all errors (doesn't fail-fast)
- * VTask<Validated<List<Error>, List<User>>> validated = Scope.<User>accumulating(Error::from)
+ * VTask<Validated<List<Error>, List<User>>> validated = Scope.<Error, User>accumulating(Error::from)
  *     .fork(validateUser(user1))
  *     .fork(validateUser(user2))
  *     .fork(validateUser(user3))
@@ -60,18 +59,19 @@ import org.jspecify.annotations.Nullable;
  * <h2>Running a Scope Again</h2>
  *
  * <p>A {@code Scope} is a description. Each run of the {@link VTask} that {@link #join()} returns
- * opens a {@code StructuredTaskScope} of its own, with a new {@code Joiner} from the {@link
- * ScopeJoiner}. So a {@code Scope} can be run again, retried, or run from several threads at once,
- * and each run joins only the subtasks it forked.
+ * opens a scope of its own, with a new joiner from the {@link ScopeJoiner}. So a {@code Scope} can
+ * be run again, retried, or run from several threads at once, and each run joins only the subtasks
+ * it forked.
  *
- * <h2>Preview API Notice</h2>
+ * <h2>Engines</h2>
  *
- * <p><b>Note:</b> This class uses Java 25's structured concurrency APIs which are currently in
- * preview (JEP 505/525). The underlying API may change in future Java releases.
+ * <p>A scope runs on the {@link ScopeEngine} in use: by default one virtual thread for each
+ * subtask, on final Java API. {@link ScopeJoiner} says how to run it on JDK 25's preview {@code
+ * StructuredTaskScope}.
  *
  * @param <T> the type of values produced by subtasks
  * @param <R> the type of the final result after joining
- * @see StructuredTaskScope
+ * @see ScopeEngine
  * @see ScopeJoiner
  * @see VTask
  */
@@ -141,7 +141,8 @@ public final class Scope<T, R> {
    *
    * @param <E> the error type after mapping
    * @param <T> the type of values produced by subtasks
-   * @param errorMapper function to convert exceptions to error type E; must not be null
+   * @param errorMapper function to convert exceptions to error type E; must not be null, and must
+   *     not return null
    * @return a new Scope builder configured for error accumulation
    * @throws NullPointerException if errorMapper is null
    */
@@ -176,10 +177,9 @@ public final class Scope<T, R> {
    * have stopped. A subtask that ignores interruption holds the run back until it finishes, whether
    * the timeout or the joiner cancelled the scope. A timeout of zero or less expires at once.
    *
-   * <p>Two timers keep the timeout: the JDK's, which fires on a thread of the common {@code
-   * ForkJoinPool}, and one more subtask of the run's scope, which sleeps on a virtual thread. The
-   * first to fire cancels the scope, so the timeout is late only while every thread of the common
-   * pool and every virtual-thread carrier are busy at once.
+   * <p>On the default engine a platform timer thread keeps the timeout, so it fires even while
+   * every virtual-thread carrier is busy. The {@code hkj-structured-jdk25} engine keeps two: the
+   * JDK's, and one more subtask of the run's scope, and the first to fire cancels the scope.
    *
    * @param timeout the maximum time to wait; must not be null
    * @return a new Scope with the timeout configured
@@ -191,8 +191,11 @@ public final class Scope<T, R> {
   }
 
   /**
-   * Sets a name for the scope, for monitoring and debugging. A thread dump in JSON format, such as
-   * {@code jcmd <pid> Thread.dump_to_file -format=json <file>} writes, shows it.
+   * Sets a name for the scope, for monitoring and debugging. On the default engine each subtask's
+   * thread is named {@code name/fork-N}. The threads are virtual, so {@code jcmd <pid>
+   * Thread.dump_to_file <file>} lists them and {@code jstack} does not. On the {@code
+   * hkj-structured-jdk25} engine the scope itself carries the name, which the same command shows
+   * with {@code -format=json}.
    *
    * @param name the name for this scope; must not be null
    * @return a new Scope with the name configured
@@ -243,37 +246,30 @@ public final class Scope<T, R> {
    * <p>Each run of the returned VTask will:
    *
    * <ol>
-   *   <li>Open a StructuredTaskScope with a new Joiner from the configured ScopeJoiner, and the
-   *       configured timeout and name
-   *   <li>Fork all added tasks, then a subtask that also keeps the timeout, if one is configured
+   *   <li>Open a scope with a new joiner from the configured ScopeJoiner, and the configured
+   *       timeout and name
+   *   <li>Fork all added tasks
    *   <li>Wait for completion according to the joiner's semantics
    *   <li>Return the joined result
    * </ol>
    *
    * <p>The scope is opened on the thread that runs the VTask, so its subtasks see that thread's
-   * {@link ScopedValue} bindings.
+   * bindings of each {@link ScopedValue} key registered with {@link ContextPropagation#register};
+   * on the {@code hkj-structured-jdk25} engine, every binding.
    *
    * @return a VTask that executes the scope and returns the result
    */
-  @SuppressWarnings("preview")
   public VTask<R> join() {
     return () -> {
-      StructuredTaskScope.Joiner<T, R> joining = joiner.joiner();
-      @Nullable Deadline<T, R> deadline = timeout == null ? null : new Deadline<>(joining, timeout);
       try (var scope =
-          StructuredTaskScope.open(deadline == null ? joining : deadline, this::configure)) {
+          ScopeEngine.current().<T, R>open(new OwnExpiry<>(joiner.joiner()), timeout, name)) {
         for (VTask<? extends T> task : tasks) {
           scope.fork(task.asCallable());
         }
-        if (deadline != null) {
-          deadline.fork(scope);
-        }
-
-        // StructuredTaskScope with custom Joiner returns result directly from join()
         return scope.join();
-      } catch (StructuredTaskScope.FailedException e) {
-        throw e.getCause();
-      } catch (StructuredTaskScope.TimeoutException e) {
+      } catch (SubtaskExpired carried) {
+        throw carried.expired;
+      } catch (ScopeEngine.Expired e) {
         TimeoutException timedOut = new TimeoutException("Scope timed out after " + timeout);
         timedOut.initCause(e);
         throw timedOut;
@@ -281,57 +277,60 @@ public final class Scope<T, R> {
     };
   }
 
-  @SuppressWarnings("preview")
-  private StructuredTaskScope.Configuration configure(StructuredTaskScope.Configuration config) {
-    StructuredTaskScope.Configuration configured = config;
-    if (timeout != null) {
-      configured = configured.withTimeout(timeout);
-    }
-    if (name != null) {
-      configured = configured.withName(name);
-    }
-    return configured;
-  }
-
   /**
    * Joins all forked tasks and returns the result wrapped in a {@link Try}. A {@code Success}
    * always holds a value, so a null result gives a {@code Failure} holding a {@link
-   * NullPointerException}.
+   * NullPointerException}. An {@link InterruptedException} is held too, with the interrupt status
+   * set again, as {@link VTask#runSafe()} does.
    *
    * @return a VTask that executes the scope and returns a Try containing the result or exception
    */
   public VTask<Try<R>> joinSafe() {
-    return join()
-        .map(
-            r ->
-                Try.success(
-                    Objects.requireNonNull(
-                        r, "the scope's result is null, and a Success always holds a value")))
-        .recover(Try::failure);
+    return Interrupts.recoverWithAnyFailure(
+        join()
+            .map(
+                r ->
+                    Try.success(
+                        Objects.requireNonNull(
+                            r, "the scope's result is null, and a Success always holds a value"))),
+        failure -> VTask.succeed(Try.failure(held(failure))));
   }
 
   /**
    * Joins all forked tasks and returns the result wrapped in an {@link Either}. A {@code Right}
    * always holds a value, so a null result gives a {@code Left} holding a {@link
-   * NullPointerException}.
+   * NullPointerException}. An {@link InterruptedException} is held too, with the interrupt status
+   * set again, as {@link #joinSafe()} does.
    *
    * @return a VTask that executes the scope and returns Either.right(result) or
    *     Either.left(exception)
    */
   public VTask<Either<Throwable, R>> joinEither() {
-    return join()
-        .map(
-            r ->
-                Either.<Throwable, R>right(
-                    Objects.requireNonNull(
-                        r, "the scope's result is null, and a Right always holds a value")))
-        .recover(Either::left);
+    return Interrupts.recoverWithAnyFailure(
+        join()
+            .map(
+                r ->
+                    Either.<Throwable, R>right(
+                        Objects.requireNonNull(
+                            r, "the scope's result is null, and a Right always holds a value"))),
+        failure -> VTask.succeed(Either.left(held(failure))));
+  }
+
+  /** A failure to hold as a value, setting the interrupt status again for an interrupt. */
+  private static Throwable held(Throwable failure) {
+    if (failure instanceof InterruptedException) {
+      Thread.currentThread().interrupt();
+    }
+    return failure;
   }
 
   /**
    * Joins all forked tasks and returns the result wrapped in a {@link Maybe}.
    *
-   * <p>Returns {@code Maybe.just(result)} on success, {@code Maybe.nothing()} on failure.
+   * <p>Returns {@code Maybe.just(result)} on success, {@code Maybe.nothing()} on failure. An
+   * interrupt is a stop, not a failure, so it passes through rather than becoming {@code Nothing},
+   * as {@link VTask#recover} lets one through. {@link #joinSafe()} and {@link #joinEither()} hold
+   * one as a value.
    *
    * @return a VTask that executes the scope and returns a Maybe
    */
@@ -369,80 +368,45 @@ public final class Scope<T, R> {
   }
 
   /**
-   * Keeps a run's timeout as one more subtask of its scope, on a virtual thread, so the timeout
-   * fires even when every thread of the common {@code ForkJoinPool}, where the JDK's own timer
-   * fires, is blocked. The joiner it wraps never sees the deadline subtask.
+   * Keeps an {@code Expired} that the joiner throws, which is a subtask's own failure, apart from
+   * the one the engine throws when this scope's timeout expires.
    *
+   * @param joining the joiner that decides
    * @param <T> the type of values produced by subtasks
    * @param <R> the type of the final result after joining
    */
-  @SuppressWarnings("preview")
-  private static final class Deadline<T, R> implements StructuredTaskScope.Joiner<T, R> {
-
-    private final StructuredTaskScope.Joiner<T, R> joining;
-    private final Duration timeout;
-    // One for each subtask still running, and one held until the deadline is forked
-    private final AtomicInteger outstanding = new AtomicInteger(1);
-    // Set and read only on the thread that owns the scope
-    private boolean forkingDeadline;
-    private volatile StructuredTaskScope.@Nullable Subtask<? extends T> deadline;
-    private volatile boolean expired;
-
-    Deadline(StructuredTaskScope.Joiner<T, R> joining, Duration timeout) {
-      this.joining = joining;
-      this.timeout = timeout;
-    }
-
-    void fork(StructuredTaskScope<T, R> scope) {
-      forkingDeadline = true;
-      scope.fork(
-          () -> {
-            Thread.sleep(timeout);
-            return null;
-          });
-    }
+  private record OwnExpiry<T, R>(ScopeEngine.Joiner<T, R> joining)
+      implements ScopeEngine.Joiner<T, R> {
 
     @Override
-    public boolean onFork(StructuredTaskScope.Subtask<? extends T> subtask) {
-      if (forkingDeadline) {
-        deadline = subtask;
-        // When every subtask has already completed, cancel, so the deadline never starts
-        return outstanding.decrementAndGet() == 0;
-      }
-      outstanding.incrementAndGet();
+    public boolean onFork(ScopeEngine.Subtask<? extends T> subtask) {
       return joining.onFork(subtask);
     }
 
     @Override
-    public boolean onComplete(StructuredTaskScope.Subtask<? extends T> subtask) {
-      if (subtask == deadline) {
-        expired = true;
-        return true;
-      }
-      boolean cancel = decide(subtask);
-      // The last subtask to complete cancels the deadline
-      return outstanding.decrementAndGet() == 0 || cancel;
-    }
-
-    // A joiner that throws is reported as the JDK reports it, and still counts the subtask, so
-    // the run does not wait out its timeout
-    private boolean decide(StructuredTaskScope.Subtask<? extends T> subtask) {
-      try {
-        return joining.onComplete(subtask);
-      } catch (Throwable t) {
-        Thread.currentThread()
-            .getUncaughtExceptionHandler()
-            .uncaughtException(Thread.currentThread(), t);
-        return false;
-      }
+    public boolean onComplete(ScopeEngine.Subtask<? extends T> subtask) {
+      return joining.onComplete(subtask);
     }
 
     @Override
     public R result() throws Throwable {
-      if (expired) {
-        throw new TimeoutException("Scope timed out after " + timeout);
+      try {
+        return joining.result();
+      } catch (ScopeEngine.Expired expired) {
+        throw new SubtaskExpired(expired);
       }
-      return joining.result();
+    }
+  }
+
+  /** Carries a subtask's own {@code Expired} out of the join, to be thrown as it is. */
+  private static final class SubtaskExpired extends Exception {
+    private static final long serialVersionUID = 1L;
+
+    private final ScopeEngine.Expired expired;
+
+    SubtaskExpired(ScopeEngine.Expired expired) {
+      super(null, expired, false, false);
+      this.expired = expired;
     }
   }
 }

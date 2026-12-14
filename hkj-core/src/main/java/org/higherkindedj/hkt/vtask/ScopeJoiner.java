@@ -6,22 +6,20 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;
-import java.util.concurrent.StructuredTaskScope;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
-import java.util.stream.Stream;
 import org.higherkindedj.hkt.either.Either;
 import org.higherkindedj.hkt.validated.Validated;
+import org.higherkindedj.hkt.vtask.spi.ScopeEngine;
 import org.jspecify.annotations.Nullable;
 
 /**
- * A reusable joining policy for Java 25's {@link StructuredTaskScope}.
+ * A reusable joining policy for a {@link Scope}.
  *
  * <p>ScopeJoiner:
  *
  * <ul>
- *   <li>Builds a new Java 25 {@link StructuredTaskScope.Joiner} for each scope, for direct
- *       interoperability
+ *   <li>Builds a new {@link ScopeEngine.Joiner} for each run of a scope
  *   <li>Offers HKJ-specific joiners, such as error accumulation with {@link Validated} and a race
  *       to the first {@link Either} {@code Right}
  * </ul>
@@ -36,28 +34,28 @@ import org.jspecify.annotations.Nullable;
  * ScopeJoiner<String, Validated<List<Error>, List<String>>> accum =
  *     ScopeJoiner.accumulating(Error::fromException);
  *
- * // Access a Java 25 Joiner directly when needed: a new one for each StructuredTaskScope
- * StructuredTaskScope.Joiner<String, List<String>> java25Joiner = joiner.joiner();
+ * // Give either to a Scope
+ * VTask<List<String>> joined = Scope.withJoiner(joiner).fork(task1()).fork(task2()).join();
  * }</pre>
  *
  * <h2>One ScopeJoiner, Many Scopes</h2>
  *
  * <p>A {@code ScopeJoiner} holds its configuration, such as the error mapper given to {@link
  * #accumulating(Function)}, and no scope's state. {@link #joiner()} builds a new {@code Joiner},
- * with state of its own, each time it is called, because a {@code StructuredTaskScope} needs a
- * {@code Joiner} that no other scope has used. So one {@code ScopeJoiner}, and a {@link Scope}
- * built with it, can join any number of scopes, one after another or at the same time.
+ * with state of its own, each time it is called, because a scope needs a {@code Joiner} that no
+ * other scope has used. So one {@code ScopeJoiner}, and a {@link Scope} built with it, can join any
+ * number of scopes, one after another or at the same time.
  *
- * <h2>Preview API Notice</h2>
+ * <h2>Engines</h2>
  *
- * <p><b>Note:</b> This class uses Java 25's structured concurrency APIs which are currently in
- * preview (JEP 505/525). The underlying API may change in future Java releases. The ScopeJoiner
- * abstraction provides a buffer against such changes.
+ * <p>A scope runs on the {@link ScopeEngine} in use: by default one virtual thread for each
+ * subtask, on final Java API. The opt-in {@code hkj-structured-jdk25} module runs it on JDK 25's
+ * preview {@code StructuredTaskScope}, and its {@code StructuredJoiners.of} gives the JDK's {@code
+ * Joiner} from a {@code ScopeJoiner}, for a {@code StructuredTaskScope} you open yourself.
  *
  * @param <T> the type of values produced by subtasks
  * @param <R> the type of the final result after joining
- * @see StructuredTaskScope
- * @see StructuredTaskScope.Joiner
+ * @see ScopeEngine.Joiner
  */
 public sealed interface ScopeJoiner<T, R>
     permits AllSucceedJoiner,
@@ -67,16 +65,16 @@ public sealed interface ScopeJoiner<T, R>
         FirstSuccessEitherJoiner {
 
   /**
-   * Returns a new Java 25 {@link StructuredTaskScope.Joiner}, with state of its own, each time it
-   * is called.
+   * Returns a new {@link ScopeEngine.Joiner}, with state of its own, each time it is called.
    *
-   * <p>Use this method when you need direct access to Java's native structured concurrency API, for
-   * example when passing to {@code StructuredTaskScope.open(Joiner)}. Open one scope with each
-   * {@code Joiner}, and take the result from that scope's {@code join()}.
+   * <p>This is for an engine: a {@link Scope} calls it once for each run, and each joiner serves
+   * one {@link ScopeEngine.Group}. Application code passes the {@code ScopeJoiner} itself, to
+   * {@link Scope#withJoiner}, or to {@code StructuredJoiners.of} in the {@code
+   * hkj-structured-jdk25} module.
    *
-   * @return a new Java 25 Joiner; never null
+   * @return a new joiner; never null
    */
-  StructuredTaskScope.Joiner<T, R> joiner();
+  ScopeEngine.Joiner<T, R> joiner();
 
   // ==================== Factory Methods ====================
 
@@ -139,8 +137,9 @@ public sealed interface ScopeJoiner<T, R>
    *
    * @param <E> the error type after mapping
    * @param <T> the type of values produced by subtasks
-   * @param errorMapper function to convert exceptions to error type E; must not be null
-   * @return a joiner that accumulates all errors
+   * @param errorMapper function to convert exceptions to error type E; must not be null, and must
+   *     not return null
+   * @return a joiner that accumulates all errors, in lists that cannot be changed
    * @throws NullPointerException if errorMapper is null
    */
   static <E, T> ScopeJoiner<T, Validated<List<E>, List<T>>> accumulating(
@@ -179,35 +178,34 @@ public sealed interface ScopeJoiner<T, R>
  * @param <E> the typed error type
  * @param <T> the success type
  */
-@SuppressWarnings("preview")
 final class FirstSuccessEitherJoiner<E, T>
     implements ScopeJoiner<Either<E, T>, Either<List<E>, T>> {
 
   @Override
-  public StructuredTaskScope.Joiner<Either<E, T>, Either<List<E>, T>> joiner() {
+  public ScopeEngine.Joiner<Either<E, T>, Either<List<E>, T>> joiner() {
     return newJoiner();
   }
 
-  private static <E, T> StructuredTaskScope.Joiner<Either<E, T>, Either<List<E>, T>> newJoiner() {
-    List<StructuredTaskScope.Subtask<? extends Either<E, T>>> allSubtasks =
+  private static <E, T> ScopeEngine.Joiner<Either<E, T>, Either<List<E>, T>> newJoiner() {
+    List<ScopeEngine.Subtask<? extends Either<E, T>>> allSubtasks =
         Collections.synchronizedList(new ArrayList<>());
     AtomicReference<@Nullable Either<E, T>> winner = new AtomicReference<>();
 
-    return new StructuredTaskScope.Joiner<>() {
+    return new ScopeEngine.Joiner<>() {
       @Override
-      public boolean onFork(StructuredTaskScope.Subtask<? extends Either<E, T>> subtask) {
+      public boolean onFork(ScopeEngine.Subtask<? extends Either<E, T>> subtask) {
         allSubtasks.add(subtask);
-        return StructuredTaskScope.Joiner.super.onFork(subtask);
+        return ScopeEngine.Joiner.super.onFork(subtask);
       }
 
       @Override
-      public boolean onComplete(StructuredTaskScope.Subtask<? extends Either<E, T>> subtask) {
-        if (subtask.state() == StructuredTaskScope.Subtask.State.SUCCESS
+      public boolean onComplete(ScopeEngine.Subtask<? extends Either<E, T>> subtask) {
+        if (subtask.status() == ScopeEngine.Status.SUCCESS
             && subtask.get().isRight()
             && winner.compareAndSet(null, subtask.get())) {
           return true; // the first Right cancels the remaining subtasks
         }
-        return StructuredTaskScope.Joiner.super.onComplete(subtask);
+        return ScopeEngine.Joiner.super.onComplete(subtask);
       }
 
       @Override
@@ -219,14 +217,13 @@ final class FirstSuccessEitherJoiner<E, T>
         // No winner: every subtask here ran to completion, so UNAVAILABLE (and a Right)
         // is impossible in this loop. The only cancellation path through this joiner is
         // a successful winner CAS (returned above). A scope whose timeout expires fails
-        // with TimeoutException without consulting this result(), whether the JDK's timer
-        // or Scope's deadline subtask fired.
+        // with TimeoutException without consulting this result().
         List<E> errors = new ArrayList<>();
         // Iterating a synchronizedList requires holding its monitor; forking is already done
         // by the time result() runs, but this keeps the contract explicit.
         synchronized (allSubtasks) {
-          for (StructuredTaskScope.Subtask<? extends Either<E, T>> subtask : allSubtasks) {
-            if (subtask.state() == StructuredTaskScope.Subtask.State.FAILED) {
+          for (ScopeEngine.Subtask<? extends Either<E, T>> subtask : allSubtasks) {
+            if (subtask.status() == ScopeEngine.Status.FAILED) {
               throw subtask.exception(); // with no winner, a defect outranks the typed channel
             }
             errors.add(subtask.get().getLeft());
@@ -241,45 +238,51 @@ final class FirstSuccessEitherJoiner<E, T>
 /**
  * Joiner that waits for all subtasks to succeed.
  *
- * <p>Uses Java 25's built-in {@code Joiner.allSuccessfulOrThrow()} internally, a new one for each
- * scope, and converts the Stream result to a List.
+ * <p>Keeps each subtask as it is forked, cancels the scope on the first failure, and gives the
+ * results in fork order.
  *
  * @param <T> the type of values produced by subtasks
  */
-@SuppressWarnings("preview")
 final class AllSucceedJoiner<T> implements ScopeJoiner<T, List<T>> {
 
   private static final String NULL_TASK_RESULT =
       "the task returned null, and a VTask always gives a value";
 
   @Override
-  public StructuredTaskScope.Joiner<T, List<T>> joiner() {
+  public ScopeEngine.Joiner<T, List<T>> joiner() {
     return newJoiner();
   }
 
-  private static <T> StructuredTaskScope.Joiner<T, List<T>> newJoiner() {
-    // Note: allSuccessfulOrThrow() returns Stream<Subtask<T>>, not Stream<T>
-    StructuredTaskScope.Joiner<T, Stream<StructuredTaskScope.Subtask<T>>> builtIn =
-        StructuredTaskScope.Joiner.allSuccessfulOrThrow();
+  private static <T> ScopeEngine.Joiner<T, List<T>> newJoiner() {
+    List<ScopeEngine.Subtask<? extends T>> forked = Collections.synchronizedList(new ArrayList<>());
+    AtomicReference<@Nullable Throwable> first = new AtomicReference<>();
 
-    return new StructuredTaskScope.Joiner<>() {
+    return new ScopeEngine.Joiner<>() {
       @Override
-      public boolean onFork(StructuredTaskScope.Subtask<? extends T> subtask) {
-        return builtIn.onFork(subtask);
+      public boolean onFork(ScopeEngine.Subtask<? extends T> subtask) {
+        forked.add(subtask);
+        return false;
       }
 
       @Override
-      public boolean onComplete(StructuredTaskScope.Subtask<? extends T> subtask) {
-        return builtIn.onComplete(subtask);
+      public boolean onComplete(ScopeEngine.Subtask<? extends T> subtask) {
+        return subtask.status() == ScopeEngine.Status.FAILED
+            && first.compareAndSet(null, subtask.exception());
       }
 
       @Override
       public List<T> result() throws Throwable {
-        // Extract values from Subtasks and collect to List
-        return builtIn
-            .result()
-            .map(subtask -> Objects.requireNonNull(subtask.get(), NULL_TASK_RESULT))
-            .toList();
+        Throwable failure = first.get();
+        if (failure != null) {
+          throw failure;
+        }
+        List<T> results = new ArrayList<>();
+        synchronized (forked) {
+          for (ScopeEngine.Subtask<? extends T> subtask : forked) {
+            results.add(Objects.requireNonNull(subtask.get(), NULL_TASK_RESULT));
+          }
+        }
+        return Collections.unmodifiableList(results);
       }
     };
   }
@@ -290,12 +293,11 @@ final class AllSucceedJoiner<T> implements ScopeJoiner<T, List<T>> {
  *
  * @param <T> the type of values produced by subtasks
  */
-@SuppressWarnings("preview")
 final class AnySucceedJoiner<T> implements ScopeJoiner<T, T> {
 
   @Override
-  public StructuredTaskScope.Joiner<T, T> joiner() {
-    return StructuredTaskScope.Joiner.anySuccessfulResultOrThrow();
+  public ScopeEngine.Joiner<T, T> joiner() {
+    return ScopeEngine.Joiner.anySuccessfulResultOrThrow();
   }
 }
 
@@ -306,34 +308,33 @@ final class AnySucceedJoiner<T> implements ScopeJoiner<T, T> {
  *
  * @param <T> the type of values produced by subtasks
  */
-@SuppressWarnings("preview")
 final class FirstCompleteJoiner<T> implements ScopeJoiner<T, T> {
 
   @Override
-  public StructuredTaskScope.Joiner<T, T> joiner() {
+  public ScopeEngine.Joiner<T, T> joiner() {
     return newJoiner();
   }
 
-  private static <T> StructuredTaskScope.Joiner<T, T> newJoiner() {
-    AtomicReference<StructuredTaskScope.@Nullable Subtask<? extends T>> firstCompleted =
+  private static <T> ScopeEngine.Joiner<T, T> newJoiner() {
+    AtomicReference<ScopeEngine.@Nullable Subtask<? extends T>> firstCompleted =
         new AtomicReference<>();
 
-    return new StructuredTaskScope.Joiner<>() {
+    return new ScopeEngine.Joiner<>() {
       @Override
-      public boolean onComplete(StructuredTaskScope.Subtask<? extends T> subtask) {
+      public boolean onComplete(ScopeEngine.Subtask<? extends T> subtask) {
         if (firstCompleted.compareAndSet(null, subtask)) {
           return true; // the first to complete cancels the rest
         }
-        return StructuredTaskScope.Joiner.super.onComplete(subtask);
+        return ScopeEngine.Joiner.super.onComplete(subtask);
       }
 
       @Override
       public T result() throws Throwable {
-        StructuredTaskScope.@Nullable Subtask<? extends T> subtask = firstCompleted.get();
+        ScopeEngine.@Nullable Subtask<? extends T> subtask = firstCompleted.get();
         if (subtask == null) {
           throw new IllegalStateException("No subtask completed");
         }
-        if (subtask.state() == StructuredTaskScope.Subtask.State.FAILED) {
+        if (subtask.status() == ScopeEngine.Status.FAILED) {
           throw subtask.exception();
         }
         return subtask.get();
@@ -351,7 +352,6 @@ final class FirstCompleteJoiner<T> implements ScopeJoiner<T, T> {
  * @param <E> the error type after mapping
  * @param <T> the type of values produced by subtasks
  */
-@SuppressWarnings("preview")
 final class AccumulatingJoiner<E, T> implements ScopeJoiner<T, Validated<List<E>, List<T>>> {
 
   private static final String NULL_TASK_RESULT =
@@ -364,20 +364,25 @@ final class AccumulatingJoiner<E, T> implements ScopeJoiner<T, Validated<List<E>
   }
 
   @Override
-  public StructuredTaskScope.Joiner<T, Validated<List<E>, List<T>>> joiner() {
+  public ScopeEngine.Joiner<T, Validated<List<E>, List<T>>> joiner() {
     return newJoiner(errorMapper);
   }
 
-  private static <E, T> StructuredTaskScope.Joiner<T, Validated<List<E>, List<T>>> newJoiner(
+  private static <E> E mapped(Function<Throwable, E> errorMapper, Throwable failure) {
+    return Objects.requireNonNull(
+        errorMapper.apply(failure), "the errorMapper returned null for a failure");
+  }
+
+  private static <E, T> ScopeEngine.Joiner<T, Validated<List<E>, List<T>>> newJoiner(
       Function<Throwable, E> errorMapper) {
-    List<StructuredTaskScope.Subtask<? extends T>> allSubtasks =
+    List<ScopeEngine.Subtask<? extends T>> allSubtasks =
         Collections.synchronizedList(new ArrayList<>());
 
-    return new StructuredTaskScope.Joiner<>() {
+    return new ScopeEngine.Joiner<>() {
       @Override
-      public boolean onFork(StructuredTaskScope.Subtask<? extends T> subtask) {
+      public boolean onFork(ScopeEngine.Subtask<? extends T> subtask) {
         allSubtasks.add(subtask);
-        return StructuredTaskScope.Joiner.super.onFork(subtask);
+        return ScopeEngine.Joiner.super.onFork(subtask);
       }
 
       @Override
@@ -389,12 +394,12 @@ final class AccumulatingJoiner<E, T> implements ScopeJoiner<T, Validated<List<E>
         // Iterating a synchronizedList requires holding its monitor; forking is already done
         // by the time result() runs, but this keeps the contract explicit.
         synchronized (allSubtasks) {
-          for (StructuredTaskScope.Subtask<? extends T> subtask : allSubtasks) {
-            if (subtask.state() == StructuredTaskScope.Subtask.State.FAILED) {
-              errors.add(errorMapper.apply(subtask.exception()));
+          for (ScopeEngine.Subtask<? extends T> subtask : allSubtasks) {
+            if (subtask.status() == ScopeEngine.Status.FAILED) {
+              errors.add(mapped(errorMapper, subtask.exception()));
             } else if (subtask.get() == null) {
               // A hand-written task may still return null, which counts as a failure
-              errors.add(errorMapper.apply(new NullPointerException(NULL_TASK_RESULT)));
+              errors.add(mapped(errorMapper, new NullPointerException(NULL_TASK_RESULT)));
             } else {
               successes.add(subtask.get());
             }
@@ -402,9 +407,9 @@ final class AccumulatingJoiner<E, T> implements ScopeJoiner<T, Validated<List<E>
         }
 
         if (errors.isEmpty()) {
-          return Validated.valid(successes);
+          return Validated.valid(List.copyOf(successes));
         } else {
-          return Validated.invalid(errors);
+          return Validated.invalid(List.copyOf(errors));
         }
       }
     };

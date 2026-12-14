@@ -212,12 +212,12 @@ class VTaskBookTest {
     }
 
     @Test
-    @DisplayName("timeout runs the task on a virtual thread of its own")
-    void timeoutRunsTheTaskOnAVirtualThread() {
-      boolean onAVirtualThread =
-          VTask.of(() -> Thread.currentThread().isVirtual()).timeout(Duration.ofSeconds(5)).run();
+    @DisplayName("timeout runs the task on the calling thread")
+    void timeoutRunsTheTaskOnTheCallingThread() {
+      Thread caller = Thread.currentThread();
 
-      assertThat(onAVirtualThread).isTrue();
+      assertThat(VTask.of(Thread::currentThread).timeout(Duration.ofSeconds(5)).run())
+          .isSameAs(caller);
     }
   }
 

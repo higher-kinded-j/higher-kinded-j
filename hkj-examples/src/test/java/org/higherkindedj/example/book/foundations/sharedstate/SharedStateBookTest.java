@@ -259,8 +259,7 @@ class SharedStateBookTest {
           busy.map(Try::success)
               .recoverWith(
                   e ->
-                      e instanceof InterruptedException
-                              || e.getCause() instanceof InterruptedException
+                      e.getCause() instanceof InterruptedException
                               || Thread.currentThread().isInterrupted()
                           ? VTask.fail(e)
                           : VTask.succeed(Try.failure(e)))

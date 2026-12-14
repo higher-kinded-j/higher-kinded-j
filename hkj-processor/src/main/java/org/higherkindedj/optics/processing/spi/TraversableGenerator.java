@@ -131,11 +131,10 @@ public interface TraversableGenerator {
    * comparator is typed by the argument at this index, and a wildcard there leaves it typed for a
    * capture of the wildcard, an unknown type the generated rebuild cannot be written against:
    * {@code MutableSortedSet<? extends Leaf>} holds a {@code Comparator<? super CAP>}, which no
-   * {@code Leaf} a traversal writes back can be proved to fit. A component whose argument at this
-   * index is a wildcard is therefore refused: {@code @GenerateTraversals} notes it and generates no
-   * method for it, {@code @ImportOptics} leaves its traversal out, and {@code @GenerateFocus},
-   * where it widens the component, rejects it with a fix line that does not offer
-   * {@code @GenerateTraversals} in its place.
+   * {@code Leaf} a traversal writes back can be proved to fit. A wildcard at this index is refused
+   * by generated traversals unless {@link #supportsWildcardOrderedTypeArgument()} returns true.
+   * Focus widening still refuses wildcard components. Its fix line offers
+   * {@code @GenerateTraversals} when the generator can traverse the component.
    *
    * <p>The index may differ from {@link #getFocusTypeArgumentIndex()}: a sorted map focuses its
    * values and orders by its keys, so {@code @GenerateTraversals} still traverses one with a
@@ -149,6 +148,22 @@ public interface TraversableGenerator {
    */
   default OptionalInt getOrderedTypeArgumentIndex() {
     return OptionalInt.empty();
+  }
+
+  /**
+   * Returns whether generated traversals can rebuild a container with a wildcard at the index
+   * returned by {@link #getOrderedTypeArgumentIndex()}.
+   *
+   * <p>Return true only if the generated traversal reads the component once and captures its
+   * ordering type for the whole rebuild. For example, a sorted map generator can pass the component
+   * to {@code Traversals.traverseSortedMapValues} and rebuild from its result. This capability
+   * applies to generated traversals and does not enable Focus widening.
+   *
+   * @return whether the generator has a capture-safe rebuild for a wildcard ordering argument
+   * @since 0.7.0
+   */
+  default boolean supportsWildcardOrderedTypeArgument() {
+    return false;
   }
 
   /**
