@@ -43,9 +43,7 @@ class PathRightInferenceSpikeTest {
   }
 
   private Compilation compileWithProbe(JavaFileObject source) {
-    return javac()
-        .withOptions("-Xplugin:HKJSpikeProbe", "--enable-preview", "--release", "25")
-        .compile(source);
+    return javac().withOptions("-Xplugin:HKJSpikeProbe", "--release", "25").compile(source);
   }
 
   private static JavaFileObject src(String name, String body) {

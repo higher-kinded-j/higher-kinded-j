@@ -18,9 +18,7 @@ import org.junit.jupiter.api.Test;
 class EffectCompositionCheckerTest {
 
   private Compilation compileWithChecker(JavaFileObject... sources) {
-    return javac()
-        .withOptions("-Xplugin:HKJChecker", "--enable-preview", "--release", "25")
-        .compile(sources);
+    return javac().withOptions("-Xplugin:HKJChecker", "--release", "25").compile(sources);
   }
 
   @Nested

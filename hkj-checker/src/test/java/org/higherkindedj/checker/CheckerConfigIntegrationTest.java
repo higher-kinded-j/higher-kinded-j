@@ -43,9 +43,7 @@ class CheckerConfigIntegrationTest {
   }
 
   private static Compilation compileWith(String pluginOption) {
-    return javac()
-        .withOptions(pluginOption, "--enable-preview", "--release", "25")
-        .compile(mismatchSource());
+    return javac().withOptions(pluginOption, "--release", "25").compile(mismatchSource());
   }
 
   @Nested

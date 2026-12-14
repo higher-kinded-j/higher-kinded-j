@@ -28,8 +28,7 @@ class MapReturnsPathDetectorSpikeTest {
   private List<String> observe(String name, String body) {
     Compilation c =
         javac()
-            .withOptions(
-                "-Xplugin:HKJMapReturnsPathDetectorSpike", "--enable-preview", "--release", "25")
+            .withOptions("-Xplugin:HKJMapReturnsPathDetectorSpike", "--release", "25")
             .compile(JavaFileObjects.forSourceString(name, body));
     System.out.println("=== " + name + " (" + c.status() + ") ===");
     MapReturnsPathDetectorSpikeProbe.OBSERVATIONS.forEach(o -> System.out.println("  " + o));

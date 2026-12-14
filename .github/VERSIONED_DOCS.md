@@ -107,13 +107,15 @@ This triggers the workflow and deploys to `/latest/`.
 
 To create a new versioned release:
 
-1. **Tag the release** (following the library version):
+1. **Run the pre-release checks** on the commit: in the Actions tab, run the **Pre-release checks** workflow on it with the mutation tests ticked, and go on only when it passes. The publish workflow does not check this.
+
+2. **Tag the release** (following the library version):
    ```bash
    git tag v0.1.10
    git push origin v0.1.10
    ```
 
-2. The workflow automatically:
+3. The workflow automatically:
    - Detects the version tag
    - Builds the book
    - Deploys to `/v0.1.10/`

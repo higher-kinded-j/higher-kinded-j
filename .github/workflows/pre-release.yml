@@ -1,0 +1,117 @@
+name: Pre-release checks
+
+# The checks that are too slow for every pull request, and that must pass on a commit before it
+# is tagged as a release. The workflow runs:
+#   - by hand, from the Actions tab, on any branch;
+#   - on a pull request that carries the pre-release-checks label, when the label is added and
+#     on each push after that: the later-JDK job only, since the gate's benchmarks are too slow
+#     to repeat on each push;
+#   - weekly on main, so a break on a later JDK is found within a week.
+# A pull request without the label runs no job here: its jobs show as skipped. Adding
+# another label to a labelled pull request does not start the checks again.
+on:
+  workflow_dispatch:
+    inputs:
+      mutation-tests:
+        description: 'Run the full mutation tests as well (slow)'
+        type: boolean
+        default: false
+  schedule:
+    - cron: '17 4 * * 1' # Mondays, 04:17 UTC
+  pull_request:
+    types: [ labeled, opened, reopened, synchronize ]
+
+permissions:
+  contents: read
+
+# A new push to a labelled pull request replaces the run in progress for it. A manual run and
+# the weekly one are never cancelled.
+concurrency:
+  group: pre-release-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # The latest GA JDK. The library is compiled for Java 25 and is meant to run on every later
+  # release: change this one value when a new JDK ships.
+  LATEST_GA_JDK: '27'
+
+jobs:
+  later-jdk:
+    name: Tests on the latest GA JDK
+    # The weekly run belongs to this repository alone; a fork would run it for nobody.
+    if: >-
+      (github.event_name == 'workflow_dispatch')
+      || (github.event_name == 'schedule' && github.repository == 'higher-kinded-j/higher-kinded-j')
+      || (github.event_name == 'pull_request'
+          && contains(github.event.pull_request.labels.*.name, 'pre-release-checks')
+          && (github.event.action != 'labeled' || github.event.label.name == 'pre-release-checks'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      # Both JDKs: the last one listed becomes JAVA_HOME, so Gradle and the compiler run on 25,
+      # and the tests' JVM is the later one.
+      - name: Set up JDK ${{ env.LATEST_GA_JDK }} and JDK 25
+        uses: actions/setup-java@v6
+        with:
+          distribution: 'temurin'
+          java-version: |
+            ${{ env.LATEST_GA_JDK }}
+            25
+          check-latest: true
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      # The classes are compiled once, for Java 25; -PtestJdk only changes the JVM the tests run
+      # on. The build skips the modules whose tests are tied to JDK 25. --continue reports
+      # every module that fails, not the first.
+      - name: Run the tests on JDK ${{ env.LATEST_GA_JDK }}
+        run: >-
+          ./gradlew test --continue -x :hkj-benchmarks:test
+          -PtestJdk=${{ env.LATEST_GA_JDK }}
+          -Dorg.gradle.java.installations.fromEnv=JAVA_HOME_${{ env.LATEST_GA_JDK }}_X64
+
+      # Each kind of parallel operation, from the jars and with no JVM flag, as an application
+      # runs them: first on the JDK the build uses, then on the later one.
+      - name: Run the consumer smoke program on JDK 25
+        if: ${{ !cancelled() }}
+        run: ./gradlew :hkj-examples:consumerSmoke
+
+      - name: Run the consumer smoke program on JDK ${{ env.LATEST_GA_JDK }}
+        if: ${{ !cancelled() }}
+        run: >-
+          ./gradlew :hkj-examples:consumerSmoke
+          -PtestJdk=${{ env.LATEST_GA_JDK }}
+          -Dorg.gradle.java.installations.fromEnv=JAVA_HOME_${{ env.LATEST_GA_JDK }}_X64
+
+  release-readiness:
+    name: Release readiness gate
+    if: >-
+      (github.event_name == 'workflow_dispatch')
+      || (github.event_name == 'schedule' && github.repository == 'higher-kinded-j/higher-kinded-j')
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v6
+        with:
+          java-version: '25'
+          distribution: 'temurin'
+          check-latest: true
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      # The gate the build defines: spelling, formatting, golden files, every module's build,
+      # the benchmarks and their assertions. The mutation tests are the slowest step, so they
+      # run only when the manual run asks for them, as the run before a release does.
+      - name: Run the release readiness gate
+        run: ./gradlew releaseReadiness ${{ inputs.mutation-tests && ' ' || '-x pitestFull' }}

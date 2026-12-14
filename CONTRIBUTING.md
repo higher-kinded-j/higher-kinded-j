@@ -68,6 +68,21 @@ CI runs on each pull request against `main`. A maintainer approves the runs only
 
 If **Run workflow** is missing, bring your fork's `main` up to date with the **Sync fork** button on its home page. GitHub offers it only for a workflow on the fork's default branch. Then merge `main` into your branch, as [Keeping Your Branch Up to Date](#keeping-your-branch-up-to-date) shows, because the run uses the workflow as your branch has it.
 
+### The Pre-release Checks
+
+CI builds and tests on JDK 25, the release the library is compiled for. The library is also meant to run on every later JDK, and checking that on each pull request would slow every run. So a second workflow, **Pre-release checks**, holds the slow checks:
+
+* the tests on the latest GA JDK, against the classes compiled for Java 25. Three modules are left out, each tied to JDK 25 by what its tests run: `hkj-structured-jdk25`, `hkj-gradle-plugin` and `hkj-openrewrite`;
+* a small program that uses each kind of parallel operation, run from the jars with no JVM flag on both JDKs;
+* the `releaseReadiness` gate: CI's spelling, formatting, golden file and build checks, then the benchmarks and their assertions.
+
+It runs weekly on `main`, and on demand:
+
+* **On a pull request**, when a maintainer adds the `pre-release-checks` label. This runs the later-JDK tests and the small program, on each push from then on, and not the gate. Ask for it when your change touches `Par`, `Scope`, the parallel stream operations or the engine beneath them.
+* **By hand**, from the **Actions** tab, with **Run workflow** on any branch. The manual run can include the full mutation tests.
+
+Before a commit is tagged as a release, the manual run must pass on it with the mutation tests ticked.
+
 ### Keeping Your Branch Up to Date
 
 To bring your branch up to date, merge `main` into it, with the pull request's **Update branch** button or from the command line:
@@ -91,6 +106,7 @@ To set up your own machine instead:
     * Build the project: `./gradlew build`
     * Run tests: `./gradlew test`
     * Check optic signatures under a nullness checker: `./gradlew :hkj-processor:nullnessTest` (part of `build`, not of `test`)
+    * Run the tests on a later JDK: `./gradlew test -PtestJdk=<n>`, and `./gradlew :hkj-examples:consumerSmoke -PtestJdk=<n>` for a small program run from the jars. The classes are still compiled for Java 25; only the JVM changes. Gradle downloads that JDK if you have none, and skips the three modules [The Pre-release Checks](#the-pre-release-checks) names.
     * Generate JaCoCo coverage reports: `./gradlew test jacocoTestReport` (HTML report at `build/reports/jacoco/test/html/index.html`)
 
 ## Project Modules
