@@ -2992,6 +2992,18 @@ class ClassFileReprocessingTest {
               "com/example/LaterLineTraversals.java",
               "tags()"),
           arguments(
+              "@GenerateTraversals on a record with a list of itself",
+              List.of(
+                  first(
+                      "LaterNode",
+                      """
+                      @GenerateTraversals
+                      public record LaterNode(String id, java.util.List<LaterNode> children) {}
+                      """)),
+              List.of(holder("@GenerateLenses", "LaterNode")),
+              "com/example/LaterNodeTraversals.java",
+              "childrenNested()"),
+          arguments(
               "@GenerateFocus on a record nested in it, which a Focus record names",
               List.of(
                   first(
@@ -3266,6 +3278,16 @@ class ClassFileReprocessingTest {
               deprecatedLine("@GenerateTraversals", "@Deprecated"),
               "LaterLineTraversals.java",
               List.of(both)),
+          allowedFor(
+              "a deprecated constructor, @GenerateTraversals with a recursive list",
+              """
+              @GenerateTraversals
+              public record LaterLine(java.util.List<LaterLine> children) {
+                @Deprecated public LaterLine {}
+              }
+              """,
+              "LaterLineTraversals.java",
+              List.of(both, "childrenNested()")),
           arguments(
               "a deprecated constructor beside an overload, @ImportOptics",
               List.of(

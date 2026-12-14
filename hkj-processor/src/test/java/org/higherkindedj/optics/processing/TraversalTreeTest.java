@@ -41,6 +41,10 @@ class TraversalTreeTest {
   }
 
   private static JavaFileObject node(String declaration) {
+    return node("", declaration);
+  }
+
+  private static JavaFileObject node(String annotation, String declaration) {
     return JavaFileObjects.forSourceString(
         NODE,
         """
@@ -49,10 +53,10 @@ class TraversalTreeTest {
         import org.jspecify.annotations.Nullable;
         import org.higherkindedj.optics.Lens;
         import org.higherkindedj.optics.annotations.GenerateTraversals;
-        @GenerateTraversals
+        %s@GenerateTraversals
         public record Node%s
         """
-            .formatted(declaration));
+            .formatted(annotation, declaration));
   }
 
   private static Compilation factories(String components, String... expected) throws Exception {
@@ -120,6 +124,32 @@ class TraversalTreeTest {
     Object changed = Traversals.modify(names, s -> s + "!", root);
     assertThat(Traversals.getAll(names, changed)).containsExactly("root!", "leaf!");
     assertThat(Traversals.getAll(names, root)).containsExactly("root", "leaf");
+  }
+
+  @Test
+  void rebuildsThroughADeprecatedConstructor() throws Exception {
+    checkFactories(
+        compiler().compile(node(SIMPLE + " { @Deprecated public Node {} }")),
+        "children",
+        "childrenNested");
+  }
+
+  @Test
+  void namesADeprecatedRecord() throws Exception {
+    checkFactories(
+        compiler().compile(node("@Deprecated ", SIMPLE + " {}")), "children", "childrenNested");
+  }
+
+  @Test
+  void redeclaresARawBound() throws Exception {
+    checkFactories(
+        compiler()
+            .compile(
+                node(
+                    "@SuppressWarnings(\"rawtypes\") ",
+                    "<T extends Comparable>(T value, List<Node<T>> children) {}")),
+        "children",
+        "childrenNested");
   }
 
   @Test

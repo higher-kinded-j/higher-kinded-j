@@ -183,12 +183,9 @@ public class TraversalProcessor extends AbstractProcessor {
   /** Reserve every immediate factory before considering extra names, regardless of field order. */
   private void addTreeTraversals(TypeElement record, TypeSpec.Builder holder, String packageName) {
     var elements = processingEnv.getElementUtils();
-    Types types = processingEnv.getTypeUtils();
-    DeclaredType children =
-        types.getDeclaredType(elements.getTypeElement("java.util.List"), record.asType());
     List<? extends RecordComponentElement> edges =
         record.getRecordComponents().stream()
-            .filter(component -> types.isSameType(component.asType(), children))
+            .filter(component -> listsItself(component, record))
             .toList();
     if (edges.isEmpty()) {
       return;
@@ -236,11 +233,32 @@ public class TraversalProcessor extends AbstractProcessor {
     }
   }
 
+  /**
+   * Whether a component is a {@code List} of its record's own type. The elements are compared as
+   * well as the types: a record javac hides reads as an error type, which {@code isSameType} takes
+   * for any other.
+   */
+  private boolean listsItself(RecordComponentElement component, TypeElement record) {
+    Types types = processingEnv.getTypeUtils();
+    TypeElement list = processingEnv.getElementUtils().getTypeElement("java.util.List");
+    return component.asType() instanceof DeclaredType held
+        && list.equals(held.asElement())
+        && held.getTypeArguments().stream()
+            .anyMatch(argument -> record.equals(types.asElement(argument)))
+        && types.isSameType(held, types.getDeclaredType(list, record.asType()));
+  }
+
   private MethodSpec treeTraversal(
       TypeElement record, RecordComponentElement edge, String name, String packageName) {
     TypeName self = recordTypeName(record, ClassName.get(record), packageName);
     MethodSpec.Builder method =
         MethodSpec.methodBuilder(name)
+            .addAnnotations(
+                ProcessorUtils.rebuildSuppression(
+                    processingEnv.getElementUtils(),
+                    processingEnv.getTypeUtils(),
+                    edge.asType(),
+                    record))
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
             .addJavadoc(
                 "Visits the root and every descendant through {@code $L}, parents first.\n",
