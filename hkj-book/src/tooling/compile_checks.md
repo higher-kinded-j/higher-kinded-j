@@ -93,7 +93,7 @@ Path.io(() -> 1).peek(log);  // IOPath: deferred — log() never runs
 Both discard their result; only the second did nothing. `Deferred` is a
 sealed capability over `IOPath`, `VTaskPath`, `VResultPath`,
 `ReaderPath`, `WithStatePath`, `LazyPath`, `StreamPath`, `VStreamPath`,
-`TrampolinePath` and `FreePath`. `CompletableFuturePath` is excluded —
+`TrampolinePath`, `FreePath` and `FreeApPath`. `CompletableFuturePath` is excluded —
 its future is already in flight — and so is `GenericPath`, whose
 laziness depends on the `F` it wraps.
 ~~~
@@ -292,5 +292,5 @@ anything the compiler cannot see.
 
 ---
 
-**Previous:** [Manual Gradle and Maven Setup](manual_setup.md)
+**Previous:** [Preview Features (Opt-In)](preview_engine.md)
 **Next:** [Migration Recipes](openrewrite.md)

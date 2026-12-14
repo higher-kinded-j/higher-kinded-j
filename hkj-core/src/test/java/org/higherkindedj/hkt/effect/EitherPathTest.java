@@ -21,6 +21,7 @@ import org.higherkindedj.hkt.resilience.CircuitOpenException;
 import org.higherkindedj.hkt.resilience.RetryEvent;
 import org.higherkindedj.hkt.resilience.RetryExhaustedException;
 import org.higherkindedj.hkt.resilience.RetryPolicy;
+import org.higherkindedj.hkt.vtask.VTaskExecutionException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -1155,7 +1156,9 @@ class EitherPathTest {
 
       Thread.currentThread().interrupt();
       try {
-        assertThatExceptionOfType(RetryExhaustedException.class)
+        // The timeout reports the caller's interrupt as VTask.run() does, and the retry passes it
+        // on as it came
+        assertThatExceptionOfType(VTaskExecutionException.class)
             .isThrownBy(
                 () ->
                     EitherPath.withRetry(
@@ -1163,7 +1166,7 @@ class EitherPathTest {
                             EitherPath.withTimeout(
                                 slowStep, Duration.ofSeconds(10), () -> "took too long"),
                         immediate))
-            .withMessage("Retry interrupted after 1 attempts");
+            .withCauseInstanceOf(InterruptedException.class);
         assertThat(Thread.currentThread().isInterrupted()).isTrue();
       } finally {
         Thread.interrupted();

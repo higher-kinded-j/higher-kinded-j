@@ -706,8 +706,9 @@ class VTaskPathTest {
     }
 
     @Test
-    @DisplayName("catching() and runSafe() keep an interrupt, setting the interrupt status again")
-    void catchingAndRunSafeKeepAnInterrupt() {
+    @DisplayName(
+        "catching() lets an interrupt through, runSafe() keeps it, and each sets the status")
+    void catchingLetsAnInterruptThroughAndRunSafeKeepsIt() {
       InterruptedException stopped = new InterruptedException("stopped");
       VTaskPath<String> interrupted =
           Path.vtask(
@@ -715,8 +716,10 @@ class VTaskPathTest {
                 throw stopped;
               });
       try {
-        assertThat(interrupted.catching(error -> error).unsafeRun())
-            .isEqualTo(Either.left(stopped));
+        // An interrupt is a stop, not a failure, so it never becomes a Left; the step that ran
+        // the task sets the status again
+        assertThat(catchThrowable(() -> interrupted.catching(error -> error).run().execute()))
+            .isSameAs(stopped);
         assertThat(Thread.interrupted()).isTrue();
         assertThat(interrupted.runSafe()).isEqualTo(Try.failure(stopped));
         assertThat(Thread.interrupted()).isTrue();
@@ -726,12 +729,14 @@ class VTaskPathTest {
     }
 
     @Test
-    @DisplayName("an interrupt through via(), then() or guarantee() keeps the status for a handler")
-    void anInterruptThroughAStepKeepsTheStatus() {
+    @DisplayName(
+        "an interrupt through via(), then() or guarantee() passes a handler, keeping the status")
+    void anInterruptThroughAStepPassesAHandler() {
+      InterruptedException stopped = new InterruptedException("stopped");
       VTaskPath<String> interrupted =
           Path.vtask(
               () -> {
-                throw new InterruptedException("stopped");
+                throw stopped;
               });
       List<VTaskPath<String>> steps =
           List.of(
@@ -740,7 +745,8 @@ class VTaskPathTest {
               interrupted.guarantee(() -> {}));
       try {
         for (VTaskPath<String> step : steps) {
-          assertThat(step.handleError(error -> "recovered").unsafeRun()).isEqualTo("recovered");
+          assertThat(catchThrowable(() -> step.handleError(error -> "recovered").run().execute()))
+              .isSameAs(stopped);
           assertThat(Thread.interrupted()).isTrue();
         }
       } finally {

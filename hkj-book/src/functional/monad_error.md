@@ -146,7 +146,7 @@ The call is the same each time, and the error is the instance's: a `String` for 
 | [`Try`](../monads/try_monad.md) | `Throwable` | `Failure(e)` | On a `Failure`. An exception the handler throws becomes a `Failure` too |
 | `Maybe`, `Optional` | `Unit` | `Nothing`, or an empty `Optional` | On `Nothing` or an empty `Optional`, with `Unit.INSTANCE` |
 | `CompletableFuture` | `Throwable` | A future that has failed with `e` | When the future fails, with the cause unwrapped from any `CompletionException` |
-| `VTask` | `Throwable` | A task that fails with `e` when it runs | When the task fails, as it runs |
+| `VTask` | `Throwable` | A task that fails with `e` when it runs | When the task fails, as it runs, except on an [interrupt](../monads/vtask_monad.md#an-interrupt-is-a-stop), which passes through |
 
 `IO`, `List`, `Writer`, `State` and `Reader` have no `MonadError`. An `IO` that fails throws its exception when it runs, and an `IOPath` recovers with its own `handleError`.
 
@@ -189,17 +189,16 @@ The two shortcuts treat `null` differently, as [What the shortcuts do with null]
 A `MonadError` keeps the three [monad laws](monad.md#three-laws), and three more that tie raising to handling. Together they say that a handler sees exactly the error raised and never a success, and that no step runs on an error.
 
 ~~~admonish note title="Laws"
-- **Handling a raised error is the handler.** `handleErrorWith(raiseError(e), handler)` equals `handler.apply(e)`.
+- **Handling a raised error is the handler.** `handleErrorWith(raiseError(e), handler)` equals `handler.apply(e)`. For `VTask`, this holds for every error but an interrupt.
 - **A success is never handled.** `handleErrorWith(of(a), handler)` equals `of(a)`.
 - **A raised error skips every step.** `flatMap(f, raiseError(e))` equals `raiseError(e)`.
 
 Two containers are equal when they hold equal values, or equal errors, in the same shape. For a deferred container such as `VTask`, they are equal when running both gives equal results or the same error. The laws assume values and errors that are never `null`, and functions that never return one, and [Values, never null](../hkts/core-concepts.md#values-never-null) says what each type does with one.
 
-Checking these three laws with an [`hkj-test`](../tooling/test_assertions.md#adding-the-dependency) helper is not supported yet. The test checks them by hand on `Either`, `Try` and `Maybe`, with an equality from `KindEquivalence.byEqualsAfter` that unwraps both sides and compares them with `equals`. Its first handler gives back the error it receives, so the first law fails if an instance hands the handler a different error. `ORDER` is any `Order`, and the test uses these imports, with JUnit's:
+`MonadErrorLaws`, in [`hkj-test`](../tooling/test_assertions.md#adding-the-dependency)'s `org.higherkindedj.hkt.laws` package, checks all three laws on any instance. The test checks them on `Either`, `Try` and `Maybe`. It uses `KindEquivalence.byEqualsAfter` to unwrap both sides and compare them with `equals`. Its recovery handler gives back the error it receives, so the first law fails if an instance hands the handler a different error. `ORDER` is any `Order`, and the test uses these imports, with JUnit's:
 
 <!-- verify -->
 ```java
-import static org.assertj.core.api.Assertions.assertThat;
 import static org.higherkindedj.hkt.either.EitherKindHelper.EITHER;
 import static org.higherkindedj.hkt.instances.Witnesses.either;
 import static org.higherkindedj.hkt.instances.Witnesses.maybe;
@@ -219,6 +218,7 @@ import org.higherkindedj.hkt.WitnessArity;
 import org.higherkindedj.hkt.assertions.KindEquivalence;
 import org.higherkindedj.hkt.either.EitherKind;
 import org.higherkindedj.hkt.instances.Instances;
+import org.higherkindedj.hkt.laws.MonadErrorLaws;
 import org.higherkindedj.hkt.maybe.MaybeKind;
 import org.higherkindedj.hkt.trymonad.TryKind;
 ```

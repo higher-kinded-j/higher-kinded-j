@@ -29,6 +29,11 @@ public final class OrderContext {
     public static final ScopedValue<String> TRACE_ID = ScopedValue.newInstance();
     public static final ScopedValue<String> TENANT_ID = ScopedValue.newInstance();
     public static final ScopedValue<Instant> DEADLINE = ScopedValue.newInstance();
+
+    static {
+        // Tasks that Par and Scope fork then see these keys
+        ContextPropagation.register(TRACE_ID, TENANT_ID, DEADLINE);
+    }
 }
 
 // Set context at workflow entry
@@ -42,7 +47,7 @@ ScopedValue
 String traceId = OrderContext.TRACE_ID.get();
 ```
 
-The key benefit: context values automatically propagate to child virtual threads when using structured concurrency. No more passing trace IDs through every method signature.
+The key benefit: the values of [registered keys](../monads/context_scoped.md#a-key-of-your-own) reach the tasks that `Par` and `Scope` fork. No more passing trace IDs through every method signature.
 
 ### Deadline Enforcement
 

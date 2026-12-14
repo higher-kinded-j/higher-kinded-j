@@ -23,6 +23,7 @@ import org.higherkindedj.hkt.trymonad.Try;
 import org.higherkindedj.hkt.util.Cleanup;
 import org.higherkindedj.hkt.util.validation.Validation;
 import org.higherkindedj.hkt.vtask.VTask;
+import org.higherkindedj.hkt.vtask.internal.Interrupts;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -59,7 +60,7 @@ import org.jspecify.annotations.Nullable;
  *       {@link #recover}, {@link #recoverWith}, {@link #mapError} and {@link #onError} pass it
  *       through unchanged. To give a value when a run is stopped, recover outside what stops it, as
  *       in {@code toList().timeout(d).recover(e -> List.of())}: a {@code recover} inside the
- *       timeout gives a value the timeout discards.
+ *       timeout does not run.
  *   <li><b>Composability:</b> Rich set of combinators ({@link #map}, {@link #flatMap}, {@link
  *       #filter}, {@link #take}, etc.) that preserve laziness.
  *   <li><b>Reusability:</b> Unlike Java streams, a {@code VStream} can be pulled multiple times,
@@ -632,17 +633,17 @@ public interface VStream<A> extends VStreamKind<A> {
                         Closing.applyNonNullOrClose(
                             f, e.value(), e.tail(), "mapTask function returned null task");
                     // A failed task fails its element, and the stream goes on after it
-                    yield task.map(b -> (Step<B>) new Step.Emit<>(b, tail))
-                        .recoverWith(
-                            error -> {
-                              if (Executing.isInterrupt(error)) {
-                                // An interrupt stops the stream, so the rest, which only this
-                                // step holds, is closed
-                                Closing.closeAfterFailure(tail, error);
-                                return VTask.fail(error);
-                              }
-                              return VTask.succeed(new Step.Fail<>(error, tail));
-                            });
+                    yield Interrupts.recoverWithAnyFailure(
+                        task.map(b -> (Step<B>) new Step.Emit<>(b, tail)),
+                        error -> {
+                          if (Executing.isInterrupt(error)) {
+                            // An interrupt stops the stream, so the rest, which only this
+                            // step holds, is closed
+                            Closing.closeAfterFailure(tail, error);
+                            return VTask.fail(error);
+                          }
+                          return VTask.succeed(new Step.Fail<>(error, tail));
+                        });
                   }
                   case Step.Skip<A> s ->
                       VTask.succeed((Step<B>) new Step.Skip<>(s.tail().mapTask(f)));

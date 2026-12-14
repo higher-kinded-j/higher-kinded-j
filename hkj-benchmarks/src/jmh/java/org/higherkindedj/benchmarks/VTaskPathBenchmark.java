@@ -415,7 +415,7 @@ public class VTaskPathBenchmark {
    * ZipWith3 three VTaskPaths in parallel.
    *
    * <p>Measures overhead of combining three paths using Par.map3 for parallel execution. All three
-   * tasks execute concurrently via StructuredTaskScope.
+   * tasks execute concurrently in one structured scope.
    */
   @Benchmark
   public Integer zipWith3Execution() {

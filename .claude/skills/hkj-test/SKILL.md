@@ -428,7 +428,7 @@ For a clock that never moves at all, `TimeSource.fixed(instant)` is enough; no `
 
 ## Java 25 Module Import
 
-`hkj-test` is a JPMS module (`org.higherkindedj.test`) with `requires transitive` on `org.higherkindedj.core` and `org.assertj.core`. On Java 25 with `--enable-preview`, JEP 511 module-imports replace a long list of static imports with two lines:
+`hkj-test` is a JPMS module (`org.higherkindedj.test`) with `requires transitive` on `org.higherkindedj.core` and `org.assertj.core`. JEP 511 module imports, standard from Java 25, replace a long list of static imports with two lines:
 
 ```java
 import module org.higherkindedj.test;

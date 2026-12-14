@@ -22,10 +22,6 @@ _Run the tasks for several elements at the same time, batch elements for a bulk 
 
 `mapTask` runs one element's task at a time, so four courier quotes that each take a second take four seconds. `VStreamPar` runs several at once, each on a virtual thread.
 
-~~~admonish warning title="A preview API"
-`VStreamPar` is built on `StructuredTaskScope`, a preview feature in Java 25, so code that names it needs `--enable-preview` to compile and to run. `VStreamPath`'s `parEvalMap` and `parEvalMapUnordered` compile without it and need it when they run, as the [VTask](vtask_monad.md#on-a-vtaskpath) page explains for `VTaskPath`. The [HKJ Gradle plugin](../tooling/gradle_plugin.md) adds it by default.
-~~~
-
 The code on this page uses the order feed and the `Courier` from the [VStream](vstream.md#reading-a-feed-one-page-at-a-time) page, with these imports:
 
 <!-- verify -->
@@ -83,7 +79,7 @@ sequenceDiagram
 
 The arrows to the right are pulls and forks, and the dashed arrows back are what each gives. A batch's results wait for its slowest task. The source is read again only after every result of the batch has been taken. The [tail](vstream.md#what-a-pull-gives) of the batch's last result is the next batch, so pull 5 reads the source and finds its end.
 
-The source is read on the thread that pulls, and each task runs on a virtual thread of its own, which sees the caller's `ScopedValue` bindings. A `concurrency` of 1 runs the tasks one at a time, as `mapTask` does, but each on a virtual thread.
+The source is read on the thread that pulls, and each task runs on a virtual thread of its own, which sees the caller's bindings of every [registered](context_scoped.md#which-threads-see-a-binding) `ScopedValue` key. A `concurrency` of 1 runs the tasks one at a time, as `mapTask` does, but each on a virtual thread.
 
 ## In order, or as each arrives {#in-order-or-as-each-arrives}
 
@@ -101,7 +97,7 @@ The quotes arrive in whatever order the courier answers, so the example sorts th
 | A slow task holds back | Its whole batch, and the next | Only its own result |
 | Reads ahead of the consumer | A batch of up to `concurrency` elements | Up to `concurrency` elements whose results are not yet pulled |
 | Reads the source on | The thread that pulls | A virtual thread of its own |
-| Tasks see the caller's `ScopedValue` bindings | Yes | No |
+| Tasks see the caller's registered `ScopedValue` bindings | Yes | No |
 
 `parEvalMapUnordered` starts the next element's task each time you take a result. If you stop reading part-way, close the tail you hold, or the run's thread is left waiting. `take` and the other operations that stop early close it for you.
 

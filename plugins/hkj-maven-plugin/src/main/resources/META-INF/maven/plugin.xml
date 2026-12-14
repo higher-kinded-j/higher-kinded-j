@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <plugin>
     <name>Higher-Kinded-J Maven Plugin</name>
-    <description>Maven plugin that configures HKJ dependencies, preview features, and compile-time checks</description>
+    <description>Maven plugin that configures HKJ dependencies, compile-time checks, and the opt-in preview engine</description>
     <groupId>io.github.higher-kinded-j</groupId>
     <artifactId>hkj-maven-plugin</artifactId>
     <version>@hkj.version@</version>
@@ -42,7 +42,7 @@
                     <type>java.lang.Boolean</type>
                     <required>false</required>
                     <editable>true</editable>
-                    <description>Whether to enable preview features (default: true)</description>
+                    <description>Whether to run Par and Scope on JDK 25's preview StructuredTaskScope: adds hkj-structured-jdk25 and --enable-preview, and needs JDK 25. Set it in the plugin's own configuration, not an execution's (default: false)</description>
                 </parameter>
                 <parameter>
                     <name>spring</name>
@@ -110,7 +110,7 @@
                     <type>java.lang.Boolean</type>
                     <required>false</required>
                     <editable>true</editable>
-                    <description>Whether to enable preview features (default: true)</description>
+                    <description>Whether to run Par and Scope on JDK 25's preview StructuredTaskScope: adds hkj-structured-jdk25 and --enable-preview, and needs JDK 25. Set it in the plugin's own configuration, not an execution's (default: false)</description>
                 </parameter>
                 <parameter>
                     <name>spring</name>

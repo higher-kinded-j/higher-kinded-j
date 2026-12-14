@@ -136,6 +136,9 @@
  *       RECOVERABLE @PathSource} Path's {@code of(kind, monad, monadError)} and {@code pure(value,
  *       monad, monadError)} to {@code of(kind, monadError)} and {@code pure(value, monadError)},
  *       where the call passes one instance twice
+ *   <li>{@code org.higherkindedj.openrewrite.WrapScopeJoinerInStructuredJoinersRecipe} - {@code
+ *       scopeJoiner.joiner()} to {@code StructuredJoiners.of(scopeJoiner)}, where {@code joiner()}
+ *       gives the JDK's {@code StructuredTaskScope.Joiner}
  * </ul>
  *
  * <h2>Usage</h2>

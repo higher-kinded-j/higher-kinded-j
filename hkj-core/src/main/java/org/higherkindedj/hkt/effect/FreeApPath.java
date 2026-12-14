@@ -14,7 +14,7 @@ import org.higherkindedj.hkt.Natural;
 import org.higherkindedj.hkt.TypeArity;
 import org.higherkindedj.hkt.WitnessArity;
 import org.higherkindedj.hkt.effect.capability.Combinable;
-import org.higherkindedj.hkt.effect.capability.Composable;
+import org.higherkindedj.hkt.effect.capability.Deferred;
 import org.higherkindedj.hkt.free_ap.FreeAp;
 import org.higherkindedj.hkt.function.Function3;
 
@@ -66,7 +66,7 @@ import org.higherkindedj.hkt.function.Function3;
  * @param <A> the result type
  */
 public final class FreeApPath<F extends WitnessArity<TypeArity.Unary>, A>
-    implements Composable<A>, Combinable<FreeApPath<F, ?>, A> {
+    implements Combinable<FreeApPath<F, ?>, A>, Deferred<A> {
 
   private final FreeAp<F, A> freeAp;
   private final Functor<F> functor;

@@ -129,27 +129,10 @@ tasks.processResources {
     }
 }
 
-// Maven plugin classes must not use --enable-preview so they can load in any Java 25+ JVM
-tasks.withType<JavaCompile>().configureEach {
-    doFirst {
-        options.compilerArgs.removeIf { it == "--enable-preview" }
-    }
-}
-
 tasks.withType<Test>().configureEach {
     useJUnitPlatform()
     // The version the bundled hkj-version.properties must carry
     systemProperty("hkj.expectedVersion", project.version.toString())
-    // Tests don't need preview features either
-    doFirst {
-        jvmArgs?.removeIf { it == "--enable-preview" }
-    }
-}
-
-tasks.withType<JavaExec>().configureEach {
-    doFirst {
-        jvmArgs?.removeIf { it == "--enable-preview" }
-    }
 }
 
 // Central configuration for publishing
@@ -166,7 +149,7 @@ mavenPublishing {
 
     pom {
         name.set("Higher-Kinded-J Maven Plugin")
-        description.set("Maven plugin that configures HKJ dependencies, preview features, and compile-time checks")
+        description.set("Maven plugin that configures HKJ dependencies, compile-time checks, and the opt-in preview engine")
         packaging = "maven-plugin"
         url.set("https://github.com/higher-kinded-j/higher-kinded-j")
 

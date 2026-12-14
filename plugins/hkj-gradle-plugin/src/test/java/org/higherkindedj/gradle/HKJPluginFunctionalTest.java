@@ -145,6 +145,7 @@ class HKJPluginFunctionalTest {
 
         hkj {
             version = '0.3.0'
+            preview = true
             checks {
                 pathTypeMismatch = false
             }
@@ -155,7 +156,7 @@ class HKJPluginFunctionalTest {
         }
         """
             + extra);
-    writeEmptyJars("hkj-core", "hkj-processor-plugins");
+    writeEmptyJars("hkj-core", "hkj-processor-plugins", "hkj-structured-jdk25");
     Path srcDir = Files.createDirectories(testProjectDir.resolve("src/main/java/test"));
     Files.writeString(
         srcDir.resolve("App.java"),
@@ -316,7 +317,9 @@ class HKJPluginFunctionalTest {
 
     assertThat(output).contains("HKJ Configuration:");
     assertThat(output).contains("Version:            0.3.0");
-    assertThat(output).contains("Preview features:   enabled");
+    assertThat(output).contains("Preview features:   disabled");
+    assertThat(output).contains("Scope engine:       built in (the default)");
+    assertThat(output).doesNotContain("hkj-structured-jdk25:");
     assertThat(output).contains("Spring integration: disabled");
     assertThat(output).contains("Path type mismatch: enabled");
     assertThat(output).contains("hkj-core:0.3.0");
@@ -324,7 +327,7 @@ class HKJPluginFunctionalTest {
     assertThat(output).contains("hkj-checker:0.3.0");
     assertThat(output).contains("-parameters");
     assertThat(output).contains("-implicit:class");
-    assertThat(output).contains("--enable-preview");
+    assertThat(output).doesNotContain("--enable-preview");
     assertThat(output).contains("-Xplugin:HKJChecker");
     // Regression: both annotation processor classpaths must be reported so users
     // can see that compileTestJava has the checker/processor available too.
@@ -335,8 +338,8 @@ class HKJPluginFunctionalTest {
   }
 
   @Test
-  @DisplayName("diagnostics task reflects disabled preview")
-  void diagnostics_task_reflectsDisabledPreview() throws IOException {
+  @DisplayName("diagnostics task reflects preview turned on")
+  void diagnostics_task_reflectsPreviewOn() throws IOException {
     writeBuildFile(
         """
         plugins {
@@ -346,7 +349,7 @@ class HKJPluginFunctionalTest {
 
         hkj {
             version = '0.3.0'
-            preview = false
+            preview = true
         }
 
         repositories {
@@ -357,8 +360,11 @@ class HKJPluginFunctionalTest {
     BuildResult result = runner("hkjDiagnostics").build();
     String output = result.getOutput();
 
-    assertThat(output).contains("Preview features:   disabled");
-    assertThat(output).doesNotContain("--enable-preview");
+    assertThat(output).contains("Preview features:   enabled");
+    assertThat(output)
+        .contains("Scope engine:       StructuredTaskScope (hkj-structured-jdk25, JDK 25 only)");
+    assertThat(output).contains("io.github.higher-kinded-j:hkj-structured-jdk25:0.3.0");
+    assertThat(output).contains("--enable-preview");
   }
 
   @Test
@@ -550,6 +556,51 @@ class HKJPluginFunctionalTest {
     assertThat(javadocOptions("javadoc"))
         .contains("--enable-preview")
         .contains("--release '" + Runtime.version().feature() + "'");
+  }
+
+  @Test
+  @DisplayName("a build with preview on stores a configuration cache entry and reuses it")
+  void previewBuild_runsWithConfigurationCache() throws IOException {
+    writeDocumentedProject("");
+
+    BuildResult stored = buildWithConfigurationCache("javadoc");
+    BuildResult reused = buildWithConfigurationCache("javadoc");
+
+    assertThat(stored.getOutput()).contains("Configuration cache entry stored");
+    assertThat(reused.getOutput()).contains("Configuration cache entry reused");
+    // The JDK check the plugin adds to the compile task does not put it out of date
+    assertThat(reused.task(":compileJava").getOutcome()).isEqualTo(TaskOutcome.UP_TO_DATE);
+  }
+
+  @Test
+  @DisplayName(
+      "diagnostics names the StructuredTaskScope engine for a module the build adds itself")
+  void diagnostics_task_seesAModuleAddedByHand() throws IOException {
+    writeBuildFile(
+        """
+        plugins {
+            id 'java'
+            id 'io.github.higher-kinded-j.hkj'
+        }
+
+        hkj {
+            version = '0.3.0'
+        }
+
+        repositories {
+            mavenCentral()
+        }
+
+        dependencies {
+            runtimeOnly 'io.github.higher-kinded-j:hkj-structured-jdk25:0.3.0'
+        }
+        """);
+
+    String output = runner("hkjDiagnostics").build().getOutput();
+
+    assertThat(output).contains("Preview features:   disabled");
+    assertThat(output)
+        .contains("Scope engine:       StructuredTaskScope (hkj-structured-jdk25, JDK 25 only)");
   }
 
   @Test

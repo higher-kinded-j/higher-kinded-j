@@ -126,7 +126,7 @@ import org.higherkindedj.hkt.trymonad.Try;
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/sharedstate/SharedStateBook.java:failure}}
 ```
 
-To keep a failure as well, as for a lookup that fails the same way every time, memoise a task that gives it as a value. Let a cancellation through, so that a cancelled run is still handed over rather than kept. A cancellation shows as an `InterruptedException`, one the task wrapped in an exception of its own, or any failure while the thread is interrupted:
+To keep a failure as well, as for a lookup that fails the same way every time, memoise a task that gives it as a value. Let a cancellation through, so that a cancelled run is handed over rather than kept. `recoverWith` lets an [interrupt](vtask_monad.md#an-interrupt-is-a-stop) itself through, so the recipe catches the other forms a cancellation takes: an interrupt the task wrapped in an exception of its own, or any failure while the thread is interrupted:
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/sharedstate/SharedStateBook.java:keep_failure}}

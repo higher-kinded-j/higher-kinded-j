@@ -88,9 +88,8 @@ Where a field needs converting or checking, the spec (that interface) declares a
 Outbound, `build` is a *total* function: it cannot fail. Inbound, `parse` returns a [`Validated`](../monads/validated_monad.md), typed `Validated<NonEmptyList<FieldError>, Domain>`. It is either `Valid`, holding your typed domain value, or `Invalid`, holding every defect at once in a [`NonEmptyList`](../monads/nonemptylist_monad.md) of [`FieldError`](../glossary/optics.md#fielderror) values. Nothing drifts, because the processor re-derives the mapping from the records on every compile and rejects what it cannot honour.
 
 ~~~admonish warning title="Before you start"
-Higher-Kinded-J is built on **Java 25** today, with preview features enabled, and preview ties
-that build to one JDK release. The [Quickstart](quickstart.md) has the one build line that
-sets that up, and ends at a working endpoint. Evaluating rather than building? [Mapper at a
+Higher-Kinded-J needs **Java 25 or later**, and no preview feature. The
+[Quickstart](quickstart.md) has the one build line that sets it up, and ends at a working endpoint. Evaluating rather than building? [Mapper at a
 Glance](at_a_glance.md) has the generated code, the costs and the decisions to know.
 ~~~
 

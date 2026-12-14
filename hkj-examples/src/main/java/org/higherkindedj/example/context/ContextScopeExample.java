@@ -17,9 +17,9 @@ import org.higherkindedj.hkt.vtask.VTask;
 /**
  * Examples demonstrating Context integration with VTask and Scope for concurrent operations.
  *
- * <p>ScopedValue bindings automatically propagate to child virtual threads, making Context ideal
- * for structured concurrency. This example shows how to use Context with VTask and Scope to
- * maintain request context across parallel operations.
+ * <p>The bindings of the request and security contexts' keys reach the tasks a Scope forks, making
+ * Context a good fit for structured concurrency. This example shows how to use Context with VTask
+ * and Scope to maintain request context across parallel operations.
  *
  * <p>This example demonstrates:
  *
@@ -122,7 +122,7 @@ public class ContextScopeExample {
         .run(
             () -> {
               // Create tasks that read from context
-              // Each task runs on a virtual thread that inherits the scoped values
+              // Each task runs on a virtual thread that sees the request context's bindings
               VTask<String> fetchUser =
                   VTask.of(
                       () -> {

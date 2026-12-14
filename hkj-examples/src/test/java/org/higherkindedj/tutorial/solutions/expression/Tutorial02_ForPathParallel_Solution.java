@@ -207,9 +207,9 @@ public class Tutorial02_ForPathParallel_Solution {
   // =========================================================================
 
   /**
-   * Why this is idiomatic: {@code VTaskPath.par} dispatches each input to a virtual thread via
-   * {@code StructuredTaskScope} and joins their results — applicative semantics manifest as real
-   * concurrency. Two 100&nbsp;ms sleeps complete in roughly 100&nbsp;ms total.
+   * Why this is idiomatic: {@code VTaskPath.par} dispatches each input to a virtual thread and
+   * joins their results — applicative semantics manifest as real concurrency. Two 100&nbsp;ms
+   * sleeps complete in roughly 100&nbsp;ms total.
    *
    * <p>Alternative: a {@code from} chain. The chain must wait for the first task before starting
    * the second, so the wall-clock cost is the sum of the sleeps; {@code par} runs them
@@ -222,9 +222,8 @@ public class Tutorial02_ForPathParallel_Solution {
   @Test
   @DisplayName("Exercise 7: VTaskPath par(2) executes in parallel")
   void exercise7_vtaskPathParallel() {
-    // SOLUTION: VTaskPath par() uses Par.map2 which spawns virtual threads
-    // via StructuredTaskScope. Both sleeps run concurrently, so total time
-    // is ~100ms rather than ~200ms.
+    // SOLUTION: VTaskPath par() uses Par.map2, which forks each task onto a virtual
+    // thread. Both sleeps run concurrently, so total time is ~100ms rather than ~200ms.
     VTaskPath<String> result =
         ForPath.par(
                 Path.vtaskPath(

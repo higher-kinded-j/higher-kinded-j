@@ -14,6 +14,8 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 import org.higherkindedj.hkt.util.InterruptedWaitReports;
 import org.higherkindedj.hkt.vtask.VTask;
+import org.higherkindedj.hkt.vtask.VTaskExecutionException;
+import org.higherkindedj.hkt.vtask.internal.Interrupts;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -48,16 +50,19 @@ import org.jspecify.annotations.Nullable;
  * on {@code IOException} retries a task that throws one, and {@link RetryExhaustedException} holds
  * it as its cause.
  *
- * <p>An interrupt stops the retry, whatever the policy's predicate. An attempt that throws {@code
- * InterruptedException} is not run again. The {@code VTask} methods throw it as is, as they would
- * with no retry; {@link #execute(RetryPolicy, Supplier)}, whose {@code Supplier} declares no
- * checked exception, wraps it in a {@code RuntimeException} and sets the interrupt status. A thread
- * interrupted before the next attempt starts stops the retry too: the interrupt status is set, and
- * {@link RetryExhaustedException} is thrown with the last attempt's exception as its cause. So does
- * an attempt whose exception holds an {@code InterruptedException} among its causes, though the
- * attempt cleared the interrupt status: the status is set again. {@link #retryTaskWithFallback}
- * still falls back from that, with the status set, and {@link #retryTaskWithRecovery} throws it
- * rather than start its recovery task: a cancelled retry starts no new work.
+ * <p>An interrupt stops the retry, whatever the policy's predicate. An attempt that throws an
+ * {@code InterruptedException}, bare or as {@code VTask.run()} wraps it in a {@code
+ * VTaskExecutionException}, is not run again. The {@code VTask} methods throw it as is, as they
+ * would with no retry; {@link #execute(RetryPolicy, Supplier)}, whose {@code Supplier} declares no
+ * checked exception, reports a bare one as {@code run()} does, in a {@code
+ * VTaskExecutionException}, and sets the interrupt status. A thread interrupted before the next
+ * attempt starts stops the retry too: the interrupt status is set, and {@link
+ * RetryExhaustedException} is thrown with the last attempt's exception as its cause. So does an
+ * attempt whose exception, of another kind, holds an {@code InterruptedException} among its causes,
+ * though the attempt cleared the interrupt status: the status is set again. {@link
+ * #retryTaskWithFallback} still falls back from that, with the status set, and {@link
+ * #retryTaskWithRecovery} throws it rather than start its recovery task: a cancelled retry starts
+ * no new work.
  *
  * @see RetryPolicy
  * @see RetryExhaustedException
@@ -93,7 +98,9 @@ public final class Retry {
     } catch (Throwable t) {
       // Only a sneaky throw gets here, since a Supplier declares no checked exception
       if (t instanceof InterruptedException) {
+        // As VTask.run() reports it, so a recovery further along lets it through
         Thread.currentThread().interrupt();
+        throw new VTaskExecutionException(t);
       }
       throw new RuntimeException(t);
     }
@@ -271,8 +278,8 @@ public final class Retry {
       try {
         return attempt.execute();
       } catch (Throwable t) {
-        // A cancelled attempt is not run again, and its InterruptedException is thrown as is
-        if (t instanceof InterruptedException || !policy.shouldRetry(t)) {
+        // A cancelled attempt is not run again, and its interrupt is thrown as is
+        if (Interrupts.isInterrupt(t) || !policy.shouldRetry(t)) {
           throw t;
         }
         if (attempts >= policy.maxAttempts()) {

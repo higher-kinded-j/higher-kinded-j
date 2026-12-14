@@ -78,7 +78,7 @@ It falls out of one spec interface and one annotation, and the [mapping capstone
 
 ## Getting Started
 
-One line configures the dependencies, the annotation processors, `-parameters`, the preview flags and compile-time Path checking:
+One line configures the dependencies, the annotation processors, `-parameters` and compile-time Path checking:
 
 ```gradle
 // build.gradle.kts
@@ -87,7 +87,7 @@ plugins {
 }
 ```
 
-* **[Quickstart](quickstart.md)**: Gradle and Maven setup, including the Maven plugin and the required Java 25 preview flags, and your first Effect Paths in five minutes
+* **[Quickstart](quickstart.md)**: Gradle and Maven setup, including the Maven plugin, and your first Effect Paths in five minutes
 * **[Where to Start](where_to_start.md)**: one question, five answers, and the tool each one points at
 * **[Cheat Sheet](cheatsheet.md)**: a one-page operator reference
 

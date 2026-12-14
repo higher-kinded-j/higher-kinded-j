@@ -385,12 +385,14 @@ public final class FreePath<F extends WitnessArity<TypeArity.Unary>, A>
    * contains the error and a {@link Either.Right Right} contains the successful value.
    *
    * <p>During interpretation, if the target monad is a {@link org.higherkindedj.hkt.MonadError
-   * MonadError}, any error is captured as a {@code Left}. If the target monad is not a {@code
-   * MonadError}, the result is always a {@code Right} (the handler is silently ignored). A {@code
-   * Right} always holds a value, so a program that returns null fails with a {@link
-   * NullPointerException}, which a {@code VTask} target captures as a {@code Left}. A {@code Try}
-   * or {@code Either} target cannot hold a null value at any step: an {@code Either} target throws,
-   * and a {@code Try} target captures the exception its own {@code of} raises as a {@code Left}.
+   * MonadError}, any error is captured as a {@code Left}, except where that monad lets an error
+   * through its {@code handleErrorWith}: a {@code VTask} target lets an interrupt through. If the
+   * target monad is not a {@code MonadError}, the result is always a {@code Right} (the handler is
+   * silently ignored). A {@code Right} always holds a value, so a program that returns null fails
+   * with a {@link NullPointerException}, which a {@code VTask} target captures as a {@code Left}. A
+   * {@code Try} or {@code Either} target cannot hold a null value at any step: an {@code Either}
+   * target throws, and a {@code Try} target captures the exception its own {@code of} raises as a
+   * {@code Left}.
    *
    * @return A new FreePath producing {@code Either<Throwable, A>}
    */

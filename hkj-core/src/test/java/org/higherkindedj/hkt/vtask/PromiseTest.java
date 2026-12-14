@@ -207,14 +207,19 @@ class PromiseTest {
     void raceLoserStopsWaiting() {
       Promise<String> never = Promise.unsafeCreate();
       CountDownLatch loserStopped = new CountDownLatch(1);
+      VTask<String> waitsForever = never.get();
+      AtomicReference<Throwable> loserFailure = new AtomicReference<>();
       VTask<String> loser =
-          never
-              .get()
-              .recoverWith(
-                  failure -> {
-                    loserStopped.countDown();
-                    return VTask.fail(failure);
-                  });
+          () -> {
+            try {
+              return waitsForever.execute();
+            } catch (Throwable stopped) {
+              loserFailure.set(stopped);
+              throw stopped;
+            } finally {
+              loserStopped.countDown();
+            }
+          };
 
       String winner =
           Par.race(List.of(loser, VTask.delay(() -> "fast"))).timeout(Duration.ofSeconds(5)).run();
@@ -222,6 +227,8 @@ class PromiseTest {
       assertThat(winner).isEqualTo("fast");
       // A race returns only once every task it started has finished
       assertThat(loserStopped.getCount()).isZero();
+      // The race interrupted it
+      assertThat(loserFailure.get()).isInstanceOf(InterruptedException.class);
       assertThatMaybe(never.tryGet().run()).isNothing();
     }
   }

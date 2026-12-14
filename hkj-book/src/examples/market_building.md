@@ -145,7 +145,7 @@ Each exchange runs on its own **virtual thread**. Elements arrive in the shared 
 true **arrival order**.
 
 How it works internally:
-1. Each source stream is consumed on its own virtual thread within a `StructuredTaskScope`
+1. Each source stream is consumed on its own virtual thread within one scope
 2. Elements are pushed to a shared `LinkedBlockingQueue`
 3. The consumer pulls from the queue, getting elements in true arrival order
 4. If any source fails, the error propagates immediately and other sources are cancelled
@@ -284,8 +284,8 @@ automatic resource cleanup.
 ~~~
 
 ~~~admonish note title="Design Decision: Why Par.map2 over sequential flatMap?"
-`Par.map2` runs both lookups **simultaneously** on separate virtual threads via
-`StructuredTaskScope`. The alternative, `instrumentTask.flatMap(inst -> fxTask.map(...))`,
+`Par.map2` runs both lookups **simultaneously** on separate virtual threads.
+The alternative, `instrumentTask.flatMap(inst -> fxTask.map(...))`,
 runs them **sequentially**: the FX lookup waits for the instrument lookup to complete.
 For two 50ms API calls, `Par.map2` takes ~50ms total vs ~100ms sequential.
 
@@ -324,7 +324,7 @@ The risk calculator checks for:
 
 Both variants:
 - Run up to `concurrency` tasks at once: `parEvalMap` a batch at a time, and `parEvalMapUnordered` starting the next as each result is taken
-- Fork each element's VTask via `StructuredTaskScope`
+- Fork each element's VTask onto a virtual thread of its own
 - Make an element whose task fails a failure in its place, as `mapTask` does, so a `recover` after either carries on with the next element
 
 ~~~admonish note title="Design Decision: Why ordered for risk?"
@@ -419,7 +419,7 @@ the grouping predicate.
 - [VStream](../monads/vstream.md): core pull-based streaming type
 - [VStream Parallel Operations](../monads/vstream_parallel.md): deep dive on `parEvalMap` and `merge`
 - [VTask](../monads/vtask_monad.md): virtual thread effect type
-- [Structured Concurrency](../monads/vtask_scope.md): `Scope`, `Par`, and `StructuredTaskScope`
+- [Structured Concurrency](../monads/vtask_scope.md): `Scope` and `Par`
 ~~~
 
 ---

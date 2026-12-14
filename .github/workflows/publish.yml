@@ -138,6 +138,7 @@ jobs:
           echo "    - io.github.higher-kinded-j:hkj-processor-plugins:$VERSION"
           echo "    - io.github.higher-kinded-j:hkj-checker:$VERSION"
           echo "    - io.github.higher-kinded-j:hkj-test:$VERSION"
+          echo "    - io.github.higher-kinded-j:hkj-structured-jdk25:$VERSION"
           echo "    - io.github.higher-kinded-j:hkj-openrewrite:$VERSION"
           echo "    - io.github.higher-kinded-j:hkj-bom:$VERSION"
           echo "    - io.github.higher-kinded-j:hkj-gradle-plugin:$VERSION"

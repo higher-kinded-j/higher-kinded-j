@@ -152,7 +152,8 @@ maintaining functional error handling throughout your codebase. Use `unsafeRun()
 at system boundaries where you need to interact with exception-based APIs.
 
 `runSafe()`, `catching` and `handleError` see the exception the task threw,
-a checked one included. Only `unsafeRun()`, which cannot throw a checked
+a checked one included. An interrupt passes `catching` and `handleError`
+without reaching their function. Only `unsafeRun()`, which cannot throw a checked
 exception, wraps one in `VTaskExecutionException`.
 ~~~
 
@@ -172,6 +173,8 @@ VTaskPath<Config> withDefault = loadConfig
 VTaskPath<Config> withFallback = loadConfig
     .handleErrorWith(error -> Path.vtask(() -> loadFallbackConfig()));
 ```
+
+Neither sees an interrupt, so a cancelled request stays cancelled, as [An interrupt is a stop](../monads/vtask_monad.md#an-interrupt-is-a-stop) explains.
 
 ### Fallback Chains
 
@@ -251,7 +254,7 @@ The `Par` utility provides combinators for running VTasks concurrently:
 │  │  (A, B)  │   │ (A,B)→R  │   │ [A]→[A]  │   │ first A  │    │
 │  └──────────┘   └──────────┘   └──────────┘   └──────────┘    │
 │                                                               │
-│  All use StructuredTaskScope for proper lifecycle management  │
+│  Each forks virtual threads that start and end together       │
 └───────────────────────────────────────────────────────────────┘
 ```
 
@@ -288,7 +291,7 @@ VTask<String> fastest = Par.race(List.of(
 ```
 
 ~~~admonish tip title="Structured Concurrency"
-Par combinators use Java's `StructuredTaskScope` internally. If any task
+Par combinators fork their tasks inside one scope. If any task
 fails, sibling tasks are cancelled automatically. This prevents resource
 leaks and ensures clean shutdown semantics.
 ~~~
@@ -403,6 +406,8 @@ VTaskPath<Dashboard> loadDashboard(UserId userId) {
 // Usage
 Try<Dashboard> dashboard = loadDashboard(userId).runSafe();
 ```
+
+`handleError` gives the empty dashboard when the five seconds run out or a service fails. When the thread running it is interrupted, as when a request is cancelled, the interrupt passes through `handleError`, and `runSafe()` gives a `Failure` holding the `InterruptedException`.
 
 ---
 

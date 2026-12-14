@@ -5,12 +5,13 @@ package org.higherkindedj.hkt.util;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.Set;
+import org.higherkindedj.hkt.propagation.ContextPropagation;
 import org.jspecify.annotations.Nullable;
 
 /**
  * Remembers the wait reports made while one timed task stops. The timeout starts cancellation
  * before it interrupts the task. The timeout binds this collector around the task, so that the task
- * and its structured forks can record the exact exception objects for the timeout to recognise.
+ * and its forks can record the exact exception objects for the timeout to recognise.
  *
  * <p>A timed task runs on its caller's thread, so a timeout nested in another is interrupted by the
  * enclosing one's cancellation, not by a cancellation of its own. A collector therefore also counts
@@ -20,6 +21,11 @@ import org.jspecify.annotations.Nullable;
  */
 public final class InterruptedWaitReports {
   private static final ScopedValue<InterruptedWaitReports> CURRENT = ScopedValue.newInstance();
+
+  static {
+    // A fork records into the collector its forking thread is inside
+    ContextPropagation.register(CURRENT);
+  }
 
   private final Set<Throwable> reports = Collections.newSetFromMap(new IdentityHashMap<>(1));
   private final @Nullable InterruptedWaitReports enclosing;

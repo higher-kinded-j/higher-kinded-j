@@ -599,7 +599,7 @@ The Java level a build compiles at is set separately from the JDK that runs it, 
 
 Later levels still fall short of a sealed pair. At Java 16 a spec mapping a sealed pair from a jar is refused, with a sentence saying how javac read it, and a jar's spec for a nested sealed pair is passed over. From Java 17 to 20 a sealed pair's spec is refused, since its `Impl` dispatches with a pattern `switch`, which javac accepts from Java 21: `the Impl of a sealed pair dispatches over its subtypes with a pattern switch`. An `@GenerateErrorEnvelope` hierarchy is refused there too, as its companion's `editContext` dispatches the same way: `the companion of an error hierarchy dispatches over its variants with a pattern switch`.
 
-Compile at the release the library is built on, Java 25 today: javac's `--release 25`, or Maven's `maven.compiler.release` as [Manual Setup](../tooling/manual_setup.md#maven-manual-setup) sets it. A Maven build that sets neither a release nor a source compiles at Java 8, the default of maven-compiler-plugin 3.11 and later.
+Compile at Java 25 or later: javac's `--release 25`, or Maven's `maven.compiler.release` as [Manual Setup](../tooling/manual_setup.md#maven-manual-setup) sets it. A Maven build that sets neither a release nor a source compiles at Java 8, the default of maven-compiler-plugin 3.11 and later.
 
 ---
 

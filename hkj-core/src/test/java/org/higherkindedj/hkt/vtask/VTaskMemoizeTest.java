@@ -221,13 +221,15 @@ class VTaskMemoizeTest {
     }
   }
 
-  /** The javadoc's way to keep a failure: hold it as a value, and let a cancellation through. */
+  /**
+   * The javadoc's way to keep a failure: hold it as a value, and let a cancellation through.
+   * recoverWith lets an interrupt itself through, so this tests for one the task wrapped.
+   */
   static <A> VTask<Try<A>> keepingFailure(VTask<A> task) {
     return task.map(Try::success)
         .recoverWith(
             e ->
-                e instanceof InterruptedException
-                        || e.getCause() instanceof InterruptedException
+                e.getCause() instanceof InterruptedException
                         || Thread.currentThread().isInterrupted()
                     ? VTask.fail(e)
                     : VTask.succeed(Try.failure(e)));
@@ -322,15 +324,15 @@ class VTaskMemoizeTest {
           () -> {
             if (runs.incrementAndGet() == 1) {
               firstStarted.countDown();
-              Thread.sleep(10_000); // interrupted by the test
+              try {
+                Thread.sleep(10_000); // interrupted by the test
+              } catch (InterruptedException e) {
+                throw new IllegalStateException("the token service failed", e);
+              }
             }
             return "value";
           };
-      VTask<String> memoised =
-          sleepy
-              .mapError(e -> new IllegalStateException("the token service failed", e))
-              .memoize()
-              .run();
+      VTask<String> memoised = sleepy.memoize().run();
       Run<String> first = Run.start(memoised);
       assertThat(firstStarted.await(5, TimeUnit.SECONDS)).isTrue();
       Run<String> waiting = Run.start(memoised);
@@ -411,14 +413,15 @@ class VTaskMemoizeTest {
           () -> {
             if (runs.incrementAndGet() == 1) {
               firstStarted.countDown();
-              Thread.sleep(10_000); // interrupted by the test, which clears the status
+              try {
+                Thread.sleep(10_000); // interrupted by the test, which clears the status
+              } catch (InterruptedException e) {
+                throw new IllegalStateException("the lookup failed", e);
+              }
             }
             return "value";
           };
-      VTask<Try<String>> memoised =
-          keepingFailure(sleepy.mapError(e -> new IllegalStateException("the lookup failed", e)))
-              .memoize()
-              .run();
+      VTask<Try<String>> memoised = keepingFailure(sleepy).memoize().run();
       Run<Try<String>> first = Run.start(memoised);
       assertThat(firstStarted.await(5, TimeUnit.SECONDS)).isTrue();
       Run<Try<String>> waiting = Run.start(memoised);

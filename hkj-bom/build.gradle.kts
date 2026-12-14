@@ -11,6 +11,7 @@ dependencies {
     constraints {
         api(project(":hkj-core"))
         api(project(":hkj-test"))
+        api(project(":hkj-structured-jdk25"))
         api(project(":hkj-api"))
         api(project(":hkj-annotations"))
         api(project(":hkj-processor"))

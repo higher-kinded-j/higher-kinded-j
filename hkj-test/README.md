@@ -73,7 +73,7 @@ Each entry point follows the AssertJ convention `assertThatXxx(actual)`. Every c
 
 ## Java 25 Module Import
 
-`hkj-test` is published as a JPMS module named `org.higherkindedj.test`. On Java 25 with `--enable-preview`, JEP 511's module-import syntax replaces a long list of static imports with a single line:
+`hkj-test` is published as a JPMS module named `org.higherkindedj.test`. JEP 511's module-import syntax, standard from Java 25, replaces a long list of static imports with a single line:
 
 ```java
 import module org.higherkindedj.test;

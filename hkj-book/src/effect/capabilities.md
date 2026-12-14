@@ -482,7 +482,7 @@ the Path is run.
 the [HKJ checker](../tooling/compile_checks.md) reads to tell a deferred Path
 from an eager one. These Paths are deferred: `IOPath`, `VTaskPath`,
 `VResultPath`, `VStreamPath`, `LazyPath`, `ReaderPath`, `WithStatePath`,
-`StreamPath`, `TrampolinePath` and `FreePath`.
+`StreamPath`, `TrampolinePath`, `FreePath` and `FreeApPath`.
 
 Most of the other Paths, such as `MaybePath`, `EitherPath` and `ListPath`, are
 eager. They hold a value that already exists, so `map` and `via` run their
@@ -494,13 +494,11 @@ MaybePath<Integer> eager = Path.just(1).map(v -> audit(v));      // audit has al
 IOPath<Integer> deferred = Path.io(() -> 1).map(v -> audit(v));  // audit has not run
 ```
 
-Three Paths are neither marked `Deferred` nor eager in that simple way.
+Two Paths are neither marked `Deferred` nor eager in that simple way.
 `CompletableFuturePath` is not deferred, because its future is already running
 when the Path is made. Its `map` and `via` run their function once the future
 completes: at once on a completed future, later on one still running.
-`GenericPath` defers or not according to the type it wraps. `FreeApPath`'s
-steps wait for `foldMap`, as `FreePath`'s do, but it is not `Deferred`, so the
-checker does not see one that is dropped.
+`GenericPath` defers or not according to the type it wraps.
 
 ### A deferred Path built and dropped {#discarded-effect}
 
@@ -551,9 +549,10 @@ Each deferred Path runs this way:
 | `WithStatePath` | `run(initialState)` |
 | `TrampolinePath` | `run()` |
 | `FreePath` | `foldMap(interpreter, monad)`, then the target monad's own run, if it has one |
+| `FreeApPath` | `foldMap(interpreter, monad)` or `foldMapKind(interpreter, applicative)`, then the target's own run, if it has one |
 | `VTask` | `run()` or `runSafe()` |
 
-`foldMap` interprets a `FreePath` into the target monad and goes no further.
+`foldMap` interprets a `FreePath` or `FreeApPath` into the target monad and goes no further.
 Into an eager monad such as `Id`, the work happens as it interprets. Into `IO`,
 the `GenericPath` it returns holds an `IO` that has not run:
 `IOKindHelper.IO_OP.unsafeRunSync(interpreted.runKind())` runs it, as
@@ -592,7 +591,7 @@ Every Path is `Composable` and `Combinable`, and every Path but `FreeApPath` is
 | `VStreamPath` | · | · | · | ✓ |
 | `TrampolinePath` | · | · | · | ✓ |
 | `FreePath` | · | · | · | ✓ |
-| `FreeApPath` | · | · | · | · |
+| `FreeApPath` | · | · | · | ✓ |
 | `GenericPath` | · | · | · | · |
 
 Where a Path lacks a capability you might expect, it has a reason and a way

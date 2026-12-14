@@ -61,10 +61,9 @@ the claim, since the processor or a library can change under it.
 - **Mockito mocks final classes, but refuses a sealed interface.** Say that. Do not say that no
   mocking framework can mock a generated Impl.
   (`testing.md#injecting-and-testing-generated-mappings`)
-- **Preview features pin the build to one JDK release.** The book says Higher-Kinded-J is "built on
-  Java 25 today". A consumer that uses `Either` or a plain `VStream` compiles and runs on Java 25
-  with no preview flag. (`../quickstart.md#prerequisites`, the note "Where the flag is actually
-  needed")
+- **The library needs Java 25 or later, and no preview flag.** The book says "Java 25 or later".
+  Only the opt-in `hkj-structured-jdk25` module is tied to JDK 25 and `--enable-preview`.
+  (`../quickstart.md#prerequisites`, `../tooling/preview_engine.md`)
 - **The mermaid check only parses.** It cannot see a missing `classDef` or a diagram wider than the
   page. A sequence diagram with four participants needs an `actorMargin` init directive and short
   labels to fit.

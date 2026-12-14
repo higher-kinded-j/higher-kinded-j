@@ -5,7 +5,7 @@ description: "Help with Higher-Kinded-J (HKJ) Java library: choose Path types (M
 
 # Higher-Kinded-J Guide
 
-You are helping a developer use the **Higher-Kinded-J (HKJ)** Java library. HKJ provides composable error handling via the **Effect Path API** and type-safe immutable data navigation via **Optics / Focus DSL**. It requires **Java 25 with `--enable-preview`**.
+You are helping a developer use the **Higher-Kinded-J (HKJ)** Java library. HKJ provides composable error handling via the **Effect Path API** and type-safe immutable data navigation via **Optics / Focus DSL**. It requires **Java 25 or later**, and no preview feature: the library itself never needs `--enable-preview`, though a project may pass it for its own code. A task forked by `Par` or `Scope` sees the caller's `ScopedValue` bindings of registered keys only; `ContextPropagation.register(KEY)`, in `org.higherkindedj.hkt.propagation`, registers an application's own key.
 
 Key entry point: `org.higherkindedj.hkt.effect.Path`, the factory for all Path types.
 
@@ -442,7 +442,7 @@ plugins {
 }
 ```
 
-This single line configures dependencies, preview features, annotation processors, and compile-time checks.
+This single line configures dependencies, annotation processors, and compile-time checks.
 
 It also adds **`-parameters`** to every compile task automatically. Do not add it by hand: the
 plugin (and the Maven lifecycle participant) wire it unconditionally, `@GenerateMapping` relies on
@@ -465,15 +465,7 @@ dependencies {
 }
 
 tasks.withType<JavaCompile>().configureEach {
-    options.compilerArgs.addAll(listOf("--enable-preview", "-parameters", "-implicit:class"))
-}
-
-tasks.withType<Test>().configureEach {
-    jvmArgs("--enable-preview")
-}
-
-tasks.withType<JavaExec>().configureEach {
-    jvmArgs("--enable-preview")
+    options.compilerArgs.addAll(listOf("-parameters", "-implicit:class"))
 }
 ```
 
@@ -487,7 +479,11 @@ tasks.withType<JavaExec>().configureEach {
 </dependency>
 ```
 
-Configure `maven-compiler-plugin` with `--enable-preview` and Java 25 source/target.
+Set `maven.compiler.release` to 25 or later. No preview flag is needed.
+
+### Opt-in: the JDK's `StructuredTaskScope`
+
+On JDK 25 only, `preview = true` in either build plugin adds the `hkj-structured-jdk25` module, which runs `Par` and `Scope` on the JDK's preview `StructuredTaskScope` and needs `--enable-preview` at run time. Suggest it in two cases only: a forked task must see a `ScopedValue` the application cannot register, or the application opens a `StructuredTaskScope` of its own and wants a `ScopeJoiner` to decide its result, through `StructuredJoiners.of(joiner)`.
 
 ---
 

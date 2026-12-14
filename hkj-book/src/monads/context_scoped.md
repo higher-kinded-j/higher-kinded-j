@@ -1,4 +1,4 @@
-<!-- description: Read a request's trace id in Java with Context and ScopedValue: bind it around the run, see which forked threads inherit it, and default an unbound key. -->
+<!-- description: Read a request's trace id in Java with Context and ScopedValue: bind it around the run, register a key so forked tasks see it, and default an unbound key. -->
 
 # Context: Reading Scoped Values
 
@@ -24,7 +24,8 @@ Hooper will not accept the coroner's ruling: something did this, and he means to
 ~~~admonish info title="What You'll Learn"
 - Say what a `ScopedValue` changes about request context kept in a `ThreadLocal`
 - Read a trace id with `Context.asks`, and bind it with `ScopedValue.where` around running the task, not building it
-- Say which tasks see a binding: the forks of `Par` and `Scope`, and a timeout's task, see it; the thread `detachOnCancel` starts does not
+- Say which tasks see a binding: a timeout's task sees them all, and the forks of `Par` and `Scope` see those of registered keys
+- Register a key of your own, so the tasks you fork see it
 - Read keys of different types together, and give a default for a key nobody bound
 - Use `Context` in generic code through its `Monad` instance
 ~~~
@@ -43,7 +44,7 @@ A request handler that keeps its trace id in a `ThreadLocal` must set it at the 
 |---|---|---|
 | Changing the value | Any code that can reach it can `set` it, at any time | A nested call can bind a new value, and the outer value is back once that call returns |
 | How long it lasts | Until something calls `remove`, or the thread ends | Until the call that bound it returns |
-| Child threads | `InheritableThreadLocal` copies the values into each new thread, which costs every one storage of its own | The threads a `StructuredTaskScope` forks share the bindings of the thread that opened it |
+| Child threads | `InheritableThreadLocal` copies the values into each new thread, which costs every one storage of its own | A task forked for the request sees the bindings a library carries to it: [`Par` and `Scope` carry the bindings of registered keys](#which-threads-see-a-binding) |
 
 `Context<R, A>` reads a `ScopedValue<R>` and gives an `A`. Like [Reader](reader_monad.md), it needs a value that no method passes it. Unlike `Reader`, it finds that value in the bindings of the thread that runs it. Calling `get()` on the `ScopedValue` reads the value too. What a `Context` adds is that the read shows in its type, waits until the context runs, and composes with `map`, `flatMap` and `recover`.
 
@@ -58,6 +59,7 @@ import java.util.Locale;
 import org.higherkindedj.example.book.optics.cast.Order;
 import org.higherkindedj.hkt.context.Context;
 import org.higherkindedj.hkt.context.RequestContext;
+import org.higherkindedj.hkt.propagation.ContextPropagation;
 import org.higherkindedj.hkt.trymonad.Try;
 import org.higherkindedj.hkt.vtask.Par;
 import org.higherkindedj.hkt.vtask.VTask;
@@ -93,7 +95,11 @@ import org.higherkindedj.hkt.vtask.VTask;
 
 ## Which threads see a binding {#which-threads-see-a-binding}
 
-A binding belongs to the thread that runs the task, and to the threads a `StructuredTaskScope` forks from it. [`Par`](vtask_monad.md#parallel-composition-with-par) and [`Scope`](vtask_scope.md) open their scope on the thread that runs the task, so the tasks they fork see its bindings. `VTask.timeout` runs its task on the thread that runs the timeout, so a timeout or a circuit breaker keeps a request's context, and the caller's `ThreadLocal`s too. `detachOnCancel` runs its task on a new virtual thread, not a fork of a structured scope, so it does not see them. `Par` and `Scope` are built on Java 25's structured concurrency API, a preview feature, so code that names them needs `--enable-preview`, as [On a `VTaskPath`](vtask_monad.md#on-a-vtaskpath) explains.
+A binding belongs to the thread that runs the task. Whether another thread sees it depends on how that thread was started:
+
+- **A forked task sees each registered key.** [`Par`](vtask_monad.md#parallel-composition-with-par) and [`Scope`](vtask_scope.md) fork their tasks from the running thread, and carry to each fork its binding of every [registered key](#a-key-of-your-own). The library registers its own, such as `TRACE_ID`.
+- **A timeout's task sees every binding.** `VTask.timeout` runs its task on the thread that runs the timeout, so a timeout or a circuit breaker keeps a request's context, and the caller's `ThreadLocal`s too.
+- **A detached task sees none.** `detachOnCancel` runs its task on a new virtual thread that nothing carries the bindings to.
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/context/ContextBook.java:forks}}
@@ -102,10 +108,10 @@ A binding belongs to the thread that runs the task, and to the threads a `Struct
 ```mermaid
 flowchart TB
     accTitle: Which threads see a ScopedValue binding
-    accDescr: A call binds TRACE_ID to req-7 and runs a task. The thread running the task sees req-7, and so does a task VTask.timeout runs, since it runs on that thread. Par, Scope and parEvalMap fork their tasks in a structured scope opened on that thread, so each fork sees req-7 too. detachOnCancel starts a virtual thread of its own, where TRACE_ID is not bound.
+    accDescr: A call binds TRACE_ID to req-7 and runs a task. The thread running the task sees req-7, and so does a task VTask.timeout runs, since it runs on that thread. Par, Scope and parEvalMap fork their tasks from that thread and carry the registered key to each, so each fork sees req-7 too. detachOnCancel starts a virtual thread of its own, where TRACE_ID is not bound.
     bind["ScopedValue.where(TRACE_ID, req-7)<br/>.call(task::runSafe)"]
     running["the thread running the task<br/>sees req-7"]
-    forking["Par, Scope, parEvalMap<br/>fork in a StructuredTaskScope"]
+    forking["Par, Scope, parEvalMap<br/>fork and carry registered keys"]
     fork1["fork: sees req-7"]
     fork2["fork: sees req-7"]
     timed["VTask.timeout<br/>runs its task on that thread: sees req-7"]
@@ -126,19 +132,38 @@ flowchart TB
     class unbound error
 ```
 
-The diagram shows the binding reaching every thread forked by a structured scope opened on the running thread. It stops at a thread an operator starts by itself, even one that opens a scope of its own there. [`VStreamPar`](vstream_parallel.md) runs a stream's tasks at the same time, and its operators fall on both sides:
+The diagram shows the binding of a registered key, `TRACE_ID`, reaching every task forked from the running thread. It stops at a thread an operator starts by itself, even one that forks tasks of its own there. [`VStreamPar`](vstream_parallel.md) runs a stream's tasks at the same time, and its operators fall on both sides:
 
 | Operator | Its tasks see the caller's bindings |
 |---|---|
-| `Par`: `map2`, `map3`, `zip`, `zip3`, `all`, `traverse`, `race` | Yes |
-| `Scope`: `allSucceed`, `anySucceed`, `firstComplete`, `accumulating`, then `join`, with or without the scope's own `timeout` | Yes |
-| `VStreamPar.parEvalMap` | Yes |
+| `Par`: `map2`, `map3`, `zip`, `zip3`, `all`, `traverse`, `race` | Those of registered keys |
+| `Scope`: `allSucceed`, `anySucceed`, `firstComplete`, `accumulating`, then `join`, with or without the scope's own `timeout` | Those of registered keys |
+| `VStreamPar.parEvalMap` | Those of registered keys |
+| `VTaskPath.zipWith`, `zipWith3`, `parZipWith` and `race`, and a `ForPath`'s `par` steps | Those of registered keys: each runs through `Par` |
 | `VTask.timeout` | Yes: it runs its task on the thread that runs the timeout |
 | `VTaskPath.timeout` and `withTimeout`, and `Resilience.builder(task).withTimeout(duration)` | Yes: they run the task through `VTask.timeout` |
 | `CircuitBreaker.protect`, and `VTaskPath.withCircuitBreaker` | Yes: each call runs under the breaker's `callTimeout`, through `VTask.timeout` |
 | `detachOnCancel` and `runAsync` | No: each runs its task on a thread of its own, which may outlive the caller |
 | `VStreamPar.parEvalMapUnordered` | No: it runs its tasks, and reads the source, on threads of its own |
 | `VStreamPar.merge` of two or more streams | No: it reads each stream on a thread of its own |
+
+### A key of your own {#a-key-of-your-own}
+
+The request and security contexts register their [pre-built keys](#pre-built-keys). Register a key of your own once, in the static initialiser of the class that declares it, so no binding of it can exist before it is registered. `ContextPropagation` is in `org.higherkindedj.hkt.propagation`:
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/context/ContextBook.java:own_key}}
+```
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/context/ContextBook.java:own_key_outcome}}
+```
+
+A fork finds an unregistered key unbound, whatever the forking thread has bound. `get()` then throws, as `unregistered` shows, and `orElse` and `isBound()` take the unbound branch with no failure to warn you. So register every key a forked task reads.
+
+Some keys are not yours to register, such as a private one in another library. On JDK 25 the opt-in [`hkj-structured-jdk25` module](../tooling/preview_engine.md) forks through the JDK's own scope, where a fork sees every binding.
+
+### Onto a thread that sees none {#onto-a-thread-that-sees-none}
 
 To carry a value onto a thread that does not see it, read it on the thread that runs the task, then bind it again inside the task that `detachOnCancel` runs:
 
@@ -187,7 +212,7 @@ Reading a key that is not bound fails. `run` throws the `NoSuchElementException`
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/context/ContextBook.java:unbound}}
 ```
 
-`withDefault` is `"no trace"`. `toMaybe()` runs the context at once and gives `Nothing` for any failure. A key bound to `null` fails too: `ask` fails with a `NullPointerException` when it runs. Read a key that may hold `null` with `asks(key, Maybe::fromNullable)`, which gives [`Maybe`](maybe_monad.md)'s `Nothing` for it. `RequestContext.getTraceIdOrDefault(fallback)` reads the trace id directly, with a fallback.
+`withDefault` is `"no trace"`. `toMaybe()` runs the context at once and gives `Nothing` for any failure but an [interrupt](vtask_monad.md#an-interrupt-is-a-stop), which it throws. A key bound to `null` fails too: `ask` fails with a `NullPointerException` when it runs. Read a key that may hold `null` with `asks(key, Maybe::fromNullable)`, which gives [`Maybe`](maybe_monad.md)'s `Nothing` for it. `RequestContext.getTraceIdOrDefault(fallback)` reads the trace id directly, with a fallback.
 
 ## Pre-built keys {#pre-built-keys}
 
@@ -212,10 +237,10 @@ The library defines the keys a request usually carries, in two classes:
 | `Context.succeed(value)`, `fail(error)` | Give `value`, or fail with `error`, reading nothing |
 | `Context.map2(a, b, f)`, `map3(a, b, c, f)` | Combine contexts over one key type |
 | `map(f)`, `flatMap(f)` | Change the result, or run a next step that reads the same key type |
-| `recover(f)`, `recoverWith(f)`, `mapError(f)` | Replace a failure with a value or another context, or change the failure |
+| `recover(f)`, `recoverWith(f)`, `mapError(f)` | Replace a failure with a value or another context, or change the failure; an interrupt passes through |
 | `run()` | Reads the bindings of the current thread and gives the result, or throws |
 | `toVTask()` | Gives a `VTask` that runs the context on the thread that runs it |
-| `toMaybe()` | Runs the context at once, and gives `Nothing` for any failure |
+| `toMaybe()` | Runs the context at once, and gives `Nothing` for any failure but an interrupt, which it throws |
 | `asUnit()` | Keeps the computation and replaces the result with `Unit` |
 
 ## Working with Kind {#working-with-kind}
