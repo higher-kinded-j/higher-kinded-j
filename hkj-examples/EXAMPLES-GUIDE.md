@@ -443,7 +443,7 @@ Interactive tutorial examples for learning Higher-Kinded-J concepts.
 | [Tutorial16_OpticsSpecInterfaces.java](src/test/java/org/higherkindedj/tutorial/optics/Tutorial16_OpticsSpecInterfaces.java) | Spec interfaces for external types (Jackson, JOOQ, Immutables) | Run via test runner | [Optics Spec Interfaces](https://higher-kinded-j.github.io/latest/optics/optics_spec_interfaces.html) |
 | [Tutorial01_ForStateBasics.java](src/test/java/org/higherkindedj/tutorial/expression/Tutorial01_ForStateBasics.java) | ForState comprehension basics with lens-based state | Run via test runner | [ForState Comprehension](https://higher-kinded-j.github.io/latest/functional/forstate_comprehension.html) |
 | [Tutorial04_EnhancedOpticsIntegration.java](src/test/java/org/higherkindedj/tutorial/expression/Tutorial04_EnhancedOpticsIntegration.java) | Enhanced optics: traverseOver, modifyThrough, modifyVia, updateVia, through(Iso) | Run via test runner | [Optics in Comprehensions](https://higher-kinded-j.github.io/latest/functional/for_optics.html) |
-| [Tutorial02_MTLBasics.java](src/test/java/org/higherkindedj/tutorial/mtl/Tutorial02_MTLBasics.java) | MTL pattern basics: MonadReader, MonadState, MonadWriter | Run via test runner | [MTL Capabilities](https://higher-kinded-j.github.io/latest/transformers/mtl_capabilities.html) |
+| [Tutorial04_PolymorphicCapabilities.java](src/test/java/org/higherkindedj/tutorial/transformers/Tutorial04_PolymorphicCapabilities.java) | Polymorphic capabilities: MonadReader, MonadState, MonadWriter | Run via test runner | [MTL Capabilities](https://higher-kinded-j.github.io/latest/transformers/mtl_capabilities.html) |
 
 ---
 

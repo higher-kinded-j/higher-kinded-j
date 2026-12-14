@@ -312,13 +312,13 @@ Even though code compiles, IDE shows red underlines.
 #### Gradle:
 ```bash
 # Run specific tutorial
-./gradlew :hkj-examples:test --tests "*Tutorial01_KindBasics*"
+./gradlew :hkj-examples:tutorialTest --tests "*Tutorial01_KindBasics*"
 
 # Run all core types tutorials
-./gradlew :hkj-examples:test --tests "*coretypes*"
+./gradlew :hkj-examples:tutorialTest --tests "*coretypes*"
 
 # Run all optics tutorials
-./gradlew :hkj-examples:test --tests "*optics*"
+./gradlew :hkj-examples:tutorialTest --tests "*optics*"
 ```
 
 #### IDE:
@@ -346,7 +346,7 @@ Even though code compiles, IDE shows red underlines.
 **Solutions**:
 1. **Run Specific Tests**: Don't run all tests when debugging one exercise
    ```bash
-   ./gradlew :hkj-examples:test --tests "*Tutorial01*"
+   ./gradlew :hkj-examples:tutorialTest --tests "*Tutorial01*"
    ```
 
 2. **Use IDE Test Runner**: Faster than Gradle for individual tests

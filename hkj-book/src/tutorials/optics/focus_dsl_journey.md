@@ -242,11 +242,13 @@ Optional<MarketPrice> price = pricePath.getOptional(position);
 ## Running the Tutorials
 
 ```bash
-./gradlew :hkj-examples:test --tests "*Tutorial12_FocusDSL*"
-./gradlew :hkj-examples:test --tests "*Tutorial13_AdvancedFocusDSL*"
-./gradlew :hkj-examples:test --tests "*Tutorial19_NavigatorGeneration*"
-./gradlew :hkj-examples:test --tests "*Tutorial20_ContainerNavigation*"
+./gradlew :hkj-examples:tutorialTest --tests "*Tutorial12_FocusDSL*"
+./gradlew :hkj-examples:tutorialTest --tests "*Tutorial13_AdvancedFocusDSL*"
+./gradlew :hkj-examples:tutorialTest --tests "*Tutorial19_NavigatorGeneration*"
+./gradlew :hkj-examples:tutorialTest --tests "*Tutorial20_ContainerNavigation*"
 ```
+
+`tutorialTest` reports a failing exercise but does not fail the build, so read its report at `hkj-examples/build/reports/tests/tutorialTest/index.html` after each run: the next run replaces it. The reference solutions are under `tutorial/solutions/optics/`.
 
 ---
 

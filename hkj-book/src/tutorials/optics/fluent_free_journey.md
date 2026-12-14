@@ -160,10 +160,12 @@ ValidationOpticInterpreter.ValidationResult validation =
 ## Running the Tutorials
 
 ```bash
-./gradlew :hkj-examples:test --tests "*Tutorial09_FluentOpticsAPI*"
-./gradlew :hkj-examples:test --tests "*Tutorial10_AdvancedPrismPatterns*"
-./gradlew :hkj-examples:test --tests "*Tutorial11_AdvancedOpticsDSL*"
+./gradlew :hkj-examples:tutorialTest --tests "*Tutorial09_FluentOpticsAPI*"
+./gradlew :hkj-examples:tutorialTest --tests "*Tutorial10_AdvancedPrismPatterns*"
+./gradlew :hkj-examples:tutorialTest --tests "*Tutorial11_AdvancedOpticsDSL*"
 ```
+
+`tutorialTest` reports a failing exercise but does not fail the build, so read its report at `hkj-examples/build/reports/tests/tutorialTest/index.html` after each run: the next run replaces it. The reference solutions are under `tutorial/solutions/optics/`.
 
 ---
 

@@ -127,10 +127,12 @@ Learn the staged assembly builder: build a record from N validated fields with e
 ## Running the Tutorials
 
 ```bash
-./gradlew :hkj-examples:test --tests "*Tutorial05_MonadErrorHandling*"
-./gradlew :hkj-examples:test --tests "*Tutorial06_ConcreteTypes*"
-./gradlew :hkj-examples:test --tests "*Tutorial07_RealWorld*"
+./gradlew :hkj-examples:tutorialTest --tests "*Tutorial05_MonadErrorHandling*"
+./gradlew :hkj-examples:tutorialTest --tests "*Tutorial06_ConcreteTypes*"
+./gradlew :hkj-examples:tutorialTest --tests "*Tutorial07_RealWorld*"
 ```
+
+`tutorialTest` reports a failing exercise but does not fail the build, so read its report at `hkj-examples/build/reports/tests/tutorialTest/index.html` after each run: the next run replaces it. The reference solutions are under `tutorial/solutions/coretypes/`.
 
 ---
 
