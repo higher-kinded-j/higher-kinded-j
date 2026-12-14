@@ -10,6 +10,7 @@ import com.google.testing.compile.Compilation;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.StringWriter;
 import java.lang.module.ModuleDescriptor;
 import java.lang.module.ModuleFinder;
 import java.lang.module.ModuleReference;
@@ -344,11 +345,14 @@ public final class GeneratorTestHelper {
    * in-memory file manager cannot lay out a module source path. Each module reads the test
    * classpath through {@code --add-reads}, as its {@code requires} would read a module path.
    *
-   * @param dir the directory to lay the sources and class files out under
+   * <p>Where javac fails and reports no error, as when it crashes, the test fails with what javac
+   * printed. A crash after a reported error goes unseen, since javac prints nothing for one.
+   *
+   * @param dir an existing directory to lay the sources and class files out under
    * @param processors the processors to run, in the order javac offers them each round
    * @param modules each module's sources, by module name
    * @return every diagnostic the compilation reported
-   * @throws IOException if a source cannot be written
+   * @throws IOException if {@code dir} does not exist, or a source cannot be written
    */
   public static List<Diagnostic<? extends JavaFileObject>> compileModules(
       final Path dir,
@@ -364,14 +368,14 @@ public final class GeneratorTestHelper {
    * lint that reads a module's API, such as {@code missing-explicit-ctor}, reports only on an
    * exported package.
    *
-   * @param dir the directory to lay the sources and class files out under; each module's class
-   *     files land in {@code out/<module>}
+   * @param dir an existing directory to lay the sources and class files out under; each module's
+   *     class files land in {@code out/<module>}
    * @param processors the processors to run, in the order javac offers them each round
    * @param modules each module's sources, by module name
    * @param exports the packages each module exports, by module name
    * @param options further javac options, such as a lint category
    * @return every diagnostic the compilation reported
-   * @throws IOException if a source cannot be written
+   * @throws IOException if {@code dir} does not exist, or a source cannot be written
    */
   public static List<Diagnostic<? extends JavaFileObject>> compileModules(
       final Path dir,
@@ -380,14 +384,17 @@ public final class GeneratorTestHelper {
       final Map<String, List<String>> exports,
       final List<String> options)
       throws IOException {
-    final Path src = dir.resolve("src");
+    // Given --module-source-path and an output directory reached through a symbolic link, as the
+    // temporary directory is on macOS, javac crashes once a processor writes a source.
+    final Path real = dir.toRealPath();
+    final Path src = real.resolve("src");
     final List<String> javacOptions =
         new ArrayList<>(
             List.of(
                 "--module-source-path",
                 src.toString(),
                 "-d",
-                Files.createDirectories(dir.resolve("out")).toString(),
+                Files.createDirectories(real.resolve("out")).toString(),
                 "-classpath",
                 classpathWith().stream()
                     .map(File::toString)
@@ -416,18 +423,25 @@ public final class GeneratorTestHelper {
     }
     final JavaCompiler javac = ToolProvider.getSystemJavaCompiler();
     final DiagnosticCollector<JavaFileObject> diagnostics = new DiagnosticCollector<>();
+    final StringWriter output = new StringWriter();
+    final boolean succeeded;
     try (StandardJavaFileManager fileManager =
         javac.getStandardFileManager(diagnostics, null, null)) {
       final JavaCompiler.CompilationTask task =
           javac.getTask(
-              null,
+              output,
               fileManager,
               diagnostics,
               javacOptions,
               null,
               fileManager.getJavaFileObjectsFromPaths(files));
       task.setProcessors(processors);
-      task.call();
+      succeeded = task.call();
+    }
+    if (!succeeded
+        && diagnostics.getDiagnostics().stream()
+            .noneMatch(diagnostic -> diagnostic.getKind() == Diagnostic.Kind.ERROR)) {
+      fail("javac failed and reported no error. It printed:\n" + output);
     }
     return diagnostics.getDiagnostics();
   }

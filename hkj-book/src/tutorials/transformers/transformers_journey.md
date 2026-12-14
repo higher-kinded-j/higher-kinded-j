@@ -122,14 +122,16 @@ Before starting this journey, you should:
 
 ```bash
 # Run all transformer tutorials
-./gradlew :hkj-examples:test --tests "*tutorial.transformers.*"
+./gradlew :hkj-examples:tutorialTest --tests "*tutorial.transformers.*"
 
 # Run a specific tutorial
-./gradlew :hkj-examples:test --tests "*Tutorial01_WhenPathIsNotEnough*"
-./gradlew :hkj-examples:test --tests "*Tutorial02_AsyncWithAbsence*"
-./gradlew :hkj-examples:test --tests "*Tutorial03_StackingTransformers*"
-./gradlew :hkj-examples:test --tests "*Tutorial04_PolymorphicCapabilities*"
+./gradlew :hkj-examples:tutorialTest --tests "*Tutorial01_WhenPathIsNotEnough*"
+./gradlew :hkj-examples:tutorialTest --tests "*Tutorial02_AsyncWithAbsence*"
+./gradlew :hkj-examples:tutorialTest --tests "*Tutorial03_StackingTransformers*"
+./gradlew :hkj-examples:tutorialTest --tests "*Tutorial04_PolymorphicCapabilities*"
 ```
+
+`tutorialTest` reports a failing exercise but does not fail the build, so read its report at `hkj-examples/build/reports/tests/tutorialTest/index.html` after each run: the next run replaces it. The reference solutions are under `tutorial/solutions/transformers/`.
 
 ## Further Resources
 

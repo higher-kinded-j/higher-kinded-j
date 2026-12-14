@@ -161,11 +161,13 @@ if (hasDeletions && !userHasPermission("delete")) {
 ## Running the Tutorials
 
 ```bash
-./gradlew :hkj-examples:test --tests "*Tutorial08_NaturalTransformation*"
-./gradlew :hkj-examples:test --tests "*Tutorial09_Coyoneda*"
-./gradlew :hkj-examples:test --tests "*Tutorial10_FreeApplicative*"
-./gradlew :hkj-examples:test --tests "*Tutorial11_StaticAnalysis*"
+./gradlew :hkj-examples:tutorialTest --tests "*Tutorial08_NaturalTransformation*"
+./gradlew :hkj-examples:tutorialTest --tests "*Tutorial09_Coyoneda*"
+./gradlew :hkj-examples:tutorialTest --tests "*Tutorial10_FreeApplicative*"
+./gradlew :hkj-examples:tutorialTest --tests "*Tutorial11_StaticAnalysis*"
 ```
+
+`tutorialTest` reports a failing exercise but does not fail the build, so read its report at `hkj-examples/build/reports/tests/tutorialTest/index.html` after each run: the next run replaces it. The reference solutions are under `tutorial/solutions/coretypes/`.
 
 ---
 
