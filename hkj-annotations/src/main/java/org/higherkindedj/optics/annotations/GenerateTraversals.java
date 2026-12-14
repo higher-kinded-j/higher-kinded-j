@@ -11,6 +11,11 @@ import java.lang.annotation.Target;
  * Marks a Java record for which a Traversals utility class should be generated. The processor will
  * generate a Traversal for each field that is a known traversable type, such as java.util.List.
  *
+ * <p>A non-null {@code List} of the record's own type also gets a traversal named after the
+ * component with {@code Nested} appended. It visits the root and its descendants, parents first.
+ * The processor skips that method with a note if the name is taken, the list is nullable or {@code
+ * TreeTraversals} is missing from the compilation classpath.
+ *
  * <p>By default, the generated class is placed in the same package as the annotated record. Use the
  * {@link #targetPackage()} element to specify a different package for the generated class.
  */

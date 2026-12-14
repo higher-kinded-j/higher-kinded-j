@@ -67,6 +67,8 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 
 ## Optics {#optics}
 
+- **`@GenerateTraversals` visits [a whole tree](../optics/tree_traversals.md#a-tree-nested-in-a-record)** ([#1852](https://github.com/higher-kinded-j/higher-kinded-j/issues/1852)). A non-null `List<Node>` named `children` on `Node` gains `childrenNested()` alongside `children()`. The new method needs `TreeTraversals` from `hkj-core` 0.7.0.
+
 - **A sorted map with a wildcard key gets its traversal again** ([#1452](https://github.com/higher-kinded-j/higher-kinded-j/issues/1452)). Generated `PSortedMap` traversals keep the original keys and comparator while updating values. Wildcard sorted-set elements and Focus widening of wildcard components are still refused.
 
 - **`Edits.diff` compares two full values into edits that say what changed** ([#815](https://github.com/higher-kinded-j/higher-kinded-j/issues/815)). Each field that differs becomes a `Change`: a pure `Edit` that also records its path and both values. A merge after a re-read can then share a sparse PATCH's write-back, and the changes are the audit history. See [From two full values](../optics/multi_edit.md#from-two-full-values-editsdiff).
@@ -151,6 +153,8 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 ## Upgrading from 0.6.0 {#upgrading}
 
 ### Before you upgrade {#before-you-upgrade}
+
+- Keep `hkj-processor` and `hkj-core` on the same version for whole-tree traversals. If the compiler cannot find `TreeTraversals`, the processor keeps the existing methods and reports the missing factory in a note.
 
 ### What a running program can notice {#runtime-changes}
 
