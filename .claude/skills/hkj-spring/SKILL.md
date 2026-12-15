@@ -633,7 +633,7 @@ The starter bundles `spring-boot-restclient`, which binds `spring.http.servicecl
 | `MaybePath<Unit>` | eager, blocks the caller | 404 -> `Nothing` | no body, may be missing: 2xx gives `Just(Unit.INSTANCE)` |
 | `EitherPath<Unit, T>` / `VTaskPath<Either<Unit, T>>` | as above | `Left(Unit.INSTANCE)`, body ignored | the caller needs to know only that the call failed |
 
-Empty 2xx body: a `Right` always holds a value, so `EitherPath`/`VTaskPath` refuse it with an `EmptyResponseBodyException` (the request has already been made, so exclude it from retries); `MaybePath` yields `Nothing`. Declare `Unit`, never `Void`, for an endpoint with no body. Transport failures (connection refused, timeout) and undecodable bodies are **not** typed errors: they propagate synchronously from the eager variants, and as a failed task from the deferred ones. The generated client is a stateless, thread-safe singleton.
+Empty 2xx body: a `Right` always holds a value, so `EitherPath`/`VTaskPath` refuse it with an `EmptyResponseBodyException` (the request has already been made, so exclude it from retries); `MaybePath` yields `Nothing`. Declare `Unit`, never `Void`, for an endpoint with no body. Transport failures (connection refused, timeout) and undecodable bodies are **not** typed errors: they propagate synchronously from the eager variants, and as a failed task from the deferred ones. A transport failure that reports an interrupt, such as a cancelled call, fails the deferred task with an `InterruptedException` whose cause is the client's exception, so recoveries let it through; a timeout stays a failure. The generated client is a stateless, thread-safe singleton.
 
 ### Decoding errors: concrete vs sealed
 

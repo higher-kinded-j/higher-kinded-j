@@ -239,6 +239,8 @@ Each method picks how the call is run and what shape the result takes. (`Right`/
 
 ~~~admonish note title="Exception boundary"
 Only an HTTP **error response** (`RestClientResponseException`) is folded into the typed error arm. Transport failures (connection refused, timeout) and undecodable bodies are not typed domain errors, so they propagate: synchronously from the eager `EitherPath`/`MaybePath` translators, and as a failed task from the deferred `VTaskPath`/`VStreamPath` translators.
+
+A transport failure that reports an interrupt, such as a cancelled call, is a stop rather than a failure. A `VTaskPath` method then fails with an `InterruptedException` whose cause is the client's exception, so `handleError` and the other recoveries let it through, as [An interrupt is a stop](../monads/vtask_monad.md#an-interrupt-is-a-stop) describes. `unsafeRun()` wraps that in a `VTaskExecutionException`; `runSafe()` holds the `InterruptedException` itself. A timeout's `InterruptedIOException` subclass reports no interrupt and stays an ordinary failure.
 ~~~
 
 ---

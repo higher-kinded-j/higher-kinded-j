@@ -8,13 +8,16 @@ import static org.higherkindedj.hkt.assertions.EitherAssert.assertThatEither;
 import static org.higherkindedj.hkt.assertions.MaybeAssert.assertThatMaybe;
 import static org.higherkindedj.hkt.assertions.TryAssert.assertThatTry;
 
+import java.io.IOException;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.InvocationTargetException;
+import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Supplier;
 import org.higherkindedj.hkt.Unit;
@@ -25,6 +28,8 @@ import org.higherkindedj.hkt.either.Either;
 import org.higherkindedj.hkt.resilience.RetryAfterHint;
 import org.higherkindedj.hkt.resilience.RetryEvent;
 import org.higherkindedj.hkt.resilience.RetryPolicy;
+import org.higherkindedj.hkt.trymonad.Try;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -33,6 +38,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestClientResponseException;
 import tools.jackson.databind.json.JsonMapper;
@@ -60,6 +66,20 @@ class HkjClientExchangeTest {
           body.getBytes(StandardCharsets.UTF_8),
           StandardCharsets.UTF_8);
     };
+  }
+
+  private static Supplier<ResponseEntity<UserDto>> failsWith(RuntimeException failure) {
+    return () -> {
+      throw failure;
+    };
+  }
+
+  private static ResourceAccessException interruptedCall() {
+    return new ResourceAccessException("I/O error", new IOException(new InterruptedException()));
+  }
+
+  private static ResourceAccessException timedOutCall() {
+    return new ResourceAccessException("I/O error", new SocketTimeoutException("read timed out"));
   }
 
   private static final ResponseErrorDecoder<UserError> DECODER =
@@ -284,6 +304,114 @@ class HkjClientExchangeTest {
                   .unsafeRun())
           .isLeft()
           .hasLeft(Unit.INSTANCE);
+    }
+  }
+
+  @Nested
+  @DisplayName("interrupts in the deferred translators")
+  class DeferredInterrupts {
+
+    @AfterEach
+    void clearInterruptStatus() {
+      Thread.interrupted();
+    }
+
+    @Test
+    @DisplayName(
+        "eitherVTask reports a cancelled call as an InterruptedException whose cause is the"
+            + " client's exception")
+    void eitherVTaskLetsAnInterruptThrough() {
+      ResourceAccessException cancelled = interruptedCall();
+      AtomicBoolean recovered = new AtomicBoolean();
+
+      Try<Either<UserError, UserDto>> outcome =
+          HkjClientExchange.eitherVTask(failsWith(cancelled), DECODER)
+              .handleError(
+                  e -> {
+                    recovered.set(true);
+                    return Either.right(ADA);
+                  })
+              .runSafe();
+
+      assertThat(recovered).as("handleError ran").isFalse();
+      assertThatTry(outcome)
+          .isFailure()
+          .hasExceptionSatisfying(
+              e -> assertThat(e).isInstanceOf(InterruptedException.class).hasCause(cancelled));
+      assertThat(Thread.interrupted()).as("the interrupt status is set").isTrue();
+    }
+
+    @Test
+    @DisplayName(
+        "eitherVTaskUnit reports a cancelled call as an InterruptedException whose cause is the"
+            + " client's exception")
+    void eitherVTaskUnitLetsAnInterruptThrough() {
+      ResourceAccessException cancelled = interruptedCall();
+      AtomicBoolean recovered = new AtomicBoolean();
+
+      Try<Either<UserError, Unit>> outcome =
+          HkjClientExchange.eitherVTaskUnit(failsWith(cancelled), DECODER)
+              .handleError(
+                  e -> {
+                    recovered.set(true);
+                    return Either.right(Unit.INSTANCE);
+                  })
+              .runSafe();
+
+      assertThat(recovered).as("handleError ran").isFalse();
+      assertThatTry(outcome)
+          .isFailure()
+          .hasExceptionSatisfying(
+              e -> assertThat(e).isInstanceOf(InterruptedException.class).hasCause(cancelled));
+      assertThat(Thread.interrupted()).as("the interrupt status is set").isTrue();
+    }
+
+    @Test
+    @DisplayName("eitherVTask keeps a timeout, an InterruptedIOException subclass, a failure")
+    void eitherVTaskKeepsATimeoutAFailure() {
+      ResourceAccessException timedOut = timedOutCall();
+      AtomicBoolean recovered = new AtomicBoolean();
+
+      assertThatTry(HkjClientExchange.eitherVTask(failsWith(timedOut), DECODER).runSafe())
+          .isFailure()
+          .hasException(timedOut);
+      Try<Either<UserError, UserDto>> outcome =
+          HkjClientExchange.eitherVTask(failsWith(timedOut), DECODER)
+              .handleError(
+                  e -> {
+                    recovered.set(true);
+                    return Either.right(ADA);
+                  })
+              .runSafe();
+
+      assertThat(recovered).as("handleError ran").isTrue();
+      assertThatTry(outcome)
+          .isSuccess()
+          .hasValueSatisfying(either -> assertThatEither(either).isRight().hasRight(ADA));
+    }
+
+    @Test
+    @DisplayName("eitherVTaskUnit keeps a timeout, an InterruptedIOException subclass, a failure")
+    void eitherVTaskUnitKeepsATimeoutAFailure() {
+      ResourceAccessException timedOut = timedOutCall();
+      AtomicBoolean recovered = new AtomicBoolean();
+
+      assertThatTry(HkjClientExchange.eitherVTaskUnit(failsWith(timedOut), DECODER).runSafe())
+          .isFailure()
+          .hasException(timedOut);
+      Try<Either<UserError, Unit>> outcome =
+          HkjClientExchange.eitherVTaskUnit(failsWith(timedOut), DECODER)
+              .handleError(
+                  e -> {
+                    recovered.set(true);
+                    return Either.right(Unit.INSTANCE);
+                  })
+              .runSafe();
+
+      assertThat(recovered).as("handleError ran").isTrue();
+      assertThatTry(outcome)
+          .isSuccess()
+          .hasValueSatisfying(either -> assertThatEither(either).isRight().hasRight(Unit.INSTANCE));
     }
   }
 

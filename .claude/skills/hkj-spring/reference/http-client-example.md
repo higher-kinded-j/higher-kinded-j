@@ -109,7 +109,9 @@ public class ProfileService {
 
 A 2xx becomes `Right(body)`; a 4xx/5xx becomes `Left(decoded)`, decoded from the server's
 `{"success":false,"error":…}` envelope into `ApiError`. Transport failures and undecodable bodies
-propagate (they are not typed domain errors).
+propagate (they are not typed domain errors). A transport failure that reports an interrupt, such
+as a cancelled call, fails a `VTaskPath` with an `InterruptedException` whose cause is the client's
+exception, so recoveries let it through; a timeout stays a failure.
 
 ---
 
