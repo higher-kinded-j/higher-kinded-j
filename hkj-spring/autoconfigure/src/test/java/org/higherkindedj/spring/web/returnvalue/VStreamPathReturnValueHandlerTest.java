@@ -259,6 +259,63 @@ class VStreamPathReturnValueHandlerTest {
   }
 
   @Nested
+  @DisplayName("An Error ends the request, as an exception does")
+  class ErrorTests {
+
+    @Test
+    @DisplayName("An Error before the first element yields the failure status")
+    void errorBeforeTheFirstElementYieldsFailureStatus() throws Exception {
+      VStreamPath<Integer> path =
+          Path.vstream(VStream.fail(new NoClassDefFoundError("com/example/Missing")));
+
+      handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+
+      awaitSettled();
+      assertThat(mockResponse.getStatus()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR.value());
+      assertThat(mockResponse.getContentAsString()).contains("com/example/Missing");
+      verify(metricsService).recordVStreamError("NoClassDefFoundError");
+    }
+
+    @Test
+    @DisplayName("An Error after the first element ends the stream with an error event")
+    void errorAfterTheFirstElementWritesAnErrorEvent() throws Exception {
+      VStreamPath<Integer> path =
+          Path.vstream(
+              VStream.of(1).concat(VStream.fail(new NoClassDefFoundError("com/example/Missing"))));
+
+      handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+
+      awaitSettled();
+      assertThat(mockResponse.getContentAsString())
+          .contains("data: 1\n\n", "event: error", "com/example/Missing")
+          .doesNotContain("event: complete");
+    }
+
+    @Test
+    @DisplayName("An Error while the error event is written still ends the request")
+    void errorWhileWritingTheErrorEventStillSettles() throws Exception {
+      VStreamPathReturnValueHandler cannotWrite =
+          new VStreamPathReturnValueHandler(
+              UnwritableStrings.mapper(),
+              HttpStatus.INTERNAL_SERVER_ERROR.value(),
+              true,
+              30000,
+              metricsService);
+
+      cannotWrite.handleReturnValue(Path.vstreamOf("first"), returnType, mavContainer, webRequest);
+
+      awaitSettled();
+    }
+
+    private void awaitSettled() {
+      await()
+          .atMost(Duration.ofSeconds(2))
+          .pollInterval(Duration.ofMillis(10))
+          .until(() -> WebAsyncUtils.getAsyncManager(webRequest).hasConcurrentResult());
+    }
+  }
+
+  @Nested
   @DisplayName("Client Disconnect and Timeout Tests")
   class ClientDisconnectTests {
 

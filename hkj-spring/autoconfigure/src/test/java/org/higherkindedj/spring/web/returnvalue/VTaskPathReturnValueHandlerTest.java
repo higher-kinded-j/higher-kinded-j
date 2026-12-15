@@ -135,6 +135,31 @@ class VTaskPathReturnValueHandlerTest {
     }
   }
 
+  @Test
+  @DisplayName("An Error while the response is written still ends the request, and is logged")
+  void errorWhileWritingTheResponseStillSettles() throws Exception {
+    VTaskPathReturnValueHandler cannotWrite =
+        new VTaskPathReturnValueHandler(
+            UnwritableStrings.mapper(),
+            HttpStatus.INTERNAL_SERVER_ERROR.value(),
+            false,
+            30000,
+            null);
+
+    try (CapturedLog log = CapturedLog.of(VTaskPathReturnValueHandler.class)) {
+      cannotWrite.handleReturnValue(Path.vtaskPure("done"), returnType, mavContainer, webRequest);
+
+      await()
+          .atMost(Duration.ofSeconds(2))
+          .pollInterval(Duration.ofMillis(10))
+          .until(() -> WebAsyncUtils.getAsyncManager(webRequest).hasConcurrentResult());
+      assertThat(WebAsyncUtils.getAsyncManager(webRequest).getConcurrentResult())
+          .isInstanceOf(NoClassDefFoundError.class);
+      assertThat(log.events()).hasSize(1);
+      assertThat(log.events().get(0).getLevel()).isEqualTo(Level.ERROR);
+    }
+  }
+
   @Nested
   @DisplayName("handleReturnValue - Timeout Tests")
   class TimeoutTests {

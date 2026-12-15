@@ -228,7 +228,8 @@ public class VTaskPathReturnValueHandler
               writeSuccessResponse(result, response, successStatus);
             }
             deferredResult.setResult(null);
-          } catch (Exception e) {
+          } catch (Throwable e) {
+            // An Error too: the future would swallow it, and nothing else settles the request
             log.error("Failed to write async response", e);
             deferredResult.setErrorResult(e);
           }
