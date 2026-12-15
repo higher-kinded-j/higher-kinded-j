@@ -35,12 +35,18 @@ import tools.jackson.databind.json.JsonMapper;
  * inverse of the server's {@code *PathReturnValueHandler}s.
  *
  * <p><b>Exception boundary.</b> Only an HTTP error response ({@code RestClientResponseException})
- * is folded into the typed error arm. Transport failures (connection refused, timeout — Spring's
+ * is folded into the typed error arm. Transport failures (connection refused, timeout; Spring's
  * {@code ResourceAccessException}) and decode failures ({@link ResponseErrorDecodeException}) are
  * <em>not</em> typed domain errors and so propagate. They surface synchronously from the eager
  * {@link #either}/{@link #maybe} translators and as a failed task from the deferred {@link
- * #eitherVTask}/{@link #vstream} translators — matching the eager-vs-deferred nature of {@code
- * EitherPath} vs {@code VTaskPath}/{@code VStreamPath}.
+ * #eitherVTask}, {@link #eitherVTaskUnit} and {@link #vstream} translators, matching the
+ * eager-vs-deferred nature of {@code EitherPath} vs {@code VTaskPath}/{@code VStreamPath}.
+ *
+ * <p><b>Interrupts.</b> In {@link #eitherVTask} and {@link #eitherVTaskUnit}, a transport failure
+ * that reports an interrupt, such as a cancelled call, fails the task with an {@link
+ * InterruptedException} whose cause is the client's exception, so the recoveries let it through and
+ * a log keeps the client's own exception. A timeout's {@code InterruptedIOException} subclass
+ * reports no interrupt and stays an ordinary failure.
  *
  * <p><b>Empty bodies.</b> A {@code Right} always holds a value, so {@link #either} and {@link
  * #eitherVTask} treat a 2xx response with no body as a fault in the exchange, like an undecodable
@@ -112,6 +118,10 @@ public final class HkjClientExchange {
    * {@link EmptyResponseBodyException}. For an endpoint that sends no body, use {@link
    * #eitherVTaskUnit}.
    *
+   * <p>A transport failure that reports an interrupt, such as a cancelled call, fails the task with
+   * an {@link InterruptedException} whose cause is the client's exception, so the recoveries let it
+   * through. A timeout's {@code InterruptedIOException} subclass stays an ordinary failure.
+   *
    * @param call performs the HTTP call and returns the response entity
    * @param decoder decodes a failed response into a typed error
    * @param <E> the typed error
@@ -126,6 +136,9 @@ public final class HkjClientExchange {
             return Either.right(requireBody(call.get()));
           } catch (RestClientResponseException ex) {
             return Either.left(decoded(decoder, ex));
+          } catch (RuntimeException ex) {
+            throwIfInterrupt(ex);
+            throw ex;
           }
         });
   }
@@ -134,6 +147,10 @@ public final class HkjClientExchange {
    * Folds an HTTP call to an endpoint that sends no body into a {@link VTaskPath} deferred on a
    * virtual thread, yielding {@code Right(Unit.INSTANCE)} for a 2xx response, whatever the body,
    * and {@code Left(decoded error)} for 4xx/5xx. The call is not made until the task is run.
+   *
+   * <p>A transport failure that reports an interrupt, such as a cancelled call, fails the task with
+   * an {@link InterruptedException} whose cause is the client's exception, so the recoveries let it
+   * through. A timeout's {@code InterruptedIOException} subclass stays an ordinary failure.
    *
    * @param call performs the HTTP call and returns the response entity
    * @param decoder decodes a failed response into a typed error
@@ -149,6 +166,9 @@ public final class HkjClientExchange {
             return Either.right(Unit.INSTANCE);
           } catch (RestClientResponseException ex) {
             return Either.left(decoded(decoder, ex));
+          } catch (RuntimeException ex) {
+            throwIfInterrupt(ex);
+            throw ex;
           }
         });
   }
@@ -332,6 +352,22 @@ public final class HkjClientExchange {
       }
     }
     return line.toString();
+  }
+
+  /**
+   * Throws an {@link InterruptedException} whose cause is {@code failure} when that failure reports
+   * an interrupt, and returns otherwise. A recovery lets the interrupt through, and a log keeps the
+   * client's own exception. A timeout's {@code InterruptedIOException} subclass reports no
+   * interrupt, by {@link Causes#reportsInterrupt(Throwable)}.
+   */
+  private static void throwIfInterrupt(RuntimeException failure) throws InterruptedException {
+    if (!Causes.reportsInterrupt(failure)) {
+      return;
+    }
+    InterruptedException interrupt =
+        new InterruptedException("The HTTP call reported an interrupt");
+    interrupt.initCause(failure);
+    throw interrupt;
   }
 
   /**
