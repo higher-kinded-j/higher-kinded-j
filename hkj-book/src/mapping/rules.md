@@ -119,7 +119,7 @@ Each question links to its rule. *By design* means the behaviour or the refusal 
 | [Does an incremental build need `-parameters` for a merge?](../tooling/manual_setup.md#incremental-compilation) | Yes: a merge's null checks name its sources, so the processor refuses a spec whose class file records no parameter names. | by design |
 | [Can an error envelope hierarchy be generic?](#error-envelope-rules) | No: the hierarchy, its variants and the context are non-generic. | by design |
 | [Can an error envelope hierarchy compile at Java 17 to 20?](#java-level) | No: its companion dispatches with a pattern `switch`, which javac accepts from Java 21, so the processor refuses the hierarchy. | by design |
-| [Does an error envelope over a deprecated type compile under `-Werror`?](../optics/production_readiness.md#build-time-impact) | No: the generated envelope names the type, and nothing there suppresses the warning. | not supported yet |
+| [Does an error envelope over a deprecated type compile under `-Werror`?](../optics/production_readiness.md#build-time-impact) | Yes: the generated companion suppresses the warning on its own class. | by design |
 
 ## Find your symptom {#find-your-symptom}
 

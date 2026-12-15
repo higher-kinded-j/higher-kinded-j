@@ -715,7 +715,7 @@ matter: it maps build-only whatever its width, derived fields included.
   `-Xlint:-deprecation` and no hand-written mapper: the `@GenerateMapping` or `@GenerateMerge`
   Impl that names or calls one suppresses `deprecation` (or `removal`) on its own class. The
   author's `@SuppressWarnings` on the spec covers only their own code, such as the spec's
-  `extends` clause. `@GenerateAssembly` and `@GenerateErrorEnvelope` do not suppress it yet.
+  `extends` clause. `@GenerateAssembly` and `@GenerateErrorEnvelope` suppress it in what they write too.
 
 ### Sparse PATCH write-back: `UpdateSpec`
 
