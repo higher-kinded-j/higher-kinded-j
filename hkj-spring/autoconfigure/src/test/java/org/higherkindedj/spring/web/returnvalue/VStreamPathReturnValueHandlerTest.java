@@ -18,6 +18,7 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.higherkindedj.hkt.context.RequestContext;
 import org.higherkindedj.hkt.effect.Path;
 import org.higherkindedj.hkt.effect.VStreamPath;
 import org.higherkindedj.hkt.vstream.VStream;
@@ -412,6 +413,51 @@ class VStreamPathReturnValueHandlerTest {
 
       await().atMost(Duration.ofSeconds(2)).untilTrue(finalised);
       assertThat(mockResponse.getStatus()).isEqualTo(HttpStatus.GATEWAY_TIMEOUT.value());
+    }
+
+    @Test
+    @DisplayName("The timeout response is written with the request's registered keys")
+    void theTimeoutResponseIsWrittenWithTheKeys() throws Exception {
+      CountDownLatch pulling = new CountDownLatch(1);
+      CountDownLatch proceed = new CountDownLatch(1);
+      AtomicBoolean finalised = new AtomicBoolean(false);
+      VStreamPath<Integer> path =
+          Path.vstream(
+              VStream.iterate(0, n -> n + 1)
+                  .onFinalize(VTask.exec(() -> finalised.set(true)))
+                  .mapTask(
+                      n ->
+                          VTask.of(
+                              () -> {
+                                pulling.countDown();
+                                proceed.await();
+                                return n;
+                              })));
+      StandardServletAsyncWebRequest asyncWebRequest =
+          new StandardServletAsyncWebRequest(mockRequest, mockResponse);
+      WebAsyncUtils.getAsyncManager(webRequest).setAsyncWebRequest(asyncWebRequest);
+      VStreamPathReturnValueHandler tracing =
+          new VStreamPathReturnValueHandler(
+              TraceIdMapper.create(),
+              HttpStatus.INTERNAL_SERVER_ERROR.value(),
+              true,
+              30000,
+              metricsService);
+
+      ScopedValue.where(RequestContext.TRACE_ID, "req-7")
+          .call(
+              () -> {
+                tracing.handleReturnValue(path, returnType, mavContainer, webRequest);
+                return mavContainer;
+              });
+      assertThat(pulling.await(2, TimeUnit.SECONDS)).isTrue();
+      // The test's own thread stands in for the container's, outside the request's binding
+      asyncWebRequest.onTimeout(new AsyncEvent(mockRequest.getAsyncContext()));
+      proceed.countDown();
+
+      await().atMost(Duration.ofSeconds(2)).untilTrue(finalised);
+      assertThat(mockResponse.getStatus()).isEqualTo(HttpStatus.GATEWAY_TIMEOUT.value());
+      assertThat(mockResponse.getContentAsString()).contains("\"success\":\"req-7\"");
     }
 
     @Test

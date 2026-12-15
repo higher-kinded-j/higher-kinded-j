@@ -297,6 +297,26 @@ class VTaskPathReturnValueHandlerTest {
     }
 
     @Test
+    @DisplayName("The timeout response is written with them, on the container's thread")
+    void theTimeoutResponseIsWrittenWithThem() throws Exception {
+      handler =
+          new VTaskPathReturnValueHandler(
+              TraceIdMapper.create(), HttpStatus.INTERNAL_SERVER_ERROR.value(), false, 30000, null);
+
+      handleWithTraceId(
+          Path.vtask(
+              () -> {
+                Thread.sleep(5000);
+                return "too late";
+              }));
+      // The test's own thread stands in for the container's, outside the request's binding
+      asyncWebRequest.onTimeout(new AsyncEvent(mockRequest.getAsyncContext()));
+
+      assertThat(mockResponse.getStatus()).isEqualTo(HttpStatus.GATEWAY_TIMEOUT.value());
+      assertThat(mockResponse.getContentAsString()).contains("\"success\":\"req-7\"");
+    }
+
+    @Test
     @DisplayName("A task that returns null fails as it does when run on its own")
     void aNullResultKeepsItsMessage() {
       VTask<String> returnsNull = () -> null;

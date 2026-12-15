@@ -83,9 +83,9 @@ import tools.jackson.databind.json.JsonMapper;
  * <p>The stream reads each {@link ScopedValue} key registered with {@link
  * org.higherkindedj.hkt.propagation.ContextPropagation#register} as the request's thread has it
  * bound, such as the {@code RequestContext} and {@code SecurityContext} keys a servlet filter
- * binds. So does code that runs while its events are written. Every other key, and a plain {@link
- * ThreadLocal}, stays on that thread. Work the stream puts on a thread of its own, as {@code
- * parEvalMapUnordered} does, sees no key.
+ * binds. So does code that runs while its events, or a timeout's response, are written. Every other
+ * key, and a plain {@link ThreadLocal}, stays on that thread. Work the stream puts on a thread of
+ * its own, as {@code parEvalMapUnordered} does, sees no key.
  *
  * @see VStreamPath
  * @see org.higherkindedj.hkt.vstream.VStream
@@ -175,24 +175,29 @@ public class VStreamPathReturnValueHandler
     // First claimant may write the initial response bytes; the loser must not touch it.
     AtomicBoolean responseOwned = new AtomicBoolean(false);
 
-    deferredResult.onTimeout(
-        () -> {
-          aborted.set(true);
-          if (responseOwned.compareAndSet(false, true)) {
-            try {
-              response.setStatus(HttpStatus.GATEWAY_TIMEOUT.value());
-              JsonResponses.setJsonContentType(response);
-              Map<String, Object> body =
-                  Map.of("success", false, "error", "VStream request timed out");
-              objectWriter.writeValue(response.getWriter(), body);
-            } catch (Exception e) {
-              log.error("Failed to write timeout response", e);
-            }
-          }
-          // Settle the DeferredResult so Spring does not dispatch an
-          // AsyncRequestTimeoutException onto the committed response.
-          deferredResult.setResult(null);
-        });
+    // The container calls this on a thread of its own, where a serialiser may read a key too, so it
+    // runs with the keys taken here, on the request's thread
+    VTask<Unit> timingOut =
+        RequestKeys.carriedInto(
+            VTask.exec(
+                () -> {
+                  aborted.set(true);
+                  if (responseOwned.compareAndSet(false, true)) {
+                    try {
+                      response.setStatus(HttpStatus.GATEWAY_TIMEOUT.value());
+                      JsonResponses.setJsonContentType(response);
+                      Map<String, Object> body =
+                          Map.of("success", false, "error", "VStream request timed out");
+                      objectWriter.writeValue(response.getWriter(), body);
+                    } catch (Exception e) {
+                      log.error("Failed to write timeout response", e);
+                    }
+                  }
+                  // Settle the DeferredResult so Spring does not dispatch an
+                  // AsyncRequestTimeoutException onto the committed response.
+                  deferredResult.setResult(null);
+                }));
+    deferredResult.onTimeout(timingOut::run);
     deferredResult.onCompletion(() -> aborted.set(true));
 
     int successStatus =
