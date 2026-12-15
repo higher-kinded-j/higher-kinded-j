@@ -137,9 +137,10 @@ public class Tutorial05_ContextWithVTask_Solution {
      * <p>Alternative: spawn raw {@code Thread}s and replicate the bindings by hand. Possible but
      * error-prone; {@code Scope} carries the registered keys for you.
      *
-     * <p>Common wrong attempt: assume a key of your own crosses too. A fork sees registered keys
-     * only, so register it once with {@code
-     * org.higherkindedj.hkt.propagation.ContextPropagation.register}.
+     * <p>Common wrong attempt: assume a key of your own crosses too. On the default engine a fork
+     * sees registered keys only, so register it once with {@code
+     * org.higherkindedj.hkt.propagation.ContextPropagation.register}. The opt-in {@code
+     * hkj-structured-jdk25} engine carries every binding.
      */
     @Test
     @DisplayName("Exercise 4: Parallel tasks share context")

@@ -34,7 +34,9 @@ import org.junit.jupiter.params.provider.MethodSource;
  * Holds the table in the RequestContext page's "Integration with VTask and Scope" section: what a
  * Path operator's work sees of the request, by the thread the work runs on. Each piece of work
  * looks at a registered key, a key nobody registered and a {@code ThreadLocal}, and every piece a
- * case runs is checked, not only the one whose value the operator gives.
+ * case runs is checked, not only the one whose value the operator gives. This module does not
+ * depend on {@code hkj-structured-jdk25}, so its forks run on the default engine, which carries
+ * registered keys alone.
  */
 @DisplayName("What an operator's work sees of the request")
 class RequestCrossingTest {
@@ -156,7 +158,19 @@ class RequestCrossingTest {
         operator(
             "ForPath.par over IOPaths",
             2,
-            work -> ForPath.par(work.io(), work.io()).yield((a, b) -> a).unsafeRun()));
+            work -> ForPath.par(work.io(), work.io()).yield((a, b) -> a).unsafeRun()),
+        operator(
+            "PathOps.raceVTask of one path",
+            1,
+            work -> PathOps.raceVTask(List.of(work.vtask())).unsafeRun()),
+        operator(
+            "PathOps.raceIO of one path",
+            1,
+            work -> PathOps.raceIO(List.of(work.io())).unsafeRun()),
+        operator(
+            "CompletableFuturePath.supplyAsync on an executor that runs it in place",
+            1,
+            work -> CompletableFuturePath.supplyAsync(work, Runnable::run).join()));
   }
 
   static Stream<Arguments> onAForkedThread() {

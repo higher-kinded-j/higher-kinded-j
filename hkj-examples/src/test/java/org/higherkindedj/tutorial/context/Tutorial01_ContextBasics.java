@@ -25,8 +25,9 @@ import org.junit.jupiter.api.Test;
  * </pre>
  *
  * <p>{@link Context} wraps Java 25's {@code ScopedValue} as a composable value. Bind the value once
- * at the boundary; every {@code Context.ask()} downstream reads it cleanly, and so does a task that
- * {@code Par} or {@code Scope} forks, once the key is registered with {@code ContextPropagation}.
+ * at the boundary; every {@code Context.ask()} that runs inside the binding reads it, and so does a
+ * task that {@code Par} or {@code Scope} forks, once the key is registered with {@code
+ * ContextPropagation}. A thread that {@code runAsync} starts does not see it.
  *
  * <pre>
  *   static final ScopedValue&lt;String&gt; CURRENT_USER = ScopedValue.newInstance();
