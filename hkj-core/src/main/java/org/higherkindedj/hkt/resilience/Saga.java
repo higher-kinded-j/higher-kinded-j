@@ -71,6 +71,9 @@ public final class Saga<A> {
   /**
    * Creates a saga with a single step and a synchronous compensation action.
    *
+   * <p>The step has no name of its own, so a {@link SagaError} names it by its place in the run:
+   * {@code step-1} for the first step, {@code step-2} for the second, and so on.
+   *
    * @param action the forward action
    * @param compensate compensation to run if a later step fails (receives the action's result)
    * @param <A> the result type
@@ -79,11 +82,14 @@ public final class Saga<A> {
   public static <A> Saga<A> of(VTask<A> action, Consumer<A> compensate) {
     Objects.requireNonNull(action, "action must not be null");
     Objects.requireNonNull(compensate, "compensate must not be null");
-    return singleStep(SagaStep.of(action, compensate, "step-1"));
+    return singleStep(name -> SagaStep.of(action, compensate, name));
   }
 
   /**
    * Creates a saga with a single step and an asynchronous compensation action.
+   *
+   * <p>The step has no name of its own, so a {@link SagaError} names it by its place in the run:
+   * {@code step-1} for the first step, {@code step-2} for the second, and so on.
    *
    * @param action the forward action
    * @param compensate function producing a compensation VTask
@@ -93,7 +99,7 @@ public final class Saga<A> {
   public static <A> Saga<A> of(VTask<A> action, Function<A, VTask<Unit>> compensate) {
     Objects.requireNonNull(action, "action must not be null");
     Objects.requireNonNull(compensate, "compensate must not be null");
-    return singleStep(SagaStep.ofAsync(action, compensate, "step-1"));
+    return singleStep(name -> SagaStep.ofAsync(action, compensate, name));
   }
 
   /**
@@ -102,13 +108,16 @@ public final class Saga<A> {
    * <p>Use this for the final step in a chain, or for idempotent operations that do not need to be
    * undone.
    *
+   * <p>The step has no name of its own, so a {@link SagaError} names it by its place in the run:
+   * {@code step-1} for the first step, {@code step-2} for the second, and so on.
+   *
    * @param action the forward action
    * @param <A> the result type
    * @return a new Saga
    */
   public static <A> Saga<A> noCompensation(VTask<A> action) {
     Objects.requireNonNull(action, "action must not be null");
-    return singleStep(SagaStep.ofAsync(action, _ -> VTask.succeed(Unit.INSTANCE), "step-1"));
+    return singleStep(name -> SagaStep.ofAsync(action, _ -> VTask.succeed(Unit.INSTANCE), name));
   }
 
   /** Creates a named saga step. Package-private, used by {@link SagaSteps}. */
@@ -226,7 +235,7 @@ public final class Saga<A> {
           failedStepName = stepFailure.stepName;
         } else {
           originalError = unwrap(caught);
-          failedStepName = "step-" + (completedSteps.size() + 1);
+          failedStepName = placeName(completedSteps);
         }
         SagaError sagaError = compensate(completedSteps, originalError, failedStepName);
 
@@ -266,7 +275,7 @@ public final class Saga<A> {
           failedStepName = stepFailure.stepName;
         } else {
           originalError = unwrap(caught);
-          failedStepName = "step-" + (completedSteps.size() + 1);
+          failedStepName = placeName(completedSteps);
         }
         SagaError sagaError = compensate(completedSteps, originalError, failedStepName);
         return Either.left(sagaError);
@@ -295,10 +304,23 @@ public final class Saga<A> {
     return (e instanceof VTaskExecutionException vte) ? vte.getCause() : e;
   }
 
+  /**
+   * Names the step that runs next by its place in the run: {@code step-1} when no step has
+   * completed yet.
+   */
+  private static String placeName(List<CompletedStep<?>> completedSteps) {
+    return "step-" + (completedSteps.size() + 1);
+  }
+
+  /**
+   * Creates a step that has no name of its own. Each run names it by its place in that run, through
+   * {@link #placeName}, which also names a failure outside any step.
+   */
   @SuppressWarnings("unchecked")
-  private static <A> Saga<A> singleStep(SagaStep<A> step) {
+  private static <A> Saga<A> singleStep(Function<String, SagaStep<A>> stepNamed) {
     return new Saga<>(
         tracker -> {
+          SagaStep<A> step = stepNamed.apply(placeName(tracker));
           try {
             A result = step.action().run();
             tracker.add(new CompletedStep<>((SagaStep<Object>) (SagaStep<?>) step, result));
