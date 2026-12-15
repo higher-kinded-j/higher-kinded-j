@@ -379,12 +379,12 @@ public class OrderController {
 │   │             .call(() -> {                                   │   │
 │   │                 // Services use app config (injected)       │   │
 │   │                 // Operations read request context          │   │
-│   │                 // Forked tasks inherit request context     │   │
+│   │                 // Forked tasks see the registered keys     │   │
 │   │             });                                             │   │
 │   └─────────────────────────────────────────────────────────────┘   │
 │                                                                     │
 │   ConfigContext: Application-level, passed at startup               │
-│   Context: Request-level, bound per request, inherits in forks      │
+│   Context: Request-level, bound per request, registered for forks   │
 │                                                                     │
 └─────────────────────────────────────────────────────────────────────┘
 ```

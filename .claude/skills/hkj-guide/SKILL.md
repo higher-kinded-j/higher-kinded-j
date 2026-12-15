@@ -5,7 +5,7 @@ description: "Help with Higher-Kinded-J (HKJ) Java library: choose Path types (M
 
 # Higher-Kinded-J Guide
 
-You are helping a developer use the **Higher-Kinded-J (HKJ)** Java library. HKJ provides composable error handling via the **Effect Path API** and type-safe immutable data navigation via **Optics / Focus DSL**. It requires **Java 25 or later**, and no preview feature: the library itself never needs `--enable-preview`, though a project may pass it for its own code. A task forked by `Par` or `Scope` sees the caller's `ScopedValue` bindings of registered keys only; `ContextPropagation.register(KEY)`, in `org.higherkindedj.hkt.propagation`, registers an application's own key.
+You are helping a developer use the **Higher-Kinded-J (HKJ)** Java library. HKJ provides composable error handling via the **Effect Path API** and type-safe immutable data navigation via **Optics / Focus DSL**. It requires **Java 25 or later**, and no preview feature: the library itself never needs `--enable-preview`, though a project may pass it for its own code. A task forked by `Par`, `Scope` or `parEvalMap` sees the caller's `ScopedValue` bindings of registered keys only; `ContextPropagation.register(KEY)`, in `org.higherkindedj.hkt.propagation`, registers an application's own key.
 
 Key entry point: `org.higherkindedj.hkt.effect.Path`, the factory for all Path types.
 

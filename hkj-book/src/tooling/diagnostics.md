@@ -34,7 +34,7 @@ With default configuration, the task prints:
 
 ```
 HKJ Configuration:
-  Version:            0.3.7-SNAPSHOT
+  Version:            0.7.0
   Preview features:   disabled
   Scope engine:       built in (the default)
   Spring integration: disabled
@@ -42,9 +42,9 @@ HKJ Configuration:
   Compile-time checks:
     Path type mismatch: enabled
   Dependencies added:
-    implementation:          io.github.higher-kinded-j:hkj-core:0.3.7-SNAPSHOT
-    annotationProcessor:     io.github.higher-kinded-j:hkj-processor-plugins:0.3.7-SNAPSHOT
-    annotationProcessor:     io.github.higher-kinded-j:hkj-checker:0.3.7-SNAPSHOT
+    implementation:          io.github.higher-kinded-j:hkj-core:0.7.0
+    annotationProcessor:     io.github.higher-kinded-j:hkj-processor-plugins:0.7.0
+    annotationProcessor:     io.github.higher-kinded-j:hkj-checker:0.7.0
   Compiler args added:
     -parameters
     -implicit:class (where a task sets no -implicit policy)

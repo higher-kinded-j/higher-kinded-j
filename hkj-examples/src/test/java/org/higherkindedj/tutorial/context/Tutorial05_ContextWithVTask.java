@@ -32,7 +32,7 @@ import org.junit.jupiter.api.Test;
  *   <li>Parallel tasks share the same context automatically
  * </ul>
  *
- * <p>Requirements: Java 25+ (ScopedValue and structured concurrency)
+ * <p>Requirements: Java 25 or later
  *
  * <p>Replace each placeholder with the correct code to make the tests pass.
  */

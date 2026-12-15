@@ -107,7 +107,7 @@ VResultPath<OrderError, InventoryReservation> result =
 
 A warehouse failing with a typed `Left` does not abort the race; errors stay in the value channel rather than being thrown and caught. Under the hood these combinators run on the same `Scope`/`ScopeJoiner` substrate documented in [Structured Concurrency](../monads/vtask_scope.md); reach for raw `Scope` directly when your tasks have no typed error channel.
 
-Context values propagate to all forked tasks automatically. Each racing candidate inherits the trace ID, tenant ID, and deadline without explicit passing.
+The registered keys reach every forked task. Each racing candidate sees the trace ID, tenant ID and deadline without explicit passing.
 
 ### Example: Parallel Inventory Check
 
@@ -116,7 +116,7 @@ Context values propagate to all forked tasks automatically. Each racing candidat
 public VResultPath<OrderError, InventoryReservation> reserveInventoryParallel(
     OrderId orderId, List<ValidatedOrderLine> lines) {
 
-    // Each candidate automatically inherits the scoped values (traceId, tenantId, etc.).
+    // Each candidate sees the registered scoped values (traceId, tenantId, etc.).
     var candidates =
         List.of(
             warehouseReservation(1, Duration.ofMillis(50), orderId, lines),
