@@ -170,6 +170,41 @@ class SagaTest {
     }
 
     @Test
+    @DisplayName("A step made by of or noCompensation is named by its place in the run")
+    void unnamedStepIsNamedByItsPlace() {
+      Saga<String> saga =
+          Saga.of(VTask.of(() -> "a"), (Consumer<String>) v -> {})
+              .andThen(
+                  a -> Saga.of(VTask.of(() -> "b"), (String v) -> VTask.succeed(Unit.INSTANCE)))
+              .andThen(b -> Saga.noCompensation(VTask.<String>fail(STEP_FAILURE)));
+
+      SagaError error = saga.runSafe().run().getLeft();
+
+      assertThat(error.failedStep()).isEqualTo("step-3");
+      assertThat(error.compensationResults())
+          .extracting(SagaError.CompensationResult::stepName)
+          .containsExactly("step-2", "step-1");
+    }
+
+    @Test
+    @DisplayName("A named step counts towards the place of a step made by of")
+    void namedStepCountsTowardsPlace() {
+      Saga<String> saga =
+          SagaBuilder.start()
+              .step("charge", VTask.of(() -> "paid"), v -> {})
+              .build()
+              .andThen(
+                  paid -> Saga.of(VTask.<String>fail(STEP_FAILURE), (Consumer<String>) v -> {}));
+
+      SagaError error = saga.runSafe().run().getLeft();
+
+      assertThat(error.failedStep()).isEqualTo("step-2");
+      assertThat(error.compensationResults())
+          .extracting(SagaError.CompensationResult::stepName)
+          .containsExactly("charge");
+    }
+
+    @Test
     @DisplayName("runSafe returns Left with SagaError on failure")
     void runSafeReturnsLeftOnFailure() {
       Saga<String> saga =
