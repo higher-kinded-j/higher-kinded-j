@@ -20,14 +20,14 @@ import org.junit.jupiter.api.Test;
  *
  * <p>Pain → Promise. {@code ThreadLocal} does not survive a virtual-thread fan-out cleanly: each
  * forked thread gets a fresh empty TL unless we manually copy values across. {@code ScopedValue}
- * (Java 25), and therefore {@link Context}, was designed for the virtual-thread world: child
- * threads forked from a {@link VTask} or {@link Scope} see the parent's bindings automatically.
+ * (Java 25), and therefore {@link Context}, suits the virtual-thread world: a task forked by {@code
+ * Par} or {@link Scope} sees the forking thread's binding of each registered key.
  *
  * <p>Key Concepts:
  *
  * <ul>
  *   <li>Context.toVTask() converts a Context to a VTask
- *   <li>ScopedValue bindings inherit to child virtual threads
+ *   <li>Tasks that Par and Scope fork see the bindings of registered ScopedValue keys
  *   <li>Scope operations can read from inherited context
  *   <li>Parallel tasks share the same context automatically
  * </ul>
@@ -114,8 +114,8 @@ public class Tutorial05_ContextWithVTask {
     /**
      * Exercise 3: Access context within VTask.of()
      *
-     * <p>When you create a VTask.of() within a scope, the task's virtual thread inherits the scoped
-     * values.
+     * <p>A VTask reads a scoped value when it runs, on the thread that runs it. runSafe() runs the
+     * task on this thread, inside the binding.
      *
      * <p>Task: Create a VTask that reads context directly
      */
@@ -140,8 +140,8 @@ public class Tutorial05_ContextWithVTask {
     /**
      * Exercise 4: Context propagates to parallel tasks
      *
-     * <p>When you fork tasks in a Scope, each task's virtual thread inherits the scoped values from
-     * the parent.
+     * <p>When you fork tasks in a Scope, each task sees the forking thread's binding of every
+     * registered key. RequestContext registers its own keys.
      *
      * <p>Task: Verify that multiple parallel tasks see the same context
      */
@@ -345,7 +345,7 @@ public class Tutorial05_ContextWithVTask {
    *
    * <ul>
    *   <li>✓ How to convert Context to VTask with toVTask()
-   *   <li>✓ How ScopedValue bindings propagate to child virtual threads
+   *   <li>✓ How the bindings of registered keys reach the tasks that Scope forks
    *   <li>✓ How parallel tasks in Scope share the same context
    *   <li>✓ How to build pipelines that flow from Context to VTask
    * </ul>
@@ -354,7 +354,7 @@ public class Tutorial05_ContextWithVTask {
    *
    * <ul>
    *   <li>toVTask() bridges Context into VTask workflows
-   *   <li>Virtual threads automatically inherit scoped values
+   *   <li>Tasks that Par and Scope fork see registered keys; a thread runAsync starts sees none
    *   <li>Parallel tasks in the same scope see the same context
    *   <li>Context is ideal for request tracing in concurrent operations
    * </ul>

@@ -139,13 +139,14 @@ The diagram shows the binding of a registered key, `TRACE_ID`, reaching every ta
 | `Par`: `map2`, `map3`, `zip`, `zip3`, `all`, `traverse`, `race` | Those of registered keys |
 | `Scope`: `allSucceed`, `anySucceed`, `firstComplete`, `accumulating`, then `join`, with or without the scope's own `timeout` | Those of registered keys |
 | `VStreamPar.parEvalMap` | Those of registered keys |
-| `VTaskPath.zipWith`, `zipWith3`, `parZipWith` and `race`, and a `ForPath`'s `par` steps | Those of registered keys: each runs through `Par` |
+| `VTaskPath.zipWith`, `zipWith3`, `parZipWith` and `race`, and `ForPath.par` over `VTaskPath`s | Those of registered keys: each runs through `Par` |
 | `VTask.timeout` | Yes: it runs its task on the thread that runs the timeout |
 | `VTaskPath.timeout` and `withTimeout`, and `Resilience.builder(task).withTimeout(duration)` | Yes: they run the task through `VTask.timeout` |
 | `CircuitBreaker.protect`, and `VTaskPath.withCircuitBreaker` | Yes: each call runs under the breaker's `callTimeout`, through `VTask.timeout` |
 | `detachOnCancel` and `runAsync` | No: each runs its task on a thread of its own, which may outlive the caller |
 | `VStreamPar.parEvalMapUnordered` | No: it runs its tasks, and reads the source, on threads of its own |
 | `VStreamPar.merge` of two or more streams | No: it reads each stream on a thread of its own |
+| `IOPath.parZipWith` and `race`, and `CompletableFuturePath.supplyAsync` without an executor | No: they run on the JVM's common pool. [RequestContext Patterns](../effect/context_request.md#integration-with-vtask-and-scope) lists these with the other Path operators |
 
 ### A key of your own {#a-key-of-your-own}
 

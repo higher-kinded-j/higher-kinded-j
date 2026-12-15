@@ -36,12 +36,12 @@ public final class OrderContext {
     }
 }
 
-// Set context at workflow entry
-ScopedValue
+// Set context at workflow entry, around running the workflow and not only building it
+Either<OrderError, OrderResult> result = ScopedValue
     .where(OrderContext.TRACE_ID, traceId)
     .where(OrderContext.TENANT_ID, tenantId)
     .where(OrderContext.DEADLINE, deadline)
-    .run(() -> workflow.process(request));
+    .call(() -> workflow.process(request).run().run());
 
 // Access context in any step (including parallel operations)
 String traceId = OrderContext.TRACE_ID.get();
@@ -356,11 +356,11 @@ On the async railway the same vocabulary chains as instance methods: `VResultPat
 When you need to scale, add context propagation and typed structured concurrency:
 
 ```java
-// Wrap entry point with context
-ScopedValue
+// Run the workflow inside its context
+Either<OrderError, OrderResult> result = ScopedValue
     .where(OrderContext.TRACE_ID, traceId)
     .where(OrderContext.DEADLINE, deadline)
-    .run(() -> workflow.process(request));
+    .call(() -> workflow.process(request).run().run());
 
 // Race alternatives - typed failures stay in the value channel
 VResultPath<NonEmptyList<MyDomainError>, Result> fastest =

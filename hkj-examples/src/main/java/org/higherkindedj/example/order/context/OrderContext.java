@@ -30,12 +30,12 @@ import org.higherkindedj.hkt.propagation.ContextPropagation;
  * <h2>Usage Example</h2>
  *
  * <pre>{@code
- * // Set up context at workflow entry
- * String result = ScopedValue
+ * // Set up context at workflow entry, around running the workflow
+ * Either<OrderError, OrderResult> result = ScopedValue
  *     .where(OrderContext.TRACE_ID, OrderContext.generateTraceId())
  *     .where(OrderContext.TENANT_ID, "acme-corp")
  *     .where(OrderContext.DEADLINE, Instant.now().plus(Duration.ofSeconds(30)))
- *     .call(() -> workflow.process(request));
+ *     .call(() -> workflow.process(request).run().run());
  *
  * // Access context in any step (including parallel operations)
  * String traceId = OrderContext.TRACE_ID.get();

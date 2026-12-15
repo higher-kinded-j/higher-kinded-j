@@ -64,8 +64,9 @@
  *       org.higherkindedj.hkt.propagation.ContextPropagation#register}
  * </ul>
  *
- * <p>Use {@code Context} when values need to propagate to child threads without explicit passing.
- * Use {@code Reader} for explicit dependency injection where thread propagation is not needed.
+ * <p>Use {@code Context} when the tasks {@code Par} and {@code Scope} fork should see a value that
+ * nobody passes them. Use {@code Reader} for explicit dependency injection where thread propagation
+ * is not needed.
  *
  * @see org.higherkindedj.hkt.context.Context
  * @see org.higherkindedj.hkt.context.RequestContext
