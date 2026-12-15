@@ -190,11 +190,13 @@ public class AssemblyProcessor extends AbstractProcessor {
     }
 
     // Every stage writes out the components it holds, in its fields and its constructor, so a raw
-    // one reaches them; a generic record is refused, so no type-parameter bound arrives here.
+    // or deprecated one reaches them; a generic record is refused, so no type-parameter bound
+    // arrives here.
     MethodSpec.Builder ctor =
         MethodSpec.constructorBuilder()
             .addAnnotations(
-                ProcessorUtils.rawTypesSuppression(
+                ProcessorUtils.writtenTypesSuppression(
+                    processingEnv.getElementUtils(),
                     components.subList(0, stage).stream().map(Element::asType).toList()))
             .addModifiers(Modifier.PRIVATE);
     for (int i = 0; i < stage; i++) {
@@ -202,7 +204,8 @@ public class AssemblyProcessor extends AbstractProcessor {
       builder.addField(
           FieldSpec.builder(held, name(components, i), Modifier.PRIVATE, Modifier.FINAL)
               .addAnnotations(
-                  ProcessorUtils.rawTypesSuppression(List.of(components.get(i).asType())))
+                  ProcessorUtils.writtenTypesSuppression(
+                      processingEnv.getElementUtils(), List.of(components.get(i).asType())))
               .build());
       ctor.addParameter(held, name(components, i));
       ctor.addStatement("this.$1N = $1N", name(components, i));
@@ -234,7 +237,9 @@ public class AssemblyProcessor extends AbstractProcessor {
     }
     args.add("value.mapError(errors -> errors.map(err -> err.at($S)))", label);
     return MethodSpec.methodBuilder(label)
-        .addAnnotations(ProcessorUtils.rawTypesSuppression(List.of(components.get(stage).asType())))
+        .addAnnotations(
+            ProcessorUtils.writtenTypesSuppression(
+                processingEnv.getElementUtils(), List.of(components.get(stage).asType())))
         .addModifiers(Modifier.PUBLIC)
         .returns(next)
         .addParameter(validatedOf(components.get(stage)), "value")
@@ -269,9 +274,20 @@ public class AssemblyProcessor extends AbstractProcessor {
       expr = CodeBlock.of("this.$N.ap($L, $T.semigroup())", name(components, i), expr, NEL);
     }
     return MethodSpec.methodBuilder("assemble")
-        // The curried lambda infers the component types, which is where a nested raw one lands.
+        // The curried lambda infers the component types, which is where a nested raw one lands, and
+        // calls the record's constructor.
         .addAnnotations(
-            ProcessorUtils.rawTypesSuppression(components.stream().map(Element::asType).toList()))
+            ProcessorUtils.suppression(
+                components.stream()
+                    .flatMap(
+                        component ->
+                            ProcessorUtils.rebuildLints(
+                                processingEnv.getElementUtils(),
+                                processingEnv.getTypeUtils(),
+                                component.asType(),
+                                record)
+                                .stream())
+                    .toList()))
         .addModifiers(Modifier.PUBLIC)
         .returns(ParameterizedTypeName.get(VALIDATED, CHANNEL, recordName))
         .addJavadoc(

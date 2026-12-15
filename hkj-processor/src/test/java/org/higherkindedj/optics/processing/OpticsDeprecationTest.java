@@ -86,7 +86,8 @@ class OpticsDeprecationTest {
           new Generator("Setters", SetterProcessor::new, "GenerateSetters"),
           new Generator("Folds", FoldProcessor::new, "GenerateFolds"),
           new Generator("Traversals", TraversalProcessor::new, "GenerateTraversals"),
-          new Generator("Focus", FocusProcessor::new, "GenerateFocus"));
+          new Generator("Focus", FocusProcessor::new, "GenerateFocus"),
+          new Generator("Assembly", AssemblyProcessor::new, "GenerateAssembly"));
 
   /** How a row's name says which legacy mark it carries; {@code @Deprecated} says nothing. */
   private static String legacyLabel(String legacy) {
@@ -421,9 +422,110 @@ class OpticsDeprecationTest {
           """);
     }
 
+    /**
+     * An error hierarchy over a context, each with a component of a class of its own, with the
+     * legacy mark on the one element named.
+     */
+    private static Map<String, String> envelope(String legacyOn) {
+      Function<String, String> mark = element -> element.equals(legacyOn) ? "LEGACY" : "";
+      return Map.of(
+          "com.example.Reason",
+          "package com.example;\n" + mark.apply("component type") + "\npublic record Reason() {}\n",
+          "com.example.Trace",
+          "package com.example;\n"
+              + mark.apply("context's component type")
+              + "\npublic record Trace() {}\n",
+          "com.example.FailureContext",
+          """
+          package com.example;
+
+          %s
+          public record FailureContext(Trace trace) {
+            %s
+            public FailureContext {}
+
+            %s
+            @Override
+            public Trace trace() {
+              return trace;
+            }
+          }
+          """
+              .formatted(
+                  mark.apply("context"),
+                  mark.apply("context constructor"),
+                  mark.apply("context accessor")),
+          "com.example.Failure",
+          """
+          package com.example;
+
+          import org.higherkindedj.hkt.error.ErrorEnvelope;
+          import org.higherkindedj.optics.annotations.GenerateErrorEnvelope;
+
+          %s
+          @GenerateErrorEnvelope
+          public sealed interface Failure {
+            ErrorEnvelope<FailureContext> envelope();
+
+            %s
+            record Declined(Reason reason, ErrorEnvelope<FailureContext> envelope)
+                implements Failure {
+              %s
+              public Declined {}
+
+              %s
+              @Override
+              public Reason reason() {
+                return reason;
+              }
+            }
+          }
+          """
+              .formatted(
+                  mark.apply("hierarchy"),
+                  mark.apply("variant"),
+                  mark.apply("variant constructor"),
+                  mark.apply("variant accessor")));
+    }
+
+    private static Stream<Shape> envelopes() {
+      return Stream.of(
+              "hierarchy",
+              "variant",
+              "variant constructor",
+              "variant accessor",
+              "component type",
+              "context",
+              "context constructor",
+              "context accessor",
+              "context's component type")
+          .map(
+              legacyOn ->
+                  new Shape(
+                      "Error envelope over a deprecated " + legacyOn,
+                      ErrorEnvelopeProcessor::new,
+                      false,
+                      envelope(legacyOn),
+                      Map.of()));
+    }
+
     static Stream<Shape> shapes() {
       return Stream.of(
               bridges(),
+              envelopes(),
+              Stream.of(
+                  generated(
+                      "Assembly of a deprecated record",
+                      AssemblyProcessor::new,
+                      """
+                      package com.example;
+
+                      import org.higherkindedj.optics.annotations.GenerateAssembly;
+
+                      LEGACY
+                      @GenerateAssembly
+                      public record Basket(String name) {}
+                      """)),
               algebras(),
               pathSources(),
               Stream.of(

@@ -31,11 +31,13 @@ import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.PrimitiveType;
 import javax.lang.model.type.TypeMirror;
+import javax.lang.model.util.Elements;
 import org.higherkindedj.optics.annotations.GenerateErrorEnvelope;
 import org.higherkindedj.optics.processing.internal.Diagnostics;
 import org.higherkindedj.optics.processing.internal.GeneratedNames;
 import org.higherkindedj.optics.processing.internal.Reachability;
 import org.higherkindedj.optics.processing.internal.Reachability.Crossing;
+import org.higherkindedj.optics.processing.util.Lint;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
 
 /**
@@ -416,6 +418,9 @@ public class ErrorEnvelopeProcessor extends AbstractProcessor {
             .addOriginatingElement(iface)
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
             .addAnnotation(GENERATED)
+            // Nearly every member names the hierarchy, its context or a variant, so the class
+            // answers for a deprecated one, as a mapping's Impl does.
+            .addAnnotations(ProcessorUtils.suppression(deprecation(iface, context, variants)))
             .addJavadoc(
                 "Generated error-envelope companion for {@link $T}: per-variant factories that\n"
                     + "fill the envelope (code, message, timestamp, all-absent context), a fluent\n"
@@ -442,6 +447,33 @@ public class ErrorEnvelopeProcessor extends AbstractProcessor {
     outer.addType(contextBuilderType(context, contextName, builderName, packageName));
 
     writeFile(iface, packageName, outer.build());
+  }
+
+  /**
+   * The deprecation categories the companion raises: by naming the hierarchy, its context, its
+   * variants and the types of their components, and by reading and building the context and each
+   * variant.
+   */
+  private List<Lint> deprecation(TypeElement iface, TypeElement context, List<Variant> variants) {
+    Elements elements = processingEnv.getElementUtils();
+    List<TypeElement> records =
+        Stream.concat(Stream.of(context), variants.stream().map(Variant::record)).toList();
+    List<TypeMirror> written =
+        Stream.concat(
+                Stream.of(iface.asType()),
+                records.stream()
+                    .flatMap(record -> record.getRecordComponents().stream())
+                    .map(Element::asType))
+            .toList();
+    return Stream.concat(
+            ProcessorUtils.deprecationNamedBy(elements, written),
+            records.stream()
+                .flatMap(
+                    record ->
+                        ProcessorUtils.rebuildLints(
+                            elements, processingEnv.getTypeUtils(), record.asType(), record)
+                            .stream()))
+        .toList();
   }
 
   /** The all-absent context instance: every component null, via the canonical constructor. */
