@@ -295,7 +295,8 @@ public class VStreamPathReturnValueHandler
                   metricsService.recordVStreamElements(elementCount.get());
                 }
                 deferredResult.setResult(null);
-              } catch (Exception e) {
+              } catch (Throwable e) {
+                // An Error too: nothing else settles the request
                 if (metricsService != null) {
                   metricsService.recordVStreamError(e.getClass().getSimpleName());
                   metricsService.recordVStreamElements(elementCount.get());
@@ -320,7 +321,7 @@ public class VStreamPathReturnValueHandler
                     log.error("VStreamPath streaming failed", e);
                     deferredResult.setResult(null);
                   }
-                } catch (Exception writeError) {
+                } catch (Throwable writeError) {
                   log.error("Failed to write error response", writeError);
                   deferredResult.setErrorResult(e);
                 }
@@ -404,7 +405,7 @@ public class VStreamPathReturnValueHandler
    * @param e the failure the stream ended with
    * @return the failure to read a declared header or status from
    */
-  private static Throwable declaringOf(Exception e) {
+  private static Throwable declaringOf(Throwable e) {
     return e instanceof VTaskExecutionException wrapped && wrapped.getCause() != null
         ? wrapped.getCause()
         : e;
@@ -433,7 +434,7 @@ public class VStreamPathReturnValueHandler
    * @param status the HTTP status code the failure was logged and is written with
    * @throws Exception if the body cannot be written
    */
-  private void writeFailureResponse(HttpServletResponse response, Exception e, int status)
+  private void writeFailureResponse(HttpServletResponse response, Throwable e, int status)
       throws Exception {
     response.reset();
     // Honour the headers the failure declares (e.g. Retry-After, WWW-Authenticate), matching the
@@ -469,7 +470,7 @@ public class VStreamPathReturnValueHandler
     }
   }
 
-  private void writeErrorEvent(HttpServletResponse response, Exception e) {
+  private void writeErrorEvent(HttpServletResponse response, Throwable e) {
     try {
       PrintWriter writer = response.getWriter();
       Map<String, Object> errorBody;

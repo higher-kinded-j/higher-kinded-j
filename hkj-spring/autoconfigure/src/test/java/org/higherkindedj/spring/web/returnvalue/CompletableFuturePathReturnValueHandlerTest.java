@@ -280,6 +280,28 @@ class CompletableFuturePathReturnValueHandlerTest {
     }
   }
 
+  @Test
+  @DisplayName("An Error while the response is written still ends the request, and is logged")
+  void errorWhileWritingTheResponseStillSettles() throws Exception {
+    CompletableFuturePathReturnValueHandler cannotWrite =
+        new CompletableFuturePathReturnValueHandler(
+            UnwritableStrings.mapper(), HttpStatus.INTERNAL_SERVER_ERROR.value(), false, 30000);
+
+    try (CapturedLog log = CapturedLog.of(CompletableFuturePathReturnValueHandler.class)) {
+      cannotWrite.handleReturnValue(
+          Path.futureCompleted("done"), returnType, mavContainer, webRequest);
+
+      await()
+          .atMost(Duration.ofSeconds(2))
+          .pollInterval(Duration.ofMillis(10))
+          .until(() -> WebAsyncUtils.getAsyncManager(webRequest).hasConcurrentResult());
+      assertThat(WebAsyncUtils.getAsyncManager(webRequest).getConcurrentResult())
+          .isInstanceOf(NoClassDefFoundError.class);
+      assertThat(log.events()).hasSize(1);
+      assertThat(log.events().get(0).getLevel()).isEqualTo(Level.ERROR);
+    }
+  }
+
   @Nested
   @DisplayName("Timeout Configuration Tests")
   class TimeoutConfigurationTests {
