@@ -191,9 +191,11 @@ tasks {
     description = "Run benchmarks with large chain/recursion depths for stress testing"
     workingDir = rootProject.projectDir
     commandLine(
-      if (System.getProperty("os.name").lowercase().contains("windows")) "gradlew.bat" else "./gradlew",
-      ":hkj-benchmarks:jmh",
-      "-PbenchmarkMode=long"
+      listOf(
+        if (System.getProperty("os.name").lowercase().contains("windows")) "gradlew.bat" else "./gradlew",
+        ":hkj-benchmarks:jmh",
+        "-PbenchmarkMode=long"
+      ) + listOfNotNull(scopeEngine?.let { "-PscopeEngine=$it" })
     )
     doFirst {
       println("Running LONG benchmarks (chainDepth=10000, recursionDepth=10000)")

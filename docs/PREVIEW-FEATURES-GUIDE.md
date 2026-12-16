@@ -81,7 +81,7 @@ Adding the module to a build is the whole opt-in. No code changes, and no config
 
 ### 4. A loud failure, and no silent fall-back
 
-An add-on on the path that cannot load is a mistake in the user's build: the wrong JDK, or a JVM without the flag. Falling back to the default would hide it, and the user would run an engine they did not choose. `Engines`, beside the interface, chooses once, when the first group opens, and keeps a failure to load as its answer. An application that never forks never loads the add-on. With several providers on the path it takes the first. In detail:
+An add-on on the path that cannot load is a mistake in the user's build: the wrong JDK, or a JVM without the flag. Falling back to the default would hide it, and the user would run an engine they did not choose. `Engines`, beside the interface, chooses once, on the first request for an engine, and keeps a failure to load as its answer. Every `Scope.join()` makes that request before it forks, an empty one included, so an application that never opens a scope never loads the add-on. With several providers on the path it takes the first. In detail:
 
 - it loads through `ServiceLoader` from the class loader that holds `hkj-core`;
 - it catches `ServiceConfigurationError` and `LinkageError`, which is what a class of the wrong release or a missing flag throws;
@@ -103,7 +103,7 @@ The release number stays out of the Java module's name because `javac` warns abo
 
 ## The Build
 
-An add-on's own `build.gradle.kts` is the only place the flag appears. `hkj-structured-jdk25/build.gradle.kts` passes `--enable-preview` to its compile tasks, its tests and its Javadoc. The rest is in shared files:
+An add-on's own `build.gradle.kts` is the only place a compiler is given the flag: `hkj-structured-jdk25/build.gradle.kts` passes `--enable-preview` to its compile tasks, its tests and its Javadoc. The JVMs that run the add-on's engine take it as a run-time flag, from the `hkj-core` and `hkj-benchmarks` rows below. The rest is in shared files:
 
 | File | What to add |
 |---|---|
@@ -119,7 +119,7 @@ An add-on's own `build.gradle.kts` is the only place the flag appears. `hkj-stru
 | `.github/workflows/publish.yml` | The artefact, in the list a release prints |
 | `CONTRIBUTING.md` | The module, in the project structure list |
 
-Core stays free of the flag because nothing in it names a preview type. Do not add the flag to another module to make a test or an example compile. Code that needs the preview API goes in the add-on's own sources, as the book's `StructuredBook` example does in the add-on's test sources.
+Core stays free of the compiler flag because nothing in it names a preview type. Do not add the flag to another module's compile tasks to make a test or an example compile. Code that needs the preview API goes in the add-on's own sources, as the book's `StructuredBook` example does in the add-on's test sources.
 
 The whole build runs on JDK 25, and the names above say so: `testsTiedToJdk25`, and the check in `hkj-core/build.gradle.kts` that refuses the property on another JDK. An add-on for a later release needs a toolchain of its own, a skip set for its release, and a CI job on that JDK. Settle that design in an issue before writing the module.
 
@@ -197,7 +197,8 @@ Then, in this order:
 1. Check the final API against the contract. A final API often differs from its last preview, so run `ScopeEngineContractTest` on the new implementation before trusting it.
 2. Keep the default implementation while the minimum release is below that release. Delete it only when the minimum moves.
 3. Deprecate the add-on in one release, with a note that says what replaces it, and stop publishing it in the next. Its users are on one old JDK by definition, and the last version of it keeps working there.
-4. Rewrite the opt-in page as a note on which releases get which implementation, and add the Upgrading rows.
+4. Release the Gradle and Maven plugins that stop requesting the add-on no later than the release that stops publishing it. With `preview = true` they add it at their own version (`HKJPlugin.configure` and `HKJLifecycleParticipant.configureDependencies`), so a plugin that still asks for it would fail dependency resolution. Tell users who set `preview = true` what to change.
+5. Rewrite the opt-in page as a note on which releases get which implementation, and add the Upgrading rows.
 
 ## When a New JDK Ships
 
