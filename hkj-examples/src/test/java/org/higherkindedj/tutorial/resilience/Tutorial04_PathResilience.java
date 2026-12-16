@@ -53,7 +53,7 @@ import org.junit.jupiter.api.Test;
  *   <li>VTaskContext provides a simplified Layer 2 API with resilience built in
  * </ul>
  *
- * <p>Requirements: Java 25+ (virtual threads and structured concurrency)
+ * <p>Requirements: Java 25 or later
  *
  * <p>Replace each {@code answerRequired()} call with the correct code to make the tests pass.
  */

@@ -91,8 +91,20 @@ val coldStartBenchmarks = "\\.ColdStartBenchmark\\."
 // -Pjmh.benchmarkParameters.<name>=<values> sets a @Param, for both tasks
 val parameterPrefix = "jmh.benchmarkParameters."
 
-// The forks' JVM arguments, for both tasks: a fixed heap
-val forkJvmArgs = listOf("-Xms512M", "-Xmx512M")
+// -PscopeEngine=structured runs the benchmarks on the StructuredTaskScope engine, which needs JDK
+// 25 and the preview flag; with no property they run on the default engine, with none.
+val scopeEngine = providers.gradleProperty("scopeEngine").orNull
+require(scopeEngine == null || scopeEngine == "structured") {
+  "-PscopeEngine=$scopeEngine names no engine: give structured, or leave the property out"
+}
+val structuredEngine = scopeEngine == "structured"
+if (structuredEngine) {
+  dependencies { jmhRuntimeOnly(project(":hkj-structured-jdk25")) }
+}
+
+// The forks' JVM arguments, for both tasks: a fixed heap, and the flag the add-on's engine needs
+val forkJvmArgs =
+    listOf("-Xms512M", "-Xmx512M") + if (structuredEngine) listOf("--enable-preview") else listOf()
 
 jmh {
   // The plugin brings its own JMH for the bytecode generator; use the catalogue's, so the
@@ -179,9 +191,11 @@ tasks {
     description = "Run benchmarks with large chain/recursion depths for stress testing"
     workingDir = rootProject.projectDir
     commandLine(
-      if (System.getProperty("os.name").lowercase().contains("windows")) "gradlew.bat" else "./gradlew",
-      ":hkj-benchmarks:jmh",
-      "-PbenchmarkMode=long"
+      listOf(
+        if (System.getProperty("os.name").lowercase().contains("windows")) "gradlew.bat" else "./gradlew",
+        ":hkj-benchmarks:jmh",
+        "-PbenchmarkMode=long"
+      ) + listOfNotNull(scopeEngine?.let { "-PscopeEngine=$it" })
     )
     doFirst {
       println("Running LONG benchmarks (chainDepth=10000, recursionDepth=10000)")

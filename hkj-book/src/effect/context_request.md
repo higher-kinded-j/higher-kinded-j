@@ -209,7 +209,7 @@ public class ExternalServiceClient {
 │   │                                                             │    │
 │   │   ┌──────────────┐    ┌──────────────┐                      │    │
 │   │   │ Validate     │    │ Calculate    │   (forked tasks      │    │
-│   │   │ TRACE_ID=abc │    │ TRACE_ID=abc │    inherit context)  │    │
+│   │   │ TRACE_ID=abc │    │ TRACE_ID=abc │    see these keys)   │    │
 │   │   └──────────────┘    └──────────────┘                      │    │
 │   │                                                             │    │
 │   └─────────────────────┬───────────────────────────────────────┘    │

@@ -285,7 +285,7 @@ A wither knows only its own record. A change three records deep takes one wither
 
 Neither creates a value, so a lens can replace `@With`, never `@Builder`. A class built with Lombok gets lenses through [`@Wither` or `@ViaBuilder`](copy_strategies.md), with Lombok listed before `hkj-processor` ([Lombok setup](../tooling/manual_setup.md#lombok)).
 
-Java 25, which the library is built on today, has no wither in the language. [JEP 468](https://openjdk.org/jeps/468) proposes one: a `with` block that changes any components of one record through one constructor call. A block constructs once, as `Lens.paired` does, but it changes one record, so the street change nests three blocks where the composed lens is one call.
+Java 25, the lowest release the library runs on, has no wither in the language. [JEP 468](https://openjdk.org/jeps/468) proposes one: a `with` block that changes any components of one record through one constructor call. A block constructs once, as `Lens.paired` does, but it changes one record, so the street change nests three blocks where the composed lens is one call.
 
 ---
 

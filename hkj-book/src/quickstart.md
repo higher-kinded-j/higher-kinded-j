@@ -91,7 +91,7 @@ If your project cannot apply the HKJ Maven plugin, see [Manual Gradle and Maven 
 
 ## Simplify Imports with Module Import
 
-Java 23+ supports module import declarations ([JEP 511](https://openjdk.org/jeps/511)), which let you import all exported types from a module in a single line. Instead of importing individual packages:
+Java 25 has module import declarations ([JEP 511](https://openjdk.org/jeps/511)), which let you import all exported types from a module in a single line. Instead of importing individual packages:
 
 <!-- verify -->
 ```java

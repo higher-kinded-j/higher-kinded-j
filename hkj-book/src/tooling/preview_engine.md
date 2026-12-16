@@ -18,8 +18,8 @@ Java has a structured concurrency API of its own, `StructuredTaskScope`, which i
 
 | | The default engine | With `hkj-structured-jdk25` |
 |---|---|---|
-| Java release | 25 or later | 25 only |
-| `--enable-preview` | Not needed | Needed, at run time and for tests |
+| Java release | 25 or later | JDK 25 alone |
+| `--enable-preview` | Not needed | Needed at run time and for tests, and to compile code that names `StructuredJoiners` |
 | `ScopedValue` bindings a forked task sees | Those of [registered keys](../monads/context_scoped.md#which-threads-see-a-binding) | Every binding of the thread that forked it |
 | A `ScopeJoiner` in a `StructuredTaskScope` you open yourself | Not available | `StructuredJoiners.of(joiner)` |
 
@@ -58,7 +58,7 @@ Compiling and testing then need JDK 25, and the build stops with a message that 
 
 ## By Hand {#by-hand}
 
-Add the module beside `hkj-core`, at the same version, and pass the flag to each JVM that runs your code.
+Add the module beside `hkj-core`, at the same version, and pass the flag to each JVM that runs your code. On the module path its Java module is `org.higherkindedj.structured`.
 
 ```gradle
 // build.gradle.kts
@@ -129,6 +129,7 @@ A preview API can change from one release to the next, and this one did after JD
 - [Build Plugins](gradle_plugin.md#preview-engine): what `preview = true` adds in Gradle and in Maven
 - [Context](../monads/context_scoped.md#which-threads-see-a-binding): which bindings a forked task sees, and how to register a key
 - [Scope](../monads/vtask_scope.md#a-joiner-of-your-own): a `ScopeJoiner` in a `StructuredTaskScope` you open yourself
+- [Preview Features Guide](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/docs/PREVIEW-FEATURES-GUIDE.md): for contributors, how the library builds a feature on a preview API
 ~~~
 
 ---

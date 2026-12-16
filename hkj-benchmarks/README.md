@@ -279,6 +279,7 @@ This shows allocation rates and GC pressure.
 | `-Pjmh.timeOnIteration`, `-Pjmh.warmup` | `200ms` | The length of each measurement and warm-up iteration |
 | `-Pjmh.profilers` | none | JMH profilers, comma-separated, such as `gc` or `gc,stack` |
 | `-Pjmh.benchmarkParameters.<name>` | the `@Param` values | A `@Param`'s values, comma-separated, such as `-Pjmh.benchmarkParameters.chainDepth=1000` |
+| `-PscopeEngine=structured` | the default engine | Runs `Par`, `Scope` and the parallel stream benchmarks on the `StructuredTaskScope` engine of `hkj-structured-jdk25`. Needs JDK 25; the forks get `--enable-preview` |
 | `-PbenchmarkMode=long` | short | `chainDepth` and `recursionDepth` of 10000 |
 
 ### Run the Cold-Start Benchmarks

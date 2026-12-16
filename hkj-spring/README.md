@@ -605,7 +605,7 @@ class UserControllerTest {
 
 ## Requirements
 
-- Java 25, the release Higher-Kinded-J is built on today
+- Java 25 or later, with no preview flag
 - Spring Boot 4.1.0+
 - For `hkj-spring-boot-openapi` only: springdoc-openapi, built and tested on 3.2.0 with Spring Boot 4.1 today
 - For `hkj-spring-boot-thymeleaf` only: Thymeleaf's Spring integration, through `spring-boot-starter-thymeleaf`

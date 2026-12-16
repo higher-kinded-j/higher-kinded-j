@@ -399,7 +399,7 @@ Update `build.gradle`:
 ```gradle
     java {
         toolchain {
-            languageVersion.set(JavaLanguageVersion.of(25))
+            languageVersion.set(JavaLanguageVersion.of(25))  // or the later release you build on
         }
     }
 ```

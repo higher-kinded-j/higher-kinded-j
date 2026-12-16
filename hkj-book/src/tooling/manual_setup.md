@@ -8,7 +8,7 @@
 
 Most projects should use the [HKJ build plugin](gradle_plugin.md): a single line replaces all the boilerplate below. This page documents the full manual configuration for the projects that cannot use the plugin (constrained environments, in-house build frameworks, or plugins that conflict with the HKJ plugin). If the plugin is an option for you, start there instead.
 
-Both configurations on this page set the release to **25**, the lowest the library runs on; a later release works as well. Neither needs a preview flag. To run `Par` and `Scope` on JDK 25's preview `StructuredTaskScope`, see [Preview Features (Opt-In)](preview_engine.md#by-hand). A Maven build that sets neither a release nor a source compiles at Java 8, where the mapping processors [refuse every spec](../mapping/rules.md#java-level).
+The Gradle configuration on this page asks for a JDK **25** toolchain, and the Maven one sets the release to **25**. That is the lowest release the library runs on. A later one works as well: raise the number. Neither needs a preview flag. To run `Par` and `Scope` on JDK 25's preview `StructuredTaskScope`, see [Preview Features (Opt-In)](preview_engine.md#by-hand). A Maven build that sets neither a release nor a source compiles at Java 8, where the mapping processors [refuse every spec](../mapping/rules.md#java-level).
 
 The Spring Boot starter, and the processor that generates `@HkjHttpClient` clients, are not covered here: [Declarative HTTP Clients](../spring/declarative_http_clients.md#step-1-add-the-starter) shows both, for Gradle and Maven.
 

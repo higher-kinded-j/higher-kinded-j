@@ -120,7 +120,7 @@ The project is organised into several modules:
 * **hkj-checker** -- Javac compiler plugin that explains rejected Path chain steps and reports mistakes javac accepts
 * **hkj-bom** -- Bill of Materials that aligns the versions of the core library, `hkj-test` and the Spring starter
 * **hkj-test** -- AssertJ assertion helpers for HKJ types (test-scope dependency)
-* **hkj-structured-jdk25** -- Opt-in: runs `Par` and `Scope` on JDK 25's preview `StructuredTaskScope`; the one module built with `--enable-preview`
+* **hkj-structured-jdk25** -- Opt-in: runs `Par` and `Scope` on JDK 25's preview `StructuredTaskScope`; the one module built with `--enable-preview`. [PREVIEW-FEATURES-GUIDE.md](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/docs/PREVIEW-FEATURES-GUIDE.md) says how to build a feature on a preview API without tying the library to one JDK
 * **plugins/hkj-gradle-plugin** -- Gradle plugin for one-line project setup
 * **plugins/hkj-maven-plugin** -- Maven plugin for automated build configuration
 * **hkj-spring** -- Spring Boot integration (autoconfigure, starter, example)
