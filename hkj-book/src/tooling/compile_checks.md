@@ -67,7 +67,7 @@ error javac reports, so its severity only labels the line.
 | `effect-composition` | `Interpreters.combine()` called with an unsupported arity | error | Companion |
 | `transformer-missing-monad` | Zero-arg construction of `EitherT`/`OptionalT`/`MaybeT`/`ReaderT`/`StateT`/`WriterTMonad` (the outer `Monad<F>`, and `Monoid<W>` for WriterT, is required) | error | Companion |
 | `free-switch-exhaustive` | A `switch` over `Free` matching `Pure`/`Suspend`/`FlatMapped` but missing `HandleError`/`Ap` | error | Companion |
-| `discarded-effect` | A **deferred** Path or a `VTask` built and dropped as a bare statement. Calls such as `ref.set(7)` build a task whose work waits until it runs | error | No: sole signal |
+| `discarded-effect` | A **deferred** Path or a `VTask` built and dropped as a bare statement, or in an expression-bodied `void` lambda or method reference whose SAM declares no `throws` clause | error | No: sole signal |
 | `error-type-mismatch` | A step of an `EitherPath`, `ValidationPath`, `VResultPath` or `EitherOrBothPath` chain that fails with an error the chain does not carry. It names the supertype to type the chain on and where, or says to map the step's error | **warn** | Companion |
 | `kind-value-narrow` | `.value()` on a bare `Kind` (it is on the concrete transformer; narrow first) | error | Companion |
 | `witness-arity` | A higher-kinded witness (type parameter or class) not `WitnessArity`-bounded, used as `Kind`/`Kind2`/`Monad`/`Functor`/`Applicative` | error | Companion |
@@ -96,6 +96,16 @@ sealed capability over `IOPath`, `VTaskPath`, `VResultPath`,
 `TrampolinePath`, `FreePath` and `FreeApPath`. `CompletableFuturePath` is excluded —
 its future is already in flight — and so is `GenericPath`, whose
 laziness depends on the `F` it wraps.
+
+It also checks expression-bodied lambdas and method references targeting a `void`
+functional interface with no `throws` clause, including inherited SAMs such as a
+custom `Consumer` subinterface. Calls returning an enclosing class or interface
+type parameter (such as `unsafeRun()`, `Supplier.get()`, `CompletableFuture.join()`,
+and `Function.apply()`) are skipped so readers are not flagged. Block-bodied
+lambdas are checked statement by statement, and `throws`-declaring targets such as
+`ThrowingCallable` are skipped. A custom assertion helper taking `Runnable` has no
+`throws` clause and is flagged, so suppress with `@SuppressWarnings("discarded-effect")`
+or declare `throws Throwable`.
 ~~~
 
 ~~~admonish info title="Generated sources are not checked"
@@ -271,7 +281,9 @@ better to miss a real mistake than to report a false one. When a type
 cannot be resolved (type variables, wildcards, a method reference
 the check does not read, indirect construction, runtime polymorphism)
 the check is **skipped silently**. The library's runtime checks remain the safety net for
-anything the compiler cannot see.
+anything the compiler cannot see. Under `discarded-effect`, a custom
+`Runnable` assertion helper is an accepted false positive, because `Runnable.run()`
+matches side-effect runners by signature.
 
 ~~~admonish info title="Key Takeaways"
 * The checker catches 13 classes of HKJ mistake at compile time,

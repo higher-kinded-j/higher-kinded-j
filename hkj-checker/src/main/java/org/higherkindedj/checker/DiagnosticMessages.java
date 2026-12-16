@@ -170,6 +170,32 @@ public final class DiagnosticMessages {
   }
 
   /**
+   * Formats the diagnostic for a deferred effect built inside a void-returning callback or method
+   * reference and dropped when the callback returns.
+   *
+   * <p>A {@code Deferred} path or {@code VTask} produced by an expression-bodied lambda or method
+   * reference whose target functional interface method returns {@code void} (such as {@code
+   * Consumer.accept} or {@code Runnable.run}) is never returned to a caller and never runs.
+   *
+   * @param typeName the discarded effect's simple type name (e.g. "VTask")
+   * @param targetMethod the target functional interface and method name (e.g. "Consumer.accept")
+   * @return a formatted error message
+   */
+  public static String discardedEffectInVoidCallback(String typeName, String targetMethod) {
+    String body =
+        String.format(
+            Locale.ROOT,
+            "This %s is built but never used: it describes work that has not run. "
+                + "%s returns nothing, so the %s is dropped. "
+                + "Run it where it is built (e.g. unsafeRun() or runSafe(), run() on a "
+                + "VTask, or an interpreter), or build one from them all and run that.",
+            typeName,
+            targetMethod,
+            typeName);
+    return withDocLink(body, "effect/capabilities.html#discarded-effect");
+  }
+
+  /**
    * Formats the note for a step whose error shares a supertype with a chain typed too narrowly: the
    * fix is to type the chain on the supertype where it is typed.
    *
