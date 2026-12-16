@@ -150,9 +150,9 @@ Report r = pipeline.generateReport(req).unsafeRun(); // executes here
 
 ### Parallel Intent
 
-`zipWith` on IOPath declares independence and runs its paths in order; `parZipWith` and
-`PathOps.parZip3` run them at once, each on a virtual thread:
-`users.zipWith3(products, orders, CombinedData::new)`
+`zipWith` on IOPath declares independence and runs its paths in order:
+`users.zipWith3(products, orders, CombinedData::new)`. `parZipWith` and `PathOps.parZip3` run them
+at once, each on a virtual thread.
 
 | Method | Returns | Behaviour |
 |--------|---------|----------|

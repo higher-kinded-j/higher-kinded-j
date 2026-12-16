@@ -172,7 +172,7 @@ IOPath<String> fetchB = Path.io(() -> callServiceB());
 // Run in parallel, combine results
 IOPath<String> combined = fetchA.parZipWith(fetchB, (a, b) -> a + b);
 
-// Race: first to complete wins
+// Race: first to complete wins, even a failure
 IOPath<String> fastest = fetchA.race(fetchB);
 
 // Run many in parallel

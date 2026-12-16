@@ -75,7 +75,7 @@ When both fail, which failure arrives first depends on timing. `zipWith` runs th
 
 ## IOPath and IdPath
 
-IO computations can also be combined with `par()`, which runs them one after the other. To run `IOPath`s at once, use [`parZipWith`](advanced_topics.md#parzipwith-binary-parallelism) or `PathOps.parZip3`:
+IO computations can also be combined with `par()`, which runs them one after the other:
 
 <!-- verify -->
 ```java
@@ -85,6 +85,8 @@ IOPath<String> result =
 
 String value = result.unsafeRun();  // "hello world"
 ```
+
+To run `IOPath`s at once, use [`parZipWith`](advanced_topics.md#parzipwith-binary-parallelism) or `PathOps.parZip3`.
 
 IdPath uses `Id.of()` to wrap pure values; there is no effect to parallelise, but `par()` still expresses structural independence:
 

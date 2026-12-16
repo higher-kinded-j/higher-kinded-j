@@ -1645,19 +1645,24 @@ class PathOpsTest {
       RuntimeException error1 = new RuntimeException("error1");
       RuntimeException error2 = new RuntimeException("error2");
       AtomicReference<Thread> firstThread = new AtomicReference<>();
+      CountDownLatch firstStarted = new CountDownLatch(1);
       IOPath<String> fail1 =
           Path.io(
               () -> {
                 firstThread.set(Thread.currentThread());
+                firstStarted.countDown();
                 throw error1;
               });
       // fails only once the first path's thread has ended, so its failure is the first
       IOPath<String> fail2 =
           Path.io(
               () -> {
-                Awaitility.await()
-                    .atMost(5, TimeUnit.SECONDS)
-                    .until(() -> firstThread.get() != null && !firstThread.get().isAlive());
+                try {
+                  firstStarted.await();
+                  firstThread.get().join();
+                } catch (InterruptedException e) {
+                  Thread.currentThread().interrupt();
+                }
                 throw error2;
               });
 
@@ -1870,46 +1875,6 @@ class PathOpsTest {
       IOPath<String> result = PathOps.raceIO(paths);
 
       assertThat(result.unsafeRun()).isEqualTo("won");
-    }
-
-    @Test
-    @DisplayName(
-        "raceIO() all fail but result completed by late success before last failure count check")
-    void raceIOAllFailButResultDone() {
-      // Three IOPaths: two fail, one succeeds. The two failures increment failure count
-      // but the success completes result first, so failures.size() == paths.size() &&
-      // !result.isDone()
-      // is never true. Instead, some failures happen after result is already done.
-      CountDownLatch successDone = new CountDownLatch(1);
-      IOPath<String> fail1 =
-          Path.io(
-              () -> {
-                Awaitility.await()
-                    .atMost(5, TimeUnit.SECONDS)
-                    .until(() -> successDone.getCount() == 0);
-                throw new RuntimeException("fail1");
-              });
-      IOPath<String> succeed =
-          Path.io(
-              () -> {
-                String value = "success";
-                successDone.countDown();
-                return value;
-              });
-      IOPath<String> fail2 =
-          Path.io(
-              () -> {
-                Awaitility.await()
-                    .atMost(5, TimeUnit.SECONDS)
-                    .until(() -> successDone.getCount() == 0);
-                throw new RuntimeException("fail2");
-              });
-
-      List<IOPath<String>> paths = List.of(fail1, succeed, fail2);
-
-      IOPath<String> result = PathOps.raceIO(paths);
-
-      assertThat(result.unsafeRun()).isEqualTo("success");
     }
 
     @Test

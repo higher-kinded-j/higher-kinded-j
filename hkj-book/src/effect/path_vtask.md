@@ -446,7 +446,7 @@ See [Benchmarks & Performance](../benchmarks.md) for full details, comparison be
 - [Structured Concurrency](../monads/vtask_scope.md) - Scope and ScopeJoiner for task coordination
 - [Resource Management](../monads/vtask_resource.md) - Bracket pattern for safe resource handling
 - [Shared State](../monads/vtask_shared_state.md) - `Ref`, `Promise` and `memoize()` for state that tasks share
-- [IOPath](path_io.md) - Platform thread-based effect path for single-threaded scenarios
+- [IOPath](path_io.md) - The synchronous effect path, run on the calling thread
 - [Composition Patterns](composition.md) - More composition techniques applicable to all Path types
 - [Patterns and Recipes](patterns.md) - Resilience and resource patterns
 ~~~

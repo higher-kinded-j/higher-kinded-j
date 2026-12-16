@@ -683,10 +683,12 @@ bridge the empty case to a value with
 | A and B independent, need both | `parZipWith` |
 | 3-4 independent operations | `parZip3`, `parZip4` |
 | List of independent operations | `parSequenceIO` |
-| Want fastest of alternatives | `race`, `raceIO` |
+| Want the first to finish, even a failure | `race` |
+| Want the first success of alternatives | `raceIO` |
 
-The wrong choice doesn't break correctness, just performance. When in doubt,
-prefer sequential; parallelise when profiling shows it matters.
+A forked step sees no plain `ThreadLocal`, and the first failure interrupts the
+others partway through. When in doubt, prefer sequential; parallelise when
+profiling shows it matters.
 
 ---
 
@@ -850,7 +852,8 @@ The connection is acquired once; the query is retried within that connection.
 | Parallel binary | `parZipWith` | Two independent computations |
 | Parallel n-ary | `parZip3`, `parZip4` | 3-4 independent computations |
 | Parallel list | `parSequenceIO` | Dynamic number of computations |
-| First-to-finish | `race`, `raceIO` | Redundant sources, timeouts |
+| First to finish | `race` | Redundant sources, even a failure |
+| First success | `raceIO` | Redundant sources |
 | Retry with backoff | `RetryPolicy`, `withRetry` | Transient failures |
 
 These patterns are the fragments Stephenson described: individually useful,

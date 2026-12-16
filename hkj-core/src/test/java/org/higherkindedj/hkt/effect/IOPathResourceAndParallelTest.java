@@ -816,6 +816,7 @@ class IOPathResourceAndParallelTest {
     }
 
     @Test
+    @Timeout(value = 10, unit = TimeUnit.SECONDS)
     @DisplayName("race() handles thread interruption, cancelling its paths")
     void raceHandlesThreadInterruption() throws InterruptedException {
       CountDownLatch operationStarted = new CountDownLatch(1);
@@ -857,7 +858,6 @@ class IOPathResourceAndParallelTest {
               () -> {
                 try {
                   operationStarted.await();
-                  Thread.sleep(50); // Give time for race to start waiting
                   testThread.interrupt();
                 } catch (InterruptedException e) {
                   Thread.currentThread().interrupt();
@@ -1005,6 +1005,7 @@ class IOPathResourceAndParallelTest {
     }
 
     @Test
+    @Timeout(value = 10, unit = TimeUnit.SECONDS)
     @DisplayName("parZip3() handles thread interruption, cancelling its paths")
     void parZip3HandlesThreadInterruption() throws InterruptedException {
       CountDownLatch operationStarted = new CountDownLatch(1);
@@ -1055,7 +1056,6 @@ class IOPathResourceAndParallelTest {
               () -> {
                 try {
                   operationStarted.await();
-                  Thread.sleep(50);
                   testThread.interrupt();
                 } catch (InterruptedException e) {
                   Thread.currentThread().interrupt();
@@ -1108,6 +1108,7 @@ class IOPathResourceAndParallelTest {
     }
 
     @Test
+    @Timeout(value = 10, unit = TimeUnit.SECONDS)
     @DisplayName("parZip4() handles thread interruption, cancelling its paths")
     void parZip4HandlesThreadInterruption() throws InterruptedException {
       CountDownLatch operationStarted = new CountDownLatch(1);
@@ -1170,7 +1171,6 @@ class IOPathResourceAndParallelTest {
               () -> {
                 try {
                   operationStarted.await();
-                  Thread.sleep(50);
                   testThread.interrupt();
                 } catch (InterruptedException e) {
                   Thread.currentThread().interrupt();
@@ -1305,6 +1305,7 @@ class IOPathResourceAndParallelTest {
     }
 
     @Test
+    @Timeout(value = 10, unit = TimeUnit.SECONDS)
     @DisplayName("raceIO() handles thread interruption, cancelling its paths")
     void raceIOHandlesThreadInterruption() throws InterruptedException {
       CountDownLatch operationStarted = new CountDownLatch(1);
@@ -1344,7 +1345,6 @@ class IOPathResourceAndParallelTest {
               () -> {
                 try {
                   operationStarted.await();
-                  Thread.sleep(50);
                   testThread.interrupt();
                 } catch (InterruptedException e) {
                   Thread.currentThread().interrupt();
@@ -1396,7 +1396,7 @@ class IOPathResourceAndParallelTest {
 
       IOPath<Integer> result =
           waitingToBeCancelled(started, cancelled)
-              .parZipWith(failingOnce(started, failure), Integer::sum);
+              .parZipWith(failingWhenStarted(started, failure), Integer::sum);
 
       assertThatThrownBy(result::unsafeRun).isSameAs(failure);
       assertThat(cancelled.getCount()).isZero();
@@ -1424,7 +1424,7 @@ class IOPathResourceAndParallelTest {
       CountDownLatch cancelled = new CountDownLatch(1);
 
       IOPath<Integer> result =
-          waitingToBeCancelled(started, cancelled).race(succeedingOnce(started, 7));
+          waitingToBeCancelled(started, cancelled).race(succeedingWhenStarted(started, 7));
 
       assertThat(result.unsafeRun()).isEqualTo(7);
       assertThat(cancelled.getCount()).isZero();
@@ -1443,7 +1443,7 @@ class IOPathResourceAndParallelTest {
           PathOps.parSequenceIO(
               List.of(
                   waitingToBeCancelled(listStarted, listCancelled),
-                  failingOnce(listStarted, failure),
+                  failingWhenStarted(listStarted, failure),
                   waitingToBeCancelled(listStarted, listCancelled)));
 
       CountDownLatch threeStarted = new CountDownLatch(2);
@@ -1452,14 +1452,14 @@ class IOPathResourceAndParallelTest {
           PathOps.parZip3(
               waitingToBeCancelled(threeStarted, threeCancelled),
               waitingToBeCancelled(threeStarted, threeCancelled),
-              failingOnce(threeStarted, failure),
+              failingWhenStarted(threeStarted, failure),
               (a, b, c) -> a + b + c);
 
       CountDownLatch fourStarted = new CountDownLatch(3);
       CountDownLatch fourCancelled = new CountDownLatch(3);
       IOPath<Integer> four =
           PathOps.parZip4(
-              failingOnce(fourStarted, failure),
+              failingWhenStarted(fourStarted, failure),
               waitingToBeCancelled(fourStarted, fourCancelled),
               waitingToBeCancelled(fourStarted, fourCancelled),
               waitingToBeCancelled(fourStarted, fourCancelled),
@@ -1484,7 +1484,7 @@ class IOPathResourceAndParallelTest {
           PathOps.raceIO(
               List.of(
                   waitingToBeCancelled(started, cancelled),
-                  succeedingOnce(started, 7),
+                  succeedingWhenStarted(started, 7),
                   waitingToBeCancelled(started, cancelled)));
 
       assertThat(result.unsafeRun()).isEqualTo(7);
@@ -1508,7 +1508,8 @@ class IOPathResourceAndParallelTest {
     }
 
     /** A path that fails once the others have started. */
-    static IOPath<Integer> failingOnce(CountDownLatch othersStarted, RuntimeException failure) {
+    static IOPath<Integer> failingWhenStarted(
+        CountDownLatch othersStarted, RuntimeException failure) {
       return Path.io(
           () -> {
             awaitUninterruptibly(othersStarted);
@@ -1517,7 +1518,7 @@ class IOPathResourceAndParallelTest {
     }
 
     /** A path that succeeds once the others have started. */
-    static IOPath<Integer> succeedingOnce(CountDownLatch othersStarted, int value) {
+    static IOPath<Integer> succeedingWhenStarted(CountDownLatch othersStarted, int value) {
       return Path.io(
           () -> {
             awaitUninterruptibly(othersStarted);
