@@ -90,7 +90,8 @@ public abstract sealed class SagaSteps<A> permits SagaBuilder, SagaBuilder.Start
     Objects.requireNonNull(compensate, "compensate must not be null");
 
     Saga<B> newSaga =
-        saga.andThen(prevResult -> Saga.namedStepSync(name, action.apply(prevResult), compensate));
+        saga.andThen(
+            prevResult -> Saga.namedStepSync(name, madeFrom(action, prevResult), compensate));
     return new SagaBuilder<>(newSaga);
   }
 
@@ -111,7 +112,7 @@ public abstract sealed class SagaSteps<A> permits SagaBuilder, SagaBuilder.Start
     Objects.requireNonNull(compensate, "compensate must not be null");
 
     Saga<B> newSaga =
-        saga.andThen(prevResult -> Saga.namedStep(name, action.apply(prevResult), compensate));
+        saga.andThen(prevResult -> Saga.namedStep(name, madeFrom(action, prevResult), compensate));
     return new SagaBuilder<>(newSaga);
   }
 
@@ -131,7 +132,17 @@ public abstract sealed class SagaSteps<A> permits SagaBuilder, SagaBuilder.Start
     Saga<B> newSaga =
         saga.andThen(
             prevResult ->
-                Saga.namedStep(name, action.apply(prevResult), _ -> VTask.succeed(Unit.INSTANCE)));
+                Saga.namedStep(
+                    name, madeFrom(action, prevResult), _ -> VTask.succeed(Unit.INSTANCE)));
     return new SagaBuilder<>(newSaga);
+  }
+
+  /**
+   * The action of a step that a function makes from the previous result. The function runs as the
+   * step starts, so a throw from it, or a null, fails this step under its own name.
+   */
+  private static <P, B> VTask<B> madeFrom(Function<P, VTask<B>> action, P previous) {
+    return () ->
+        Objects.requireNonNull(action.apply(previous), "action must not return null").run();
   }
 }
