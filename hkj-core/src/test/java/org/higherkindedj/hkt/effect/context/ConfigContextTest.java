@@ -4,6 +4,9 @@ package org.higherkindedj.hkt.effect.context;
 
 import static org.assertj.core.api.Assertions.*;
 
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Function;
 import org.higherkindedj.hkt.io.IOKind;
@@ -301,6 +304,46 @@ class ConfigContextTest {
   }
 
   @Nested
+  @DisplayName("Long Chains")
+  class LongChainTests {
+
+    // Far deeper than the default thread stack holds when each step nests the run before it
+    private static final int DEPTH = 100_000;
+
+    @Test
+    @DisplayName("a hundred thousand map() calls run on a platform thread")
+    void deepMapRuns() throws Exception {
+      Integer result =
+          onPlatformThread(
+              () -> {
+                ConfigContext<IOKind.Witness, AppConfig, Integer> ctx = ConfigContext.pure(0);
+                for (int i = 0; i < DEPTH; i++) {
+                  ctx = ctx.map(x -> x + 1);
+                }
+                return ctx.runWithSync(TEST_CONFIG);
+              });
+
+      assertThat(result).isEqualTo(DEPTH);
+    }
+
+    @Test
+    @DisplayName("a hundred thousand via() calls run on a platform thread")
+    void deepViaRuns() throws Exception {
+      Integer result =
+          onPlatformThread(
+              () -> {
+                ConfigContext<IOKind.Witness, AppConfig, Integer> ctx = ConfigContext.pure(0);
+                for (int i = 0; i < DEPTH; i++) {
+                  ctx = ctx.via(x -> ConfigContext.io(config -> x + 1));
+                }
+                return ctx.runWithSync(TEST_CONFIG);
+              });
+
+      assertThat(result).isEqualTo(DEPTH);
+    }
+  }
+
+  @Nested
   @DisplayName("Execution Methods")
   class ExecutionMethodsTests {
 
@@ -362,5 +405,12 @@ class ConfigContextTest {
 
       assertThat(ctx.toString()).contains("ConfigContext");
     }
+  }
+
+  private static <A> A onPlatformThread(Callable<A> action)
+      throws InterruptedException, ExecutionException {
+    FutureTask<A> result = new FutureTask<>(action);
+    Thread.ofPlatform().start(result).join();
+    return result.get();
   }
 }

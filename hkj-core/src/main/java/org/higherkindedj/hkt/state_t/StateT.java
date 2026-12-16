@@ -28,6 +28,14 @@ import org.higherkindedj.hkt.util.validation.Validation;
  * {@link StateTMonad} for sequencing, and to {@link #evalStateT(Object, Monad)} and {@link
  * #execStateT(Object, Monad)} for projecting a result.
  *
+ * <p>A chain built with {@link StateTMonad}'s {@code map}, {@code flatMap} and {@code ap}, and with
+ * {@link #mapT}, runs in one loop when {@link #runStateT(Object)} is called, so a chain of any
+ * length does not overflow the stack. Each state function in it is called when, and as often as, a
+ * nested call would call it. The argument side of an {@code ap}, and the {@code StateT} a {@code
+ * flatMap} function returns, need the state left before them, so they still run inside the outer
+ * monad's {@code flatMap}. A state function you write yourself is a plain step: the loop calls it
+ * as it is.
+ *
  * @param <S> The type of the state.
  * @param <F> The higher-kinded type witness for the underlying monad.
  * @param <A> The type of the value produced by the computation.
@@ -141,6 +149,6 @@ public record StateT<S, F extends WitnessArity<TypeArity.Unary>, A>(
   public <G extends WitnessArity<TypeArity.Unary>> StateT<S, G, A> mapT(
       Function<Kind<F, StateTuple<S, A>>, Kind<G, StateTuple<S, A>>> f) {
     Validation.function().require(f, "f", MAP_T);
-    return StateT.create(s -> f.apply(this.runStateTFn().apply(s)));
+    return new StateT<>(new StateTStep.Transformed<>(runStateTFn, f));
   }
 }

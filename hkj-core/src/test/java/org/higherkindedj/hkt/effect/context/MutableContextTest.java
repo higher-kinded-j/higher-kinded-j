@@ -4,6 +4,9 @@ package org.higherkindedj.hkt.effect.context;
 
 import static org.assertj.core.api.Assertions.*;
 
+import java.util.concurrent.Callable;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
 import org.higherkindedj.hkt.Unit;
 import org.higherkindedj.hkt.io.IOKind;
 import org.higherkindedj.hkt.state.StateTuple;
@@ -216,6 +219,50 @@ class MutableContextTest {
   }
 
   @Nested
+  @DisplayName("Long Chains")
+  class LongChainTests {
+
+    // Far deeper than the default thread stack holds when each step nests the run before it
+    private static final int DEPTH = 100_000;
+
+    @Test
+    @DisplayName("a hundred thousand map() calls run on a platform thread")
+    void deepMapRuns() throws Exception {
+      Integer result =
+          onPlatformThread(
+              () -> {
+                MutableContext<IOKind.Witness, Counter, Integer> ctx = MutableContext.pure(0);
+                for (int i = 0; i < DEPTH; i++) {
+                  ctx = ctx.map(x -> x + 1);
+                }
+                return ctx.evalWith(INITIAL_STATE).unsafeRun();
+              });
+
+      assertThat(result).isEqualTo(DEPTH);
+    }
+
+    @Test
+    @DisplayName("a hundred thousand via() calls run on a platform thread, threading the state")
+    void deepViaRuns() throws Exception {
+      StateTuple<Counter, Integer> result =
+          onPlatformThread(
+              () -> {
+                MutableContext<IOKind.Witness, Counter, Integer> ctx = MutableContext.pure(0);
+                for (int i = 0; i < DEPTH; i++) {
+                  ctx =
+                      ctx.via(
+                          x ->
+                              MutableContext.io(
+                                  s -> StateTuple.of(new Counter(s.count() + 1), x + 1)));
+                }
+                return ctx.runWith(INITIAL_STATE).unsafeRun();
+              });
+
+      assertThat(result).isEqualTo(StateTuple.of(new Counter(DEPTH), DEPTH));
+    }
+  }
+
+  @Nested
   @DisplayName("Execution Methods")
   class ExecutionMethodsTests {
 
@@ -286,5 +333,12 @@ class MutableContextTest {
 
       assertThat(ctx.toString()).contains("MutableContext");
     }
+  }
+
+  private static <A> A onPlatformThread(Callable<A> action)
+      throws InterruptedException, ExecutionException {
+    FutureTask<A> result = new FutureTask<>(action);
+    Thread.ofPlatform().start(result).join();
+    return result.get();
   }
 }
