@@ -539,8 +539,8 @@ Path.ioRunnable(() -> log.info("Order placed")).unsafeRun();  // logged now
 ```
 
 Assigning the Path to a variable also quiets the check, but the work still
-waits for something to run it. So does `run()` on an `IOPath` or a
-`VTaskPath`, which returns the underlying `IO` or `VTask` without running it.
+waits for something to run it. So does `run()` on an `IOPath`, which returns
+the underlying `IO` without running it.
 
 Each deferred Path runs this way:
 
