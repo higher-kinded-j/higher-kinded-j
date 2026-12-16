@@ -28,6 +28,7 @@ import java.util.concurrent.Executor;
 import org.higherkindedj.hkt.Applicative;
 import org.higherkindedj.hkt.Semigroups;
 import org.higherkindedj.hkt.Unit;
+import org.higherkindedj.hkt.context.RequestContext;
 import org.higherkindedj.hkt.effect.CompletableFuturePath;
 import org.higherkindedj.hkt.effect.EitherOrBothPath;
 import org.higherkindedj.hkt.effect.EitherPath;
@@ -58,6 +59,8 @@ import org.higherkindedj.spring.web.returnvalue.ErrorStatusResolver;
 import org.higherkindedj.spring.http.HttpHeaderCarrier;
 import org.higherkindedj.spring.http.HttpStatusCarrier;
 import org.junit.jupiter.api.Test;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -345,6 +348,8 @@ class Fixture {
   static <A> A sample() {
     throw new UnsupportedOperationException("a fixture value: snippets are compiled, not run");
   }
+
+  static final Logger log = LoggerFactory.getLogger("spring-boot-integration");
 
   static User findUser(String id) {
     return current;

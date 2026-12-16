@@ -25,7 +25,6 @@ import org.higherkindedj.hkt.resilience.CircuitBreaker;
 import org.higherkindedj.hkt.resilience.RetryPolicy;
 import org.higherkindedj.hkt.vtask.VTask;
 import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -287,45 +286,6 @@ class RequestCrossingTest {
   @DisplayName("work on a thread nothing carries the request to sees none of it")
   void seesNothing(String name, int pieces, Operator operator) {
     assertEachPieceSees(Seen.NOTHING, pieces, operator);
-  }
-
-  @Test
-  @DisplayName("a key read first, and bound around the run of the whole path, reaches all its work")
-  void bindsAroundTheRunOfTheWholePath() {
-    Work work = new Work();
-    VTaskPath<String> page =
-        work.vtask()
-            .zipWith(work.vtask(), (first, second) -> first + second)
-            .map(both -> work.get())
-            .withTimeout(LIMIT);
-
-    ScopedValue.where(RequestContext.TRACE_ID, "req-7")
-        .run(() -> carryingTheTraceId(page).runAsync().join());
-
-    assertThat(work.found).hasSize(3).containsOnly(Seen.REGISTERED_KEYS);
-  }
-
-  @Test
-  @DisplayName("a step chained after that binding runs outside it")
-  void aStepChainedAfterwardsSeesNothing() {
-    Work work = new Work();
-
-    ScopedValue.where(RequestContext.TRACE_ID, "req-7")
-        .run(
-            () ->
-                carryingTheTraceId(Path.vtaskPure("page"))
-                    .map(page -> work.get())
-                    .runAsync()
-                    .join());
-
-    assertThat(work.found).containsExactly(Seen.NOTHING);
-  }
-
-  /** The page's recipe for a path that runs on another thread. */
-  private static <A> VTaskPath<A> carryingTheTraceId(VTaskPath<A> path) {
-    String traceId = RequestContext.TRACE_ID.get();
-    return Path.vtaskPath(
-        () -> ScopedValue.where(RequestContext.TRACE_ID, traceId).call(path.run()::execute));
   }
 
   /** At least {@code pieces} pieces run, since a race may cancel its loser before it starts. */

@@ -822,28 +822,22 @@ On a thread of the last kind, `TRACE_ID.get()` throws a `NoSuchElementException`
 
 ### A controller that returns a path {#a-controller-that-returns-a-path}
 
-Spring runs a controller method on the request's thread, so the method sees what [a servlet filter](context_security.md#establishing-security-context) bound. When the method returns a `VTaskPath` or a `VStreamPath`, the [Spring Boot starter](../spring/spring_boot_integration.md) runs it on a thread of its own, where nothing is bound. No step of the path sees the request there, and nor does a timeout or a fork inside it.
-
-Read the keys in the method, and bind them again around the run of the whole path:
+Spring runs a controller method on the request's thread, so the method sees what [a servlet filter](context_security.md#establishing-security-context) bound. When the method returns a `VTaskPath` or a `VStreamPath`, the [Spring Boot starter](../spring/spring_boot_integration.md#the-requests-context) runs it on a thread of its own, and carries the registered keys onto that thread. So the path reads the request's trace id there:
 
 <!-- verify -->
 ```java
 @GetMapping("/orders/{id}")
 VTaskPath<Order> order(@PathVariable String id) {
-    // The method runs on the request's thread, where the filter's binding is in place
-    String traceId = RequestContext.TRACE_ID.get();
-    VTaskPath<Order> order = orderService.find(id);
-
-    // Every step of the path runs inside this binding
-    return Path.vtaskPath(() -> ScopedValue
-        .where(RequestContext.TRACE_ID, traceId)
-        .call(order.run()::execute));
+    // The steps of find read the trace id the filter bound
+    return orderService.find(id);
 }
 ```
 
-Build the whole path before you wrap it. A `map` or a `zipWith` chained onto the path this method returns runs outside the binding.
+[Register a key of your own](../monads/context_scoped.md#a-key-of-your-own), and the starter carries it too. It carries no plain `ThreadLocal`, so the logging MDC is empty in the path. [Bridging to SLF4J MDC](#bridging-to-slf4j-mdc) shows how to fill it from the keys inside a step.
 
-The starter runs a returned `IOPath` on the request's thread, so only its `detachOnCancel` and its parallel operators lose the request. For a task you detach with `detachOnCancel`, read the key before you detach it and bind it again inside it, as [Onto a thread that sees none](../monads/context_scoped.md#onto-a-thread-that-sees-none) shows.
+The starter runs a returned `IOPath` on the request's thread, where every binding and `ThreadLocal` is in place.
+
+An operator in the last row of the table still loses the request inside a returned path, and so do a `VStreamPath`'s `parEvalMapUnordered` and a `VStreamPar.merge`. Read the key in an earlier step, then bind it again in the work you give the operator, as [Onto a thread that sees none](../monads/context_scoped.md#onto-a-thread-that-sees-none) shows.
 
 ---
 

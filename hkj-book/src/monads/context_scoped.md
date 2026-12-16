@@ -140,6 +140,7 @@ The diagram shows the binding of a registered key, `TRACE_ID`, reaching every ta
 | `Scope`: `allSucceed`, `anySucceed`, `firstComplete`, `accumulating`, then `join`, with or without the scope's own `timeout` | Those of registered keys |
 | `VStreamPar.parEvalMap` | Those of registered keys |
 | `VTaskPath.zipWith`, `zipWith3`, `parZipWith` and `race`, and `ForPath.par` over `VTaskPath`s | Those of registered keys: each runs through `Par` |
+| A `VTaskPath` or `VStreamPath` a Spring controller returns | Those of registered keys: the [Spring Boot starter](../spring/spring_boot_integration.md#the-requests-context) carries them onto the thread it runs the path on |
 | `VTask.timeout` | Yes: it runs its task on the thread that runs the timeout |
 | `VTaskPath.timeout` and `withTimeout`, and `Resilience.builder(task).withTimeout(duration)` | Yes: they run the task through `VTask.timeout` |
 | `CircuitBreaker.protect`, and `VTaskPath.withCircuitBreaker` | Yes: each call runs under the breaker's `callTimeout`, through `VTask.timeout` |
@@ -162,7 +163,7 @@ The request and security contexts register their [pre-built keys](#pre-built-key
 
 A fork finds an unregistered key unbound, whatever the forking thread has bound. `get()` then throws, as `unregistered` shows, and `orElse` and `isBound()` take the unbound branch with no failure to warn you. So register every key a forked task reads.
 
-Some keys are not yours to register, such as a private one in another library. On JDK 25 the opt-in [`hkj-structured-jdk25` module](../tooling/preview_engine.md) forks through the JDK's own scope, where a fork sees every binding.
+Some keys are not yours to register, such as a private one in another library. On JDK 25 the opt-in [`hkj-structured-jdk25` module](../tooling/preview_engine.md) forks through the JDK's own scope, where a fork sees every binding of the thread that forks it. In a path that a Spring controller returns, that thread has the registered keys alone.
 
 ### Onto a thread that sees none {#onto-a-thread-that-sees-none}
 

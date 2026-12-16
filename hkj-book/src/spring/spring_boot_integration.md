@@ -589,7 +589,7 @@ public VTaskPath<User> getUser(@PathVariable String id) {
 **Response Handling:**
 The framework uses Spring's `DeferredResult`:
 1. Controller returns `VTaskPath`
-2. Framework calls `VTask.runAsync()` on a virtual thread
+2. Framework runs the task on a virtual thread, and carries [the request's context](#the-requests-context) onto it
 3. Result is wrapped in `DeferredResult` with configurable timeout
 4. When complete, result is converted to HTTP 200 with JSON body
 5. On failure, returns configured error status (default: 500)
@@ -626,6 +626,29 @@ public VTaskPath<EnrichedUser> getEnrichedUser(@PathVariable String id) {
 - Structured concurrency via `Scope` replaces `CompletableFuture.allOf()` with cancellation awareness
 - Simpler imperative code style: blocking is free on virtual threads
 
+#### The Request's Context {#the-requests-context}
+
+The path runs on a thread of its own, and the starter carries the request's registered `ScopedValue` keys onto it. Bind a key in a servlet filter, as [Establishing Security Context](../effect/context_security.md#establishing-security-context) does, and the path's steps read it:
+
+<!-- verify -->
+```java
+@GetMapping("/users/{id}/profile")
+public VTaskPath<Profile> getProfile(@PathVariable String id) {
+    return Path.vtask(() -> {
+        // Not the request's thread, but the filter's trace id is here
+        log.info("[{}] fetching profile {}", RequestContext.TRACE_ID.orElse("no trace"), id);
+        return fetchProfile(id);
+    });
+}
+```
+
+- **Who reads them:** every step, the work under a timeout, each task `Par` or `Scope` forks, and code that runs while the response is written, such as a serialiser.
+- **What loses them again:** work that an operator puts on a thread of its own, as `detachOnCancel` and a stream's `parEvalMapUnordered` do. [Which threads see a binding](../monads/context_scoped.md#which-threads-see-a-binding) lists these operators.
+- **Which keys cross:** the library's [`RequestContext`](../effect/context_request.md) and [`SecurityContext`](../effect/context_security.md) register theirs. [Register a key of your own](../monads/context_scoped.md#a-key-of-your-own) to carry it too. An unregistered key reads as unbound in the path, and the [`hkj-structured-jdk25` module](../tooling/preview_engine.md) does not change that.
+- **What does not cross:** a plain `ThreadLocal`, such as the logging MDC and, by default, Spring Security's `SecurityContextHolder`. Read what you need from one in the controller method, before you build the path. A lambda you give the path runs on the path's thread.
+
+The starter runs a returned `IOPath` or `FreePath` on the request's thread, so it sees every binding and every `ThreadLocal`. It carries nothing to a `CompletableFuturePath`, whose work starts before the method returns.
+
 ---
 
 ### 5. VStreamPath: SSE Streaming on Virtual Threads {#vstreampath-sse-streaming}
@@ -645,7 +668,7 @@ public VStreamPath<User> streamUsers() {
 
 **Response Handling:**
 1. Controller returns `VStreamPath`
-2. Framework starts a virtual thread to consume the stream
+2. Framework starts a virtual thread to consume the stream, and carries [the request's context](#the-requests-context) onto it
 3. Each element is written as an SSE `data:` event with JSON payload
 4. A completion event is sent when the stream ends
 5. On error, an SSE error event is sent
