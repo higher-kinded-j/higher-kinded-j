@@ -831,7 +831,7 @@ final class ForPathStepGenerator {
    */
   private static void appendParMethods(
       StringBuilder sb, PathTypeDescriptor desc, int n, boolean terminal) {
-    // par() requires at least N+2 target arity, so skip if we'd exceed 12
+    // par() requires at least N+2 target arity, so skip if we'd exceed MAX_ARITY
     for (int k = 2; k <= 4; k++) {
       int targetArity = n + k;
       if (targetArity > MAX_ARITY) break;

@@ -134,12 +134,7 @@ final class DefaultVTaskPath<A> implements VTaskPath<A> {
     @SuppressWarnings("unchecked")
     VTaskPath<B> typedOther = (VTaskPath<B>) otherVTask;
 
-    return new DefaultVTaskPath<>(
-        Par.map2(
-            this.run(),
-            typedOther.run(),
-            (a, b) ->
-                Objects.requireNonNull(combiner.apply(a, b), "combiner must not return null")));
+    return new DefaultVTaskPath<>(Par.map2(this.run(), typedOther.run(), combiner));
   }
 
   @Override

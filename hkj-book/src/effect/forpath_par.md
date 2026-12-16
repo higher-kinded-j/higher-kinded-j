@@ -52,7 +52,7 @@ String response = result.run().run();
 
 For two 50ms API calls, this means ~50ms total instead of ~100ms sequential.
 
-The first failure cancels the other paths, and `par()` ends once they have stopped. A forked path sees the caller's bindings of [registered `ScopedValue` keys](../monads/context_scoped.md#a-key-of-your-own), and no `ThreadLocal`. Bind a path that needs the calling thread with `.from()`.
+The first failure cancels the other paths, and `par()` ends once they have stopped. A forked path sees the caller's bindings of [registered `ScopedValue` keys](../monads/context_scoped.md#a-key-of-your-own), and no plain `ThreadLocal`. Bind a path that needs the calling thread with `.from()`.
 
 ## VResultPath: Typed Errors, Run at Once {#vresultpath-typed-errors-run-at-once}
 
