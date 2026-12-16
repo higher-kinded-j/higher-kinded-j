@@ -179,27 +179,26 @@ public class VStreamPathReturnValueHandler
 
     // The container calls this on a thread of its own, where a serialiser may read a key too, so it
     // runs with the keys taken here, on the request's thread
-    VTask<Unit> timingOut =
-        RequestKeys.carriedInto(
-            VTask.exec(
-                () -> {
-                  aborted.set(true);
-                  if (responseOwned.compareAndSet(false, true)) {
-                    try {
-                      response.setStatus(HttpStatus.GATEWAY_TIMEOUT.value());
-                      JsonResponses.setJsonContentType(response);
-                      Map<String, Object> body =
-                          Map.of("success", false, "error", "VStream request timed out");
-                      objectWriter.writeValue(response.getWriter(), body);
-                    } catch (Exception e) {
-                      log.error("Failed to write timeout response", e);
-                    }
-                  }
-                  // Settle the DeferredResult so Spring does not dispatch an
-                  // AsyncRequestTimeoutException onto the committed response.
-                  deferredResult.setResult(null);
-                }));
-    deferredResult.onTimeout(timingOut::run);
+    Runnable timingOut =
+        RequestKeys.answering(
+            () -> {
+              aborted.set(true);
+              if (responseOwned.compareAndSet(false, true)) {
+                try {
+                  response.setStatus(HttpStatus.GATEWAY_TIMEOUT.value());
+                  JsonResponses.setJsonContentType(response);
+                  Map<String, Object> body =
+                      Map.of("success", false, "error", "VStream request timed out");
+                  objectWriter.writeValue(response.getWriter(), body);
+                } catch (Exception e) {
+                  log.error("Failed to write timeout response", e);
+                }
+              }
+              // Settle the DeferredResult so Spring does not dispatch an
+              // AsyncRequestTimeoutException onto the committed response.
+              deferredResult.setResult(null);
+            });
+    deferredResult.onTimeout(timingOut);
     deferredResult.onCompletion(() -> aborted.set(true));
 
     int successStatus =
@@ -345,7 +344,20 @@ public class VStreamPathReturnValueHandler
                 }
               }
             });
-    Thread.ofVirtual().name("hkj-vstream-handler").start(RequestKeys.carriedInto(streaming)::run);
+    VTask<Unit> carriedStreaming = RequestKeys.carriedInto(streaming);
+    Thread.ofVirtual()
+        .name("hkj-vstream-handler")
+        .start(
+            () -> {
+              // Streaming answers the request and catches its own failures, so a failure here is
+              // the request's context failing to be set, or put back. The stream must not run
+              // without its context, so settle the request with the failure, which does nothing
+              // once the stream has answered it.
+              if (carriedStreaming.runSafe() instanceof Try.Failure<Unit>(Throwable cause)) {
+                log.error("Could not carry the request's context to the stream", cause);
+                deferredResult.setErrorResult(cause);
+              }
+            });
   }
 
   /**

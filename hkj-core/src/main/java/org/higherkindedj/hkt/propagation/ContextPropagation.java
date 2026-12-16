@@ -106,9 +106,11 @@ public final class ContextPropagation {
    * <p>The same as {@link #registerThreadLocal(Supplier, Consumer, Runnable)} with {@code
    * threadLocal::get}, {@code threadLocal::set} and {@code threadLocal::remove}. It suits a
    * thread-local with no initial value, whose value is immutable or safe to share, since each fork
-   * holds the very object the forking thread holds. For a thread-local with an initial value, or
-   * one that holds a mutable value, give the three functions instead, with a {@code read} that
-   * gives null when the thread holds nothing of its own and copies a mutable value.
+   * holds the very object the forking thread holds. Its {@code get} makes the initial value of a
+   * thread-local that has one, so that value is carried every time, and every fork shares it. For
+   * such a thread-local, or one that holds a mutable value, give the three functions instead, with
+   * a {@code read} that gives null while the value is still the initial one, such as an empty map,
+   * and copies a mutable value.
    *
    * <p>An {@link InheritableThreadLocal} needs no registering: a fork's thread inherits its value
    * when it starts.
@@ -131,8 +133,9 @@ public final class ContextPropagation {
    * <p>On the forking thread, at the moment of the fork, {@code read} gives the value; when it
    * gives null, the fork carries nothing for this registration. On the fork's thread, {@code read}
    * gives the value that thread holds, then {@code write} sets the forking thread's value before
-   * the task runs. When the task ends, however it ends, {@code write} puts back the value that
-   * thread held, or {@code clear} runs when it held none.
+   * the task runs. When the task ends, however it ends, {@code write} puts back what {@code read}
+   * gave on that thread, or {@code clear} runs when it gave null. A {@code write} that throws is
+   * taken to have set nothing: what it changed before it threw is not put back.
    *
    * <p>{@code read} must give null, not make a value, when the thread holds none. One that makes a
    * value, as Spring Security's {@code SecurityContextHolder.getContext} and the {@code get} of a
@@ -179,7 +182,8 @@ public final class ContextPropagation {
   /**
    * Gives a task that runs {@code task} with every registered key bound, and every registered
    * thread-local set, as the calling thread has them now. An engine calls this on the forking
-   * thread, and forks what it gives.
+   * thread, and forks what it gives. The values are read once, here, so each run of the task it
+   * gives sets the same objects.
    *
    * @param task the task a subtask is to run; must not be null
    * @param <U> the type of the task's result
@@ -195,9 +199,11 @@ public final class ContextPropagation {
         carrier = bound(carrier, key);
       }
     }
-    Callable<U> keyed = carrier == null ? task : bindingAround(carrier, task);
     CarriedValues values = CarriedValues.read(THREAD_LOCALS.get());
-    return values == null ? keyed : () -> values.around(keyed);
+    // The values are set inside the bindings, so a write or a clear sees the keys, as on an engine
+    // whose subtasks inherit the bindings
+    Callable<U> valued = values == null ? task : () -> values.around(task);
+    return carrier == null ? valued : bindingAround(carrier, valued);
   }
 
   private static <V> ScopedValue.Carrier bound(

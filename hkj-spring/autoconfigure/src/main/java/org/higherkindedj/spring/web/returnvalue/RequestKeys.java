@@ -3,9 +3,13 @@
 package org.higherkindedj.spring.web.returnvalue;
 
 import java.util.concurrent.Callable;
+import org.higherkindedj.hkt.Unit;
 import org.higherkindedj.hkt.propagation.ContextPropagation;
+import org.higherkindedj.hkt.trymonad.Try;
 import org.higherkindedj.hkt.vtask.VTask;
 import org.jspecify.annotations.NullMarked;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /**
  * Carries the request's context onto the thread a return-value handler starts for a deferred path.
@@ -24,6 +28,8 @@ import org.jspecify.annotations.NullMarked;
 @NullMarked
 final class RequestKeys {
 
+  private static final Logger log = LoggerFactory.getLogger(RequestKeys.class);
+
   private RequestKeys() {
     throw new UnsupportedOperationException("Utility class");
   }
@@ -41,5 +47,27 @@ final class RequestKeys {
     Callable<A> carried = ContextPropagation.carrying(work.asCallable());
     // Not VTask.of, whose own null check would describe this callable and not the task
     return carried::call;
+  }
+
+  /**
+   * Gives a step that answers the request, such as writing the response or its timeout, to run with
+   * the request's registered keys and thread-locals, as {@link #carriedInto} does. Should a
+   * registered thread-local fail to be set or put back, the step runs again without them, since the
+   * request must be answered either way. Call this on the request's thread.
+   *
+   * <p>The step may run twice, so it must answer the request once however often it runs, as a step
+   * guarded by a compare-and-set on its response does.
+   *
+   * @param step the step that answers the request
+   * @return the step, to run on another thread
+   */
+  static Runnable answering(Runnable step) {
+    VTask<Unit> carried = carriedInto(VTask.exec(step));
+    return () -> {
+      if (carried.runSafe() instanceof Try.Failure<Unit>(Throwable failure)) {
+        log.warn("Ran a step that answers the request without the request's context", failure);
+        step.run();
+      }
+    };
   }
 }

@@ -74,14 +74,7 @@ final class CarriedValues {
       throw failure;
     }
     Throwable restoring = restore(restores);
-    if (restoring instanceof Error error) {
-      throw error;
-    }
-    if (restoring != null) {
-      // A restore runs as a Runnable, so it throws an unchecked exception, or a checked one thrown
-      // sneakily: an Exception either way
-      throw (Exception) restoring;
-    }
+    throwIfAny(restoring);
     return result;
   }
 
@@ -110,6 +103,16 @@ final class CarriedValues {
   private static void suppress(Throwable primary, Throwable secondary) {
     if (secondary != primary) {
       primary.addSuppressed(secondary);
+    }
+  }
+
+  // Throws a restore's failure on as it is, whatever its type, with nothing for the caller to
+  // declare, as Interrupts.throwIfInterrupt does. A restore runs as a Runnable, so its failure is
+  // unchecked unless it was thrown sneakily
+  @SuppressWarnings("unchecked") // T is erased, so the cast checks nothing
+  private static <T extends Throwable> void throwIfAny(@Nullable Throwable failure) throws T {
+    if (failure != null) {
+      throw (T) failure;
     }
   }
 }

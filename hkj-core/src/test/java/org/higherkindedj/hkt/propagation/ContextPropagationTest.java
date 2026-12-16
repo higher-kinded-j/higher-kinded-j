@@ -187,7 +187,7 @@ class ContextPropagationTest {
     }
 
     @Test
-    @DisplayName("is put back when the task fails, and when it is interrupted")
+    @DisplayName("is put back when the task fails, and when it throws InterruptedException")
     void putBackWhenTheTaskFails() throws Exception {
       try (ContextPropagation.Registration _ = ContextPropagation.registerThreadLocal(local)) {
         Callable<String> failing =

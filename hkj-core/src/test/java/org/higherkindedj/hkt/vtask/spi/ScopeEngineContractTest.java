@@ -13,6 +13,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.locks.LockSupport;
 import org.higherkindedj.hkt.context.RequestContext;
+import org.higherkindedj.hkt.propagation.ContextPropagation;
 import org.higherkindedj.hkt.vtask.spi.ScopeEngine.Group;
 import org.higherkindedj.hkt.vtask.spi.ScopeEngine.Joiner;
 import org.higherkindedj.hkt.vtask.spi.ScopeEngine.Status;
@@ -336,6 +337,23 @@ class ScopeEngineContractTest {
                   });
 
       assertThat(seen).isEqualTo("req-7/acme/false");
+    }
+
+    @Test
+    @DisplayName("a fork holds the forking thread's value of every registered thread-local")
+    void carriesEveryRegisteredThreadLocal() throws Throwable {
+      ThreadLocal<String> region = new ThreadLocal<>();
+      try (ContextPropagation.Registration _ = ContextPropagation.registerThreadLocal(region)) {
+        region.set("eu-west");
+        try (Group<String, @Nullable Void> group = ENGINE.open()) {
+          Subtask<String> forked = group.fork(() -> "" + region.get());
+          group.join();
+
+          assertThat(forked.get()).isEqualTo("eu-west");
+        } finally {
+          region.remove();
+        }
+      }
     }
   }
 

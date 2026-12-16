@@ -184,22 +184,15 @@ Some context is not in a `ScopedValue` at all. Code written before scoped values
 
 For a value behind a library's own methods, give the three that read, write and clear it. Register the logging MDC this way when the application starts, and a fork's log lines keep the request's trace id:
 
-<!-- verify -->
 ```java
-import org.higherkindedj.hkt.propagation.ContextPropagation;
-import org.slf4j.MDC;
-
-// Forks carry the MDC from now on, until mdcInForks is closed
-ContextPropagation.Registration mdcInForks =
-    ContextPropagation.registerThreadLocal(
-        MDC::getCopyOfContextMap, MDC::setContextMap, MDC::clear);
+{{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/foundations/context/ContextBookTest.java:mdc_in_forks}}
 ```
 
 In a Spring application, register it in [a bean](../spring/spring_boot_integration.md#the-requests-context), which closes with the application context.
 
 - **A value that reads as null is not carried.** The fork's thread keeps whatever it held.
-- **Each fork holds the very object the forking thread holds.** Register a value that is immutable, or give a `read` that copies it, as `MDC::getCopyOfContextMap` does.
-- **A `read` must not make a value.** One that does, as the `get` of a `ThreadLocal.withInitial` does, is carried every time, and leaves its value on the fork's thread.
+- **Each fork holds the very object `read` gives.** Register a value that is immutable, or give a `read` that copies it, as `MDC::getCopyOfContextMap` does.
+- **A `read` must not make a value.** One that does, as the `get` of a `ThreadLocal.withInitial` does, is carried every time, so every fork shares the forking thread's object. Give such a thread-local a `read` that gives null while it holds its initial value.
 - **A registration lasts until it is closed.** One nobody closes lasts as long as the JVM, as a key does, so `AUDIT_USER` needs no closing. A fork already made keeps the value it took.
 - **The opt-in engine carries them too.** The [`hkj-structured-jdk25` module](../tooling/preview_engine.md) passes on every binding, and it sets the registered thread-locals as the default engine does.
 

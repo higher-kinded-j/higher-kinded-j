@@ -649,16 +649,13 @@ public VTaskPath<Profile> getProfile(@PathVariable String id) {
 
 [Register a `ThreadLocal`](../monads/context_scoped.md#a-thread-local-of-your-own) in a bean, and the starter carries it as it carries a key. Spring closes the registration with the application context:
 
-<!-- verify -->
 ```java
-@Bean
-ContextPropagation.Registration mdcInForks() {
-    return ContextPropagation.registerThreadLocal(
-        MDC::getCopyOfContextMap, MDC::setContextMap, MDC::clear);
-}
+{{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/spring/RequestContextBookTest.java:mdc_bean}}
 ```
 
-Spring Security's `SecurityContextHolder.getContext` makes an empty context when the thread holds none, so it does not suit the `read` of a registration as it is.
+The path and each fork hold the very object `read` gives, so give a `read` that copies a mutable value, as `MDC::getCopyOfContextMap` does.
+
+Spring Security's `SecurityContextHolder.getContext` makes an empty context when the thread holds none, and that context can change, so it does not suit a registration as it is. Read the user in the controller method instead, or bind it to the library's `SecurityContext` keys in a filter, as [Establishing Security Context](../effect/context_security.md#establishing-security-context) does.
 
 The starter runs a returned `IOPath` or `FreePath` on the request's thread, so it sees every binding and every `ThreadLocal`. It carries nothing to a `CompletableFuturePath`, whose work starts before the method returns.
 

@@ -137,9 +137,13 @@ class ContextBookTest {
     @Test
     @DisplayName("registered as the page shows, the logging MDC reaches a fork")
     void theMdcRegisteredReachesAFork() {
-      try (ContextPropagation.Registration _ =
+      // ANCHOR: mdc_in_forks
+      // Forks carry the MDC from now on, until mdcInForks is closed
+      ContextPropagation.Registration mdcInForks =
           ContextPropagation.registerThreadLocal(
-              MDC::getCopyOfContextMap, MDC::setContextMap, MDC::clear)) {
+              MDC::getCopyOfContextMap, MDC::setContextMap, MDC::clear);
+      // ANCHOR_END: mdc_in_forks
+      try {
         MDC.put("traceId", "req-7");
         VTask<String> traceIdInAFork =
             Par.map2(
@@ -149,6 +153,7 @@ class ContextBookTest {
 
         assertThat(traceIdInAFork.run()).isEqualTo("req-7");
       } finally {
+        mdcInForks.close();
         MDC.clear();
       }
     }
