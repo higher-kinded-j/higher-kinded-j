@@ -142,9 +142,9 @@ public final class ContextPropagation {
    * {@link ThreadLocal#withInitial} thread-local do, is carried every time, and leaves the value it
    * made on the fork's thread.
    *
-   * <p>Each fork holds the very object that {@code read} gave on the forking thread, so concurrent
-   * forks share it. For a mutable value, give a {@code read} that copies it, as SLF4J's {@code
-   * MDC::getCopyOfContextMap} does.
+   * <p>Each fork holds the very object that {@code read} gave on the forking thread, so the forks
+   * and the forking thread share it: a change one makes is the others' too. For a mutable value,
+   * give a {@code read} that copies it, as SLF4J's {@code MDC::getCopyOfContextMap} does.
    *
    * <p>An exception from {@code read} on the forking thread reaches the code that forks. One from
    * {@code read} or {@code write} on the fork's thread fails the fork, after the values already set

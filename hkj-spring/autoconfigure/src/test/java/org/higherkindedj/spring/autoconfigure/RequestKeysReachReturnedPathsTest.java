@@ -64,7 +64,10 @@ class RequestKeysReachReturnedPathsTest {
 
   private static final ThreadLocal<String> THREAD_LOCAL = new ThreadLocal<>();
 
-  /** A thread-local of the application's own, registered for forks to hold. */
+  /**
+   * A thread-local of the application's own, registered for forks to hold. It stays registered for
+   * the rest of the test run, as an application's would; only this class's filter sets it.
+   */
   private static final ThreadLocal<String> REGION = new ThreadLocal<>();
 
   static {

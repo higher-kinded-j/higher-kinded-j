@@ -698,7 +698,7 @@ void callLegacyService() throws Exception {
 ```
 
 ~~~admonish warning title="MDC Bridge Limitations"
-The MDC bridge only works within the thread where it's called. A virtual thread forked after the bridge call has MDC values only if the MDC is [registered](../monads/context_scoped.md#a-thread-local-of-your-own); otherwise it needs its own bridge call. For new code, prefer `ContextLogger` which reads directly from `ScopedValue`.
+The MDC bridge only works within the thread where it's called. A task that `Par` or `Scope` forks inside the bridge call holds its MDC values only if the MDC is registered, as [A thread-local of your own](../monads/context_scoped.md#a-thread-local-of-your-own) shows. Any other thread needs its own bridge call. For new code, prefer `ContextLogger` which reads directly from `ScopedValue`.
 ~~~
 
 ---
@@ -833,7 +833,7 @@ VTaskPath<Order> order(@PathVariable String id) {
 }
 ```
 
-[Register a key of your own](../monads/context_scoped.md#a-key-of-your-own), and the starter carries it too. It carries a `ThreadLocal` only once it is [registered](../monads/context_scoped.md#a-thread-local-of-your-own), so the logging MDC is empty in the path until then. Register the MDC [in a bean](../spring/spring_boot_integration.md#the-requests-context), or fill it from the keys inside a step, as [Bridging to SLF4J MDC](#bridging-to-slf4j-mdc) shows.
+[Register a key of your own](../monads/context_scoped.md#a-key-of-your-own), and the starter carries it too. It carries a `ThreadLocal` only once it is registered, as [A thread-local of your own](../monads/context_scoped.md#a-thread-local-of-your-own) shows, so the logging MDC is empty in the path until then. Register the MDC in a bean, as [The Request's Context](../spring/spring_boot_integration.md#the-requests-context) does, or fill it from the keys inside a step, as [Bridging to SLF4J MDC](#bridging-to-slf4j-mdc) shows.
 
 The starter runs a returned `IOPath` on the request's thread, where every binding and `ThreadLocal` is in place.
 

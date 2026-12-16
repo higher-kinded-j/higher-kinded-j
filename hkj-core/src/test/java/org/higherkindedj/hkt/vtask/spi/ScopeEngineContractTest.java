@@ -307,8 +307,8 @@ class ScopeEngineContractTest {
   }
 
   @Nested
-  @DisplayName("bindings")
-  class Bindings {
+  @DisplayName("what a fork carries")
+  class WhatAForkCarries {
 
     @Test
     @DisplayName("a fork sees every registered key the forking thread has bound")

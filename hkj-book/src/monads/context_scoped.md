@@ -188,11 +188,11 @@ For a value behind a library's own methods, give the three that read, write and 
 {{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/foundations/context/ContextBookTest.java:mdc_in_forks}}
 ```
 
-In a Spring application, register it in [a bean](../spring/spring_boot_integration.md#the-requests-context), which closes with the application context.
+In a Spring application, register it in a bean, as [The Request's Context](../spring/spring_boot_integration.md#the-requests-context) shows, so it closes with the application context. Each call registers anew, so register a value once.
 
 - **A value that reads as null is not carried.** The fork's thread keeps whatever it held.
-- **Each fork holds the very object `read` gives.** Register a value that is immutable, or give a `read` that copies it, as `MDC::getCopyOfContextMap` does.
-- **A `read` must not make a value.** One that does, as the `get` of a `ThreadLocal.withInitial` does, is carried every time, so every fork shares the forking thread's object. Give such a thread-local a `read` that gives null while it holds its initial value.
+- **Each fork holds the very object `read` gives.** For a `ThreadLocal` registered alone, `read` is its `get`, so the forks and the forking thread share one object. Register a value that is immutable, or give a `read` that copies it, as `MDC::getCopyOfContextMap` does.
+- **A `read` must not make a value.** The `get` of a `ThreadLocal.withInitial` makes one, so that value is carried every time. Register such a thread-local with three functions, and a `read` that gives null while it holds its initial value.
 - **A registration lasts until it is closed.** One nobody closes lasts as long as the JVM, as a key does, so `AUDIT_USER` needs no closing. A fork already made keeps the value it took.
 - **The opt-in engine carries them too.** The [`hkj-structured-jdk25` module](../tooling/preview_engine.md) passes on every binding, and it sets the registered thread-locals as the default engine does.
 

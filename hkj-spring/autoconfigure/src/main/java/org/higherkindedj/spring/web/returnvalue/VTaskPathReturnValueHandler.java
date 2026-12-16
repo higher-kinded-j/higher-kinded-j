@@ -6,8 +6,10 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BiConsumer;
 import org.higherkindedj.hkt.effect.VTaskPath;
+import org.higherkindedj.hkt.vtask.VTask;
 import org.higherkindedj.spring.actuator.HkjMetricsService;
 import org.higherkindedj.spring.http.ErrorStatus;
 import org.higherkindedj.spring.http.HttpStatusCarrier;
@@ -171,7 +173,12 @@ public class VTaskPathReturnValueHandler
     AtomicBoolean responseWritten = new AtomicBoolean(false);
 
     long startNanos = System.nanoTime();
-    CompletableFuture<?> future = RequestKeys.carriedInto(vtaskPath.run()).runAsync();
+    // Each step that runs on a thread of its own takes the request's context here, on the request's
+    // thread, before any of them starts: a context that cannot be taken then fails the request
+    // before it goes async, rather than leaving it unanswered
+    VTask<?> work = RequestKeys.carriedInto(vtaskPath.run());
+    // Set as the work starts, before either callback that reads it is installed
+    AtomicReference<CompletableFuture<?>> started = new AtomicReference<>();
 
     // The container calls this on a thread of its own, where a serialiser or the metrics may read a
     // key too, so it runs with the keys taken here, on the request's thread
@@ -199,7 +206,7 @@ public class VTaskPathReturnValueHandler
               // cancel() settles the future so the (now no-op) completion callback fires, and
               // interrupts the task. A task that catches the interrupt and carries on keeps
               // running; the response does not wait for it (see VTask.runAsync).
-              future.cancel(true);
+              started.get().cancel(true);
               // Settle the DeferredResult so Spring does not dispatch an
               // AsyncRequestTimeoutException onto the committed response.
               deferredResult.setResult(null);
@@ -208,13 +215,6 @@ public class VTaskPathReturnValueHandler
 
     int successStatus =
         SuccessStatusResolver.resolveSuccessStatus(returnType, HttpStatus.OK.value());
-
-    // Enter async mode BEFORE installing the completion callback: whenComplete runs synchronously
-    // when the future is already complete, so an already-settled fast task must not write and
-    // settle the response before startDeferredResultProcessing (the commit-before-startAsync race
-    // the VStream handler also avoids).
-    WebAsyncUtils.getAsyncManager(webRequest)
-        .startDeferredResultProcessing(deferredResult, mavContainer);
 
     BiConsumer<@Nullable Object, @Nullable Throwable> write =
         (result, throwable) -> {
@@ -252,7 +252,18 @@ public class VTaskPathReturnValueHandler
     // The thread that settles the future writes the response, and a serialiser or a declared status
     // may read a key. The future has settled by then, so write runs at once, inside the bindings,
     // or without them should they fail: write answers once, however often it runs.
-    Runnable writing = RequestKeys.answering(() -> future.whenComplete(write));
+    Runnable writing = RequestKeys.answering(() -> started.get().whenComplete(write));
+
+    CompletableFuture<?> future = work.runAsync();
+    started.set(future);
+
+    // Enter async mode BEFORE installing the completion callback: whenComplete runs synchronously
+    // when the future is already complete, so an already-settled fast task must not write and
+    // settle the response before startDeferredResultProcessing (the commit-before-startAsync race
+    // the VStream handler also avoids).
+    WebAsyncUtils.getAsyncManager(webRequest)
+        .startDeferredResultProcessing(deferredResult, mavContainer);
+
     future.whenComplete((_, _) -> writing.run());
   }
 

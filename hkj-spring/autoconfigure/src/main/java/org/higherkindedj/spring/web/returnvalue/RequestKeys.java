@@ -3,11 +3,12 @@
 package org.higherkindedj.spring.web.returnvalue;
 
 import java.util.concurrent.Callable;
-import org.higherkindedj.hkt.Unit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 import org.higherkindedj.hkt.propagation.ContextPropagation;
-import org.higherkindedj.hkt.trymonad.Try;
 import org.higherkindedj.hkt.vtask.VTask;
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -23,7 +24,7 @@ import org.slf4j.LoggerFactory;
  *
  * <p>A key crosses once it is registered with {@link ContextPropagation#register}, and a {@link
  * ThreadLocal} once it is registered with {@link ContextPropagation#registerThreadLocal}. The
- * logging MDC and Spring Security's context are thread-locals, so they cross only once registered.
+ * logging MDC is a thread-local, so it crosses only once registered.
  */
 @NullMarked
 final class RequestKeys {
@@ -52,21 +53,59 @@ final class RequestKeys {
   /**
    * Gives a step that answers the request, such as writing the response or its timeout, to run with
    * the request's registered keys and thread-locals, as {@link #carriedInto} does. Should a
-   * registered thread-local fail to be set or put back, the step runs again without them, since the
-   * request must be answered either way. Call this on the request's thread.
-   *
-   * <p>The step may run twice, so it must answer the request once however often it runs, as a step
-   * guarded by a compare-and-set on its response does.
+   * registered thread-local fail to be set, the step runs without them, since the request must be
+   * answered either way. Call this on the request's thread, and run what it gives once.
    *
    * @param step the step that answers the request
    * @return the step, to run on another thread
    */
   static Runnable answering(Runnable step) {
-    VTask<Unit> carried = carriedInto(VTask.exec(step));
+    return answering(
+        step,
+        failure -> {
+          log.warn("Could not give the request's context to a step that answers it", failure);
+          step.run();
+        });
+  }
+
+  /**
+   * Gives a step to run with the request's registered keys and thread-locals, and what to run in
+   * its place should a registered thread-local fail to be set. Call this on the request's thread,
+   * and run what it gives once.
+   *
+   * <p>The step runs at most once. A failure of its own is thrown on. A failure to put a value back
+   * once it has run is logged, since the request has been answered by then.
+   *
+   * @param step the step that answers the request
+   * @param withoutContext what to run, given the failure, when the context cannot be set
+   * @return the step, to run on another thread
+   */
+  static Runnable answering(Runnable step, Consumer<? super Throwable> withoutContext) {
+    AtomicBoolean began = new AtomicBoolean();
+    AtomicBoolean ran = new AtomicBoolean();
+    Callable<@Nullable Void> carried =
+        ContextPropagation.carrying(
+            () -> {
+              began.set(true);
+              step.run();
+              ran.set(true);
+              return null;
+            });
     return () -> {
-      if (carried.runSafe() instanceof Try.Failure<Unit>(Throwable failure)) {
-        log.warn("Ran a step that answers the request without the request's context", failure);
-        step.run();
+      try {
+        carried.call();
+      } catch (Throwable failure) {
+        if (!began.get()) {
+          withoutContext.accept(failure);
+        } else if (ran.get()) {
+          log.warn(
+              "Could not put back the request's context after a step that answers it", failure);
+        } else if (failure instanceof Error error) {
+          throw error;
+        } else {
+          // The step is a Runnable, so a failure of its own is unchecked
+          throw (RuntimeException) failure;
+        }
       }
     };
   }

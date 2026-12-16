@@ -147,7 +147,7 @@ class ContextBookTest {
         MDC.put("traceId", "req-7");
         VTask<String> traceIdInAFork =
             Par.map2(
-                VTask.of(() -> MDC.get("traceId")),
+                VTask.of(() -> "" + MDC.get("traceId")),
                 VTask.succeed("held in a fork"),
                 (traceId, where) -> traceId);
 

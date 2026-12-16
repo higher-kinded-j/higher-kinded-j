@@ -21,7 +21,7 @@ Java has a structured concurrency API of its own, `StructuredTaskScope`, which i
 | Java release | 25 or later | JDK 25 alone |
 | `--enable-preview` | Not needed | Needed at run time and for tests, and to compile code that names `StructuredJoiners` |
 | `ScopedValue` bindings a forked task sees | Those of [registered keys](../monads/context_scoped.md#which-threads-see-a-binding) | Every binding of the thread that forked it |
-| `ThreadLocal`s a forked task holds | Those [registered](../monads/context_scoped.md#a-thread-local-of-your-own) | The same |
+| `ThreadLocal`s a forked task holds | The registered ones: [A thread-local of your own](../monads/context_scoped.md#a-thread-local-of-your-own) | The same |
 | A `ScopeJoiner` in a `StructuredTaskScope` you open yourself | Not available | `StructuredJoiners.of(joiner)` |
 
 Choose it in one of two cases:

@@ -85,31 +85,63 @@ class RequestAnsweredWhenContextFailsTest {
         FRAGILE::remove);
   }
 
+  // A value the request's thread holds, which a thread given it cannot then clear
+  private static ContextPropagation.Registration unrestorable() {
+    return ContextPropagation.registerThreadLocal(
+        FRAGILE::get,
+        FRAGILE::set,
+        () -> {
+          throw new IllegalStateException("cannot put back");
+        });
+  }
+
+  private MvcResult finished(String url) throws Exception {
+    MvcResult started = mockMvc.perform(get(url).header(FRAGILE_HEADER, "on")).andReturn();
+    started.getAsyncResult(5000);
+    return mockMvc.perform(asyncDispatch(started)).andReturn();
+  }
+
   @Test
   @DisplayName(
       "a VTaskPath fails, and its failure is written, though the writer cannot be given it")
   void aTaskIsAnswered() throws Exception {
     try (ContextPropagation.Registration _ = unsettable()) {
-      MvcResult started =
-          mockMvc.perform(get("/fragile/vtask").header(FRAGILE_HEADER, "on")).andReturn();
-      started.getAsyncResult(5000);
-      MvcResult finished = mockMvc.perform(asyncDispatch(started)).andReturn();
-
-      assertThat(finished.getResponse().getStatus()).isEqualTo(500);
+      assertThat(finished("/fragile/vtask").getResponse().getStatus()).isEqualTo(500);
     }
   }
 
   @Test
   @DisplayName(
-      "a VStreamPath does not run without its context, and the request ends with the failure")
+      "a VStreamPath does not run without its context, and is answered as a stream that failed")
   void aStreamIsAnswered() throws Exception {
     try (ContextPropagation.Registration _ = unsettable()) {
-      MvcResult started =
-          mockMvc.perform(get("/fragile/vstream").header(FRAGILE_HEADER, "on")).andReturn();
+      MvcResult finished = finished("/fragile/vstream");
 
-      assertThat(started.getAsyncResult(5000))
-          .isInstanceOf(IllegalStateException.class)
-          .hasFieldOrPropertyWithValue("message", "cannot set held");
+      assertThat(finished.getResponse().getStatus()).isEqualTo(500);
+      // Answered as a stream failing at its first pull, and the controller's stream never ran
+      assertThat(finished.getResponse().getContentAsString())
+          .contains("Stream processing failed")
+          .doesNotContain("data:");
+    }
+  }
+
+  @Test
+  @DisplayName("a VTaskPath whose context cannot be put back fails once, and is answered once")
+  void aTaskWhoseContextCannotBePutBack() throws Exception {
+    try (ContextPropagation.Registration _ = unrestorable()) {
+      assertThat(finished("/fragile/vtask").getResponse().getStatus()).isEqualTo(500);
+    }
+  }
+
+  @Test
+  @DisplayName("a VStreamPath whose context cannot be put back still streams in full")
+  void aStreamWhoseContextCannotBePutBack() throws Exception {
+    try (ContextPropagation.Registration _ = unrestorable()) {
+      MvcResult finished = finished("/fragile/vstream");
+
+      assertThat(finished.getResponse().getStatus()).isEqualTo(200);
+      assertThat(finished.getResponse().getContentAsString())
+          .contains("data: \"ran\"", "event: complete");
     }
   }
 }

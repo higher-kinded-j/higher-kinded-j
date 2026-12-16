@@ -26,17 +26,18 @@ import org.springframework.security.core.context.SecurityContextHolder;
 @DisplayName("Spring Boot Integration: the request's context")
 class RequestContextBookTest {
 
-  // ANCHOR: mdc_bean
   @Configuration
   static class MdcInForks {
+    // ANCHOR: mdc_bean
+    // In any @Configuration class: Spring closes the registration with the context
     @Bean
     ContextPropagation.Registration mdcInForks() {
       return ContextPropagation.registerThreadLocal(
           MDC::getCopyOfContextMap, MDC::setContextMap, MDC::clear);
     }
-  }
 
-  // ANCHOR_END: mdc_bean
+    // ANCHOR_END: mdc_bean
+  }
 
   // The trace id a forked task's MDC holds
   private static final VTask<String> TRACE_ID_IN_A_FORK =
@@ -50,7 +51,7 @@ class RequestContextBookTest {
   void theBeanCarriesTheMdcWhileTheContextIsOpen() {
     MDC.put("traceId", "req-7");
     try {
-      try (AnnotationConfigApplicationContext context =
+      try (AnnotationConfigApplicationContext _ =
           new AnnotationConfigApplicationContext(MdcInForks.class)) {
         assertThat(TRACE_ID_IN_A_FORK.run()).isEqualTo("req-7");
       }
@@ -68,7 +69,8 @@ class RequestContextBookTest {
     AtomicReference<@Nullable SecurityContext> made = new AtomicReference<>();
     Thread.ofVirtual().start(() -> made.set(SecurityContextHolder.getContext())).join();
 
-    assertThat(made.get()).isNotNull();
-    assertThat(made.get().getAuthentication()).isNull();
+    SecurityContext context = made.get();
+    assertThat(context).isNotNull();
+    assertThat(context.getAuthentication()).isNull();
   }
 }

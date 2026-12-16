@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 import org.higherkindedj.hkt.Unit;
 import org.higherkindedj.hkt.effect.VStreamPath;
 import org.higherkindedj.hkt.trymonad.Try;
@@ -204,10 +205,9 @@ public class VStreamPathReturnValueHandler
     int successStatus =
         SuccessStatusResolver.resolveSuccessStatus(returnType, HttpStatus.OK.value());
 
-    // Enter async mode BEFORE spawning the producer, so the container is async by the time the
-    // producer can touch or commit the response (avoids a commit-before-startAsync race).
-    WebAsyncUtils.getAsyncManager(webRequest)
-        .startDeferredResultProcessing(deferredResult, mavContainer);
+    // The stream to pull: the controller's, or one that fails at once when the request's context
+    // cannot be set on the stream's thread
+    AtomicReference<Supplier<VStream<?>>> source = new AtomicReference<>(streamPath::run);
 
     // Pulls the elements and writes the SSE events
     VTask<Unit> streaming =
@@ -246,7 +246,7 @@ public class VStreamPathReturnValueHandler
                   return;
                 }
 
-                VStream<?> stream = streamPath.run();
+                VStream<?> stream = source.get().get();
                 unread.set(stream);
 
                 // The first step is pulled BEFORE claiming the response or setting any status: a
@@ -344,20 +344,23 @@ public class VStreamPathReturnValueHandler
                 }
               }
             });
-    VTask<Unit> carriedStreaming = RequestKeys.carriedInto(streaming);
-    Thread.ofVirtual()
-        .name("hkj-vstream-handler")
-        .start(
-            () -> {
-              // Streaming answers the request and catches its own failures, so a failure here is
-              // the request's context failing to be set, or put back. The stream must not run
-              // without its context, so settle the request with the failure, which does nothing
-              // once the stream has answered it.
-              if (carriedStreaming.runSafe() instanceof Try.Failure<Unit>(Throwable cause)) {
-                log.error("Could not carry the request's context to the stream", cause);
-                deferredResult.setErrorResult(cause);
-              }
+    // Taken here, before the request goes async. Should the request's context not be set on the
+    // stream's thread, the controller's stream must not run without it, so a stream that fails at
+    // once runs in its place, which answers the request as a stream failing at its first pull does
+    Runnable starting =
+        RequestKeys.answering(
+            streaming::run,
+            failure -> {
+              source.set(() -> VStream.fail(failure));
+              streaming.run();
             });
+
+    // Enter async mode BEFORE spawning the producer, so the container is async by the time the
+    // producer can touch or commit the response (avoids a commit-before-startAsync race).
+    WebAsyncUtils.getAsyncManager(webRequest)
+        .startDeferredResultProcessing(deferredResult, mavContainer);
+
+    Thread.ofVirtual().name("hkj-vstream-handler").start(starting);
   }
 
   /**
