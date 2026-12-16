@@ -9,7 +9,6 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
-import java.util.function.Function;
 import java.util.stream.Stream;
 import javax.annotation.processing.AbstractProcessor;
 import javax.annotation.processing.Processor;
@@ -522,7 +521,7 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
         TypeSpec.enumBuilder(helperName)
             .addAnnotation(NULL_MARKED)
             .addAnnotation(GENERATED)
-            .addAnnotations(deprecationSuppression(sourceElement, List.of()))
+            .addAnnotations(classSuppression(sourceElement, List.of()))
             .addModifiers(Modifier.PUBLIC)
             .addEnumConstant(singletonName)
             .addType(holderType)
@@ -605,7 +604,7 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
         TypeSpec.classBuilder(functorName)
             .addAnnotation(NULL_MARKED)
             .addAnnotation(GENERATED)
-            .addAnnotations(deprecationSuppression(sourceElement, List.of()))
+            .addAnnotations(classSuppression(sourceElement, List.of()))
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
             .addSuperinterface(ParameterizedTypeName.get(FUNCTOR, witnessClass))
             .addField(
@@ -661,7 +660,7 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
         TypeSpec.classBuilder(opsName)
             .addAnnotation(NULL_MARKED)
             .addAnnotation(GENERATED)
-            .addAnnotations(deprecationSuppression(sourceElement, permits))
+            .addAnnotations(classSuppression(sourceElement, permits))
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
             .addMethod(MethodSpec.constructorBuilder().addModifiers(Modifier.PRIVATE).build())
             .addField(
@@ -1011,7 +1010,7 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
         TypeSpec.classBuilder(interpreterName)
             .addAnnotation(NULL_MARKED)
             .addAnnotation(GENERATED)
-            .addAnnotations(deprecationSuppression(sourceElement, permits))
+            .addAnnotations(classSuppression(sourceElement, permits))
             .addModifiers(Modifier.PUBLIC, Modifier.ABSTRACT)
             .addTypeVariable(typeM)
             .addSuperinterface(ParameterizedTypeName.get(NATURAL, witnessClass, typeM))
@@ -1100,36 +1099,35 @@ public class EffectAlgebraProcessor extends AbstractProcessor {
   }
 
   /**
-   * The suppression a generated class carries for a deprecated element it names or calls: the
-   * algebra, its {@code mapK}, an operation, an operation's constructor, or a type an operation's
-   * component names. Nearly every member names the algebra or an operation, so the class answers
-   * for them, in a file the author's own {@code @SuppressWarnings} does not reach.
+   * The suppression a generated class carries for what it names or calls: a deprecated algebra,
+   * {@code mapK}, operation, operation's constructor or type an operation's component names, and a
+   * raw type a component names. Nearly every member names the algebra or an operation, so the class
+   * answers for them, in a file the author's own {@code @SuppressWarnings} does not reach.
    *
    * @param algebra the algebra
    * @param operations the operations the class names, or none
    */
-  private List<AnnotationSpec> deprecationSuppression(
-      TypeElement algebra, List<TypeElement> operations) {
-    return ProcessorUtils.suppression(
-        ProcessorUtils.deprecationOf(
-            processingEnv.getElementUtils(),
-            Stream.of(
-                    ProcessorUtils.typesNamedBy(algebra.asType()),
-                    ElementFilter.methodsIn(algebra.getEnclosedElements()).stream()
-                        .filter(method -> method.getSimpleName().contentEquals("mapK")),
-                    operations.stream()
-                        .flatMap(
-                            operation ->
-                                Stream.concat(
-                                    Stream.of(operation), operation.getRecordComponents().stream()))
-                        .map(Element::asType)
-                        .flatMap(ProcessorUtils::typesNamedBy),
-                    operations.stream()
-                        .flatMap(
-                            operation ->
-                                ProcessorUtils.canonicalConstructorOf(
-                                    processingEnv.getTypeUtils(), operation)))
-                .flatMap(Function.identity())));
+  private List<AnnotationSpec> classSuppression(TypeElement algebra, List<TypeElement> operations) {
+    return ProcessorUtils.memberSuppression(
+        processingEnv.getElementUtils(),
+        Stream.concat(
+                Stream.of(algebra),
+                operations.stream()
+                    .flatMap(
+                        operation ->
+                            Stream.concat(
+                                Stream.of(operation), operation.getRecordComponents().stream())))
+            .map(Element::asType)
+            .toList(),
+        List.of(),
+        Stream.concat(
+            ElementFilter.methodsIn(algebra.getEnclosedElements()).stream()
+                .filter(method -> method.getSimpleName().contentEquals("mapK")),
+            operations.stream()
+                .flatMap(
+                    operation ->
+                        ProcessorUtils.canonicalConstructorOf(
+                            processingEnv.getTypeUtils(), operation))));
   }
 
   private boolean hasMapKMethod(TypeElement sealedInterface) {
