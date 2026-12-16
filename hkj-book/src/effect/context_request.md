@@ -698,7 +698,7 @@ void callLegacyService() throws Exception {
 ```
 
 ~~~admonish warning title="MDC Bridge Limitations"
-The MDC bridge only works within the thread where it's called. A task that `Par` or `Scope` forks inside the bridge call holds its MDC values only if the MDC is registered, as [A thread-local of your own](../monads/context_scoped.md#a-thread-local-of-your-own) shows. Any other thread needs its own bridge call. For new code, prefer `ContextLogger` which reads directly from `ScopedValue`.
+The MDC bridge only works within the thread where it's called. A task that `Par` or `Scope` forks inside the bridge call holds the bridge's MDC values only if the MDC is registered, as [A thread-local of your own](../monads/context_scoped.md#a-thread-local-of-your-own) shows. Any other thread needs its own bridge call. For new code, prefer `ContextLogger` which reads directly from `ScopedValue`.
 ~~~
 
 ---
@@ -837,7 +837,7 @@ VTaskPath<Order> order(@PathVariable String id) {
 
 The starter runs a returned `IOPath` on the request's thread, where every binding and `ThreadLocal` is in place.
 
-An operator in the last row of the table still loses the request inside a returned path, and so do a `VStreamPath`'s `parEvalMapUnordered` and a `VStreamPar.merge`. Read the key in an earlier step, then bind it again in the work you give the operator, as [Onto a thread that sees none](../monads/context_scoped.md#onto-a-thread-that-sees-none) shows.
+An operator in the last row of the table still loses the request inside a returned path, and so do a `VStreamPath`'s `parEvalMapUnordered` and a `VStreamPar.merge`. Read the key, or the MDC's values, in an earlier step, then bind or set them again in the work you give the operator, as [Onto a thread that sees none](../monads/context_scoped.md#onto-a-thread-that-sees-none) shows.
 
 ---
 

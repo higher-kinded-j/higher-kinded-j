@@ -126,7 +126,7 @@ class RequestAnsweredWhenContextFailsTest {
   }
 
   @Test
-  @DisplayName("a VTaskPath whose context cannot be put back fails once, and is answered once")
+  @DisplayName("a VTaskPath whose context cannot be put back fails, and its failure is written")
   void aTaskWhoseContextCannotBePutBack() throws Exception {
     try (ContextPropagation.Registration _ = unrestorable()) {
       assertThat(finished("/fragile/vtask").getResponse().getStatus()).isEqualTo(500);

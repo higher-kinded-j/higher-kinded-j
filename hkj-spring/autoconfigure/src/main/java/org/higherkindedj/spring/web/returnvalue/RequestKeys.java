@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.spring.web.returnvalue;
 
+import java.lang.reflect.UndeclaredThrowableException;
 import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
@@ -53,8 +54,10 @@ final class RequestKeys {
   /**
    * Gives a step that answers the request, such as writing the response or its timeout, to run with
    * the request's registered keys and thread-locals, as {@link #carriedInto} does. Should a
-   * registered thread-local fail to be set, the step runs without them, since the request must be
-   * answered either way. Call this on the request's thread, and run what it gives once.
+   * registered thread-local fail to be set, the failure is logged and the step runs without them,
+   * since the request must be answered either way. The step's own failure, and a failure to put a
+   * value back, are handled as {@link #answering(Runnable, Consumer)} says. Call this on the
+   * request's thread, and run what it gives once.
    *
    * @param step the step that answers the request
    * @return the step, to run on another thread
@@ -102,9 +105,11 @@ final class RequestKeys {
               "Could not put back the request's context after a step that answers it", failure);
         } else if (failure instanceof Error error) {
           throw error;
+        } else if (failure instanceof RuntimeException runtime) {
+          throw runtime;
         } else {
-          // The step is a Runnable, so a failure of its own is unchecked
-          throw (RuntimeException) failure;
+          // A Runnable throws a checked exception only sneakily
+          throw new UndeclaredThrowableException(failure);
         }
       }
     };
