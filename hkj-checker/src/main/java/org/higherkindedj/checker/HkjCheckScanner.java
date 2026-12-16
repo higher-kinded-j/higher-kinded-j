@@ -4,6 +4,8 @@ package org.higherkindedj.checker;
 
 import com.sun.source.tree.ClassTree;
 import com.sun.source.tree.ExpressionStatementTree;
+import com.sun.source.tree.LambdaExpressionTree;
+import com.sun.source.tree.MemberReferenceTree;
 import com.sun.source.tree.MethodInvocationTree;
 import com.sun.source.tree.MethodTree;
 import com.sun.source.tree.NewClassTree;
@@ -147,6 +149,18 @@ final class HkjCheckScanner extends TreePathScanner<Void, Set<String>> {
   public Void visitTypeCast(TypeCastTree node, Set<String> suppressed) {
     dispatch(suppressed, (check, path) -> check.onTypeCast(node, path));
     return super.visitTypeCast(node, suppressed);
+  }
+
+  @Override
+  public Void visitLambdaExpression(LambdaExpressionTree node, Set<String> suppressed) {
+    dispatch(suppressed, (check, path) -> check.onLambdaExpression(node, path));
+    return super.visitLambdaExpression(node, suppressed);
+  }
+
+  @Override
+  public Void visitMemberReference(MemberReferenceTree node, Set<String> suppressed) {
+    dispatch(suppressed, (check, path) -> check.onMemberReference(node, path));
+    return super.visitMemberReference(node, suppressed);
   }
 
   /** Hands the node to every enabled check the surrounding declarations have not suppressed. */
