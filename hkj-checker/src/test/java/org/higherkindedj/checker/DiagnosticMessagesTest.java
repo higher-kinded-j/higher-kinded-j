@@ -126,6 +126,48 @@ class DiagnosticMessagesTest {
   }
 
   @Nested
+  @DisplayName("discardedEffect")
+  class DiscardedEffect {
+
+    @Test
+    @DisplayName("preserves the bare-statement wording unchanged")
+    void discardedEffect_statementWording() {
+      String message = DiagnosticMessages.discardedEffect("VTask");
+
+      assertThat(message)
+          .isEqualTo(
+              "This VTask is built but never used: it describes work that has not run. "
+                  + "Return it, pass it on, or run it (e.g. unsafeRun() or runSafe(), run() on a "
+                  + "VTask, or an interpreter). As a bare statement it is a silent no-op. "
+                  + "See: https://higher-kinded-j.github.io/latest/effect/capabilities.html#discarded-effect");
+    }
+
+    @Test
+    @DisplayName("formats the void-callback wording with interface method and effect type")
+    void discardedEffectInVoidCallback_formatsWording() {
+      String message = DiagnosticMessages.discardedEffectInVoidCallback("VTask", "Consumer.accept");
+
+      assertThat(message)
+          .isEqualTo(
+              "This VTask is built but never used: it describes work that has not run. "
+                  + "Consumer.accept returns nothing, so the VTask is dropped. "
+                  + "Run it where it is built (e.g. unsafeRun() or runSafe(), run() on a VTask, "
+                  + "or an interpreter), or build one from them all and run that. "
+                  + "See: https://higher-kinded-j.github.io/latest/effect/capabilities.html#discarded-effect");
+    }
+
+    @Test
+    @DisplayName("uses the effect type name in both positions for Deferred paths")
+    void discardedEffectInVoidCallback_deferredPathName() {
+      String message = DiagnosticMessages.discardedEffectInVoidCallback("IOPath", "Runnable.run");
+
+      assertThat(message)
+          .contains("This IOPath is built but never used: it describes work that has not run.")
+          .contains("Runnable.run returns nothing, so the IOPath is dropped.");
+    }
+  }
+
+  @Nested
   @DisplayName("withDocLink")
   class WithDocLink {
 

@@ -67,7 +67,7 @@ error javac reports, so its severity only labels the line.
 | `effect-composition` | `Interpreters.combine()` called with an unsupported arity | error | Companion |
 | `transformer-missing-monad` | Zero-arg construction of `EitherT`/`OptionalT`/`MaybeT`/`ReaderT`/`StateT`/`WriterTMonad` (the outer `Monad<F>`, and `Monoid<W>` for WriterT, is required) | error | Companion |
 | `free-switch-exhaustive` | A `switch` over `Free` matching `Pure`/`Suspend`/`FlatMapped` but missing `HandleError`/`Ap` | error | Companion |
-| `discarded-effect` | A **deferred** Path or a `VTask` built and dropped as a bare statement. Calls such as `ref.set(7)` build a task whose work waits until it runs | error | No: sole signal |
+| `discarded-effect` | A **deferred** Path or a `VTask` built and dropped as a bare statement, or by a lambda or method reference whose method returns nothing and declares no `throws` | error | No: sole signal |
 | `error-type-mismatch` | A step of an `EitherPath`, `ValidationPath`, `VResultPath` or `EitherOrBothPath` chain that fails with an error the chain does not carry. It names the supertype to type the chain on and where, or says to map the step's error | **warn** | Companion |
 | `kind-value-narrow` | `.value()` on a bare `Kind` (it is on the concrete transformer; narrow first) | error | Companion |
 | `witness-arity` | A higher-kinded witness (type parameter or class) not `WitnessArity`-bounded, used as `Kind`/`Kind2`/`Monad`/`Functor`/`Applicative` | error | Companion |
@@ -96,6 +96,23 @@ sealed capability over `IOPath`, `VTaskPath`, `VResultPath`,
 `TrampolinePath`, `FreePath` and `FreeApPath`. `CompletableFuturePath` is excluded —
 its future is already in flight — and so is `GenericPath`, whose
 laziness depends on the `F` it wraps.
+
+It also checks an expression-bodied lambda or method reference targeting a
+`void` method with no `throws`, such as `Consumer.accept` or `Runnable.run`
+(including inherited ones). A lambda with a block body is
+checked statement by statement. The checker cannot tell from a signature alone
+whether a method runs, reads or builds a task. Its type-based heuristic skips
+calls whose declared return type is a type parameter of the enclosing class or
+interface, such as `VTask.run()`, `VTask.execute()`, `Effectful.unsafeRun()`,
+`CompletableFuture.join()`, `Supplier.get()` or `Function.apply()`. Because this
+rule inspects only declared return types, a `Supplier.get()` or
+`Function.apply()` call can still construct a task and go unreported. By
+contrast, `VTaskPath.run()` directly declares `VTask` as its return type, so
+dropping its result is still reported. A target that declares `throws`, such as
+AssertJ's `ThrowingCallable`, is not checked. A test helper of your own that
+takes a `Runnable` is reported: have it take a functional interface whose method
+declares `throws Throwable`, or put `@SuppressWarnings("discarded-effect")` on
+the narrowest declaration around the call.
 ~~~
 
 ~~~admonish info title="Generated sources are not checked"
@@ -271,7 +288,9 @@ better to miss a real mistake than to report a false one. When a type
 cannot be resolved (type variables, wildcards, a method reference
 the check does not read, indirect construction, runtime polymorphism)
 the check is **skipped silently**. The library's runtime checks remain the safety net for
-anything the compiler cannot see.
+anything the compiler cannot see. Under `discarded-effect`, a custom
+`Runnable` assertion helper is an accepted false positive, because `Runnable.run()`
+matches side-effect runners by signature.
 
 ~~~admonish info title="Key Takeaways"
 * The checker catches 13 classes of HKJ mistake at compile time,

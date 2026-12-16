@@ -373,6 +373,35 @@ class EffectAlgebraProcessorTest {
       assertThat(source).contains("Bound<G> boundTo(");
       assertThat(source).contains("return new Bound<>(inject, functorG)");
     }
+
+    @Test
+    @DisplayName("Should compile an operation with a raw component without a lint warning")
+    void rawComponentDrawsNoLintWarning() throws IOException {
+      Compilation compilation =
+          javac()
+              .withProcessors(new EffectAlgebraProcessor())
+              .withOptions("-Xlint:all,-processing", "-Werror")
+              .compile(
+                  JavaFileObjects.forSourceString(
+                      "test.pkg.LogOp",
+                      """
+                      package test.pkg;
+
+                      import java.util.List;
+                      import java.util.Optional;
+                      import org.higherkindedj.hkt.effect.annotation.EffectAlgebra;
+
+                      @EffectAlgebra
+                      public sealed interface LogOp<A> permits LogOp.Write {
+                        @SuppressWarnings("rawtypes")
+                        record Write<A>(List lines, Optional<List> tags) implements LogOp<A> {}
+                      }
+                      """));
+
+      CompilationSubject.assertThat(compilation).succeededWithoutWarnings();
+      assertThat(getGeneratedSource(compilation, "test.pkg.LogOpOps"))
+          .contains("@SuppressWarnings(\"rawtypes\")\npublic final class LogOpOps");
+    }
   }
 
   // ===========================================================================
