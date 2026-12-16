@@ -342,6 +342,13 @@ public final class VResultPath<E, A>
 
   // ===== Combinable implementation =====
 
+  /**
+   * {@inheritDoc}
+   *
+   * <p>The paths run one after the other: this path first, then the other, which does not run when
+   * this path fails. To run them at once, each on a virtual thread of its own, use {@link
+   * org.higherkindedj.hkt.expression.ForPath#par(VResultPath, VResultPath) ForPath.par}.
+   */
   @Override
   public <B, C> VResultPath<E, C> zipWith(
       Combinable<? extends VResultPath<? extends E, ?>, B> other,
@@ -375,7 +382,9 @@ public final class VResultPath<E, A>
    * Combines this path with two others using a ternary function.
    *
    * <p>The paths are sequenced left to right; the first {@code Left} short-circuits and the
-   * remaining tasks are not executed.
+   * remaining tasks are not executed. To run them at once, use {@link
+   * org.higherkindedj.hkt.expression.ForPath#par(VResultPath, VResultPath, VResultPath)
+   * ForPath.par}.
    *
    * @param second the second path; must not be null
    * @param third the third path; must not be null

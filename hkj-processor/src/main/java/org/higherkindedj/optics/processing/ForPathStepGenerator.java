@@ -10,10 +10,14 @@ import java.util.stream.IntStream;
 import org.higherkindedj.optics.processing.internal.GeneratedNames;
 
 /**
- * Generates {@code *PathStepsN} classes for all 10 ForPath effect types.
+ * Generates {@code *PathStepsN} classes for all 11 ForPath effect types.
  *
  * <p>Each path type follows the same structural pattern as the hand-written ForPath inner classes
- * but is generated as a top-level public final class with a package-private constructor.
+ * but is generated as a top-level public final class with a package-private constructor. A step
+ * holds a {@code Kind} and the path type's monad, except a {@code VResultPath} step, which holds
+ * the path itself and composes with its {@code via} and {@code map}, so that no {@code Kind} type
+ * appears in its methods. A {@code par} step on {@code VTaskPath} or {@code VResultPath} runs its
+ * paths at once, through {@code ForPath.parallel}.
  */
 final class ForPathStepGenerator {
 
@@ -71,7 +75,9 @@ final class ForPathStepGenerator {
       boolean isGeneric, // true only for Generic (uses runKind, instance monad)
       boolean isNonDet, // true only for NonDet (uses NonDetPath.of)
       boolean isFree, // true only for Free (uses runKind, instance monad + functor)
-      int currentMaxArity // current hand-written max arity
+      int currentMaxArity, // current hand-written max arity
+      boolean holdsPath, // true only for VResult (holds the path, no Kind or monad)
+      boolean parAtOnce // true for VTask and VResult (par runs its paths at once)
       ) {}
 
   private static final PathTypeDescriptor[] PATH_TYPES = {
@@ -91,7 +97,9 @@ final class ForPathStepGenerator {
         false,
         false,
         false,
-        1),
+        1,
+        false,
+        false),
     new PathTypeDescriptor(
         "OptionalPath",
         "OptionalPathSteps",
@@ -108,7 +116,9 @@ final class ForPathStepGenerator {
         false,
         false,
         false,
-        1),
+        1,
+        false,
+        false),
     new PathTypeDescriptor(
         "EitherPath",
         "EitherPathSteps",
@@ -125,7 +135,9 @@ final class ForPathStepGenerator {
         false,
         false,
         false,
-        1),
+        1,
+        false,
+        false),
     new PathTypeDescriptor(
         "TryPath",
         "TryPathSteps",
@@ -142,7 +154,9 @@ final class ForPathStepGenerator {
         false,
         false,
         false,
-        1),
+        1,
+        false,
+        false),
     new PathTypeDescriptor(
         "IOPath",
         "IOPathSteps",
@@ -159,7 +173,9 @@ final class ForPathStepGenerator {
         false,
         false,
         false,
-        1),
+        1,
+        false,
+        false),
     new PathTypeDescriptor(
         "VTaskPath",
         "VTaskPathSteps",
@@ -176,7 +192,28 @@ final class ForPathStepGenerator {
         false,
         false,
         false,
-        1),
+        1,
+        false,
+        true),
+    new PathTypeDescriptor(
+        "VResultPath",
+        "VResultPathSteps",
+        null,
+        null,
+        null,
+        false,
+        null,
+        null,
+        false,
+        true,
+        "E",
+        null,
+        false,
+        false,
+        false,
+        1,
+        true,
+        true),
     new PathTypeDescriptor(
         "IdPath",
         "IdPathSteps",
@@ -193,7 +230,9 @@ final class ForPathStepGenerator {
         false,
         false,
         false,
-        1),
+        1,
+        false,
+        false),
     new PathTypeDescriptor(
         "NonDetPath",
         "NonDetPathSteps",
@@ -210,7 +249,9 @@ final class ForPathStepGenerator {
         false,
         true,
         false,
-        1),
+        1,
+        false,
+        false),
     new PathTypeDescriptor(
         "FreePath",
         "FreePathSteps",
@@ -227,7 +268,9 @@ final class ForPathStepGenerator {
         false,
         false,
         true,
-        1),
+        1,
+        false,
+        false),
     new PathTypeDescriptor(
         "GenericPath",
         "GenericPathSteps",
@@ -244,7 +287,9 @@ final class ForPathStepGenerator {
         true,
         false,
         false,
-        1),
+        1,
+        false,
+        false),
   };
 
   // =========================================================================
@@ -292,6 +337,12 @@ final class ForPathStepGenerator {
     sb.append("<");
     appendClassTypeParams(sb, desc, n);
     sb.append("> {\n\n");
+
+    if (desc.holdsPath) {
+      appendHeldPathBody(sb, desc, className, n, terminal);
+      sb.append("}\n");
+      return new GeneratedNames.Source(ClassName.get(PACKAGE, className), sb.toString());
+    }
 
     // Fields
     appendFields(sb, desc, n);
@@ -341,6 +392,10 @@ final class ForPathStepGenerator {
 
   private static void appendImports(
       StringBuilder sb, PathTypeDescriptor desc, int n, boolean terminal) {
+    if (desc.holdsPath) {
+      appendHeldPathImports(sb, desc, n);
+      return;
+    }
     sb.append("import java.util.Objects;\n");
     if (desc.filterable) {
       sb.append("import java.util.Optional;\n");
@@ -846,7 +901,13 @@ final class ForPathStepGenerator {
     appendValueTypeParams(sb, desc, targetArity);
     sb.append(">> next =\n");
     sb.append("        ").append(m).append(".flatMap(\n");
-    sb.append("            t -> ").append(m).append(".map").append(k).append("(\n");
+    if (desc.parAtOnce) {
+      sb.append("            t -> ")
+          .append(desc.kindHelperField)
+          .append(".widen(ForPath.parallel(\n");
+    } else {
+      sb.append("            t -> ").append(m).append(".map").append(k).append("(\n");
+    }
 
     // map arguments: widen(fI.apply(t).run())
     for (int i = 0; i < k; i++) {
@@ -855,6 +916,8 @@ final class ForPathStepGenerator {
         sb.append("f").append(i + 1).append(".apply(t).runKind()");
       } else if (needsLocalMonad(desc)) {
         sb.append("ForPath.eitherStep(f").append(i + 1).append(".apply(t))");
+      } else if (desc.parAtOnce) {
+        sb.append("f").append(i + 1).append(".apply(t).run()");
       } else {
         sb.append(desc.kindHelperField).append(".widen(f").append(i + 1).append(".apply(t).run())");
       }
@@ -875,7 +938,7 @@ final class ForPathStepGenerator {
       if (i > 0) sb.append(", ");
       sb.append("r").append(i + 1);
     }
-    sb.append(")),\n");
+    sb.append(desc.parAtOnce ? "))),\n" : ")),\n");
     sb.append("            this.computation);\n");
 
     // Return
@@ -1153,6 +1216,194 @@ final class ForPathStepGenerator {
   }
 
   // =========================================================================
+  // A step that holds its path (VResultPath)
+  // =========================================================================
+
+  private static void appendHeldPathImports(StringBuilder sb, PathTypeDescriptor desc, int n) {
+    sb.append("import java.util.Objects;\n");
+    sb.append("import java.util.function.Function;\n");
+    if (n == 2) {
+      sb.append("import java.util.function.BiFunction;\n");
+    }
+    sb.append("import org.higherkindedj.hkt.effect.").append(desc.pathTypeName).append(";\n");
+    if (n >= 3) {
+      sb.append("import org.higherkindedj.hkt.function.Function").append(n).append(";\n");
+    }
+    sb.append("import org.higherkindedj.hkt.tuple.Tuple;\n");
+    int maxTuple = Math.min(n + 4, MAX_ARITY);
+    for (int i = n; i <= maxTuple; i++) {
+      sb.append("import org.higherkindedj.hkt.tuple.Tuple").append(i).append(";\n");
+    }
+    sb.append("import org.higherkindedj.optics.annotations.Generated;\n");
+    sb.append("\n");
+  }
+
+  /**
+   * Appends the fields, constructor and methods of a step that holds its path: each method composes
+   * with the path's own {@code via} and {@code map}, and {@code par} joins through {@code
+   * ForPath.parallel}. Such a step has no {@code traverse}, {@code sequence} or {@code
+   * flatTraverse}, since those take {@code Kind} values.
+   */
+  private static void appendHeldPathBody(
+      StringBuilder sb, PathTypeDescriptor desc, String className, int n, boolean terminal) {
+    String tuple = heldTupleType(desc, n);
+
+    sb.append("  private final ").append(heldPathType(desc, tuple)).append(" computation;\n\n");
+    sb.append("  ").append(className).append("(").append(heldPathType(desc, tuple));
+    sb.append(" computation) {\n");
+    sb.append("    this.computation = computation;\n");
+    sb.append("  }\n\n");
+
+    if (!terminal) {
+      appendHeldPathFrom(sb, desc, n);
+      appendHeldPathLet(sb, desc, n);
+      appendFocusMethod(sb, desc, n);
+    }
+    for (int k = 2; k <= 4 && n + k <= MAX_ARITY; k++) {
+      appendHeldPathPar(sb, desc, n, k);
+    }
+    appendHeldPathYield(sb, desc, n, true);
+    sb.append("\n");
+    appendHeldPathYield(sb, desc, n, false);
+  }
+
+  private static void appendHeldPathFrom(StringBuilder sb, PathTypeDescriptor desc, int n) {
+    String nextType = valueParams(desc)[n];
+    String nextClassName = desc.stepsPrefix + (n + 1);
+    String value = nextType.toLowerCase(Locale.ROOT);
+
+    sb.append("  public <").append(nextType).append("> ").append(nextClassName).append("<");
+    appendNextClassTypeArgs(sb, desc, n + 1);
+    sb.append("> from(\n");
+    sb.append("      Function<").append(heldTupleType(desc, n)).append(", ");
+    sb.append(fromReturnPathType(desc, nextType)).append("> next) {\n");
+    sb.append("    ").append(heldPathType(desc, heldTupleType(desc, n + 1))).append(" newComp =\n");
+    sb.append("        computation.via(\n");
+    sb.append("            t -> ForPath.<")
+        .append(desc.extraTypeParamName)
+        .append(", ")
+        .append(nextType)
+        .append(">vresultStep(next.apply(t)).map(")
+        .append(value)
+        .append(" -> ");
+    appendTupleOfPrevious(sb, n, value);
+    sb.append("));\n");
+    sb.append("    return new ").append(nextClassName).append("<>(newComp);\n");
+    sb.append("  }\n\n");
+  }
+
+  private static void appendHeldPathLet(StringBuilder sb, PathTypeDescriptor desc, int n) {
+    String nextType = valueParams(desc)[n];
+    String nextClassName = desc.stepsPrefix + (n + 1);
+
+    sb.append("  public <").append(nextType).append("> ").append(nextClassName).append("<");
+    appendNextClassTypeArgs(sb, desc, n + 1);
+    sb.append("> let(\n");
+    sb.append("      Function<").append(heldTupleType(desc, n)).append(", ");
+    sb.append(nextType).append("> f) {\n");
+    sb.append("    ").append(heldPathType(desc, heldTupleType(desc, n + 1))).append(" newComp =\n");
+    sb.append("        computation.map(t -> ");
+    appendTupleOfPrevious(sb, n, "f.apply(t)");
+    sb.append(");\n");
+    sb.append("    return new ").append(nextClassName).append("<>(newComp);\n");
+    sb.append("  }\n\n");
+  }
+
+  private static void appendHeldPathPar(StringBuilder sb, PathTypeDescriptor desc, int n, int k) {
+    String[] vp = valueParams(desc);
+    int targetArity = n + k;
+    String targetClassName = desc.stepsPrefix + targetArity;
+    String targetTuple = heldTupleType(desc, targetArity);
+
+    sb.append("  public <");
+    for (int i = 0; i < k; i++) {
+      if (i > 0) sb.append(", ");
+      sb.append(vp[n + i]);
+    }
+    sb.append("> ").append(targetClassName).append("<");
+    appendNextClassTypeArgs(sb, desc, targetArity);
+    sb.append("> par(\n");
+    for (int i = 0; i < k; i++) {
+      sb.append("      Function<").append(heldTupleType(desc, n)).append(", ");
+      sb.append(fromReturnPathType(desc, vp[n + i])).append("> f").append(i + 1);
+      sb.append(i < k - 1 ? ",\n" : ") {\n");
+    }
+    sb.append("    ").append(heldPathType(desc, targetTuple)).append(" next =\n");
+    sb.append("        computation.via(\n");
+    sb.append("            t ->\n");
+    sb.append("                ForPath.<").append(desc.extraTypeParamName);
+    for (int i = 0; i < k; i++) {
+      sb.append(", ").append(vp[n + i]);
+    }
+    sb.append(", ").append(targetTuple).append(">parallel(\n");
+    for (int i = 0; i < k; i++) {
+      sb.append("                    f").append(i + 1).append(".apply(t),\n");
+    }
+    sb.append("                    (");
+    for (int i = 0; i < k; i++) {
+      if (i > 0) sb.append(", ");
+      sb.append("r").append(i + 1);
+    }
+    sb.append(") -> Tuple.of(");
+    for (int i = 0; i < n; i++) {
+      sb.append("t._").append(i + 1).append("(), ");
+    }
+    for (int i = 0; i < k; i++) {
+      if (i > 0) sb.append(", ");
+      sb.append("r").append(i + 1);
+    }
+    sb.append(")));\n");
+    sb.append("    return new ").append(targetClassName).append("<>(next);\n");
+    sb.append("  }\n\n");
+  }
+
+  /** Appends a yield taking one argument per value (spread) or the whole tuple. */
+  private static void appendHeldPathYield(
+      StringBuilder sb, PathTypeDescriptor desc, int n, boolean spread) {
+    sb.append("  public <R> ").append(yieldReturnType(desc)).append(" yield(");
+    if (spread) {
+      sb.append(spreadFunctionType(n)).append("<");
+      appendValueTypeParams(sb, desc, n);
+      sb.append(", R> f) {\n");
+    } else {
+      sb.append("Function<").append(heldTupleType(desc, n)).append(", R> f) {\n");
+    }
+    sb.append("    return computation.map(\n");
+    sb.append("        t -> Objects.requireNonNull(f.apply(");
+    if (spread) {
+      for (int i = 0; i < n; i++) {
+        if (i > 0) sb.append(", ");
+        sb.append("t._").append(i + 1).append("()");
+      }
+    } else {
+      sb.append("t");
+    }
+    sb.append("), \"").append(YIELD_NULL_MSG).append("\"));\n");
+    sb.append("  }\n");
+  }
+
+  /** Appends {@code Tuple.of(t._1(), ..., t._n(), last)}. */
+  private static void appendTupleOfPrevious(StringBuilder sb, int n, String last) {
+    sb.append("Tuple.of(");
+    for (int i = 0; i < n; i++) {
+      sb.append("t._").append(i + 1).append("(), ");
+    }
+    sb.append(last).append(")");
+  }
+
+  /** The tuple a step holds, e.g. "Tuple2<A, B>". */
+  private static String heldTupleType(PathTypeDescriptor desc, int n) {
+    StringBuilder tuple = new StringBuilder("Tuple").append(n).append("<");
+    appendValueTypeParams(tuple, desc, n);
+    return tuple.append(">").toString();
+  }
+
+  /** The path a step holds, e.g. "VResultPath<E, Tuple2<A, B>>". */
+  private static String heldPathType(PathTypeDescriptor desc, String tuple) {
+    return desc.pathTypeName + "<" + desc.extraTypeParamName + ", " + tuple + ">";
+  }
+
+  // =========================================================================
   // Helper methods
   // =========================================================================
 
@@ -1217,7 +1468,7 @@ final class ForPathStepGenerator {
   }
 
   private static boolean needsLocalMonad(PathTypeDescriptor desc) {
-    return desc.hasExtraTypeParam && !desc.isGeneric && !desc.isFree;
+    return desc.hasExtraTypeParam && !desc.isGeneric && !desc.isFree && !desc.holdsPath;
   }
 
   /**

@@ -63,11 +63,13 @@ no rewrapping, no boilerplate.
 | `TryPath<A>` | `ForPath.from(tryPath)` | No |
 | `IOPath<A>` | `ForPath.from(ioPath)` | No |
 | `VTaskPath<A>` | `ForPath.from(vtaskPath)` | No |
+| `VResultPath<E, A>` | `ForPath.from(vresultPath)` | No |
 | `IdPath<A>` | `ForPath.from(idPath)` | No |
 | `NonDetPath<A>` | `ForPath.from(nonDetPath)` | Yes |
+| `FreePath<F, A>` | `ForPath.from(freePath)` | No |
 | `GenericPath<F, A>` | `ForPath.from(genericPath)` | Optional |
 
-All nine path types support up to **12 chained bindings**. The `when()` guard operation
+All eleven path types support up to **12 chained bindings**. The `when()` guard operation
 is only available for Path types backed by `MonadZero`, which can represent emptiness
 or failure.
 

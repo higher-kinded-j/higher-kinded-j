@@ -15,6 +15,7 @@ import org.higherkindedj.hkt.effect.Path;
 import org.higherkindedj.hkt.effect.VResultPath;
 import org.higherkindedj.hkt.effect.VTaskPath;
 import org.higherkindedj.hkt.either.Either;
+import org.higherkindedj.hkt.expression.ForPath;
 import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
 import org.higherkindedj.hkt.resilience.Bulkhead;
 import org.higherkindedj.hkt.resilience.CircuitBreaker;

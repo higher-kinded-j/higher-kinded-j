@@ -24,6 +24,7 @@ It speaks the family vocabulary exactly (`map`/`via`/`then` on the success chann
 
 ~~~admonish info title="What You'll Learn"
 - Constructing VResultPath with the `Path.vresult*` factories
+- Running independent calls at once with `ForPath.par`, and chaining the rest with `ForPath`
 - Speaking the family vocabulary (`map`/`via`/`then`, `mapError`/`recover`/`recoverWith`/`bimap`) over `VTask<Either<E, A>>`
 - Outcome-aware structured concurrency: `firstSuccess`, `allSucceed`, `allSucceedAccumulating`, `withTimeout`, `bracketOutcome`
 - Railway-aware resilience: `withRetry`/`withCircuitBreaker`/`withBulkhead`/`withTimeout`
@@ -46,6 +47,26 @@ VResultPath<E, A> p3 = Path.vresultEither(either);        // lift a decided Eith
 VResultPath<E, A> p4 = Path.vresult(vtaskOfEither);       // lift the carrier
 VResultPath<E, A> p5 = Path.vresultDefer(() -> decide()); // defer the decision itself
 ```
+
+---
+
+## Several calls in one comprehension {#several-calls}
+
+`ForPath` keeps every value a later step needs in scope. `par` runs calls that do not depend on each other at once, each on a virtual thread of its own:
+
+<!-- verify -->
+``` java
+VResultPath<OrderError, OrderResult> place(OrderRequest request) {
+    return ForPath.par(
+            lookupAndValidateCustomer(request.customerId()),       // these two calls
+            validateShippingAddress(request.shippingAddress()))    // run at once
+        .from(t -> buildValidatedOrder(request, t._1()))           // then this, after both
+        .from(t -> reserveThenFulfil(t._3()))
+        .yield((customer, address, order, result) -> result);
+}
+```
+
+The first failure, a `Left` or a thrown exception, cancels the other call and becomes the result. `zipWith` and `zipWith3` run their paths one after the other instead, and stop at the first `Left`. [ForPath Parallel Composition](forpath_par.md#vresultpath-typed-errors-run-at-once) has the details.
 
 ---
 

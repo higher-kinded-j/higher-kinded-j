@@ -425,9 +425,14 @@ After the first binding, `.from()` receives the accumulated bindings as a `Tuple
 | `TryPath<A>` | `ForPath.from(tryPath)` | No |
 | `IOPath<A>` | `ForPath.from(ioPath)` | No |
 | `VTaskPath<A>` | `ForPath.from(vtaskPath)` | No |
+| `VResultPath<E, A>` | `ForPath.from(vresultPath)` | No |
 | `NonDetPath<A>` | `ForPath.from(nonDetPath)` | Yes |
 
 Operations: `.from()` (bind/flatMap), `.let()` (pure value), `.when()` (guard/filter), `.yield()` (final transform).
+
+`ForPath.par(a, b)` declares two independent paths. On `VTaskPath` and `VResultPath` it runs them at
+once, on virtual threads, and the first failure cancels the other; `VResultPath.zipWith` runs them
+one after the other. On the other path types `par` combines them in order.
 
 ---
 

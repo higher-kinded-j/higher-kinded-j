@@ -1,6 +1,6 @@
 # ForPath Parallel Composition
 
-Sequential comprehensions with `.from()` force each step to wait for the previous one, even when two computations don't depend on each other. If you're fetching a user profile and loading application config, there's no reason the config call should wait for the profile to finish. The `par()` combinator lets you declare this independence explicitly, and for `VTaskPath`, that declaration translates into genuine concurrent execution on virtual threads.
+Sequential comprehensions with `.from()` force each step to wait for the previous one, even when two computations don't depend on each other. If you're fetching a user profile and loading application config, there's no reason the config call should wait for the profile to finish. The `par()` combinator lets you declare this independence explicitly, and for `VTaskPath` and `VResultPath`, that declaration translates into genuine concurrent execution on virtual threads.
 
 ## Combining Independent Values
 
@@ -52,6 +52,24 @@ String response = result.run().run();
 
 For two 50ms API calls, this means ~50ms total instead of ~100ms sequential.
 
+## VResultPath: Typed Errors, Run at Once {#vresultpath-typed-errors-run-at-once}
+
+`VResultPath` runs `par()` the same way, and keeps its typed errors. The first failure to arrive, a `Left` or a thrown exception, cancels the other paths and becomes the result:
+
+<!-- verify -->
+```java
+VResultPath<String, String> response =
+    ForPath.par(
+            Path.vresultDefer(() -> fetchUser(userId)),   // virtual thread 1
+            Path.vresultDefer(() -> fetchConfig()))       // virtual thread 2
+        .yield((user, config) -> buildResponse(user, config));
+
+// the combined response, or the first Left a fetch returned
+Either<String, String> result = response.unsafeRun();
+```
+
+When both fail, which failure arrives first depends on timing. `zipWith` runs the same two paths one after the other, and stops at the first `Left`.
+
 ## IOPath and IdPath
 
 IO computations can also be combined with `par()`. Execution is currently sequential, but the code documents the independence for future parallel IO support:
@@ -92,7 +110,8 @@ MaybePath<String> result =
 
 | Path Type | Behaviour |
 |-----------|-----------|
-| `VTaskPath` | True concurrency via `Par.map2`/`Par.map3` on virtual threads |
+| `VTaskPath` | True concurrency on virtual threads, whether `par()` opens the comprehension or comes later |
+| `VResultPath` | True concurrency on virtual threads; the first failure cancels the others |
 | `IOPath` | Sequential (applicative, not parallel) |
 | `MaybePath`, `OptionalPath` | Sequential; short-circuits on Nothing/empty |
 | `EitherPath`, `TryPath` | Sequential; short-circuits on Left/Failure |
