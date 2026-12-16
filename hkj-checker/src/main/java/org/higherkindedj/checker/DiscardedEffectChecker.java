@@ -14,7 +14,6 @@ import java.util.List;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
-import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.DeclaredType;
@@ -234,22 +233,6 @@ public final class DiscardedEffectChecker implements CheckVisitor {
             .filter(m -> m.getModifiers().contains(Modifier.ABSTRACT))
             .filter(m -> !isObjectMethod(m))
             .toList();
-    if (abstractMethods.size() > 1) {
-      List<ExecutableElement> candidates = abstractMethods;
-      try {
-        abstractMethods =
-            candidates.stream()
-                .filter(
-                    candidate ->
-                        candidates.stream()
-                            .noneMatch(
-                                other ->
-                                    other != candidate && elements.overrides(other, candidate, te)))
-                .toList();
-      } catch (RuntimeException e) {
-        return null;
-      }
-    }
     return abstractMethods.size() == 1 ? abstractMethods.getFirst() : null;
   }
 
