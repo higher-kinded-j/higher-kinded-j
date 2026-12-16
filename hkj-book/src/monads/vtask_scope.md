@@ -77,7 +77,7 @@ A joiner decides when a scope is done and what its `join()` returns, as a `Joine
 
 For a fallback that answers when the fast path fails, use `anySucceed`: `firstComplete` takes a failure if it comes first.
 
-The scope is opened on the thread that runs the `VTask`, so its tasks see that thread's bindings of every registered `ScopedValue` key, such as the [request context](../effect/context_request.md)'s. [`ContextPropagation.register`](context_scoped.md#which-threads-see-a-binding) adds a key of your own. `named(...)` gives the scope a name, which `jcmd <pid> Thread.dump_to_file` shows in the name of each task's thread.
+The scope is opened on the thread that runs the `VTask`, so its tasks see that thread's bindings of every registered `ScopedValue` key, such as the [request context](../effect/context_request.md)'s. [`ContextPropagation.register`](context_scoped.md#which-threads-see-a-binding) adds a key of your own, and [`registerThreadLocal`](context_scoped.md#a-thread-local-of-your-own) a `ThreadLocal` whose value each task holds. `named(...)` gives the scope a name, which `jcmd <pid> Thread.dump_to_file` shows in the name of each task's thread.
 
 ## Keeping every failure {#keeping-every-failure}
 

@@ -98,6 +98,7 @@ import org.higherkindedj.hkt.vtask.VTask;
 A binding belongs to the thread that runs the task. Whether another thread sees it depends on how that thread was started:
 
 - **A forked task sees each registered key.** [`Par`](vtask_monad.md#parallel-composition-with-par) and [`Scope`](vtask_scope.md) fork their tasks from the running thread, and carry to each fork its binding of every [registered key](#a-key-of-your-own). The library registers its own, such as `TRACE_ID`.
+- **A forked task holds each registered thread-local too.** `Par` and `Scope` set its value on the fork's thread, and put back what that thread held afterwards. [A thread-local of your own](#a-thread-local-of-your-own) shows how to register one.
 - **A timeout's task sees every binding.** `VTask.timeout` runs its task on the thread that runs the timeout, so a timeout or a circuit breaker keeps a request's context, and the caller's `ThreadLocal`s too.
 - **A detached task sees none.** `detachOnCancel` runs its task on a new virtual thread that nothing carries the bindings to.
 
@@ -166,6 +167,37 @@ The request and security contexts register their [pre-built keys](#pre-built-key
 A fork finds an unregistered key unbound, whatever the forking thread has bound. `get()` then throws, as `unregistered` shows, and `orElse` and `isBound()` take the unbound branch with no failure to warn you. So register every key a forked task reads.
 
 Some keys are not yours to register, such as a private one in another library. On JDK 25 the opt-in [`hkj-structured-jdk25` module](../tooling/preview_engine.md) forks through the JDK's own scope, where a fork sees every binding of the thread that forks it. In a path that a Spring controller returns, that thread has the registered keys alone.
+
+### A thread-local of your own {#a-thread-local-of-your-own}
+
+Some context is not in a `ScopedValue` at all. A library older than them keeps it in a `ThreadLocal`, often behind methods of its own, as the logging MDC does. A forked task starts on a new thread, where such a value is empty. Register it with `ContextPropagation.registerThreadLocal`. `Par` and `Scope` then set the forking thread's value on each fork's thread, and put back what that thread held when the task ends:
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/context/ContextBook.java:own_thread_local}}
+```
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/context/ContextBook.java:own_thread_local_outcome}}
+```
+
+For a value behind a library's own methods, give the three that read, write and clear it. Registered this way at start-up, the logging MDC reaches every fork, so a fork's log lines keep the request's trace id:
+
+<!-- verify -->
+```java
+import org.higherkindedj.hkt.propagation.ContextPropagation;
+import org.slf4j.MDC;
+
+class Logging {
+    // Read on the forking thread, set on each fork's thread, then put back
+    static final ContextPropagation.Registration MDC_IN_FORKS =
+        ContextPropagation.registerThreadLocal(
+            MDC::getCopyOfContextMap, MDC::setContextMap, MDC::clear);
+}
+```
+
+- **A value that reads as null is not carried.** The fork's thread keeps whatever it held.
+- **Closing the registration stops forks carrying the value.** Close it when whatever made it shuts down, such as an application context. A fork already made keeps the value it took.
+- **The opt-in engine carries them too.** The [`hkj-structured-jdk25` module](../tooling/preview_engine.md) passes on every binding, and it sets the registered thread-locals as the default engine does.
 
 ### Onto a thread that sees none {#onto-a-thread-that-sees-none}
 
@@ -277,6 +309,7 @@ import org.higherkindedj.hkt.instances.Instances;
 | One environment, given to the program when it runs | [Reader](reader_monad.md) |
 | To choose between `Context` and `ConfigContext`, the Effect chapter's form of `Reader` | [Context vs ConfigContext](../effect/context_vs_config.md) |
 | The trace id in a library that reads a `ThreadLocal`, such as a logging MDC | Copy the scoped values into it at the edge, as [Bridging to SLF4J MDC](../effect/context_request.md#bridging-to-slf4j-mdc) shows |
+| A library's `ThreadLocal`, such as the logging MDC, in each task `Par` or `Scope` forks | Register it, as [A thread-local of your own](#a-thread-local-of-your-own) shows |
 
 ~~~admonish info title="Hands-On Learning"
 Practise reading and binding scoped values in [Tutorial 01: Context Basics](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/test/java/org/higherkindedj/tutorial/context/Tutorial01_ContextBasics.java) (11 exercises).

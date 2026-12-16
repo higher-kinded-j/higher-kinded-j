@@ -42,9 +42,10 @@ import org.jspecify.annotations.Nullable;
  *       Group#join()}, when its timeout expires, and when it is closed. Cancelling interrupts the
  *       subtasks still running, and no subtask starts afterwards.
  *   <li>A subtask sees the forking thread's binding, at the moment of the fork, of every key
- *       registered with {@link org.higherkindedj.hkt.propagation.ContextPropagation}. An engine
- *       that does not inherit bindings forks what {@link
- *       org.higherkindedj.hkt.propagation.ContextPropagation#carrying} gives; an engine may let a
+ *       registered with {@link org.higherkindedj.hkt.propagation.ContextPropagation}, and holds its
+ *       value of every thread-local registered there. An engine forks what {@link
+ *       org.higherkindedj.hkt.propagation.ContextPropagation#carrying} gives, which binds those
+ *       keys and sets those values, even where its subtasks inherit bindings; an engine may let a
  *       subtask see more.
  * </ul>
  */

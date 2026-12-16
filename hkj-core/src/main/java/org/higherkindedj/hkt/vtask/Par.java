@@ -52,7 +52,9 @@ import org.jspecify.annotations.Nullable;
  * }</pre>
  *
  * <p>A forked task sees the forking thread's bindings of each {@link ScopedValue} key registered
- * with {@link org.higherkindedj.hkt.propagation.ContextPropagation#register}.
+ * with {@link org.higherkindedj.hkt.propagation.ContextPropagation#register}, and holds its value
+ * of each thread-local registered with {@link
+ * org.higherkindedj.hkt.propagation.ContextPropagation#registerThreadLocal}.
  *
  * @see VTask
  * @see Scope

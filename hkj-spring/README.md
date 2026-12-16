@@ -465,7 +465,8 @@ The handler:
 
 `RequestContext` and `SecurityContext`, in `org.higherkindedj.hkt.context`, register their keys, so a
 servlet filter that binds them reaches the path. Register a key of your own with
-`ContextPropagation.register`. A plain `ThreadLocal` does not cross.
+`ContextPropagation.register`. A `ThreadLocal`, such as the logging MDC, crosses only once it is
+registered with `ContextPropagation.registerThreadLocal`.
 
 ### Virtual Thread SSE Streaming with VStreamPath
 

@@ -5,6 +5,7 @@ package org.higherkindedj.structured;
 import java.time.Duration;
 import java.util.concurrent.Callable;
 import java.util.concurrent.StructuredTaskScope;
+import org.higherkindedj.hkt.propagation.ContextPropagation;
 import org.higherkindedj.hkt.vtask.spi.ScopeEngine;
 import org.jspecify.annotations.Nullable;
 
@@ -63,7 +64,10 @@ public final class StructuredScopeEngine implements ScopeEngine {
 
     @Override
     public <U extends T> Subtask<U> fork(Callable<? extends U> task) {
-      return new StructuredJoiners.Forked<>(scope.fork(task));
+      // The JDK passes on every ScopedValue binding but not a plain ThreadLocal, so this forks
+      // what carrying gives, as the default engine does. Binding the registered keys again, to
+      // the values they already have, measured as a little allocation and no time
+      return new StructuredJoiners.Forked<>(scope.fork(ContextPropagation.carrying(task)));
     }
 
     @Override

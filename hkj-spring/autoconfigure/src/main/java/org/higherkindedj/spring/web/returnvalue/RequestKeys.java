@@ -12,13 +12,14 @@ import org.jspecify.annotations.NullMarked;
  *
  * <p>A servlet filter binds a {@link ScopedValue} round the rest of the chain, so the controller
  * method and its return-value handler see it on the request's thread. A thread the handler starts
- * sees none of it. The handler therefore takes the registered keys across, as {@code Par} and
- * {@code Scope} do for a task they fork. The path's steps see them, and so do the tasks that {@code
- * Par} and {@code Scope} fork for it. An operator that starts a thread of its own, such as {@code
- * detachOnCancel} or a stream's {@code parEvalMapUnordered}, loses them again.
+ * sees none of it. The handler therefore takes the registered keys and thread-locals across, as
+ * {@code Par} and {@code Scope} do for a task they fork. The path's steps see them, and so do the
+ * tasks that {@code Par} and {@code Scope} fork for it. An operator that starts a thread of its
+ * own, such as {@code detachOnCancel} or a stream's {@code parEvalMapUnordered}, loses them again.
  *
- * <p>Only a key registered with {@link ContextPropagation#register} crosses. The logging MDC and
- * Spring Security's context are {@link ThreadLocal}s, so this does not carry them.
+ * <p>A key crosses once it is registered with {@link ContextPropagation#register}, and a {@link
+ * ThreadLocal} once it is registered with {@link ContextPropagation#registerThreadLocal}. The
+ * logging MDC and Spring Security's context are thread-locals, so they cross only once registered.
  */
 @NullMarked
 final class RequestKeys {
@@ -28,12 +29,13 @@ final class RequestKeys {
   }
 
   /**
-   * Gives a task that runs {@code work} with every registered key bound as the calling thread has
-   * it bound now. Call this on the request's thread, and start the task it gives.
+   * Gives a task that runs {@code work} with every registered key bound, and every registered
+   * thread-local set, as the calling thread has them now. Call this on the request's thread, and
+   * start the task it gives.
    *
    * @param work the work to run on another thread
    * @param <A> the type of the work's result
-   * @return the work, with the request's registered keys bound round all of it
+   * @return the work, with the request's registered keys and thread-locals round all of it
    */
   static <A> VTask<A> carriedInto(VTask<A> work) {
     Callable<A> carried = ContextPropagation.carrying(work.asCallable());

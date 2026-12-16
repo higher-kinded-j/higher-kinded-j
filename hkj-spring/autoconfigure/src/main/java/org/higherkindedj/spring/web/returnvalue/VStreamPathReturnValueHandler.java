@@ -83,9 +83,11 @@ import tools.jackson.databind.json.JsonMapper;
  * <p>The stream reads each {@link ScopedValue} key registered with {@link
  * org.higherkindedj.hkt.propagation.ContextPropagation#register} as the request's thread has it
  * bound, such as the {@code RequestContext} and {@code SecurityContext} keys a servlet filter
- * binds. So does code that runs while its events, or a timeout's response, are written. Every other
- * key, and a plain {@link ThreadLocal}, stays on that thread. Work the stream puts on a thread of
- * its own, as {@code parEvalMapUnordered} does, sees no key.
+ * binds, and holds each {@link ThreadLocal} registered with {@link
+ * org.higherkindedj.hkt.propagation.ContextPropagation#registerThreadLocal}. So does code that runs
+ * while its events, or a timeout's response, are written. Every other key and {@code ThreadLocal}
+ * stays on that thread. Work the stream puts on a thread of its own, as {@code parEvalMapUnordered}
+ * does, sees no key.
  *
  * @see VStreamPath
  * @see org.higherkindedj.hkt.vstream.VStream

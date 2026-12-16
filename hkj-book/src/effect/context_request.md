@@ -698,7 +698,7 @@ void callLegacyService() throws Exception {
 ```
 
 ~~~admonish warning title="MDC Bridge Limitations"
-The MDC bridge only works within the thread where it's called. Virtual threads forked after the bridge call won't have MDC values; they'll need their own bridge call. For new code, prefer `ContextLogger` which reads directly from `ScopedValue`.
+The MDC bridge only works within the thread where it's called. A virtual thread forked after the bridge call has MDC values only if the MDC is [registered](../monads/context_scoped.md#a-thread-local-of-your-own); otherwise it needs its own bridge call. For new code, prefer `ContextLogger` which reads directly from `ScopedValue`.
 ~~~
 
 ---
@@ -807,14 +807,14 @@ What an operator's work sees of the request depends on the thread the work runs 
 | The work runs on | Operators | It sees |
 |---|---|---|
 | The thread that runs the path | `withRetry`, `withBulkhead`, `withTimeout` and `withCircuitBreaker`, on an `IOPath`, a `VTaskPath` or a `VResultPath` | Every binding on that thread, and its `ThreadLocal`s, such as the logging MDC |
-| A virtual thread that `Par` or `Scope` forks from it | `zipWith`, `zipWith3`, `parZipWith` and `race` on a `VTaskPath`, and `ForPath.par` over them; `VResultPath.allSucceed`, `allSucceedAccumulating` and `firstSuccess`; `PathOps.sequenceVTaskPar`, `traverseVTaskPar` and `raceVTask` | That thread's bindings of [registered keys](../monads/context_scoped.md#a-key-of-your-own), and no plain `ThreadLocal` |
+| A virtual thread that `Par` or `Scope` forks from it | `zipWith`, `zipWith3`, `parZipWith` and `race` on a `VTaskPath`, and `ForPath.par` over them; `VResultPath.allSucceed`, `allSucceedAccumulating` and `firstSuccess`; `PathOps.sequenceVTaskPar`, `traverseVTaskPar` and `raceVTask` | That thread's bindings of [registered keys](../monads/context_scoped.md#a-key-of-your-own), and its values of [registered thread-locals](../monads/context_scoped.md#a-thread-local-of-your-own) |
 | A thread that nothing carries the request to | `runAsync`; `detachOnCancel`; `parZipWith` and `race` on an `IOPath`; `PathOps.parSequenceIO`, `parZip3`, `parZip4` and `raceIO`; `CompletableFuturePath.supplyAsync` without an executor, and `supplyAsyncWithRetry` | No binding, and no plain `ThreadLocal` |
 
 Three cases differ from the table:
 
 - **A race of one path.** Given a single path, `raceVTask` and `raceIO` return it as it is, so it runs on the thread that runs the race and sees what that thread sees.
 - **A supplier given an executor.** `supplyAsync` runs it wherever that executor does.
-- **The opt-in engine.** With the [`hkj-structured-jdk25` module](../tooling/preview_engine.md), `Par` and `Scope` fork through the JDK's own scope. A fork there sees every binding of the forking thread, registered or not, though still no plain `ThreadLocal`.
+- **The opt-in engine.** With the [`hkj-structured-jdk25` module](../tooling/preview_engine.md), `Par` and `Scope` fork through the JDK's own scope. A fork there sees every binding of the forking thread, registered or not. Of its `ThreadLocal`s, it holds the registered ones, as on the default engine.
 
 On a thread of the last kind, `TRACE_ID.get()` throws a `NoSuchElementException`. Code that asks `isBound()` first, as `ContextLogger` and `ExternalServiceClient` do, leaves the trace id out and reports nothing.
 
@@ -833,7 +833,7 @@ VTaskPath<Order> order(@PathVariable String id) {
 }
 ```
 
-[Register a key of your own](../monads/context_scoped.md#a-key-of-your-own), and the starter carries it too. It carries no plain `ThreadLocal`, so the logging MDC is empty in the path. [Bridging to SLF4J MDC](#bridging-to-slf4j-mdc) shows how to fill it from the keys inside a step.
+[Register a key of your own](../monads/context_scoped.md#a-key-of-your-own), and the starter carries it too. It carries a `ThreadLocal` only once it is [registered](../monads/context_scoped.md#a-thread-local-of-your-own), so the logging MDC is empty in the path until then. Register the MDC, or fill it from the keys inside a step, as [Bridging to SLF4J MDC](#bridging-to-slf4j-mdc) shows.
 
 The starter runs a returned `IOPath` on the request's thread, where every binding and `ThreadLocal` is in place.
 

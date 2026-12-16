@@ -7,10 +7,13 @@ import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 
 /**
- * The {@link ScopedValue} keys whose bindings a forked task carries from the thread that forks it.
+ * The context a forked task carries from the thread that forks it: the bindings of registered
+ * {@link ScopedValue} keys, and the values of registered thread-locals.
  *
  * <p>{@code Par}, {@code Scope}, {@code VStreamPar.parEvalMap} and every Path operation built on
  * them, such as {@code VTaskPath.zipWith} and {@code race}, a parallel {@code ForPath} step and
@@ -35,20 +38,38 @@ import org.jspecify.annotations.Nullable;
  * however often it is given. A key stays registered, so register keys held in {@code static final}
  * fields, not ones made for each call.
  *
+ * <p>A value a thread holds outside a {@code ScopedValue}, such as the logging MDC, is in a {@link
+ * ThreadLocal}, often behind a library's own methods. A fork does not see it unless it is
+ * registered with {@link #registerThreadLocal(Supplier, Consumer, Runnable)}, which reads it on the
+ * forking thread, sets it on the fork's thread around the task, and puts back afterwards what that
+ * thread held:
+ *
+ * <pre>{@code
+ * ContextPropagation.Registration mdc =
+ *     ContextPropagation.registerThreadLocal(
+ *         MDC::getCopyOfContextMap, MDC::setContextMap, MDC::clear);
+ * }</pre>
+ *
+ * <p>Closing the {@link Registration} stops forks carrying the value, so a registration can last as
+ * long as whatever made it, such as an application context.
+ *
  * <p>An engine that inherits every binding, as the {@code hkj-structured-jdk25} module's does on
- * JDK 25, has no need of the registry: its forks see unregistered keys too.
+ * JDK 25, has no need of the keys: its forks see unregistered keys too. It carries the registered
+ * thread-locals as the default engine does.
  *
  * <p>The Spring Boot starter uses the registry with any engine. It runs a {@code VTaskPath} or a
- * {@code VStreamPath} that a controller returns on a thread of its own, and carries these keys from
- * the request's thread to that one.
+ * {@code VStreamPath} that a controller returns on a thread of its own, and carries the registered
+ * keys and thread-locals from the request's thread to that one.
  *
  * <p>The name is this library's own; it has nothing to do with Micrometer's context-propagation
  * library.
  */
 public final class ContextPropagation {
 
-  // Replaced, never changed, so a fork reads one consistent list without a lock
+  // Each list is replaced, never changed, so a fork reads one consistent list without a lock
   private static final AtomicReference<List<ScopedValue<?>>> KEYS =
+      new AtomicReference<>(List.of());
+  private static final AtomicReference<List<Registration>> THREAD_LOCALS =
       new AtomicReference<>(List.of());
 
   private ContextPropagation() {}
@@ -79,14 +100,68 @@ public final class ContextPropagation {
   }
 
   /**
-   * Gives a task that runs {@code task} with every registered key bound as the calling thread has
-   * it bound now. An engine whose subtasks do not inherit bindings calls this on the forking
+   * Makes forks carry the value of this thread-local, until the registration is closed.
+   *
+   * <p>The same as {@link #registerThreadLocal(Supplier, Consumer, Runnable)} with {@code
+   * threadLocal::get}, {@code threadLocal::set} and {@code threadLocal::remove}.
+   *
+   * @param threadLocal the thread-local whose value forks carry; must not be null
+   * @param <V> the type of its value
+   * @return the registration, which stops forks carrying the value when closed
+   * @throws NullPointerException if {@code threadLocal} is null
+   */
+  public static <V> Registration registerThreadLocal(ThreadLocal<V> threadLocal) {
+    Objects.requireNonNull(threadLocal, "threadLocal must not be null");
+    return registerThreadLocal(threadLocal::get, threadLocal::set, threadLocal::remove);
+  }
+
+  /**
+   * Makes forks carry a value a thread holds outside a {@link ScopedValue}, until the registration
+   * is closed.
+   *
+   * <p>On the forking thread, at the moment of the fork, {@code read} gives the value; when it
+   * gives null, the fork carries nothing for this registration. On the fork's thread, {@code write}
+   * sets the value before the task runs. When the task ends, however it ends, {@code write} puts
+   * back the value that thread held before, or {@code clear} runs when it held none.
+   *
+   * <p>An exception from {@code read} reaches the code that forks. One from {@code write} fails the
+   * fork, after the values already set are put back. One from putting a value back is added as
+   * suppressed to the task's failure, or fails the fork when the task succeeded.
+   *
+   * <p>Each call registers anew, and gives a registration of its own. Forks carry the values in the
+   * order they were registered, and put them back in the reverse order.
+   *
+   * @param read gives the running thread's value, or null when it holds none; must not be null
+   * @param write sets the running thread's value; must not be null
+   * @param clear leaves the running thread holding no value; must not be null
+   * @param <V> the type of the value
+   * @return the registration, which stops forks carrying the value when closed
+   * @throws NullPointerException if {@code read}, {@code write} or {@code clear} is null
+   */
+  public static <V> Registration registerThreadLocal(
+      Supplier<? extends @Nullable V> read, Consumer<? super V> write, Runnable clear) {
+    Objects.requireNonNull(read, "read must not be null");
+    Objects.requireNonNull(write, "write must not be null");
+    Objects.requireNonNull(clear, "clear must not be null");
+    Registration registration = new Registration(new ThreadLocalAccessor<>(read, write, clear));
+    THREAD_LOCALS.updateAndGet(
+        registered -> {
+          List<Registration> grown = new ArrayList<>(registered);
+          grown.add(registration);
+          return List.copyOf(grown);
+        });
+    return registration;
+  }
+
+  /**
+   * Gives a task that runs {@code task} with every registered key bound, and every registered
+   * thread-local set, as the calling thread has them now. An engine calls this on the forking
    * thread, and forks what it gives.
    *
    * @param task the task a subtask is to run; must not be null
    * @param <U> the type of the task's result
-   * @return {@code task} itself when the calling thread has no registered key bound, or a task that
-   *     binds each one around it
+   * @return {@code task} itself when the calling thread has no registered key bound and holds no
+   *     registered thread-local's value, or a task that binds and sets each one around it
    * @throws NullPointerException if {@code task} is null
    */
   public static <U extends @Nullable Object> Callable<U> carrying(Callable<U> task) {
@@ -97,11 +172,9 @@ public final class ContextPropagation {
         carrier = bound(carrier, key);
       }
     }
-    if (carrier == null) {
-      return task;
-    }
-    ScopedValue.Carrier carried = carrier;
-    return () -> carried.call(task::call);
+    Callable<U> keyed = carrier == null ? task : bindingAround(carrier, task);
+    CarriedValues values = CarriedValues.read(THREAD_LOCALS.get());
+    return values == null ? keyed : () -> values.around(keyed);
   }
 
   private static <V> ScopedValue.Carrier bound(
@@ -109,8 +182,49 @@ public final class ContextPropagation {
     return carrier == null ? ScopedValue.where(key, key.get()) : carrier.where(key, key.get());
   }
 
+  private static <U extends @Nullable Object> Callable<U> bindingAround(
+      ScopedValue.Carrier carrier, Callable<U> task) {
+    return () -> carrier.call(task::call);
+  }
+
   // The registered keys, in the order they were registered; unmodifiable
   static List<ScopedValue<?>> keys() {
     return KEYS.get();
+  }
+
+  // The open registrations of thread-locals, in the order they were made; unmodifiable
+  static List<Registration> threadLocals() {
+    return THREAD_LOCALS.get();
+  }
+
+  /**
+   * A thread-local whose value forks carry, from {@link #registerThreadLocal}. Closing it stops
+   * them carrying it.
+   */
+  public static final class Registration implements AutoCloseable {
+
+    private final ThreadLocalAccessor<?> accessor;
+
+    private Registration(ThreadLocalAccessor<?> accessor) {
+      this.accessor = accessor;
+    }
+
+    ThreadLocalAccessor<?> accessor() {
+      return accessor;
+    }
+
+    /**
+     * Stops forks carrying this value. A fork already made keeps the value it took. Closing again
+     * does nothing.
+     */
+    @Override
+    public void close() {
+      THREAD_LOCALS.updateAndGet(
+          registered -> {
+            List<Registration> shrunk = new ArrayList<>(registered);
+            // By identity: a registration is equal to itself alone
+            return shrunk.remove(this) ? List.copyOf(shrunk) : registered;
+          });
+    }
   }
 }

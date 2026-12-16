@@ -28,6 +28,7 @@ import org.higherkindedj.hkt.context.RequestContext;
 import org.higherkindedj.hkt.effect.Path;
 import org.higherkindedj.hkt.instances.Instances;
 import org.higherkindedj.hkt.maybe.Maybe;
+import org.higherkindedj.hkt.propagation.ContextPropagation;
 import org.higherkindedj.hkt.resilience.CircuitBreaker;
 import org.higherkindedj.hkt.resilience.Resilience;
 import org.higherkindedj.hkt.trymonad.Try;
@@ -42,6 +43,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.slf4j.MDC;
 
 /** Holds the claims the Context page makes about reading, binding and forking. */
 @DisplayName("Context: a computation that reads a ScopedValue when it runs")
@@ -113,6 +115,42 @@ class ContextBookTest {
                       .call(ContextBook.readInAFork(ContextBook.CAMPAIGN)::runSafe),
                   NoSuchElementException.class))
           .hasMessage("ScopedValue not bound");
+    }
+
+    @Test
+    @DisplayName(
+        "a fork holds a registered ThreadLocal's value, and one nobody registered is empty")
+    void aForkHoldsARegisteredThreadLocal() {
+      ContextBook.AUDIT_USER.set("ada");
+      ContextBook.AUDIT_REASON.set("refund");
+      try {
+        assertThat(ContextBook.holdInAFork(ContextBook.AUDIT_USER).runSafe())
+            .isEqualTo(Try.success("ada"));
+        assertThat(ContextBook.holdInAFork(ContextBook.AUDIT_REASON).runSafe())
+            .isEqualTo(Try.success("nothing"));
+      } finally {
+        ContextBook.AUDIT_USER.remove();
+        ContextBook.AUDIT_REASON.remove();
+      }
+    }
+
+    @Test
+    @DisplayName("registered as the page shows, the logging MDC reaches a fork")
+    void theMdcRegisteredReachesAFork() {
+      try (ContextPropagation.Registration _ =
+          ContextPropagation.registerThreadLocal(
+              MDC::getCopyOfContextMap, MDC::setContextMap, MDC::clear)) {
+        MDC.put("traceId", "req-7");
+        VTask<String> traceIdInAFork =
+            Par.map2(
+                VTask.of(() -> MDC.get("traceId")),
+                VTask.succeed("held in a fork"),
+                (traceId, where) -> traceId);
+
+        assertThat(traceIdInAFork.run()).isEqualTo("req-7");
+      } finally {
+        MDC.clear();
+      }
     }
 
     @Test
