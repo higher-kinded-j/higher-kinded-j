@@ -807,8 +807,8 @@ What an operator's work sees of the request depends on the thread the work runs 
 | The work runs on | Operators | It sees |
 |---|---|---|
 | The thread that runs the path | `withRetry`, `withBulkhead`, `withTimeout` and `withCircuitBreaker`, on an `IOPath`, a `VTaskPath` or a `VResultPath` | Every binding on that thread, and its `ThreadLocal`s, such as the logging MDC |
-| A virtual thread that `Par` or `Scope` forks from it | `zipWith`, `zipWith3`, `parZipWith` and `race` on a `VTaskPath`; `ForPath.par` over `VTaskPath`s or `VResultPath`s, at the start of a comprehension or later in it; `VResultPath.allSucceed`, `allSucceedAccumulating` and `firstSuccess`; `PathOps.sequenceVTaskPar`, `traverseVTaskPar` and `raceVTask` | That thread's bindings of [registered keys](../monads/context_scoped.md#a-key-of-your-own), and no plain `ThreadLocal` |
-| A thread that nothing carries the request to | `runAsync`; `detachOnCancel`; `parZipWith` and `race` on an `IOPath`; `PathOps.parSequenceIO`, `parZip3`, `parZip4` and `raceIO`; `CompletableFuturePath.supplyAsync` without an executor, and `supplyAsyncWithRetry` | No binding, and no plain `ThreadLocal` |
+| A virtual thread that `Par` or `Scope` forks from it | `zipWith`, `zipWith3`, `parZipWith` and `race` on a `VTaskPath`; `parZipWith` and `race` on an `IOPath`; `ForPath.par` over `VTaskPath`s or `VResultPath`s, at the start of a comprehension or later in it; `VResultPath.allSucceed`, `allSucceedAccumulating` and `firstSuccess`; `PathOps.sequenceVTaskPar`, `traverseVTaskPar`, `raceVTask`, `parSequenceIO`, `parZip3`, `parZip4` and `raceIO` | That thread's bindings of [registered keys](../monads/context_scoped.md#a-key-of-your-own), and no plain `ThreadLocal` |
+| A thread that nothing carries the request to | `runAsync`; `detachOnCancel`; `CompletableFuturePath.supplyAsync` without an executor, and `supplyAsyncWithRetry` | No binding, and no plain `ThreadLocal` |
 
 Three cases differ from the table:
 

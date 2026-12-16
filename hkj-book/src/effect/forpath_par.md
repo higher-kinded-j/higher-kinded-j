@@ -75,7 +75,7 @@ When both fail, which failure arrives first depends on timing. `zipWith` runs th
 
 ## IOPath and IdPath
 
-IO computations can also be combined with `par()`. Execution is currently sequential, but the code documents the independence for future parallel IO support:
+IO computations can also be combined with `par()`, which runs them one after the other. To run `IOPath`s at once, use [`parZipWith`](advanced_topics.md#parzipwith-binary-parallelism) or `PathOps.parZip3`:
 
 <!-- verify -->
 ```java
@@ -115,7 +115,7 @@ MaybePath<String> result =
 |-----------|-----------|
 | `VTaskPath` | True concurrency on virtual threads, whether `par()` opens the comprehension or comes later; the first failure cancels the others |
 | `VResultPath` | The same, with the first `Left` as the result |
-| `IOPath` | Sequential (applicative, not parallel) |
+| `IOPath` | Sequential (applicative, not parallel); `parZipWith` runs two at once |
 | `MaybePath`, `OptionalPath` | Sequential; short-circuits on Nothing/empty |
 | `EitherPath`, `TryPath` | Sequential; short-circuits on Left/Failure |
 | `NonDetPath` | Cartesian product (applicative semantics) |

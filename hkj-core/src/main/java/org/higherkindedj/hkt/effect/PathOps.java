@@ -8,7 +8,6 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ExecutionException;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.higherkindedj.hkt.Semigroup;
@@ -1078,14 +1077,15 @@ public final class PathOps {
   // ===== Parallel IOPath Operations =====
 
   /**
-   * Executes a list of IOPaths in parallel and collects results.
+   * Executes a list of IOPaths at once and collects their results, in list order.
    *
-   * <p>All IOPaths are executed concurrently using CompletableFuture. If any IOPath fails, the
-   * result fails with that exception.
+   * <p>Each path runs on a virtual thread of its own. A forked path sees the caller's bindings of
+   * registered {@code ScopedValue} keys, and no plain {@code ThreadLocal}. The first failure
+   * cancels the other paths, and fails the result, as it is, once they have stopped.
    *
-   * <p>If the calling thread is interrupted while it waits, the path fails with a {@link
-   * VTaskExecutionException} whose cause is the {@link InterruptedException}, with the interrupt
-   * status set.
+   * <p>If the calling thread is interrupted while it waits, every path is cancelled, and the path
+   * fails with a {@link VTaskExecutionException} whose cause is the {@link InterruptedException},
+   * with the interrupt status set.
    *
    * @param paths the IOPaths to execute in parallel; must not be null or contain nulls, and is
    *     copied when this method is called
@@ -1100,28 +1100,8 @@ public final class PathOps {
       return Path.ioPure(List.of());
     }
 
-    return new IOPath<>(
-        IO.delay(
-            () -> {
-              List<CompletableFuture<A>> futures =
-                  sequenced.stream()
-                      .map(path -> CompletableFuture.supplyAsync(path::unsafeRun))
-                      .toList();
-
-              try {
-                CompletableFuture.allOf(futures.toArray(new CompletableFuture<?>[0])).get();
-                return futures.stream().map(CompletableFuture::join).toList();
-              } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new VTaskExecutionException("Parallel execution interrupted", e);
-              } catch (ExecutionException e) {
-                Throwable cause = e.getCause();
-                if (cause instanceof RuntimeException re) {
-                  throw re;
-                }
-                throw new RuntimeException(cause);
-              }
-            }));
+    List<VTask<A>> tasks = sequenced.stream().map(IOPath::asTask).toList();
+    return new IOPath<>(IO.delay(() -> Par.all(tasks).run()));
   }
 
   /**
@@ -1141,11 +1121,15 @@ public final class PathOps {
   }
 
   /**
-   * Combines three IOPaths in parallel.
+   * Combines three IOPaths, running them at once, through {@link Par#map3}.
    *
-   * <p>If the calling thread is interrupted while it waits, the path fails with a {@link
-   * VTaskExecutionException} whose cause is the {@link InterruptedException}, with the interrupt
-   * status set.
+   * <p>Each path runs on a virtual thread of its own. A forked path sees the caller's bindings of
+   * registered {@code ScopedValue} keys, and no plain {@code ThreadLocal}. The first failure
+   * cancels the others, and fails the result, as it is, once they have stopped.
+   *
+   * <p>If the calling thread is interrupted while it waits, every path is cancelled, and the path
+   * fails with a {@link VTaskExecutionException} whose cause is the {@link InterruptedException},
+   * with the interrupt status set.
    *
    * @param first the first IOPath; must not be null
    * @param second the second IOPath; must not be null
@@ -1169,36 +1153,19 @@ public final class PathOps {
     Objects.requireNonNull(combiner, "combiner must not be null");
 
     return new IOPath<>(
-        IO.delay(
-            () -> {
-              CompletableFuture<A> futureA = CompletableFuture.supplyAsync(first::unsafeRun);
-              CompletableFuture<B> futureB = CompletableFuture.supplyAsync(second::unsafeRun);
-              CompletableFuture<C> futureC = CompletableFuture.supplyAsync(third::unsafeRun);
-
-              try {
-                CompletableFuture.allOf(futureA, futureB, futureC).get();
-                return Objects.requireNonNull(
-                    combiner.apply(futureA.join(), futureB.join(), futureC.join()),
-                    "combiner must not return null");
-              } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new VTaskExecutionException("Parallel execution interrupted", e);
-              } catch (ExecutionException e) {
-                Throwable cause = e.getCause();
-                if (cause instanceof RuntimeException re) {
-                  throw re;
-                }
-                throw new RuntimeException(cause);
-              }
-            }));
+        IO.delay(() -> Par.map3(first.asTask(), second.asTask(), third.asTask(), combiner).run()));
   }
 
   /**
-   * Combines four IOPaths in parallel.
+   * Combines four IOPaths, running them at once, through {@link Par#map4}.
    *
-   * <p>If the calling thread is interrupted while it waits, the path fails with a {@link
-   * VTaskExecutionException} whose cause is the {@link InterruptedException}, with the interrupt
-   * status set.
+   * <p>Each path runs on a virtual thread of its own. A forked path sees the caller's bindings of
+   * registered {@code ScopedValue} keys, and no plain {@code ThreadLocal}. The first failure
+   * cancels the others, and fails the result, as it is, once they have stopped.
+   *
+   * <p>If the calling thread is interrupted while it waits, every path is cancelled, and the path
+   * fails with a {@link VTaskExecutionException} whose cause is the {@link InterruptedException},
+   * with the interrupt status set.
    *
    * @param first the first IOPath; must not be null
    * @param second the second IOPath; must not be null
@@ -1227,42 +1194,26 @@ public final class PathOps {
 
     return new IOPath<>(
         IO.delay(
-            () -> {
-              CompletableFuture<A> futureA = CompletableFuture.supplyAsync(first::unsafeRun);
-              CompletableFuture<B> futureB = CompletableFuture.supplyAsync(second::unsafeRun);
-              CompletableFuture<C> futureC = CompletableFuture.supplyAsync(third::unsafeRun);
-              CompletableFuture<D> futureD = CompletableFuture.supplyAsync(fourth::unsafeRun);
-
-              try {
-                CompletableFuture.allOf(futureA, futureB, futureC, futureD).get();
-                return Objects.requireNonNull(
-                    combiner.apply(futureA.join(), futureB.join(), futureC.join(), futureD.join()),
-                    "combiner must not return null");
-              } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new VTaskExecutionException("Parallel execution interrupted", e);
-              } catch (ExecutionException e) {
-                Throwable cause = e.getCause();
-                if (cause instanceof RuntimeException re) {
-                  throw re;
-                }
-                throw new RuntimeException(cause);
-              }
-            }));
+            () ->
+                Par.map4(first.asTask(), second.asTask(), third.asTask(), fourth.asTask(), combiner)
+                    .run()));
   }
 
   /**
    * Races multiple IOPaths, returning the first to complete successfully.
    *
-   * <p>All IOPaths are executed concurrently. The first to complete successfully wins. If all fail,
-   * the last failure is propagated.
+   * <p>The paths run at once, through {@link Par#race}. The first to complete successfully wins,
+   * and the others are cancelled. If all fail, the first failure is thrown, as it is.
+   *
+   * <p>Each path runs on a virtual thread of its own. A forked path sees the caller's bindings of
+   * registered {@code ScopedValue} keys, and no plain {@code ThreadLocal}.
    *
    * <p>When at least one path is statically known, prefer the {@link #raceIO(NonEmptyList)}
    * overload, which is total and never throws {@link IllegalArgumentException}.
    *
-   * <p>If the calling thread is interrupted while it waits, the path fails with a {@link
-   * VTaskExecutionException} whose cause is the {@link InterruptedException}, with the interrupt
-   * status set.
+   * <p>If the calling thread is interrupted while it waits, every path is cancelled, and the path
+   * fails with a {@link VTaskExecutionException} whose cause is the {@link InterruptedException},
+   * with the interrupt status set.
    *
    * @param paths the IOPaths to race; must not be null, empty or contain nulls, and is copied when
    *     this method is called
@@ -1283,15 +1234,18 @@ public final class PathOps {
   /**
    * Races multiple IOPaths, returning the first to complete successfully.
    *
-   * <p>All IOPaths are executed concurrently. The first to complete successfully wins. If all fail,
-   * the last failure is propagated.
+   * <p>The paths run at once, through {@link Par#race}. The first to complete successfully wins,
+   * and the others are cancelled. If all fail, the first failure is thrown, as it is.
+   *
+   * <p>Each path runs on a virtual thread of its own. A forked path sees the caller's bindings of
+   * registered {@code ScopedValue} keys, and no plain {@code ThreadLocal}.
    *
    * <p>The {@link NonEmptyList} guarantees at least one path, so this overload is total: there is
    * no empty case to guard and it never throws {@link IllegalArgumentException}.
    *
-   * <p>If the calling thread is interrupted while it waits, the path fails with a {@link
-   * VTaskExecutionException} whose cause is the {@link InterruptedException}, with the interrupt
-   * status set.
+   * <p>If the calling thread is interrupted while it waits, every path is cancelled, and the path
+   * fails with a {@link VTaskExecutionException} whose cause is the {@link InterruptedException},
+   * with the interrupt status set.
    *
    * @param paths the non-empty IOPaths to race; must not be null
    * @param <A> the element type
@@ -1309,50 +1263,8 @@ public final class PathOps {
       return paths.getFirst();
     }
 
-    return new IOPath<>(
-        IO.delay(
-            () -> {
-              CompletableFuture<A> result = new CompletableFuture<>();
-              List<Throwable> failures = new ArrayList<>();
-
-              List<CompletableFuture<A>> futures =
-                  paths.stream()
-                      .map(path -> CompletableFuture.supplyAsync(path::unsafeRun))
-                      .toList();
-
-              for (CompletableFuture<A> future : futures) {
-                future.whenComplete(
-                    (value, ex) -> {
-                      if (ex == null) {
-                        // result.complete() is atomic: returns true only for the first caller
-                        if (result.complete(value)) {
-                          // Cancel others (best effort)
-                          futures.forEach(f -> f.cancel(true));
-                        }
-                      } else {
-                        synchronized (failures) {
-                          failures.add(ex);
-                          if (failures.size() == paths.size()) {
-                            result.completeExceptionally(failures.getLast());
-                          }
-                        }
-                      }
-                    });
-              }
-
-              try {
-                return result.get();
-              } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new VTaskExecutionException("Race interrupted", e);
-              } catch (ExecutionException e) {
-                Throwable cause = e.getCause();
-                if (cause instanceof RuntimeException re) {
-                  throw re;
-                }
-                throw new RuntimeException(cause);
-              }
-            }));
+    List<VTask<A>> tasks = paths.stream().map(IOPath::asTask).toList();
+    return new IOPath<>(IO.delay(() -> Par.race(tasks).run()));
   }
 
   // ===== Each-based Traversal Operations =====

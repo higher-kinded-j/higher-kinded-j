@@ -239,25 +239,7 @@ class RequestCrossingTest {
         operator(
             "PathOps.raceVTask",
             1,
-            work -> PathOps.raceVTask(List.of(work.vtask(), work.vtask())).unsafeRun()));
-  }
-
-  static Stream<Arguments> onAThreadNothingCarriesTheRequestTo() {
-    return Stream.of(
-        operator("VTaskPath.runAsync", 1, work -> work.vtask().runAsync().join()),
-        operator("VResultPath.runAsync", 1, work -> work.vresult().runAsync().join()),
-        operator(
-            "withTimeout in a path run by runAsync",
-            1,
-            work -> work.vtask().withTimeout(LIMIT).runAsync().join()),
-        operator(
-            "zipWith in a path run by runAsync",
-            2,
-            work -> work.vtask().zipWith(work.vtask(), (a, b) -> a).runAsync().join()),
-        operator("IOPath.detachOnCancel", 1, work -> work.io().detachOnCancel().unsafeRun()),
-        operator("VTaskPath.detachOnCancel", 1, work -> work.vtask().detachOnCancel().unsafeRun()),
-        operator(
-            "VResultPath.detachOnCancel", 1, work -> work.vresult().detachOnCancel().run().run()),
+            work -> PathOps.raceVTask(List.of(work.vtask(), work.vtask())).unsafeRun()),
         operator(
             "IOPath.parZipWith",
             2,
@@ -278,7 +260,27 @@ class RequestCrossingTest {
                 PathOps.parZip4(work.io(), work.io(), work.io(), work.io(), (a, b, c, d) -> a)
                     .unsafeRun()),
         operator(
-            "PathOps.raceIO", 1, work -> PathOps.raceIO(List.of(work.io(), work.io())).unsafeRun()),
+            "PathOps.raceIO",
+            1,
+            work -> PathOps.raceIO(List.of(work.io(), work.io())).unsafeRun()));
+  }
+
+  static Stream<Arguments> onAThreadNothingCarriesTheRequestTo() {
+    return Stream.of(
+        operator("VTaskPath.runAsync", 1, work -> work.vtask().runAsync().join()),
+        operator("VResultPath.runAsync", 1, work -> work.vresult().runAsync().join()),
+        operator(
+            "withTimeout in a path run by runAsync",
+            1,
+            work -> work.vtask().withTimeout(LIMIT).runAsync().join()),
+        operator(
+            "zipWith in a path run by runAsync",
+            2,
+            work -> work.vtask().zipWith(work.vtask(), (a, b) -> a).runAsync().join()),
+        operator("IOPath.detachOnCancel", 1, work -> work.io().detachOnCancel().unsafeRun()),
+        operator("VTaskPath.detachOnCancel", 1, work -> work.vtask().detachOnCancel().unsafeRun()),
+        operator(
+            "VResultPath.detachOnCancel", 1, work -> work.vresult().detachOnCancel().run().run()),
         operator(
             "CompletableFuturePath.supplyAsync",
             1,

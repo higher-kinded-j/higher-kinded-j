@@ -210,7 +210,9 @@ IOPath<Profile> parallel = fetchUser.parZipWith(fetchPrefs, Profile::new);
 ```
 
 The operations are the same; the execution strategy differs. Use `parZipWith`
-when you want to make the parallel intent explicit.
+when you want to make the parallel intent explicit. Each side runs on a virtual
+thread of its own, which sees the [registered context keys](../monads/context_scoped.md#a-key-of-your-own)
+and no plain `ThreadLocal`, and the first failure cancels the other.
 
 ### N-ary Parallel Composition
 
