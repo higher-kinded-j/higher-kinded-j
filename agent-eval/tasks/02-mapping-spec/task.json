@@ -1,0 +1,9 @@
+{
+  "title": "A @GenerateMapping spec that reports every bad field",
+  "area": "Mapping",
+  "mustUse": {
+    "src/main/java/com/example/customers/CustomerMapping.java": [
+      "@(?:[\\w.]+\\.)?GenerateMapping\\b"
+    ]
+  }
+}

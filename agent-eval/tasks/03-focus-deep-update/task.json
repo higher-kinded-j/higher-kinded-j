@@ -1,0 +1,15 @@
+{
+  "title": "A deep update to nested records with the Focus DSL",
+  "area": "Optics",
+  "mustUse": {
+    "src/main/java/com/example/company/Reorganisation.java": [
+      "\\b(?:(?!Generate)[A-Z]\\w*Focus|FocusPath)\\b"
+    ]
+  },
+  "mustNotUse": {
+    "src/main/java/**/*.java": [
+      "\\bnew\\s+(?:[\\w.]+\\.)?(?:Company|Department|Employee|Address)\\s*[(<]",
+      "\\b(?:[\\w.]+\\.)?(?:Company|Department|Employee|Address)\\s*::\\s*new\\b"
+    ]
+  }
+}

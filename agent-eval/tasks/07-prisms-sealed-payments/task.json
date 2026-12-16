@@ -1,0 +1,26 @@
+{
+  "title": "Read and change one variant of a sealed type in a list, with prisms",
+  "area": "Optics",
+  "mustUse": {
+    "src/main/java/com/example/billing/Billing.java": [
+      "\\b(?!Generate)[A-Z]\\w*Prisms\\b",
+      "\\bcard\\(\\)",
+      "\\bvoucher\\(\\)",
+      "\\bbankTransfer\\(\\)"
+    ],
+    "src/main/java/**/*.java": [
+      "@(?:[\\w.]+\\.)?GeneratePrisms\\b"
+    ]
+  },
+  "mustNotUse": {
+    "src/main/java/**/*.java": [
+      "\\binstanceof\\b",
+      "\\bswitch\\b",
+      "\\bisInstance\\b",
+      "\\.cast\\(",
+      "\\bgetClass\\(\\)",
+      "\\bnew\\s+(?:[\\w.]+\\.)?(?:Card|BankTransfer|Voucher|Invoice)\\s*[(<]",
+      "\\b(?:[\\w.]+\\.)?(?:Card|BankTransfer|Voucher|Invoice)\\s*::\\s*new\\b"
+    ]
+  }
+}

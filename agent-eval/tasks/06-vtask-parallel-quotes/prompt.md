@@ -1,0 +1,3 @@
+This is a Gradle project that uses the Higher-Kinded-J library, version @HKJ_VERSION@, through its Gradle plugin.
+
+Implement `PriceService.bestPrice` in `src/main/java/com/example/quotes/PriceService.java`, as its Javadoc describes, with Higher-Kinded-J's `VTaskPath`. The two suppliers are slow, so they must be called at the same time, not one after the other. The parallelism must come from Higher-Kinded-J itself, not from threads, executors, futures, timers, a `StructuredTaskScope` or parallel streams of your own, nor from Higher-Kinded-J's future paths, such as `CompletableFuturePath` and `Path.futureAsync`.

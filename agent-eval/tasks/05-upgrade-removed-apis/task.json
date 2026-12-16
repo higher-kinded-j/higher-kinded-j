@@ -1,0 +1,31 @@
+{
+  "title": "Upgrade a project from 0.4.11 that calls APIs since removed",
+  "area": "Upgrading",
+  "mustUse": {
+    "*.gradle.kts": [
+      "id\\(\"io\\.github\\.higher-kinded-j\\.hkj\"\\)\\s*(?:version\\s*\\(?\\s*|\\.version\\(\\s*)\"@HKJ_VERSION@\""
+    ],
+    "src/main/java/com/example/grades/Grading.java": [
+      "\\bTry\\s*\\.\\s*(?:<[^()]*?>\\s*)?\\w+\\s*\\(",
+      "\\b(?:mapAt|mapIx)\\b",
+      "\\b(?:listAt|listHead|listIx|head|headOption|preview)\\s*\\("
+    ]
+  },
+  "mustNotUse": {
+    "src/main/java/**/*.java": [
+      "\\bnew\\s+(?:[\\w.]+\\.)?Gradebook\\s*[(<]",
+      "\\b(?:[\\w.]+\\.)?Gradebook\\s*::\\s*new\\b"
+    ]
+  },
+  "testMistakes": {
+    "describeReadsAMark": [
+      "changed API",
+      "Try.fold called success first, as on 0.4.x"
+    ],
+    "describeRefusesWhatIsNotAMark": [
+      "changed API",
+      "Try.fold called success first, as on 0.4.x"
+    ]
+  },
+  "startVersion": "0.4.11"
+}

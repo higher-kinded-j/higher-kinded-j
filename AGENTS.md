@@ -90,6 +90,13 @@ about an API changes them too: see [The Claude Code skills](CONTRIBUTING.md#the-
   the file.
 - **British spelling** in all prose: Markdown, Javadoc and comments, and test display names. Code
   keeps its own spelling.
+- **Outside the build: `agent-eval/`.** It holds small Gradle projects that measure coding agents.
+  The repository's build never compiles or formats them, and CI checks only their spelling. They
+  build against a published release or snapshot, never this checkout's sources, and task 05 calls
+  APIs that later releases removed, on purpose: leave `agent-eval/` out of a version bump or an API
+  sweep. Moving it to a new release is a change of its own, which its README describes.
+  After changing a task, run `python3 agent-eval/run.py selfcheck`, which proves each one still
+  fails as given and passes with its solution.
 
 ## Code and tests
 

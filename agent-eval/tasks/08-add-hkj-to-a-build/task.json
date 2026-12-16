@@ -1,0 +1,39 @@
+{
+  "title": "Add HKJ to a plain Gradle build, then use generated optics and a parallel VTaskPath",
+  "area": "Set-up",
+  "mustUse": {
+    "src/main/java/com/example/league/League.java": [
+      "\\b(?:(?!Generate)[A-Z]\\w*Focus|FocusPath|TraversalPath|AffinePath)\\b"
+    ],
+    "src/main/java/**/*.java": [
+      "@(?:[\\w.]+\\.)?(?:Generate(?:Focus|Lenses|Traversals)|ImportOptics)\\b"
+    ]
+  },
+  "mustNotUse": {
+    "src/main/java/**/*.java": [
+      "ExecutorService\\b",
+      "\\bExecutors\\.",
+      "\\bExecutor\\b",
+      "\\bCompletableFuture\\b",
+      "\\bCompletableFuturePath\\b",
+      "(?:\\.|::)\\s*future(?:Async|Completed|Failed)?\\b",
+      "\\bsupplyAsync\\w*\\b",
+      "\\bFuture\\s*<",
+      "\\bFutureTask\\b",
+      "\\.runAsync\\(",
+      "\\bnew\\s+(?:java\\.lang\\.)?Thread\\b",
+      "\\bThread\\s*::\\s*new\\b",
+      "\\bextends\\s+Thread\\b",
+      "\\bThread\\.(?:ofVirtual|ofPlatform|startVirtualThread)\\b",
+      "\\bStructuredTaskScope\\b",
+      "ThreadPoolExecutor\\b",
+      "ForkJoin(?:Pool|Task)\\b",
+      "\\bRecursive(?:Task|Action)\\b",
+      "\\bTimer\\b",
+      "\\.parallel\\(\\)",
+      "\\bparallelStream\\b",
+      "\\bnew\\s+(?:[\\w.]+\\.)?(?:Team|Player)\\s*[(<]",
+      "\\b(?:[\\w.]+\\.)?(?:Team|Player)\\s*::\\s*new\\b"
+    ]
+  }
+}

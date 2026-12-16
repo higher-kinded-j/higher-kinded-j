@@ -1,0 +1,3 @@
+This is a Gradle project that uses the Higher-Kinded-J library, version @HKJ_VERSION@, through its Gradle plugin.
+
+Implement the three methods of `Billing` in `src/main/java/com/example/billing/Billing.java`, as their Javadoc describes. Write each one with optics that Higher-Kinded-J's annotations generate: prisms for the variants of the sealed `Payment`, from `@GeneratePrisms`, and optics for `Invoice` and for each payment record. Reach each kind of payment through the prism for its variant, and change its fields through the generated optics. Use no `instanceof`, no `switch` and no other type test, and construct no `Payment` or `Invoice` yourself.

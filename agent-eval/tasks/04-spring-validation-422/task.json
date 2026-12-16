@@ -1,0 +1,20 @@
+{
+  "title": "A ValidationPath from a Spring controller, answered with a located 422",
+  "area": "Spring",
+  "mustUse": {
+    "src/main/java/com/example/signup/SignupController.java": [
+      "ValidationPath<"
+    ]
+  },
+  "mustNotUse": {
+    "src/main/java/**/*.java": [
+      "@ExceptionHandler\\b",
+      "\\bControllerAdvice\\b",
+      "\\bRestControllerAdvice\\b",
+      "\\bResponseEntity\\b",
+      "\\bResponseStatusException\\b",
+      "\\bProblemDetail\\b",
+      "\\bErrorResponseException\\b"
+    ]
+  }
+}

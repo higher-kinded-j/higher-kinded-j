@@ -1,0 +1,10 @@
+{
+  "title": "Nested null checks and try/catch to an EitherPath chain",
+  "area": "Effect Paths",
+  "mustUse": {
+    "src/main/java/com/example/orders/OrderService.java": [
+      "EitherPath<\\s*OrderError\\s*,\\s*Receipt\\s*>",
+      "\\.\\s*(?:<[^()]*?>\\s*)?(?:via|flatMap|then)\\s*\\(|\\bForPath\\s*\\.\\s*(?:<[^()]*?>\\s*)?\\w+\\s*\\("
+    ]
+  }
+}

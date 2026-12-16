@@ -1,0 +1,29 @@
+{
+  "title": "Two slow calls at once with VTaskPath, and a fallback",
+  "area": "Effect Paths",
+  "mustNotUse": {
+    "src/main/java/**/*.java": [
+      "ExecutorService\\b",
+      "\\bExecutors\\.",
+      "\\bExecutor\\b",
+      "\\bCompletableFuture\\b",
+      "\\bCompletableFuturePath\\b",
+      "(?:\\.|::)\\s*future(?:Async|Completed|Failed)?\\b",
+      "\\bsupplyAsync\\w*\\b",
+      "\\bFuture\\s*<",
+      "\\bFutureTask\\b",
+      "\\.runAsync\\(",
+      "\\bnew\\s+(?:java\\.lang\\.)?Thread\\b",
+      "\\bThread\\s*::\\s*new\\b",
+      "\\bextends\\s+Thread\\b",
+      "\\bThread\\.(?:ofVirtual|ofPlatform|startVirtualThread)\\b",
+      "\\bStructuredTaskScope\\b",
+      "ThreadPoolExecutor\\b",
+      "ForkJoin(?:Pool|Task)\\b",
+      "\\bRecursive(?:Task|Action)\\b",
+      "\\bTimer\\b",
+      "\\.parallel\\(\\)",
+      "\\bparallelStream\\b"
+    ]
+  }
+}

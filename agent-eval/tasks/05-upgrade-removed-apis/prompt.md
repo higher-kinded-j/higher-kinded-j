@@ -1,0 +1,3 @@
+This is a Gradle project on version 0.4.11 of the Higher-Kinded-J library, which it applies through the library's Gradle plugin. Its tests pass.
+
+Upgrade it to Higher-Kinded-J @HKJ_VERSION@: the build must apply version @HKJ_VERSION@ of the plugin, and so use version @HKJ_VERSION@ of the library. Change the code as the new release needs, so that every test in `src/test/java` passes as it is now, unchanged. Keep `Grading` on Higher-Kinded-J's optics and `Try`: replace each call the new release no longer has with what it offers instead, not with plain Java, and construct no `Gradebook` yourself.
