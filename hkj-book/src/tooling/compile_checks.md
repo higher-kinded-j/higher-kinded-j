@@ -67,7 +67,7 @@ error javac reports, so its severity only labels the line.
 | `effect-composition` | `Interpreters.combine()` called with an unsupported arity | error | Companion |
 | `transformer-missing-monad` | Zero-arg construction of `EitherT`/`OptionalT`/`MaybeT`/`ReaderT`/`StateT`/`WriterTMonad` (the outer `Monad<F>`, and `Monoid<W>` for WriterT, is required) | error | Companion |
 | `free-switch-exhaustive` | A `switch` over `Free` matching `Pure`/`Suspend`/`FlatMapped` but missing `HandleError`/`Ap` | error | Companion |
-| `discarded-effect` | A **deferred** Path or a `VTask` built and dropped as a bare statement, or in an expression-bodied `void` lambda or method reference whose SAM declares no `throws` clause | error | No: sole signal |
+| `discarded-effect` | A **deferred** Path or a `VTask` built and dropped as a bare statement, or by a lambda or method reference whose method returns nothing and declares no `throws` | error | No: sole signal |
 | `error-type-mismatch` | A step of an `EitherPath`, `ValidationPath`, `VResultPath` or `EitherOrBothPath` chain that fails with an error the chain does not carry. It names the supertype to type the chain on and where, or says to map the step's error | **warn** | Companion |
 | `kind-value-narrow` | `.value()` on a bare `Kind` (it is on the concrete transformer; narrow first) | error | Companion |
 | `witness-arity` | A higher-kinded witness (type parameter or class) not `WitnessArity`-bounded, used as `Kind`/`Kind2`/`Monad`/`Functor`/`Applicative` | error | Companion |
@@ -97,15 +97,22 @@ sealed capability over `IOPath`, `VTaskPath`, `VResultPath`,
 its future is already in flight — and so is `GenericPath`, whose
 laziness depends on the `F` it wraps.
 
-It also checks expression-bodied lambdas and method references targeting a `void`
-functional interface with no `throws` clause, including inherited SAMs such as a
-custom `Consumer` subinterface. Calls returning an enclosing class or interface
-type parameter (such as `unsafeRun()`, `Supplier.get()`, `CompletableFuture.join()`,
-and `Function.apply()`) are skipped so readers are not flagged. Block-bodied
-lambdas are checked statement by statement, and `throws`-declaring targets such as
-`ThrowingCallable` are skipped. A custom assertion helper taking `Runnable` has no
-`throws` clause and is flagged, so suppress with `@SuppressWarnings("discarded-effect")`
-or declare `throws Throwable`.
+It also checks an expression-bodied lambda or method reference targeting a
+`void` method with no `throws`, such as `Consumer.accept` or `Runnable.run`
+(including inherited ones). A lambda with a block body is
+checked statement by statement. The checker cannot tell from a signature alone
+whether a method runs, reads or builds a task. Its type-based heuristic skips
+calls whose declared return type is a type parameter of the enclosing class or
+interface, such as `VTask.run()`, `VTask.execute()`, `Effectful.unsafeRun()`,
+`CompletableFuture.join()`, `Supplier.get()` or `Function.apply()`. Because this
+rule inspects only declared return types, a `Supplier.get()` or
+`Function.apply()` call can still construct a task and go unreported. By
+contrast, `VTaskPath.run()` directly declares `VTask` as its return type, so
+dropping its result is still reported. A target that declares `throws`, such as
+AssertJ's `ThrowingCallable`, is not checked. A test helper of your own that
+takes a `Runnable` is reported: have it take a functional interface whose method
+declares `throws Throwable`, or put `@SuppressWarnings("discarded-effect")` on
+the narrowest declaration around the call.
 ~~~
 
 ~~~admonish info title="Generated sources are not checked"

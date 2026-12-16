@@ -988,6 +988,27 @@ class DiscardedEffectCheckerTest {
     }
 
     @Test
+    @DisplayName("holders.forEach(Holder::get), whose T is bounded by VTask, is not reported")
+    void forEachBoundedHolderGet_notReported() {
+      Compilation c =
+          compile(
+              src(
+                  "test.ForEachBoundedHolderGet",
+                  """
+                  package test;
+                  import java.util.List;
+                  import org.higherkindedj.hkt.vtask.VTask;
+                  public class ForEachBoundedHolderGet {
+                      interface Holder<T extends VTask<Integer>> { T get(); }
+                      void m(List<Holder<VTask<Integer>>> holders) {
+                          holders.forEach(Holder::get);
+                      }
+                  }
+                  """));
+      assertThat(c).succeeded();
+    }
+
+    @Test
     @DisplayName("ref::set assigned to interface Sink extends Consumer<Integer> is reported")
     void inheritedInterfaceSink_reported() {
       Compilation c =

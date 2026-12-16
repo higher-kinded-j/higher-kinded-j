@@ -98,8 +98,9 @@ import javax.tools.Diagnostic;
  *       condition. A custom assertion helper taking plain {@link Runnable} — for example {@code
  *       assertRefused(() -> ref.set(null))} — declares no thrown types and is indistinguishable by
  *       signature from {@code CompletableFuture.runAsync(() -> ref.set(7))}, so it is flagged;
- *       suppress at the call site with {@code @SuppressWarnings("discarded-effect")} or type the
- *       helper on a {@code throws Throwable} functional interface.
+ *       place {@code @SuppressWarnings("discarded-effect")} on the narrowest applicable declaration
+ *       surrounding the call (such as the containing method), or type the helper on a {@code throws
+ *       Throwable} functional interface.
  * </ul>
  */
 public final class DiscardedEffectChecker implements CheckVisitor {
@@ -234,22 +235,6 @@ public final class DiscardedEffectChecker implements CheckVisitor {
             .filter(m -> m.getModifiers().contains(Modifier.ABSTRACT))
             .filter(m -> !isObjectMethod(m))
             .toList();
-    if (abstractMethods.size() > 1) {
-      List<ExecutableElement> candidates = abstractMethods;
-      try {
-        abstractMethods =
-            candidates.stream()
-                .filter(
-                    candidate ->
-                        candidates.stream()
-                            .noneMatch(
-                                other ->
-                                    other != candidate && elements.overrides(other, candidate, te)))
-                .toList();
-      } catch (RuntimeException e) {
-        return null;
-      }
-    }
     return abstractMethods.size() == 1 ? abstractMethods.getFirst() : null;
   }
 

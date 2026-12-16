@@ -542,15 +542,6 @@ Assigning the Path to a variable also quiets the check, but the work still
 waits for something to run it. So does `run()` on an `IOPath` or a
 `VTaskPath`, which returns the underlying `IO` or `VTask` without running it.
 
-Calls whose declared return type is an enclosing type parameter, such as
-`unsafeRun()`, `Supplier.get()`, `CompletableFuture.join()`, or
-`Function.apply()`, are treated as readers or runners and skipped. Void
-targets that declare `throws` (such as AssertJ's `ThrowingCallable`) and
-block-bodied lambda expressions themselves are also skipped, though bare
-statements inside a block body are still checked. A custom assertion helper
-taking `Runnable` declares no `throws` clause and is flagged, so annotate the
-call site with `@SuppressWarnings("discarded-effect")` or declare `throws Throwable`.
-
 Each deferred Path runs this way:
 
 | Path | Runs with |
@@ -575,6 +566,21 @@ the `GenericPath` it returns holds an `IO` that has not run:
 
 An eager Path dropped the same way has already done its work and loses only its
 result, so the check leaves it alone.
+
+The checker cannot tell from a signature alone whether a method runs, reads or
+builds a task. Its type-based heuristic skips calls whose declared return type
+is a type parameter of the enclosing class or interface, such as `VTask.run()`,
+`VTask.execute()`, `Effectful.unsafeRun()`, `CompletableFuture.join()`,
+`Supplier.get()` or `Function.apply()`. Because it checks only declared return
+types, a `Supplier.get()` or `Function.apply()` call can still construct a task
+and go unreported. By contrast, `VTaskPath.run()` directly declares `VTask` as
+its return type, so dropping its result is still detected. A test helper of your
+own that takes a `Runnable`, such as `assertRefused(() -> ref.set(null))`, is
+reported, because the check cannot tell it from `CompletableFuture.runAsync`.
+Have the helper take a functional interface whose method declares
+`throws Throwable`, as AssertJ's `assertThatThrownBy` does via
+`ThrowingCallable`, or put `@SuppressWarnings("discarded-effect")` on the
+enclosing test method.
 
 ---
 
