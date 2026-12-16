@@ -152,7 +152,7 @@ A monad transformer, such as `StateT`, is a `Monad` over `Kind`, so `For` chains
 ## Things people get wrong {#things-people-get-wrong}
 
 ~~~admonish warning title="Common Misunderstandings"
-- **"`par` runs the steps at the same time."** It marks them as independent, and the instance's `map2` decides how they run. `ForPath.par` on `VTaskPath` or `VResultPath` is the one that runs them at once.
+- **"`par` runs the steps at the same time."** It marks them as independent, and the instance's `map2` decides how they run. `ForPath.par` on `VTaskPath` and on `VResultPath` are the ones that run them at once.
 - **"`List` has `when`, so my chain does."** Only a chain started from a `MonadZero`, such as `Instances.monadZero(list())`, has `when`. Started from `Instances.monad(list())`, it has none.
 - **"`For` is Java's version of Scala's `for`."** It is a library builder, with no compiler support. Each step is a method call you can read in the source.
 ~~~

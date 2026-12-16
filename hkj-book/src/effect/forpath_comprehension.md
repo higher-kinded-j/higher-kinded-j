@@ -69,7 +69,7 @@ no rewrapping, no boilerplate.
 | `FreePath<F, A>` | `ForPath.from(freePath)` | No |
 | `GenericPath<F, A>` | `ForPath.from(genericPath)` | Optional |
 
-All eleven path types support up to **12 chained bindings**. The `when()` guard operation
+Every path type in the table supports up to **12 chained bindings**. The `when()` guard operation
 is only available for Path types backed by `MonadZero`, which can represent emptiness
 or failure.
 

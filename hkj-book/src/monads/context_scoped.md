@@ -136,7 +136,7 @@ The diagram shows the binding of a registered key, `TRACE_ID`, reaching every ta
 
 | Operator | Its tasks see the caller's bindings |
 |---|---|
-| `Par`: `map2`, `map3`, `zip`, `zip3`, `all`, `traverse`, `race` | Those of registered keys |
+| `Par`: `map2`, `map3`, `map4`, `zip`, `zip3`, `all`, `traverse`, `race` | Those of registered keys |
 | `Scope`: `allSucceed`, `anySucceed`, `firstComplete`, `accumulating`, then `join`, with or without the scope's own `timeout` | Those of registered keys |
 | `VStreamPar.parEvalMap` | Those of registered keys |
 | `VTaskPath.zipWith`, `zipWith3`, `parZipWith` and `race`, and `ForPath.par` over `VTaskPath`s or `VResultPath`s, wherever it comes in the comprehension | Those of registered keys: each runs through `Par` |

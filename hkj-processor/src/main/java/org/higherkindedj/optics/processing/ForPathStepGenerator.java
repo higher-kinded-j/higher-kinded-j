@@ -16,9 +16,9 @@ import org.higherkindedj.optics.processing.internal.GeneratedNames;
  * but is generated as a top-level public final class with a package-private constructor. A step
  * holds a {@code Kind} and the path type's monad, except a {@code VResultPath} step, which holds
  * the path itself and composes with its {@code via} and {@code map}, so that no {@code Kind} type
- * appears in its methods. A {@code par} step on {@code VTaskPath} or {@code VResultPath} runs its
- * paths at once, through {@code ForPath.parallel}: a {@code VTaskPath} step by its {@code
- * parAtOnce} flag, and a {@code VResultPath} step always.
+ * appears in its methods. A {@code par} step runs its paths at once on {@code VTaskPath}, through
+ * {@code Par}, and on {@code VResultPath}, through {@code ForPath.parallel}; on the other path
+ * types it combines them through the monad, one after the other.
  */
 final class ForPathStepGenerator {
 
@@ -77,9 +77,27 @@ final class ForPathStepGenerator {
       boolean isNonDet, // true only for NonDet (uses NonDetPath.of)
       boolean isFree, // true only for Free (uses runKind, instance monad + functor)
       int currentMaxArity, // current hand-written max arity
-      boolean holdsPath, // true only for VResult (holds the path, no Kind or monad; par at once)
-      boolean parAtOnce // true only for VTask (a Kind step whose par runs its paths at once)
-      ) {}
+      StepShape shape // what a step holds, and how its par runs
+      ) {
+
+    boolean holdsPath() {
+      return shape == StepShape.HELD_PATH;
+    }
+
+    boolean parAtOnce() {
+      return shape == StepShape.KIND_PAR_AT_ONCE;
+    }
+  }
+
+  /** What a step holds, and how its {@code par} runs the paths it names. */
+  private enum StepShape {
+    /** Holds a {@code Kind}; {@code par} combines its paths through the monad, in order. */
+    KIND,
+    /** Holds a {@code Kind}; {@code par} runs its paths at once, through {@code Par}. */
+    KIND_PAR_AT_ONCE,
+    /** Holds the path itself; {@code par} runs its paths at once, through {@code ForPath}. */
+    HELD_PATH
+  }
 
   private static final PathTypeDescriptor[] PATH_TYPES = {
     new PathTypeDescriptor(
@@ -99,8 +117,7 @@ final class ForPathStepGenerator {
         false,
         false,
         1,
-        false,
-        false),
+        StepShape.KIND),
     new PathTypeDescriptor(
         "OptionalPath",
         "OptionalPathSteps",
@@ -118,8 +135,7 @@ final class ForPathStepGenerator {
         false,
         false,
         1,
-        false,
-        false),
+        StepShape.KIND),
     new PathTypeDescriptor(
         "EitherPath",
         "EitherPathSteps",
@@ -137,8 +153,7 @@ final class ForPathStepGenerator {
         false,
         false,
         1,
-        false,
-        false),
+        StepShape.KIND),
     new PathTypeDescriptor(
         "TryPath",
         "TryPathSteps",
@@ -156,8 +171,7 @@ final class ForPathStepGenerator {
         false,
         false,
         1,
-        false,
-        false),
+        StepShape.KIND),
     new PathTypeDescriptor(
         "IOPath",
         "IOPathSteps",
@@ -175,8 +189,7 @@ final class ForPathStepGenerator {
         false,
         false,
         1,
-        false,
-        false),
+        StepShape.KIND),
     new PathTypeDescriptor(
         "VTaskPath",
         "VTaskPathSteps",
@@ -194,8 +207,7 @@ final class ForPathStepGenerator {
         false,
         false,
         1,
-        false,
-        true),
+        StepShape.KIND_PAR_AT_ONCE),
     new PathTypeDescriptor(
         "VResultPath",
         "VResultPathSteps",
@@ -213,8 +225,7 @@ final class ForPathStepGenerator {
         false, // isNonDet
         false, // isFree
         1, // currentMaxArity
-        true, // holdsPath
-        false), // parAtOnce: a held path's par always runs at once
+        StepShape.HELD_PATH),
     new PathTypeDescriptor(
         "IdPath",
         "IdPathSteps",
@@ -232,8 +243,7 @@ final class ForPathStepGenerator {
         false,
         false,
         1,
-        false,
-        false),
+        StepShape.KIND),
     new PathTypeDescriptor(
         "NonDetPath",
         "NonDetPathSteps",
@@ -251,8 +261,7 @@ final class ForPathStepGenerator {
         true,
         false,
         1,
-        false,
-        false),
+        StepShape.KIND),
     new PathTypeDescriptor(
         "FreePath",
         "FreePathSteps",
@@ -270,8 +279,7 @@ final class ForPathStepGenerator {
         false,
         true,
         1,
-        false,
-        false),
+        StepShape.KIND),
     new PathTypeDescriptor(
         "GenericPath",
         "GenericPathSteps",
@@ -289,8 +297,7 @@ final class ForPathStepGenerator {
         false,
         false,
         1,
-        false,
-        false),
+        StepShape.KIND),
   };
 
   // =========================================================================
@@ -339,7 +346,7 @@ final class ForPathStepGenerator {
     appendClassTypeParams(sb, desc, n);
     sb.append("> {\n\n");
 
-    if (desc.holdsPath) {
+    if (desc.holdsPath()) {
       appendHeldPathBody(sb, desc, className, n, terminal);
       sb.append("}\n");
       return new GeneratedNames.Source(ClassName.get(PACKAGE, className), sb.toString());
@@ -393,7 +400,7 @@ final class ForPathStepGenerator {
 
   private static void appendImports(
       StringBuilder sb, PathTypeDescriptor desc, int n, boolean terminal) {
-    if (desc.holdsPath) {
+    if (desc.holdsPath()) {
       appendHeldPathImports(sb, desc, n);
       return;
     }
@@ -490,6 +497,7 @@ final class ForPathStepGenerator {
         sb.append("import org.higherkindedj.hkt.io.IOMonad;\n");
       }
       case "VTaskPathSteps" -> {
+        sb.append("import org.higherkindedj.hkt.vtask.Par;\n");
         sb.append("import org.higherkindedj.hkt.vtask.VTaskKind;\n");
         sb.append("import org.higherkindedj.hkt.vtask.VTaskKindHelper;\n");
         sb.append("import org.higherkindedj.hkt.vtask.VTaskMonad;\n");
@@ -819,14 +827,14 @@ final class ForPathStepGenerator {
 
   /**
    * Generates par() methods on a path step class. For step N, generates par() with K parallel
-   * bindings where N + K <= 12 (the maximum arity). K ranges from 2 to 4.
+   * bindings where N + K <= MAX_ARITY. K ranges from 2 to 4.
    */
   private static void appendParMethods(
       StringBuilder sb, PathTypeDescriptor desc, int n, boolean terminal) {
     // par() requires at least N+2 target arity, so skip if we'd exceed 12
     for (int k = 2; k <= 4; k++) {
       int targetArity = n + k;
-      if (targetArity > 12) break;
+      if (targetArity > MAX_ARITY) break;
       appendParMethod(sb, desc, n, k, targetArity);
     }
   }
@@ -897,10 +905,12 @@ final class ForPathStepGenerator {
     appendValueTypeParams(sb, desc, targetArity);
     sb.append(">> next =\n");
     sb.append("        ").append(m).append(".flatMap(\n");
-    if (desc.parAtOnce) {
+    if (desc.parAtOnce()) {
       sb.append("            t -> ")
           .append(desc.kindHelperField)
-          .append(".widen(ForPath.parallel(\n");
+          .append(".widen(Par.map")
+          .append(k)
+          .append("(\n");
     } else {
       sb.append("            t -> ").append(m).append(".map").append(k).append("(\n");
     }
@@ -912,7 +922,7 @@ final class ForPathStepGenerator {
         sb.append("f").append(i + 1).append(".apply(t).runKind()");
       } else if (needsLocalMonad(desc)) {
         sb.append("ForPath.eitherStep(f").append(i + 1).append(".apply(t))");
-      } else if (desc.parAtOnce) {
+      } else if (desc.parAtOnce()) {
         sb.append("f").append(i + 1).append(".apply(t).run()");
       } else {
         sb.append(desc.kindHelperField).append(".widen(f").append(i + 1).append(".apply(t).run())");
@@ -934,7 +944,7 @@ final class ForPathStepGenerator {
       if (i > 0) sb.append(", ");
       sb.append("r").append(i + 1);
     }
-    sb.append(desc.parAtOnce ? "))),\n" : ")),\n");
+    sb.append(desc.parAtOnce() ? "))),\n" : ")),\n");
     sb.append("            this.computation);\n");
 
     // Return
@@ -1469,7 +1479,7 @@ final class ForPathStepGenerator {
   }
 
   private static boolean needsLocalMonad(PathTypeDescriptor desc) {
-    return desc.hasExtraTypeParam && !desc.isGeneric && !desc.isFree && !desc.holdsPath;
+    return desc.hasExtraTypeParam && !desc.isGeneric && !desc.isFree && !desc.holdsPath();
   }
 
   /**

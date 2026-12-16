@@ -181,7 +181,10 @@ public final class Par {
    * @throws NullPointerException if any argument is null.
    */
   public static <A, B, C, R> VTask<R> map3(
-      VTask<A> taskA, VTask<B> taskB, VTask<C> taskC, Function3<A, B, C, R> combiner) {
+      VTask<A> taskA,
+      VTask<B> taskB,
+      VTask<C> taskC,
+      Function3<? super A, ? super B, ? super C, ? extends R> combiner) {
     Objects.requireNonNull(taskA, "taskA cannot be null");
     Objects.requireNonNull(taskB, "taskB cannot be null");
     Objects.requireNonNull(taskC, "taskC cannot be null");
@@ -205,7 +208,8 @@ public final class Par {
   /**
    * Executes four tasks in parallel and applies a combining function to their results.
    *
-   * <p>All four are forked in one scope, so the first failure cancels the other three at once.
+   * <p>All four are forked in one scope, so the first failure cancels the other three at once. The
+   * task ends, with that failure, once they have stopped.
    *
    * @param <A> The type of the first task's result.
    * @param <B> The type of the second task's result.
@@ -226,7 +230,7 @@ public final class Par {
       VTask<B> taskB,
       VTask<C> taskC,
       VTask<D> taskD,
-      Function4<A, B, C, D, R> combiner) {
+      Function4<? super A, ? super B, ? super C, ? super D, ? extends R> combiner) {
     Objects.requireNonNull(taskA, "taskA cannot be null");
     Objects.requireNonNull(taskB, "taskB cannot be null");
     Objects.requireNonNull(taskC, "taskC cannot be null");

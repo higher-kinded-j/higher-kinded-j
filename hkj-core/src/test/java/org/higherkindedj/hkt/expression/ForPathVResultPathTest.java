@@ -123,6 +123,22 @@ class ForPathVResultPathTest {
     }
 
     @Test
+    @DisplayName("A source that fails with one variant starts a comprehension on the wider error")
+    void sourceWidensWithAWitness() {
+      VResultPath<OrderError, String> order =
+          ForPath.<OrderError, String>from(Path.<OutOfStock, String>vresultRight("sku-1"))
+              .from(_ -> Path.<Declined, Integer>vresultLeft(new Declined("card")))
+              .yield((sku, quantity) -> sku + quantity);
+      VResultPath<OrderError, String> refused =
+          ForPath.<OrderError, String>from(
+                  Path.<OutOfStock, String>vresultLeft(new OutOfStock("sku-1")))
+              .yield(sku -> sku);
+
+      assertThat(order.unsafeRun()).isEqualTo(Either.left(new Declined("card")));
+      assertThat(refused.unsafeRun()).isEqualTo(Either.left(new OutOfStock("sku-1")));
+    }
+
+    @Test
     @DisplayName("Twelve bindings, yielded as values and as a tuple")
     void twelveBindings() {
       VResultPath<String, Integer> spread =
@@ -266,11 +282,34 @@ class ForPathVResultPathTest {
     }
 
     @Test
+    @DisplayName("Each run of a par comprehension runs every path again")
+    void eachRunRunsEveryPathAgain() {
+      AtomicInteger calls = new AtomicInteger();
+      VResultPath<String, Integer> counted =
+          Path.vresultDefer(() -> Either.right(calls.incrementAndGet()));
+
+      VResultPath<String, Integer> pair = ForPath.par(counted, counted).yield(Integer::sum);
+      VResultPath<String, Integer> step =
+          ForPath.from(Path.<String, Integer>vresultRight(0))
+              .let(a -> a)
+              .par(_ -> counted, _ -> counted)
+              .yield((a, b, c, d) -> c + d);
+
+      assertThat(calls).hasValue(0);
+      pair.unsafeRun();
+      pair.unsafeRun();
+      assertThat(calls).hasValue(4);
+      step.unsafeRun();
+      step.unsafeRun();
+      assertThat(calls).hasValue(8);
+    }
+
+    @Test
     @DisplayName("A null path is refused")
     void nullPathRefused() {
       assertThatThrownBy(() -> ForPath.par(Path.<String, Integer>vresultRight(1), null))
           .isInstanceOf(NullPointerException.class)
-          .hasMessage("a par step must not be null");
+          .hasMessage("a par path must not be null");
     }
   }
 

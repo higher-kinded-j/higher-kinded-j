@@ -102,7 +102,7 @@ import org.jspecify.annotations.Nullable;
  *     .from(u -> Path.maybe(u.getAddress()))       // flatMap
  *     .let(t -> t._2().getCity())                   // map
  *     .when(t -> !t._3().isEmpty())                 // filter
- *     .yield((user, addr, city) -> city + ", " + addr.getCountry());
+ *     .yield((u, addr, city) -> city + ", " + addr.getCountry());
  * }</pre>
  *
  * <h3>EitherPath Comprehension</h3>
@@ -111,7 +111,7 @@ import org.jspecify.annotations.Nullable;
  * EitherPath<Error, Order> result = ForPath.from(Path.<Error, User>right(user))
  *     .from(u -> validateUser(u))                   // returns EitherPath
  *     .from(t -> createOrder(t._1()))               // returns EitherPath
- *     .yield((user, validated, order) -> order);
+ *     .yield((u, validated, order) -> order);
  * }</pre>
  *
  * <h3>VResultPath Comprehension</h3>
@@ -130,7 +130,7 @@ import org.jspecify.annotations.Nullable;
  *
  * MaybePath<String> city = ForPath.from(Path.just(user))
  *     .focus(addressPath)                           // extract address
- *     .yield((user, address) -> address.getCity());
+ *     .yield((u, address) -> address.getCity());
  * }</pre>
  *
  * <h3>With AffinePath (Optional Focus)</h3>
@@ -140,7 +140,7 @@ import org.jspecify.annotations.Nullable;
  *
  * MaybePath<String> email = ForPath.from(Path.just(user))
  *     .match(emailPath)                             // extract optional email
- *     .yield((user, email) -> email.toString());
+ *     .yield((u, e) -> e.toString());
  * // Returns Nothing if user has no email
  * }</pre>
  *
@@ -200,12 +200,16 @@ public final class ForPath {
   /**
    * Initiates a for-comprehension with an EitherPath.
    *
+   * <p>The source may fail with a subtype of {@code E}. When it fails with one variant of a sealed
+   * error and later steps with others, name {@code E} with a witness, as in {@code
+   * ForPath.<AppError, User>from(findUser(id))}.
+   *
    * @param source the initial EitherPath
    * @param <E> the error type
    * @param <A> the value type
    * @return the first step of the builder
    */
-  public static <E, A> EitherPathSteps1<E, A> from(EitherPath<E, A> source) {
+  public static <E, A> EitherPathSteps1<E, A> from(EitherPath<? extends E, A> source) {
     Objects.requireNonNull(source, "source must not be null");
     return new EitherPathSteps1<>(source);
   }
@@ -260,7 +264,10 @@ public final class ForPath {
    * Initiates a for-comprehension with a VResultPath.
    *
    * <p>Each {@code from} step runs after the one before it, and the first {@code Left} ends the
-   * comprehension. A step may fail with a subtype of {@code E}, as in {@link VResultPath#via}.
+   * comprehension. The source and each step may fail with a subtype of {@code E}, as in {@link
+   * VResultPath#via}. When the source fails with one variant of a sealed error and later steps with
+   * others, name {@code E} with a witness, as in {@code ForPath.<OrderError,
+   * Reservation>from(reserve(order))}.
    *
    * <p>The steps have no {@code traverse}; {@link VResultPathSteps1} says what to use instead.
    *
@@ -269,7 +276,7 @@ public final class ForPath {
    * @param <A> the value type
    * @return the first step of the builder
    */
-  public static <E, A> VResultPathSteps1<E, A> from(VResultPath<E, A> source) {
+  public static <E, A> VResultPathSteps1<E, A> from(VResultPath<? extends E, A> source) {
     Objects.requireNonNull(source, "source must not be null");
     return new VResultPathSteps1<>(source);
   }
@@ -569,11 +576,11 @@ public final class ForPath {
   // ===== VTaskPath Parallel Entry Points =====
 
   /**
-   * Combines two independent VTaskPath computations using true parallel execution.
+   * Runs two independent VTaskPath computations at once, through {@link Par#map2}.
    *
-   * <p>VTaskPath and VResultPath run the paths {@code par()} names at once, on virtual threads; the
-   * other path types combine them one after the other. The first failure cancels the other
-   * computation.
+   * <p>Each path runs on a forked virtual thread, which sees the caller's bindings of registered
+   * {@code ScopedValue} keys and no {@code ThreadLocal}. The first failure cancels the others, and
+   * the step ends once they have stopped.
    *
    * @param a the first computation
    * @param b the second computation
@@ -588,9 +595,8 @@ public final class ForPath {
   }
 
   /**
-   * Combines three independent VTaskPath computations using true parallel execution.
-   *
-   * <p>Uses {@link Par#map3} to execute all three computations concurrently on virtual threads.
+   * Runs three independent VTaskPath computations at once, through {@link Par#map3}, as for {@link
+   * #par(VTaskPath, VTaskPath)}.
    *
    * @param a the first computation
    * @param b the second computation
@@ -612,14 +618,15 @@ public final class ForPath {
   /**
    * Runs two independent VResultPath computations at once, each on a virtual thread of its own.
    *
-   * <p>The first failure to arrive cancels the other computation. A {@code Left} becomes the
-   * result; a thrown exception fails the path, as it would anywhere in it. When both fail, which
-   * failure arrives first depends on timing. {@link VResultPath#zipWith} runs them one after the
-   * other instead.
+   * <p>Each path runs on a forked virtual thread, which sees the caller's bindings of registered
+   * {@code ScopedValue} keys and no {@code ThreadLocal}. The first failure cancels the others, and
+   * the step ends once they have stopped. A {@code Left} becomes the result; a thrown exception
+   * fails the path, as it would anywhere in it. When both fail, which failure arrives first depends
+   * on timing. {@link VResultPath#zipWith} runs them one after the other instead.
    *
-   * <p>Either may fail with a subtype of {@code E}. Name {@code E} with a witness, as in {@code
-   * ForPath.<AppError, A, B>par(a, b)}, when the comprehension's error type is wider than the type
-   * javac infers from the two paths.
+   * <p>Each may fail with a subtype of {@code E}. When they fail with two different variants of a
+   * sealed error, javac infers an intersection such as {@code Record & AppError}; name {@code E}
+   * with a witness, as in {@code ForPath.<AppError, A, B>par(a, b)}.
    *
    * @param a the first computation
    * @param b the second computation
@@ -635,7 +642,8 @@ public final class ForPath {
 
   /**
    * Runs three independent VResultPath computations at once, each on a virtual thread of its own.
-   * The first failure to arrive cancels the others, as for {@link #par(VResultPath, VResultPath)}.
+   * The first failure to arrive cancels the others, and each may fail with a subtype of {@code E},
+   * as for {@link #par(VResultPath, VResultPath)}.
    *
    * @param a the first computation
    * @param b the second computation
@@ -666,38 +674,23 @@ public final class ForPath {
     return Objects.requireNonNull(step, "a step must not return null");
   }
 
-  // ===== Running independent steps at once =====
-  // VTaskPath and VResultPath run the paths a par step names at once, each on a virtual thread of
-  // its own; the first failure cancels the others and fails the step.
-
-  static <A, B, R> VTask<R> parallel(
-      VTask<A> a, VTask<B> b, BiFunction<? super A, ? super B, ? extends R> combiner) {
-    return Par.map2(a, b, combiner);
-  }
-
-  static <A, B, C, R> VTask<R> parallel(
-      VTask<A> a, VTask<B> b, VTask<C> c, Function3<A, B, C, R> combiner) {
-    return Par.map3(a, b, c, combiner);
-  }
-
-  static <A, B, C, D, R> VTask<R> parallel(
-      VTask<A> a, VTask<B> b, VTask<C> c, VTask<D> d, Function4<A, B, C, D, R> combiner) {
-    return Par.map4(a, b, c, d, combiner);
-  }
+  // ===== Running independent VResultPath steps at once =====
+  // A par step over VResultPath runs its paths through Par, each on a virtual thread of its own,
+  // with a Left thrown so that the first one cancels the others.
 
   static <E, A, B, R> VResultPath<E, R> parallel(
       VResultPath<? extends E, A> a,
       VResultPath<? extends E, B> b,
       BiFunction<? super A, ? super B, ? extends R> combiner) {
-    return settled(parallel(leftThrown(a), leftThrown(b), combiner));
+    return settled(Par.map2(leftThrown(a), leftThrown(b), combiner));
   }
 
   static <E, A, B, C, R> VResultPath<E, R> parallel(
       VResultPath<? extends E, A> a,
       VResultPath<? extends E, B> b,
       VResultPath<? extends E, C> c,
-      Function3<A, B, C, R> combiner) {
-    return settled(parallel(leftThrown(a), leftThrown(b), leftThrown(c), combiner));
+      Function3<? super A, ? super B, ? super C, ? extends R> combiner) {
+    return settled(Par.map3(leftThrown(a), leftThrown(b), leftThrown(c), combiner));
   }
 
   static <E, A, B, C, D, R> VResultPath<E, R> parallel(
@@ -705,13 +698,13 @@ public final class ForPath {
       VResultPath<? extends E, B> b,
       VResultPath<? extends E, C> c,
       VResultPath<? extends E, D> d,
-      Function4<A, B, C, D, R> combiner) {
-    return settled(parallel(leftThrown(a), leftThrown(b), leftThrown(c), leftThrown(d), combiner));
+      Function4<? super A, ? super B, ? super C, ? super D, ? extends R> combiner) {
+    return settled(Par.map4(leftThrown(a), leftThrown(b), leftThrown(c), leftThrown(d), combiner));
   }
 
   /** The path's task, with a {@code Left} thrown, so that the scope cancels the other paths. */
   private static <E, A> VTask<A> leftThrown(VResultPath<? extends E, A> path) {
-    Objects.requireNonNull(path, "a par step must not be null");
+    Objects.requireNonNull(path, "a par path must not be null");
     return TypedFailures.<E, A>leftThrown(path.run());
   }
 
@@ -1218,8 +1211,8 @@ public final class ForPath {
       return EitherMonad.instance();
     }
 
-    private EitherPathSteps1(EitherPath<E, A> source) {
-      this.computation = EitherKindHelper.EITHER.widen(source.run());
+    private EitherPathSteps1(EitherPath<? extends E, A> source) {
+      this.computation = eitherStep(source);
     }
 
     public <B> EitherPathSteps2<E, A, B> from(
@@ -1510,7 +1503,8 @@ public final class ForPath {
    * VResultPath#allSucceedAccumulating(java.util.List)} runs them all and keeps every error.
    *
    * <pre>{@code
-   * .from(t -> VResultPath.allSucceed(t._1().items().stream().map(stock::reserve).toList()))
+   * ForPath.from(loadOrder(id))
+   *     .from(order -> VResultPath.allSucceed(order.items().stream().map(stock::reserve).toList()))
    * }</pre>
    *
    * @param <E> the error type
@@ -1519,8 +1513,8 @@ public final class ForPath {
   public static final class VResultPathSteps1<E, A> {
     private final VResultPath<E, A> computation;
 
-    private VResultPathSteps1(VResultPath<E, A> source) {
-      this.computation = source;
+    private VResultPathSteps1(VResultPath<? extends E, A> source) {
+      this.computation = source.<E>mapError(error -> error);
     }
 
     public <B> VResultPathSteps2<E, A, B> from(

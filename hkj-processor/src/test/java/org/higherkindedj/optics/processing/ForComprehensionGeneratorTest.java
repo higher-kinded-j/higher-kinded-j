@@ -689,13 +689,16 @@ class ForComprehensionGeneratorTest {
     }
 
     @Test
-    @DisplayName("VTaskPathSteps par() runs its paths at once, through ForPath.parallel")
+    @DisplayName("VTaskPathSteps par() runs its paths at once, through Par")
     void vtaskPathStepsParRunsAtOnce() throws IOException {
       Compilation compilation = compile(packageInfoSource());
       String source =
           getGeneratedSource(compilation, "org.higherkindedj.hkt.expression.VTaskPathSteps2");
 
-      assertThat(source).contains("t -> VTaskKindHelper.VTASK.widen(ForPath.parallel(");
+      assertThat(source).contains("t -> VTaskKindHelper.VTASK.widen(Par.map2(");
+      assertThat(source).contains("t -> VTaskKindHelper.VTASK.widen(Par.map3(");
+      assertThat(source).contains("t -> VTaskKindHelper.VTASK.widen(Par.map4(");
+      assertThat(source).contains("import org.higherkindedj.hkt.vtask.Par;");
       assertThat(source).contains("f1.apply(t).run(),");
       assertThat(source).contains("(r1, r2) -> Tuple.of(t._1(), t._2(), r1, r2))),");
       assertThat(source).doesNotContain("MONAD.map2(");

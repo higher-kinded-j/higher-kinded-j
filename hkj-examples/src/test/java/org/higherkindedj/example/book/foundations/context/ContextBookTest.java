@@ -161,6 +161,7 @@ class ContextBookTest {
       return Stream.of(
           Arguments.of("Par.map2", Par.map2(READ, READ, (a, b) -> a)),
           Arguments.of("Par.map3", Par.map3(READ, READ, READ, (a, b, c) -> a)),
+          Arguments.of("Par.map4", Par.map4(READ, READ, READ, READ, (a, b, c, d) -> a)),
           Arguments.of("Par.zip", Par.zip(READ, READ)),
           Arguments.of("Par.zip3", Par.zip3(READ, READ, READ)),
           Arguments.of("Par.all", Par.all(List.of(READ, READ))),

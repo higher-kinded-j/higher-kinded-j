@@ -36,7 +36,7 @@ MaybePath<String> result =
 
 ## VTaskPath: True Parallel Execution
 
-This is where `par()` really shines. For `VTaskPath`, it uses `Par.map2`/`Par.map3` under the hood, which forks each onto a virtual thread. Independent computations genuinely execute concurrently, so the total time is the *maximum* of the individual times rather than the *sum*:
+This is where `par()` really shines. For `VTaskPath`, it runs through [`Par`](../monads/vtask_monad.md#parallel-composition-with-par), which forks each onto a virtual thread. Independent computations genuinely execute concurrently, so the total time is the *maximum* of the individual times rather than the *sum*:
 
 <!-- verify -->
 ```java
@@ -52,6 +52,8 @@ String response = result.run().run();
 
 For two 50ms API calls, this means ~50ms total instead of ~100ms sequential.
 
+The first failure cancels the other paths, and `par()` ends once they have stopped. A forked path sees the caller's bindings of [registered `ScopedValue` keys](../monads/context_scoped.md#a-key-of-your-own), and no `ThreadLocal`. Bind a path that needs the calling thread with `.from()`.
+
 ## VResultPath: Typed Errors, Run at Once {#vresultpath-typed-errors-run-at-once}
 
 `VResultPath` runs `par()` the same way, and keeps its typed errors. The first failure to arrive cancels the other paths. A `Left` becomes the result; a thrown exception fails the path, and `unsafeRun()` throws it:
@@ -64,7 +66,8 @@ VResultPath<String, String> response =
             Path.vresultDefer(() -> fetchConfig()))       // virtual thread 2
         .yield((user, config) -> buildResponse(user, config));
 
-// the combined response, or the first Left a fetch returned; an exception is thrown
+// the combined response, or the first Left a fetch returned;
+// a thrown exception escapes unsafeRun()
 Either<String, String> result = response.unsafeRun();
 ```
 
