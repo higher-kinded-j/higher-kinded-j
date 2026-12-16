@@ -203,7 +203,7 @@ class RequestKeysReachReturnedPathsTest {
           + ", "
           + (THREAD_LOCAL.get() == null ? "nor does a ThreadLocal" : THREAD_LOCAL.get())
           + ", "
-          + Objects.toString(REGION.get(), "nor does a registered ThreadLocal");
+          + Objects.toString(REGION.get(), "no region");
     }
   }
 
@@ -225,7 +225,7 @@ class RequestKeysReachReturnedPathsTest {
   @Test
   @DisplayName(
       "a key or ThreadLocal of the application's own crosses when it is registered, and only then")
-  void onlyARegisteredKeyCrosses() throws Exception {
+  void onlyWhatIsRegisteredCrosses() throws Exception {
     String own = "\"acme, unregistered does not cross, nor does a ThreadLocal, eu-west\"";
 
     assertThat(body("/vtask/own-keys", "req-7")).isEqualTo("[" + own + "," + own + "," + own + "]");

@@ -45,7 +45,8 @@ import org.jspecify.annotations.Nullable;
  * thread held:
  *
  * <pre>{@code
- * ContextPropagation.Registration mdc =
+ * // At start-up; closing it stops forks carrying the MDC
+ * ContextPropagation.Registration mdcInForks =
  *     ContextPropagation.registerThreadLocal(
  *         MDC::getCopyOfContextMap, MDC::setContextMap, MDC::clear);
  * }</pre>
@@ -103,14 +104,22 @@ public final class ContextPropagation {
    * Makes forks carry the value of this thread-local, until the registration is closed.
    *
    * <p>The same as {@link #registerThreadLocal(Supplier, Consumer, Runnable)} with {@code
-   * threadLocal::get}, {@code threadLocal::set} and {@code threadLocal::remove}.
+   * threadLocal::get}, {@code threadLocal::set} and {@code threadLocal::remove}. It suits a
+   * thread-local with no initial value, whose value is immutable or safe to share, since each fork
+   * holds the very object the forking thread holds. For a thread-local with an initial value, or
+   * one that holds a mutable value, give the three functions instead, with a {@code read} that
+   * gives null when the thread holds nothing of its own and copies a mutable value.
+   *
+   * <p>An {@link InheritableThreadLocal} needs no registering: a fork's thread inherits its value
+   * when it starts.
    *
    * @param threadLocal the thread-local whose value forks carry; must not be null
    * @param <V> the type of its value
    * @return the registration, which stops forks carrying the value when closed
    * @throws NullPointerException if {@code threadLocal} is null
    */
-  public static <V> Registration registerThreadLocal(ThreadLocal<V> threadLocal) {
+  public static <V extends @Nullable Object> Registration registerThreadLocal(
+      ThreadLocal<V> threadLocal) {
     Objects.requireNonNull(threadLocal, "threadLocal must not be null");
     return registerThreadLocal(threadLocal::get, threadLocal::set, threadLocal::remove);
   }
@@ -120,16 +129,30 @@ public final class ContextPropagation {
    * is closed.
    *
    * <p>On the forking thread, at the moment of the fork, {@code read} gives the value; when it
-   * gives null, the fork carries nothing for this registration. On the fork's thread, {@code write}
-   * sets the value before the task runs. When the task ends, however it ends, {@code write} puts
-   * back the value that thread held before, or {@code clear} runs when it held none.
+   * gives null, the fork carries nothing for this registration. On the fork's thread, {@code read}
+   * gives the value that thread holds, then {@code write} sets the forking thread's value before
+   * the task runs. When the task ends, however it ends, {@code write} puts back the value that
+   * thread held, or {@code clear} runs when it held none.
    *
-   * <p>An exception from {@code read} reaches the code that forks. One from {@code write} fails the
-   * fork, after the values already set are put back. One from putting a value back is added as
-   * suppressed to the task's failure, or fails the fork when the task succeeded.
+   * <p>{@code read} must give null, not make a value, when the thread holds none. One that makes a
+   * value, as Spring Security's {@code SecurityContextHolder.getContext} and the {@code get} of a
+   * {@link ThreadLocal#withInitial} thread-local do, is carried every time, and leaves the value it
+   * made on the fork's thread.
    *
-   * <p>Each call registers anew, and gives a registration of its own. Forks carry the values in the
-   * order they were registered, and put them back in the reverse order.
+   * <p>Each fork holds the very object that {@code read} gave on the forking thread, so concurrent
+   * forks share it. For a mutable value, give a {@code read} that copies it, as SLF4J's {@code
+   * MDC::getCopyOfContextMap} does.
+   *
+   * <p>An exception from {@code read} on the forking thread reaches the code that forks. One from
+   * {@code read} or {@code write} on the fork's thread fails the fork, after the values already set
+   * are put back. One from putting a value back is added as suppressed to the task's failure, or
+   * fails the fork when the task succeeded.
+   *
+   * <p>The registry is one for the whole JVM, so a registration made for one application context
+   * reaches the forks of every other until it is closed. Each call registers anew, and gives a
+   * registration of its own: one value registered twice is carried twice. Forks carry the values in
+   * the order they were registered, and put them back in the reverse order. A registration nobody
+   * closes lasts as long as the JVM, as a registered key does.
    *
    * @param read gives the running thread's value, or null when it holds none; must not be null
    * @param write sets the running thread's value; must not be null

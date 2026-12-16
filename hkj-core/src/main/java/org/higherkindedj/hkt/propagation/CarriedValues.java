@@ -55,8 +55,8 @@ final class CarriedValues {
    * @param work the work to run
    * @param <U> the type of the work's result
    * @return what the work gives
-   * @throws Exception what the work throws, or what setting a value throws; a failure to put a
-   *     value back is added to it as suppressed, and is thrown itself when the work succeeded
+   * @throws Exception what the work throws, or what setting a value throws. A failure to put a
+   *     value back is added to it as suppressed, and is thrown itself when the work succeeded.
    */
   <U extends @Nullable Object> U around(Callable<U> work) throws Exception {
     Deque<Runnable> restores = new ArrayDeque<>(settings.size());
@@ -67,34 +67,49 @@ final class CarriedValues {
       }
       result = work.call();
     } catch (Throwable failure) {
-      RuntimeException restoring = restore(restores);
+      Throwable restoring = restore(restores);
       if (restoring != null) {
-        failure.addSuppressed(restoring);
+        suppress(failure, restoring);
       }
       throw failure;
     }
-    RuntimeException restoring = restore(restores);
+    Throwable restoring = restore(restores);
+    if (restoring instanceof Error error) {
+      throw error;
+    }
     if (restoring != null) {
-      throw restoring;
+      // A restore runs as a Runnable, so it throws an unchecked exception, or a checked one thrown
+      // sneakily: an Exception either way
+      throw (Exception) restoring;
     }
     return result;
   }
 
   // Puts back each value, the last one set first, and gives the first failure with the rest
-  // suppressed in it, so one value that cannot be put back still lets the others be
-  private static @Nullable RuntimeException restore(Deque<Runnable> restores) {
-    RuntimeException first = null;
+  // suppressed in it. Each is put back whatever the one before threw, an Error included, since a
+  // value left behind would reach the next work this thread runs
+  private static @Nullable Throwable restore(Deque<Runnable> restores) {
+    Throwable first = null;
     for (Runnable restoring : restores) {
       try {
         restoring.run();
-      } catch (RuntimeException e) {
+      } catch (Throwable e) {
         if (first == null) {
           first = e;
         } else {
-          first.addSuppressed(e);
+          suppress(first, e);
         }
       }
     }
     return first;
+  }
+
+  // Keeps secondary among primary's suppressed exceptions, unless it is primary itself, thrown
+  // twice, which addSuppressed refuses with an exception that would hide both. This package keeps
+  // its own rule rather than the util package's, which depends on it
+  private static void suppress(Throwable primary, Throwable secondary) {
+    if (secondary != primary) {
+      primary.addSuppressed(secondary);
+    }
   }
 }

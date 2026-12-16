@@ -808,7 +808,7 @@ What an operator's work sees of the request depends on the thread the work runs 
 |---|---|---|
 | The thread that runs the path | `withRetry`, `withBulkhead`, `withTimeout` and `withCircuitBreaker`, on an `IOPath`, a `VTaskPath` or a `VResultPath` | Every binding on that thread, and its `ThreadLocal`s, such as the logging MDC |
 | A virtual thread that `Par` or `Scope` forks from it | `zipWith`, `zipWith3`, `parZipWith` and `race` on a `VTaskPath`, and `ForPath.par` over them; `VResultPath.allSucceed`, `allSucceedAccumulating` and `firstSuccess`; `PathOps.sequenceVTaskPar`, `traverseVTaskPar` and `raceVTask` | That thread's bindings of [registered keys](../monads/context_scoped.md#a-key-of-your-own), and its values of [registered thread-locals](../monads/context_scoped.md#a-thread-local-of-your-own) |
-| A thread that nothing carries the request to | `runAsync`; `detachOnCancel`; `parZipWith` and `race` on an `IOPath`; `PathOps.parSequenceIO`, `parZip3`, `parZip4` and `raceIO`; `CompletableFuturePath.supplyAsync` without an executor, and `supplyAsyncWithRetry` | No binding, and no plain `ThreadLocal` |
+| A thread that nothing carries the request to | `runAsync`; `detachOnCancel`; `parZipWith` and `race` on an `IOPath`; `PathOps.parSequenceIO`, `parZip3`, `parZip4` and `raceIO`; `CompletableFuturePath.supplyAsync` without an executor, and `supplyAsyncWithRetry` | No binding, and no `ThreadLocal`, registered or not |
 
 Three cases differ from the table:
 
@@ -833,7 +833,7 @@ VTaskPath<Order> order(@PathVariable String id) {
 }
 ```
 
-[Register a key of your own](../monads/context_scoped.md#a-key-of-your-own), and the starter carries it too. It carries a `ThreadLocal` only once it is [registered](../monads/context_scoped.md#a-thread-local-of-your-own), so the logging MDC is empty in the path until then. Register the MDC, or fill it from the keys inside a step, as [Bridging to SLF4J MDC](#bridging-to-slf4j-mdc) shows.
+[Register a key of your own](../monads/context_scoped.md#a-key-of-your-own), and the starter carries it too. It carries a `ThreadLocal` only once it is [registered](../monads/context_scoped.md#a-thread-local-of-your-own), so the logging MDC is empty in the path until then. Register the MDC, as [A thread-local of your own](../monads/context_scoped.md#a-thread-local-of-your-own) shows, or fill it from the keys inside a step, as [Bridging to SLF4J MDC](#bridging-to-slf4j-mdc) shows.
 
 The starter runs a returned `IOPath` on the request's thread, where every binding and `ThreadLocal` is in place.
 

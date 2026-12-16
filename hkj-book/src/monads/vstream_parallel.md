@@ -97,7 +97,7 @@ The quotes arrive in whatever order the courier answers, so the example sorts th
 | A slow task holds back | Its whole batch, and the next | Only its own result |
 | Reads ahead of the consumer | A batch of up to `concurrency` elements | Up to `concurrency` elements whose results are not yet pulled |
 | Reads the source on | The thread that pulls | A virtual thread of its own |
-| Tasks see the caller's registered `ScopedValue` bindings | Yes | No |
+| Tasks see the caller's registered `ScopedValue` bindings and thread-locals | Yes | No |
 
 `parEvalMapUnordered` starts the next element's task each time you take a result. If you stop reading part-way, close the tail you hold, or the run's thread is left waiting. `take` and the other operations that stop early close it for you.
 

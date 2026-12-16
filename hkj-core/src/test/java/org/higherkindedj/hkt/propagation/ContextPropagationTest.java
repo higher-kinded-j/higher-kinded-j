@@ -242,7 +242,7 @@ class ContextPropagationTest {
     }
 
     @Test
-    @DisplayName("values are set in the order registered, and put back in the reverse order")
+    @DisplayName("sets values in the order registered, and puts them back in the reverse order")
     void setInOrderPutBackInReverse() throws Exception {
       List<String> calls = Collections.synchronizedList(new ArrayList<>());
       try (ContextPropagation.Registration _ = logging("first", calls);
@@ -312,6 +312,72 @@ class ContextPropagationTest {
 
     @Test
     @DisplayName(
+        "an Error from putting one value back still lets the others be put back, and keeps the"
+            + " task's failure")
+    void anErrorFromPuttingBack() throws Exception {
+      List<String> calls = Collections.synchronizedList(new ArrayList<>());
+      try (ContextPropagation.Registration _ = logging("first", calls);
+          ContextPropagation.Registration _ =
+              clearing(
+                  () -> {
+                    throw new AssertionError("cannot clear second");
+                  })) {
+        Callable<String> succeeding = ContextPropagation.carrying(() -> "ran");
+        Callable<String> failing =
+            ContextPropagation.carrying(
+                () -> {
+                  throw new IllegalArgumentException("task failed");
+                });
+
+        assertThatThrownBy(() -> onAThreadOfItsOwn(succeeding))
+            .isInstanceOf(ExecutionException.class)
+            .cause()
+            .isInstanceOf(AssertionError.class)
+            .hasMessage("cannot clear second");
+        assertThatThrownBy(() -> onAThreadOfItsOwn(failing))
+            .isInstanceOf(IllegalArgumentException.class)
+            .satisfies(
+                e ->
+                    assertThat(e.getSuppressed())
+                        .singleElement()
+                        .satisfies(s -> assertThat(s).hasMessage("cannot clear second")));
+        assertThat(calls)
+            .containsExactly("write first", "clear first", "write first", "clear first");
+      }
+    }
+
+    @Test
+    @DisplayName("a failure thrown twice is reported once, not suppressed onto itself")
+    void aFailureThrownTwice() {
+      IllegalStateException shared = new IllegalStateException("shared");
+      try (ContextPropagation.Registration _ =
+              clearing(
+                  () -> {
+                    throw shared;
+                  });
+          ContextPropagation.Registration _ =
+              clearing(
+                  () -> {
+                    throw shared;
+                  })) {
+        Callable<String> succeeding = ContextPropagation.carrying(() -> "ran");
+        Callable<String> failing =
+            ContextPropagation.carrying(
+                () -> {
+                  throw shared;
+                });
+
+        assertThatThrownBy(() -> onAThreadOfItsOwn(succeeding))
+            .isSameAs(shared)
+            .satisfies(e -> assertThat(e.getSuppressed()).isEmpty());
+        assertThatThrownBy(() -> onAThreadOfItsOwn(failing))
+            .isSameAs(shared)
+            .satisfies(e -> assertThat(e.getSuppressed()).isEmpty());
+      }
+    }
+
+    @Test
+    @DisplayName(
         "closing stops forks carrying it, closing again does nothing, and a fork already made"
             + " keeps its value")
     void closing() throws Exception {
@@ -335,7 +401,7 @@ class ContextPropagationTest {
     }
 
     @Test
-    @DisplayName("each registration is its own: closing one leaves the other carrying the value")
+    @DisplayName("is registered anew each time, so closing one registration leaves the other")
     void eachRegistrationIsItsOwn() throws Exception {
       try (ContextPropagation.Registration kept = ContextPropagation.registerThreadLocal(local)) {
         ContextPropagation.registerThreadLocal(local).close();
@@ -406,38 +472,42 @@ class ContextPropagationTest {
         return e.getMessage() + ", then " + local.get();
       }
     }
-  }
 
-  // A value that only the registering thread holds, whose writes and clears are logged
-  private static ContextPropagation.Registration logging(String name, List<String> calls) {
-    Thread holder = Thread.currentThread();
-    return ContextPropagation.registerThreadLocal(
-        () -> Thread.currentThread() == holder ? name : null,
-        value -> calls.add("write " + value),
-        () -> calls.add("clear " + name));
-  }
+    // A value that only the registering thread holds, whose writes and clears are logged
+    private static ContextPropagation.Registration logging(String name, List<String> calls) {
+      Thread holder = Thread.currentThread();
+      return ContextPropagation.registerThreadLocal(
+          () -> Thread.currentThread() == holder ? name : null,
+          value -> calls.add("write " + value),
+          () -> calls.add("clear " + name));
+    }
 
-  // A value that only the registering thread holds, which a thread that held none cannot clear
-  private static ContextPropagation.Registration unclearable(String name) {
-    Thread holder = Thread.currentThread();
-    return ContextPropagation.registerThreadLocal(
-        () -> Thread.currentThread() == holder ? name : null,
-        _ -> {},
-        () -> {
-          throw new IllegalStateException("cannot clear " + name);
-        });
-  }
+    // A value that only the registering thread holds, which a thread that held none cannot clear
+    private static ContextPropagation.Registration unclearable(String name) {
+      return clearing(
+          () -> {
+            throw new IllegalStateException("cannot clear " + name);
+          });
+    }
 
-  // Runs work on a new virtual thread, which inherits nothing, and gives its result or failure
-  private static <U> U onAThreadOfItsOwn(Callable<U> work) throws Exception {
-    try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
-      try {
-        return executor.submit(work).get();
-      } catch (ExecutionException e) {
-        if (e.getCause() instanceof Exception cause) {
-          throw cause;
+    // A value that only the registering thread holds, put back on a thread that held none by clear
+    private static ContextPropagation.Registration clearing(Runnable clear) {
+      Thread holder = Thread.currentThread();
+      return ContextPropagation.registerThreadLocal(
+          () -> Thread.currentThread() == holder ? "held" : null, _ -> {}, clear);
+    }
+
+    // Runs work on a new virtual thread, which inherits nothing, and gives its result or failure
+    private static <U> U onAThreadOfItsOwn(Callable<U> work) throws Exception {
+      try (ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor()) {
+        try {
+          return executor.submit(work).get();
+        } catch (ExecutionException e) {
+          if (e.getCause() instanceof Exception cause) {
+            throw cause;
+          }
+          throw e;
         }
-        throw e;
       }
     }
   }

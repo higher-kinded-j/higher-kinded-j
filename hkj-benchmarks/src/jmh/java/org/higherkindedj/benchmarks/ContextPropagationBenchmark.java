@@ -27,8 +27,11 @@ import org.openjdk.jmh.annotations.TearDown;
  *
  * <p>The thread-local stands in for the logging MDC: like Logback's, it gives a copy of its map
  * when read and keeps a copy when written, three entries here. Each run binds one key around the
- * zip, registered when the key is carried and not otherwise, so the variants differ only in what
- * the forks carry.
+ * zip, registered when the key is carried and not otherwise. Every variant registers the same keys,
+ * so the variants differ only in what the forks carry.
+ *
+ * <p>Run it on one thread, as the {@code jmh} task does: each benchmark thread registers the
+ * thread-local anew, so with more threads each fork would carry it once for each.
  *
  * <p>Expect {@code nothing} to match {@code VTaskParBenchmark}'s {@code zipTwoTasks} and {@code
  * zip3Tasks}, and the others to cost a little more per fork: a binding, or a map copied twice and
@@ -61,7 +64,9 @@ public class ContextPropagationBenchmark {
     VTask<Integer> c = VTask.succeed(3);
     zipTwo = Par.map2(a, b, Integer::sum);
     zipThree = Par.map3(a, b, c, (x, y, z) -> x + y + z);
-    key = carried.equals("key") || carried.equals("both") ? RequestContext.TRACE_ID : UNREGISTERED;
+    // Naming a key loads RequestContext, which registers its keys, so every variant walks them
+    ScopedValue<String> registered = RequestContext.TRACE_ID;
+    key = carried.equals("key") || carried.equals("both") ? registered : UNREGISTERED;
     if (carried.equals("threadLocal") || carried.equals("both")) {
       registration =
           ContextPropagation.registerThreadLocal(
@@ -94,7 +99,7 @@ public class ContextPropagationBenchmark {
 
   /** Three tasks zipped by {@code Par.map3}. */
   @Benchmark
-  public Integer zipThreeTasks() {
+  public Integer zip3Tasks() {
     return ScopedValue.where(key, "req-7").call(zipThree::run);
   }
 }

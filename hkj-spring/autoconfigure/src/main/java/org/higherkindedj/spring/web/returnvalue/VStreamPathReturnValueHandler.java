@@ -87,7 +87,7 @@ import tools.jackson.databind.json.JsonMapper;
  * org.higherkindedj.hkt.propagation.ContextPropagation#registerThreadLocal}. So does code that runs
  * while its events, or a timeout's response, are written. Every other key and {@code ThreadLocal}
  * stays on that thread. Work the stream puts on a thread of its own, as {@code parEvalMapUnordered}
- * does, sees no key.
+ * does, sees no key and holds no registered thread-local.
  *
  * @see VStreamPath
  * @see org.higherkindedj.hkt.vstream.VStream

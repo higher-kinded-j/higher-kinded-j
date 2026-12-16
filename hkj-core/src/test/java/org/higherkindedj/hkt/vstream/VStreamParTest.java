@@ -592,6 +592,31 @@ class VStreamParTest {
     }
 
     @Test
+    @DisplayName("the tasks do not hold a registered thread-local's value, as parEvalMap's do")
+    void threadLocalsAreNotCarried() {
+      ThreadLocal<String> trace = new ThreadLocal<>();
+      try (ContextPropagation.Registration _ = ContextPropagation.registerThreadLocal(trace)) {
+        trace.set("order-run");
+        try {
+          List<String> unordered =
+              VStreamPar.parEvalMapUnordered(
+                      VStream.of(1), 1, _ -> VTask.of(() -> "" + trace.get()))
+                  .toList()
+                  .run();
+          List<String> ordered =
+              VStreamPar.parEvalMap(VStream.of(1), 1, _ -> VTask.of(() -> "" + trace.get()))
+                  .toList()
+                  .run();
+
+          assertThat(unordered).containsExactly("null");
+          assertThat(ordered).containsExactly("order-run");
+        } finally {
+          trace.remove();
+        }
+      }
+    }
+
+    @Test
     @DisplayName(
         "each run reads the source afresh, and closing after the end releases nothing more")
     void eachRunReadsAfresh() {

@@ -633,7 +633,7 @@ Available profilers:
 
 | Method | Category | Measures |
 |--------|----------|----------|
-| `zipTwoTasks` / `zipThreeTasks` | Parallel | A `Par` zip whose forks carry nothing, a registered key, a registered thread-local that copies a map as the MDC does, or both (`carried`) |
+| `zipTwoTasks` / `zip3Tasks` | Parallel | A `Par` zip whose forks carry nothing, a registered key, a registered thread-local that copies a map as the MDC does, or both (`carried`) |
 
 ### VStreamBenchmark (47 methods)
 

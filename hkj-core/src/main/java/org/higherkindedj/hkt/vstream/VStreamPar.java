@@ -860,7 +860,8 @@ public final class VStreamPar {
         }
         scope.join();
       } catch (Throwable failure) {
-        // Only an interrupt fails a subtask or the join
+        // An interrupt fails a subtask or the join, and so does a registered thread-local that
+        // cannot be set or put back, since each subtask records its task's own failure
         Closing.runAfterFailure(
             Closing.closeAll(heldBy(finishedOf(finished), held).toArray(VStream<?>[]::new)),
             failure);

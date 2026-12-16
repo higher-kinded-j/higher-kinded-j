@@ -469,13 +469,15 @@ filter bound to `RequestContext.TRACE_ID` or `SecurityContext.PRINCIPAL` (both i
 
 - Register a key of your own with `ContextPropagation.register(KEY)`, in
   `org.higherkindedj.hkt.propagation`. An unregistered key reads as unbound in the path.
-- Work under `detachOnCancel`, `parEvalMapUnordered` or `VStreamPar.merge` loses the keys: read the key
-  in an earlier step and bind it again inside that work.
+- Work under `detachOnCancel`, `parEvalMapUnordered` or `VStreamPar.merge` loses the keys and the
+  registered thread-locals: read the value in an earlier step and bind or set it again inside that work.
 - A `ThreadLocal` crosses only once registered with `ContextPropagation.registerThreadLocal`: the
   `ThreadLocal` itself, or the three functions that read, write and clear it, such as
-  `MDC::getCopyOfContextMap`, `MDC::setContextMap` and `MDC::clear`. Unregistered, as the logging MDC and,
-  by default, Spring Security's `SecurityContextHolder` are, it is empty in the path: read it in the
-  controller method, before building the path.
+  `MDC::getCopyOfContextMap`, `MDC::setContextMap` and `MDC::clear`. Register it in a `@Bean` method returning
+  the `ContextPropagation.Registration`, and Spring closes it with the context. Unregistered, as the logging
+  MDC and, by default, Spring Security's `SecurityContextHolder` are, it is empty in the path: read it in
+  the controller method, before building the path. `SecurityContextHolder::getContext` does not suit
+  `read` as it is: it makes an empty context when the thread holds none, and `read` must give null then.
 - A returned `IOPath` or `FreePath` runs on the request's thread. Nothing is carried to a
   `CompletableFuturePath`, whose work has already started.
 

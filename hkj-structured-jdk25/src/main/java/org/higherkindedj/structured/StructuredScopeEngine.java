@@ -11,7 +11,9 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Runs each group in a {@link StructuredTaskScope}, so a subtask inherits every {@link ScopedValue}
- * binding of the thread that forks it, registered or not.
+ * binding of the thread that forks it, registered or not. A subtask also holds the forking thread's
+ * value of each thread-local registered with {@link ContextPropagation#registerThreadLocal}, as on
+ * the default engine.
  *
  * <p>With this module on the class path or module path, {@code Par}, {@code Scope} and the parallel
  * stream operations use this engine, with no change to the code that calls them. It needs JDK 25

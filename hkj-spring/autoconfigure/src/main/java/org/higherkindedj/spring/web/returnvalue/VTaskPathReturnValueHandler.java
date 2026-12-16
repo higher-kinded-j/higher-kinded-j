@@ -59,7 +59,8 @@ import tools.jackson.databind.json.JsonMapper;
  * binds, and holds each {@link ThreadLocal} registered with {@link
  * org.higherkindedj.hkt.propagation.ContextPropagation#registerThreadLocal}. So does code that runs
  * while its response is written. Every other key and {@code ThreadLocal} stays on that thread. Work
- * the path puts on a thread of its own, as {@code detachOnCancel} does, sees no key.
+ * the path puts on a thread of its own, as {@code detachOnCancel} does, sees no key and holds no
+ * registered thread-local.
  *
  * <p>A failure that declares its own status, by implementing {@link HttpStatusCarrier} or through
  * {@link ErrorStatus @ErrorStatus} on its type, is written with that status instead of the
