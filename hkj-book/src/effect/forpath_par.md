@@ -54,7 +54,7 @@ For two 50ms API calls, this means ~50ms total instead of ~100ms sequential.
 
 ## VResultPath: Typed Errors, Run at Once {#vresultpath-typed-errors-run-at-once}
 
-`VResultPath` runs `par()` the same way, and keeps its typed errors. The first failure to arrive, a `Left` or a thrown exception, cancels the other paths and becomes the result:
+`VResultPath` runs `par()` the same way, and keeps its typed errors. The first failure to arrive cancels the other paths. A `Left` becomes the result; a thrown exception fails the path, and `unsafeRun()` throws it:
 
 <!-- verify -->
 ```java
@@ -64,7 +64,7 @@ VResultPath<String, String> response =
             Path.vresultDefer(() -> fetchConfig()))       // virtual thread 2
         .yield((user, config) -> buildResponse(user, config));
 
-// the combined response, or the first Left a fetch returned
+// the combined response, or the first Left a fetch returned; an exception is thrown
 Either<String, String> result = response.unsafeRun();
 ```
 
@@ -110,8 +110,8 @@ MaybePath<String> result =
 
 | Path Type | Behaviour |
 |-----------|-----------|
-| `VTaskPath` | True concurrency on virtual threads, whether `par()` opens the comprehension or comes later |
-| `VResultPath` | True concurrency on virtual threads; the first failure cancels the others |
+| `VTaskPath` | True concurrency on virtual threads, whether `par()` opens the comprehension or comes later; the first failure cancels the others |
+| `VResultPath` | The same, with the first `Left` as the result |
 | `IOPath` | Sequential (applicative, not parallel) |
 | `MaybePath`, `OptionalPath` | Sequential; short-circuits on Nothing/empty |
 | `EitherPath`, `TryPath` | Sequential; short-circuits on Left/Failure |

@@ -10,6 +10,7 @@ import java.util.concurrent.Callable;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import org.higherkindedj.hkt.function.Function3;
+import org.higherkindedj.hkt.function.Function4;
 import org.higherkindedj.hkt.vtask.spi.ScopeEngine;
 import org.jspecify.annotations.Nullable;
 
@@ -26,6 +27,8 @@ import org.jspecify.annotations.Nullable;
  *   <li>{@link #zip(VTask, VTask)} - Execute two tasks in parallel, combine results
  *   <li>{@link #zip3(VTask, VTask, VTask)} - Execute three tasks in parallel, combine results
  *   <li>{@link #map2(VTask, VTask, BiFunction)} - Execute two tasks in parallel, apply function
+ *   <li>{@link #map3(VTask, VTask, VTask, Function3)} - The same for three tasks
+ *   <li>{@link #map4(VTask, VTask, VTask, VTask, Function4)} - The same for four tasks
  *   <li>{@link #race(List)} - Return the first task to succeed
  *   <li>{@link #all(List)} - Wait for all tasks to complete
  *   <li>{@link #traverse(List, Function)} - Apply function to list, execute results in parallel
@@ -194,6 +197,53 @@ public final class Par {
 
         return Objects.requireNonNull(
             combiner.apply(subtaskA.get(), subtaskB.get(), subtaskC.get()),
+            "combiner must not return null");
+      }
+    };
+  }
+
+  /**
+   * Executes four tasks in parallel and applies a combining function to their results.
+   *
+   * <p>All four are forked in one scope, so the first failure cancels the other three at once.
+   *
+   * @param <A> The type of the first task's result.
+   * @param <B> The type of the second task's result.
+   * @param <C> The type of the third task's result.
+   * @param <D> The type of the fourth task's result.
+   * @param <R> The type of the combined result.
+   * @param taskA The first task. Must not be null.
+   * @param taskB The second task. Must not be null.
+   * @param taskC The third task. Must not be null.
+   * @param taskD The fourth task. Must not be null.
+   * @param combiner The function to combine the results. Must not be null, and must not return
+   *     null: a null result fails the task with a {@link NullPointerException}.
+   * @return A {@code VTask} that produces the combined result. Never null.
+   * @throws NullPointerException if any argument is null.
+   */
+  public static <A, B, C, D, R> VTask<R> map4(
+      VTask<A> taskA,
+      VTask<B> taskB,
+      VTask<C> taskC,
+      VTask<D> taskD,
+      Function4<A, B, C, D, R> combiner) {
+    Objects.requireNonNull(taskA, "taskA cannot be null");
+    Objects.requireNonNull(taskB, "taskB cannot be null");
+    Objects.requireNonNull(taskC, "taskC cannot be null");
+    Objects.requireNonNull(taskD, "taskD cannot be null");
+    Objects.requireNonNull(combiner, "combiner cannot be null");
+
+    return () -> {
+      try (var scope = ScopeEngine.current().open()) {
+        var subtaskA = scope.fork(checked(taskA));
+        var subtaskB = scope.fork(checked(taskB));
+        var subtaskC = scope.fork(checked(taskC));
+        var subtaskD = scope.fork(checked(taskD));
+
+        scope.join();
+
+        return Objects.requireNonNull(
+            combiner.apply(subtaskA.get(), subtaskB.get(), subtaskC.get(), subtaskD.get()),
             "combiner must not return null");
       }
     };

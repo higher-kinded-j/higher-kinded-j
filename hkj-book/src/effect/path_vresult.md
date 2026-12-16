@@ -66,7 +66,7 @@ VResultPath<OrderError, OrderResult> place(OrderRequest request) {
 }
 ```
 
-The first failure, a `Left` or a thrown exception, cancels the other call and becomes the result. `zipWith` and `zipWith3` run their paths one after the other instead, and stop at the first `Left`. [ForPath Parallel Composition](forpath_par.md#vresultpath-typed-errors-run-at-once) has the details.
+The first failure cancels the other call. A `Left` becomes the result, and a thrown exception fails the path. `zipWith` and `zipWith3` run their paths one after the other instead, and stop at the first `Left`, unlike `VTaskPath.zipWith`, which runs both at once. To call a path once for each element of a list, return `VResultPath.allSucceed` from a `from` step. [ForPath Parallel Composition](forpath_par.md#vresultpath-typed-errors-run-at-once) has the details.
 
 ---
 

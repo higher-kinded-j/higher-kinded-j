@@ -30,6 +30,7 @@ import org.higherkindedj.hkt.trymonad.Try;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 /**
  * Tests for the {@code par()} parallel/applicative entry points on {@link ForPath}.
@@ -275,19 +276,8 @@ class ForPathParTest {
       assertThat(timeDiff).isLessThan(80_000_000L); // 80ms in nanos
     }
 
-    /**
-     * A task that counts itself in, then waits for the others the latch counts. It returns true
-     * only when every one of them is running at the same time.
-     */
-    static VTaskPath<Boolean> meeting(CountDownLatch started) {
-      return Path.vtaskPath(
-          () -> {
-            started.countDown();
-            return started.await(5, TimeUnit.SECONDS);
-          });
-    }
-
     @Test
+    @Timeout(value = 30, unit = TimeUnit.SECONDS)
     @DisplayName("A par step inside a comprehension runs two, three and four paths at once")
     void parStepRunsTogether() {
       CountDownLatch two = new CountDownLatch(2);
@@ -313,6 +303,18 @@ class ForPathParTest {
       assertThat(pair.unsafeRun()).isTrue();
       assertThat(triple.unsafeRun()).isTrue();
       assertThat(quadruple.unsafeRun()).isTrue();
+    }
+
+    /**
+     * A task that counts itself in, then waits for the others the latch counts. It returns true
+     * only when every one of them is running at the same time.
+     */
+    static VTaskPath<Boolean> meeting(CountDownLatch started) {
+      return Path.vtaskPath(
+          () -> {
+            started.countDown();
+            return started.await(5, TimeUnit.SECONDS);
+          });
     }
   }
 

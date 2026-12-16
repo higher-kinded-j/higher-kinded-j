@@ -236,7 +236,7 @@ as it works directly with the transformer's `Kind` representation.
 * **ForPath eliminates boilerplate** when composing Path types in for-comprehension style
 * **Entry points accept Path types directly** and return Path types
 * **All For operations are supported**: `from()`, `let()`, `when()` (where applicable), `yield()`
-* **`par()` expresses independent computations** with true concurrency for VTaskPath
+* **`par()` expresses independent computations** with true concurrency for VTaskPath and VResultPath
 * **Optics integration** via `focus()` and `match()` enables structural navigation
 * **Type safety is preserved** throughout the comprehension
 ~~~

@@ -38,6 +38,7 @@ import org.higherkindedj.hkt.vtask.ScopeJoiner;
 import org.higherkindedj.hkt.vtask.VTask;
 import org.higherkindedj.hkt.vtask.VTaskExecutionException;
 import org.higherkindedj.hkt.vtask.internal.Interrupts;
+import org.higherkindedj.hkt.vtask.internal.TypedFailures;
 
 /**
  * A fluent path wrapper for asynchronous computations that may fail with a typed, domain error.
@@ -346,7 +347,8 @@ public final class VResultPath<E, A>
    * {@inheritDoc}
    *
    * <p>The paths run one after the other: this path first, then the other, which does not run when
-   * this path fails. To run them at once, each on a virtual thread of its own, use {@link
+   * this path fails. That differs from {@link VTaskPath#zipWith}, which runs both at once. To run
+   * them at once, each on a virtual thread of its own, use {@link
    * org.higherkindedj.hkt.expression.ForPath#par(VResultPath, VResultPath) ForPath.par}.
    */
   @Override
@@ -747,24 +749,9 @@ public final class VResultPath<E, A>
     Scope<A, List<A>> scope = Scope.allSucceed();
     for (VResultPath<E, A> task : tasks) {
       Objects.requireNonNull(task, "tasks must not contain null");
-      scope =
-          scope.fork(
-              task.run()
-                  .flatMap(
-                      either ->
-                          either.fold(
-                              error -> VTask.fail(new LeftCarrier(error)), VTask::succeed)));
+      scope = scope.fork(TypedFailures.<E, A>leftThrown(task.run()));
     }
-    VTask<Either<E, List<A>>> joined =
-        scope
-            .join()
-            .<Either<E, List<A>>>map(Either::right)
-            .recoverWith(
-                failure ->
-                    failure instanceof LeftCarrier carrier
-                        ? VTask.succeed(Either.left(carrier.typedError()))
-                        : VTask.fail(failure));
-    return fromVTask(joined);
+    return fromVTask(TypedFailures.<E, List<A>>settled(scope.join()));
   }
 
   /**
@@ -1257,20 +1244,5 @@ public final class VResultPath<E, A>
       return new Settled<>(Either.left(Maybe.nothing()), Maybe.just(refused), interrupted);
     }
     return new Settled<>(Either.left(Maybe.just(error)), Maybe.nothing(), interrupted);
-  }
-
-  /** Smuggles a typed error through the scope's failure channel for fail-fast joining. */
-  private static final class LeftCarrier extends RuntimeException {
-    private final transient Object error;
-
-    LeftCarrier(Object error) {
-      super(null, null, false, false);
-      this.error = error;
-    }
-
-    @SuppressWarnings("unchecked") // sound: the carrier is created and consumed with the same E
-    <E> E typedError() {
-      return (E) error;
-    }
   }
 }

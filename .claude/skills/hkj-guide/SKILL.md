@@ -227,6 +227,10 @@ only an exception the task itself throws escapes. `.run()` gives the lazy `VTask
 `.toEitherPath()` runs it into an `EitherPath`, and `.toVTaskPath(errorToException)` moves a `Left`
 onto the exception channel.
 
+Combine: `zipWith` runs two paths one after the other, unlike `VTaskPath.zipWith`. To run
+independent calls at once, use `ForPath.par(a, b)` (see ForPath Comprehensions below); for one call
+per list element, `VResultPath.allSucceed(paths)`.
+
 **Resilience is now on the path itself**: `.withCircuitBreaker(...)`, `.withRetry(...)`,
 `.withBulkhead(...)`, `.withTimeout(...)`, chained innermost first. On `VResultPath` it is
 railway-aware: a `Left` is never retried and never trips the breaker, because a business rejection

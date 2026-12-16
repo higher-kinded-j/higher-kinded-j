@@ -81,6 +81,10 @@ MaybePath<Kind<ListKind.Witness, Integer>> flat =
 - For a detailed introduction to `Traverse`, `Foldable`, and `sequenceA`, see [Foldable & Traverse](../functional/foldable_and_traverse.md).
 ~~~
 
+## VResultPath: Return `allSucceed` from a Step {#vresultpath-allsucceed}
+
+A `VResultPath` comprehension has no `traverse`, `sequence` or `flatTraverse`, since those take `Kind` values. To call a path once for each element, return `VResultPath.allSucceed` from a `from` step. It runs the calls at once, and the first `Left` cancels the rest. `allSucceedAccumulating` runs them all and keeps every error.
+
 ---
 
 **Previous:** [ForPath Parallel Composition](forpath_par.md)

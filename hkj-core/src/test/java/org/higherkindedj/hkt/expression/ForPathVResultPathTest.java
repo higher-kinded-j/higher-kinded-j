@@ -7,7 +7,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.higherkindedj.hkt.effect.Path;
 import org.higherkindedj.hkt.effect.VResultPath;
@@ -39,48 +38,6 @@ class ForPathVResultPathTest {
 
   static final FocusPath<Customer, Address> addressFocus =
       FocusPath.of(Lens.of(Customer::address, (c, a) -> new Customer(c.name(), a)));
-
-  /**
-   * A path that counts itself in, then waits for the others the latch counts. It gives its value
-   * only when every one of them is running at the same time.
-   */
-  static VResultPath<String, Integer> meeting(CountDownLatch started, int value) {
-    return Path.vresult(
-        VTask.of(
-            () -> {
-              started.countDown();
-              return started.await(5, SECONDS)
-                  ? Either.<String, Integer>right(value)
-                  : Either.<String, Integer>left("ran alone");
-            }));
-  }
-
-  /** A path that says it has started, then waits until it is cancelled. */
-  static VResultPath<String, Integer> waitingToBeCancelled(
-      CountDownLatch started, AtomicBoolean interrupted) {
-    return Path.vresult(
-        VTask.of(
-            () -> {
-              started.countDown();
-              try {
-                new CountDownLatch(1).await();
-                return Either.<String, Integer>right(0);
-              } catch (InterruptedException e) {
-                interrupted.set(true);
-                throw e;
-              }
-            }));
-  }
-
-  /** A path that fails with a Left once the other path has started. */
-  static VResultPath<String, Integer> refusingOnce(CountDownLatch otherStarted) {
-    return Path.vresult(
-        VTask.of(
-            () -> {
-              otherStarted.await();
-              return Either.<String, Integer>left("declined");
-            }));
-  }
 
   @Nested
   @DisplayName("from, let, focus and yield")
@@ -233,9 +190,10 @@ class ForPathVResultPathTest {
 
   @Nested
   @DisplayName("ForPath.par runs its paths at once")
-  class Par {
+  class ParEntryPoints {
 
     @Test
+    @Timeout(value = 30, unit = SECONDS)
     @DisplayName("par(a, b) and par(a, b, c) combine the values of paths that run together")
     void parRunsTogether() {
       CountDownLatch two = new CountDownLatch(2);
@@ -256,14 +214,14 @@ class ForPathVResultPathTest {
     @DisplayName("The first Left cancels the other path and becomes the result")
     void leftCancelsTheOthers() {
       CountDownLatch started = new CountDownLatch(1);
-      AtomicBoolean interrupted = new AtomicBoolean();
+      CountDownLatch cancelled = new CountDownLatch(1);
 
       VResultPath<String, Integer> pair =
-          ForPath.par(waitingToBeCancelled(started, interrupted), refusingOnce(started))
+          ForPath.par(waitingToBeCancelled(started, cancelled), refusingOnce(started))
               .yield(Integer::sum);
 
       assertThat(pair.unsafeRun()).isEqualTo(Either.left("declined"));
-      assertThat(interrupted).isTrue();
+      assertThat(cancelled.getCount()).isZero();
     }
 
     @Test
@@ -271,7 +229,7 @@ class ForPathVResultPathTest {
     @DisplayName("A thrown exception cancels the other path and fails the comprehension as it is")
     void thrownExceptionCancelsTheOthers() {
       CountDownLatch started = new CountDownLatch(1);
-      AtomicBoolean interrupted = new AtomicBoolean();
+      CountDownLatch cancelled = new CountDownLatch(1);
       IllegalStateException boom = new IllegalStateException("boom");
       VResultPath<String, Integer> throwing =
           Path.vresult(
@@ -282,10 +240,10 @@ class ForPathVResultPathTest {
                   }));
 
       VResultPath<String, Integer> pair =
-          ForPath.par(waitingToBeCancelled(started, interrupted), throwing).yield(Integer::sum);
+          ForPath.par(waitingToBeCancelled(started, cancelled), throwing).yield(Integer::sum);
 
       assertThatThrownBy(pair::unsafeRun).isSameAs(boom);
-      assertThat(interrupted).isTrue();
+      assertThat(cancelled.getCount()).isZero();
     }
 
     @Test
@@ -321,6 +279,7 @@ class ForPathVResultPathTest {
   class ParStep {
 
     @Test
+    @Timeout(value = 30, unit = SECONDS)
     @DisplayName("par with two, three and four paths")
     void parStepRunsTogether() {
       CountDownLatch two = new CountDownLatch(2);
@@ -354,23 +313,88 @@ class ForPathVResultPathTest {
 
     @Test
     @Timeout(value = 10, unit = SECONDS)
-    @DisplayName("A Left among four paths cancels the others and becomes the result")
-    void leftAmongFourCancelsTheOthers() {
+    @DisplayName(
+        "A Left among four paths cancels the other three at once, past a path that ignores"
+            + " interrupts")
+    void leftAmongFourCancelsTheOthersAtOnce() {
       CountDownLatch started = new CountDownLatch(3);
-      AtomicBoolean interrupted = new AtomicBoolean();
+      CountDownLatch cancelled = new CountDownLatch(1);
 
       VResultPath<String, Integer> quadruple =
           ForPath.from(Path.<String, Integer>vresultRight(1))
               .let(a -> a)
               .par(
-                  _ -> waitingToBeCancelled(started, interrupted),
-                  _ -> waitingToBeCancelled(started, new AtomicBoolean()),
-                  _ -> waitingToBeCancelled(started, new AtomicBoolean()),
-                  _ -> refusingOnce(started))
+                  _ -> refusingOnce(started),
+                  _ -> ignoringInterruptsUntil(started, cancelled),
+                  _ -> waitingToBeCancelled(started, cancelled),
+                  _ -> waitingToBeCancelled(started, cancelled))
               .yield((a, b, c, d, e, f) -> a + b + c + d + e + f);
 
       assertThat(quadruple.unsafeRun()).isEqualTo(Either.left("declined"));
-      assertThat(interrupted).isTrue();
+      assertThat(cancelled.getCount()).isZero();
     }
+  }
+
+  /**
+   * A path that counts itself in, then waits for the others the latch counts. It gives its value
+   * only when every one of them is running at the same time.
+   */
+  static VResultPath<String, Integer> meeting(CountDownLatch started, int value) {
+    return Path.vresult(
+        VTask.of(
+            () -> {
+              started.countDown();
+              return started.await(5, SECONDS)
+                  ? Either.<String, Integer>right(value)
+                  : Either.<String, Integer>left("ran alone");
+            }));
+  }
+
+  /** A path that says it has started, then waits until it is cancelled, which it reports. */
+  static VResultPath<String, Integer> waitingToBeCancelled(
+      CountDownLatch started, CountDownLatch cancelled) {
+    return Path.vresult(
+        VTask.of(
+            () -> {
+              started.countDown();
+              try {
+                new CountDownLatch(1).await();
+                return Either.<String, Integer>right(0);
+              } catch (InterruptedException e) {
+                cancelled.countDown();
+                throw e;
+              }
+            }));
+  }
+
+  /**
+   * A path that says it has started, then ignores every interrupt until another path reports that
+   * it was cancelled. Were the others cancelled only once this path ended, none would end.
+   */
+  static VResultPath<String, Integer> ignoringInterruptsUntil(
+      CountDownLatch started, CountDownLatch cancelled) {
+    return Path.vresult(
+        VTask.of(
+            () -> {
+              started.countDown();
+              while (true) {
+                try {
+                  cancelled.await();
+                  return Either.<String, Integer>right(0);
+                } catch (InterruptedException ignored) {
+                  // this path ignores cancelling, as a CPU loop or some blocking calls do
+                }
+              }
+            }));
+  }
+
+  /** A path that fails with a Left once the others have started. */
+  static VResultPath<String, Integer> refusingOnce(CountDownLatch othersStarted) {
+    return Path.vresult(
+        VTask.of(
+            () -> {
+              othersStarted.await();
+              return Either.<String, Integer>left("declined");
+            }));
   }
 }

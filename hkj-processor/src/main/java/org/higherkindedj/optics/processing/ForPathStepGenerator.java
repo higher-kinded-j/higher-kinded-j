@@ -17,7 +17,8 @@ import org.higherkindedj.optics.processing.internal.GeneratedNames;
  * holds a {@code Kind} and the path type's monad, except a {@code VResultPath} step, which holds
  * the path itself and composes with its {@code via} and {@code map}, so that no {@code Kind} type
  * appears in its methods. A {@code par} step on {@code VTaskPath} or {@code VResultPath} runs its
- * paths at once, through {@code ForPath.parallel}.
+ * paths at once, through {@code ForPath.parallel}: a {@code VTaskPath} step by its {@code
+ * parAtOnce} flag, and a {@code VResultPath} step always.
  */
 final class ForPathStepGenerator {
 
@@ -69,15 +70,15 @@ final class ForPathStepGenerator {
       String kindHelperField, // e.g. "MaybeKindHelper.MAYBE"
       String pathFactoryExpr, // e.g. "Path.maybe" -- will be combined with narrow/runKind
       boolean filterable, // true for Maybe, Optional, NonDet
-      boolean hasExtraTypeParam, // true for Either (E), Generic (F), and Free (F)
-      String extraTypeParamName, // "E" for Either, "F" for Generic/Free, null otherwise
+      boolean hasExtraTypeParam, // true for Either (E), VResult (E), Generic (F), and Free (F)
+      String extraTypeParamName, // "E" for Either/VResult, "F" for Generic/Free, null otherwise
       String extraTypeParamBound, // null for Either (unbounded), bound for Generic/Free
       boolean isGeneric, // true only for Generic (uses runKind, instance monad)
       boolean isNonDet, // true only for NonDet (uses NonDetPath.of)
       boolean isFree, // true only for Free (uses runKind, instance monad + functor)
       int currentMaxArity, // current hand-written max arity
-      boolean holdsPath, // true only for VResult (holds the path, no Kind or monad)
-      boolean parAtOnce // true for VTask and VResult (par runs its paths at once)
+      boolean holdsPath, // true only for VResult (holds the path, no Kind or monad; par at once)
+      boolean parAtOnce // true only for VTask (a Kind step whose par runs its paths at once)
       ) {}
 
   private static final PathTypeDescriptor[] PATH_TYPES = {
@@ -198,22 +199,22 @@ final class ForPathStepGenerator {
     new PathTypeDescriptor(
         "VResultPath",
         "VResultPathSteps",
-        null,
-        null,
-        null,
-        false,
-        null,
-        null,
-        false,
-        true,
-        "E",
-        null,
-        false,
-        false,
-        false,
-        1,
-        true,
-        true),
+        null, // witnessType: the step holds the path, so it has no Kind
+        null, // monadType
+        null, // monadAccess
+        false, // isStaticMonad
+        null, // kindHelperField
+        null, // pathFactoryExpr
+        false, // filterable
+        true, // hasExtraTypeParam
+        "E", // extraTypeParamName
+        null, // extraTypeParamBound
+        false, // isGeneric
+        false, // isNonDet
+        false, // isFree
+        1, // currentMaxArity
+        true, // holdsPath
+        false), // parAtOnce: a held path's par always runs at once
     new PathTypeDescriptor(
         "IdPath",
         "IdPathSteps",
@@ -454,12 +455,7 @@ final class ForPathStepGenerator {
       sb.append("import org.higherkindedj.hkt.function.Function").append(n).append(";\n");
     }
 
-    // Tuple imports - include up to TupleN+4 for par() methods
-    sb.append("import org.higherkindedj.hkt.tuple.Tuple;\n");
-    int maxTuple = Math.min(n + 4, 12); // par() can target up to n+4, max 12
-    for (int i = n; i <= maxTuple; i++) {
-      sb.append("import org.higherkindedj.hkt.tuple.Tuple").append(i).append(";\n");
-    }
+    appendTupleImports(sb, n);
 
     sb.append("import org.higherkindedj.optics.annotations.Generated;\n");
     sb.append("\n");
@@ -1229,13 +1225,18 @@ final class ForPathStepGenerator {
     if (n >= 3) {
       sb.append("import org.higherkindedj.hkt.function.Function").append(n).append(";\n");
     }
+    appendTupleImports(sb, n);
+    sb.append("import org.higherkindedj.optics.annotations.Generated;\n");
+    sb.append("\n");
+  }
+
+  /** Imports Tuple and TupleN up to TupleN+4, the widest a par() step on step N can reach. */
+  private static void appendTupleImports(StringBuilder sb, int n) {
     sb.append("import org.higherkindedj.hkt.tuple.Tuple;\n");
     int maxTuple = Math.min(n + 4, MAX_ARITY);
     for (int i = n; i <= maxTuple; i++) {
       sb.append("import org.higherkindedj.hkt.tuple.Tuple").append(i).append(";\n");
     }
-    sb.append("import org.higherkindedj.optics.annotations.Generated;\n");
-    sb.append("\n");
   }
 
   /**

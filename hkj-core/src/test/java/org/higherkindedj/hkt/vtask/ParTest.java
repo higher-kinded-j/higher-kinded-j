@@ -9,6 +9,8 @@ import static org.higherkindedj.hkt.assertions.VTaskAssert.assertThatVTask;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
@@ -16,6 +18,7 @@ import org.higherkindedj.hkt.trymonad.Try;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 @DisplayName("Par Parallel Combinators Test Suite")
 class ParTest {
@@ -356,6 +359,123 @@ class ParTest {
 
       assertThatThrownBy(() -> Par.map3(taskA, taskB, taskC, null))
           .isInstanceOf(NullPointerException.class);
+    }
+  }
+
+  @Nested
+  @DisplayName("map4() Tests")
+  class Map4Tests {
+
+    @Test
+    @DisplayName("map4() applies function to four parallel results")
+    void map4AppliesFunctionToFourParallelResults() {
+      VTask<Integer> combined =
+          Par.map4(
+              VTask.succeed(10),
+              VTask.succeed(20),
+              VTask.succeed(30),
+              VTask.succeed(40),
+              (a, b, c, d) -> a + b + c + d);
+
+      assertThat(combined.run()).isEqualTo(100);
+    }
+
+    @Test
+    @Timeout(value = 10, unit = TimeUnit.SECONDS)
+    @DisplayName("map4() cancels the other three at once, even past a task that ignores interrupts")
+    void map4CancelsTheOthersAtOnce() {
+      CountDownLatch started = new CountDownLatch(3);
+      CountDownLatch cancelled = new CountDownLatch(1);
+      RuntimeException failure = new RuntimeException("Task A failed");
+      VTask<Integer> failing =
+          () -> {
+            started.await();
+            throw failure;
+          };
+
+      VTask<Integer> combined =
+          Par.map4(
+              failing,
+              ignoringInterruptsUntil(started, cancelled),
+              waitingToBeCancelled(started, cancelled),
+              waitingToBeCancelled(started, cancelled),
+              (a, b, c, d) -> a + b + c + d);
+
+      assertThatVTask(combined).fails().withMessage("Task A failed");
+      assertThat(cancelled.getCount()).isZero();
+    }
+
+    @Test
+    @DisplayName("map4() fails when its combiner returns null")
+    void map4FailsOnANullResult() {
+      VTask<Integer> combined =
+          Par.map4(
+              VTask.succeed(10),
+              VTask.succeed(20),
+              VTask.succeed(30),
+              VTask.succeed(40),
+              (a, b, c, d) -> null);
+
+      assertThatVTask(combined)
+          .fails()
+          .withExceptionType(NullPointerException.class)
+          .withMessage("combiner must not return null");
+    }
+
+    @Test
+    @DisplayName("map4() refuses a null task or combiner")
+    @SuppressWarnings("DataFlowIssue") // null is passed deliberately to verify rejection
+    void map4RefusesNulls() {
+      VTask<Integer> task = VTask.succeed(1);
+
+      assertThatThrownBy(() -> Par.map4(null, task, task, task, (a, b, c, d) -> a))
+          .isInstanceOf(NullPointerException.class)
+          .hasMessage("taskA cannot be null");
+      assertThatThrownBy(() -> Par.map4(task, null, task, task, (a, b, c, d) -> a))
+          .isInstanceOf(NullPointerException.class)
+          .hasMessage("taskB cannot be null");
+      assertThatThrownBy(() -> Par.map4(task, task, null, task, (a, b, c, d) -> a))
+          .isInstanceOf(NullPointerException.class)
+          .hasMessage("taskC cannot be null");
+      assertThatThrownBy(() -> Par.map4(task, task, task, null, (a, b, c, d) -> a))
+          .isInstanceOf(NullPointerException.class)
+          .hasMessage("taskD cannot be null");
+      assertThatThrownBy(() -> Par.map4(task, task, task, task, null))
+          .isInstanceOf(NullPointerException.class)
+          .hasMessage("combiner cannot be null");
+    }
+
+    /** A task that says it has started, then waits until it is cancelled, which it reports. */
+    static VTask<Integer> waitingToBeCancelled(CountDownLatch started, CountDownLatch cancelled) {
+      return () -> {
+        started.countDown();
+        try {
+          new CountDownLatch(1).await();
+          return 0;
+        } catch (InterruptedException e) {
+          cancelled.countDown();
+          throw e;
+        }
+      };
+    }
+
+    /**
+     * A task that says it has started, then ignores every interrupt until another task reports that
+     * it was cancelled. Were the others cancelled only once this task ended, none would end.
+     */
+    static VTask<Integer> ignoringInterruptsUntil(
+        CountDownLatch started, CountDownLatch cancelled) {
+      return () -> {
+        started.countDown();
+        while (true) {
+          try {
+            cancelled.await();
+            return 0;
+          } catch (InterruptedException ignored) {
+            // this task ignores cancelling, as a CPU loop or some blocking calls do
+          }
+        }
+      };
     }
   }
 

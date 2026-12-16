@@ -121,10 +121,10 @@ public final class For {
    * applicative semantics ({@code map2}).
    *
    * <p>Unlike {@link #from(Monad, Kind)}, which chains sequentially via {@code flatMap}, this
-   * method declares that the two computations are independent and can potentially execute
-   * concurrently. The actual parallelism depends on the underlying monad; for example, {@code
-   * VTaskMonad} can execute on separate virtual threads, whilst {@code MaybeMonad} will evaluate
-   * sequentially.
+   * method declares that the two computations are independent. How they run is up to the instance's
+   * {@code map2}: no instance's {@code map2} starts them together, and {@code VTaskMonad}'s runs
+   * one after the other. To run two {@code VTask}s at once, use {@code ForPath.par} on two {@code
+   * VTaskPath}s, or {@link org.higherkindedj.hkt.vtask.Par#map2}.
    *
    * @param monad The Monad instance (used as an Applicative).
    * @param a The first independent computation.

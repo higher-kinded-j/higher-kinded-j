@@ -192,6 +192,28 @@ class RequestCrossingTest {
             2,
             work -> ForPath.par(work.vtask(), work.vtask()).yield((a, b) -> a).unsafeRun()),
         operator(
+            "A later par step over VTaskPaths",
+            2,
+            work ->
+                ForPath.from(Path.vtaskPure("start"))
+                    .let(a -> a)
+                    .par(_ -> work.vtask(), _ -> work.vtask())
+                    .yield((a, b, c, d) -> c)
+                    .unsafeRun()),
+        operator(
+            "ForPath.par over VResultPaths",
+            2,
+            work -> ForPath.par(work.vresult(), work.vresult()).yield((a, b) -> a).unsafeRun()),
+        operator(
+            "A later par step over VResultPaths",
+            2,
+            work ->
+                ForPath.from(Path.<String, String>vresultRight("start"))
+                    .let(a -> a)
+                    .par(_ -> work.vresult(), _ -> work.vresult())
+                    .yield((a, b, c, d) -> c)
+                    .unsafeRun()),
+        operator(
             "VResultPath.allSucceed",
             2,
             work -> VResultPath.allSucceed(List.of(work.vresult(), work.vresult())).run().run()),
