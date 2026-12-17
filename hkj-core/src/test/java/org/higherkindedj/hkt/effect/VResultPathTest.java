@@ -22,6 +22,7 @@ import java.util.function.Function;
 import org.higherkindedj.hkt.either.Either;
 import org.higherkindedj.hkt.maybe.Maybe;
 import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
+import org.higherkindedj.hkt.propagation.ContextPropagation;
 import org.higherkindedj.hkt.resilience.Bulkhead;
 import org.higherkindedj.hkt.resilience.BulkheadConfig;
 import org.higherkindedj.hkt.resilience.BulkheadFullException;
@@ -1617,6 +1618,33 @@ class VResultPathTest {
         assertThatEither(all.run().run()).isRight().hasRight(List.of("one", "two"));
         assertThatEither(accumulated.run().run()).isLeft().hasLeft(NonEmptyList.of("broke"));
         assertThatEither(race.run().run()).isRight().hasRight(run);
+      }
+    }
+
+    @Test
+    @DisplayName("allSucceed: a value a fork cannot put back fails a Left, as it fails a Right")
+    void allSucceedFailsALeftWhoseForkCannotPutBack() {
+      Thread holder = Thread.currentThread();
+      try (ContextPropagation.Registration _ =
+          ContextPropagation.registerThreadLocal(
+              () -> Thread.currentThread() == holder ? "held" : null,
+              _ -> {},
+              () -> {
+                throw new IllegalStateException("cannot clear");
+              })) {
+        VResultPath<String, List<String>> lefts =
+            VResultPath.allSucceed(
+                List.of(VResultPath.<String, String>raiseError("a"), VResultPath.raiseError("b")));
+        VResultPath<String, List<String>> rights =
+            VResultPath.allSucceed(
+                List.of(VResultPath.<String, String>pure("a"), VResultPath.pure("b")));
+
+        assertThatThrownBy(lefts::unsafeRun)
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessage("cannot clear");
+        assertThatThrownBy(rights::unsafeRun)
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessage("cannot clear");
       }
     }
   }

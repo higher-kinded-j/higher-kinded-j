@@ -56,8 +56,7 @@ final class CarriedValues {
    * @param <U> the type of the work's result
    * @return what the work gives
    * @throws Exception what the work throws, or what setting a value throws. A failure to put a
-   *     value back is added to it as suppressed, and is thrown itself when the work succeeded, or
-   *     when the work's failure keeps no suppressed exception, with that failure suppressed in it.
+   *     value back is added to it as suppressed, and is thrown itself when the work succeeded.
    */
   <U extends @Nullable Object> U around(Callable<U> work) throws Exception {
     Deque<Runnable> restores = new ArrayDeque<>(settings.size());
@@ -69,14 +68,9 @@ final class CarriedValues {
       result = work.call();
     } catch (Throwable failure) {
       Throwable restoring = restore(restores);
-      // A failure made with suppression off, such as one that carries a typed error through a
-      // scope, would drop a failure to put back, so that one is thrown in its place, as on success
-      Throwable replacing = null;
-      if (restoring != null && !suppressed(failure, restoring)) {
-        suppress(restoring, failure);
-        replacing = restoring;
+      if (restoring != null) {
+        suppress(failure, restoring);
       }
-      throwIfAny(replacing);
       throw failure;
     }
     Throwable restoring = restore(restores);
@@ -110,15 +104,6 @@ final class CarriedValues {
     if (secondary != primary) {
       primary.addSuppressed(secondary);
     }
-  }
-
-  // Suppresses secondary in primary, and gives whether primary holds one more now. It does not
-  // when made with suppression off, which ignores addSuppressed, nor when secondary is primary,
-  // which is then thrown as it is either way
-  private static boolean suppressed(Throwable primary, Throwable secondary) {
-    int held = primary.getSuppressed().length;
-    suppress(primary, secondary);
-    return primary.getSuppressed().length > held;
   }
 
   // Throws a restore's failure on as it is, whatever its type, with nothing for the caller to

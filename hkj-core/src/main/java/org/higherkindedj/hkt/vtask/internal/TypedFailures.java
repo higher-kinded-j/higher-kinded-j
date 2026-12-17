@@ -36,7 +36,9 @@ public final class TypedFailures {
   }
 
   /**
-   * The joined task's value as a {@code Right}, or a carried error as a {@code Left}.
+   * The joined task's value as a {@code Right}, or a carried error as a {@code Left}. A carried
+   * error that holds a failure to put back a registered thread-local fails with that failure
+   * instead, as the fork would had it ended in a {@code Right}.
    *
    * @param joined the task that joins the scope's tasks
    * @param <E> the error type of every carried error
@@ -49,17 +51,31 @@ public final class TypedFailures {
         .recoverWith(
             failure ->
                 failure instanceof LeftCarrier carrier
-                    ? VTask.succeed(Either.left(carrier.<E>typedError()))
+                    ? carrier.<E, R>settled()
                     : VTask.fail(failure));
   }
 
-  /** A {@code Left}'s error, thrown. No stack trace: it never leaves the scope that joins it. */
+  /**
+   * A {@code Left}'s error, thrown. No stack trace: it never leaves the scope that joins it. It
+   * keeps suppressed exceptions, which only a fork adds, when a registered thread-local cannot be
+   * put back on its thread after the task ends in this {@code Left}.
+   */
   private static final class LeftCarrier extends RuntimeException {
     private final transient Object error;
 
     LeftCarrier(Object error) {
-      super(null, null, false, false);
+      super(null, null, true, false);
       this.error = error;
+    }
+
+    // The Left, or the failure to put back a value that the fork added: a Left counts as a success
+    // that the scope takes for a failure, so a failure to clean up after it fails the path, as it
+    // would after a Right. The fork adds one failure, holding any others
+    <E, R> VTask<Either<E, R>> settled() {
+      Throwable[] puttingBack = getSuppressed();
+      return puttingBack.length == 0
+          ? VTask.succeed(Either.left(typedError()))
+          : VTask.fail(puttingBack[0]);
     }
 
     @SuppressWarnings("unchecked") // sound by the class contract: each carried error is an E
