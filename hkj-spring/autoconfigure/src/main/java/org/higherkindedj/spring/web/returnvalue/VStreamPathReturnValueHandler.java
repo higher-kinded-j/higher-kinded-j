@@ -362,8 +362,8 @@ public class VStreamPathReturnValueHandler
             failure -> {
               if (JsonResponses.isBodilessStatus(successStatus)) {
                 log.warn(
-                    "Could not give the request's context to the stream's thread; a response"
-                        + " without a body is answered all the same",
+                    "Could not give the request's context to the stream's thread; the status"
+                        + " without a body is written all the same",
                     failure);
               }
               streamingFrom.apply(() -> VStream.fail(failure)).run();

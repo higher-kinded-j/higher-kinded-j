@@ -50,6 +50,20 @@ class VStreamParTest {
         });
   }
 
+  /**
+   * Registers {@code held}, an inheritable value the test's thread sets, so the threads its streams
+   * start read it while other tests' threads read null. No forked task's thread can be given it.
+   */
+  private static ContextPropagation.Registration unsettable(
+      InheritableThreadLocal<String> held, RuntimeException cannotSet) {
+    return ContextPropagation.registerThreadLocal(
+        held::get,
+        _ -> {
+          throw cannotSet;
+        },
+        held::remove);
+  }
+
   /** Waits until the thread waits, as one blocked in a join or a queue does. */
   private static void awaitWaiting(Thread thread) {
     await()
@@ -1488,6 +1502,51 @@ class VStreamParTest {
               VStreamPar.merge(VStream.of(1, 2), VStream.of(3, 4)).toList().runSafe();
 
           assertThat(((Try.Failure<List<Integer>>) outcome).cause()).isSameAs(cannotSet);
+        } finally {
+          held.remove();
+        }
+      }
+    }
+
+    @Test
+    @Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    @DisplayName(
+        "merge() fails when a source's thread cannot put back a registered thread-local, though"
+            + " every source has ended")
+    void failsWhenASourceCannotPutBackAThreadLocal() {
+      IllegalStateException cannotPutBack = new IllegalStateException("cannot put back");
+      InheritableThreadLocal<String> held = new InheritableThreadLocal<>();
+      ThreadLocal<Boolean> given = new ThreadLocal<>();
+      // Each source's thread fails to put the value back only once both sources have ended
+      CountDownLatch bothEnded = new CountDownLatch(2);
+      Runnable failingOnceBothEnded =
+          () -> {
+            bothEnded.countDown();
+            try {
+              bothEnded.await(5, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+              Thread.currentThread().interrupt();
+            }
+            throw cannotPutBack;
+          };
+      try (ContextPropagation.Registration _ =
+          ContextPropagation.registerThreadLocal(
+              held::get,
+              value -> {
+                // The first write on a thread sets the value, and a second puts back the one before
+                if (given.get() != null) {
+                  failingOnceBothEnded.run();
+                }
+                given.set(true);
+                held.set(value);
+              },
+              failingOnceBothEnded)) {
+        held.set("held");
+        try {
+          Try<List<Integer>> outcome =
+              VStreamPar.merge(VStream.of(1, 2), VStream.of(3, 4)).toList().runSafe();
+
+          assertThat(((Try.Failure<List<Integer>>) outcome).cause()).isSameAs(cannotPutBack);
         } finally {
           held.remove();
         }
@@ -3073,17 +3132,5 @@ class VStreamParTest {
 
       assertThat(result).containsExactlyInAnyOrder("a", "b", "c", "d");
     }
-  }
-
-  // Registers held, an inheritable value the test's thread sets, so the threads its streams start
-  // read it while other tests' threads read null; no forked task's thread can be given it
-  private static ContextPropagation.Registration unsettable(
-      InheritableThreadLocal<String> held, RuntimeException cannotSet) {
-    return ContextPropagation.registerThreadLocal(
-        held::get,
-        _ -> {
-          throw cannotSet;
-        },
-        held::remove);
   }
 }

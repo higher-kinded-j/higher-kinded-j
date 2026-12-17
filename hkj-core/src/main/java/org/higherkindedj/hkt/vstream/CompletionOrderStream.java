@@ -29,17 +29,18 @@ import org.jspecify.annotations.Nullable;
  * <p>Each step a window gives is kept by the stream that gave it, so a tail pulled again gives the
  * same step. A failed element of the source is handed on as it is read, ahead of the results still
  * running, and a task that fails hands on a failed element as it completes, as a result is handed
- * on; the window reads on after either. An interrupted task, or a failure of the function, cancels
- * the tasks still running and closes the source where the window got to, and the stream then fails
- * with it, after any results already given. A failed pull from the source stops the reading, but
- * the tasks already running finish, and their results come before the failure; an interrupt cancels
- * them at once. Closing a run's tail part-way cancels the tasks still running and closes the
- * source, and fails with what closing the source throws. Closing and an interrupted task interrupt
- * the reader, so a source finaliser that runs inside a pull, as one does at the source's end, can
- * be cut short, as with {@link VStreamPar#merge}. A function that closes a tail of its own run
- * closes the source itself, on the reader's thread, so it gets what closing throws. A run that is
- * neither read to its end nor closed leaves its thread waiting, holding the results not yet taken,
- * so close the tail you stop reading at.
+ * on; the window reads on after either. An interrupted task, a failure of the function, or a
+ * registered thread-local that cannot be set or put back on a task's thread, cancels the tasks
+ * still running and closes the source where the window got to, and the stream then fails with it,
+ * after any results already given. A failed pull from the source stops the reading, but the tasks
+ * already running finish, and their results come before the failure; an interrupt cancels them at
+ * once. Closing a run's tail part-way cancels the tasks still running and closes the source, and
+ * fails with what closing the source throws. Closing, an interrupted task and a task's thread-local
+ * that cannot be set or put back interrupt the reader, so a source finaliser that runs inside a
+ * pull, as one does at the source's end, can be cut short, as with {@link VStreamPar#merge}. A
+ * function that closes a tail of its own run closes the source itself, on the reader's thread, so
+ * it gets what closing throws. A run that is neither read to its end nor closed leaves its thread
+ * waiting, holding the results not yet taken, so close the tail you stop reading at.
  *
  * <p>The source is read, and the tasks run, on threads the window starts, which do not see the
  * caller's {@code ScopedValue} bindings.
@@ -136,8 +137,8 @@ final class CompletionOrderStream {
     private void read() {
       boolean ended = false;
       Throwable pullFailure = null;
-      // A task never fails its subtask, so a subtask fails only when its thread cannot be given, or
-      // give back, a registered thread-local. That stops the window as an interrupted task does.
+      // A task never fails its subtask, so a subtask fails only when a registered thread-local
+      // cannot be set or put back on its thread. That stops the window as an interrupted task does.
       ScopeEngine.Joiner<@Nullable Object, @Nullable Void> stoppingAtAFailedSubtask =
           new ScopeEngine.Joiner<>() {
             @Override

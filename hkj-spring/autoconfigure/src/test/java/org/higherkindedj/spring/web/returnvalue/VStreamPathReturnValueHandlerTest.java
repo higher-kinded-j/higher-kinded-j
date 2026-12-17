@@ -580,15 +580,19 @@ class VStreamPathReturnValueHandlerTest {
         await()
             .atMost(Duration.ofSeconds(2))
             .pollInterval(Duration.ofMillis(10))
-            .untilAsserted(() -> assertThat(mockResponse.getStatus()).isEqualTo(500));
-        assertThat(mockResponse.getContentAsString()).doesNotContain("data:");
-        assertThat(log.events())
-            .singleElement()
-            .satisfies(
-                event -> {
-                  assertThat(event.getLevel()).isEqualTo(Level.ERROR);
-                  assertThat(event.getThrowableProxy().getMessage()).isEqualTo("cannot set held");
+            .untilAsserted(
+                () -> {
+                  assertThat(mockResponse.getStatus()).isEqualTo(500);
+                  assertThat(log.events())
+                      .singleElement()
+                      .satisfies(
+                          event -> {
+                            assertThat(event.getLevel()).isEqualTo(Level.ERROR);
+                            assertThat(event.getThrowableProxy().getMessage())
+                                .isEqualTo("cannot set held");
+                          });
                 });
+        assertThat(mockResponse.getContentAsString()).doesNotContain("data:");
       }
     }
 
@@ -605,17 +609,21 @@ class VStreamPathReturnValueHandlerTest {
         await()
             .atMost(Duration.ofSeconds(2))
             .pollInterval(Duration.ofMillis(10))
-            .untilAsserted(() -> assertThat(mockResponse.getStatus()).isEqualTo(204));
-        assertThat(mockResponse.getContentAsString()).isEmpty();
-        assertThat(log.events())
-            .singleElement()
-            .satisfies(
-                event -> {
-                  assertThat(event.getLevel()).isEqualTo(Level.WARN);
-                  assertThat(event.getFormattedMessage())
-                      .contains("request's context", "without a body is answered");
-                  assertThat(event.getThrowableProxy().getMessage()).isEqualTo("cannot set held");
+            .untilAsserted(
+                () -> {
+                  assertThat(mockResponse.getStatus()).isEqualTo(204);
+                  assertThat(log.events())
+                      .singleElement()
+                      .satisfies(
+                          event -> {
+                            assertThat(event.getLevel()).isEqualTo(Level.WARN);
+                            assertThat(event.getFormattedMessage())
+                                .contains("request's context", "without a body is written");
+                            assertThat(event.getThrowableProxy().getMessage())
+                                .isEqualTo("cannot set held");
+                          });
                 });
+        assertThat(mockResponse.getContentAsString()).isEmpty();
       }
     }
 
