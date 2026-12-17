@@ -43,7 +43,7 @@ import org.jspecify.annotations.Nullable;
  * waiting, holding the results not yet taken, so close the tail you stop reading at.
  *
  * <p>The source is read, and the tasks run, on threads the window starts, which do not see the
- * caller's {@code ScopedValue} bindings.
+ * caller's {@code ScopedValue} bindings, nor hold its values of registered thread-locals.
  */
 final class CompletionOrderStream {
 

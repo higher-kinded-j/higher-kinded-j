@@ -470,7 +470,9 @@ filter bound to `RequestContext.TRACE_ID` or `SecurityContext.PRINCIPAL` (both i
 - Register a key of your own with `ContextPropagation.register(KEY)`, in
   `org.higherkindedj.hkt.propagation`. An unregistered key reads as unbound in the path.
 - Work under `detachOnCancel`, `parEvalMapUnordered` or `VStreamPar.merge` loses the keys and the
-  registered thread-locals: read the value in an earlier step and bind or set it again inside that work.
+  registered thread-locals: read the value in an earlier step and bind or set it again inside that work
+  (for the MDC, `MDC.getCopyOfContextMap()`, or `Map.of()` when it gives null, then
+  `MDC.setContextMap` first and `MDC.clear()` in a `finally`).
 - A `ThreadLocal` crosses only once registered with `ContextPropagation.registerThreadLocal`: the
   `ThreadLocal` itself, or the three functions that read, write and clear it, such as
   `MDC::getCopyOfContextMap`, `MDC::setContextMap` and `MDC::clear`. Register it in a `@Bean` method returning

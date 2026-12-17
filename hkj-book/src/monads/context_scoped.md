@@ -208,7 +208,7 @@ To carry a value onto a thread that does not see it, read it on the thread that 
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/context/ContextBook.java:carry_outcome}}
 ```
 
-`detachedWithTrace` carries `TRACE_ID` alone. A step that reads another key needs that key read and bound again in the same way. A thread-local such as the MDC is carried like a key. On the thread that runs the task, read `MDC.getCopyOfContextMap()`, which gives null when the MDC is empty, so take `Map.of()` in its place. Inside the detached work, call `MDC.setContextMap` first, and `MDC.clear()` in a `finally`.
+`detachedWithTrace` carries `TRACE_ID` alone. A step that reads another key needs that key read and bound again in the same way. A thread-local such as the MDC is carried like a key. On the thread that runs the task, read `MDC.getCopyOfContextMap()`, which can give null when the MDC is empty, so take `Map.of()` in its place. Inside the detached work, call `MDC.setContextMap` first, and `MDC.clear()` in a `finally`.
 
 ## Several keys {#several-keys}
 

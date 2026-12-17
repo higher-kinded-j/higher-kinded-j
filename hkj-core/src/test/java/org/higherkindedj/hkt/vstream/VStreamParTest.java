@@ -2404,7 +2404,7 @@ class VStreamParTest {
     @Test
     @DisplayName("merge handles empty sources mixed with non-empty sources")
     void mergeEmptyAndNonEmptySources() {
-      // Empty sources send SourceDone immediately, exercising the SourceDone → Skip
+      // Empty sources end at once, so their SourceDone exercises the SourceDone → Skip
       // path in merge's tail when other sources are still active
       VStream<Integer> empty1 = VStream.empty();
       VStream<Integer> nonEmpty = VStream.of(1, 2);
