@@ -441,11 +441,12 @@ public interface VTask<A> extends VTaskKind<A> {
    * it to stop.
    *
    * <p>This task runs on a new virtual thread, which does not see the caller's {@code ScopedValue}
-   * bindings, nor hold its registered thread-locals, and the new task waits for its result or
-   * failure, which passes through as thrown. When the thread waiting is interrupted, by a {@link
-   * #timeout}, a {@link Scope} or anything else, this task is interrupted too, and the new task
-   * throws the {@link InterruptedException} at once. This task then stops on its own, and anything
-   * it returns or throws after that goes unreported.
+   * bindings, nor hold its registered thread-locals, though it inherits its {@code
+   * InheritableThreadLocal} values, and the new task waits for its result or failure, which passes
+   * through as thrown. When the thread waiting is interrupted, by a {@link #timeout}, a {@link
+   * Scope} or anything else, this task is interrupted too, and the new task throws the {@link
+   * InterruptedException} at once. This task then stops on its own, and anything it returns or
+   * throws after that goes unreported.
    *
    * <p>Use it where a cancellation must take effect on time even if this task cannot stop at once,
    * such as a call that blocks where an interrupt cannot reach it. Apply it inside what cancels:

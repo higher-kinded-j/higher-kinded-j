@@ -811,7 +811,7 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    *
    * <p>The fresh thread sees none of the caller's {@code ScopedValue} bindings, nor holds its
    * registered thread-locals, so neither does a path that a parallel operator in this computation
-   * forks. Read a value the computation needs before it runs, and bind it again inside.
+   * forks. Read a value the computation needs before it runs, and bind or set it again inside.
    *
    * @return an IOPath that stops waiting for this computation when cancelled
    */

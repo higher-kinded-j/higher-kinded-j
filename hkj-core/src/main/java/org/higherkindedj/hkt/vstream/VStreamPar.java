@@ -216,8 +216,9 @@ public final class VStreamPar {
    * cut short, as with {@link #merge}.
    *
    * <p>The source is read, and the tasks run, on threads this stream starts, which do not see the
-   * caller's {@code ScopedValue} bindings. Bind a value the tasks need inside each task, or use
-   * {@link #parEvalMap}, whose tasks see the caller's bindings of each key registered with {@link
+   * caller's {@code ScopedValue} bindings, nor hold its registered thread-locals. Bind or set a
+   * value the tasks need inside each task, or use {@link #parEvalMap}, whose tasks see the caller's
+   * bindings of each key registered with {@link
    * org.higherkindedj.hkt.propagation.ContextPropagation#register}, and hold its value of each
    * thread-local registered with {@link
    * org.higherkindedj.hkt.propagation.ContextPropagation#registerThreadLocal}.

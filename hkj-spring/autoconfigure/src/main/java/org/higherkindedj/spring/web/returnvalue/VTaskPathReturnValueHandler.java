@@ -52,8 +52,8 @@ import tools.jackson.databind.json.JsonMapper;
  *   <li>Successful execution → HTTP 200 OK with result as JSON body
  *   <li>Failed execution → HTTP 500 Internal Server Error (configurable)
  *   <li>Timeout → HTTP 504 Gateway Timeout
- *   <li>A registered thread-local that cannot be set on the path's thread → the failure, written as
- *       any failure is
+ *   <li>A registered thread-local that cannot be set, or put back, on the path's thread → the
+ *       failure, written as any failure is
  * </ul>
  *
  * <p>The path reads each {@link ScopedValue} key registered with {@link
@@ -255,8 +255,8 @@ public class VTaskPathReturnValueHandler
         };
     // The thread that settles the future writes the response, and a serialiser or a declared status
     // may read a key or a thread-local. The future has settled by then, so write runs at once, with
-    // the request's
-    // context, or with its keys alone should a registered thread-local fail to be set.
+    // the request's context, or with its keys alone should a registered thread-local fail to be
+    // set.
     Runnable writing =
         RequestKeys.answering(() -> Objects.requireNonNull(started.get()).whenComplete(write));
 

@@ -44,7 +44,7 @@ class RequestKeysTest {
   @DisplayName(
       "not at all when a thread-local cannot be set: what runs in its place is given why, and"
           + " has the request's keys")
-  void inPlaceWhenTheContextCannotBeSet() throws InterruptedException {
+  void inPlaceWhenAThreadLocalCannotBeSet() throws InterruptedException {
     try (ContextPropagation.Registration _ = registered(true, false)) {
       Runnable answering =
           capturedHolding(

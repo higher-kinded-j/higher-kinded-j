@@ -44,7 +44,7 @@ A request handler that keeps its trace id in a `ThreadLocal` must set it at the 
 |---|---|---|
 | Changing the value | Any code that can reach it can `set` it, at any time | A nested call can bind a new value, and the outer value is back once that call returns |
 | How long it lasts | Until something calls `remove`, or the thread ends | Until the call that bound it returns |
-| Child threads | `InheritableThreadLocal` copies the values into each new thread, which costs every one storage of its own | A task forked for the request sees the bindings a library carries to it: [`Par` and `Scope` carry the bindings of registered keys](#which-threads-see-a-binding) |
+| Child threads | `InheritableThreadLocal` gives each new thread the values, which costs every one storage of its own | A task forked for the request sees the bindings a library carries to it: [`Par` and `Scope` carry the bindings of registered keys](#which-threads-see-a-binding) |
 
 `Context<R, A>` reads a `ScopedValue<R>` and gives an `A`. Like [Reader](reader_monad.md), it needs a value that no method passes it. Unlike `Reader`, it finds that value in the bindings of the thread that runs it. Calling `get()` on the `ScopedValue` reads the value too. What a `Context` adds is that the read shows in its type, waits until the context runs, and composes with `map`, `flatMap` and `recover`.
 
@@ -193,6 +193,7 @@ In a Spring application, register it in a bean, as [The Request's Context](../sp
 - **A value that reads as null is not carried.** The fork's thread keeps whatever it held.
 - **Each fork holds the very object `read` gives.** For a `ThreadLocal` given on its own to `registerThreadLocal`, `read` is its `get`, so the forks and the forking thread share one object. Register a value that is immutable, or give a `read` that copies it, as `MDC::getCopyOfContextMap` does.
 - **A `read` must not make a value.** The `get` of a `ThreadLocal.withInitial` makes one, so that value is carried every time, and every fork shares the forking thread's object. Register such a thread-local with three functions, whose `read` gives null while the thread holds the initial value, such as an empty map.
+- **A function that throws fails the fork.** A `read` or `write` that throws on the fork's thread fails it before the task runs, and a value that cannot be put back fails it afterwards, even when the task succeeded. Keep `write` and `clear` from throwing.
 - **A registration lasts until it is closed.** One nobody closes lasts as long as the JVM, as a key does, so `AUDIT_USER` needs no closing. A fork already made keeps the value it took.
 - **The opt-in engine carries them too.** The [`hkj-structured-jdk25` module](../tooling/preview_engine.md) passes on every binding, and it sets the registered thread-locals as the default engine does.
 

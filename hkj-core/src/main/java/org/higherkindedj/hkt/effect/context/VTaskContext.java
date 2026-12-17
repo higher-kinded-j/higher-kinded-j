@@ -314,9 +314,10 @@ public final class VTaskContext<A> {
   /**
    * Creates a new VTaskContext that gives up on this computation when cancelled, rather than wait
    * for it to stop, as {@link VTask#detachOnCancel()} describes. The computation runs on a fresh
-   * virtual thread, which does not see the caller's {@code ScopedValue} bindings. Apply it inside
-   * the timeout: {@code detachOnCancel().timeout(duration)} fails when the time runs out, even over
-   * a call that blocks where an interrupt cannot reach it.
+   * virtual thread, which does not see the caller's {@code ScopedValue} bindings, nor hold its
+   * registered thread-locals. Apply it inside the timeout: {@code
+   * detachOnCancel().timeout(duration)} fails when the time runs out, even over a call that blocks
+   * where an interrupt cannot reach it.
    *
    * @return a VTaskContext that stops waiting for this computation when cancelled
    */

@@ -65,6 +65,8 @@ import tools.jackson.databind.json.JsonMapper;
  *   <li>A registered thread-local that cannot be set on the stream's thread → as an error on the
  *       first pull, and the controller's stream does not run; a status without a body is still
  *       written, and the failure logged at WARN
+ *   <li>A registered thread-local that cannot be put back once the stream has answered → logged at
+ *       WARN
  * </ul>
  *
  * <p>Example usage:

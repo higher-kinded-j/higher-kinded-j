@@ -842,13 +842,14 @@ public final class VResultPath<E, A>
   /**
    * Returns a path that gives up on this computation when cancelled, rather than wait for it to
    * stop, as {@link VTask#detachOnCancel()} describes. The computation runs on a fresh virtual
-   * thread, which does not see the caller's {@code ScopedValue} bindings; when the wait is
-   * cancelled, it is interrupted, and the cancellation takes effect at once. Apply it inside the
-   * timeout or breaker: {@code detachOnCancel().withTimeout(duration, onTimeout)} gives its typed
-   * timeout when the budget runs out, even over a call that blocks where an interrupt cannot reach
-   * it, while {@code withTimeout(duration, onTimeout).detachOnCancel()} changes nothing for that
-   * timeout. A {@link #bracketOutcome} inside a detached path runs its release once the use stops,
-   * which may be after the cancellation has been reported.
+   * thread, which does not see the caller's {@code ScopedValue} bindings, nor hold its registered
+   * thread-locals; when the wait is cancelled, it is interrupted, and the cancellation takes effect
+   * at once. Apply it inside the timeout or breaker: {@code detachOnCancel().withTimeout(duration,
+   * onTimeout)} gives its typed timeout when the budget runs out, even over a call that blocks
+   * where an interrupt cannot reach it, while {@code withTimeout(duration,
+   * onTimeout).detachOnCancel()} changes nothing for that timeout. A {@link #bracketOutcome} inside
+   * a detached path runs its release once the use stops, which may be after the cancellation has
+   * been reported.
    *
    * @return a path that stops waiting for this computation when cancelled (non-null)
    */
