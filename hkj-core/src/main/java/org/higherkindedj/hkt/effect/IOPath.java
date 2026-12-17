@@ -612,9 +612,10 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    * Combines this IOPath with another, running both at once.
    *
    * <p>Each runs on a virtual thread of its own, through {@link Par#map2}, and their results are
-   * combined using the provided function. The first failure cancels the other path, and the
-   * combined path fails with it once the other has stopped: an unchecked failure as it is, and a
-   * checked one wrapped in a {@link VTaskExecutionException}.
+   * combined using the provided function. The first failure cancels the other path, which never
+   * starts if it has not started yet, and the combined path fails with it once the other has
+   * stopped: an unchecked failure as it is, and a checked one wrapped in a {@link
+   * VTaskExecutionException}.
    *
    * <p>A forked path sees the caller's bindings of registered {@code ScopedValue} keys, and copies
    * of its {@code InheritableThreadLocal} values, but no plain {@code ThreadLocal}.
@@ -628,10 +629,13 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    * );
    * }</pre>
    *
-   * <p>If the calling thread is interrupted while it waits, both paths are cancelled, and the path
-   * fails, once they have stopped, with a {@link VTaskExecutionException} whose cause is the {@link
-   * InterruptedException}, with the interrupt status set. A path that ignores interrupts holds the
-   * result back until it ends; {@link #detachOnCancel()} lets the caller go on without it.
+   * <p>If the calling thread is interrupted while it waits for the result, both paths are
+   * cancelled, and the path fails, once they have stopped, with a {@link VTaskExecutionException}
+   * whose cause is the {@link InterruptedException}, with the interrupt status set. An interrupt
+   * that comes later, while the other path stops after a failure, leaves that failure as the
+   * result, and sets the interrupt status. A path that ignores interrupts holds the result back
+   * until it ends; {@link #detachOnCancel()} lets the caller go on without it, though the paths
+   * then see none of the caller's bindings.
    *
    * @param other the other IOPath to execute in parallel; must not be null
    * @param combiner the function to combine results; must not be null, and must not return null
@@ -667,10 +671,13 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    * IOPath<Config> config = loadFromCache.race(loadFromDisk);
    * }</pre>
    *
-   * <p>If the calling thread is interrupted while it waits, both paths are cancelled, and the path
-   * fails, once they have stopped, with a {@link VTaskExecutionException} whose cause is the {@link
-   * InterruptedException}, with the interrupt status set. A path that ignores interrupts holds the
-   * result back until it ends; {@link #detachOnCancel()} lets the caller go on without it.
+   * <p>If the calling thread is interrupted while it waits for the result, both paths are
+   * cancelled, and the path fails, once they have stopped, with a {@link VTaskExecutionException}
+   * whose cause is the {@link InterruptedException}, with the interrupt status set. An interrupt
+   * that comes later, while the losing path stops, leaves the first path's result, success or
+   * failure, and sets the interrupt status. A path that ignores interrupts holds the result back
+   * until it ends; {@link #detachOnCancel()} lets the caller go on without it, though the paths
+   * then see none of the caller's bindings.
    *
    * @param other the other IOPath to race against; must not be null
    * @return an IOPath that returns the first result
@@ -799,6 +806,10 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    * detachOnCancel().withTimeout(duration)} fails when the budget runs out, even over a call that
    * blocks where an interrupt cannot reach it, while {@code withTimeout(duration).detachOnCancel()}
    * changes nothing for that timeout.
+   *
+   * <p>The fresh thread sees none of the caller's {@code ScopedValue} bindings, so neither does a
+   * path that a parallel operator in this computation forks. Read a value the computation needs
+   * before it runs, and bind it again inside.
    *
    * @return an IOPath that stops waiting for this computation when cancelled
    */

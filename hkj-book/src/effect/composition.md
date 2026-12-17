@@ -274,8 +274,8 @@ IOPath<Config> fastest = primary.race(backup);
 | Want fastest of alternatives | `race` |
 
 A forked step sees no plain `ThreadLocal`, and the first failure interrupts the
-others partway through. When in doubt, prefer sequential; parallelise when
-profiling shows it matters.
+others partway through and stops any not yet started. When in doubt, prefer
+sequential; parallelise when profiling shows it matters.
 
 ~~~admonish tip title="See Also"
 See [Advanced Effect Topics](advanced_topics.md) for comprehensive coverage of

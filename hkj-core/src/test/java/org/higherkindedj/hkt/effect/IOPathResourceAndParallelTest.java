@@ -3,10 +3,12 @@
 package org.higherkindedj.hkt.effect;
 
 import static org.assertj.core.api.Assertions.*;
+import static org.awaitility.Awaitility.await;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CountDownLatch;
@@ -23,6 +25,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Test suite for IOPath resource management and parallel execution features.
@@ -1489,6 +1492,77 @@ class IOPathResourceAndParallelTest {
 
       assertThat(result.unsafeRun()).isEqualTo(7);
       assertThat(cancelled.getCount()).isZero();
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"race", "raceIO", "parZipWith"})
+    @Timeout(value = 10, unit = TimeUnit.SECONDS)
+    @DisplayName(
+        "An interrupt while a cancelled path stops leaves the result, with the interrupt status set")
+    void anInterruptWhileACancelledPathStopsLeavesTheResult(String operator)
+        throws InterruptedException {
+      IllegalStateException failure = new IllegalStateException("declined");
+      CountDownLatch started = new CountDownLatch(1);
+      CountDownLatch cancelled = new CountDownLatch(1);
+      CountDownLatch released = new CountDownLatch(1);
+      IOPath<Integer> slow = ignoringItsCancellation(started, cancelled, released);
+      IOPath<Integer> path =
+          switch (operator) {
+            case "race" -> slow.race(succeedingWhenStarted(started, 7));
+            case "raceIO" -> PathOps.raceIO(List.of(slow, succeedingWhenStarted(started, 7)));
+            default -> slow.parZipWith(failingWhenStarted(started, failure), Integer::sum);
+          };
+
+      Thread caller = Thread.currentThread();
+      Thread interrupter =
+          Thread.ofPlatform()
+              .start(
+                  () -> {
+                    try {
+                      awaitUninterruptibly(cancelled);
+                      await()
+                          .atMost(5, TimeUnit.SECONDS)
+                          .pollInterval(5, TimeUnit.MILLISECONDS)
+                          .until(() -> waitsInClose(caller));
+                      caller.interrupt();
+                    } finally {
+                      released.countDown();
+                    }
+                  });
+
+      if (operator.equals("parZipWith")) {
+        assertThatThrownBy(path::unsafeRun).isSameAs(failure);
+      } else {
+        assertThat(path.unsafeRun()).isEqualTo(7);
+      }
+      // Clear the status before joining, which it would interrupt
+      assertThat(Thread.interrupted()).as("the interrupt status is set").isTrue();
+      interrupter.join();
+    }
+
+    /** Whether the thread is in a scope's {@code close()}, waiting for a cancelled path to stop. */
+    static boolean waitsInClose(Thread thread) {
+      return Arrays.stream(thread.getStackTrace())
+          .anyMatch(frame -> frame.getMethodName().equals("close"));
+    }
+
+    /**
+     * A path that says it has started, and when it is cancelled says so, then runs on until it is
+     * released.
+     */
+    static IOPath<Integer> ignoringItsCancellation(
+        CountDownLatch started, CountDownLatch cancelled, CountDownLatch released) {
+      return Path.io(
+          () -> {
+            started.countDown();
+            try {
+              new CountDownLatch(1).await();
+            } catch (InterruptedException e) {
+              cancelled.countDown();
+            }
+            awaitUninterruptibly(released);
+            return 0;
+          });
     }
 
     /** A path that says it has started, then waits until it is cancelled, which it reports. */

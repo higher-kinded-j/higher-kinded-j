@@ -687,8 +687,8 @@ bridge the empty case to a value with
 | Want the first success of alternatives | `raceIO` |
 
 A forked step sees no plain `ThreadLocal`, and the first failure interrupts the
-others partway through. When in doubt, prefer sequential; parallelise when
-profiling shows it matters.
+others partway through and stops any not yet started. When in doubt, prefer
+sequential; parallelise when profiling shows it matters.
 
 ---
 
