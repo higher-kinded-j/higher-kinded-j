@@ -204,9 +204,9 @@ public class Tutorial02_ForPathParallel {
   /**
    * Exercise 7: Use VTaskPath par() for truly parallel execution.
    *
-   * <p>VTaskPath is the only Path type where {@code par()} executes computations concurrently on
-   * virtual threads via {@code Par.map2}. This exercise verifies that two computations that each
-   * sleep for 100ms complete in approximately 100ms total (not 200ms).
+   * <p>On VTaskPath, as on VResultPath, {@code par()} runs computations at once on virtual threads,
+   * through {@code Par.map2}. This exercise verifies that two computations that each sleep for
+   * 100ms complete in approximately 100ms total (not 200ms).
    *
    * <p>Task: Use {@code ForPath.par()} with two VTaskPath computations that each sleep and return a
    * value.

@@ -1056,7 +1056,7 @@ class IOPathTest {
     }
 
     @Test
-    @DisplayName("parZipWith() wraps checked exception in RuntimeException")
+    @DisplayName("parZipWith() wraps a checked exception in VTaskExecutionException")
     void parZipWithWrapsCheckedException() {
       Exception checkedException = new Exception("parZipWith checked exception");
       IOPath<Integer> first = Path.ioPure(10);
@@ -1069,7 +1069,7 @@ class IOPathTest {
       IOPath<Integer> result = first.parZipWith(second, (a, b) -> a + b);
 
       assertThatThrownBy(result::unsafeRun)
-          .isInstanceOf(RuntimeException.class)
+          .isInstanceOf(VTaskExecutionException.class)
           .hasCause(checkedException);
     }
 
@@ -1121,7 +1121,7 @@ class IOPathTest {
     }
 
     @Test
-    @DisplayName("race() wraps checked exception in RuntimeException")
+    @DisplayName("race() wraps a checked exception in VTaskExecutionException")
     void raceWrapsCheckedException() {
       Exception checkedException = new Exception("race checked exception");
       IOPath<String> failing =
@@ -1133,7 +1133,7 @@ class IOPathTest {
       IOPath<String> result = failing.race(failing);
 
       assertThatThrownBy(result::unsafeRun)
-          .isInstanceOf(RuntimeException.class)
+          .isInstanceOf(VTaskExecutionException.class)
           .hasCause(checkedException);
     }
 

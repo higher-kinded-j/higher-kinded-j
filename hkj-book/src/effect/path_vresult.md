@@ -24,6 +24,7 @@ It speaks the family vocabulary exactly (`map`/`via`/`then` on the success chann
 
 ~~~admonish info title="What You'll Learn"
 - Constructing VResultPath with the `Path.vresult*` factories
+- Running independent calls at once with `ForPath.par`, and chaining the rest with `ForPath`
 - Speaking the family vocabulary (`map`/`via`/`then`, `mapError`/`recover`/`recoverWith`/`bimap`) over `VTask<Either<E, A>>`
 - Outcome-aware structured concurrency: `firstSuccess`, `allSucceed`, `allSucceedAccumulating`, `withTimeout`, `bracketOutcome`
 - Railway-aware resilience: `withRetry`/`withCircuitBreaker`/`withBulkhead`/`withTimeout`
@@ -46,6 +47,26 @@ VResultPath<E, A> p3 = Path.vresultEither(either);        // lift a decided Eith
 VResultPath<E, A> p4 = Path.vresult(vtaskOfEither);       // lift the carrier
 VResultPath<E, A> p5 = Path.vresultDefer(() -> decide()); // defer the decision itself
 ```
+
+---
+
+## Several calls in one comprehension {#several-calls}
+
+`ForPath` keeps every value a later step needs in scope. `par` runs calls that do not depend on each other at once, each on a virtual thread of its own:
+
+<!-- verify -->
+``` java
+VResultPath<OrderError, OrderResult> place(OrderRequest request) {
+    return ForPath.par(
+            lookupAndValidateCustomer(request.customerId()),       // these two calls
+            validateShippingAddress(request.shippingAddress()))    // run at once
+        .from(t -> buildValidatedOrder(request, t._1()))           // then this, after both
+        .from(t -> reserveThenFulfil(t._3()))
+        .yield((customer, address, order, result) -> result);
+}
+```
+
+The first failure cancels the other call. A `Left` becomes the result, and a thrown exception fails the path. `zipWith` and `zipWith3` run their paths one after the other instead, and stop at the first `Left`. `VTaskPath.zipWith` runs both at once. To call a path once for each element of a list, return `VResultPath.allSucceed` from a `from` step. [ForPath Parallel Composition](forpath_par.md#vresultpath-typed-errors-run-at-once) has the details.
 
 ---
 
@@ -73,7 +94,7 @@ VResultPath<OrderError, OrderResult> fulfilled =
 
 - **`firstSuccess`**: first `Right` wins and cancels the rest; if every candidate fails, the result is `Left` of **all** their errors (`NonEmptyList`, in candidate order). A winning `Right` outranks defects: a candidate that throws is a defect, and it fails the race only when no candidate ever succeeds.
 - **`allSucceed`**: fail-fast; the first typed failure cancels the remaining tasks and becomes the result.
-- **`allSucceedAccumulating`**: run everything to completion and collect every typed failure at once.
+- **`allSucceedAccumulating`**: run everything to completion, unless a task throws, and collect every typed failure at once. A task that throws is a defect: it fails the whole operation and cancels the tasks still running.
 - **`withTimeout(duration, onTimeout)`**: a timeout becomes the designated typed error, on the railway.
 - **`bracketOutcome`**: once the resource is acquired, release *always* runs and receives the outcome as an `Either<Maybe<E>, B>`, so confirm-vs-compensate is decided from the result. A typed failure from `acquire` skips both `use` and `release`, since nothing was acquired. This is the substrate the order example's deferred compensation Saga hangs on.
   - A typed failure from `use` arrives as `Left(Just(error))`. A defect inside `use` is typed through `onDefect` first, so it arrives the same way whenever `onDefect` can build one.
