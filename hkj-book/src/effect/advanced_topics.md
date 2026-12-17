@@ -686,7 +686,8 @@ bridge the empty case to a value with
 | Want the first to finish, even a failure | `race` |
 | Want the first success of alternatives | `raceIO` |
 
-A forked step sees no plain `ThreadLocal`, and the first failure interrupts the
+A forked step sees no plain `ThreadLocal` unless it is
+[registered](../monads/context_scoped.md#a-thread-local-of-your-own), and the first failure interrupts the
 others partway through and stops any not yet started. When in doubt, prefer
 sequential; parallelise when profiling shows it matters.
 

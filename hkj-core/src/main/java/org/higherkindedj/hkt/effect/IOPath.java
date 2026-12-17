@@ -617,8 +617,9 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    * stopped: an unchecked failure as it is, and a checked one wrapped in a {@link
    * VTaskExecutionException}.
    *
-   * <p>A forked path sees the caller's bindings of registered {@code ScopedValue} keys, and copies
-   * of its {@code InheritableThreadLocal} values, but no plain {@code ThreadLocal}.
+   * <p>A forked path sees the caller's bindings of registered {@code ScopedValue} keys, and holds
+   * its values of registered thread-locals and copies of its {@code InheritableThreadLocal} values,
+   * but no other plain {@code ThreadLocal}.
    *
    * <p>Example:
    *
@@ -662,8 +663,9 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    * PathOps#raceIO(java.util.List)}, like {@link VTaskPath#race}, takes the first to succeed
    * instead.
    *
-   * <p>A forked path sees the caller's bindings of registered {@code ScopedValue} keys, and copies
-   * of its {@code InheritableThreadLocal} values, but no plain {@code ThreadLocal}.
+   * <p>A forked path sees the caller's bindings of registered {@code ScopedValue} keys, and holds
+   * its values of registered thread-locals and copies of its {@code InheritableThreadLocal} values,
+   * but no other plain {@code ThreadLocal}.
    *
    * <p>Example:
    *
