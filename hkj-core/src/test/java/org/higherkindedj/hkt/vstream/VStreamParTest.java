@@ -2367,6 +2367,22 @@ class VStreamParTest {
     }
 
     @Test
+    @DisplayName("a source that ends with its thread interrupted ends as any other does")
+    void sourceEndingInterruptedEndsAsAnyOther() {
+      // The merge's joiner reports the end, so no blocking put meets the interrupt
+      VStream<Integer> endsInterrupted =
+          () ->
+              VTask.of(
+                  () -> {
+                    Thread.currentThread().interrupt();
+                    return new VStream.Step.Done<>();
+                  });
+
+      assertThat(VStreamPar.merge(endsInterrupted, VStream.of(2)).toList().run())
+          .containsExactly(2);
+    }
+
+    @Test
     @DisplayName("merge fails with a source's checked exception as it was thrown")
     void mergeKeepsCheckedExceptionFromSource() {
       VStream<Integer> checkedFail =

@@ -229,6 +229,7 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 - **These operators wait for the paths they cancel to stop** ([#1940](https://github.com/higher-kinded-j/higher-kinded-j/pull/1940)). A path that ignores interrupts now holds the result back, even under `withTimeout`, which returned at once and left it running. An interrupt during this wait stays set, and the result stands. `detachOnCancel()` lets the caller go on, but the paths then see none of its [bindings](../monads/context_scoped.md#onto-a-thread-that-sees-none).
 - **`raceIO` throws the first failure when every path fails** ([#1940](https://github.com/higher-kinded-j/higher-kinded-j/pull/1940)), as `raceVTask` does. It threw the last.
 - **`IOPath`'s parallel operators throw an `Error` from a path as it is, and wrap a checked exception in `VTaskExecutionException`** ([#1940](https://github.com/higher-kinded-j/higher-kinded-j/pull/1940)). They wrapped both in a plain `RuntimeException`, so `runSafe()` caught the `Error`; now it lets it through, as it does for any other path.
+- **`VStreamPar.merge` reads on past a source that ends with its thread interrupted** ([#1934](https://github.com/higher-kinded-j/higher-kinded-j/issues/1934)). When a source reached its end with its thread's interrupt status set, the merge failed with an `InterruptedException`. Now that source ends as any other does, and the merge goes on with the rest. A source whose pull throws the interrupt still fails the merge.
 
 ### What stops a build that compiled {#build-changes}
 
