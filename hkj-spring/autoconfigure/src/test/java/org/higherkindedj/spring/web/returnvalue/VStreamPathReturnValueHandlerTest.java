@@ -21,6 +21,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.higherkindedj.hkt.context.RequestContext;
 import org.higherkindedj.hkt.effect.Path;
 import org.higherkindedj.hkt.effect.VStreamPath;
+import org.higherkindedj.hkt.propagation.ContextPropagation;
 import org.higherkindedj.hkt.vstream.VStream;
 import org.higherkindedj.hkt.vtask.VTask;
 import org.higherkindedj.spring.actuator.HkjMetricsService;
@@ -36,6 +37,7 @@ import org.springframework.core.MethodParameter;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.context.request.async.StandardServletAsyncWebRequest;
 import org.springframework.web.context.request.async.WebAsyncManager;
@@ -559,6 +561,82 @@ class VStreamPathReturnValueHandlerTest {
         assertThat(event.getLevel()).isEqualTo(Level.ERROR);
         assertThat(event.getThrowableProxy()).isNotNull();
       }
+    }
+  }
+
+  @Nested
+  @DisplayName("When the request's context cannot be set on the stream's thread")
+  class ContextNotSetTests {
+
+    @Test
+    @DisplayName("The stream is answered as failing at its first pull, logged once, at ERROR")
+    void answeredAsAFailedFirstPull() throws Exception {
+      VStreamPath<Integer> path = Path.vstream(VStream.of(1));
+
+      try (ContextPropagation.Registration _ = heldHereOnly();
+          CapturedLog log = CapturedLog.of(VStreamPathReturnValueHandler.class)) {
+        handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+
+        await()
+            .atMost(Duration.ofSeconds(2))
+            .pollInterval(Duration.ofMillis(10))
+            .untilAsserted(() -> assertThat(mockResponse.getStatus()).isEqualTo(500));
+        assertThat(mockResponse.getContentAsString()).doesNotContain("data:");
+        assertThat(log.events())
+            .singleElement()
+            .satisfies(
+                event -> {
+                  assertThat(event.getLevel()).isEqualTo(Level.ERROR);
+                  assertThat(event.getThrowableProxy().getMessage()).isEqualTo("cannot set held");
+                });
+      }
+    }
+
+    @Test
+    @DisplayName("A status without a body is still written, and the failure logged once, at WARN")
+    void bodilessStatusIsStillWritten() throws Exception {
+      when(returnType.getMethod()).thenReturn(BodilessController.class.getDeclaredMethod("gone"));
+      VStreamPath<Integer> path = Path.vstream(VStream.of(1));
+
+      try (ContextPropagation.Registration _ = heldHereOnly();
+          CapturedLog log = CapturedLog.of(VStreamPathReturnValueHandler.class)) {
+        handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+
+        await()
+            .atMost(Duration.ofSeconds(2))
+            .pollInterval(Duration.ofMillis(10))
+            .untilAsserted(() -> assertThat(mockResponse.getStatus()).isEqualTo(204));
+        assertThat(mockResponse.getContentAsString()).isEmpty();
+        assertThat(log.events())
+            .singleElement()
+            .satisfies(
+                event -> {
+                  assertThat(event.getLevel()).isEqualTo(Level.WARN);
+                  assertThat(event.getFormattedMessage())
+                      .contains("request's context", "without a body is answered");
+                  assertThat(event.getThrowableProxy().getMessage()).isEqualTo("cannot set held");
+                });
+      }
+    }
+
+    // A value only this thread holds, as the request's thread would, which no other thread can be
+    // given
+    private ContextPropagation.Registration heldHereOnly() {
+      Thread holder = Thread.currentThread();
+      return ContextPropagation.registerThreadLocal(
+          () -> Thread.currentThread() == holder ? "held" : null,
+          value -> {
+            throw new IllegalStateException("cannot set " + value);
+          },
+          () -> {});
+    }
+  }
+
+  @SuppressWarnings("unused")
+  static class BodilessController {
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    VStreamPath<Integer> gone() {
+      return Path.vstream(VStream.empty());
     }
   }
 

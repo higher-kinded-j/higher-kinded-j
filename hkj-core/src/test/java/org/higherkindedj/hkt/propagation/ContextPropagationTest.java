@@ -10,9 +10,12 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import org.higherkindedj.hkt.context.RequestContext;
 import org.higherkindedj.hkt.context.SecurityContext;
@@ -382,9 +385,12 @@ class ContextPropagationTest {
             + " keeps its value")
     void closing() throws Exception {
       ContextPropagation.Registration registration = ContextPropagation.registerThreadLocal(local);
-      Callable<String> madeBefore = carriedWith("forked", () -> "saw " + local.get());
-
-      registration.close();
+      Callable<String> madeBefore;
+      try {
+        madeBefore = carriedWith("forked", () -> "saw " + local.get());
+      } finally {
+        registration.close();
+      }
       List<ContextPropagation.Registration> afterClosing = ContextPropagation.threadLocals();
       registration.close();
       Callable<String> task = () -> "a";
@@ -398,6 +404,31 @@ class ContextPropagationTest {
         local.remove();
       }
       assertThat(onAThreadOfItsOwn(madeBefore)).isEqualTo("saw forked");
+    }
+
+    @Test
+    @DisplayName(
+        "sets the same value at each run of the task it gives, on two threads at once, and puts"
+            + " back each thread's own")
+    void eachRunPutsBackItsThreadsOwn() throws Exception {
+      CyclicBarrier together = new CyclicBarrier(2);
+      try (ContextPropagation.Registration _ = ContextPropagation.registerThreadLocal(local);
+          ExecutorService threads = Executors.newVirtualThreadPerTaskExecutor()) {
+        Callable<String> carried =
+            carriedWith(
+                "forked",
+                () -> {
+                  together.await(5, TimeUnit.SECONDS);
+                  return local.get();
+                });
+        Callable<String> twiceHolding = () -> carried.call() + " " + carried.call();
+
+        Future<String> first = threads.submit(holding("first", twiceHolding));
+        Future<String> second = threads.submit(holding("second", twiceHolding));
+
+        assertThat(first.get(5, TimeUnit.SECONDS)).isEqualTo("forked forked, then first");
+        assertThat(second.get(5, TimeUnit.SECONDS)).isEqualTo("forked forked, then second");
+      }
     }
 
     @Test
@@ -459,6 +490,15 @@ class ContextPropagationTest {
       } finally {
         local.remove();
       }
+    }
+
+    // Runs the task on a thread that holds value, and gives what it gives and what the thread
+    // holds afterwards
+    private Callable<String> holding(String value, Callable<String> task) {
+      return () -> {
+        local.set(value);
+        return task.call() + ", then " + local.get();
+      };
     }
 
     // Runs the task on a thread that holds a value of its own, and gives its failure's message

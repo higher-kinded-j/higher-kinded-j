@@ -63,7 +63,8 @@ import tools.jackson.databind.json.JsonMapper;
  *   <li>Timeout → HTTP 504 Gateway Timeout (before streaming) or stream abort (mid-stream)
  *   <li>Client disconnect → pull loop stops and the stream is closed, so its finalisers run
  *   <li>A registered thread-local that cannot be set on the stream's thread → as an error on the
- *       first pull, and the controller's stream does not run
+ *       first pull, and the controller's stream does not run; a status without a body is still
+ *       written, and the failure logged at WARN
  * </ul>
  *
  * <p>Example usage:
@@ -217,9 +218,8 @@ public class VStreamPathReturnValueHandler
                 () -> {
                   AtomicLong elementCount = new AtomicLong(0);
                   // The rest of the stream not yet read, closed on the way out so a timeout, an
-                  // abort,
-                  // a disconnect or a failure still runs its finalisers. Empty once the stream
-                  // ends.
+                  // abort, a disconnect or a failure still runs its finalisers. Empty once the
+                  // stream ends.
                   AtomicReference<VStream<?>> unread = new AtomicReference<>(VStream.empty());
                   boolean owned = false;
                   boolean committed = false;
@@ -254,18 +254,12 @@ public class VStreamPathReturnValueHandler
                     unread.set(stream);
 
                     // The first step is pulled BEFORE claiming the response or setting any status:
-                    // a
-                    // timeout during this (possibly long) first pull is then owned by onTimeout,
-                    // which
-                    // writes the 504 — not left as a broken 200-empty stream. A stream that fails
-                    // on
-                    // this first pull still gets the configured failure status (below). Once the
-                    // first
-                    // step resolves the headers flush promptly so EventSource.onopen fires and
-                    // proxies
-                    // see the response; streams that may idle before their first step should emit
-                    // an
-                    // early heartbeat element.
+                    // a timeout during this (possibly long) first pull is then owned by onTimeout,
+                    // which writes the 504 — not left as a broken 200-empty stream. A stream that
+                    // fails on this first pull still gets the configured failure status (below).
+                    // Once the first step resolves the headers flush promptly so EventSource.onopen
+                    // fires and proxies see the response; streams that may idle before their first
+                    // step should emit an early heartbeat element.
                     VStream.Step<?> firstStep = stream.pull().run();
                     unread.set(rest(firstStep));
                     if (firstStep instanceof VStream.Step.Fail<?> failed) {
@@ -327,9 +321,8 @@ public class VStreamPathReturnValueHandler
                     try {
                       if (committed) {
                         // Mid-stream failure on an already-open SSE stream → error event. The
-                        // status
-                        // has already been sent, so the failure stays at ERROR with its stack
-                        // trace.
+                        // status has already been sent, so the failure stays at ERROR with its
+                        // stack trace.
                         log.error("VStreamPath streaming failed", e);
                         writeErrorEvent(response, e);
                         deferredResult.setResult(null);
@@ -361,13 +354,18 @@ public class VStreamPathReturnValueHandler
     // Taken here, before the request goes async. Should the request's context not be set on the
     // stream's thread, the controller's stream must not run without it, so a stream that fails at
     // once runs in its place, which answers the request as a stream failing at its first pull does
+    // and logs the failure. A status without a body is answered without pulling a stream, so the
+    // failure is logged here, as nothing else reports it.
     Runnable starting =
         RequestKeys.answering(
             streamingFrom.apply(streamPath::run)::run,
             failure -> {
-              log.warn(
-                  "Could not give the request's context to the stream; answered it as failed",
-                  failure);
+              if (JsonResponses.isBodilessStatus(successStatus)) {
+                log.warn(
+                    "Could not give the request's context to the stream's thread; a response"
+                        + " without a body is answered all the same",
+                    failure);
+              }
               streamingFrom.apply(() -> VStream.fail(failure)).run();
             });
 

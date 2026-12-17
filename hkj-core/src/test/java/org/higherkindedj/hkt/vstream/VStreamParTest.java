@@ -618,6 +618,30 @@ class VStreamParTest {
 
     @Test
     @DisplayName(
+        "a task whose thread cannot be given a registered thread-local fails the stream, rather"
+            + " than losing its element")
+    void aTaskThatCannotBeGivenAThreadLocalFailsTheStream() {
+      IllegalStateException cannotSet = new IllegalStateException("cannot set");
+      InheritableThreadLocal<String> held = new InheritableThreadLocal<>();
+      try (ContextPropagation.Registration _ = unsettable(held, cannotSet)) {
+        held.set("held");
+        try {
+          for (int concurrency : List.of(1, 4)) {
+            Try<List<Integer>> outcome =
+                VStreamPar.parEvalMapUnordered(VStream.of(1, 2, 3), concurrency, VTask::succeed)
+                    .toList()
+                    .runSafe();
+
+            assertThat(((Try.Failure<List<Integer>>) outcome).cause()).isSameAs(cannotSet);
+          }
+        } finally {
+          held.remove();
+        }
+      }
+    }
+
+    @Test
+    @DisplayName(
         "each run reads the source afresh, and closing after the end releases nothing more")
     void eachRunReadsAfresh() {
       AtomicInteger finalised = new AtomicInteger();
@@ -1449,6 +1473,25 @@ class VStreamParTest {
 
       List<Integer> resultList = result.toList().run();
       assertThat(resultList).containsExactlyInAnyOrder(1, 2, 3, 4, 5, 6);
+    }
+
+    @Test
+    @Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    @DisplayName("merge() fails when a source's thread cannot be given a registered thread-local")
+    void failsWhenASourceCannotBeGivenAThreadLocal() {
+      IllegalStateException cannotSet = new IllegalStateException("cannot set");
+      InheritableThreadLocal<String> held = new InheritableThreadLocal<>();
+      try (ContextPropagation.Registration _ = unsettable(held, cannotSet)) {
+        held.set("held");
+        try {
+          Try<List<Integer>> outcome =
+              VStreamPar.merge(VStream.of(1, 2), VStream.of(3, 4)).toList().runSafe();
+
+          assertThat(((Try.Failure<List<Integer>>) outcome).cause()).isSameAs(cannotSet);
+        } finally {
+          held.remove();
+        }
+      }
     }
 
     @Test
@@ -3030,5 +3073,17 @@ class VStreamParTest {
 
       assertThat(result).containsExactlyInAnyOrder("a", "b", "c", "d");
     }
+  }
+
+  // Registers held, an inheritable value the test's thread sets, so the threads its streams start
+  // read it while other tests' threads read null; no forked task's thread can be given it
+  private static ContextPropagation.Registration unsettable(
+      InheritableThreadLocal<String> held, RuntimeException cannotSet) {
+    return ContextPropagation.registerThreadLocal(
+        held::get,
+        _ -> {
+          throw cannotSet;
+        },
+        held::remove);
   }
 }

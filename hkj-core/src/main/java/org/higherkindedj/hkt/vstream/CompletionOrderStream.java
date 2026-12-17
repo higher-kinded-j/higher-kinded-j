@@ -128,15 +128,34 @@ final class CompletionOrderStream {
 
     /**
      * Reads the source and forks a task for each element until the source ends, a failure stops it
-     * or the window is closed, then waits for the tasks still running. An interrupt, from closing
-     * or from an interrupted task, makes the join return at once, and the scope then cancels them.
-     * A failed pull stops only the reading, so the join waits for the tasks to finish.
+     * or the window is closed, then waits for the tasks still running. An interrupt, from closing,
+     * an interrupted task or a failed subtask, makes the join return at once, and the scope then
+     * cancels them. A failed pull stops only the reading, so the join waits for the tasks to
+     * finish.
      */
     private void read() {
       boolean ended = false;
       Throwable pullFailure = null;
-      // A task never fails its subtask, so the scope is cancelled only by the interrupt
-      try (var scope = engine.open(ScopeEngine.Joiner.<@Nullable Object>awaitAll())) {
+      // A task never fails its subtask, so a subtask fails only when its thread cannot be given, or
+      // give back, a registered thread-local. That stops the window as an interrupted task does.
+      ScopeEngine.Joiner<@Nullable Object, @Nullable Void> stoppingAtAFailedSubtask =
+          new ScopeEngine.Joiner<>() {
+            @Override
+            public boolean onComplete(ScopeEngine.Subtask<? extends @Nullable Object> subtask) {
+              if (subtask.status() == ScopeEngine.Status.FAILED) {
+                failure.compareAndSet(null, subtask.exception());
+                stopReading();
+                return true;
+              }
+              return false;
+            }
+
+            @Override
+            public @Nullable Void result() {
+              return null;
+            }
+          };
+      try (var scope = engine.open(stoppingAtAFailedSubtask)) {
         try {
           ended = readSource(scope);
         } catch (Throwable t) {
@@ -160,8 +179,8 @@ final class CompletionOrderStream {
           ended = false;
         }
       } catch (Throwable t) {
-        // The joiner waits and never fails, so this is the engine's own failure to open or
-        // join: the stream fails with it
+        // The joiner's result never fails, so this is the engine's own failure to open or join:
+        // the stream fails with it
         ended = false;
         failure.compareAndSet(null, t);
       } finally {

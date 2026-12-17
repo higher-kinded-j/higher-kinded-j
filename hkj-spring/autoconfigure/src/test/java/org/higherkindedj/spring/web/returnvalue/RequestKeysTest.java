@@ -3,7 +3,10 @@
 package org.higherkindedj.spring.web.returnvalue;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.spi.ILoggingEvent;
 import java.io.IOException;
 import java.lang.reflect.UndeclaredThrowableException;
 import java.util.ArrayList;
@@ -52,12 +55,17 @@ class RequestKeysTest {
   @Test
   @DisplayName("without the context, in the one-argument form, when the context cannot be set")
   void withoutTheContext() throws InterruptedException {
-    try (ContextPropagation.Registration _ = registered(true, false)) {
+    try (ContextPropagation.Registration _ = registered(true, false);
+        CapturedLog log = CapturedLog.of(RequestKeys.class)) {
       Runnable answering =
           capturedHolding(() -> RequestKeys.answering(() -> calls.add("step " + local.get())));
 
       assertThat(runOnAThreadOfItsOwn(answering)).isNull();
       assertThat(calls).containsExactly("step null");
+      assertThat(log.events())
+          .extracting(ILoggingEvent::getLevel, ILoggingEvent::getFormattedMessage)
+          .containsExactly(
+              tuple(Level.WARN, "Could not give the request's context to a step that answers it"));
     }
   }
 
@@ -94,13 +102,20 @@ class RequestKeysTest {
   @Test
   @DisplayName("and a value it cannot put back once it has run is logged, not run again")
   void aFailureToPutBackIsLogged() throws InterruptedException {
-    try (ContextPropagation.Registration _ = registered(false, true)) {
+    try (ContextPropagation.Registration _ = registered(false, true);
+        CapturedLog log = CapturedLog.of(RequestKeys.class)) {
       Runnable answering =
           capturedHolding(
               () -> RequestKeys.answering(() -> calls.add("step " + local.get()), this::fallback));
 
       assertThat(runOnAThreadOfItsOwn(answering)).isNull();
       assertThat(calls).containsExactly("step req-7");
+      assertThat(log.events())
+          .extracting(ILoggingEvent::getLevel, ILoggingEvent::getFormattedMessage)
+          .containsExactly(
+              tuple(
+                  Level.WARN,
+                  "Could not put back the request's context after a step that answers it"));
     }
   }
 

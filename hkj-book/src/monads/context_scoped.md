@@ -31,7 +31,7 @@ Hooper will not accept the coroner's ruling: something did this, and he means to
 ~~~
 
 ~~~admonish example title="See Example Code"
-**The code on this page is [ContextBook.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/context/ContextBook.java)**: the page includes it, so the build compiles and runs it. [ContextBookTest.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/test/java/org/higherkindedj/example/book/foundations/context/ContextBookTest.java) holds what the page says each method does.
+**The code on this page is [ContextBook.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/context/ContextBook.java)**: the page includes it, so the build compiles and runs it. [ContextBookTest.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/test/java/org/higherkindedj/example/book/foundations/context/ContextBookTest.java) holds what the page says each method does, and the page's MDC example.
 ~~~
 
 ---
@@ -192,7 +192,7 @@ In a Spring application, register it in a bean, as [The Request's Context](../sp
 
 - **A value that reads as null is not carried.** The fork's thread keeps whatever it held.
 - **Each fork holds the very object `read` gives.** For a `ThreadLocal` given on its own to `registerThreadLocal`, `read` is its `get`, so the forks and the forking thread share one object. Register a value that is immutable, or give a `read` that copies it, as `MDC::getCopyOfContextMap` does.
-- **A `read` must not make a value.** The `get` of a `ThreadLocal.withInitial` makes one, so that value is carried every time, and every fork shares the forking thread's object. Register such a thread-local with three functions, and a `read` that gives null while it holds its initial value, such as an empty map.
+- **A `read` must not make a value.** The `get` of a `ThreadLocal.withInitial` makes one, so that value is carried every time, and every fork shares the forking thread's object. Register such a thread-local with three functions, whose `read` gives null while the thread holds the initial value, such as an empty map.
 - **A registration lasts until it is closed.** One nobody closes lasts as long as the JVM, as a key does, so `AUDIT_USER` needs no closing. A fork already made keeps the value it took.
 - **The opt-in engine carries them too.** The [`hkj-structured-jdk25` module](../tooling/preview_engine.md) passes on every binding, and it sets the registered thread-locals as the default engine does.
 
@@ -208,7 +208,7 @@ To carry a value onto a thread that does not see it, read it on the thread that 
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/context/ContextBook.java:carry_outcome}}
 ```
 
-`detachedWithTrace` carries `TRACE_ID` alone. A step that reads another key needs that key read and bound again in the same way.
+`detachedWithTrace` carries `TRACE_ID` alone. A step that reads another key needs that key read and bound again in the same way. A thread-local such as the MDC is carried in the same way. Read its value in the earlier step, with `MDC.getCopyOfContextMap()` for the MDC, then set it at the start of the work and clear it when the work ends.
 
 ## Several keys {#several-keys}
 

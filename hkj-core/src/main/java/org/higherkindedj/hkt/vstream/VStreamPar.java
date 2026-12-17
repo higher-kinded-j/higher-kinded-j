@@ -369,8 +369,26 @@ public final class VStreamPar {
     for (int i = 0; i < streams.size(); i++) {
       positions.set(i, streams.get(i));
     }
-    // A source reports its own failure through the queue, so the scope only waits for them all
-    try (var scope = engine.open(ScopeEngine.Joiner.<@Nullable Void>awaitAll())) {
+    // A source reports its own failure through the queue, so a subtask fails only when its thread
+    // cannot be given, or give back, a registered thread-local. That stops the merge as a source's
+    // failure does, reported before the scope interrupts the other sources.
+    ScopeEngine.Joiner<@Nullable Void, @Nullable Void> stoppingAtAFailedSubtask =
+        new ScopeEngine.Joiner<>() {
+          @Override
+          public boolean onComplete(ScopeEngine.Subtask<? extends @Nullable Void> subtask) {
+            if (subtask.status() == ScopeEngine.Status.FAILED) {
+              failMerge(subtask.exception(), queue, cancelled);
+              return true;
+            }
+            return false;
+          }
+
+          @Override
+          public @Nullable Void result() {
+            return null;
+          }
+        };
+    try (var scope = engine.open(stoppingAtAFailedSubtask)) {
       try {
         for (int i = 0; i < streams.size(); i++) {
           int index = i;
@@ -442,7 +460,7 @@ public final class VStreamPar {
     }
   }
 
-  // The joiner waits and never fails, so what the scope throws is the engine's own failure to open,
+  // The joiner's result never fails, so what the scope throws is the engine's own failure to open,
   // fork or join: the merge stops and fails with it, as with a source's, unless it has stopped
   private static <A> void failMerge(
       Throwable failure, LinkedBlockingQueue<MergeSignal<A>> queue, AtomicBoolean cancelled) {

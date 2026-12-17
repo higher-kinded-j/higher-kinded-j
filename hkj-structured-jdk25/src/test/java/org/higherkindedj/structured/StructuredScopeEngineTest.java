@@ -78,7 +78,7 @@ class StructuredScopeEngineTest {
       ThreadLocal<String> local = new ThreadLocal<>();
       try (ContextPropagation.Registration _ = ContextPropagation.registerThreadLocal(local)) {
         VTask<String> seen =
-            Par.map2(VTask.of(() -> "" + local.get()), VTask.succeed(1), (s, n) -> s);
+            Par.map2(VTask.of(() -> "" + local.get()), VTask.succeed(1), (s, _) -> s);
         local.set("held");
         try {
           assertThat(seen.run()).isEqualTo("held");
