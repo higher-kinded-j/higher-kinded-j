@@ -1081,10 +1081,10 @@ public final class PathOps {
    *
    * <p>Each path runs on a virtual thread of its own, and no pool bounds how many run together;
    * {@code withBulkhead} on each does. A forked path sees the caller's bindings of registered
-   * {@code ScopedValue} keys, and holds its values of registered thread-locals and copies of its
-   * {@code InheritableThreadLocal} values, but no other plain {@code ThreadLocal}. The first
-   * failure cancels the other paths, and those not yet started never start; the result fails with
-   * it once they have stopped: an unchecked failure as it is, and a checked one wrapped in a {@link
+   * {@code ScopedValue} keys, holds its values of registered thread-locals, and inherits its {@code
+   * InheritableThreadLocal} values, but no other plain {@code ThreadLocal}. The first failure
+   * cancels the other paths, and those not yet started never start; the result fails with it once
+   * they have stopped: an unchecked failure as it is, and a checked one wrapped in a {@link
    * VTaskExecutionException}.
    *
    * <p>If the calling thread is interrupted while it waits for the result, every path is cancelled,
@@ -1093,7 +1093,7 @@ public final class PathOps {
    * later, while the other paths stop after a failure, leaves that failure as the result, and sets
    * the interrupt status. A path that ignores interrupts holds the result back until it ends;
    * {@link IOPath#detachOnCancel()} lets the caller go on without it, though the paths then see
-   * none of the caller's bindings.
+   * none of the caller's bindings, nor hold its registered thread-locals.
    *
    * @param paths the IOPaths to execute in parallel; must not be null or contain nulls, and is
    *     copied when this method is called
@@ -1132,11 +1132,11 @@ public final class PathOps {
    * Combines three IOPaths, running them at once, through {@link Par#map3}.
    *
    * <p>Each path runs on a virtual thread of its own. A forked path sees the caller's bindings of
-   * registered {@code ScopedValue} keys, and holds its values of registered thread-locals and
-   * copies of its {@code InheritableThreadLocal} values, but no other plain {@code ThreadLocal}.
-   * The first failure cancels the other paths, and those not yet started never start; the result
-   * fails with it once they have stopped: an unchecked failure as it is, and a checked one wrapped
-   * in a {@link VTaskExecutionException}.
+   * registered {@code ScopedValue} keys, holds its values of registered thread-locals, and inherits
+   * its {@code InheritableThreadLocal} values, but no other plain {@code ThreadLocal}. The first
+   * failure cancels the other paths, and those not yet started never start; the result fails with
+   * it once they have stopped: an unchecked failure as it is, and a checked one wrapped in a {@link
+   * VTaskExecutionException}.
    *
    * <p>If the calling thread is interrupted while it waits for the result, every path is cancelled,
    * and the path fails, once they have stopped, with a {@link VTaskExecutionException} whose cause
@@ -1144,7 +1144,7 @@ public final class PathOps {
    * later, while the other paths stop after a failure, leaves that failure as the result, and sets
    * the interrupt status. A path that ignores interrupts holds the result back until it ends;
    * {@link IOPath#detachOnCancel()} lets the caller go on without it, though the paths then see
-   * none of the caller's bindings.
+   * none of the caller's bindings, nor hold its registered thread-locals.
    *
    * @param first the first IOPath; must not be null
    * @param second the second IOPath; must not be null
@@ -1175,11 +1175,11 @@ public final class PathOps {
    * Combines four IOPaths, running them at once, through {@link Par#map4}.
    *
    * <p>Each path runs on a virtual thread of its own. A forked path sees the caller's bindings of
-   * registered {@code ScopedValue} keys, and holds its values of registered thread-locals and
-   * copies of its {@code InheritableThreadLocal} values, but no other plain {@code ThreadLocal}.
-   * The first failure cancels the other paths, and those not yet started never start; the result
-   * fails with it once they have stopped: an unchecked failure as it is, and a checked one wrapped
-   * in a {@link VTaskExecutionException}.
+   * registered {@code ScopedValue} keys, holds its values of registered thread-locals, and inherits
+   * its {@code InheritableThreadLocal} values, but no other plain {@code ThreadLocal}. The first
+   * failure cancels the other paths, and those not yet started never start; the result fails with
+   * it once they have stopped: an unchecked failure as it is, and a checked one wrapped in a {@link
+   * VTaskExecutionException}.
    *
    * <p>If the calling thread is interrupted while it waits for the result, every path is cancelled,
    * and the path fails, once they have stopped, with a {@link VTaskExecutionException} whose cause
@@ -1187,7 +1187,7 @@ public final class PathOps {
    * later, while the other paths stop after a failure, leaves that failure as the result, and sets
    * the interrupt status. A path that ignores interrupts holds the result back until it ends;
    * {@link IOPath#detachOnCancel()} lets the caller go on without it, though the paths then see
-   * none of the caller's bindings.
+   * none of the caller's bindings, nor hold its registered thread-locals.
    *
    * @param first the first IOPath; must not be null
    * @param second the second IOPath; must not be null
@@ -1228,9 +1228,9 @@ public final class PathOps {
    * VTaskExecutionException}.
    *
    * <p>Each path runs on a virtual thread of its own. A forked path sees the caller's bindings of
-   * registered {@code ScopedValue} keys, and holds its values of registered thread-locals and
-   * copies of its {@code InheritableThreadLocal} values, but no other plain {@code ThreadLocal}.
-   * Given one path, the race returns it as it is, so it runs on the thread that runs the race.
+   * registered {@code ScopedValue} keys, holds its values of registered thread-locals, and inherits
+   * its {@code InheritableThreadLocal} values, but no other plain {@code ThreadLocal}. Given one
+   * path, the race returns it as it is, so it runs on the thread that runs the race.
    *
    * <p>When at least one path is statically known, prefer the {@link #raceIO(NonEmptyList)}
    * overload, which is total and never throws {@link IllegalArgumentException}.
@@ -1241,7 +1241,7 @@ public final class PathOps {
    * later, while the losing paths stop, leaves the winner's result, and sets the interrupt status.
    * A path that ignores interrupts holds the result back until it ends; {@link
    * IOPath#detachOnCancel()} lets the caller go on without it, though the paths then see none of
-   * the caller's bindings.
+   * the caller's bindings, nor hold its registered thread-locals.
    *
    * @param paths the IOPaths to race; must not be null, empty or contain nulls, and is copied when
    *     this method is called
@@ -1268,9 +1268,9 @@ public final class PathOps {
    * VTaskExecutionException}.
    *
    * <p>Each path runs on a virtual thread of its own. A forked path sees the caller's bindings of
-   * registered {@code ScopedValue} keys, and holds its values of registered thread-locals and
-   * copies of its {@code InheritableThreadLocal} values, but no other plain {@code ThreadLocal}.
-   * Given one path, the race returns it as it is, so it runs on the thread that runs the race.
+   * registered {@code ScopedValue} keys, holds its values of registered thread-locals, and inherits
+   * its {@code InheritableThreadLocal} values, but no other plain {@code ThreadLocal}. Given one
+   * path, the race returns it as it is, so it runs on the thread that runs the race.
    *
    * <p>The {@link NonEmptyList} guarantees at least one path, so this overload is total: there is
    * no empty case to guard and it never throws {@link IllegalArgumentException}.
@@ -1281,7 +1281,7 @@ public final class PathOps {
    * later, while the losing paths stop, leaves the winner's result, and sets the interrupt status.
    * A path that ignores interrupts holds the result back until it ends; {@link
    * IOPath#detachOnCancel()} lets the caller go on without it, though the paths then see none of
-   * the caller's bindings.
+   * the caller's bindings, nor hold its registered thread-locals.
    *
    * @param paths the non-empty IOPaths to race; must not be null
    * @param <A> the element type

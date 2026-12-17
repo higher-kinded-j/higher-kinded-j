@@ -182,8 +182,8 @@ public class VStreamPathReturnValueHandler
     // First claimant may write the initial response bytes; the loser must not touch it.
     AtomicBoolean responseOwned = new AtomicBoolean(false);
 
-    // The container calls this on a thread of its own, where a serialiser may read a key too, so it
-    // runs with the keys taken here, on the request's thread
+    // The container calls this on a thread of its own, where a serialiser may read a key or a
+    // thread-local too, so it runs with the context taken here, on the request's thread
     Runnable timingOut =
         RequestKeys.answering(
             () -> {
@@ -351,12 +351,11 @@ public class VStreamPathReturnValueHandler
                     }
                   }
                 });
-    // Taken here, before the request goes async. Should the request's context not be set on the
+    // Taken here, before the request goes async. Should a registered thread-local not be set on the
     // stream's thread, the controller's stream must not run without it, so a stream that fails at
     // once runs in its place, with the request's keys alone, which answers the request as a stream
     // failing at its first pull does and logs the failure. A status without a body is answered
-    // without pulling a stream, so the
-    // failure is logged here, as nothing else reports it.
+    // without pulling a stream, so the failure is logged here, as nothing else reports it.
     Runnable starting =
         RequestKeys.answering(
             streamingFrom.apply(streamPath::run)::run,

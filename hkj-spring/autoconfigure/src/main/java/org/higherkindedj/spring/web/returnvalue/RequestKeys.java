@@ -83,10 +83,10 @@ final class RequestKeys {
    * answered by then.
    *
    * @param step the step that answers the request
-   * @param withoutContext what to run, given the failure, when the thread-locals cannot be set
+   * @param withKeysAlone what to run, given the failure, when the thread-locals cannot be set
    * @return the step, to run on another thread
    */
-  static Runnable answering(Runnable step, Consumer<? super Throwable> withoutContext) {
+  static Runnable answering(Runnable step, Consumer<? super Throwable> withKeysAlone) {
     AtomicBoolean began = new AtomicBoolean();
     AtomicBoolean ran = new AtomicBoolean();
     Callable<@Nullable Void> carried =
@@ -103,7 +103,7 @@ final class RequestKeys {
     Callable<@Nullable Void> keysAlone =
         ContextPropagation.carryingKeys(
             () -> {
-              withoutContext.accept(Objects.requireNonNull(notSet.get()));
+              withKeysAlone.accept(Objects.requireNonNull(notSet.get()));
               return null;
             });
     return () -> {

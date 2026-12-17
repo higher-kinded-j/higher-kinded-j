@@ -479,8 +479,8 @@ filter bound to `RequestContext.TRACE_ID` or `SecurityContext.PRINCIPAL` (both i
   the `ContextPropagation.Registration`, and Spring closes it with the context. Unregistered, as the logging
   MDC and, by default, Spring Security's `SecurityContextHolder` are, it is empty in the path: read it in
   the controller method, before building the path. The path and each fork hold the very object `read` gives; a
-  `read` that gives the thread's own object, as `get` does, shares it with the request's thread, so
-  copy a mutable value, as `getCopyOfContextMap` does. Call `registerThreadLocal` once per value: each
+  `read` that gives the thread's own object, as `get` does, shares it with the request's thread,
+  which goes on to serve other requests while the path runs, so copy a mutable value, as `getCopyOfContextMap` does. Call `registerThreadLocal` once per value: each
   call adds another registration. `SecurityContextHolder`
   does not suit a registration as it is: `getContext` makes an empty context when the thread holds
   none, where `read` must give null, and the context can change. Read the user in the controller
