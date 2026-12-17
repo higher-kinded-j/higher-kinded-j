@@ -69,12 +69,14 @@ final class CarriedValues {
       result = work.call();
     } catch (Throwable failure) {
       Throwable restoring = restore(restores);
+      // A failure made with suppression off, such as one that carries a typed error through a
+      // scope, would drop a failure to put back, so that one is thrown in its place, as on success
+      Throwable replacing = null;
       if (restoring != null && !suppressed(failure, restoring)) {
-        // A failure made with suppression off, such as one that carries a typed error through a
-        // scope, would drop it, so the failure to put back is thrown instead, as on success
         suppress(restoring, failure);
-        throwIfAny(restoring);
+        replacing = restoring;
       }
+      throwIfAny(replacing);
       throw failure;
     }
     Throwable restoring = restore(restores);
@@ -110,19 +112,13 @@ final class CarriedValues {
     }
   }
 
-  // Suppresses secondary in primary, and gives whether primary holds it now: one made with
-  // suppression off ignores addSuppressed
+  // Suppresses secondary in primary, and gives whether primary holds one more now. It does not
+  // when made with suppression off, which ignores addSuppressed, nor when secondary is primary,
+  // which is then thrown as it is either way
   private static boolean suppressed(Throwable primary, Throwable secondary) {
+    int held = primary.getSuppressed().length;
     suppress(primary, secondary);
-    if (secondary == primary) {
-      return true;
-    }
-    for (Throwable held : primary.getSuppressed()) {
-      if (held == secondary) {
-        return true;
-      }
-    }
-    return false;
+    return primary.getSuppressed().length > held;
   }
 
   // Throws a restore's failure on as it is, whatever its type, with nothing for the caller to
