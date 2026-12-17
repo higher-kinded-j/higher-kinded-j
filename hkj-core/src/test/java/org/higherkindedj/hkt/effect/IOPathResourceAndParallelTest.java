@@ -3,10 +3,12 @@
 package org.higherkindedj.hkt.effect;
 
 import static org.assertj.core.api.Assertions.*;
+import static org.awaitility.Awaitility.await;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CountDownLatch;
@@ -20,8 +22,10 @@ import org.higherkindedj.hkt.vtask.VTaskExecutionException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * Test suite for IOPath resource management and parallel execution features.
@@ -815,10 +819,12 @@ class IOPathResourceAndParallelTest {
     }
 
     @Test
-    @DisplayName("race() handles thread interruption")
+    @Timeout(value = 10, unit = TimeUnit.SECONDS)
+    @DisplayName("race() handles thread interruption, cancelling its paths")
     void raceHandlesThreadInterruption() throws InterruptedException {
       CountDownLatch operationStarted = new CountDownLatch(1);
       CountDownLatch canComplete = new CountDownLatch(1);
+      CountDownLatch cancelled = new CountDownLatch(1);
 
       // Both operations wait indefinitely until canComplete is triggered
       IOPath<String> first =
@@ -828,6 +834,7 @@ class IOPathResourceAndParallelTest {
                 try {
                   canComplete.await();
                 } catch (InterruptedException e) {
+                  cancelled.countDown();
                   Thread.currentThread().interrupt();
                 }
                 return "first";
@@ -854,7 +861,6 @@ class IOPathResourceAndParallelTest {
               () -> {
                 try {
                   operationStarted.await();
-                  Thread.sleep(50); // Give time for race to start waiting
                   testThread.interrupt();
                 } catch (InterruptedException e) {
                   Thread.currentThread().interrupt();
@@ -864,10 +870,10 @@ class IOPathResourceAndParallelTest {
 
       assertThatThrownBy(raceResult::unsafeRun)
           .isInstanceOf(VTaskExecutionException.class)
-          .hasMessageContaining("interrupted")
           .hasCauseInstanceOf(InterruptedException.class);
       // race() restores the interrupt status: clear it, or interrupter.join can throw
       assertThat(Thread.interrupted()).isTrue();
+      assertThat(cancelled.getCount()).as("the running path was cancelled").isZero();
 
       // Clean up
       canComplete.countDown();
@@ -1002,10 +1008,12 @@ class IOPathResourceAndParallelTest {
     }
 
     @Test
-    @DisplayName("parZip3() handles thread interruption")
+    @Timeout(value = 10, unit = TimeUnit.SECONDS)
+    @DisplayName("parZip3() handles thread interruption, cancelling its paths")
     void parZip3HandlesThreadInterruption() throws InterruptedException {
       CountDownLatch operationStarted = new CountDownLatch(1);
       CountDownLatch canComplete = new CountDownLatch(1);
+      CountDownLatch cancelled = new CountDownLatch(1);
 
       IOPath<Integer> first =
           Path.io(
@@ -1014,6 +1022,7 @@ class IOPathResourceAndParallelTest {
                 try {
                   canComplete.await();
                 } catch (InterruptedException e) {
+                  cancelled.countDown();
                   Thread.currentThread().interrupt();
                 }
                 return 1;
@@ -1050,7 +1059,6 @@ class IOPathResourceAndParallelTest {
               () -> {
                 try {
                   operationStarted.await();
-                  Thread.sleep(50);
                   testThread.interrupt();
                 } catch (InterruptedException e) {
                   Thread.currentThread().interrupt();
@@ -1060,10 +1068,10 @@ class IOPathResourceAndParallelTest {
 
       assertThatThrownBy(result::unsafeRun)
           .isInstanceOf(VTaskExecutionException.class)
-          .hasMessageContaining("interrupted")
           .hasCauseInstanceOf(InterruptedException.class);
       // parZip3() restores the interrupt status: clear it, or interrupter.join can throw
       assertThat(Thread.interrupted()).isTrue();
+      assertThat(cancelled.getCount()).as("the running path was cancelled").isZero();
 
       canComplete.countDown();
       interrupter.join(1000);
@@ -1103,10 +1111,12 @@ class IOPathResourceAndParallelTest {
     }
 
     @Test
-    @DisplayName("parZip4() handles thread interruption")
+    @Timeout(value = 10, unit = TimeUnit.SECONDS)
+    @DisplayName("parZip4() handles thread interruption, cancelling its paths")
     void parZip4HandlesThreadInterruption() throws InterruptedException {
       CountDownLatch operationStarted = new CountDownLatch(1);
       CountDownLatch canComplete = new CountDownLatch(1);
+      CountDownLatch cancelled = new CountDownLatch(1);
 
       IOPath<Integer> first =
           Path.io(
@@ -1115,6 +1125,7 @@ class IOPathResourceAndParallelTest {
                 try {
                   canComplete.await();
                 } catch (InterruptedException e) {
+                  cancelled.countDown();
                   Thread.currentThread().interrupt();
                 }
                 return 1;
@@ -1163,7 +1174,6 @@ class IOPathResourceAndParallelTest {
               () -> {
                 try {
                   operationStarted.await();
-                  Thread.sleep(50);
                   testThread.interrupt();
                 } catch (InterruptedException e) {
                   Thread.currentThread().interrupt();
@@ -1173,10 +1183,10 @@ class IOPathResourceAndParallelTest {
 
       assertThatThrownBy(result::unsafeRun)
           .isInstanceOf(VTaskExecutionException.class)
-          .hasMessageContaining("interrupted")
           .hasCauseInstanceOf(InterruptedException.class);
       // parZip4() restores the interrupt status: clear it, or interrupter.join can throw
       assertThat(Thread.interrupted()).isTrue();
+      assertThat(cancelled.getCount()).as("the running path was cancelled").isZero();
 
       canComplete.countDown();
       interrupter.join(1000);
@@ -1298,10 +1308,12 @@ class IOPathResourceAndParallelTest {
     }
 
     @Test
-    @DisplayName("raceIO() handles thread interruption")
+    @Timeout(value = 10, unit = TimeUnit.SECONDS)
+    @DisplayName("raceIO() handles thread interruption, cancelling its paths")
     void raceIOHandlesThreadInterruption() throws InterruptedException {
       CountDownLatch operationStarted = new CountDownLatch(1);
       CountDownLatch canComplete = new CountDownLatch(1);
+      CountDownLatch cancelled = new CountDownLatch(1);
 
       IOPath<String> first =
           Path.io(
@@ -1310,6 +1322,7 @@ class IOPathResourceAndParallelTest {
                 try {
                   canComplete.await();
                 } catch (InterruptedException e) {
+                  cancelled.countDown();
                   Thread.currentThread().interrupt();
                 }
                 return "first";
@@ -1335,7 +1348,6 @@ class IOPathResourceAndParallelTest {
               () -> {
                 try {
                   operationStarted.await();
-                  Thread.sleep(50);
                   testThread.interrupt();
                 } catch (InterruptedException e) {
                   Thread.currentThread().interrupt();
@@ -1345,13 +1357,255 @@ class IOPathResourceAndParallelTest {
 
       assertThatThrownBy(result::unsafeRun)
           .isInstanceOf(VTaskExecutionException.class)
-          .hasMessageContaining("interrupted")
           .hasCauseInstanceOf(InterruptedException.class);
       // raceIO() restores the interrupt status: clear it, or interrupter.join can throw
       assertThat(Thread.interrupted()).isTrue();
+      assertThat(cancelled.getCount()).as("the running path was cancelled").isZero();
 
       canComplete.countDown();
       interrupter.join(1000);
+    }
+  }
+
+  @Nested
+  @DisplayName("The parallel operators run on virtual threads, and cancel the other paths")
+  class OnVirtualThreads {
+
+    @Test
+    @DisplayName("Every path runs on a virtual thread of its own")
+    void everyPathRunsOnAVirtualThread() {
+      IOPath<Boolean> virtual = Path.io(() -> Thread.currentThread().isVirtual());
+
+      assertThat(virtual.parZipWith(virtual, (a, b) -> a && b).unsafeRun()).isTrue();
+      assertThat(virtual.race(virtual).unsafeRun()).isTrue();
+      assertThat(PathOps.parSequenceIO(List.of(virtual, virtual)).unsafeRun())
+          .containsExactly(true, true);
+      assertThat(PathOps.parZip3(virtual, virtual, virtual, (a, b, c) -> a && b && c).unsafeRun())
+          .isTrue();
+      assertThat(
+              PathOps.parZip4(virtual, virtual, virtual, virtual, (a, b, c, d) -> a && b && c && d)
+                  .unsafeRun())
+          .isTrue();
+      assertThat(PathOps.raceIO(List.of(virtual, virtual)).unsafeRun()).isTrue();
+    }
+
+    @Test
+    @Timeout(value = 10, unit = TimeUnit.SECONDS)
+    @DisplayName("parZipWith() cancels the other path at the first failure, and throws it as it is")
+    void parZipWithCancelsTheOtherPath() {
+      CountDownLatch started = new CountDownLatch(1);
+      CountDownLatch cancelled = new CountDownLatch(1);
+      IllegalStateException failure = new IllegalStateException("declined");
+
+      IOPath<Integer> result =
+          waitingToBeCancelled(started, cancelled)
+              .parZipWith(failingWhenStarted(started, failure), Integer::sum);
+
+      assertThatThrownBy(result::unsafeRun).isSameAs(failure);
+      assertThat(cancelled.getCount()).isZero();
+    }
+
+    @Test
+    @DisplayName("parZipWith() throws an Error as it is")
+    void parZipWithThrowsAnErrorAsItIs() {
+      AssertionError error = new AssertionError("broken");
+      IOPath<Integer> failing =
+          Path.io(
+              () -> {
+                throw error;
+              });
+
+      assertThatThrownBy(() -> Path.ioPure(1).parZipWith(failing, Integer::sum).unsafeRun())
+          .isSameAs(error);
+    }
+
+    @Test
+    @Timeout(value = 10, unit = TimeUnit.SECONDS)
+    @DisplayName("race() interrupts the path that loses")
+    void raceInterruptsTheLoser() {
+      CountDownLatch started = new CountDownLatch(1);
+      CountDownLatch cancelled = new CountDownLatch(1);
+
+      IOPath<Integer> result =
+          waitingToBeCancelled(started, cancelled).race(succeedingWhenStarted(started, 7));
+
+      assertThat(result.unsafeRun()).isEqualTo(7);
+      assertThat(cancelled.getCount()).isZero();
+    }
+
+    @Test
+    @Timeout(value = 10, unit = TimeUnit.SECONDS)
+    @DisplayName(
+        "parSequenceIO(), parZip3() and parZip4() cancel the other paths at the first failure")
+    void theListAndArityOperatorsCancelTheOtherPaths() {
+      IllegalStateException failure = new IllegalStateException("declined");
+
+      CountDownLatch listStarted = new CountDownLatch(2);
+      CountDownLatch listCancelled = new CountDownLatch(2);
+      IOPath<List<Integer>> list =
+          PathOps.parSequenceIO(
+              List.of(
+                  waitingToBeCancelled(listStarted, listCancelled),
+                  failingWhenStarted(listStarted, failure),
+                  waitingToBeCancelled(listStarted, listCancelled)));
+
+      CountDownLatch threeStarted = new CountDownLatch(2);
+      CountDownLatch threeCancelled = new CountDownLatch(2);
+      IOPath<Integer> three =
+          PathOps.parZip3(
+              waitingToBeCancelled(threeStarted, threeCancelled),
+              waitingToBeCancelled(threeStarted, threeCancelled),
+              failingWhenStarted(threeStarted, failure),
+              (a, b, c) -> a + b + c);
+
+      CountDownLatch fourStarted = new CountDownLatch(3);
+      CountDownLatch fourCancelled = new CountDownLatch(3);
+      IOPath<Integer> four =
+          PathOps.parZip4(
+              failingWhenStarted(fourStarted, failure),
+              waitingToBeCancelled(fourStarted, fourCancelled),
+              waitingToBeCancelled(fourStarted, fourCancelled),
+              waitingToBeCancelled(fourStarted, fourCancelled),
+              (a, b, c, d) -> a + b + c + d);
+
+      assertThatThrownBy(list::unsafeRun).isSameAs(failure);
+      assertThat(listCancelled.getCount()).isZero();
+      assertThatThrownBy(three::unsafeRun).isSameAs(failure);
+      assertThat(threeCancelled.getCount()).isZero();
+      assertThatThrownBy(four::unsafeRun).isSameAs(failure);
+      assertThat(fourCancelled.getCount()).isZero();
+    }
+
+    @Test
+    @Timeout(value = 10, unit = TimeUnit.SECONDS)
+    @DisplayName("raceIO() cancels the other paths once one succeeds")
+    void raceIOCancelsTheOthers() {
+      CountDownLatch started = new CountDownLatch(2);
+      CountDownLatch cancelled = new CountDownLatch(2);
+
+      IOPath<Integer> result =
+          PathOps.raceIO(
+              List.of(
+                  waitingToBeCancelled(started, cancelled),
+                  succeedingWhenStarted(started, 7),
+                  waitingToBeCancelled(started, cancelled)));
+
+      assertThat(result.unsafeRun()).isEqualTo(7);
+      assertThat(cancelled.getCount()).isZero();
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"race", "raceIO", "parZipWith"})
+    @Timeout(value = 10, unit = TimeUnit.SECONDS)
+    @DisplayName(
+        "An interrupt while a cancelled path stops leaves the result, with the interrupt status set")
+    void anInterruptWhileACancelledPathStopsLeavesTheResult(String operator)
+        throws InterruptedException {
+      IllegalStateException failure = new IllegalStateException("declined");
+      CountDownLatch started = new CountDownLatch(1);
+      CountDownLatch cancelled = new CountDownLatch(1);
+      CountDownLatch released = new CountDownLatch(1);
+      IOPath<Integer> slow = ignoringItsCancellation(started, cancelled, released);
+      IOPath<Integer> path =
+          switch (operator) {
+            case "race" -> slow.race(succeedingWhenStarted(started, 7));
+            case "raceIO" -> PathOps.raceIO(List.of(slow, succeedingWhenStarted(started, 7)));
+            default -> slow.parZipWith(failingWhenStarted(started, failure), Integer::sum);
+          };
+
+      Thread caller = Thread.currentThread();
+      Thread interrupter =
+          Thread.ofPlatform()
+              .start(
+                  () -> {
+                    try {
+                      awaitUninterruptibly(cancelled);
+                      await()
+                          .atMost(5, TimeUnit.SECONDS)
+                          .pollInterval(5, TimeUnit.MILLISECONDS)
+                          .until(() -> waitsInClose(caller));
+                      caller.interrupt();
+                    } finally {
+                      released.countDown();
+                    }
+                  });
+
+      if (operator.equals("parZipWith")) {
+        assertThatThrownBy(path::unsafeRun).isSameAs(failure);
+      } else {
+        assertThat(path.unsafeRun()).isEqualTo(7);
+      }
+      // Clear the status before joining, which it would interrupt
+      assertThat(Thread.interrupted()).as("the interrupt status is set").isTrue();
+      interrupter.join();
+    }
+
+    /** Whether the thread is in a scope's {@code close()}, waiting for a cancelled path to stop. */
+    static boolean waitsInClose(Thread thread) {
+      return Arrays.stream(thread.getStackTrace())
+          .anyMatch(frame -> frame.getMethodName().equals("close"));
+    }
+
+    /**
+     * A path that says it has started, and when it is cancelled says so, then runs on until it is
+     * released.
+     */
+    static IOPath<Integer> ignoringItsCancellation(
+        CountDownLatch started, CountDownLatch cancelled, CountDownLatch released) {
+      return Path.io(
+          () -> {
+            started.countDown();
+            try {
+              new CountDownLatch(1).await();
+            } catch (InterruptedException e) {
+              cancelled.countDown();
+            }
+            awaitUninterruptibly(released);
+            return 0;
+          });
+    }
+
+    /** A path that says it has started, then waits until it is cancelled, which it reports. */
+    static IOPath<Integer> waitingToBeCancelled(CountDownLatch started, CountDownLatch cancelled) {
+      return Path.io(
+          () -> {
+            started.countDown();
+            try {
+              new CountDownLatch(1).await();
+              return 0;
+            } catch (InterruptedException e) {
+              cancelled.countDown();
+              Thread.currentThread().interrupt();
+              throw new IllegalStateException("cancelled", e);
+            }
+          });
+    }
+
+    /** A path that fails once the others have started. */
+    static IOPath<Integer> failingWhenStarted(
+        CountDownLatch othersStarted, RuntimeException failure) {
+      return Path.io(
+          () -> {
+            awaitUninterruptibly(othersStarted);
+            throw failure;
+          });
+    }
+
+    /** A path that succeeds once the others have started. */
+    static IOPath<Integer> succeedingWhenStarted(CountDownLatch othersStarted, int value) {
+      return Path.io(
+          () -> {
+            awaitUninterruptibly(othersStarted);
+            return value;
+          });
+    }
+
+    static void awaitUninterruptibly(CountDownLatch latch) {
+      try {
+        latch.await();
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+      }
     }
   }
 }

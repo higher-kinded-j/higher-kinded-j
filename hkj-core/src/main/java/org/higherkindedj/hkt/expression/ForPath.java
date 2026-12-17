@@ -21,6 +21,7 @@ import org.higherkindedj.hkt.effect.MaybePath;
 import org.higherkindedj.hkt.effect.NonDetPath;
 import org.higherkindedj.hkt.effect.OptionalPath;
 import org.higherkindedj.hkt.effect.Path;
+import org.higherkindedj.hkt.effect.PathOps;
 import org.higherkindedj.hkt.effect.TryPath;
 import org.higherkindedj.hkt.effect.VResultPath;
 import org.higherkindedj.hkt.effect.VTaskPath;
@@ -536,7 +537,8 @@ public final class ForPath {
   // ===== IOPath Parallel Entry Points =====
 
   /**
-   * Combines two independent IOPath computations using applicative semantics.
+   * Combines two independent IOPath computations using applicative semantics: they run one after
+   * the other. {@link IOPath#parZipWith} runs two at once, each on a virtual thread of its own.
    *
    * @param a the first computation
    * @param b the second computation
@@ -552,7 +554,8 @@ public final class ForPath {
   }
 
   /**
-   * Combines three independent IOPath computations using applicative semantics.
+   * Combines three independent IOPath computations using applicative semantics: they run one after
+   * the other. {@link PathOps#parZip3} runs three at once.
    *
    * @param a the first computation
    * @param b the second computation

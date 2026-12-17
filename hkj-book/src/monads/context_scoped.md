@@ -139,9 +139,9 @@ The diagram shows the binding of a registered key, `TRACE_ID`, reaching every ta
 | `Par`: `map2`, `map3`, `map4`, `zip`, `zip3`, `all`, `traverse`, `race` | Those of registered keys |
 | `Scope`: `allSucceed`, `anySucceed`, `firstComplete`, `accumulating`, then `join`, with or without the scope's own `timeout` | Those of registered keys |
 | `VStreamPar.parEvalMap` | Those of registered keys |
-| `VTaskPath.zipWith`, `zipWith3`, `parZipWith` and `race`, and `ForPath.par` over `VTaskPath`s or `VResultPath`s, wherever it comes in the comprehension | Those of registered keys: each runs through `Par` |
+| `VTaskPath.zipWith`, `zipWith3`, `parZipWith` and `race`; `IOPath.parZipWith` and `race`; and `ForPath.par` over `VTaskPath`s or `VResultPath`s, wherever it comes in the comprehension | Those of registered keys: each runs through `Par` or `Scope` |
 | A `VTaskPath` or `VStreamPath` a Spring controller returns | Those of registered keys: the [Spring Boot starter](../spring/spring_boot_integration.md#the-requests-context) carries them onto the thread it runs the path on |
-| A `TraversalPath`'s `traverseWith`; `PathOps.sequenceVTaskPar`, `traverseVTaskPar` and `raceVTask`; `VResultPath.firstSuccess`, `allSucceed` and `allSucceedAccumulating` | Those of registered keys: each runs through `Par` or `Scope` |
+| A `TraversalPath`'s `traverseWith`; `PathOps.sequenceVTaskPar`, `traverseVTaskPar`, `raceVTask`, `parSequenceIO`, `parZip3`, `parZip4` and `raceIO`; `VResultPath.firstSuccess`, `allSucceed` and `allSucceedAccumulating` | Those of registered keys: each runs through `Par` or `Scope` |
 | A `FocusPath`'s or `AffinePath`'s `traverseWith` | Yes: it forks nothing, so the returned task runs on the thread that runs it |
 | `VTask.timeout` | Yes: it runs its task on the thread that runs the timeout |
 | `VTaskPath.timeout` and `withTimeout`, and `Resilience.builder(task).withTimeout(duration)` | Yes: they run the task through `VTask.timeout` |
@@ -149,7 +149,7 @@ The diagram shows the binding of a registered key, `TRACE_ID`, reaching every ta
 | `detachOnCancel` and `runAsync` | No: each runs its task on a thread of its own, which may outlive the caller |
 | `VStreamPar.parEvalMapUnordered` | No: it runs its tasks, and reads the source, on threads of its own |
 | `VStreamPar.merge` of two or more streams | No: it reads each stream on a thread of its own |
-| `IOPath.parZipWith` and `race`, and `CompletableFuturePath.supplyAsync` without an executor | No: they run on the JVM's common pool. [RequestContext Patterns](../effect/context_request.md#integration-with-vtask-and-scope) lists these with the other Path operators |
+| `CompletableFuturePath.supplyAsync` without an executor | No: it runs on the JVM's common pool. [RequestContext Patterns](../effect/context_request.md#integration-with-vtask-and-scope) lists it with the other Path operators |
 
 ### A key of your own {#a-key-of-your-own}
 

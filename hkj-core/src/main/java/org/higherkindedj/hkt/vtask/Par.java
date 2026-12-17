@@ -257,9 +257,9 @@ public final class Par {
    * Races multiple tasks, returning the result of the first one to complete successfully.
    *
    * <p>All tasks are started in parallel. As soon as one task completes successfully, its result is
-   * returned and other tasks are cancelled. If all tasks fail, the exception from one of them is
-   * thrown. The list is copied when this method is called, so changing it afterwards does not
-   * change what a run races.
+   * returned and other tasks are cancelled. If all tasks fail, the first failure is thrown. The
+   * list is copied when this method is called, so changing it afterwards does not change what a run
+   * races.
    *
    * @param <A> The type of the tasks' results.
    * @param tasks The list of tasks to race. Must not be null or empty, and must not contain nulls.

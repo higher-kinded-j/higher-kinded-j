@@ -6,9 +6,7 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.time.Duration;
 import java.util.Objects;
-import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
-import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeoutException;
 import java.util.function.BiFunction;
 import java.util.function.Consumer;
@@ -31,6 +29,8 @@ import org.higherkindedj.hkt.resilience.Retry;
 import org.higherkindedj.hkt.resilience.RetryPolicy;
 import org.higherkindedj.hkt.trymonad.Try;
 import org.higherkindedj.hkt.util.Cleanup;
+import org.higherkindedj.hkt.vtask.Par;
+import org.higherkindedj.hkt.vtask.Scope;
 import org.higherkindedj.hkt.vtask.VTask;
 import org.higherkindedj.hkt.vtask.VTaskExecutionException;
 import org.higherkindedj.hkt.vtask.internal.Interrupts;
@@ -609,10 +609,16 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
   // ===== Parallel Execution =====
 
   /**
-   * Combines this IOPath with another in parallel.
+   * Combines this IOPath with another, running both at once.
    *
-   * <p>Both IOPaths are executed concurrently using CompletableFuture, and their results are
-   * combined using the provided function.
+   * <p>Each runs on a virtual thread of its own, through {@link Par#map2}, and their results are
+   * combined using the provided function. The first failure cancels the other path, which never
+   * starts if it has not started yet, and the combined path fails with it once the other has
+   * stopped: an unchecked failure as it is, and a checked one wrapped in a {@link
+   * VTaskExecutionException}.
+   *
+   * <p>A forked path sees the caller's bindings of registered {@code ScopedValue} keys, and copies
+   * of its {@code InheritableThreadLocal} values, but no plain {@code ThreadLocal}.
    *
    * <p>Example:
    *
@@ -623,9 +629,13 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    * );
    * }</pre>
    *
-   * <p>If the calling thread is interrupted while it waits, the path fails with a {@link
-   * VTaskExecutionException} whose cause is the {@link InterruptedException}, with the interrupt
-   * status set.
+   * <p>If the calling thread is interrupted while it waits for the result, both paths are
+   * cancelled, and the path fails, once they have stopped, with a {@link VTaskExecutionException}
+   * whose cause is the {@link InterruptedException}, with the interrupt status set. An interrupt
+   * that comes later, while the other path stops after a failure, leaves that failure as the
+   * result, and sets the interrupt status. A path that ignores interrupts holds the result back
+   * until it ends; {@link #detachOnCancel()} lets the caller go on without it, though the paths
+   * then see none of the caller's bindings.
    *
    * @param other the other IOPath to execute in parallel; must not be null
    * @param combiner the function to combine results; must not be null, and must not return null
@@ -639,37 +649,21 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
     Objects.requireNonNull(other, "other must not be null");
     Objects.requireNonNull(combiner, "combiner must not be null");
 
-    return new IOPath<>(
-        IO.delay(
-            () -> {
-              CompletableFuture<A> futureA = CompletableFuture.supplyAsync(this::unsafeRun);
-              CompletableFuture<B> futureB = CompletableFuture.supplyAsync(other::unsafeRun);
-
-              try {
-                A a = futureA.get();
-                B b = futureB.get();
-                return Objects.requireNonNull(
-                    combiner.apply(a, b), "combiner must not return null");
-              } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new VTaskExecutionException("Parallel execution interrupted", e);
-              } catch (ExecutionException e) {
-                Throwable cause = e.getCause();
-                if (cause instanceof RuntimeException re) {
-                  throw re;
-                }
-                throw new RuntimeException(cause);
-              }
-            }));
+    VTask<C> both = Par.map2(asTask(), other.asTask(), combiner);
+    return new IOPath<>(IO.delay(both::run));
   }
 
   /**
-   * Races this IOPath against another, returning the first to complete.
+   * Races this IOPath against another, returning the first to complete, whether it succeeds or
+   * fails.
    *
-   * <p>Both IOPaths are executed concurrently, and the result of whichever completes first is
-   * returned. The other computation is not interrupted: each side runs in a {@code
-   * CompletableFuture}, so the loser runs on in the background. {@link VTaskPath#race} interrupts
-   * its loser.
+   * <p>Each runs on a virtual thread of its own. The first to complete decides the result, and the
+   * other is cancelled: it is interrupted, and the race ends once it has stopped. {@link
+   * PathOps#raceIO(java.util.List)}, like {@link VTaskPath#race}, takes the first to succeed
+   * instead.
+   *
+   * <p>A forked path sees the caller's bindings of registered {@code ScopedValue} keys, and copies
+   * of its {@code InheritableThreadLocal} values, but no plain {@code ThreadLocal}.
    *
    * <p>Example:
    *
@@ -677,9 +671,13 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    * IOPath<Config> config = loadFromCache.race(loadFromDisk);
    * }</pre>
    *
-   * <p>If the calling thread is interrupted while it waits, the path fails with a {@link
-   * VTaskExecutionException} whose cause is the {@link InterruptedException}, with the interrupt
-   * status set.
+   * <p>If the calling thread is interrupted while it waits for the result, both paths are
+   * cancelled, and the path fails, once they have stopped, with a {@link VTaskExecutionException}
+   * whose cause is the {@link InterruptedException}, with the interrupt status set. An interrupt
+   * that comes later, while the losing path stops, leaves the first path's result, success or
+   * failure, and sets the interrupt status. A path that ignores interrupts holds the result back
+   * until it ends; {@link #detachOnCancel()} lets the caller go on without it, though the paths
+   * then see none of the caller's bindings.
    *
    * @param other the other IOPath to race against; must not be null
    * @return an IOPath that returns the first result
@@ -688,37 +686,18 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
   public IOPath<A> race(IOPath<A> other) {
     Objects.requireNonNull(other, "other must not be null");
 
-    return new IOPath<>(
-        IO.delay(
-            () -> {
-              CompletableFuture<A> futureA = CompletableFuture.supplyAsync(this::unsafeRun);
-              CompletableFuture<A> futureB = CompletableFuture.supplyAsync(other::unsafeRun);
+    VTask<A> first = Scope.<A>firstComplete().fork(asTask()).fork(other.asTask()).join();
+    return new IOPath<>(IO.delay(first::run));
+  }
 
-              try {
-                // anyOf returns when any future completes
-                @SuppressWarnings("unchecked")
-                CompletableFuture<A> winner =
-                    (CompletableFuture<A>)
-                        CompletableFuture.anyOf(futureA, futureB).thenApply(result -> (A) result);
-
-                A result = winner.get();
-
-                // Settle both futures; cancel(true) cannot interrupt the work behind them
-                futureA.cancel(true);
-                futureB.cancel(true);
-
-                return result;
-              } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new VTaskExecutionException("Race interrupted", e);
-              } catch (ExecutionException e) {
-                Throwable cause = e.getCause();
-                if (cause instanceof RuntimeException re) {
-                  throw re;
-                }
-                throw new RuntimeException(cause);
-              }
-            }));
+  /**
+   * This path as a task, which runs it each time the task runs: for {@code Par}, {@code Scope}, a
+   * timeout, a breaker or a bulkhead, which run a task rather than a path.
+   *
+   * @return a task that runs this path
+   */
+  VTask<A> asTask() {
+    return VTask.delay(this::unsafeRun);
   }
 
   // ===== Retry Operations =====
@@ -808,7 +787,7 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
     return new IOPath<>(
         IO.delay(
             () ->
-                VTask.of(this::unsafeRun)
+                asTask()
                     .timeout(duration)
                     .recoverWith(
                         failure ->
@@ -828,10 +807,14 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    * blocks where an interrupt cannot reach it, while {@code withTimeout(duration).detachOnCancel()}
    * changes nothing for that timeout.
    *
+   * <p>The fresh thread sees none of the caller's {@code ScopedValue} bindings, so neither does a
+   * path that a parallel operator in this computation forks. Read a value the computation needs
+   * before it runs, and bind it again inside.
+   *
    * @return an IOPath that stops waiting for this computation when cancelled
    */
   public IOPath<A> detachOnCancel() {
-    return new IOPath<>(IO.delay(() -> VTask.of(this::unsafeRun).detachOnCancel().run()));
+    return new IOPath<>(IO.delay(() -> asTask().detachOnCancel().run()));
   }
 
   /**
@@ -854,7 +837,7 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    */
   public IOPath<A> withCircuitBreaker(CircuitBreaker circuitBreaker) {
     Objects.requireNonNull(circuitBreaker, "circuitBreaker must not be null");
-    return new IOPath<>(IO.delay(() -> circuitBreaker.protect(VTask.of(this::unsafeRun)).run()));
+    return new IOPath<>(IO.delay(() -> circuitBreaker.protect(asTask()).run()));
   }
 
   /**
@@ -869,7 +852,7 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    */
   public IOPath<A> withBulkhead(Bulkhead bulkhead) {
     Objects.requireNonNull(bulkhead, "bulkhead must not be null");
-    return new IOPath<>(IO.delay(() -> bulkhead.protect(VTask.of(this::unsafeRun)).run()));
+    return new IOPath<>(IO.delay(() -> bulkhead.protect(asTask()).run()));
   }
 
   // ===== Effect Wrapping Methods =====
