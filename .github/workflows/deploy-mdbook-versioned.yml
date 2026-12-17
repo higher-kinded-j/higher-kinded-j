@@ -221,6 +221,8 @@ jobs:
           # Every deploy (latest and each vX.Y.Z) canonicalises to /latest/ so
           # old versions consolidate ranking onto the current docs.
           HKJ_CANONICAL_BASE: "https://higher-kinded-j.github.io/latest/"
+          # Each page's Markdown alternate is the copy's own, as in the next step.
+          HKJ_DOCS_BASE: "https://higher-kinded-j.github.io/${{ steps.version.outputs.deploy_path }}/"
           DEPLOY_VERSION: ${{ steps.version.outputs.version }}
         run: |
           # softwareVersion names the release a reader can depend on: the tag
@@ -238,7 +240,9 @@ jobs:
         env:
           MDBOOK_SRC_DIR: ./${{ env.BOOK_ROOT_DIR }}/src
           MDBOOK_OUTPUT_DIR: ./${{ env.BOOK_ROOT_DIR }}/book
-          HKJ_CANONICAL_BASE: "https://higher-kinded-j.github.io/latest/"
+          # A release's llms.txt and chapter files link that release's own pages,
+          # while its HTML still canonicalises to /latest/, as above.
+          HKJ_DOCS_BASE: "https://higher-kinded-j.github.io/${{ steps.version.outputs.deploy_path }}/"
 
       - name: Generate Sitemap
         run: python .github/scripts/generate_sitemap.py

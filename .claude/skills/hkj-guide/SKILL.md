@@ -1,6 +1,6 @@
 ---
 name: hkj-guide
-description: "Help with Higher-Kinded-J (HKJ) Java library: choose Path types (MaybePath, EitherPath, TryPath, ValidationPath, IOPath, VTaskPath, VResultPath, EitherOrBothPath), set up Gradle/Maven, migrate imperative Java code to Effect Paths, fix compiler errors, understand the railway model. Also: NonEmptyList, EitherOrBoth (inclusive-or, success with warnings), open-arity accumulating assembly (fields()/accumulate()), path-native resilience (withRetry/withTimeout/withCircuitBreaker/withBulkhead, a Retry-After wait via RetryPolicy.delayFrom(RetryAfterHint::read)), shared state between virtual-thread tasks (Ref, Promise, memoize()), TimeSource"
+description: "Help with Higher-Kinded-J (HKJ) Java library: choose Path types (MaybePath, EitherPath, TryPath, ValidationPath, IOPath, VTaskPath, VResultPath, EitherOrBothPath), set up Gradle/Maven, migrate imperative Java code to Effect Paths, fix compiler errors (including an API a later release removed or renamed), understand the railway model. Also: NonEmptyList, EitherOrBoth (inclusive-or, success with warnings), open-arity accumulating assembly (fields()/accumulate()), path-native resilience (withRetry/withTimeout/withCircuitBreaker/withBulkhead, a Retry-After wait via RetryPolicy.delayFrom(RetryAfterHint::read)), shared state between virtual-thread tasks (Ref, Promise, memoize()), TimeSource"
 ---
 
 # Higher-Kinded-J Guide
@@ -558,6 +558,22 @@ interface now takes the Path's family first.
 **Fix**: Write `Chainable<?, A>`, `Effectful<?, A>` or `Recoverable<?, E, A>` to map, recover and run;
 declare the family as a type parameter, `<P, A> Chainable<P, A>`, to chain. The OpenRewrite recipe
 `org.higherkindedj.openrewrite.AddPathFamily` does the first for you.
+
+### 7. "cannot find symbol", or "cannot be applied to given types", on an HKJ API you remember
+
+**Cause**: A release after the one you learnt it from removed or renamed it, or the project's
+release is older than the API. Examples are a Focus path's `atKey(key)` and `@PathConfig`, and a
+no-argument `each()`, which reports "cannot be applied to given types" because `each(instance)`
+remains.
+**Fix**: Write for the release in the project's build file.
+[Upgrading](https://higher-kinded-j.github.io/latest/release-history/upgrading.md) has a table of the
+removals in each release from 0.5.0. Each row gives the replacement and, where there is one, the
+OpenRewrite recipe that migrates it. It also lists the APIs due to go in the next release.
+**Also**: an API deprecated for removal still compiles, but javac's `[removal]` warning fails a
+`-Werror` build, and the same page lists its replacement. `fold` on `Try` and `TryPath` changed its
+argument order: up to 0.4.x the success function came first, 0.5.x has only `foldFailureFirst`, and
+from 0.6.0 `fold` takes the failure function first. A call in the wrong order can compile, so check
+it against the project's release.
 
 ---
 

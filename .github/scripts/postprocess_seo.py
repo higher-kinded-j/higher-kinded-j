@@ -26,7 +26,7 @@ Markdown source through ``book_sources``:
   keywords, chapter and the date the page last changed (the site-wide
   ``SoftwareApplication`` identity lives in ``head.hbs``);
 * a ``<link rel="alternate" type="text/markdown">`` to the page's Markdown
-  copy, which ``generate_llms_files.py`` writes.
+  copy, which ``generate_llms_files.py`` writes, in the copy being built.
 
 A built HTML file with no source page, such as a redirect stub, keeps only the
 og:url and canonical handling. When ``HKJ_SOFTWARE_VERSION`` is set, it becomes
@@ -41,6 +41,8 @@ Run from the repository root. Configured via environment variables:
 * ``MDBOOK_SRC_DIR``: book source directory (default ``hkj-book/src``)
 * ``HKJ_CANONICAL_BASE``: canonical base URL
   (default ``https://higher-kinded-j.github.io/latest/``)
+* ``HKJ_DOCS_BASE``: the URL of the copy being built, which the Markdown
+  alternate points under (default the canonical base)
 * ``HKJ_SOFTWARE_VERSION``: the released version the docs describe (optional)
 """
 
@@ -211,7 +213,7 @@ def page_meta(src_dir: str, page, dates: dict) -> dict:
     }
 
 
-def process_file(file_path: str, url: str, base_url: str, meta, version: str) -> bool:
+def process_file(file_path: str, url: str, docs_base: str, meta, version: str) -> bool:
     """Apply the SEO fix-ups to one file. Returns True if it was changed.
 
     ``meta`` is ``None`` for a file with no source page.
@@ -246,7 +248,7 @@ def process_file(file_path: str, url: str, base_url: str, meta, version: str) ->
     if meta is not None and TECHARTICLE_MARKER not in content:
         additions.append(techarticle_ldjson(url, meta))
     if meta is not None and not ALTERNATE_RE.search(content):
-        markdown = html.escape(base_url + meta["markdown"], quote=True)
+        markdown = html.escape(docs_base + meta["markdown"], quote=True)
         additions.append(f'<link rel="alternate" type="text/markdown" href="{markdown}">')
 
     if additions:
@@ -270,6 +272,9 @@ def main() -> None:
     version = os.environ.get("HKJ_SOFTWARE_VERSION", "").strip().lstrip("v")
     if not base_url.endswith("/"):
         base_url += "/"
+    docs_base = os.environ.get("HKJ_DOCS_BASE", base_url)
+    if not docs_base.endswith("/"):
+        docs_base += "/"
 
     if not os.path.isdir(book_dir):
         raise SystemExit(f"Error: book directory '{book_dir}' does not exist")
@@ -297,7 +302,7 @@ def main() -> None:
             if meta is not None and meta["description"]:
                 described += 1
             url = page_url(base_url, book_dir, path)
-            if process_file(path, url, base_url, meta, version):
+            if process_file(path, url, docs_base, meta, version):
                 changed += 1
 
     print(f"SEO post-processing complete: {changed}/{total} HTML files updated.")
