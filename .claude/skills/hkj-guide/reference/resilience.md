@@ -101,7 +101,7 @@ VResultPath<NonEmptyList<ApiError>, Response> fastest = VResultPath.firstSuccess
 
 VResultPath<ApiError, List<Response>> all = VResultPath.allSucceed(tasks);            // fail-fast
 VResultPath<NonEmptyList<ApiError>, List<Response>> every =
-    VResultPath.allSucceedAccumulating(tasks);                                        // collect all
+    VResultPath.allSucceedAccumulating(tasks);                                        // every typed error
 
 VResultPath.bracketOutcome(acquire, use, release, onDefect);  // release sees Either<Maybe<E>, B>
 ```

@@ -94,7 +94,7 @@ VResultPath<OrderError, OrderResult> fulfilled =
 
 - **`firstSuccess`**: first `Right` wins and cancels the rest; if every candidate fails, the result is `Left` of **all** their errors (`NonEmptyList`, in candidate order). A winning `Right` outranks defects: a candidate that throws is a defect, and it fails the race only when no candidate ever succeeds.
 - **`allSucceed`**: fail-fast; the first typed failure cancels the remaining tasks and becomes the result.
-- **`allSucceedAccumulating`**: run everything to completion and collect every typed failure at once.
+- **`allSucceedAccumulating`**: run everything to completion, unless a task throws, and collect every typed failure at once. A task that throws is a defect: it fails the whole operation and cancels the tasks still running.
 - **`withTimeout(duration, onTimeout)`**: a timeout becomes the designated typed error, on the railway.
 - **`bracketOutcome`**: once the resource is acquired, release *always* runs and receives the outcome as an `Either<Maybe<E>, B>`, so confirm-vs-compensate is decided from the result. A typed failure from `acquire` skips both `use` and `release`, since nothing was acquired. This is the substrate the order example's deferred compensation Saga hangs on.
   - A typed failure from `use` arrives as `Left(Just(error))`. A defect inside `use` is typed through `onDefect` first, so it arrives the same way whenever `onDefect` can build one.

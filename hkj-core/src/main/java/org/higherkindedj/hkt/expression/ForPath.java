@@ -1500,7 +1500,8 @@ public final class ForPath {
    * take {@code Kind} values. To call a path once for each element of a list, return {@link
    * VResultPath#allSucceed(java.util.List)} from a {@code from} step. It runs the calls at once,
    * and the first {@code Left} cancels the rest; {@link
-   * VResultPath#allSucceedAccumulating(java.util.List)} runs them all and keeps every error.
+   * VResultPath#allSucceedAccumulating(java.util.List)} runs them all and keeps every typed error,
+   * though a call that throws fails it and cancels the rest.
    *
    * <pre>{@code
    * ForPath.from(loadOrder(id))
@@ -1517,21 +1518,57 @@ public final class ForPath {
       this.computation = source.<E>mapError(error -> error);
     }
 
+    /**
+     * Adds a generator that produces another VResultPath.
+     *
+     * <p>It runs after the step before it succeeds. A {@code Left} from either ends the
+     * comprehension, and {@code next} is not called after one. The path may fail with a subtype of
+     * {@code E}, as in {@link VResultPath#via}.
+     *
+     * @param next function producing the next VResultPath; it must not return null, or the run
+     *     fails with a {@link NullPointerException}
+     * @param <B> the new value type
+     * @return the next step
+     */
     public <B> VResultPathSteps2<E, A, B> from(
         Function<A, ? extends VResultPath<? extends E, B>> next) {
       return new VResultPathSteps2<>(
           computation.via(a -> vresultStep(next.apply(a)).map(b -> Tuple.of(a, b))));
     }
 
+    /**
+     * Binds the result of a pure computation.
+     *
+     * @param f the pure computation, called only when the step before it succeeds
+     * @param <B> the result type
+     * @return the next step
+     */
     public <B> VResultPathSteps2<E, A, B> let(Function<A, B> f) {
       return new VResultPathSteps2<>(computation.map(a -> Tuple.of(a, f.apply(a))));
     }
 
+    /**
+     * Extracts a value using a FocusPath.
+     *
+     * @param focusPath the lens to apply
+     * @param <B> the focused type
+     * @return the next step
+     * @throws NullPointerException if {@code focusPath} is null
+     */
     public <B> VResultPathSteps2<E, A, B> focus(FocusPath<A, B> focusPath) {
       Objects.requireNonNull(focusPath, "focusPath must not be null");
       return new VResultPathSteps2<>(computation.map(a -> Tuple.of(a, focusPath.get(a))));
     }
 
+    /**
+     * Completes the comprehension by yielding a final result.
+     *
+     * <p>Nothing runs until the returned path runs, and each run runs every step again.
+     *
+     * @param f the yield function, called only when every step succeeds
+     * @param <R> the result type
+     * @return the resulting VResultPath, which holds the first {@code Left} if a step gives one
+     */
     public <R> VResultPath<E, R> yield(Function<A, R> f) {
       return computation.map(f);
     }

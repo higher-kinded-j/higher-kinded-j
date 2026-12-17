@@ -1478,8 +1478,9 @@ final class ForPathStepGenerator {
     return "MONAD";
   }
 
+  /** Whether an Either step needs a local {@code EitherMonad}; a held-path step never asks. */
   private static boolean needsLocalMonad(PathTypeDescriptor desc) {
-    return desc.hasExtraTypeParam && !desc.isGeneric && !desc.isFree && !desc.holdsPath();
+    return desc.hasExtraTypeParam && !desc.isGeneric && !desc.isFree;
   }
 
   /**

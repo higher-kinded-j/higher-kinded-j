@@ -755,10 +755,10 @@ public final class VResultPath<E, A>
   }
 
   /**
-   * Runs every task to completion and accumulates: all values when everything succeeds, otherwise
-   * every typed failure (in task order). Nothing is cancelled - unlike {@link #allSucceed}, a
-   * failure does not abort the others. An empty list is vacuously successful. A task that throws is
-   * a defect and fails the whole operation.
+   * Runs every task to completion, unless one throws, and accumulates: all values when everything
+   * succeeds, otherwise every typed failure (in task order). Unlike {@link #allSucceed}, a typed
+   * failure cancels nothing. An empty list is vacuously successful. A task that throws is a defect:
+   * it fails the whole operation and cancels the tasks still running.
    *
    * @param tasks the paths to run together; must not be null or contain nulls
    * @param <E> the typed error type

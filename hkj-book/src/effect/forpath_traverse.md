@@ -84,7 +84,7 @@ VResultPath<String, List<Integer>> reserved =
         .yield((skus, quantities) -> quantities);
 ```
 
-It runs the calls at once, and the first `Left` cancels the rest. `allSucceedAccumulating` runs them all and keeps every error.
+It runs the calls at once, and the first `Left` cancels the rest. `allSucceedAccumulating` runs them all and keeps every typed error, though a call that throws fails it and cancels the rest.
 
 ~~~admonish example title="See Example Code"
 [ForTraverseComprehensionExample.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/basic/expression/ForTraverseComprehensionExample.java)
