@@ -7,6 +7,7 @@ import static org.higherkindedj.hkt.util.validation.Operation.*;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.Objects;
+import java.util.concurrent.Callable;
 import java.util.function.Function;
 import java.util.function.Supplier;
 import org.higherkindedj.hkt.Unit;
@@ -99,6 +100,31 @@ public interface IO<A> extends IOKind<A> {
    *     Unit}, this returns {@link Unit#INSTANCE}.
    */
   A unsafeRunSync();
+
+  /**
+   * Defers a call that may throw a checked exception. Each run calls it once. Unlike a supplier,
+   * the callable can perform operations such as reading a file without a wrapper. {@link
+   * #unsafeRunSync()} propagates the original exception without declaring it.
+   *
+   * @param callable the call to defer
+   * @param <A> the result type
+   * @return a deferred computation
+   * @throws NullPointerException if the callable is null or, at execution, returns null
+   * @since 0.7.0
+   */
+  static <A> IO<A> fromCallable(Callable<A> callable) {
+    Objects.requireNonNull(callable, "callable must not be null");
+    return IO.delay(() -> callUnchecked(callable));
+  }
+
+  @SuppressWarnings("unchecked") // T is erased, preserving the exception for IOPath handlers.
+  private static <A, T extends Throwable> A callUnchecked(Callable<A> callable) throws T {
+    try {
+      return callable.call();
+    } catch (Exception failure) {
+      throw (T) failure;
+    }
+  }
 
   /**
    * Creates an {@code IO<A>} instance that defers a computation described by the given {@link

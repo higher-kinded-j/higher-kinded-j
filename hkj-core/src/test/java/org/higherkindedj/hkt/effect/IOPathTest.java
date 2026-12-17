@@ -5,6 +5,7 @@ package org.higherkindedj.hkt.effect;
 import static org.assertj.core.api.Assertions.*;
 
 import java.io.Closeable;
+import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -47,6 +48,41 @@ class IOPathTest {
   @Nested
   @DisplayName("Factory Methods via Path")
   class FactoryMethodsTests {
+    @Test
+    @DisplayName("ioCallable defers the call and repeats it for each run")
+    void callableIsDeferred() {
+      AtomicInteger calls = new AtomicInteger();
+      IOPath<Integer> path = Path.ioCallable(calls::incrementAndGet);
+      assertThat(calls.get()).isZero();
+      assertThat(path.unsafeRun()).isEqualTo(1);
+      assertThat(path.unsafeRun()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("Checked failures reach the path and Try handlers unchanged")
+    void callablePreservesFailure() {
+      IOException failure = new IOException("missing file");
+      IOPath<String> path =
+          Path.ioCallable(
+              () -> {
+                throw failure;
+              });
+      assertThatThrownBy(path::unsafeRun).isSameAs(failure);
+      Try<String> result = path.runSafe();
+      assertThat(result.isFailure()).isTrue();
+      assertThat(result.recover(error -> error == failure ? "recovered" : "wrong").orElse("failed"))
+          .isEqualTo("recovered");
+      assertThat(path.handleError(error -> error == failure ? "handled" : "wrong").unsafeRun())
+          .isEqualTo("handled");
+    }
+
+    @Test
+    @DisplayName("fromCallable rejects a null callable immediately and a null result at execution")
+    void callableRejectsNulls() {
+      assertThatNullPointerException().isThrownBy(() -> IO.fromCallable(null));
+      IO<Object> empty = IO.fromCallable(() -> null);
+      assertThatNullPointerException().isThrownBy(empty::unsafeRunSync);
+    }
 
     @Test
     @DisplayName("Path.io() creates IOPath from supplier")

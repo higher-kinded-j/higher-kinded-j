@@ -31,19 +31,17 @@ an `IOPath` is just a description: a plan you haven't committed to yet.
 // Pure value (no effects)
 IOPath<Integer> pure = Path.ioPure(42);
 
-// Deferred effect. `Path.io` takes a `Supplier`, which cannot throw a checked
-// exception, so a throwing call is wrapped where it is made.
-IOPath<String> readFile = Path.io(() -> {
-    try {
-        return Files.readString(Paths.get("data.txt"));
-    } catch (IOException e) {
-        throw new UncheckedIOException(e);
-    }
-});
+// Read the file only when the path runs.
+IOPath<String> readFile = Path.ioCallable(() -> Files.readString(Paths.get("data.txt")));
 
 // From existing IO
 IOPath<Connection> conn = Path.ioPath(databaseIO);
 ```
+
+Use `Path.ioCallable` for a call that can throw a checked exception. Each run calls it again.
+The underlying `IO.fromCallable` passes the original exception through without a wrapper.
+The unsafe runner does not declare it, so use `runSafe()` to capture it in a `Try`
+or `handleError` to supply a fallback.
 
 An `IOPath` always gives a value. `Path.ioPure(null)` throws at the call, and a supplier or `map` function that returns null fails the path when it runs, naming that function. A step with nothing to return is `Path.ioRunnable`, which gives `Unit`. [A Task Always Gives a Value](../monads/vtask_monad.md#a-task-always-gives-a-value) sets out the rule every lazy type follows.
 
@@ -154,8 +152,7 @@ IOPath<String> content = IOPath.withResource(
 ```
 
 All three arguments to `bracket` are plain `Supplier`, `Function` and `Consumer`, so a
-resource whose acquisition, use or release throws a checked exception needs the same wrap
-the creation section shows. `bracketIO` and `withResourceIO` take a use function that
+resource whose acquisition, use or release throws a checked exception needs a wrapper. `bracketIO` and `withResourceIO` take a use function that
 returns an `IOPath`, for when the body is itself an effect. When a release or `close()`
 throws, [The bracket Pattern](advanced_topics.md#the-bracket-pattern) says which exception
 is reported.
