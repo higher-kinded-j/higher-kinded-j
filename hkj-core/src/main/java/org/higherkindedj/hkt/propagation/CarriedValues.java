@@ -56,7 +56,8 @@ final class CarriedValues {
    * @param <U> the type of the work's result
    * @return what the work gives
    * @throws Exception what the work throws, or what setting a value throws. A failure to put a
-   *     value back is added to it as suppressed, and is thrown itself when the work succeeded.
+   *     value back is added to it as suppressed, and is thrown itself when the work succeeded, or
+   *     when the work's failure keeps no suppressed exception, with that failure suppressed in it.
    */
   <U extends @Nullable Object> U around(Callable<U> work) throws Exception {
     Deque<Runnable> restores = new ArrayDeque<>(settings.size());
@@ -68,8 +69,11 @@ final class CarriedValues {
       result = work.call();
     } catch (Throwable failure) {
       Throwable restoring = restore(restores);
-      if (restoring != null) {
-        suppress(failure, restoring);
+      if (restoring != null && !suppressed(failure, restoring)) {
+        // A failure made with suppression off, such as one that carries a typed error through a
+        // scope, would drop it, so the failure to put back is thrown instead, as on success
+        suppress(restoring, failure);
+        throwIfAny(restoring);
       }
       throw failure;
     }
@@ -104,6 +108,21 @@ final class CarriedValues {
     if (secondary != primary) {
       primary.addSuppressed(secondary);
     }
+  }
+
+  // Suppresses secondary in primary, and gives whether primary holds it now: one made with
+  // suppression off ignores addSuppressed
+  private static boolean suppressed(Throwable primary, Throwable secondary) {
+    suppress(primary, secondary);
+    if (secondary == primary) {
+      return true;
+    }
+    for (Throwable held : primary.getSuppressed()) {
+      if (held == secondary) {
+        return true;
+      }
+    }
+    return false;
   }
 
   // Throws a restore's failure on as it is, whatever its type, with nothing for the caller to

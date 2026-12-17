@@ -150,8 +150,9 @@ public final class ContextPropagation {
    *
    * <p>An exception from {@code read} on the forking thread reaches the code that forks. One from
    * {@code read} or {@code write} on the fork's thread fails the fork, after the values already set
-   * are put back. One from putting a value back is added as suppressed to the task's failure, or
-   * fails the fork when the task succeeded.
+   * are put back. One from putting a value back is added as suppressed to the task's failure. It
+   * fails the fork itself when the task succeeded, or when the task's failure was made to keep no
+   * suppressed exception, and then holds that failure as suppressed.
    *
    * <p>The registry is one for the whole JVM, so a registration made for one application context
    * reaches the forks of every other until it is closed. Each call registers anew, and gives a
@@ -187,11 +188,17 @@ public final class ContextPropagation {
    * thread, and forks what it gives. The values are read once, here, so each run of the task it
    * gives sets the same objects.
    *
+   * <p>The task it gives throws what a registered thread-local's {@code read} or {@code write}
+   * throws on the running thread, before {@code task} runs, and what putting a value back throws
+   * afterwards, as {@link #registerThreadLocal(Supplier, Consumer, Runnable)} says. To tell those
+   * from the task's own failure, note in the task that it began.
+   *
    * @param task the task a subtask is to run; must not be null
    * @param <U> the type of the task's result
    * @return {@code task} itself when the calling thread has no registered key bound and holds no
    *     registered thread-local's value, or a task that binds and sets each one around it
    * @throws NullPointerException if {@code task} is null
+   * @see #carryingKeys
    */
   public static <U extends @Nullable Object> Callable<U> carrying(Callable<U> task) {
     Objects.requireNonNull(task, "task must not be null");

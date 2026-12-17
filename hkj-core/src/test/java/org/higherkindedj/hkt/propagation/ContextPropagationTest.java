@@ -19,6 +19,9 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import org.higherkindedj.hkt.context.RequestContext;
 import org.higherkindedj.hkt.context.SecurityContext;
+import org.higherkindedj.hkt.effect.Path;
+import org.higherkindedj.hkt.effect.VResultPath;
+import org.higherkindedj.hkt.either.Either;
 import org.higherkindedj.hkt.vstream.VStream;
 import org.higherkindedj.hkt.vstream.VStreamPar;
 import org.higherkindedj.hkt.vtask.Par;
@@ -350,6 +353,45 @@ class ContextPropagationTest {
                     assertThat(e.getSuppressed())
                         .singleElement()
                         .satisfies(s -> assertThat(s).hasMessage("cannot clear second")));
+      }
+    }
+
+    @Test
+    @DisplayName(
+        "a value that cannot be put back is thrown in place of a failure that keeps no suppressed"
+            + " exception, and holds that failure")
+    void aValueThatCannotBePutBackReplacesAFailureWithoutSuppression() {
+      RuntimeException withoutSuppression =
+          new RuntimeException("task failed", null, false, false) {};
+      try (ContextPropagation.Registration _ = unclearable("first")) {
+        Callable<String> failing =
+            ContextPropagation.carrying(
+                () -> {
+                  throw withoutSuppression;
+                });
+
+        assertThatThrownBy(() -> onAThreadOfItsOwn(failing))
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessage("cannot clear first")
+            .satisfies(e -> assertThat(e.getSuppressed()).containsExactly(withoutSuppression));
+      }
+    }
+
+    @Test
+    @DisplayName(
+        "a value that cannot be put back fails a forked VResultPath that ends in a Left, as one"
+            + " that ends in a Right")
+    void aValueThatCannotBePutBackFailsALeft() {
+      try (ContextPropagation.Registration _ = unclearable("first")) {
+        VResultPath<String, List<String>> lefts =
+            VResultPath.allSucceed(
+                List.of(
+                    Path.vresult(VTask.succeed(Either.left("typed"))),
+                    Path.vresult(VTask.succeed(Either.left("typed")))));
+
+        assertThatThrownBy(lefts::unsafeRun)
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessage("cannot clear first");
       }
     }
 
