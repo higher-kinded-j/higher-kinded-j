@@ -14,6 +14,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Supplier;
+import org.higherkindedj.hkt.context.RequestContext;
 import org.higherkindedj.hkt.propagation.ContextPropagation;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
@@ -40,7 +41,9 @@ class RequestKeysTest {
   }
 
   @Test
-  @DisplayName("not at all when the context cannot be set: what runs in its place is given why")
+  @DisplayName(
+      "not at all when a thread-local cannot be set: what runs in its place is given why, and"
+          + " has the request's keys")
   void inPlaceWhenTheContextCannotBeSet() throws InterruptedException {
     try (ContextPropagation.Registration _ = registered(true, false)) {
       Runnable answering =
@@ -48,20 +51,24 @@ class RequestKeysTest {
               () -> RequestKeys.answering(() -> calls.add("step " + local.get()), this::fallback));
 
       assertThat(runOnAThreadOfItsOwn(answering)).isNull();
-      assertThat(calls).containsExactly("fallback cannot set req-7");
+      assertThat(calls).containsExactly("fallback cannot set req-7 under trace-7");
     }
   }
 
   @Test
-  @DisplayName("without the context, in the one-argument form, when the context cannot be set")
-  void withoutTheContext() throws InterruptedException {
+  @DisplayName(
+      "with the request's keys alone, in the one-argument form, when a thread-local cannot be set")
+  void withTheKeysAlone() throws InterruptedException {
     try (ContextPropagation.Registration _ = registered(true, false);
         CapturedLog log = CapturedLog.of(RequestKeys.class)) {
       Runnable answering =
-          capturedHolding(() -> RequestKeys.answering(() -> calls.add("step " + local.get())));
+          capturedHolding(
+              () ->
+                  RequestKeys.answering(
+                      () -> calls.add("step " + local.get() + " under " + traceId())));
 
       assertThat(runOnAThreadOfItsOwn(answering)).isNull();
-      assertThat(calls).containsExactly("step null");
+      assertThat(calls).containsExactly("step null under trace-7");
       assertThat(log.events())
           .extracting(ILoggingEvent::getLevel, ILoggingEvent::getFormattedMessage)
           .containsExactly(
@@ -81,6 +88,26 @@ class RequestKeysTest {
       assertThat(runOnAThreadOfItsOwn(failing)).isSameAs(runtime);
       assertThat(runOnAThreadOfItsOwn(failingHard)).isSameAs(error);
       assertThat(calls).containsExactly("step", "step");
+    }
+  }
+
+  @Test
+  @DisplayName("and a failure of what runs in its place is thrown on as it is")
+  void aFailureInItsPlaceIsThrownOn() throws InterruptedException {
+    IllegalStateException runtime = new IllegalStateException("fallback failed");
+    try (ContextPropagation.Registration _ = registered(true, false)) {
+      Runnable answering =
+          capturedHolding(
+              () ->
+                  RequestKeys.answering(
+                      () -> calls.add("step"),
+                      failure -> {
+                        calls.add("fallback");
+                        throw runtime;
+                      }));
+
+      assertThat(runOnAThreadOfItsOwn(answering)).isSameAs(runtime);
+      assertThat(calls).containsExactly("fallback");
     }
   }
 
@@ -137,18 +164,22 @@ class RequestKeysTest {
         });
   }
 
-  // Captures the step as the request's thread would, holding req-7
+  // Captures the step as the request's thread would, holding req-7 with trace-7 bound
   private Runnable capturedHolding(Supplier<Runnable> capture) {
     local.set("req-7");
     try {
-      return capture.get();
+      return ScopedValue.where(RequestContext.TRACE_ID, "trace-7").call(capture::get);
     } finally {
       local.remove();
     }
   }
 
   private void fallback(Throwable failure) {
-    calls.add("fallback " + failure.getMessage());
+    calls.add("fallback " + failure.getMessage() + " under " + traceId());
+  }
+
+  private static String traceId() {
+    return RequestContext.TRACE_ID.orElse("no trace");
   }
 
   private Runnable failingWith(Throwable failure) {

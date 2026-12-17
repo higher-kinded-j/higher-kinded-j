@@ -154,6 +154,22 @@ class ContextPropagationTest {
         .hasMessage("task must not be null");
   }
 
+  @Test
+  @DisplayName("carryingKeys gives the task itself when no registered key is bound")
+  void carryingKeysNothingGivesTheTask() {
+    Callable<String> task = () -> "a";
+
+    assertThat(ContextPropagation.carryingKeys(task)).isSameAs(task);
+  }
+
+  @Test
+  @DisplayName("carryingKeys refuses a null task by name")
+  void carryingKeysRefusesNull() {
+    assertThatThrownBy(() -> ContextPropagation.carryingKeys(null))
+        .isInstanceOf(NullPointerException.class)
+        .hasMessage("task must not be null");
+  }
+
   @Nested
   @DisplayName("a registered thread-local")
   class ThreadLocals {
@@ -241,6 +257,30 @@ class ContextPropagationTest {
         }
 
         assertThat(onAThreadOfItsOwn(carried)).isEqualTo("req-7 forked");
+      }
+    }
+
+    @Test
+    @DisplayName("is not set by carryingKeys, which binds the keys alone")
+    void notSetByCarryingKeys() throws Exception {
+      List<String> calls = Collections.synchronizedList(new ArrayList<>());
+      try (ContextPropagation.Registration _ = ContextPropagation.registerThreadLocal(local);
+          ContextPropagation.Registration _ = logging("written", calls)) {
+        local.set("forked");
+        Callable<String> carried;
+        try {
+          carried =
+              ScopedValue.where(RequestContext.TRACE_ID, "req-7")
+                  .call(
+                      () ->
+                          ContextPropagation.carryingKeys(
+                              () -> RequestContext.TRACE_ID.get() + " " + local.get()));
+        } finally {
+          local.remove();
+        }
+
+        assertThat(onAThreadOfItsOwn(carried)).isEqualTo("req-7 null");
+        assertThat(calls).isEmpty();
       }
     }
 

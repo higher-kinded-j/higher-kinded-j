@@ -195,17 +195,42 @@ public final class ContextPropagation {
    */
   public static <U extends @Nullable Object> Callable<U> carrying(Callable<U> task) {
     Objects.requireNonNull(task, "task must not be null");
+    ScopedValue.Carrier carrier = boundKeys();
+    CarriedValues values = CarriedValues.read(THREAD_LOCALS.get());
+    // The values are set inside the bindings, so a write or a clear sees the keys, as on an engine
+    // whose subtasks inherit the bindings
+    Callable<U> valued = values == null ? task : () -> values.around(task);
+    return carrier == null ? valued : bindingAround(carrier, valued);
+  }
+
+  /**
+   * Gives a task that runs {@code task} with every registered key bound as the calling thread has
+   * it bound now, and sets no registered thread-local. Binding a key cannot fail, where setting a
+   * thread-local can, so this suits work that must run even when {@link #carrying} would fail it,
+   * such as the answer to a request whose thread-locals could not be set on the answering thread.
+   * An engine forks what {@link #carrying} gives, not this.
+   *
+   * @param task the task to run on another thread; must not be null
+   * @param <U> the type of the task's result
+   * @return {@code task} itself when the calling thread has no registered key bound, or a task that
+   *     binds each one around it
+   * @throws NullPointerException if {@code task} is null
+   */
+  public static <U extends @Nullable Object> Callable<U> carryingKeys(Callable<U> task) {
+    Objects.requireNonNull(task, "task must not be null");
+    ScopedValue.Carrier carrier = boundKeys();
+    return carrier == null ? task : bindingAround(carrier, task);
+  }
+
+  // The bindings of the registered keys the calling thread has bound, or null when it has none
+  private static ScopedValue.@Nullable Carrier boundKeys() {
     ScopedValue.Carrier carrier = null;
     for (ScopedValue<?> key : KEYS.get()) {
       if (key.isBound()) {
         carrier = bound(carrier, key);
       }
     }
-    CarriedValues values = CarriedValues.read(THREAD_LOCALS.get());
-    // The values are set inside the bindings, so a write or a clear sees the keys, as on an engine
-    // whose subtasks inherit the bindings
-    Callable<U> valued = values == null ? task : () -> values.around(task);
-    return carrier == null ? valued : bindingAround(carrier, valued);
+    return carrier;
   }
 
   private static <V> ScopedValue.Carrier bound(

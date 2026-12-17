@@ -353,8 +353,9 @@ public class VStreamPathReturnValueHandler
                 });
     // Taken here, before the request goes async. Should the request's context not be set on the
     // stream's thread, the controller's stream must not run without it, so a stream that fails at
-    // once runs in its place, which answers the request as a stream failing at its first pull does
-    // and logs the failure. A status without a body is answered without pulling a stream, so the
+    // once runs in its place, with the request's keys alone, which answers the request as a stream
+    // failing at its first pull does and logs the failure. A status without a body is answered
+    // without pulling a stream, so the
     // failure is logged here, as nothing else reports it.
     Runnable starting =
         RequestKeys.answering(

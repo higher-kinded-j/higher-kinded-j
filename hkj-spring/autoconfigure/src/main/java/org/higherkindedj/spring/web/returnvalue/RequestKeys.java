@@ -3,8 +3,10 @@
 package org.higherkindedj.spring.web.returnvalue;
 
 import java.lang.reflect.UndeclaredThrowableException;
+import java.util.Objects;
 import java.util.concurrent.Callable;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import org.higherkindedj.hkt.propagation.ContextPropagation;
 import org.higherkindedj.hkt.vtask.VTask;
@@ -54,9 +56,9 @@ final class RequestKeys {
   /**
    * Gives a step that answers the request, such as writing the response or its timeout, to run with
    * the request's registered keys and thread-locals, as {@link #carriedInto} does. Should a
-   * registered thread-local fail to be set, the failure is logged and the step runs without them,
-   * since the request must be answered either way. The step's own failure, and a failure to put a
-   * value back, are handled as {@link #answering(Runnable, Consumer)} says. Call this on the
+   * registered thread-local fail to be set, the failure is logged and the step runs with the keys
+   * alone, since the request must be answered either way. The step's own failure, and a failure to
+   * put a value back, are handled as {@link #answering(Runnable, Consumer)} says. Call this on the
    * request's thread, and run what it gives once.
    *
    * @param step the step that answers the request
@@ -73,14 +75,15 @@ final class RequestKeys {
 
   /**
    * Gives a step to run with the request's registered keys and thread-locals, and what to run in
-   * its place should a registered thread-local fail to be set. Call this on the request's thread,
-   * and run what it gives once.
+   * its place, with the keys alone, should a registered thread-local fail to be set. Call this on
+   * the request's thread, and run what it gives once.
    *
-   * <p>The step runs at most once. A failure of its own is thrown on. A failure to put a value back
-   * once it has run is logged, since the request has been answered by then.
+   * <p>The step runs at most once. A failure of its own, or of what runs in its place, is thrown
+   * on. A failure to put a value back once the step has run is logged, since the request has been
+   * answered by then.
    *
    * @param step the step that answers the request
-   * @param withoutContext what to run, given the failure, when the context cannot be set
+   * @param withoutContext what to run, given the failure, when the thread-locals cannot be set
    * @return the step, to run on another thread
    */
   static Runnable answering(Runnable step, Consumer<? super Throwable> withoutContext) {
@@ -94,24 +97,45 @@ final class RequestKeys {
               ran.set(true);
               return null;
             });
+    // What runs in the step's place keeps the keys, since binding a key cannot fail as setting a
+    // thread-local can. It is given the failure set here just before it runs
+    AtomicReference<@Nullable Throwable> notSet = new AtomicReference<>();
+    Callable<@Nullable Void> keysAlone =
+        ContextPropagation.carryingKeys(
+            () -> {
+              withoutContext.accept(Objects.requireNonNull(notSet.get()));
+              return null;
+            });
     return () -> {
       try {
         carried.call();
       } catch (Throwable failure) {
         if (!began.get()) {
-          withoutContext.accept(failure);
+          notSet.set(failure);
+          try {
+            keysAlone.call();
+          } catch (Throwable fallbackFailure) {
+            throwOn(fallbackFailure);
+          }
         } else if (ran.get()) {
           log.warn(
               "Could not put back the request's context after a step that answers it", failure);
-        } else if (failure instanceof Error error) {
-          throw error;
-        } else if (failure instanceof RuntimeException runtime) {
-          throw runtime;
         } else {
-          // A Runnable throws a checked exception only sneakily
-          throw new UndeclaredThrowableException(failure);
+          throwOn(failure);
         }
       }
     };
+  }
+
+  // Throws a failure from a Runnable on as it is, or wrapped when it is checked, which a Runnable
+  // throws only sneakily
+  private static void throwOn(Throwable failure) {
+    if (failure instanceof Error error) {
+      throw error;
+    }
+    if (failure instanceof RuntimeException runtime) {
+      throw runtime;
+    }
+    throw new UndeclaredThrowableException(failure);
   }
 }

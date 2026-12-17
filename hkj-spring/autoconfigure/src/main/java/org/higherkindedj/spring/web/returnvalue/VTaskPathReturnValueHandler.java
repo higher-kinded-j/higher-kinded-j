@@ -254,8 +254,8 @@ public class VTaskPathReturnValueHandler
           }
         };
     // The thread that settles the future writes the response, and a serialiser or a declared status
-    // may read a key. The future has settled by then, so write runs at once, inside the bindings,
-    // or without them should they fail to be set.
+    // may read a key. The future has settled by then, so write runs at once, with the request's
+    // context, or with its keys alone should a registered thread-local fail to be set.
     Runnable writing =
         RequestKeys.answering(() -> Objects.requireNonNull(started.get()).whenComplete(write));
 
