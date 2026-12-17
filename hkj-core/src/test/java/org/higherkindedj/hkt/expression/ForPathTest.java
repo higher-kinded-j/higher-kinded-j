@@ -243,6 +243,17 @@ class ForPathTest {
   class EitherPathTests {
 
     @Test
+    @DisplayName("A source that fails with one variant starts a comprehension on the wider error")
+    void sourceWidensWithAWitness() {
+      EitherPath<AppError, String> result =
+          ForPath.<AppError, String>from(Path.<NotFound, String>right("user-1"))
+              .from(_ -> Path.<Denied, Integer>left(new Denied("no")))
+              .yield((id, level) -> id + level);
+
+      assertEquals(Either.left(new Denied("no")), result.run());
+    }
+
+    @Test
     @DisplayName("should chain generators on Right")
     void chainsGeneratorsOnRight() {
       EitherPath<String, Integer> result =

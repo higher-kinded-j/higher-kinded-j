@@ -227,6 +227,10 @@ only an exception the task itself throws escapes. `.run()` gives the lazy `VTask
 `.toEitherPath()` runs it into an `EitherPath`, and `.toVTaskPath(errorToException)` moves a `Left`
 onto the exception channel.
 
+Combine: `zipWith` runs two paths one after the other, unlike `VTaskPath.zipWith`. To run
+independent calls at once, use `ForPath.par(a, b)` (see ForPath Comprehensions below); for one call
+per list element, `VResultPath.allSucceed(paths)`.
+
 **Resilience is now on the path itself**: `.withCircuitBreaker(...)`, `.withRetry(...)`,
 `.withBulkhead(...)`, `.withTimeout(...)`, chained innermost first. On `VResultPath` it is
 railway-aware: a `Left` is never retried and never trips the breaker, because a business rejection
@@ -425,9 +429,14 @@ After the first binding, `.from()` receives the accumulated bindings as a `Tuple
 | `TryPath<A>` | `ForPath.from(tryPath)` | No |
 | `IOPath<A>` | `ForPath.from(ioPath)` | No |
 | `VTaskPath<A>` | `ForPath.from(vtaskPath)` | No |
+| `VResultPath<E, A>` | `ForPath.from(vresultPath)` | No |
 | `NonDetPath<A>` | `ForPath.from(nonDetPath)` | Yes |
 
 Operations: `.from()` (bind/flatMap), `.let()` (pure value), `.when()` (guard/filter), `.yield()` (final transform).
+
+`ForPath.par(a, b)` declares two independent paths. On `VTaskPath` and `VResultPath` it runs them at
+once, on virtual threads, and the first failure cancels the other; `VResultPath.zipWith` runs them
+one after the other. On the other path types `par` combines them in order.
 
 ---
 

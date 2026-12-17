@@ -1,6 +1,6 @@
 # ForPath Parallel Composition
 
-Sequential comprehensions with `.from()` force each step to wait for the previous one, even when two computations don't depend on each other. If you're fetching a user profile and loading application config, there's no reason the config call should wait for the profile to finish. The `par()` combinator lets you declare this independence explicitly, and for `VTaskPath`, that declaration translates into genuine concurrent execution on virtual threads.
+Sequential comprehensions with `.from()` force each step to wait for the previous one, even when two computations don't depend on each other. If you're fetching a user profile and loading application config, there's no reason the config call should wait for the profile to finish. The `par()` combinator lets you declare this independence explicitly, and for `VTaskPath` and `VResultPath`, that declaration translates into genuine concurrent execution on virtual threads.
 
 ## Combining Independent Values
 
@@ -36,7 +36,7 @@ MaybePath<String> result =
 
 ## VTaskPath: True Parallel Execution
 
-This is where `par()` really shines. For `VTaskPath`, it uses `Par.map2`/`Par.map3` under the hood, which forks each onto a virtual thread. Independent computations genuinely execute concurrently, so the total time is the *maximum* of the individual times rather than the *sum*:
+This is where `par()` really shines. For `VTaskPath`, it runs through [`Par`](../monads/vtask_monad.md#parallel-composition-with-par), which forks each onto a virtual thread. Independent computations genuinely execute concurrently, so the total time is the *maximum* of the individual times rather than the *sum*:
 
 <!-- verify -->
 ```java
@@ -51,6 +51,27 @@ String response = result.run().run();
 ```
 
 For two 50ms API calls, this means ~50ms total instead of ~100ms sequential.
+
+The first failure cancels the other paths, and `par()` ends once they have stopped. A forked path sees the caller's bindings of [registered `ScopedValue` keys](../monads/context_scoped.md#a-key-of-your-own), and no plain `ThreadLocal`. Bind a path that needs the calling thread with `.from()`.
+
+## VResultPath: Typed Errors, Run at Once {#vresultpath-typed-errors-run-at-once}
+
+`VResultPath` runs `par()` the same way, and keeps its typed errors. The first failure to arrive cancels the other paths. A `Left` becomes the result; a thrown exception fails the path, and `unsafeRun()` throws it:
+
+<!-- verify -->
+```java
+VResultPath<String, String> response =
+    ForPath.par(
+            Path.vresultDefer(() -> fetchUser(userId)),   // virtual thread 1
+            Path.vresultDefer(() -> fetchConfig()))       // virtual thread 2
+        .yield((user, config) -> buildResponse(user, config));
+
+// the combined response, or the first Left a fetch returned;
+// a thrown exception escapes unsafeRun()
+Either<String, String> result = response.unsafeRun();
+```
+
+When both fail, which failure arrives first depends on timing. `zipWith` runs the same two paths one after the other, and stops at the first `Left`.
 
 ## IOPath and IdPath
 
@@ -92,7 +113,8 @@ MaybePath<String> result =
 
 | Path Type | Behaviour |
 |-----------|-----------|
-| `VTaskPath` | True concurrency via `Par.map2`/`Par.map3` on virtual threads |
+| `VTaskPath` | True concurrency on virtual threads, whether `par()` opens the comprehension or comes later; the first failure cancels the others |
+| `VResultPath` | The same, with the first `Left` as the result |
 | `IOPath` | Sequential (applicative, not parallel) |
 | `MaybePath`, `OptionalPath` | Sequential; short-circuits on Nothing/empty |
 | `EitherPath`, `TryPath` | Sequential; short-circuits on Left/Failure |

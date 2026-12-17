@@ -20,7 +20,7 @@ ForPath.par(pathA, pathB) → Steps2 → .let() / .from() / .yield()
 ForPath.par(pathA, pathB, pathC) → Steps3 → .let() / .from() / .yield()
 ```
 
-For `VTaskPath`, `par()` forks each step onto a virtual thread, achieving true concurrency. For other Path types, execution is sequential but the code documents the dependency structure of your workflow.
+For `VTaskPath` and `VResultPath`, `par()` forks each step onto a virtual thread, achieving true concurrency. For other Path types, execution is sequential but the code documents the dependency structure of your workflow.
 
 ~~~admonish tip title="Read First"
 Before starting this tutorial, read the [ForPath Comprehension](../../effect/forpath_comprehension.md) chapter, particularly the [ForPath Parallel Composition](../../effect/forpath_par.md) section.
@@ -43,7 +43,7 @@ Master parallel composition across multiple Path types, from simple value combin
 - Chaining `.let()` after `par()`
 - Comparing `par()` (applicative) vs `from()` (monadic) semantics
 
-**Key insight**: `par()` expresses *independence*, not necessarily *concurrency*. The same code works across all Path types, but only VTaskPath delivers true parallel execution. This separation of intent from implementation lets you write correct, clear code regardless of the underlying execution model.
+**Key insight**: `par()` expresses *independence*, not necessarily *concurrency*. The same code works across all Path types, but only VTaskPath and VResultPath deliver true parallel execution. This separation of intent from implementation lets you write correct, clear code regardless of the underlying execution model.
 
 **Links to documentation**: [ForPath Comprehension](../../effect/forpath_comprehension.md)
 

@@ -652,6 +652,72 @@ class ForComprehensionGeneratorTest {
     }
 
     @Test
+    @DisplayName("VResultPathSteps holds its path, so no Kind type appears in its methods")
+    void vresultPathStepsHoldThePath() throws IOException {
+      Compilation compilation = compile(packageInfoSource());
+      String source =
+          getGeneratedSource(compilation, "org.higherkindedj.hkt.expression.VResultPathSteps2");
+
+      assertThat(source).contains("public final class VResultPathSteps2<E, A, B> {");
+      assertThat(source).contains("private final VResultPath<E, Tuple2<A, B>> computation;");
+      assertThat(source)
+          .contains("Function<Tuple2<A, B>, ? extends VResultPath<? extends E, C>> next)");
+      assertThat(source)
+          .contains(
+              "t -> ForPath.<E, C>vresultStep(next.apply(t)).map(c -> Tuple.of(t._1(), t._2(),"
+                  + " c)));");
+      assertThat(source).contains("computation.map(t -> Tuple.of(t._1(), t._2(), f.apply(t)));");
+      assertThat(source).contains("public <R> VResultPath<E, R> yield(BiFunction<A, B, R> f) {");
+      assertThat(source).doesNotContain("Kind<");
+      assertThat(source).doesNotContain("traverse(");
+      assertThat(source).doesNotContain("sequence(");
+      assertThat(source).doesNotContain("when(");
+    }
+
+    @Test
+    @DisplayName("VResultPathSteps par() runs its paths at once, through ForPath.parallel")
+    void vresultPathStepsParRunsAtOnce() throws IOException {
+      Compilation compilation = compile(packageInfoSource());
+      String source =
+          getGeneratedSource(compilation, "org.higherkindedj.hkt.expression.VResultPathSteps2");
+
+      assertThat(source).contains("ForPath.<E, C, D, Tuple4<A, B, C, D>>parallel(");
+      assertThat(source).contains("ForPath.<E, C, D, F, Tuple5<A, B, C, D, F>>parallel(");
+      assertThat(source).contains("ForPath.<E, C, D, F, G, Tuple6<A, B, C, D, F, G>>parallel(");
+      assertThat(source)
+          .contains("(r1, r2, r3, r4) -> Tuple.of(t._1(), t._2(), r1, r2, r3, r4)));");
+    }
+
+    @Test
+    @DisplayName("VTaskPathSteps par() runs its paths at once, through Par")
+    void vtaskPathStepsParRunsAtOnce() throws IOException {
+      Compilation compilation = compile(packageInfoSource());
+      String source =
+          getGeneratedSource(compilation, "org.higherkindedj.hkt.expression.VTaskPathSteps2");
+
+      assertThat(source).contains("t -> VTaskKindHelper.VTASK.widen(Par.map2(");
+      assertThat(source).contains("t -> VTaskKindHelper.VTASK.widen(Par.map3(");
+      assertThat(source).contains("t -> VTaskKindHelper.VTASK.widen(Par.map4(");
+      assertThat(source).contains("import org.higherkindedj.hkt.vtask.Par;");
+      assertThat(source).contains("f1.apply(t).run(),");
+      assertThat(source).contains("(r1, r2) -> Tuple.of(t._1(), t._2(), r1, r2))),");
+      assertThat(source).doesNotContain("MONAD.map2(");
+    }
+
+    @Test
+    @DisplayName("The last VResultPathSteps yields, and has no from() or let()")
+    void lastVResultPathStepsOnlyYields() throws IOException {
+      Compilation compilation = compile(packageInfoSource());
+      String source =
+          getGeneratedSource(compilation, "org.higherkindedj.hkt.expression.VResultPathSteps8");
+
+      assertThat(source).doesNotContain(" from(");
+      assertThat(source).doesNotContain(" let(");
+      assertThat(source).contains("yield(Function8<A, B, C, D, F, G, H, I, R> f)");
+      assertThat(source).contains("yield(Function<Tuple8<A, B, C, D, F, G, H, I>, R> f)");
+    }
+
+    @Test
     @DisplayName("IdPathSteps should be generated")
     void idPathStepsGenerated() throws IOException {
       Compilation compilation = compile(packageInfoSource());
@@ -872,11 +938,11 @@ class ForComprehensionGeneratorTest {
     }
 
     @Test
-    @DisplayName("All 10 path types should generate steps for each arity")
+    @DisplayName("All 11 path types should generate steps for each arity")
     void allPathTypesGenerateSteps() throws IOException {
       Compilation compilation = compile(packageInfoSource());
 
-      // All 10 path types should generate steps from arity 2 through 8
+      // All 11 path types should generate steps from arity 2 through 8
       String[] prefixes = {
         "MaybePathSteps",
         "OptionalPathSteps",
@@ -884,6 +950,7 @@ class ForComprehensionGeneratorTest {
         "TryPathSteps",
         "IOPathSteps",
         "VTaskPathSteps",
+        "VResultPathSteps",
         "IdPathSteps",
         "NonDetPathSteps",
         "FreePathSteps",
