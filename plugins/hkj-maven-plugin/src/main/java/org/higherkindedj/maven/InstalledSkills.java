@@ -50,24 +50,24 @@ final class InstalledSkills {
   }
 
   /**
-   * The directory a build installs the skills into: {@code .claude/skills} at the root of the
-   * build. That is the directory Maven names the multi-module project directory: the one holding
-   * {@code .mvn}, or else that of the POM Maven starts from. Failing that, it is the top-level
-   * project's, and failing that {@code fallback}'s.
+   * The directory a build installs the skills into for {@code folder}, such as {@code
+   * .claude/skills}: that folder at the root of the build. The root is the directory Maven names
+   * the multi-module project directory: the one holding {@code .mvn}, or else that of the POM Maven
+   * starts from. Failing that, it is the top-level project's, and failing that {@code fallback}'s.
    */
-  static Path directory(MavenSession session, File fallback) {
+  static Path directory(MavenSession session, File fallback, String folder) {
     File root =
         Optional.ofNullable(session.getRequest().getMultiModuleProjectDirectory())
             .or(
                 () ->
                     Optional.ofNullable(session.getTopLevelProject()).map(MavenProject::getBasedir))
             .orElse(fallback);
-    return skillsIn(root);
+    return skillsIn(root, folder);
   }
 
-  /** The {@code .claude/skills} directory in {@code dir}. */
-  static Path skillsIn(File dir) {
-    return dir.toPath().toAbsolutePath().normalize().resolve(".claude").resolve("skills");
+  /** The skills {@code folder}, such as {@code .claude/skills}, in {@code dir}. */
+  static Path skillsIn(File dir, String folder) {
+    return dir.toPath().toAbsolutePath().resolve(folder).normalize();
   }
 
   /**
@@ -182,13 +182,13 @@ final class InstalledSkills {
   static String message(Notice notice, String release, Path dir) {
     return switch (notice) {
       case Notice.OtherRelease(String stamped) ->
-          ("The HKJ Claude Code skills in %s describe Higher-Kinded-J %s, but this build's HKJ"
+          ("The HKJ skills in %s describe Higher-Kinded-J %s, but this build's HKJ"
                   + " plugin is %s. Run mvn hkj:install-skills from the top of the build to install"
                   + " the %s skills%s. With <skills>true</skills> in the plugin's configuration, a"
                   + " build installs them before it compiles.")
               .formatted(dir, stamped, release, release, unlessMovingTo(stamped, release));
       case Notice.Unstamped() ->
-          ("The HKJ Claude Code skills in %s do not say which Higher-Kinded-J release they"
+          ("The HKJ skills in %s do not say which Higher-Kinded-J release they"
                   + " describe, so they may not match this build's HKJ plugin, %s. Run mvn"
                   + " hkj:install-skills from the top of the build to install the %s skills.")
               .formatted(dir, release, release);
@@ -225,12 +225,37 @@ final class InstalledSkills {
   }
 
   /**
+   * The text telling a build that the HKJ skills in {@code dir}, the root's {@code .claude/skills},
+   * stamped with another release or none, are a copy it no longer updates, since its {@code
+   * <skillsDirs>} names other folders.
+   */
+  static String droppedCopy(Path dir) {
+    return ("The HKJ skills in %s are a copy this build no longer updates, since <skillsDirs> in the"
+            + " hkj-maven-plugin's configuration names other folders. Add"
+            + " <skillsDir>%s</skillsDir> to keep them up to date, or remove the hkj-* directories"
+            + " in %s.")
+        .formatted(dir, HKJConfiguration.DEFAULT_SKILLS_DIRS.getFirst(), dir);
+  }
+
+  /**
+   * The text telling a project that the HKJ skills in its own {@code dir}, a {@code .claude/skills}
+   * the build no longer installs into anywhere, stamped with another release or none, are a copy
+   * nothing updates.
+   */
+  static String leftCopy(Path dir) {
+    return ("The HKJ skills in %s are a copy this build no longer updates, since <skillsDirs> in the"
+            + " hkj-maven-plugin's configuration names other folders. Remove the hkj-* directories"
+            + " in %s.")
+        .formatted(dir, dir);
+  }
+
+  /**
    * The text telling a project that the HKJ skills in its own {@code dir}, stamped with another
    * release or none, are a copy the build no longer updates, since the plugin installs them at the
    * root of the build.
    */
   static String strayCopy(Path dir) {
-    return ("The HKJ Claude Code skills in %s are a copy this build no longer updates: the HKJ"
+    return ("The HKJ skills in %s are a copy this build no longer updates: the HKJ"
             + " plugin installs them at the root of the build. Run mvn hkj:install-skills from the"
             + " top of the build to install them there if it holds none, then remove the hkj-*"
             + " directories in %s.")

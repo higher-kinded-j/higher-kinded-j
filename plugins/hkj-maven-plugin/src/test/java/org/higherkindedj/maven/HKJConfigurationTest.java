@@ -196,6 +196,56 @@ class HKJConfigurationTest {
     }
 
     @Test
+    @DisplayName("installs the skills into .claude/skills when skillsDirs is left out")
+    void skillsDirs_defaultToClaudeSkills() {
+      plugin.setConfiguration(new Xpp3Dom("configuration"));
+
+      assertThat(HKJConfiguration.fromPlugin(plugin).skillsDirs())
+          .containsExactly(".claude/skills");
+    }
+
+    @Test
+    @DisplayName("reads each folder skillsDirs names, once, whatever its element is called")
+    void readsSkillsDirs() {
+      Xpp3Dom config = new Xpp3Dom("configuration");
+      Xpp3Dom dirs = new Xpp3Dom("skillsDirs");
+      addChild(dirs, "skillsDir", ".claude/skills");
+      addChild(dirs, "skillsDir", " .agents/skills ");
+      addChild(dirs, "folder", ".agents/skills");
+      config.addChild(dirs);
+      plugin.setConfiguration(config);
+
+      assertThat(HKJConfiguration.fromPlugin(plugin).skillsDirs())
+          .containsExactly(".claude/skills", ".agents/skills");
+    }
+
+    @Test
+    @DisplayName("reads skillsDirs given as comma-separated text, each in a normal form")
+    void readsCommaSeparatedSkillsDirs() {
+      Xpp3Dom config = new Xpp3Dom("configuration");
+      addChild(config, "skillsDirs", "./.claude/skills/, .agents/skills");
+      plugin.setConfiguration(config);
+
+      assertThat(HKJConfiguration.fromPlugin(plugin).skillsDirs())
+          .containsExactly(".claude/skills", ".agents/skills");
+    }
+
+    @Test
+    @DisplayName("refuses a skillsDirs that names no folder")
+    void refusesEmptySkillsDirs() {
+      Xpp3Dom config = new Xpp3Dom("configuration");
+      Xpp3Dom dirs = new Xpp3Dom("skillsDirs");
+      addChild(dirs, "skillsDir", " ");
+      config.addChild(dirs);
+      plugin.setConfiguration(config);
+
+      assertThatThrownBy(() -> HKJConfiguration.fromPlugin(plugin))
+          .isInstanceOf(IllegalStateException.class)
+          .hasMessageContaining("<skillsDirs>")
+          .hasMessageContaining("names no folder");
+    }
+
+    @Test
     @DisplayName("reads skills enabled")
     void readsSkillsEnabled() {
       Xpp3Dom config = new Xpp3Dom("configuration");

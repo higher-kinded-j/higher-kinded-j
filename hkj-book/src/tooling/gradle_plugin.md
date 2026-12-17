@@ -75,7 +75,8 @@ hkj {
     version = "LATEST_VERSION"       // HKJ library version (default: plugin version)
     preview = false          // run Par and Scope on JDK 25's preview StructuredTaskScope (default: false)
     spring = false           // add the starter and the @HkjHttpClient processor (default: false)
-    skills = false           // install Claude Code skills (default: false)
+    skills = false           // install the HKJ skills (default: false)
+    skillsDirs = [".claude/skills"]  // the folders the skills go into (default: .claude/skills); listOf(...) in build.gradle.kts
     checks {
         pathTypeMismatch = true   // add the HKJ compile-time checker (default: true)
     }
@@ -89,7 +90,8 @@ hkj {
 | `version` | Plugin version | Version of HKJ libraries to use |
 | `preview` | `false` | When `true`, adds `hkj-structured-jdk25` to `implementation` and `--enable-preview` to compile, test, exec, and javadoc tasks, with the `--release` javadoc needs beside it. The build must then compile with JDK 25 |
 | `spring` | `false` | Adds `hkj-spring-boot-starter` to `implementation`, and the `@HkjHttpClient` processor to every annotation processor configuration |
-| `skills` | `false` | Installs Claude Code skills into `.claude/skills/` at the root of the build, before `classes` |
+| `skills` | `false` | Installs the HKJ skills into each folder `skillsDirs` names, at the root of the build, before `classes` |
+| `skillsDirs` | `[".claude/skills"]` | The folders the skills go into, relative to the root of the build. Add `.agents/skills` for Codex, Gemini CLI or Antigravity, as [Skills for Other Coding Agents](claude_code_skills.md#other-agents) says. Assign the whole list, since `add` replaces the default. A list that names no folder fails the build |
 | `checks.pathTypeMismatch` | `true` | Adds the HKJ compile-time checker, whose [checks](compile_checks.md) explain a rejected chain step and report mistakes javac accepts |
 
 With default settings, the plugin adds:
@@ -125,7 +127,7 @@ This adds `hkj-spring-boot-starter` to the `implementation` configuration, which
 
 ## Claude Code Skills
 
-Install eight Claude Code skills that provide contextual, in-editor guidance for HKJ:
+Install the eight HKJ skills, which give Claude Code and other coding agents contextual guidance for HKJ:
 
 ```gradle
 hkj {
@@ -133,7 +135,7 @@ hkj {
 }
 ```
 
-This installs them into `.claude/skills/` at the root of the build before each project's `classes`, one copy however many projects apply the plugin, as [Installing Skills](claude_code_skills.md#gradle) says. You can also run the task manually:
+This installs them into `.claude/skills/` at the root of the build before each project's `classes`, one copy however many projects apply the plugin, as [Installing Skills](claude_code_skills.md#gradle) says. `skillsDirs` names other folders for other coding agents. You can also run the task manually:
 
 ```bash
 ./gradlew hkjInstallSkills
@@ -245,7 +247,10 @@ The plugin automatically adds `hkj-core`, annotation processors and compile-time
     <version>LATEST_VERSION</version>   <!-- HKJ library version (default: plugin version) -->
     <preview>false</preview>             <!-- run Par and Scope on JDK 25's preview StructuredTaskScope (default: false) -->
     <spring>false</spring>               <!-- add hkj-spring-boot-starter and the @HkjHttpClient processor (default: false) -->
-    <skills>false</skills>               <!-- install Claude Code skills at the root of the build (default: false) -->
+    <skills>false</skills>               <!-- install the HKJ skills at the root of the build (default: false) -->
+    <skillsDirs>                         <!-- the folders the skills go into (default: .claude/skills) -->
+        <skillsDir>.claude/skills</skillsDir>
+    </skillsDirs>
     <pathTypeMismatch>true</pathTypeMismatch>  <!-- add the HKJ compile-time checker (default: true) -->
 </configuration>
 ```
@@ -265,7 +270,7 @@ Projects that cannot apply the Maven plugin should see [Manual Gradle and Maven 
 ~~~admonish info title="Key Takeaways"
 * **One line** (Gradle) or a short plugin block (Maven) replaces extensive build configuration
 * **Sensible defaults** enable compile-time checks out of the box, with no preview feature
-* **Claude Code skills** bring contextual HKJ guidance directly into your editor
+* **The HKJ skills** bring contextual HKJ guidance into Claude Code and other coding agents
 * **Everything is optional** and can be disabled or overridden through DSL/configuration
 * **The BOM** manages versions across all HKJ modules for both Gradle and Maven
 ~~~

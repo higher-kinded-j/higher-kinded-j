@@ -38,7 +38,7 @@ HKJ Configuration:
   Preview features:   disabled
   Scope engine:       built in (the default)
   Spring integration: disabled
-  Claude Code skills: disabled
+  HKJ skills:         disabled
   Compile-time checks:
     Path type mismatch: enabled
   Dependencies added:

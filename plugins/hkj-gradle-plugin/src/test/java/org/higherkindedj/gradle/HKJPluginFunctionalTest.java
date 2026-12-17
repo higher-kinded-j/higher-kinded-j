@@ -856,7 +856,7 @@ class HKJPluginFunctionalTest {
     BuildResult result = runner("hkjDiagnostics").build();
     String output = result.getOutput();
 
-    assertThat(output).contains("Claude Code skills: enabled");
+    assertThat(output).contains("HKJ skills:         enabled, into .claude/skills");
   }
 
   @Test
@@ -881,7 +881,7 @@ class HKJPluginFunctionalTest {
     BuildResult result = runner("hkjDiagnostics").build();
     String output = result.getOutput();
 
-    assertThat(output).contains("Claude Code skills: disabled");
+    assertThat(output).contains("HKJ skills:         disabled");
   }
 
   @Test
@@ -923,7 +923,7 @@ class HKJPluginFunctionalTest {
 
     // The task should complete and report installed files
     assertThat(output).contains("Installed");
-    assertThat(output).contains("HKJ Claude Code skill files");
+    assertThat(output).contains("HKJ skill files");
 
     // Verify skill files were actually created, and stamped with the plugin's release
     Path skillsDir = testProjectDir.resolve(".claude/skills");
@@ -1071,7 +1071,7 @@ class HKJPluginFunctionalTest {
     Files.writeString(skillsDir.resolve(InstalledSkills.STAMP_FILE), "version=0.0.1\n");
     BuildResult repaired = runner(":lib:hkjInstallSkills", WARNINGS_FAIL).build();
     assertThat(repaired.task(":lib:hkjInstallSkills").getOutcome()).isEqualTo(TaskOutcome.SUCCESS);
-    assertThat(repaired.getOutput()).contains("Installed 1 HKJ Claude Code skill file for");
+    assertThat(repaired.getOutput()).contains("Installed 1 HKJ skill file for");
     assertThat(guide).hasContent(bundled);
     assertThat(skillsDir.resolve(InstalledSkills.STAMP_FILE))
         .content()
@@ -1166,6 +1166,128 @@ class HKJPluginFunctionalTest {
   }
 
   @Test
+  @DisplayName("a build that names other folders reports a stale copy left in .claude/skills")
+  void otherFolders_reportTheCopyLeftInClaudeSkills() throws IOException {
+    writeBuildFile(
+        """
+        plugins {
+            id 'java'
+            id 'io.github.higher-kinded-j.hkj'
+        }
+
+        hkj {
+            skillsDirs = ['.agents/skills']
+        }
+        """);
+    Files.createDirectories(rootSkills().resolve("hkj-guide"));
+    Files.writeString(rootSkills().resolve(InstalledSkills.STAMP_FILE), "version=0.0.1\n");
+
+    assertThat(runner("help", WARNINGS_FAIL).build().getOutput())
+        .containsOnlyOnce(
+            "The HKJ skills in "
+                + rootSkills()
+                + " are a copy that a project of this build no longer updates, since skillsDirs"
+                + " in its hkj block names other folders")
+        .doesNotContain("describe Higher-Kinded-J 0.0.1");
+  }
+
+  @Test
+  @DisplayName("a module's .claude/skills is still checked when the build names other folders")
+  void otherFolders_stillCheckAModulesClaudeSkills() throws IOException {
+    writeModules("skillsDirs = ['.agents/skills']", "app");
+    Path inApp = testProjectDir.toRealPath().resolve("app/.claude/skills");
+    Files.createDirectories(inApp.resolve("hkj-guide"));
+
+    assertThat(runner("help", WARNINGS_FAIL).build().getOutput())
+        .containsOnlyOnce(
+            "The HKJ skills in "
+                + inApp
+                + " are a copy this build no longer updates, since skillsDirs in the hkj block"
+                + " names other folders. Remove the hkj-* directories")
+        .doesNotContain("Run the hkjInstallSkills task to install them there");
+  }
+
+  @Test
+  @DisplayName("a folder named by its absolute path is the folder, so nothing calls it dropped")
+  void absoluteFolder_isTheSameFolder() throws IOException {
+    writeBuildFile(
+        """
+        plugins {
+            id 'java'
+            id 'io.github.higher-kinded-j.hkj'
+        }
+
+        hkj {
+            skillsDirs = [rootDir.absolutePath + '/.claude/skills']
+        }
+        """);
+    Files.createDirectories(rootSkills().resolve("hkj-guide"));
+    Files.writeString(rootSkills().resolve(InstalledSkills.STAMP_FILE), "version=0.0.1\n");
+
+    assertThat(runner("help", WARNINGS_FAIL).build().getOutput())
+        .containsOnlyOnce("describe Higher-Kinded-J 0.0.1")
+        .doesNotContain("no longer updates");
+  }
+
+  @Test
+  @DisplayName("a skillsDirs that names no folder fails the build when it is read")
+  void emptySkillsDirs_failTheBuild() throws IOException {
+    writeBuildFile(
+        """
+        plugins {
+            id 'java'
+            id 'io.github.higher-kinded-j.hkj'
+        }
+
+        hkj {
+            skillsDirs = ['  ']
+        }
+        """);
+
+    assertThat(runner("help").buildAndFail().getOutput())
+        .contains("skillsDirs in the hkj block names no folder");
+  }
+
+  @Test
+  @DisplayName("skillsDirs installs into each folder it names, and the build reports on each")
+  void skillsDirs_installIntoEachFolder_andReportOnEach() throws IOException {
+    writeBuildFile(
+        """
+        plugins {
+            id 'java'
+            id 'io.github.higher-kinded-j.hkj'
+        }
+
+        hkj {
+            skillsDirs = ['.claude/skills', '.agents/skills']
+        }
+        """);
+    Path agents = testProjectDir.resolve(".agents/skills");
+    Files.createDirectories(agents.resolve("hkj-guide"));
+    Files.writeString(agents.resolve(InstalledSkills.STAMP_FILE), "version=0.0.1\n");
+    String release = HKJPlugin.readPluginVersion();
+
+    // Only the folder whose skills are of another release is reported
+    assertThat(runner("help", WARNINGS_FAIL).build().getOutput())
+        .containsOnlyOnce(
+            "The HKJ skills in "
+                + testProjectDir.toRealPath().resolve(".agents/skills")
+                + " describe Higher-Kinded-J 0.0.1");
+
+    BuildResult install = runner("hkjInstallSkills", WARNINGS_FAIL).build();
+    for (Path folder :
+        List.of(rootSkills(), testProjectDir.toRealPath().resolve(".agents/skills"))) {
+      assertThat(install.getOutput())
+          .contains("skill files for Higher-Kinded-J " + release + " into " + folder);
+      assertThat(folder.resolve("hkj-guide/SKILL.md")).isRegularFile();
+      assertThat(folder.resolve(InstalledSkills.STAMP_FILE))
+          .content()
+          .contains("version=" + release);
+    }
+    assertThat(install.getOutput()).doesNotContain("describe Higher-Kinded-J 0.0.1");
+  }
+
+  @Test
   @DisplayName(
       "skills of another release give a warning on every build, until they are reinstalled")
   void skillsOfAnotherRelease_warnEveryBuild_untilReinstalled() throws IOException {
@@ -1181,7 +1303,7 @@ class HKJPluginFunctionalTest {
     Files.writeString(skillsDir.resolve(InstalledSkills.STAMP_FILE), "version=0.0.1\n");
     String release = HKJPlugin.readPluginVersion();
     String warning =
-        "The HKJ Claude Code skills in "
+        "The HKJ skills in "
             + rootSkills()
             + " describe Higher-Kinded-J 0.0.1, but this build's HKJ plugin is "
             + release;
@@ -1196,10 +1318,8 @@ class HKJPluginFunctionalTest {
         .containsOnlyOnce(warning);
 
     // The build that reinstalls them says nothing about the copy it replaces, nor does the next
-    assertThat(runner("hkjInstallSkills").build().getOutput())
-        .doesNotContain("HKJ Claude Code skills in");
-    assertThat(buildWithConfigurationCache("help").getOutput())
-        .doesNotContain("HKJ Claude Code skills in");
+    assertThat(runner("hkjInstallSkills").build().getOutput()).doesNotContain("HKJ skills in");
+    assertThat(buildWithConfigurationCache("help").getOutput()).doesNotContain("HKJ skills in");
   }
 
   @Test
@@ -1233,7 +1353,7 @@ class HKJPluginFunctionalTest {
     writeBuildFile(build.formatted(true));
     assertThat(runner("classes").build().getOutput())
         .contains("Installed ")
-        .doesNotContain("HKJ Claude Code skills in");
+        .doesNotContain("HKJ skills in");
   }
 
   @Test
@@ -1295,7 +1415,7 @@ class HKJPluginFunctionalTest {
     assertThat(output).contains("Version:            0.3.0");
     assertThat(output).contains("Preview features:   disabled");
     assertThat(output).contains("Spring integration: enabled");
-    assertThat(output).contains("Claude Code skills: enabled");
+    assertThat(output).contains("HKJ skills:         enabled, into .claude/skills");
     assertThat(output).contains("Path type mismatch: disabled");
     assertThat(output).contains("hkj-spring-boot-starter:0.3.0");
     assertThat(output).doesNotContain("hkj-checker");

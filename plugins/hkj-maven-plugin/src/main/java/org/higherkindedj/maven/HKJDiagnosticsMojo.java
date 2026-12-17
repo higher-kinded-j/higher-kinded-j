@@ -71,8 +71,11 @@ public class HKJDiagnosticsMojo extends AbstractHKJMojo {
     sb.append("  Spring integration: ")
         .append(config.spring() ? "enabled" : "disabled")
         .append("\n");
-    sb.append("  Claude Code skills: ")
-        .append(config.skills() ? "enabled" : "disabled")
+    sb.append("  HKJ skills:         ")
+        .append(
+            config.skills()
+                ? "enabled, into " + String.join(", ", config.skillsDirs())
+                : "disabled")
         .append("\n");
     sb.append("  Compile-time checks:\n");
     sb.append("    Path type mismatch: ")

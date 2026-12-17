@@ -8,6 +8,10 @@ import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Stream;
 import org.apache.maven.execution.MavenSession;
 import org.apache.maven.plugin.MojoExecutionException;
 import org.apache.maven.plugins.annotations.Mojo;
@@ -15,14 +19,18 @@ import org.apache.maven.plugins.annotations.Parameter;
 import org.apache.maven.project.MavenProject;
 
 /**
- * Installs HKJ Claude Code skills into {@code .claude/skills/} at the root of the build, once per
- * build.
+ * Installs the HKJ skills into each folder {@code <skillsDirs>} names, at the root of the build,
+ * once per build: {@code .claude/skills} unless it names others.
+ *
+ * <p>The folders are those any project of the reactor names, so a module's own {@code <skillsDirs>}
+ * is installed however the build runs the goal.
  *
  * <p>Skills are bundled as classpath resources in the plugin JAR under {@code
  * META-INF/hkj-skills/}. This goal reads the manifest listing all skill files and writes each one
- * there whose content differs, then a stamp, {@value InstalledSkills#STAMP_FILE}, naming the
- * release they describe. It logs a line only when it changes something. A reactor runs the goal in
- * each of its projects, and only the first installs, so a multi-module build holds one copy.
+ * whose content differs into each folder, then a stamp in each, {@value
+ * InstalledSkills#STAMP_FILE}, naming the release they describe. It logs a line only when it
+ * changes something. A reactor runs the goal in each of its projects, and only the first installs
+ * into a folder, so a multi-module build holds one copy in each.
  *
  * <p>Usage: {@code mvn hkj:install-skills}
  */
@@ -46,7 +54,7 @@ public class HKJInstallSkillsMojo extends AbstractHKJMojo {
 
   @Override
   public void execute() throws MojoExecutionException {
-    readConfiguration(project);
+    HKJConfiguration config = readConfiguration(project);
     String release =
         HKJConfiguration.bundledRelease()
             .orElseThrow(
@@ -54,13 +62,74 @@ public class HKJInstallSkillsMojo extends AbstractHKJMojo {
                     new MojoExecutionException(
                         "HKJ plugin release not found in plugin resources, so the skills cannot"
                             + " be stamped. The plugin may have been built without it."));
-    Path targetDir = InstalledSkills.directory(session, project.getBasedir());
-    if (!claim(targetDir)) {
-      getLog().debug("HKJ Claude Code skills already installed into " + targetDir);
-      return;
+    Map<String, byte[]> files = null;
+    // Every folder a project of the reactor names, as the build reports on each
+    List<String> folders =
+        Stream.concat(
+                config.skillsDirs().stream(), HKJLifecycleParticipant.skillsDirs(session).stream())
+            .distinct()
+            .toList();
+    for (Path targetDir :
+        folders.stream()
+            .map(folder -> InstalledSkills.directory(session, project.getBasedir(), folder))
+            .distinct()
+            .toList()) {
+      if (!claim(targetDir)) {
+        getLog().debug("HKJ skills already installed into " + targetDir);
+        continue;
+      }
+      boolean installed = false;
+      try {
+        if (files == null) {
+          files = bundledFiles();
+        }
+        install(files, targetDir, release);
+        installed = true;
+      } catch (IOException e) {
+        throw new MojoExecutionException("Failed to install HKJ skills: " + e.getMessage(), e);
+      } finally {
+        if (!installed) {
+          unclaim(targetDir);
+        }
+      }
     }
+  }
 
-    boolean installed = false;
+  /**
+   * Brings the skills in {@code targetDir} up to date with {@code files}, stamped {@code release}.
+   */
+  private void install(Map<String, byte[]> files, Path targetDir, String release)
+      throws IOException {
+    int changed = 0;
+    for (Map.Entry<String, byte[]> file : files.entrySet()) {
+      if (InstalledSkills.writeIfChanged(targetDir.resolve(file.getKey()), file.getValue())) {
+        changed++;
+      }
+    }
+    boolean stamped =
+        InstalledSkills.writeIfChanged(
+            targetDir.resolve(InstalledSkills.STAMP_FILE),
+            InstalledSkills.stamp(release).getBytes(StandardCharsets.UTF_8));
+    if (changed > 0) {
+      getLog()
+          .info(
+              "Installed %d HKJ skill %s for Higher-Kinded-J %s into %s"
+                  .formatted(changed, changed == 1 ? "file" : "files", release, targetDir));
+    } else if (stamped) {
+      getLog()
+          .info(
+              "Stamped the HKJ skills in %s with Higher-Kinded-J %s".formatted(targetDir, release));
+    } else {
+      getLog()
+          .debug(
+              "The HKJ skills in %s are up to date with Higher-Kinded-J %s"
+                  .formatted(targetDir, release));
+    }
+  }
+
+  /** Each skill file the plugin bundles, by its path under the skills folder. */
+  private Map<String, byte[]> bundledFiles() throws IOException, MojoExecutionException {
+    Map<String, byte[]> files = new LinkedHashMap<>();
     try (InputStream manifestStream =
         HKJInstallSkillsMojo.class.getResourceAsStream(MANIFEST_RESOURCE)) {
       if (manifestStream == null) {
@@ -68,8 +137,6 @@ public class HKJInstallSkillsMojo extends AbstractHKJMojo {
             "HKJ skills manifest not found in plugin resources. "
                 + "The plugin may have been built without skills bundled.");
       }
-
-      int changed = 0;
       try (BufferedReader reader =
           new BufferedReader(new InputStreamReader(manifestStream, StandardCharsets.UTF_8))) {
         String line;
@@ -78,7 +145,6 @@ public class HKJInstallSkillsMojo extends AbstractHKJMojo {
           if (relativePath.isEmpty()) {
             continue;
           }
-
           String resourcePath = SKILLS_RESOURCE_PREFIX + relativePath;
           try (InputStream skillStream =
               HKJInstallSkillsMojo.class.getResourceAsStream(resourcePath)) {
@@ -86,44 +152,12 @@ public class HKJInstallSkillsMojo extends AbstractHKJMojo {
               getLog().warn("Skill resource not found: " + resourcePath + "; skipping");
               continue;
             }
-
-            if (InstalledSkills.writeIfChanged(
-                targetDir.resolve(relativePath), skillStream.readAllBytes())) {
-              changed++;
-            }
+            files.put(relativePath, skillStream.readAllBytes());
           }
         }
       }
-
-      boolean stamped =
-          InstalledSkills.writeIfChanged(
-              targetDir.resolve(InstalledSkills.STAMP_FILE),
-              InstalledSkills.stamp(release).getBytes(StandardCharsets.UTF_8));
-      installed = true;
-      if (changed > 0) {
-        getLog()
-            .info(
-                "Installed %d HKJ Claude Code skill %s for Higher-Kinded-J %s into %s"
-                    .formatted(changed, changed == 1 ? "file" : "files", release, targetDir));
-      } else if (stamped) {
-        getLog()
-            .info(
-                "Stamped the HKJ Claude Code skills in %s with Higher-Kinded-J %s"
-                    .formatted(targetDir, release));
-      } else {
-        getLog()
-            .debug(
-                "The HKJ Claude Code skills in %s are up to date with Higher-Kinded-J %s"
-                    .formatted(targetDir, release));
-      }
-
-    } catch (IOException e) {
-      throw new MojoExecutionException("Failed to install HKJ skills: " + e.getMessage(), e);
-    } finally {
-      if (!installed) {
-        unclaim(targetDir);
-      }
     }
+    return files;
   }
 
   /**

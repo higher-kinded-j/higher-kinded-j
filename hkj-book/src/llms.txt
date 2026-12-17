@@ -198,7 +198,7 @@ Pages:
 - [Migration Recipes](https://higher-kinded-j.github.io/latest/tooling/openrewrite.md): `hkj-openrewrite` recipes for upgrading
 - [Diagnostics](https://higher-kinded-j.github.io/latest/tooling/diagnostics.md): `hkjDiagnostics` and `mvn hkj:diagnostics` report what the plugin configured
 - [Testing With hkj-test](https://higher-kinded-j.github.io/latest/tooling/test_assertions.md): AssertJ assertions for every type (`assertThatEither`, `assertThatValidated` and more), optic and mapping laws, `SteppableClock`
-- [Claude Code Skills](https://higher-kinded-j.github.io/latest/tooling/claude_code_skills.md): agent skills for the library, including `hkj-mapping`, installed with `./gradlew hkjInstallSkills` or `mvn hkj:install-skills`
+- [Claude Code Skills](https://higher-kinded-j.github.io/latest/tooling/claude_code_skills.md): agent skills for the library, including `hkj-mapping`, installed with `./gradlew hkjInstallSkills` or `mvn hkj:install-skills` into `.claude/skills`, or `.agents/skills` for Codex, Gemini CLI and Antigravity
 
 ## Chapter files
 
