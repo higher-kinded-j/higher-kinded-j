@@ -304,7 +304,7 @@ jobs:
           ls -la "$DEPLOY_PATH"
         shell: bash
 
-      - name: Create/update root index.html, 404.html, robots.txt, llms.txt, announcement.json, and social preview image
+      - name: Create/update root index.html, 404.html, robots.txt, IndexNow key, llms.txt, announcement.json, and social preview image
         env:
           DEPLOY_VERSION: ${{ steps.version.outputs.version }}
         run: |
@@ -323,6 +323,16 @@ jobs:
           # Copy robots.txt for search engines
           cp .github/scripts/robots.txt gh-pages-repo/robots.txt
           echo "robots.txt updated"
+
+          # Serve the IndexNow key at the root, as /{key}.txt holding the key,
+          # so the engines accept the list indexnow_ping.py sends below. The key
+          # is read as both scripts read it, which refuses a malformed file.
+          if ! KEY="$(PYTHONPATH=.github/scripts python -c 'import redirect_old_root; print(redirect_old_root.INDEXNOW_KEY)')"; then
+            echo "::error::.github/scripts/indexnow-key.txt does not hold an IndexNow key"
+            exit 1
+          fi
+          printf '%s' "$KEY" > "gh-pages-repo/$KEY.txt"
+          echo "IndexNow key file updated"
 
           # Copy llms.txt and llms-full.txt to the root for AI discoverability.
           # Only a /latest/ build does: a re-deploy of an old tag would put
@@ -354,11 +364,13 @@ jobs:
         shell: bash
 
       - name: Commit and push changes
+        id: publish
         working-directory: gh-pages-repo
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email 'github-actions[bot]@users.noreply.github.com'
 
+          echo "before=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           git add .
 
           if git diff --staged --quiet; then
@@ -366,5 +378,20 @@ jobs:
           else
             git commit -m "docs: Deploy ${{ steps.version.outputs.version_label }} documentation"
             git push origin main
+            echo "pushed=true" >> "$GITHUB_OUTPUT"
           fi
+        shell: bash
+
+      # Bing and the other engines that take IndexNow hear which /latest/ pages
+      # changed, once the site serves them. A release's pages name /latest/ as
+      # canonical, so a version deploy sends nothing. The push is done, so a
+      # failure here leaves the deploy green, with an annotation that says why.
+      - name: Tell IndexNow which pages changed
+        if: steps.version.outputs.version == 'latest' && steps.publish.outputs.pushed == 'true'
+        continue-on-error: true
+        timeout-minutes: 15
+        env:
+          BEFORE: ${{ steps.publish.outputs.before }}
+          HKJ_CANONICAL_BASE: "https://higher-kinded-j.github.io/latest/"
+        run: python .github/scripts/indexnow_ping.py --repo-dir gh-pages-repo --before "$BEFORE"
         shell: bash
