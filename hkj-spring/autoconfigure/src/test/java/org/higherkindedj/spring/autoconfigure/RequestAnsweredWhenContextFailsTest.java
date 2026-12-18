@@ -16,6 +16,8 @@ import org.higherkindedj.hkt.vstream.VStream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -30,6 +32,8 @@ import org.springframework.web.bind.annotation.RestController;
  * answered, rather than leaving it to wait for its timeout.
  */
 @WebMvcTest
+// MockMvc prints as perform returns, while another thread may still be writing the response
+@AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 @DisplayName("A returned path's request is answered when its context cannot be carried")
 class RequestAnsweredWhenContextFailsTest {
 
