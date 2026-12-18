@@ -5,12 +5,15 @@ package org.higherkindedj.structured;
 import java.time.Duration;
 import java.util.concurrent.Callable;
 import java.util.concurrent.StructuredTaskScope;
+import org.higherkindedj.hkt.propagation.ContextPropagation;
 import org.higherkindedj.hkt.vtask.spi.ScopeEngine;
 import org.jspecify.annotations.Nullable;
 
 /**
  * Runs each group in a {@link StructuredTaskScope}, so a subtask inherits every {@link ScopedValue}
- * binding of the thread that forks it, registered or not.
+ * binding of the thread that forks it, registered or not. A subtask also holds the forking thread's
+ * value of each thread-local registered with {@link ContextPropagation#registerThreadLocal}, as on
+ * the default engine.
  *
  * <p>With this module on the class path or module path, {@code Par}, {@code Scope} and the parallel
  * stream operations use this engine, with no change to the code that calls them. It needs JDK 25
@@ -63,7 +66,10 @@ public final class StructuredScopeEngine implements ScopeEngine {
 
     @Override
     public <U extends T> Subtask<U> fork(Callable<? extends U> task) {
-      return new StructuredJoiners.Forked<>(scope.fork(task));
+      // The JDK passes on every ScopedValue binding but not a plain ThreadLocal, so this forks
+      // what carrying gives, as the default engine does. Binding the registered keys again, to
+      // the values they already have, measured as a little allocation and no time
+      return new StructuredJoiners.Forked<>(scope.fork(ContextPropagation.carrying(task)));
     }
 
     @Override

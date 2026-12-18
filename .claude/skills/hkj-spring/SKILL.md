@@ -469,10 +469,23 @@ filter bound to `RequestContext.TRACE_ID` or `SecurityContext.PRINCIPAL` (both i
 
 - Register a key of your own with `ContextPropagation.register(KEY)`, in
   `org.higherkindedj.hkt.propagation`. An unregistered key reads as unbound in the path.
-- Work under `detachOnCancel`, `parEvalMapUnordered` or `VStreamPar.merge` loses the keys: read the key
-  in an earlier step and bind it again inside that work.
-- A plain `ThreadLocal` does not cross. That includes the logging MDC and, by default, Spring Security's
-  `SecurityContextHolder`. Read it in the controller method, before building the path.
+- Work under `detachOnCancel`, `parEvalMapUnordered` or `VStreamPar.merge` loses the keys and the
+  registered thread-locals: read the value in an earlier step and bind or set it again inside that work
+  (for the MDC, `MDC.getCopyOfContextMap()`, or `Map.of()` when it gives null, then
+  `MDC.setContextMap` first and `MDC.clear()` in a `finally`).
+- A `ThreadLocal` crosses only once registered with `ContextPropagation.registerThreadLocal`: the
+  `ThreadLocal` itself, or the three functions that read, write and clear it, such as
+  `MDC::getCopyOfContextMap`, `MDC::setContextMap` and `MDC::clear`. Register it in a `@Bean` method returning
+  the `ContextPropagation.Registration`, and Spring closes it with the context. Unregistered, as the logging
+  MDC and, by default, Spring Security's `SecurityContextHolder` are, it is empty in the path: read it in
+  the controller method, before building the path. The path and each fork hold the very object `read` gives; a
+  `read` that gives the thread's own object, as `get` does, shares it with the request's thread,
+  which goes on to serve other requests while the path runs, so copy a mutable value, as
+  `getCopyOfContextMap` does. Call `registerThreadLocal` once per value: each call adds another
+  registration. `SecurityContextHolder`
+  does not suit a registration as it is: `getContext` makes an empty context when the thread holds
+  none, where `read` must give null, and the context can change. Read the user in the controller
+  method, or bind the library's `SecurityContext` keys in a filter.
 - A returned `IOPath` or `FreePath` runs on the request's thread. Nothing is carried to a
   `CompletableFuturePath`, whose work has already started.
 

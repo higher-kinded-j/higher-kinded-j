@@ -457,7 +457,7 @@ public VTaskPath<User> getUser(@PathVariable String id) {
 
 The handler:
 1. Checks if return type is `VTaskPath`
-2. Runs the task on a virtual thread, with the request's registered `ScopedValue` keys bound there
+2. Runs the task on a virtual thread, with the request's registered `ScopedValue` keys and thread-locals there
 3. Wraps result in a Spring `DeferredResult` with configurable timeout
 4. On success: writes JSON with HTTP 200
 5. On failure: writes error JSON with configured status code
@@ -465,7 +465,10 @@ The handler:
 
 `RequestContext` and `SecurityContext`, in `org.higherkindedj.hkt.context`, register their keys, so a
 servlet filter that binds them reaches the path. Register a key of your own with
-`ContextPropagation.register`. A plain `ThreadLocal` does not cross.
+`ContextPropagation.register`. A `ThreadLocal`, such as the logging MDC, crosses only once it is
+registered with `ContextPropagation.registerThreadLocal`. For the MDC, declare a `@Bean` that returns
+`ContextPropagation.registerThreadLocal(MDC::getCopyOfContextMap, MDC::setContextMap, MDC::clear)`,
+and Spring closes the registration with the application context.
 
 ### Virtual Thread SSE Streaming with VStreamPath
 
@@ -479,7 +482,7 @@ public VStreamPath<User> streamUsers() {
 
 The handler:
 1. Checks if return type is `VStreamPath`
-2. Runs the stream on a virtual thread, with the request's registered `ScopedValue` keys bound there
+2. Runs the stream on a virtual thread, with the request's registered `ScopedValue` keys and thread-locals there
 3. Emits each element as an SSE `data:` event with JSON payload
 4. Sends a completion or error event when the stream ends
 

@@ -582,8 +582,9 @@ public final class ForPath {
    * Runs two independent VTaskPath computations at once, through {@link Par#map2}.
    *
    * <p>Each path runs on a forked virtual thread, which sees the caller's bindings of registered
-   * {@code ScopedValue} keys and no plain {@code ThreadLocal}. The first failure cancels the other
-   * path, and the step ends once it has stopped.
+   * {@code ScopedValue} keys, holds its values of registered thread-locals, and inherits its {@code
+   * InheritableThreadLocal} values, but no other plain {@code ThreadLocal}. The first failure
+   * cancels the other path, and the step ends once it has stopped.
    *
    * @param a the first computation
    * @param b the second computation
@@ -622,10 +623,12 @@ public final class ForPath {
    * Runs two independent VResultPath computations at once, each on a virtual thread of its own.
    *
    * <p>Each path runs on a forked virtual thread, which sees the caller's bindings of registered
-   * {@code ScopedValue} keys and no plain {@code ThreadLocal}. The first failure cancels the other
-   * path, and the step ends once it has stopped. A {@code Left} becomes the result; a thrown
-   * exception fails the path, as it would anywhere in it. When both fail, which failure arrives
-   * first depends on timing. {@link VResultPath#zipWith} runs them one after the other instead.
+   * {@code ScopedValue} keys, holds its values of registered thread-locals, and inherits its {@code
+   * InheritableThreadLocal} values, but no other plain {@code ThreadLocal}. The first failure
+   * cancels the other path, and the step ends once it has stopped. A {@code Left} becomes the
+   * result; a thrown exception fails the path, as it would anywhere in it. When both fail, which
+   * failure arrives first depends on timing. {@link VResultPath#zipWith} runs them one after the
+   * other instead.
    *
    * <p>Each may fail with a subtype of {@code E}. When they fail with two different variants of a
    * sealed error, javac infers an intersection such as {@code Record & AppError}; name {@code E}

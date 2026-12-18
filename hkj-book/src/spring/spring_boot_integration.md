@@ -628,7 +628,7 @@ public VTaskPath<EnrichedUser> getEnrichedUser(@PathVariable String id) {
 
 #### The Request's Context {#the-requests-context}
 
-The path runs on a thread of its own, and the starter carries the request's registered `ScopedValue` keys onto it. Bind a key in a servlet filter, as [Establishing Security Context](../effect/context_security.md#establishing-security-context) does, and the path's steps read it:
+The path runs on a thread of its own, and the starter carries the request's registered `ScopedValue` keys, and its registered thread-locals, onto it. Bind a key in a servlet filter, as [Establishing Security Context](../effect/context_security.md#establishing-security-context) does, and the path's steps read it:
 
 <!-- verify -->
 ```java
@@ -645,7 +645,17 @@ public VTaskPath<Profile> getProfile(@PathVariable String id) {
 - **Who reads them:** every step, the work under a timeout, each task `Par` or `Scope` forks, and code that runs while the response is written, such as a serialiser.
 - **What loses them again:** work that an operator puts on a thread of its own, as `detachOnCancel` and a stream's `parEvalMapUnordered` do. [Which threads see a binding](../monads/context_scoped.md#which-threads-see-a-binding) lists these operators.
 - **Which keys cross:** the library's [`RequestContext`](../effect/context_request.md) and [`SecurityContext`](../effect/context_security.md) register theirs. [Register a key of your own](../monads/context_scoped.md#a-key-of-your-own) to carry it too. An unregistered key reads as unbound in the path, and the [`hkj-structured-jdk25` module](../tooling/preview_engine.md) does not change that.
-- **What does not cross:** a plain `ThreadLocal`, such as the logging MDC and, by default, Spring Security's `SecurityContextHolder`. Read what you need from one in the controller method, before you build the path. A lambda you give the path runs on the path's thread.
+- **What does not cross:** a `ThreadLocal` nobody registered, such as the logging MDC and, by default, Spring Security's `SecurityContextHolder`. Read what you need from it in the controller method, before you build the path, or register it. Registering suits the MDC, but not `SecurityContextHolder` as it is. A lambda you give the path runs on the path's thread.
+
+[Register a `ThreadLocal`](../monads/context_scoped.md#a-thread-local-of-your-own) in a bean, and the starter carries it as it carries a key. Spring closes the registration with the application context:
+
+```java
+{{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/spring/RequestContextBookTest.java:mdc_bean}}
+```
+
+The first of the three functions is `read`. The path and each fork hold the very object it gives. A `read` that gives the thread's own object, as a `ThreadLocal`'s `get` does, shares it with the request's thread. That thread goes on to serve other requests while the path runs, so copy a mutable value, as `MDC::getCopyOfContextMap` does. The starter carries only what `ContextPropagation` registers, and reads no other registry, so a `ThreadLocal` registered with Micrometer's `ContextRegistry` needs its own `ContextPropagation.registerThreadLocal` call.
+
+Spring Security's `SecurityContextHolder.getContext` makes an empty context when the thread holds none, and that context can change, so it does not suit a registration as it is. Read the user in the controller method instead, or bind it to the library's `SecurityContext` keys in a filter, as [Establishing Security Context](../effect/context_security.md#establishing-security-context) does.
 
 The starter runs a returned `IOPath` or `FreePath` on the request's thread, so it sees every binding and every `ThreadLocal`. It carries nothing to a `CompletableFuturePath`, whose work starts before the method returns.
 

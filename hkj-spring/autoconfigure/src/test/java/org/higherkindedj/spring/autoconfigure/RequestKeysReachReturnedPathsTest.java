@@ -16,6 +16,7 @@ import java.io.IOException;
 import java.security.Principal;
 import java.time.Duration;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
@@ -63,8 +64,15 @@ class RequestKeysReachReturnedPathsTest {
 
   private static final ThreadLocal<String> THREAD_LOCAL = new ThreadLocal<>();
 
+  /**
+   * A thread-local of the application's own, registered for forks to hold. It stays registered for
+   * the rest of the test run, as an application's would; only this class's filter sets it.
+   */
+  private static final ThreadLocal<String> REGION = new ThreadLocal<>();
+
   static {
     ContextPropagation.register(TENANT);
+    ContextPropagation.registerThreadLocal(REGION);
   }
 
   @Configuration(proxyBeanMethods = false)
@@ -82,6 +90,7 @@ class RequestKeysReachReturnedPathsTest {
         }
         Principal principal = () -> "ada";
         THREAD_LOCAL.set(traceId);
+        REGION.set("eu-west");
         try {
           ScopedValue.where(RequestContext.TRACE_ID, traceId)
               .where(SecurityContext.PRINCIPAL, principal)
@@ -91,6 +100,7 @@ class RequestKeysReachReturnedPathsTest {
               .run(() -> proceed(chain, request, response));
         } finally {
           THREAD_LOCAL.remove();
+          REGION.remove();
         }
       };
     }
@@ -194,7 +204,9 @@ class RequestKeysReachReturnedPathsTest {
           + ", "
           + UNREGISTERED.orElse("unregistered does not cross")
           + ", "
-          + (THREAD_LOCAL.get() == null ? "nor does a ThreadLocal" : THREAD_LOCAL.get());
+          + (THREAD_LOCAL.get() == null ? "nor does a ThreadLocal" : THREAD_LOCAL.get())
+          + ", "
+          + Objects.toString(REGION.get(), "no region");
     }
   }
 
@@ -214,9 +226,10 @@ class RequestKeysReachReturnedPathsTest {
   }
 
   @Test
-  @DisplayName("a key of the application's own crosses when it is registered, and only then")
-  void onlyARegisteredKeyCrosses() throws Exception {
-    String own = "\"acme, unregistered does not cross, nor does a ThreadLocal\"";
+  @DisplayName(
+      "a key or ThreadLocal of the application's own crosses when it is registered, and only then")
+  void onlyWhatIsRegisteredCrosses() throws Exception {
+    String own = "\"acme, unregistered does not cross, nor does a ThreadLocal, eu-west\"";
 
     assertThat(body("/vtask/own-keys", "req-7")).isEqualTo("[" + own + "," + own + "," + own + "]");
   }
@@ -228,8 +241,10 @@ class RequestKeysReachReturnedPathsTest {
 
     assertThat(body("/vstream", "req-7"))
         .contains(
-            "data: \"first req-7 ada acme, unregistered does not cross, nor does a ThreadLocal\"",
-            "data: \"second req-7 ada acme, unregistered does not cross, nor does a ThreadLocal\"");
+            "data: \"first req-7 ada acme, unregistered does not cross, nor does a ThreadLocal,"
+                + " eu-west\"",
+            "data: \"second req-7 ada acme, unregistered does not cross, nor does a ThreadLocal,"
+                + " eu-west\"");
     assertThat(ContextController.FINALISED.poll(5, TimeUnit.SECONDS)).isEqualTo("req-7 ada");
   }
 

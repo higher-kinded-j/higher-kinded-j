@@ -50,6 +50,7 @@ The `hkj-benchmarks` module's benchmark classes cover every major type in the li
 | `VStreamBenchmark` | `VStream<A>` | Pull-based stream construction, combinator pipelines, parallel ops, chunking, Java Stream comparison |
 | `VTaskParBenchmark` | `Par` combinators | Parallel zip, all, race and traverse, each task on a virtual thread |
 | `ScopeBenchmark` | `Scope`, `Resource` | Scope joiner strategies (allSucceed, anySucceed, accumulating), Resource bracket overhead |
+| `ContextPropagationBenchmark` | `ContextPropagation` | What a fork pays to carry a registered key or thread-local, against carrying nothing |
 
 ### Effect Path Wrappers
 

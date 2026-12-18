@@ -617,8 +617,9 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    * stopped: an unchecked failure as it is, and a checked one wrapped in a {@link
    * VTaskExecutionException}.
    *
-   * <p>A forked path sees the caller's bindings of registered {@code ScopedValue} keys, and copies
-   * of its {@code InheritableThreadLocal} values, but no plain {@code ThreadLocal}.
+   * <p>A forked path sees the caller's bindings of registered {@code ScopedValue} keys, holds its
+   * values of registered thread-locals, and inherits its {@code InheritableThreadLocal} values, but
+   * no other plain {@code ThreadLocal}.
    *
    * <p>Example:
    *
@@ -635,7 +636,7 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    * that comes later, while the other path stops after a failure, leaves that failure as the
    * result, and sets the interrupt status. A path that ignores interrupts holds the result back
    * until it ends; {@link #detachOnCancel()} lets the caller go on without it, though the paths
-   * then see none of the caller's bindings.
+   * then see none of the caller's bindings, nor hold its registered thread-locals.
    *
    * @param other the other IOPath to execute in parallel; must not be null
    * @param combiner the function to combine results; must not be null, and must not return null
@@ -662,8 +663,9 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    * PathOps#raceIO(java.util.List)}, like {@link VTaskPath#race}, takes the first to succeed
    * instead.
    *
-   * <p>A forked path sees the caller's bindings of registered {@code ScopedValue} keys, and copies
-   * of its {@code InheritableThreadLocal} values, but no plain {@code ThreadLocal}.
+   * <p>A forked path sees the caller's bindings of registered {@code ScopedValue} keys, holds its
+   * values of registered thread-locals, and inherits its {@code InheritableThreadLocal} values, but
+   * no other plain {@code ThreadLocal}.
    *
    * <p>Example:
    *
@@ -677,7 +679,7 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    * that comes later, while the losing path stops, leaves the first path's result, success or
    * failure, and sets the interrupt status. A path that ignores interrupts holds the result back
    * until it ends; {@link #detachOnCancel()} lets the caller go on without it, though the paths
-   * then see none of the caller's bindings.
+   * then see none of the caller's bindings, nor hold its registered thread-locals.
    *
    * @param other the other IOPath to race against; must not be null
    * @return an IOPath that returns the first result
@@ -807,9 +809,9 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    * blocks where an interrupt cannot reach it, while {@code withTimeout(duration).detachOnCancel()}
    * changes nothing for that timeout.
    *
-   * <p>The fresh thread sees none of the caller's {@code ScopedValue} bindings, so neither does a
-   * path that a parallel operator in this computation forks. Read a value the computation needs
-   * before it runs, and bind it again inside.
+   * <p>The fresh thread sees none of the caller's {@code ScopedValue} bindings, nor holds its
+   * registered thread-locals, so neither does a path that a parallel operator in this computation
+   * forks. Read a value the computation needs before it runs, and bind or set it again inside.
    *
    * @return an IOPath that stops waiting for this computation when cancelled
    */

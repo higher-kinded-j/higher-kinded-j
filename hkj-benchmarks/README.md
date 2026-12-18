@@ -27,6 +27,7 @@ Unlike unit tests which verify correctness, these benchmarks:
 | `ShortChainBenchmark` | `VTask<A>` | Prebuilt and freshly built `map` and `flatMap` chains at 3 and 50 steps |
 | `VTaskParBenchmark` | `Par` combinators | Parallel execution with StructuredTaskScope |
 | `ScopeBenchmark` | `Scope`, `Resource` | Joiner strategies and resource bracketing, against direct `Par` combinators |
+| `ContextPropagationBenchmark` | `ContextPropagation` | What a `Par` fork pays to carry a registered key, a registered thread-local, or both |
 | `VTaskPathBenchmark` | `VTaskPath<A>` | Effect Path wrapper overhead |
 | `IOPathBenchmark` | `IOPath<A>` | Effect Path wrapper for IO |
 | `VTaskPathVsIOPathBenchmark` | VTaskPath vs IOPath | Wrapper comparison |
@@ -627,6 +628,12 @@ Available profilers:
 | `traverseList` / `sequentialTraverseEquivalent` | Parallel | Parallel traverse |
 | `raceWithImmediateWinner` | Parallel | Race combinator |
 | `highConcurrencyAll` / `highConcurrencyTraverse` | Parallel | High task counts |
+
+### ContextPropagationBenchmark (2 methods)
+
+| Method | Category | Measures |
+|--------|----------|----------|
+| `zipTwoTasks` / `zip3Tasks` | Parallel | A `Par` zip whose forks carry nothing, a registered key, a registered thread-local that copies a map as the MDC does, or both (`carried`) |
 
 ### VStreamBenchmark (47 methods)
 

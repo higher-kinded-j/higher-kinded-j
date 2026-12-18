@@ -11,6 +11,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.higherkindedj.hkt.effect.Path;
 import org.higherkindedj.hkt.effect.VResultPath;
 import org.higherkindedj.hkt.either.Either;
+import org.higherkindedj.hkt.propagation.ContextPropagation;
 import org.higherkindedj.hkt.vtask.VTask;
 import org.higherkindedj.optics.Lens;
 import org.higherkindedj.optics.focus.FocusPath;
@@ -223,6 +224,35 @@ class ForPathVResultPathTest {
 
       assertThat(pair.unsafeRun()).isEqualTo(Either.right(3));
       assertThat(triple.unsafeRun()).isEqualTo(Either.right(6));
+    }
+
+    @Test
+    @DisplayName("A value a fork cannot put back fails a Left, as it fails a Right")
+    void aValueAForkCannotPutBackFailsALeft() {
+      Thread holder = Thread.currentThread();
+      try (ContextPropagation.Registration _ =
+          ContextPropagation.registerThreadLocal(
+              () -> Thread.currentThread() == holder ? "held" : null,
+              _ -> {},
+              () -> {
+                throw new IllegalStateException("cannot clear");
+              })) {
+        VResultPath<String, Integer> lefts =
+            ForPath.par(
+                    VResultPath.<String, Integer>raiseError("a"),
+                    VResultPath.<String, Integer>raiseError("b"))
+                .yield(Integer::sum);
+        VResultPath<String, Integer> rights =
+            ForPath.par(VResultPath.<String, Integer>pure(1), VResultPath.<String, Integer>pure(2))
+                .yield(Integer::sum);
+
+        assertThatThrownBy(lefts::unsafeRun)
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessage("cannot clear");
+        assertThatThrownBy(rights::unsafeRun)
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessage("cannot clear");
+      }
     }
 
     @Test

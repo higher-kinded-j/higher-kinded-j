@@ -11,6 +11,7 @@ import java.time.Instant;
 import java.util.Currency;
 import java.util.List;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.UUID;
 import org.higherkindedj.example.book.optics.cast.Customer;
 import org.higherkindedj.example.book.optics.cast.EmailAddress;
@@ -71,6 +72,28 @@ public final class ContextBook {
   }
 
   // ANCHOR_END: own_key
+
+  // ANCHOR: own_thread_local
+  // The user an older audit library keeps in a ThreadLocal of its own
+  static final ThreadLocal<String> AUDIT_USER = new ThreadLocal<>();
+
+  static {
+    // A task that Par or Scope forks then holds AUDIT_USER as the forking thread holds it
+    ContextPropagation.registerThreadLocal(AUDIT_USER);
+  }
+
+  // A ThreadLocal nobody registered: a forked task finds it empty
+  static final ThreadLocal<String> AUDIT_REASON = new ThreadLocal<>();
+
+  // Reads a ThreadLocal in one fork of two, and gives what that fork held
+  static VTask<String> holdInAFork(ThreadLocal<String> local) {
+    return Par.map2(
+        VTask.of(() -> Objects.toString(local.get(), "nothing")),
+        VTask.succeed("held in a fork"),
+        (value, where) -> value);
+  }
+
+  // ANCHOR_END: own_thread_local
 
   // ANCHOR: audit
   // The trace id comes from the binding, not from a parameter
@@ -173,6 +196,19 @@ public final class ContextBook {
     // ANCHOR_END: own_key_outcome
     System.out.println(registered);
     System.out.println(unregistered);
+
+    // ANCHOR: own_thread_local_outcome
+    AUDIT_USER.set("ada");
+    AUDIT_REASON.set("refund");
+    Try<String> userInAFork = holdInAFork(AUDIT_USER).runSafe();
+    // Success(ada)
+    Try<String> reasonInAFork = holdInAFork(AUDIT_REASON).runSafe();
+    // Success(nothing)
+    // ANCHOR_END: own_thread_local_outcome
+    AUDIT_USER.remove();
+    AUDIT_REASON.remove();
+    System.out.println(userInAFork);
+    System.out.println(reasonInAFork);
 
     // ANCHOR: carry_outcome
     VTask<String> carried = detachedWithTrace(paid, Duration.ofSeconds(30));

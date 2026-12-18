@@ -50,6 +50,20 @@ class VStreamParTest {
         });
   }
 
+  /**
+   * Registers {@code held}, an inheritable value the test's thread sets, so the threads its streams
+   * start read it while other tests' threads read null. No forked task's thread can be given it.
+   */
+  private static ContextPropagation.Registration unsettable(
+      InheritableThreadLocal<String> held, RuntimeException cannotSet) {
+    return ContextPropagation.registerThreadLocal(
+        held::get,
+        _ -> {
+          throw cannotSet;
+        },
+        held::remove);
+  }
+
   /** Waits until the thread waits, as one blocked in a join or a queue does. */
   private static void awaitWaiting(Thread thread) {
     await()
@@ -589,6 +603,55 @@ class VStreamParTest {
 
       assertThat(unordered).containsExactly(false);
       assertThat(ordered).containsExactly(true);
+    }
+
+    @Test
+    @DisplayName("the tasks do not hold a registered thread-local's value, as parEvalMap's do")
+    void threadLocalsAreNotCarried() {
+      ThreadLocal<String> trace = new ThreadLocal<>();
+      try (ContextPropagation.Registration _ = ContextPropagation.registerThreadLocal(trace)) {
+        trace.set("order-run");
+        try {
+          List<String> unordered =
+              VStreamPar.parEvalMapUnordered(
+                      VStream.of(1), 1, _ -> VTask.of(() -> "" + trace.get()))
+                  .toList()
+                  .run();
+          List<String> ordered =
+              VStreamPar.parEvalMap(VStream.of(1), 1, _ -> VTask.of(() -> "" + trace.get()))
+                  .toList()
+                  .run();
+
+          assertThat(unordered).containsExactly("null");
+          assertThat(ordered).containsExactly("order-run");
+        } finally {
+          trace.remove();
+        }
+      }
+    }
+
+    @Test
+    @DisplayName(
+        "a task whose thread cannot be given a registered thread-local fails the stream, rather"
+            + " than losing its element")
+    void aTaskThatCannotBeGivenAThreadLocalFailsTheStream() {
+      IllegalStateException cannotSet = new IllegalStateException("cannot set");
+      InheritableThreadLocal<String> held = new InheritableThreadLocal<>();
+      try (ContextPropagation.Registration _ = unsettable(held, cannotSet)) {
+        held.set("held");
+        try {
+          for (int concurrency : List.of(1, 4)) {
+            Try<List<Integer>> outcome =
+                VStreamPar.parEvalMapUnordered(VStream.of(1, 2, 3), concurrency, VTask::succeed)
+                    .toList()
+                    .runSafe();
+
+            assertThat(((Try.Failure<List<Integer>>) outcome).cause()).isSameAs(cannotSet);
+          }
+        } finally {
+          held.remove();
+        }
+      }
     }
 
     @Test
@@ -1427,6 +1490,70 @@ class VStreamParTest {
     }
 
     @Test
+    @Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    @DisplayName("merge() fails when a source's thread cannot be given a registered thread-local")
+    void failsWhenASourceCannotBeGivenAThreadLocal() {
+      IllegalStateException cannotSet = new IllegalStateException("cannot set");
+      InheritableThreadLocal<String> held = new InheritableThreadLocal<>();
+      try (ContextPropagation.Registration _ = unsettable(held, cannotSet)) {
+        held.set("held");
+        try {
+          Try<List<Integer>> outcome =
+              VStreamPar.merge(VStream.of(1, 2), VStream.of(3, 4)).toList().runSafe();
+
+          assertThat(((Try.Failure<List<Integer>>) outcome).cause()).isSameAs(cannotSet);
+        } finally {
+          held.remove();
+        }
+      }
+    }
+
+    @Test
+    @Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    @DisplayName(
+        "merge() fails when a source's thread cannot put back a registered thread-local, though"
+            + " every source has ended")
+    void failsWhenASourceCannotPutBackAThreadLocal() {
+      IllegalStateException cannotPutBack = new IllegalStateException("cannot put back");
+      InheritableThreadLocal<String> held = new InheritableThreadLocal<>();
+      ThreadLocal<Boolean> given = new ThreadLocal<>();
+      // Each source's thread fails to put the value back only once both sources have ended
+      CountDownLatch bothEnded = new CountDownLatch(2);
+      Runnable failingOnceBothEnded =
+          () -> {
+            bothEnded.countDown();
+            try {
+              bothEnded.await(5, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+              Thread.currentThread().interrupt();
+            }
+            throw cannotPutBack;
+          };
+      try (ContextPropagation.Registration _ =
+          ContextPropagation.registerThreadLocal(
+              held::get,
+              value -> {
+                // The first write on a thread sets the value, and a second puts back the one before
+                if (given.get() != null) {
+                  failingOnceBothEnded.run();
+                }
+                given.set(true);
+                held.set(value);
+              },
+              failingOnceBothEnded)) {
+        held.set("held");
+        try {
+          Try<List<Integer>> outcome =
+              VStreamPar.merge(VStream.of(1, 2), VStream.of(3, 4)).toList().runSafe();
+
+          assertThat(((Try.Failure<List<Integer>>) outcome).cause()).isSameAs(cannotPutBack);
+        } finally {
+          held.remove();
+        }
+      }
+    }
+
+    @Test
     @DisplayName("merge() merges list of streams")
     void mergeListOfStreams() {
       List<VStream<Integer>> streams =
@@ -2240,6 +2367,22 @@ class VStreamParTest {
     }
 
     @Test
+    @DisplayName("a source that ends with its thread interrupted ends as any other does")
+    void sourceEndingInterruptedEndsAsAnyOther() {
+      // The merge's joiner reports the end, so no blocking put meets the interrupt
+      VStream<Integer> endsInterrupted =
+          () ->
+              VTask.of(
+                  () -> {
+                    Thread.currentThread().interrupt();
+                    return new VStream.Step.Done<>();
+                  });
+
+      assertThat(VStreamPar.merge(endsInterrupted, VStream.of(2)).toList().run())
+          .containsExactly(2);
+    }
+
+    @Test
     @DisplayName("merge fails with a source's checked exception as it was thrown")
     void mergeKeepsCheckedExceptionFromSource() {
       VStream<Integer> checkedFail =
@@ -2277,7 +2420,7 @@ class VStreamParTest {
     @Test
     @DisplayName("merge handles empty sources mixed with non-empty sources")
     void mergeEmptyAndNonEmptySources() {
-      // Empty sources send SourceDone immediately, exercising the SourceDone → Skip
+      // Empty sources end at once, so their SourceDone exercises the SourceDone → Skip
       // path in merge's tail when other sources are still active
       VStream<Integer> empty1 = VStream.empty();
       VStream<Integer> nonEmpty = VStream.of(1, 2);
