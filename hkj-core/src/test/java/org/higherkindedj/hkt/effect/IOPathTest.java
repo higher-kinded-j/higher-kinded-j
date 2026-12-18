@@ -1080,34 +1080,61 @@ class IOPathTest {
     }
 
     @Test
-    @DisplayName("race() propagates exception if winner fails")
-    void racePropagatesExceptionIfWinnerFails() {
-      RuntimeException error = new RuntimeException("failed");
+    @DisplayName("race() returns the other path's value when the first to finish fails")
+    void raceReturnsTheOtherPathsValueWhenTheFirstToFinishFails() {
+      AtomicReference<Thread> failingThread = new AtomicReference<>();
+      CountDownLatch failingStarted = new CountDownLatch(1);
       IOPath<String> failing =
           Path.io(
               () -> {
-                throw error;
+                failingThread.set(Thread.currentThread());
+                failingStarted.countDown();
+                throw new IllegalStateException("failed");
               });
-      IOPath<String> slow =
+      // succeeds only once the failing path's thread has ended, so the failure comes first
+      IOPath<String> slower =
           Path.io(
               () -> {
                 try {
-                  Thread.sleep(1000);
+                  failingStarted.await();
+                  failingThread.get().join();
                 } catch (InterruptedException e) {
                   Thread.currentThread().interrupt();
                 }
-                return "slow";
+                return "slower";
               });
 
-      IOPath<String> result = failing.race(slow);
+      assertThat(failing.race(slower).unsafeRun()).isEqualTo("slower");
+    }
 
-      // The failing one may complete first, or the slow one may win
-      // This is non-deterministic, so we just verify no hang
-      try {
-        result.unsafeRun();
-      } catch (RuntimeException e) {
-        // Expected if failing IOPath wins the race
-      }
+    @Test
+    @DisplayName("race() throws the first failure, as it is, if both fail")
+    void raceThrowsTheFirstFailureIfBothFail() {
+      RuntimeException error1 = new RuntimeException("error1");
+      RuntimeException error2 = new RuntimeException("error2");
+      AtomicReference<Thread> firstThread = new AtomicReference<>();
+      CountDownLatch firstStarted = new CountDownLatch(1);
+      IOPath<String> fail1 =
+          Path.io(
+              () -> {
+                firstThread.set(Thread.currentThread());
+                firstStarted.countDown();
+                throw error1;
+              });
+      // fails only once the first path's thread has ended, so its failure is the first
+      IOPath<String> fail2 =
+          Path.io(
+              () -> {
+                try {
+                  firstStarted.await();
+                  firstThread.get().join();
+                } catch (InterruptedException e) {
+                  Thread.currentThread().interrupt();
+                }
+                throw error2;
+              });
+
+      assertThatThrownBy(fail2.race(fail1)::unsafeRun).isSameAs(error1);
     }
 
     @Test
