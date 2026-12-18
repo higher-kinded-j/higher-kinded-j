@@ -62,12 +62,13 @@ def update_versions_file(repo_dir: Path, version: str, version_label: str):
         data["latest"]["updated"] = current_time
         data["latest"]["label"] = version_label
     else:
-        # Add or update a release version
+        # Add or update a release version. A re-deployed one keeps its date.
+        deployed = next((v for v in data["versions"] if v["version"] == version), {})
         version_entry = {
             "version": version,
             "path": f"/{version}/",
             "label": version_label,
-            "releaseDate": current_time
+            "releaseDate": deployed.get("releaseDate", current_time)
         }
 
         # Remove existing entry if present (for re-deployments)

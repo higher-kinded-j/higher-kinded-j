@@ -13,6 +13,9 @@
  *     page background that one theme makes unreadable.
  * ../book-diagram-check.cjs holds those chapters' other diagrams to the law.
  *
+ * With --parse-only a diagram only has to parse. The versioned deploy passes it
+ * for a release, whose frozen pages may be older than what the Style Guide asks.
+ *
  * Mechanics: mermaid.min.js (fetched by ../fetch_mermaid.sh) is evaluated with
  * vm.runInThisContext under a jsdom window, matching browser script semantics
  * (a plain eval misses globalThis in strict mode, and state diagrams need a
@@ -29,6 +32,7 @@ const { diagramLawPages } = require("../book-prose.cjs");
 const repoRoot = path.resolve(__dirname, "..", "..", "..");
 const bookSrc = path.join(repoRoot, "hkj-book", "src");
 const mermaidJs = path.join(repoRoot, "hkj-book", "mermaid.min.js");
+const parseOnly = process.argv.includes("--parse-only");
 
 if (!fs.existsSync(mermaidJs)) {
   console.error(
@@ -303,7 +307,7 @@ async function diagramSelfTest() {
 
 (async () => {
   await diagramSelfTest();
-  const lawPages = diagramLawPages(bookSrc);
+  const lawPages = parseOnly ? new Set() : diagramLawPages(bookSrc);
   let diagrams = 0;
   let failures = 0;
   for (const file of markdownFiles(bookSrc).sort()) {
@@ -314,7 +318,7 @@ async function diagramSelfTest() {
       let problems;
       try {
         await mermaid.parse(fence.body);
-        problems = await diagramProblems(fence.body, law);
+        problems = parseOnly ? [] : await diagramProblems(fence.body, law);
       } catch (e) {
         failures++;
         const message = String(e.message || e).split("\n").slice(0, 3).join(" | ");
@@ -337,7 +341,8 @@ async function diagramSelfTest() {
   console.log(
     failures
       ? `${failures} of ${diagrams} mermaid diagrams failed`
-      : `${diagrams} mermaid diagrams parse cleanly, each with an accTitle and an accDescr`
+      : `${diagrams} mermaid diagrams parse cleanly` +
+          (parseOnly ? "" : ", each with an accTitle and an accDescr")
   );
   process.exit(failures ? 1 : 0);
 })();
