@@ -633,13 +633,15 @@ Sometimes you want whichever succeeds first:
 IOPath<Config> primary = Path.io(() -> fetchFromPrimary());
 IOPath<Config> backup = Path.io(() -> fetchFromBackup());
 
-// Returns the first config to arrive; if one fetch fails, the other still can win
+// Returns the first config to arrive; if one fetch fails, the other can still win
 IOPath<Config> fastest = primary.race(backup);
 ```
 
 ~~~admonish warning title="Race Caveats"
-A failure does not end the race: if both fail, the first failure is thrown. So a
-path that fails when time runs out sets no time limit; use `withTimeout`. The
+A failure does not end the race, so a timer path that throws sets no time
+limit: the race waits for the other path. Use `withTimeout` for a limit. If both
+fail, the first failure is thrown. To take the first to finish, even a failure,
+use [`Scope.firstComplete()`](../monads/vtask_scope.md#choosing-a-joiner). The
 loser is interrupted, and the race returns once it has stopped, so a loser that
 ignores interrupts holds the race until it finishes.
 ~~~
@@ -684,11 +686,12 @@ bridge the empty case to a value with
 | 3-4 independent operations | `parZip3`, `parZip4` |
 | List of independent operations | `parSequenceIO` |
 | Want the first success of two alternatives | `race` |
-| Want the first success of more | `raceIO` |
+| Want the first success of a list of alternatives | `raceIO` |
 
 A forked step sees no plain `ThreadLocal` unless it is
-[registered](../monads/context_scoped.md#a-thread-local-of-your-own), and the first failure interrupts the
-others partway through and stops any not yet started. When in doubt, prefer
+[registered](../monads/context_scoped.md#a-thread-local-of-your-own). In `parZipWith`, `parZip3`, `parZip4`
+and `parSequenceIO`, the first failure interrupts the others partway through and
+stops any not yet started; in a race, a failure leaves the race to the others. When in doubt, prefer
 sequential; parallelise when profiling shows it matters.
 
 ---

@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -31,6 +32,7 @@ import org.higherkindedj.hkt.vtask.VTaskExecutionException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 /**
  * Comprehensive test suite for IOPath.
@@ -1025,6 +1027,7 @@ class IOPathTest {
     }
 
     @Test
+    @Timeout(value = 10, unit = TimeUnit.SECONDS)
     @DisplayName("race() returns the other path's value when the first to finish fails")
     void raceReturnsTheOtherPathsValueWhenTheFirstToFinishFails() {
       AtomicReference<Thread> failingThread = new AtomicReference<>();
@@ -1053,6 +1056,7 @@ class IOPathTest {
     }
 
     @Test
+    @Timeout(value = 10, unit = TimeUnit.SECONDS)
     @DisplayName("race() throws the first failure, as it is, if both fail")
     void raceThrowsTheFirstFailureIfBothFail() {
       RuntimeException error1 = new RuntimeException("error1");
@@ -1080,6 +1084,19 @@ class IOPathTest {
               });
 
       assertThatThrownBy(fail2.race(fail1)::unsafeRun).isSameAs(error1);
+    }
+
+    @Test
+    @DisplayName("race() throws an Error as it is if both fail")
+    void raceThrowsAnErrorAsItIsIfBothFail() {
+      AssertionError error = new AssertionError("broken");
+      IOPath<String> failing =
+          Path.io(
+              () -> {
+                throw error;
+              });
+
+      assertThatThrownBy(failing.race(failing)::unsafeRun).isSameAs(error);
     }
 
     @Test

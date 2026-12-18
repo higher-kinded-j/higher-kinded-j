@@ -95,7 +95,7 @@ public sealed interface ScopeJoiner<T, R>
    * Creates a joiner that returns the first successful result.
    *
    * <p>As soon as any subtask succeeds, its result is returned and other tasks are cancelled. If
-   * all tasks fail, the operation fails with the exception from one of them.
+   * all tasks fail, the operation fails with the first failure.
    *
    * @param <T> the type of values produced by subtasks
    * @return a joiner that returns the first successful result
