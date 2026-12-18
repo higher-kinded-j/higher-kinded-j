@@ -69,35 +69,55 @@ jobs:
           echo "version_label=${VERSION_LABEL}" >> "$GITHUB_OUTPUT"
         shell: bash
 
-      - name: Restore tagged content for re-deploys (keep current shared theme)
-        run: |
-          # When (re)deploying an existing tag whose commit is NOT the one we
-          # checked out - e.g. a manual `workflow_dispatch` from main to refresh
-          # an old release - take that version's documented CONTENT from the tag
-          # but leave theme/, scripts and workflow files at the deploying branch.
-          #
-          # This lets cross-cutting infrastructure fixes (such as the
-          # change-tracking default that must be 'off' outside /latest/) reach a
-          # frozen /vX.Y.Z/ snapshot on re-deploy, without rewriting that
-          # version's prose. On a fresh tag push HEAD already IS the tag, so the
-          # checkout below is a harmless no-op.
+      # When (re)deploying an existing tag whose commit is NOT the one we checked
+      # out - e.g. a manual `workflow_dispatch` from main to refresh an old
+      # release - take that version's documented CONTENT from the tag but leave
+      # theme/, scripts and workflow files at the deploying branch.
+      #
+      # This lets cross-cutting infrastructure fixes (such as the change-tracking
+      # default that must be 'off' outside /latest/) reach a frozen /vX.Y.Z/
+      # snapshot on re-deploy, without rewriting that version's prose. On a fresh
+      # tag push HEAD already IS the tag, so this changes no content.
+      #
+      # Two things besides hkj-book/src have to fit the release:
+      #   * The hkj-* modules, which the pages include their code samples from.
+      #     Left at main, a release's pages would show main's code, or a raw
+      #     include where main has moved the file.
+      #   * The redirects in book.toml. They stay main's, less any from a page
+      #     this release still has: mdbook fails the build on a redirect from a
+      #     page that exists. Nothing checks that the release has each target.
       - name: Restore tagged content for re-deploys (keep current shared theme)
         env:
           DEPLOY_VERSION: ${{ steps.version.outputs.version }}
         run: |
           VERSION="$DEPLOY_VERSION"
-          if [[ ! "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "Not a versioned tag ('${VERSION}'); building from current checkout"
+          if [[ "$VERSION" == "latest" ]]; then
+            echo "Building latest from the current checkout"
             exit 0
           fi
-          if ! git rev-parse -q --verify "refs/tags/${VERSION}" >/dev/null; then
-            echo "Tag ${VERSION} not found; building from current checkout"
-            exit 0
+          # Anything else must name a release, or main's book would be published as one.
+          TAG="refs/tags/${VERSION}"
+          if [[ ! "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || ! git rev-parse -q --verify "$TAG" >/dev/null; then
+            echo "::error::No release tag '${VERSION}'. Give a tag such as v0.6.0, or latest."
+            exit 1
           fi
-          echo "Restoring hkj-book/src from tag ${VERSION} (theme/scripts stay current)"
-          git checkout "refs/tags/${VERSION}" -- hkj-book/src
+
+          MODULES="$(git ls-tree -d --name-only "$TAG" | sed -n '/^hkj-book$/d; /^hkj-/p')"
+          echo "Restoring from tag ${VERSION}: hkj-book/src" $MODULES
+          echo "Theme, scripts and book.toml stay at $(git rev-parse --short HEAD)"
+          # Cleared first, or the pages added since the tag would stay beside its own.
+          rm -rf hkj-book/src
+          git checkout "$TAG" -- hkj-book/src $MODULES
+
+          for page in $(sed -nE 's#^"/([^"]+)\.html".*#\1#p' hkj-book/book.toml); do
+            if [[ -e "hkj-book/src/${page}.md" ]]; then
+              echo "Dropping the redirect from ${page}.html, a page ${VERSION} still has"
+              sed -i "\\#^\"/${page}\.html\"#d" hkj-book/book.toml
+            fi
+          done
+
           # Date the restored pages from the tag's history, not from HEAD's.
-          echo "HKJ_SOURCE_REF=refs/tags/${VERSION}" >> "$GITHUB_ENV"
+          echo "HKJ_SOURCE_REF=${TAG}" >> "$GITHUB_ENV"
         shell: bash
 
       - name: Sanitise hijacked pcollections.org links (issue 681)
@@ -147,7 +167,10 @@ jobs:
       - name: Parse-check mermaid diagrams
         run: |
           npm ci --no-audit --no-fund --prefix .github/scripts/mermaid-check
-          node .github/scripts/mermaid-check/check.cjs
+          # A release's pages may be older than what the Style Guide asks of a
+          # diagram, so theirs only have to parse. The book's checks hold a pull
+          # request's pages to the rest.
+          node .github/scripts/mermaid-check/check.cjs ${HKJ_SOURCE_REF:+--parse-only}
 
       # Only /latest/ publishes the announcement, and a tag cut from a release
       # branch may predate the file, so only a /latest/ build checks it.
@@ -322,9 +345,12 @@ jobs:
             echo "announcement.json copied to root"
           fi
 
-          # Copy social preview image to root for Open Graph meta tags
-          cp ${{ env.BOOK_ROOT_DIR }}/src/preview.png gh-pages-repo/preview.png
-          echo "Social preview image (preview.png) copied to root"
+          # Copy social preview image to root for Open Graph meta tags. Only a
+          # /latest/ build does: an old release may carry an older image.
+          if [ "$DEPLOY_VERSION" = "latest" ]; then
+            cp ${{ env.BOOK_ROOT_DIR }}/src/preview.png gh-pages-repo/preview.png
+            echo "Social preview image (preview.png) copied to root"
+          fi
         shell: bash
 
       - name: Commit and push changes

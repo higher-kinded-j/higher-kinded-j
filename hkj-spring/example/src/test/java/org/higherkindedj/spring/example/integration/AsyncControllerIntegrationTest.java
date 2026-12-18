@@ -12,6 +12,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
@@ -30,7 +31,8 @@ import org.springframework.test.web.servlet.MvcResult;
  * </ul>
  */
 @SpringBootTest
-@AutoConfigureMockMvc
+// MockMvc prints as perform returns, while another thread may still be writing the response
+@AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 class AsyncControllerIntegrationTest {
 
   @Autowired private MockMvc mockMvc;

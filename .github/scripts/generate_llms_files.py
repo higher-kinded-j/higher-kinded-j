@@ -22,7 +22,8 @@ literal directive would drop the most useful part of many pages. The home
 page's ``<!-- hkj-spotlight -->`` marker becomes the band it shows, as the
 ``hkj-spotlight`` preprocessor makes it in the HTML. Pages that
 ``SUMMARY.md`` links but that do not exist in ``src`` at generation time (root
-files that CI copies in later) are skipped with a warning.
+files that CI copies in later) are skipped with a warning. An include that
+cannot be resolved stops the script.
 
 Run from the repository root. Configured via environment variables:
 
@@ -153,6 +154,10 @@ def main() -> None:
         f"{counters['resolved']} includes inlined ({counters['unresolved']} unresolved), "
         f"{size / 1024:.0f} KB."
     )
+    # mdbook publishes an include of a missing file raw, and one of a missing
+    # anchor empty. Neither fails its build.
+    if counters["unresolved"]:
+        raise SystemExit(f"Error: {counters['unresolved']} unresolved includes, each named above")
     print(f"Markdown copies: {len(texts)} pages.")
 
     # One file per chapter that has more than its introduction.

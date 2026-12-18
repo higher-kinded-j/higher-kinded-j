@@ -1473,6 +1473,8 @@ void shouldHandleAsyncCompletableFuturePathResponse() throws Exception {
 }
 ```
 
+Spring Boot's `MockMvc` prints every exchange, and shows the text if the test fails. The starter answers a `CompletableFuturePath`, `VTaskPath` or `VStreamPath` on a thread of its own, so the first `perform` can print while that thread writes the response. The printer then reads headers as they change, and now and then the test fails with a `NullPointerException` or a `ConcurrentModificationException` from `MockHttpServletResponse`. Put `@AutoConfigureMockMvc(print = MockMvcPrint.NONE)` on such a test class to turn the printing off.
+
 ### Slice Testing with `@WebMvcTest` {#slice-testing-with-webmvctest}
 
 For fast controller-only tests without the full application context, use Spring's `@WebMvcTest` slice. The starter joins the slice by itself, so the test needs no Higher-Kinded-J configuration:
