@@ -400,3 +400,35 @@ jobs:
           HKJ_CANONICAL_BASE: "https://higher-kinded-j.github.io/latest/"
         run: python .github/scripts/indexnow_ping.py --repo-dir gh-pages-repo --before "$BEFORE"
         shell: bash
+
+      # A release asks Context7 to read HKJ's /latest/llms.txt again, rather
+      # than wait for its own schedule, which for a library as little asked for
+      # as HKJ runs weeks apart. Only a pushed tag asks: by then /latest/
+      # describes the release, and a re-deploy of an old release has nothing
+      # new for Context7. The key is a read-only Context7 API key in the
+      # CONTEXT7_API_KEY secret; without it the step says so and stops. A
+      # failure leaves the release's deploy green.
+      - name: Ask Context7 to refresh HKJ's library
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          CONTEXT7_API_KEY: ${{ secrets.CONTEXT7_API_KEY }}
+        run: |
+          if [ -z "$CONTEXT7_API_KEY" ]; then
+            echo "::notice title=Context7::CONTEXT7_API_KEY is not set, so Context7 was not asked to refresh"
+            exit 0
+          fi
+          reply="$(mktemp)"
+          status="$(curl -sS --max-time 60 -o "$reply" -w '%{http_code}' \
+              -X POST https://context7.com/api/v1/refresh \
+              -H "Content-Type: application/json" \
+              -H "Authorization: Bearer $CONTEXT7_API_KEY" \
+              -d '{"libraryName": "/llmstxt/higher-kinded-j_github_io_llms_txt"}')" || status="none"
+          cat "$reply"
+          echo
+          if [ "$status" != "200" ]; then
+            echo "::warning title=Context7::Context7 started no refresh (HTTP status: $status); its reply, if any, is above"
+            exit 1
+          fi
+        shell: bash

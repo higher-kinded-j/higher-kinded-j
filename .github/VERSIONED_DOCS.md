@@ -68,6 +68,8 @@ higher-kinded-j.github.io/
    - **Key**: `.github/scripts/indexnow-key.txt`. Every deploy serves it from the root as `/{key}.txt`, which proves to the IndexNow engines that a list comes from this site. The key is no secret: this repository is public. All anyone else can do with it is ask the engines to crawl this site's pages. To replace it, change the file; the old key file stays at the root until a run of the root cleanup below.
    - **Ping**: once a `/latest/` deploy has pushed, `indexnow_ping.py` sends Bing and the other engines that take IndexNow the pages whose content changed, after the site serves the key and the first of those pages, or after about ten minutes. Only pages the sitemap lists count, and a page whose only change is the change-tracking manifest every page carries does not. The first deploy after a release names nearly every page, because each page's structured data then names the new release. A failure leaves the deploy green, with an annotation in the run summary that says why.
    - **Recrawl**: a change made outside a `/latest/` deploy reaches no engine by itself. The root cleanup below asks the IndexNow engines to recrawl every `/latest/` page and every old root redirect, and on a tidy root that is all it does.
+   - **Context7**, which coding agents ask for library docs, lists HKJ as `/llmstxt/higher-kinded-j_github_io_llms_txt`, read from `/latest/llms.txt`. A pushed release tag asks it to refresh, with the read-only Context7 API key in the `CONTEXT7_API_KEY` repository secret; without the secret, the deploy notes the skip. If that deploy fails, ask for the refresh on the library's page on Context7 instead. Between releases Context7 refreshes on its own schedule. It refreshes on request only a library under a million tokens; HKJ's is about 680,000.
+   - **DeepWiki** refreshes its wiki of the repository every week, because the README carries its badge.
    - **Google**: Search Console treats the site as ours while `googleccde36dfc0d61673.html` is at the root, where every deploy copies it from `.github/scripts/`; some time after the file goes, Google stops treating the site as ours. Google takes no IndexNow. It reads `latest/sitemap.xml`, which `robots.txt` names. To ask it to recrawl, open Search Console, resubmit `https://higher-kinded-j.github.io/latest/sitemap.xml`, and use URL Inspection's **Request indexing** on the pages that matter most, such as the home page, the quickstart and the cheatsheet.
 
 6. **Scripts**
@@ -129,6 +131,7 @@ To create a new versioned release:
    - Deploys to `/v0.1.10/`
    - Updates `versions.json` with the new version
    - Marks it as the new stable version
+   - Asks Context7 to refresh HKJ's library (see Search Engines above)
 
 #### Manual Deployment
 
