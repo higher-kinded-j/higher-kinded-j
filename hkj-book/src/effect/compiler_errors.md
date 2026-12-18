@@ -12,6 +12,7 @@ Java's type inference works well for most Effect Path usage, but generic-heavy c
 
 ~~~admonish warning title="§2 to §5 are javac errors"
 - **§2 to §5 stop the build.** The message is quoted in each section. With the build plugin, the HKJ checker adds a line beside javac's for §2 and §5, and for a lambda in §3, that names the fix. See [Compile-Time Checks](../tooling/compile_checks.md).
+- **§7 stops a build too**, where code expects `Path.maybe` to wrap an `Optional`.
 - **§6 compiles, and the HKJ checker warns.** With the build plugin, a `map` whose function returns a Path draws a warning.
 - **§1 compiles, and nothing reports it.** `E` becomes `Object` and stays there, until a chain typed on a real error rejects it.
 
@@ -34,6 +35,7 @@ The silent case carries a snippet the book's build compiles, asserting that it s
 | [`Chainable<? extends EitherPath<? extends UserNotFound,?>,B>`, naming one variant](#a-chain-typed-on-one-variant) | The chain is typed on one variant of the error | javac, and the `error-type-mismatch` note |
 | [`inference variable E has incompatible bounds`](#a-chain-typed-on-one-variant) | The same, where the step's error is inferred too | javac, and the `error-type-mismatch` note |
 | [`map() here nests the effect`](#map-nests-effect) | The function passed to `map` returns a Path | The HKJ checker's `map-nests-effect` warning |
+| [`inference variable A has incompatible equality constraints Optional<User>,User`](#path-maybe-optional) | `Path.maybe` unwraps an `Optional`; the code expects it wrapped | javac |
 | [`is built but never used`](capabilities.md#discarded-effect) | A deferred Path or a `VTask` is never run | The HKJ checker's `discarded-effect` error |
 
 Who speaks depends on the mistake:
@@ -502,6 +504,40 @@ error: incompatible types: inference variable B has incompatible bounds
 ```
 
 For a nest you mean, `@SuppressWarnings("map-nests-effect")` on the declaration keeps the warning quiet, as [Compile-Time Checks](../tooling/compile_checks.md) shows.
+
+---
+
+## 7. `Path.maybe` given an `Optional` {#path-maybe-optional}
+
+**A javac error.** `Path.maybe(optional)` gives a `MaybePath` of the value: a present `Optional` becomes `Just`, and an empty one `Nothing`. Before 0.7.0 it wrapped the `Optional` itself, so code written then for a `MaybePath<Optional<User>>` no longer compiles.
+
+**The error:**
+
+```
+error: incompatible types: inference variable A has incompatible equality constraints Optional<User>,User
+```
+
+**The trigger:**
+
+<!-- verify:rejects "incompatible equality constraints" -->
+```java
+Optional<User> row = Optional.empty();
+MaybePath<Optional<User>> wrapped = Path.maybe(row);
+```
+
+Where the result went into a `var`, the error comes a step later, from code that still treats the value as an `Optional`. A call such as `isPresent()` gives `cannot find symbol`. A `Maybe.fromOptional` inside the chain gives `User cannot be converted to Optional<T>`.
+
+**The fix:** take the value, and drop the unwrapping the chain did for itself:
+
+<!-- verify -->
+```java
+Optional<User> row = Optional.empty();
+MaybePath<User> found = Path.maybe(row);
+```
+
+To keep the `Optional` as the value, which is rarely what a lookup wants, say so with `Path.just(row)`.
+
+`Path.maybe(null)` no longer compiles either: javac reports `reference to maybe is ambiguous`, since a bare `null` could be a `Maybe` or an `Optional`. It used to throw a `NullPointerException` when it ran. Write `Path.nothing()`.
 
 ---
 
