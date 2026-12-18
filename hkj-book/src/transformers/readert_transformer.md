@@ -10,7 +10,7 @@ No computation is independent of its environment. ReaderT makes that dependency 
 ~~~admonish info title="What You'll Learn"
 - How to combine dependency injection (`Reader`) with other effects like async operations
 - Building configuration-dependent workflows that are also async or failable
-- Using `For` comprehensions with `ask`, `reader`, and `lift` to keep witness types localised
+- Using `For` comprehensions with `ask`, `reader`, and `liftF` to keep witness types localised
 - Creating testable microservice clients with injected configuration
 - When to use the [`ReaderPath`](../effect/advanced_effects.md) Path type or the [`MonadReader`](mtl_reader.md) capability instead of raw `ReaderT`
 ~~~
