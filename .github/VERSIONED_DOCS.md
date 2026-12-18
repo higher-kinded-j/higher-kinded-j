@@ -40,7 +40,7 @@ higher-kinded-j.github.io/
    - Deploys to `/latest/` for main branch commits
    - Deploys to `/vX.Y.Z/` for tagged releases
    - Updates `versions.json` metadata file
-   - Preserves previous versions with `keep_files: true`
+   - Replaces only the deployed version's directory
    - Updates root `index.html` to redirect to stable version
 
 2. **Version Metadata** (`versions.json`)
@@ -127,22 +127,17 @@ To create a new versioned release:
 You can also trigger deployment manually via GitHub Actions:
 
 1. Go to Actions → "Deploy Versioned mdBook"
-2. Click "Run workflow"
+2. Click "Run workflow", and leave "Use workflow from" on `main`: a run from a tag uses that tag's workflow, theme and scripts
 3. Enter the version (e.g., `v0.1.9` or `latest`)
 4. Click "Run workflow"
 
+Re-deploying a release takes its pages, and the code samples they include, from the tag. The theme, the scripts and the redirects come from the branch the workflow runs on, so a fix to any of them reaches an old release this way. A redirect from a page the release still has is dropped. `CONTRIBUTING.md`, `LICENSE.md` and `CODE_OF_CONDUCT.md` come from that branch too.
+
+Run one deployment at a time, and wait for it to finish. A merge to `main` that touches `hkj-book/`, `.github/scripts/` or this workflow starts one too, as does a release tag. Each pushes to the same site repository, so when two overlap the later push can be rejected. Nothing is lost: click "Run workflow" again for that version, not "Re-run jobs", which builds the old commit.
+
 #### Backfilling Old Versions
 
-To add documentation for previous releases:
-
-1. Checkout the release tag:
-   ```bash
-   git checkout v0.1.8
-   ```
-
-2. Manually trigger the workflow (see above)
-
-3. Repeat for each version you want to backfill
+To add an earlier release's documentation, run the workflow as above with its tag as the version, one release at a time. There is nothing to check out.
 
 ## Version Metadata Format
 
