@@ -624,24 +624,24 @@ The same pattern works with `CompletableFuturePath`:
 CompletableFuturePath<List<Data>> all = PathOps.parSequenceFuture(futures);
 ```
 
-### race: First to Finish
+### race: First to Succeed
 
-Sometimes you want whichever completes first:
+Sometimes you want whichever succeeds first:
 
 <!-- verify -->
 ```java
 IOPath<Config> primary = Path.io(() -> fetchFromPrimary());
 IOPath<Config> backup = Path.io(() -> fetchFromBackup());
 
-// Returns whichever config arrives first
+// Returns the first config to arrive; if one fetch fails, the other still can win
 IOPath<Config> fastest = primary.race(backup);
 ```
 
 ~~~admonish warning title="Race Caveats"
-`race` takes the first computation to finish, even when it fails. The loser is
-interrupted, and the race returns once it has stopped, so a loser that ignores
-interrupts holds the race until it finishes. `raceIO`, and a `VTaskPath`'s
-`race`, take the first success instead.
+A failure does not end the race: if both fail, the first failure is thrown. So a
+path that fails when time runs out sets no time limit; use `withTimeout`. The
+loser is interrupted, and the race returns once it has stopped, so a loser that
+ignores interrupts holds the race until it finishes.
 ~~~
 
 ### raceIO for Multiple Competitors
@@ -683,8 +683,8 @@ bridge the empty case to a value with
 | A and B independent, need both | `parZipWith` |
 | 3-4 independent operations | `parZip3`, `parZip4` |
 | List of independent operations | `parSequenceIO` |
-| Want the first to finish, even a failure | `race` |
-| Want the first success of alternatives | `raceIO` |
+| Want the first success of two alternatives | `race` |
+| Want the first success of more | `raceIO` |
 
 A forked step sees no plain `ThreadLocal` unless it is
 [registered](../monads/context_scoped.md#a-thread-local-of-your-own), and the first failure interrupts the
@@ -853,8 +853,7 @@ The connection is acquired once; the query is retried within that connection.
 | Parallel binary | `parZipWith` | Two independent computations |
 | Parallel n-ary | `parZip3`, `parZip4` | 3-4 independent computations |
 | Parallel list | `parSequenceIO` | Dynamic number of computations |
-| First to finish | `race` | Redundant sources, even a failure |
-| First success | `raceIO` | Redundant sources |
+| First success | `race`, `raceIO` | Redundant sources |
 | Retry with backoff | `RetryPolicy`, `withRetry` | Transient failures |
 
 These patterns are the fragments Stephenson described: individually useful,
