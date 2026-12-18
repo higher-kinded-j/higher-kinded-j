@@ -75,6 +75,7 @@ KEPT = frozenset(
         "CNAME",
         "404.html",
         "announcement.json",
+        "googleccde36dfc0d61673.html",
         "index.html",
         "llms-full.txt",
         "llms.txt",
