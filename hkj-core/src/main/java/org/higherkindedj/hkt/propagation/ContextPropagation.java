@@ -150,10 +150,11 @@ public final class ContextPropagation {
    *
    * <p>An exception from {@code read} on the forking thread reaches the code that forks. One from
    * {@code read} or {@code write} on the fork's thread fails the fork, after the values already set
-   * are put back. One from putting a value back fails the fork when the task succeeded, as a forked
-   * {@code VResultPath} that ends in a {@code Left} counts as doing. When the task failed, it is
-   * added to that failure as suppressed, as try-with-resources does, so a failure made with
-   * suppression off, such as an error the JVM raises itself, is thrown without it.
+   * are put back. One from putting a value back fails the fork when the task succeeded, and a
+   * forked {@code VResultPath} that ends in a {@code Left} counts as having succeeded. When the
+   * task failed, it is added to that failure as suppressed, as try-with-resources does, so a
+   * failure that keeps no suppressed exception, such as a {@code StackOverflowError} or {@code
+   * OutOfMemoryError} the JVM raises, is thrown without it.
    *
    * <p>The registry is one for the whole JVM, so a registration made for one application context
    * reaches the forks of every other until it is closed. Each call registers anew, and gives a
@@ -193,8 +194,8 @@ public final class ContextPropagation {
    * throws on the running thread, before {@code task} runs, and what putting a value back throws
    * afterwards, as {@link #registerThreadLocal(Supplier, Consumer, Runnable)} says. To tell those
    * from the task's own failure, note in the task that it began and that it returned: a failure
-   * before it began is a value that could not be set, and one after it returned is a value that
-   * could not be put back.
+   * before it began comes from a value that could not be set, and one after it returned from a
+   * value that could not be put back.
    *
    * @param task the task a subtask is to run; must not be null
    * @param <U> the type of the task's result

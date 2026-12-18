@@ -100,7 +100,7 @@ A binding belongs to the thread that runs the task. Whether another thread sees 
 - **A forked task sees each registered key.** [`Par`](vtask_monad.md#parallel-composition-with-par) and [`Scope`](vtask_scope.md) fork their tasks from the running thread, and carry to each fork its binding of every [registered key](#a-key-of-your-own). The library registers its own, such as `TRACE_ID`.
 - **A forked task holds each registered thread-local too.** `Par` and `Scope` set its value on the fork's thread, and put back what that thread held afterwards. [A thread-local of your own](#a-thread-local-of-your-own) shows how to register one.
 - **A timeout's task sees every binding.** `VTask.timeout` runs its task on the thread that runs the timeout, so a timeout or a circuit breaker keeps a request's context, and the caller's `ThreadLocal`s too.
-- **A detached task sees none.** `detachOnCancel` runs its task on a new virtual thread that nothing carries the bindings to.
+- **A detached task sees none.** `detachOnCancel` runs its task on a new virtual thread that nothing carries the bindings to, nor the registered thread-locals.
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/context/ContextBook.java:forks}}
@@ -193,7 +193,7 @@ In a Spring application, register it in a bean, as [The Request's Context](../sp
 - **A value that reads as null is not carried.** The fork's thread keeps whatever it held.
 - **Each fork holds the very object `read` gives.** For a `ThreadLocal` given on its own to `registerThreadLocal`, `read` is its `get`, so the forks and the forking thread share one object. Register a value that is immutable, or give a `read` that copies it, as `MDC::getCopyOfContextMap` does.
 - **A `read` must not make a value.** The `get` of a `ThreadLocal.withInitial` makes one, so that value is carried every time, and every fork shares the forking thread's object. Register such a thread-local with three functions, whose `read` gives null while the thread holds the initial value, such as an empty map.
-- **A function that throws fails the fork.** A `read` or `write` that throws on the fork's thread fails it before the task runs, and a value that cannot be put back fails it afterwards, even when the task succeeded. Keep `write` and `clear` from throwing.
+- **A function that throws fails the fork.** A `read` or `write` that throws on the fork's thread fails it before the task runs. A value that cannot be put back fails a task that succeeded, or is suppressed in the failure of one that failed. Keep `write` and `clear` from throwing.
 - **A registration lasts until it is closed.** One nobody closes lasts as long as the JVM, as a key does, so `AUDIT_USER` needs no closing. A fork already made keeps the value it took.
 - **The opt-in engine carries them too.** The [`hkj-structured-jdk25` module](../tooling/preview_engine.md) passes on every binding, and it sets the registered thread-locals as the default engine does.
 

@@ -79,7 +79,7 @@ sequenceDiagram
 
 The arrows to the right are pulls and forks, and the dashed arrows back are what each gives. A batch's results wait for its slowest task. The source is read again only after every result of the batch has been taken. The [tail](vstream.md#what-a-pull-gives) of the batch's last result is the next batch, so pull 5 reads the source and finds its end.
 
-The source is read on the thread that pulls, and each task runs on a virtual thread of its own, which sees the caller's bindings of every [registered](context_scoped.md#which-threads-see-a-binding) `ScopedValue` key, and holds its values of [registered thread-locals](context_scoped.md#a-thread-local-of-your-own). A `concurrency` of 1 runs the tasks one at a time, as `mapTask` does, but each on a virtual thread.
+The source is read on the thread that pulls, and each task runs on a virtual thread of its own. That thread sees the caller's bindings of every [registered](context_scoped.md#which-threads-see-a-binding) `ScopedValue` key, and holds its values of [registered thread-locals](context_scoped.md#a-thread-local-of-your-own). A `concurrency` of 1 runs the tasks one at a time, as `mapTask` does, but each on a virtual thread.
 
 ## In order, or as each arrives {#in-order-or-as-each-arrives}
 

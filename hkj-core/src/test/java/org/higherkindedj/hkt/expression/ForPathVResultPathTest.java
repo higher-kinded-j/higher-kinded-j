@@ -242,8 +242,14 @@ class ForPathVResultPathTest {
                     VResultPath.<String, Integer>raiseError("a"),
                     VResultPath.<String, Integer>raiseError("b"))
                 .yield(Integer::sum);
+        VResultPath<String, Integer> rights =
+            ForPath.par(VResultPath.<String, Integer>pure(1), VResultPath.<String, Integer>pure(2))
+                .yield(Integer::sum);
 
         assertThatThrownBy(lefts::unsafeRun)
+            .isInstanceOf(IllegalStateException.class)
+            .hasMessage("cannot clear");
+        assertThatThrownBy(rights::unsafeRun)
             .isInstanceOf(IllegalStateException.class)
             .hasMessage("cannot clear");
       }

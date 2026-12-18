@@ -653,7 +653,7 @@ public VTaskPath<Profile> getProfile(@PathVariable String id) {
 {{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/spring/RequestContextBookTest.java:mdc_bean}}
 ```
 
-The first of the three functions is `read`. The path and each fork hold the very object it gives. A `read` that gives the thread's own object, as a `ThreadLocal`'s `get` does, shares it with the request's thread, which goes on to serve other requests while the path runs, so copy a mutable value, as `MDC::getCopyOfContextMap` does. The starter carries only what `ContextPropagation` registers, and reads no other registry, so a `ThreadLocal` registered with Micrometer's `ContextRegistry` needs its own `ContextPropagation.registerThreadLocal` call.
+The first of the three functions is `read`. The path and each fork hold the very object it gives. A `read` that gives the thread's own object, as a `ThreadLocal`'s `get` does, shares it with the request's thread. That thread goes on to serve other requests while the path runs, so copy a mutable value, as `MDC::getCopyOfContextMap` does. The starter carries only what `ContextPropagation` registers, and reads no other registry, so a `ThreadLocal` registered with Micrometer's `ContextRegistry` needs its own `ContextPropagation.registerThreadLocal` call.
 
 Spring Security's `SecurityContextHolder.getContext` makes an empty context when the thread holds none, and that context can change, so it does not suit a registration as it is. Read the user in the controller method instead, or bind it to the library's `SecurityContext` keys in a filter, as [Establishing Security Context](../effect/context_security.md#establishing-security-context) does.
 

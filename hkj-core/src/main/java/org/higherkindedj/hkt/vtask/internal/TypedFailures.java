@@ -9,7 +9,8 @@ import org.higherkindedj.hkt.vtask.VTask;
  * Carries a typed failure through a scope's failure channel. A task that completes with a {@code
  * Left} has succeeded, so a scope would let the other tasks run on; {@link #leftThrown} throws its
  * error instead, so the scope cancels them, and {@link #settled} turns it back into a {@code Left}
- * once the scope has joined. A failure that is not a carried {@code Left} passes through as it is.
+ * once the scope has joined, or fails with a failure the fork added to it after the task ended, as
+ * after a {@code Right}. A failure that is not a carried {@code Left} passes through as it is.
  *
  * <p>Each call to {@code settled} must join only tasks made by {@code leftThrown} whose errors are
  * {@code E} or a subtype of it, as {@code VResultPath.allSucceed} and {@code ForPath.par} do.
@@ -37,8 +38,9 @@ public final class TypedFailures {
 
   /**
    * The joined task's value as a {@code Right}, or a carried error as a {@code Left}. A carried
-   * error that holds a failure to put back a registered thread-local fails with that failure
-   * instead, as the fork would had it ended in a {@code Right}.
+   * error that holds a failure the fork added after the task ended, such as a failure to put back a
+   * registered thread-local, fails with that failure instead, as the path would had the fork ended
+   * in a {@code Right}.
    *
    * @param joined the task that joins the scope's tasks
    * @param <E> the error type of every carried error
@@ -57,8 +59,10 @@ public final class TypedFailures {
 
   /**
    * A {@code Left}'s error, thrown. No stack trace: it never leaves the scope that joins it. It
-   * keeps suppressed exceptions, which only a fork adds, when a registered thread-local cannot be
-   * put back on its thread after the task ends in this {@code Left}.
+   * keeps the suppressed exceptions added to it after the task ends in this {@code Left}: a
+   * registered thread-local that cannot be put back on the fork's thread, the {@code
+   * StructureViolationException} of a registered key's binding when the task left a scope open, or
+   * a failure to close the scope. Each would fail a fork that ends in a {@code Right} too.
    */
   private static final class LeftCarrier extends RuntimeException {
     private final transient Object error;
@@ -68,9 +72,9 @@ public final class TypedFailures {
       this.error = error;
     }
 
-    // The Left, or the failure to put back a value that the fork added: a Left counts as a success
-    // that the scope takes for a failure, so a failure to clean up after it fails the path, as it
-    // would after a Right. The fork adds one failure, holding any others
+    // The Left, or the first failure added after it: a Left counts as a success that the scope
+    // takes for a failure, so a failure to clean up after it fails the path, as it would after a
+    // Right. The first is the fork's own; any others are dropped
     <E, R> VTask<Either<E, R>> settled() {
       Throwable[] puttingBack = getSuppressed();
       return puttingBack.length == 0
