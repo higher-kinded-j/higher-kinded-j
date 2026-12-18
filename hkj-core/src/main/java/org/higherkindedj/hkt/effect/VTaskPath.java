@@ -512,7 +512,7 @@ public sealed interface VTaskPath<A> extends VTaskKind<A>, Effectful<VTaskPath<?
   /**
    * Races this path against another, returning the first to succeed.
    *
-   * <p>The slower path is cancelled. If both fail, the first failure is propagated.
+   * <p>Once one succeeds, the other is cancelled. If both fail, the first failure is propagated.
    *
    * @param other the other VTaskPath; must not be null
    * @return a new VTaskPath that returns the first successful result

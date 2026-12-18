@@ -660,13 +660,23 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    *
    * <p>Each runs on a virtual thread of its own, through {@link Par#race}. The first to succeed
    * wins, and the other is cancelled: it is interrupted, and the race ends once it has stopped. A
-   * path that fails does not end the race. If both fail, the first failure is thrown: an unchecked
-   * one as it is, and a checked one wrapped in a {@link VTaskExecutionException}. {@link
-   * PathOps#raceIO(List)} races more than two.
+   * path that fails, even with an {@link Error}, does not end the race. If both fail, the first
+   * failure is thrown: an unchecked one as it is, and a checked one wrapped in a {@link
+   * VTaskExecutionException}.
    *
-   * <p>A path that fails when time runs out therefore sets no time limit: use {@link
-   * #withTimeout(Duration)}. To take the first to finish even when it fails, fork the paths into
-   * {@link Scope#firstComplete()}.
+   * <p>So a timer path that throws sets no time limit: use {@link #withTimeout(Duration)}. To take
+   * the first to finish, even a failure, fork each path into {@link Scope#firstComplete()}:
+   *
+   * <pre>{@code
+   * VTask<Config> first =
+   *     Scope.<Config>firstComplete()
+   *         .fork(VTask.delay(loadFromCache::unsafeRun))
+   *         .fork(VTask.delay(loadFromDisk::unsafeRun))
+   *         .join();
+   * IOPath<Config> config = Path.io(first::run);
+   * }</pre>
+   *
+   * <p>{@link PathOps#raceIO(List)} races more than two paths.
    *
    * <p>A forked path sees the caller's bindings of registered {@code ScopedValue} keys, holds its
    * values of registered thread-locals, and inherits its {@code InheritableThreadLocal} values, but
@@ -698,8 +708,8 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
   }
 
   /**
-   * This path as a task, which runs it each time the task runs: for {@code Par}, {@code Scope}, a
-   * timeout, a breaker or a bulkhead, which run a task rather than a path.
+   * This path as a task, which runs it each time the task runs: for {@code Par}, a timeout, a
+   * breaker or a bulkhead, which run a task rather than a path.
    *
    * @return a task that runs this path
    */

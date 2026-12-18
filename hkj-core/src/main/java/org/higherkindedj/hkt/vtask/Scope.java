@@ -111,7 +111,8 @@ public final class Scope<T, R> {
   /**
    * Creates a scope that returns the first successful result.
    *
-   * <p>As soon as any subtask succeeds, its result is returned and other tasks are cancelled.
+   * <p>As soon as any subtask succeeds, its result is returned and other tasks are cancelled. If
+   * all fail, the join fails with the first failure.
    *
    * @param <T> the type of values produced by subtasks
    * @return a new Scope builder configured for any-succeed semantics
