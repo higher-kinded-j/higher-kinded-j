@@ -5,6 +5,7 @@ package org.higherkindedj.maven;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.io.IOException;
 import java.lang.reflect.Field;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -197,6 +198,54 @@ class HKJInstallSkillsMojoTest {
     Files.delete(skills);
     goal(module, session, capturing()).execute();
     assertThat(skills.resolve("hkj-guide/SKILL.md")).isRegularFile();
+  }
+
+  @Test
+  @DisplayName("a folder the goal cannot write to stops no other, and the goal names each")
+  void unwritableFolders_stopNoOtherInstall(@TempDir Path repo) throws Exception {
+    MavenProject root = Sessions.project(repo.toFile());
+    MavenProject module = Sessions.project(repo.resolve("module").toFile());
+    Plugin plugin = new Plugin();
+    plugin.setGroupId("io.github.higher-kinded-j");
+    plugin.setArtifactId("hkj-maven-plugin");
+    Xpp3Dom config = new Xpp3Dom("configuration");
+    Xpp3Dom dirs = new Xpp3Dom("skillsDirs");
+    dirs.setValue(".claude/skills,.agents/skills,.github/skills");
+    config.addChild(dirs);
+    plugin.setConfiguration(config);
+    root.getBuild().addPlugin(plugin);
+    MavenSession session = Sessions.session(repo.toFile(), root, module);
+    // A file where a folder belongs makes its install fail
+    List<Path> blocked = List.of(repo.resolve(".claude/skills"), repo.resolve(".github/skills"));
+    for (Path folder : blocked) {
+      Files.createDirectories(folder.getParent());
+      Files.createFile(folder);
+    }
+
+    assertThatThrownBy(() -> goal(root, session, capturing()).execute())
+        .isInstanceOf(MojoExecutionException.class)
+        .hasMessageStartingWith("Failed to install HKJ skills into " + blocked.getFirst() + " (")
+        .hasMessageContaining("; " + blocked.getLast() + " (")
+        .hasMessageEndingWith(").")
+        .satisfies(
+            failure -> {
+              assertThat(failure.getCause()).isInstanceOf(IOException.class);
+              assertThat(failure.getSuppressed()).singleElement().isInstanceOf(IOException.class);
+            });
+    Path agents = repo.resolve(".agents/skills");
+    assertThat(agents.resolve("hkj-guide/SKILL.md")).isRegularFile();
+    assertThat(agents.resolve(InstalledSkills.STAMP_FILE)).content().contains("version=" + RELEASE);
+
+    // The next project to run the goal installs into the failed folders alone
+    for (Path folder : blocked) {
+      Files.delete(folder);
+    }
+    infos.clear();
+    goal(module, session, capturing()).execute();
+    assertThat(infos)
+        .hasSize(2)
+        .anySatisfy(line -> assertThat(line).endsWith(" into " + blocked.getFirst()))
+        .anySatisfy(line -> assertThat(line).endsWith(" into " + blocked.getLast()));
   }
 
   @Test

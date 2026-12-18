@@ -8,7 +8,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import javax.inject.Inject;
@@ -31,10 +33,15 @@ import org.gradle.tooling.events.OperationCompletionListener;
  * <p>For a folder at the root of the build, it warns when the skills there describe another release
  * than the plugin's, and logs a line when they do not say. Checked after the tasks, it says nothing
  * once any install has brought them up to date. For the same folder in a project's own directory,
- * which no install of the build writes to unless the build points one there, it logs a line for
- * skills of another release or none: a copy the build no longer updates. So it does for the root's
- * {@code .claude/skills} when the build names other folders, since an older plugin installed there
- * and agents still read it.
+ * unless the project's {@code skillsDirs} names that directory from the root too, it logs a line
+ * for skills of another release or none: a copy the build no longer updates. So it does for the
+ * root's {@code .claude/skills} when the project names other folders, since an older plugin
+ * installed there and agents still read it.
+ *
+ * <p>Each project's reports follow its own {@code skillsDirs}: Gradle gives a plugin no safe way to
+ * read another project's {@code hkj} block, under isolated projects least of all. A build whose
+ * projects name different folders may therefore hear from one project that the build no longer
+ * updates a folder another project installs into.
  *
  * <p>Each report is a shared build service that listens for the build's tasks, so Gradle keeps it
  * for every build, one that reuses a configuration cache entry included, and closes it when the
@@ -73,7 +80,10 @@ abstract class SkillsReport
     INSTALLED,
     /** The root's {@code .claude/skills}, when the build installs into other folders. */
     DROPPED,
-    /** A folder in a project's own directory, other than the root. */
+    /**
+     * A folder in a project's own directory, other than the root, and other than one the project
+     * names from the root.
+     */
     PROJECT,
     /** A project's own {@code .claude/skills}, when the build installs into other folders. */
     PROJECT_DROPPED
@@ -85,33 +95,38 @@ abstract class SkillsReport
   /**
    * Registers the build's report on each of {@code folders} at the root, unless a project has
    * already, through this classloader or another, and the report on {@code project}'s own copy of
-   * each, unless it is the root project.
+   * each, unless the build reports on that directory at the root.
    */
   static void register(Project project, List<String> folders) {
     Directory root = project.getLayout().getSettingsDirectory();
     Directory own = project.getLayout().getProjectDirectory();
-    Set<File> installed = new HashSet<>();
+    // Folders written two ways that resolve to one directory share a report
+    Map<File, Directory> installed = new LinkedHashMap<>();
     for (String folder : folders) {
       Directory dir = root.dir(folder);
-      // Folders written two ways that resolve to one directory share a report
-      if (installed.add(dir.getAsFile())) {
-        register(project, ROOT_REPORT + key(root, dir), dir, Copy.INSTALLED);
-      }
-      registerProjectCopy(project, own, root, folder, Copy.PROJECT);
+      installed.putIfAbsent(dir.getAsFile(), dir);
     }
+    installed
+        .values()
+        .forEach(dir -> register(project, ROOT_REPORT + key(root, dir), dir, Copy.INSTALLED));
     // An older plugin installed into .claude/skills alone, and agents still read a copy there
     Directory older = root.dir(InstalledSkills.DEFAULT_FOLDER);
-    boolean dropped = !installed.contains(older.getAsFile());
+    boolean dropped = !installed.containsKey(older.getAsFile());
     if (dropped) {
       register(
           project, ROOT_REPORT + InstalledSkills.DEFAULT_FOLDER + ":dropped", older, Copy.DROPPED);
+    }
+    Set<File> atRoot = new HashSet<>(installed.keySet());
+    atRoot.add(older.getAsFile());
+    for (String folder : folders) {
+      registerProjectCopy(project, own.dir(folder), atRoot, folder, Copy.PROJECT);
     }
     // A project's own .claude/skills is checked however the build names the root's
     if (!folders.contains(InstalledSkills.DEFAULT_FOLDER)) {
       registerProjectCopy(
           project,
-          own,
-          root,
+          own.dir(InstalledSkills.DEFAULT_FOLDER),
+          atRoot,
           InstalledSkills.DEFAULT_FOLDER,
           dropped ? Copy.PROJECT_DROPPED : Copy.PROJECT);
     }
@@ -126,16 +141,16 @@ abstract class SkillsReport
         .replace('\\', '/');
   }
 
-  /** Registers the report on {@code project}'s own {@code folder}, unless it is the root's. */
+  /**
+   * Registers the report on {@code project}'s own copy of {@code folder}, {@code dir}, unless it is
+   * one of {@code atRoot}, the directories the build reports on at the root.
+   */
   private static void registerProjectCopy(
-      Project project, Directory own, Directory root, String folder, Copy copy) {
-    // An absolute folder, or one in the root project, names the root's own copy
-    if (!own.dir(folder).getAsFile().equals(root.dir(folder).getAsFile())) {
-      register(
-          project,
-          "hkjProjectSkillsReport" + project.getPath() + ":" + folder,
-          own.dir(folder),
-          copy);
+      Project project, Directory dir, Set<File> atRoot, String folder, Copy copy) {
+    // An absolute folder, one in the root project, or one the build also names from the root, such
+    // as app/.agents/skills for project app, is a folder the build installs into or reports on
+    if (!atRoot.contains(dir.getAsFile())) {
+      register(project, "hkjProjectSkillsReport" + project.getPath() + ":" + folder, dir, copy);
     }
   }
 

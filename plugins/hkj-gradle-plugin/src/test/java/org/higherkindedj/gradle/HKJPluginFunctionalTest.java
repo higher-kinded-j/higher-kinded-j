@@ -1230,6 +1230,36 @@ class HKJPluginFunctionalTest {
   }
 
   @Test
+  @DisplayName(
+      "a project's own folder that it names from the root is one to reinstall, not to remove")
+  void projectsOwnFolder_namedFromTheRoot_isOneToReinstall() throws IOException {
+    writeModules(
+        "skillsDirs = ['.agents/skills', 'app/.agents/skills', 'app/.claude/skills']",
+        "app",
+        "lib");
+    Path app = testProjectDir.toRealPath().resolve("app");
+    Path inLib = testProjectDir.toRealPath().resolve("lib/.agents/skills");
+    for (Path dir : List.of(app.resolve(".agents/skills"), app.resolve(".claude/skills"), inLib)) {
+      Files.createDirectories(dir.resolve("hkj-guide"));
+      Files.writeString(dir.resolve(InstalledSkills.STAMP_FILE), "version=0.0.1\n");
+    }
+
+    // The folders the build names are ones to reinstall, and only lib's copy is one to remove
+    assertThat(runner("help", WARNINGS_FAIL).build().getOutput())
+        .containsOnlyOnce(
+            "The HKJ skills in "
+                + app.resolve(".agents/skills")
+                + " describe Higher-Kinded-J 0.0.1")
+        .containsOnlyOnce(
+            "The HKJ skills in "
+                + app.resolve(".claude/skills")
+                + " describe Higher-Kinded-J 0.0.1")
+        .containsOnlyOnce("no longer updates")
+        .containsOnlyOnce(
+            "The HKJ skills in " + inLib + " are a copy this build no longer updates");
+  }
+
+  @Test
   @DisplayName("a skillsDirs that names no folder fails the build when it is read")
   void emptySkillsDirs_failTheBuild() throws IOException {
     writeBuildFile(
@@ -1246,6 +1276,25 @@ class HKJPluginFunctionalTest {
 
     assertThat(runner("help").buildAndFail().getOutput())
         .contains("skillsDirs in the hkj block names no folder");
+  }
+
+  @Test
+  @DisplayName("a skillsDirs changed once the reports have read it fails the build")
+  void skillsDirsChangedAfterTheReportsReadIt_failTheBuild() throws IOException {
+    writeBuildFile(
+        """
+        plugins {
+            id 'java'
+            id 'io.github.higher-kinded-j.hkj'
+        }
+
+        afterEvaluate {
+            hkj.skillsDirs = ['.agents/skills']
+        }
+        """);
+
+    assertThat(runner("help").buildAndFail().getOutput())
+        .contains("property 'skillsDirs' is final and cannot be changed any further");
   }
 
   @Test
@@ -1285,6 +1334,38 @@ class HKJPluginFunctionalTest {
           .contains("version=" + release);
     }
     assertThat(install.getOutput()).doesNotContain("describe Higher-Kinded-J 0.0.1");
+  }
+
+  @Test
+  @DisplayName("a folder the install cannot write to stops no other, and the build names each")
+  void unwritableFolders_stopNoOtherInstall() throws IOException {
+    writeBuildFile(
+        """
+        plugins {
+            id 'java'
+            id 'io.github.higher-kinded-j.hkj'
+        }
+
+        hkj {
+            skillsDirs = ['.claude/skills', '.agents/skills', '.github/skills']
+        }
+        """);
+    Path root = testProjectDir.toRealPath();
+    // A file where a skill's directory belongs makes the folder's install fail. Gradle refuses
+    // a file in place of the folder itself before the task runs.
+    for (String folder : List.of(".claude/skills", ".github/skills")) {
+      Files.createDirectories(root.resolve(folder));
+      Files.createFile(root.resolve(folder).resolve("hkj-guide"));
+    }
+
+    assertThat(runner("hkjInstallSkills").buildAndFail().getOutput())
+        .contains("Failed to install HKJ skills into " + root.resolve(".claude/skills") + " (")
+        .contains("; " + root.resolve(".github/skills") + " (");
+    Path agents = root.resolve(".agents/skills");
+    assertThat(agents.resolve("hkj-guide/SKILL.md")).isRegularFile();
+    assertThat(agents.resolve(InstalledSkills.STAMP_FILE))
+        .content()
+        .contains("version=" + HKJPlugin.readPluginVersion());
   }
 
   @Test

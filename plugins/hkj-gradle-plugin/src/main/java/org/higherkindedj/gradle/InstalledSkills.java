@@ -11,9 +11,12 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.SequencedMap;
 import java.util.UUID;
+import java.util.function.BiFunction;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
 /**
@@ -57,6 +60,27 @@ final class InstalledSkills {
 
     /** The skills carry no stamp, as skills installed by hand or by an older plugin do. */
     record Unstamped() implements Notice {}
+  }
+
+  /**
+   * The exception {@code exception} makes for the installs that failed, each in {@code failed}'s
+   * folder: its message names each folder and what went wrong there, its cause is the first
+   * failure, and the others are suppressed in it.
+   */
+  static <X extends Exception> X installFailed(
+      SequencedMap<Path, IOException> failed, BiFunction<String, Throwable, X> exception) {
+    String message =
+        failed.entrySet().stream()
+            .map(failure -> failure.getKey() + " (" + describe(failure.getValue()) + ")")
+            .collect(Collectors.joining("; ", "Failed to install HKJ skills into ", "."));
+    X failure = exception.apply(message, failed.firstEntry().getValue());
+    failed.sequencedValues().stream().skip(1).forEach(failure::addSuppressed);
+    return failure;
+  }
+
+  private static String describe(IOException e) {
+    String kind = e.getClass().getSimpleName();
+    return e.getMessage() == null ? kind : kind + ": " + e.getMessage();
   }
 
   /** The stamp's text, naming {@code release}. */
@@ -206,8 +230,8 @@ final class InstalledSkills {
    */
   static String droppedCopy(Path dir) {
     return ("The HKJ skills in %s are a copy that a project of this build no longer updates, since"
-            + " skillsDirs in its hkj block names other folders. Add \"%s\" to that skillsDirs to"
-            + " keep them up to date, or remove the hkj-* directories in %s.")
+            + " skillsDirs in its hkj block names other folders. Add \"%s\" to skillsDirs in that"
+            + " hkj block to keep them up to date, or remove the hkj-* directories in %s.")
         .formatted(dir, DEFAULT_FOLDER, dir);
   }
 

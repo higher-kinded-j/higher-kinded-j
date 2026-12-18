@@ -14,6 +14,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.SequencedMap;
 import java.util.Set;
 import javax.inject.Inject;
 import org.gradle.api.DefaultTask;
@@ -28,15 +29,17 @@ import org.gradle.api.tasks.TaskAction;
 import org.gradle.api.tasks.UntrackedTask;
 
 /**
- * Task that installs the HKJ skills into each of {@link #getOutputDirs()}: by default the folders
- * the {@code hkj} block's {@code skillsDirs} names, at the root of the build, and {@code
+ * Task that installs the HKJ skills into each of {@link #getInstallDirs()}: by default the folders
+ * the {@code hkj} block's {@code skillsDirs} names, at the root of the build, which are {@code
  * .claude/skills} unless it names others.
  *
  * <p>Skills are bundled as classpath resources in the plugin JAR under {@code
  * META-INF/hkj-skills/}. This task reads the manifest listing all skill files and writes each one
  * whose content differs into each folder, then a stamp in each, {@value
  * InstalledSkills#STAMP_FILE}, naming the release they describe. It logs a line only when it
- * changes something.
+ * changes something. Gradle creates each folder before the task runs, and fails the build if it
+ * cannot. When the task cannot write into one folder, it still installs into the others, then
+ * fails, naming each folder it could not write to.
  *
  * <p>The plugin registers one of these in every project that applies it, each writing to the same
  * folders. Gradle never runs two tasks with the same output at once, so in a multi-project build
@@ -66,11 +69,18 @@ public abstract class HKJInstallSkillsTask extends DefaultTask {
   }
 
   /**
-   * Returns the directories the skills are installed into. Unless the build sets them, these are
-   * the folders the {@code hkj} block's {@code skillsDirs} names, at the root of the build: the
-   * directory holding its settings file, whichever project the task belongs to.
+   * Returns the directories to install the skills into. Unless the build sets them, these are the
+   * folders the {@code hkj} block's {@code skillsDirs} names, at the root of the build: the
+   * directory holding its settings file, whichever project the task belongs to. A build that sets
+   * the deprecated {@link #getOutputDir()} installs there in place of the first of them, which this
+   * list still names. {@link #getInstallDirs()}, the task's outputs, names the directories it
+   * writes.
    *
-   * @return the directories the skills are installed into
+   * <p>The build's reports on the skills check the folders {@code skillsDirs} names, not these. A
+   * build that names its folders here, rather than there, gets no report on them, and still gets
+   * one on each folder {@code skillsDirs} names.
+   *
+   * @return the directories to install the skills into
    */
   @Internal
   public abstract ListProperty<Directory> getOutputDirs();
@@ -79,7 +89,7 @@ public abstract class HKJInstallSkillsTask extends DefaultTask {
    * Returns the first directory the skills are installed into. Setting it puts the skills there in
    * place of the first of {@link #getOutputDirs()}.
    *
-   * <p>It is no longer an output Gradle tracks, so a task that reads it names its dependency on
+   * <p>It is no longer one of the task's outputs, so a task that reads it names its dependency on
    * this one itself.
    *
    * @return the first directory the skills are installed into
@@ -92,7 +102,7 @@ public abstract class HKJInstallSkillsTask extends DefaultTask {
   public abstract DirectoryProperty getOutputDir();
 
   /**
-   * Returns the directories this install writes, which Gradle tracks as its outputs: {@link
+   * Returns the directories this install writes, which the task declares as its outputs: {@link
    * #getOutputDir()}, then the rest of {@link #getOutputDirs()}, each once.
    *
    * @return the directories this install writes
@@ -125,14 +135,18 @@ public abstract class HKJInstallSkillsTask extends DefaultTask {
     String release = HKJPlugin.readPluginVersion();
     Map<String, byte[]> files = bundledFiles();
     boolean changedAny = false;
-    try {
-      for (Path targetDir : targets) {
+    SequencedMap<Path, IOException> failed = new LinkedHashMap<>();
+    for (Path targetDir : targets) {
+      try {
         changedAny |= install(files, targetDir, release);
+      } catch (IOException e) {
+        failed.put(targetDir, e); // each folder is an install of its own, so the rest go ahead
       }
-    } catch (IOException e) {
-      throw new GradleException("Failed to install HKJ skills: " + e.getMessage(), e);
     }
     setDidWork(changedAny);
+    if (!failed.isEmpty()) {
+      throw InstalledSkills.installFailed(failed, GradleException::new);
+    }
   }
 
   /** Brings the skills in {@code targetDir} up to date, and says whether it changed anything. */
@@ -168,16 +182,18 @@ public abstract class HKJInstallSkillsTask extends DefaultTask {
 
   /**
    * The directories to install into: {@link #getOutputDir()}, then the rest of {@link
-   * #getOutputDirs()}, each once.
+   * #getOutputDirs()}, each once. An {@code outputDir} with no value replaces no folder.
    */
-  @SuppressWarnings("removal") // the deprecated outputDir still names the first folder
   private List<Path> installDirs() {
     Set<Path> dirs = new LinkedHashSet<>();
     Directory first = getOutputDir().getOrNull();
     if (first != null) {
       dirs.add(normalised(first));
     }
-    getOutputDirs().get().stream().skip(1).map(HKJInstallSkillsTask::normalised).forEach(dirs::add);
+    getOutputDirs().get().stream()
+        .skip(first == null ? 0 : 1)
+        .map(HKJInstallSkillsTask::normalised)
+        .forEach(dirs::add);
     return new ArrayList<>(dirs);
   }
 

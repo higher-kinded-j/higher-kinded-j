@@ -365,6 +365,8 @@ public class HKJPlugin implements Plugin<Project> {
 
     project.afterEvaluate(
         p -> {
+          // The reports read the folders now, so a later change would leave them behind the install
+          extension.getSkillsDirs().finalizeValue();
           List<String> folders = InstalledSkills.folders(extension.getSkillsDirs().get());
           if (folders.isEmpty()) {
             throw new GradleException(InstalledSkills.NO_FOLDER);

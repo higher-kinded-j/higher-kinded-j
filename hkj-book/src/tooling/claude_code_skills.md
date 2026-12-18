@@ -139,7 +139,9 @@ hkj {
 </configuration>
 ```
 
-Copilot and Cursor read both folders, so they may list each HKJ skill twice. Each listed skill's description takes room in the agent's context, and a second copy doubles that. The default stays `.claude/skills` alone for that reason, and so that a build adds no second folder to a repository unless it asks. A team with no Claude Code user can name `.agents/skills` alone. A build that names other folders still checks `.claude/skills`, where an older plugin installed, and says when a copy there has fallen behind.
+Copilot and Cursor read both folders, so they may list each HKJ skill twice. Each listed skill's description takes room in the agent's context, and a second copy doubles that. The default stays `.claude/skills` alone for that reason, and so that a build adds no second folder to a repository unless it asks. A team with no Claude Code user can name `.agents/skills` alone. A build that names other folders still checks `.claude/skills`, where an older plugin installed, and says when a copy there has fallen behind. Add `.claude/skills` back to `skillsDirs` to keep that copy current, or remove its `hkj-*` directories.
+
+In a Gradle multi-project build, each project installs into and reports on the folders its own `hkj` block names, so give every project that applies the plugin the same `skillsDirs`, as a convention plugin does. Maven installs into and reports on every folder any module names.
 
 ### Telling an Agent Which Release to Write For {#agents-md}
 
@@ -170,14 +172,14 @@ rm -rf /tmp/hkj-skills
 
 ### Verifying Installation
 
-From the root of your build:
+From the root of your build, list the skills in each folder the build names:
 
 ```bash
-ls .claude/skills/hkj-*/SKILL.md
-ls .agents/skills/hkj-*/SKILL.md   # for each other folder the build names
+ls .claude/skills/hkj-*/SKILL.md   # by default, or if skillsDirs names it
+ls .agents/skills/hkj-*/SKILL.md   # if skillsDirs names it
 ```
 
-This should list eight `SKILL.md` files. `.claude/skills/.hkj-skills-version` names the Higher-Kinded-J release they describe, and each other folder the build names holds the same. The diagnostics task (`./gradlew hkjDiagnostics` or `mvn hkj:diagnostics`) reports whether `skills` is on.
+Each folder should hold eight `SKILL.md` files, and a `.hkj-skills-version` naming the Higher-Kinded-J release they describe. The diagnostics task (`./gradlew hkjDiagnostics` or `mvn hkj:diagnostics`) reports whether `skills` is on, and if it is, the folders it installs into.
 
 ---
 
@@ -260,7 +262,7 @@ The skills describe the plugin's own release, which is the library's too unless 
 
 ### Removing Copies in Modules {#copies-in-modules}
 
-The plugins install only at the root of the build, and never delete a copy anywhere else. An older plugin installed a copy into each module, and nothing updates those copies, so they drift from the release you build with. Claude Code reads a module's own skills while it works in that module, so a stale copy can mislead it. Each build names every copy stamped with another release or none, in any module an older plugin could have installed into. Gradle checks each module that applies the plugin. Maven checks every module of the reactor, since an older `mvn hkj:install-skills`, run over a reactor, ran in each. Install the skills at the root first, if it holds none, then list the copies from the root of your project:
+The plugins install only into the folders the build names from its root, and never delete a copy anywhere else. An older plugin installed a copy into each module, and nothing updates those copies, so they drift from the release you build with. Claude Code reads a module's own skills while it works in that module, so a stale copy can mislead it. Each build names every copy stamped with another release or none, in any module an older plugin could have installed into. Gradle checks each module that applies the plugin. Maven checks every module of the reactor, since an older `mvn hkj:install-skills`, run over a reactor, ran in each. Install the skills at the root first, if it holds none, then list the copies from the root of your project:
 
 ```bash
 find . -path ./.claude -prune -o -path '*/.claude/skills/hkj-*' -prune -print
@@ -268,7 +270,7 @@ find . -path ./.claude -prune -o -path '*/.claude/skills/hkj-*' -prune -print
 
 For another folder the build names, such as `.agents/skills`, put its name in place of `.claude/skills` and `.claude`.
 
-It also lists an included build's own copy, and any directory an install task writes to on purpose: keep those. Remove the rest, with `git rm -r` if you commit your skills.
+It also lists an included build's own copy, and any folder the build installs into on purpose, one that `skillsDirs` names inside a module or a task's `outputDir` points to: keep those. Remove the rest, with `git rm -r` if you commit your skills.
 
 ---
 

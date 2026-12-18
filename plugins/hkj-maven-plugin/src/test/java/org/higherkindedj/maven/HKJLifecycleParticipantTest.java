@@ -15,6 +15,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import java.util.Properties;
+import java.util.stream.Stream;
 import org.apache.maven.MavenExecutionException;
 import org.apache.maven.execution.MavenSession;
 import org.apache.maven.model.Build;
@@ -750,6 +751,43 @@ class HKJLifecycleParticipantTest {
       }
 
       @Test
+      @DisplayName(
+          "in a module's folder the build names from the root are to reinstall, not remove")
+      void inAModulesFolderTheBuildNames_areToReinstall(@TempDir Path repo) throws IOException {
+        MavenProject root = Sessions.project(repo.toFile());
+        MavenProject module = Sessions.project(repo.resolve("module").toFile());
+        MavenProject other = Sessions.project(repo.resolve("other").toFile());
+        Plugin plugin = hkjPlugin();
+        Xpp3Dom config = new Xpp3Dom("configuration");
+        Xpp3Dom dirs = new Xpp3Dom("skillsDirs");
+        dirs.setValue(".agents/skills,module/.agents/skills,module/.claude/skills");
+        config.addChild(dirs);
+        plugin.setConfiguration(config);
+        root.getBuild().addPlugin(plugin);
+        List<Path> installed =
+            List.of(repo.resolve("module/.agents/skills"), repo.resolve("module/.claude/skills"));
+        Path left = repo.resolve("other/.agents/skills");
+        for (Path dir : Stream.concat(installed.stream(), Stream.of(left)).toList()) {
+          Files.createDirectories(dir.resolve("hkj-guide"));
+          Files.writeString(dir.resolve(InstalledSkills.STAMP_FILE), "version=0.0.1\n");
+        }
+        MavenSession session = Sessions.session(repo.toFile(), root, module, other);
+
+        HKJLifecycleParticipant.reportAfterSession(session, warnings::add, infos::add);
+        HKJLifecycleParticipant.reportStrayCopies(session, infos::add);
+
+        // The module's folders are ones to reinstall, and only the other copy is one to remove
+        assertThat(warnings)
+            .hasSize(2)
+            .anySatisfy(line -> assertThat(line).contains(installed.getFirst() + " describe"))
+            .anySatisfy(line -> assertThat(line).contains(installed.getLast() + " describe"));
+        assertThat(infos)
+            .singleElement()
+            .asString()
+            .contains(left + " are a copy this build no longer updates");
+      }
+
+      @Test
       @DisplayName("of another release give one warning, naming both releases and the goal")
       void otherRelease_warns(@TempDir Path skills) throws IOException {
         Files.createDirectory(skills.resolve("hkj-guide"));
@@ -786,7 +824,7 @@ class HKJLifecycleParticipantTest {
             InstalledSkills.stamp(RELEASE));
 
         HKJLifecycleParticipant.reportStrayCopies(
-            applying, skills, ".claude/skills", RELEASE, infos::add);
+            applying, List.of(skills), ".claude/skills", RELEASE, infos::add);
 
         assertThat(infos)
             .hasSize(2)
@@ -834,7 +872,7 @@ class HKJLifecycleParticipantTest {
 
         HKJLifecycleParticipant.reportStrayCopies(
             List.of(Sessions.project(link.toFile())),
-            InstalledSkills.skillsIn(repo.toFile(), ".claude/skills"),
+            List.of(InstalledSkills.skillsIn(repo.toFile(), ".claude/skills")),
             ".claude/skills",
             RELEASE,
             infos::add);

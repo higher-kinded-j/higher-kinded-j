@@ -91,7 +91,7 @@ hkj {
 | `preview` | `false` | When `true`, adds `hkj-structured-jdk25` to `implementation` and `--enable-preview` to compile, test, exec, and javadoc tasks, with the `--release` javadoc needs beside it. The build must then compile with JDK 25 |
 | `spring` | `false` | Adds `hkj-spring-boot-starter` to `implementation`, and the `@HkjHttpClient` processor to every annotation processor configuration |
 | `skills` | `false` | Installs the HKJ skills into each folder `skillsDirs` names, at the root of the build, before `classes` |
-| `skillsDirs` | `[".claude/skills"]` | The folders the skills go into, relative to the root of the build. Add `.agents/skills` for Codex, Gemini CLI or Antigravity, as [Skills for Other Coding Agents](claude_code_skills.md#other-agents) says. Assign the whole list, since `add` replaces the default. A list that names no folder fails the build |
+| `skillsDirs` | `[".claude/skills"]` | The folders the skills go into, relative to the root of the build. Add `.agents/skills` for Codex, Gemini CLI or Antigravity, as [Skills for Other Coding Agents](claude_code_skills.md#other-agents) says. Assign the whole list, since `add` replaces the default. A list that names no folder fails the build. In a multi-project build, give every project that applies the plugin the same list: each installs into and reports on the folders its own block names |
 | `checks.pathTypeMismatch` | `true` | Adds the HKJ compile-time checker, whose [checks](compile_checks.md) explain a rejected chain step and report mistakes javac accepts |
 
 With default settings, the plugin adds:

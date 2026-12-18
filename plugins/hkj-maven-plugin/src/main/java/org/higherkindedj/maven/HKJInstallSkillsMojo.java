@@ -11,6 +11,7 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.SequencedMap;
 import java.util.stream.Stream;
 import org.apache.maven.execution.MavenSession;
 import org.apache.maven.plugin.MojoExecutionException;
@@ -30,7 +31,8 @@ import org.apache.maven.project.MavenProject;
  * whose content differs into each folder, then a stamp in each, {@value
  * InstalledSkills#STAMP_FILE}, naming the release they describe. It logs a line only when it
  * changes something. A reactor runs the goal in each of its projects, and only the first installs
- * into a folder, so a multi-module build holds one copy in each.
+ * into a folder, so a multi-module build holds one copy in each. When the goal cannot write to one
+ * folder, it still installs into the others, then fails, naming each folder it could not write to.
  *
  * <p>Usage: {@code mvn hkj:install-skills}
  */
@@ -63,6 +65,7 @@ public class HKJInstallSkillsMojo extends AbstractHKJMojo {
                         "HKJ plugin release not found in plugin resources, so the skills cannot"
                             + " be stamped. The plugin may have been built without it."));
     Map<String, byte[]> files = null;
+    SequencedMap<Path, IOException> failed = new LinkedHashMap<>();
     // Every folder a project of the reactor names, as the build reports on each
     List<String> folders =
         Stream.concat(
@@ -86,12 +89,15 @@ public class HKJInstallSkillsMojo extends AbstractHKJMojo {
         install(files, targetDir, release);
         installed = true;
       } catch (IOException e) {
-        throw new MojoExecutionException("Failed to install HKJ skills: " + e.getMessage(), e);
+        failed.put(targetDir, e); // each folder is an install of its own, so the rest go ahead
       } finally {
         if (!installed) {
           unclaim(targetDir);
         }
       }
+    }
+    if (!failed.isEmpty()) {
+      throw InstalledSkills.installFailed(failed, MojoExecutionException::new);
     }
   }
 
@@ -128,7 +134,7 @@ public class HKJInstallSkillsMojo extends AbstractHKJMojo {
   }
 
   /** Each skill file the plugin bundles, by its path under the skills folder. */
-  private Map<String, byte[]> bundledFiles() throws IOException, MojoExecutionException {
+  private Map<String, byte[]> bundledFiles() throws MojoExecutionException {
     Map<String, byte[]> files = new LinkedHashMap<>();
     try (InputStream manifestStream =
         HKJInstallSkillsMojo.class.getResourceAsStream(MANIFEST_RESOURCE)) {
@@ -156,6 +162,8 @@ public class HKJInstallSkillsMojo extends AbstractHKJMojo {
           }
         }
       }
+    } catch (IOException e) {
+      throw new MojoExecutionException("Failed to read the HKJ skills: " + e.getMessage(), e);
     }
     return files;
   }

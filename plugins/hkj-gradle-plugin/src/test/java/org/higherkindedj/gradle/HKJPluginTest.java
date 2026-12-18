@@ -731,6 +731,13 @@ class HKJPluginTest {
           .containsExactly(
               elsewhere.getAsFile(),
               root.getLayout().getProjectDirectory().dir(".agents/skills").getAsFile());
+
+      // An outputDir with no value replaces no folder
+      install.getOutputDir().set(app.getProviders().<Directory>provider(() -> null));
+      assertThat(install.getInstallDirs())
+          .containsExactly(
+              rootSkills().getAsFile(),
+              root.getLayout().getProjectDirectory().dir(".agents/skills").getAsFile());
     }
 
     @Test

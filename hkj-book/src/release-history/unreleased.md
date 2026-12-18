@@ -259,7 +259,7 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 |---|---|---|
 | `ProcessorUtils.typeNameOf`, `resolvedTypeNameOf` and `typeVariableOf`, in their forms that take `Elements` and no `Types` ([#1585](https://github.com/higher-kinded-j/higher-kinded-j/issues/1585)) | The same call with the round's `Types` first, which reads a class value against its member's bound. In a generator, `context.typeNameOf(type)`, `context.resolvedTypeNameOf(argument)` and `context.typeVariableOf(parameter)` make those calls | By hand |
 | `GenerationContext(targetPackage, elements)` ([#1585](https://github.com/higher-kinded-j/higher-kinded-j/issues/1585)) | `GenerationContext(targetPackage, elements, types)` | By hand |
-| `HKJInstallSkillsTask.getOutputDir()`, the Gradle task's single folder ([#1868](https://github.com/higher-kinded-j/higher-kinded-j/issues/1868)) | `skillsDirs` in the `hkj` block to choose the folders, or the task's `getOutputDirs()` to read them. Until 0.8.0, setting `outputDir` replaces the first folder. It is no longer a tracked output, so a task that reads it declares its own dependency on the install | By hand |
+| `HKJInstallSkillsTask.getOutputDir()`, the Gradle task's single folder ([#1868](https://github.com/higher-kinded-j/higher-kinded-j/issues/1868)) | `skillsDirs` in the `hkj` block to choose the folders. To read the folders the task writes, with a dependency on the install, take its outputs, `files(tasks.named('hkjInstallSkills'))`, or read `getInstallDirs()` beside a `dependsOn`. Until 0.8.0, setting `outputDir` replaces the first folder. It is no longer one of the task's outputs, so a task that reads it depends on the install itself | By hand |
 
 ---
 
