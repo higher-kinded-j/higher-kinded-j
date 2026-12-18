@@ -691,7 +691,7 @@ public class ModernWrapper {
     }
 
     public MaybePath<User> findUser(String id) {
-        return Path.maybe(Maybe.fromOptional(modern.findUser(id)));
+        return Path.maybe(modern.findUser(id));
     }
 }
 ```

@@ -212,6 +212,23 @@ public final class Path {
     return new MaybePath<>(maybe);
   }
 
+  /**
+   * Creates a MaybePath from an {@link Optional}, such as a repository's {@code findById} gives.
+   *
+   * <p>A present value becomes a Just, and an empty Optional becomes Nothing, so the path holds the
+   * value and not the Optional. {@link #optional(Optional)} keeps the Optional as an {@link
+   * OptionalPath} instead.
+   *
+   * @param optional the Optional to convert; must not be null
+   * @param <A> the type of the value
+   * @return a MaybePath that is Just if the Optional is present, Nothing otherwise
+   * @throws NullPointerException if optional is null
+   */
+  public static <A> MaybePath<A> maybe(Optional<A> optional) {
+    Objects.requireNonNull(optional, "optional must not be null");
+    return new MaybePath<>(Maybe.fromOptional(optional));
+  }
+
   // ===== EitherPath factory methods =====
 
   /**
