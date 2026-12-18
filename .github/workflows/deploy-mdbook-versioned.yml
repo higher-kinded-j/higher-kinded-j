@@ -304,7 +304,7 @@ jobs:
           ls -la "$DEPLOY_PATH"
         shell: bash
 
-      - name: Create/update root index.html, 404.html, robots.txt, IndexNow key, llms.txt, announcement.json, and social preview image
+      - name: Create/update root index.html, 404.html, robots.txt, IndexNow key, Search Console file, llms.txt, announcement.json, and social preview image
         env:
           DEPLOY_VERSION: ${{ steps.version.outputs.version }}
         run: |
@@ -333,6 +333,11 @@ jobs:
           fi
           printf '%s' "$KEY" > "gh-pages-repo/$KEY.txt"
           echo "IndexNow key file updated"
+
+          # Google Search Console checks the site's ownership by reading this
+          # file at the root, and stops trusting the site when it is gone.
+          cp .github/scripts/googleccde36dfc0d61673.html gh-pages-repo/
+          echo "Search Console verification file updated"
 
           # Copy llms.txt and llms-full.txt to the root for AI discoverability.
           # Only a /latest/ build does: a re-deploy of an old tag would put

@@ -68,7 +68,7 @@ higher-kinded-j.github.io/
    - **Key**: `.github/scripts/indexnow-key.txt`. Every deploy serves it from the root as `/{key}.txt`, which proves to the IndexNow engines that a list comes from this site. The key is no secret: this repository is public. All anyone else can do with it is ask the engines to crawl this site's pages. To replace it, change the file; the old key file stays at the root until a run of the root cleanup below.
    - **Ping**: once a `/latest/` deploy has pushed, `indexnow_ping.py` sends Bing and the other engines that take IndexNow the pages whose content changed, after the site serves the key and the first of those pages, or after about ten minutes. Only pages the sitemap lists count, and a page whose only change is the change-tracking manifest every page carries does not. The first deploy after a release names nearly every page, because each page's structured data then names the new release. A failure leaves the deploy green, with an annotation in the run summary that says why.
    - **Recrawl**: a change made outside a `/latest/` deploy reaches no engine by itself. The root cleanup below asks the IndexNow engines to recrawl every `/latest/` page and every old root redirect, and on a tidy root that is all it does.
-   - **Google** takes no IndexNow. It reads `latest/sitemap.xml`, which `robots.txt` names. To ask it to recrawl, open Search Console, resubmit `https://higher-kinded-j.github.io/latest/sitemap.xml`, and use URL Inspection's **Request indexing** on the pages that matter most, such as the home page, the quickstart and the cheatsheet.
+   - **Google**: Search Console treats the site as ours while `googleccde36dfc0d61673.html` is at the root, where every deploy copies it from `.github/scripts/`; some time after the file goes, Google stops treating the site as ours. Google takes no IndexNow. It reads `latest/sitemap.xml`, which `robots.txt` names. To ask it to recrawl, open Search Console, resubmit `https://higher-kinded-j.github.io/latest/sitemap.xml`, and use URL Inspection's **Request indexing** on the pages that matter most, such as the home page, the quickstart and the cheatsheet.
 
 6. **Scripts**
    - `update_versions.py`: Updates versions.json metadata
@@ -251,7 +251,7 @@ A copy of the book that the old workflow wrote to the root of the gh-pages repos
 The workflow runs `.github/scripts/redirect_old_root.py`, which replaces each old page that has a page at the same path under `/latest/` with the book's redirect page (`hkj-book/theme/redirect.hbs`), pointed at that page. Where the `/latest/` page is itself one of the book's redirects, it points at the page that one reaches. It deletes every other file at the root, `print.html` and `toc.html` included, except:
 - `index.html` (redirect page)
 - `versions.json` (version metadata)
-- `404.html`, `robots.txt`, `llms.txt`, `llms-full.txt`, `preview.png`, `announcement.json` and the IndexNow key file, named after the key in `.github/scripts/indexnow-key.txt` (written to the root by the deploy)
+- `404.html`, `robots.txt`, `llms.txt`, `llms-full.txt`, `preview.png`, `announcement.json`, Google Search Console's verification file `googleccde36dfc0d61673.html`, and the IndexNow key file, named after the key in `.github/scripts/indexnow-key.txt` (written to the root by the deploy)
 - `latest/` (snapshot directory)
 - the version directories, such as `v0.6.0/`
 - `.nojekyll` and `CNAME` (GitHub Pages config)
@@ -276,5 +276,5 @@ Potential improvements to consider:
 - Workflow: `.github/workflows/deploy-mdbook-versioned.yml`
 - Scripts: `.github/scripts/update_versions.py`, `.github/scripts/root-index.html`, `.github/scripts/announcement.json`, `.github/scripts/announcement-check.cjs`
 - Root cleanup: `.github/workflows/cleanup-old-docs.yml`, `.github/scripts/redirect_old_root.py`
-- Search engines: `.github/scripts/indexnow_ping.py`, `.github/scripts/indexnow-key.txt`
+- Search engines: `.github/scripts/indexnow_ping.py`, `.github/scripts/indexnow-key.txt`, `.github/scripts/googleccde36dfc0d61673.html`
 - Theme files: `hkj-book/theme/index.hbs`, `hkj-book/theme/version-switcher.js`, `hkj-book/theme/announcement.js`, `hkj-book/theme/additional-hkj.css`
