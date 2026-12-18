@@ -41,7 +41,7 @@ higher-kinded-j.github.io/
    - Deploys to `/vX.Y.Z/` for tagged releases
    - Updates `versions.json` metadata file
    - Replaces only the deployed version's directory
-   - Updates root `index.html` to redirect to stable version
+   - Updates root `index.html` to redirect to stable version, naming `/latest/` as its canonical page
    - After a `/latest/` deploy, tells IndexNow which pages changed (see Search Engines below)
 
 2. **Version Metadata** (`versions.json`)
