@@ -36,6 +36,8 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -50,6 +52,8 @@ import org.springframework.web.bind.annotation.RestController;
  * thread the starter runs it on: every registered key, and nothing else.
  */
 @WebMvcTest
+// MockMvc prints as perform returns, while another thread may still be writing the response
+@AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 @DisplayName("A returned path sees the registered keys a servlet filter binds")
 class RequestKeysReachReturnedPathsTest {
 
