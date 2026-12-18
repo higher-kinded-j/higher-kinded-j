@@ -56,7 +56,14 @@
                     <type>java.lang.Boolean</type>
                     <required>false</required>
                     <editable>true</editable>
-                    <description>Whether to install the Claude Code skills during the build (default: false)</description>
+                    <description>Whether to install the HKJ skills during the build (default: false)</description>
+                </parameter>
+                <parameter>
+                    <name>skillsDirs</name>
+                    <type>java.util.List</type>
+                    <required>false</required>
+                    <editable>true</editable>
+                    <description>The folders, relative to the root of the build, that the HKJ skills are installed into (default: .claude/skills)</description>
                 </parameter>
                 <parameter>
                     <name>pathTypeMismatch</name>
@@ -72,7 +79,7 @@
         </mojo>
         <mojo>
             <goal>install-skills</goal>
-            <description>Installs HKJ Claude Code skills into .claude/skills/ at the root of the build, once per build</description>
+            <description>Installs the HKJ skills into each folder skillsDirs names, at the root of the build, once per build</description>
             <requiresDirectInvocation>false</requiresDirectInvocation>
             <requiresProject>true</requiresProject>
             <requiresReports>false</requiresReports>
@@ -124,7 +131,14 @@
                     <type>java.lang.Boolean</type>
                     <required>false</required>
                     <editable>true</editable>
-                    <description>Whether to install the Claude Code skills during the build (default: false)</description>
+                    <description>Whether to install the HKJ skills during the build (default: false)</description>
+                </parameter>
+                <parameter>
+                    <name>skillsDirs</name>
+                    <type>java.util.List</type>
+                    <required>false</required>
+                    <editable>true</editable>
+                    <description>The folders, relative to the root of the build, that the HKJ skills are installed into (default: .claude/skills)</description>
                 </parameter>
                 <parameter>
                     <name>pathTypeMismatch</name>

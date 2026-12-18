@@ -37,9 +37,10 @@ import org.slf4j.LoggerFactory;
  * <p>This extension runs early in the Maven build lifecycle (before dependency resolution),
  * allowing it to add dependencies and configure compiler settings automatically.
  *
- * <p>It also reports on the build's Claude Code skills: once the projects are read, on each copy a
- * module holds that the build no longer updates, and once the build has run, on the copy at the
- * root of the build when it describes another release than the plugin's, or does not say.
+ * <p>It also reports on the build's HKJ skills, in each folder {@code <skillsDirs>} names: once the
+ * projects are read, on each copy a module holds that the build no longer updates, and once the
+ * build has run, on the copy at the root of the build when it describes another release than the
+ * plugin's, or does not say.
  *
  * <p>Activated when the {@code hkj-maven-plugin} is declared with {@code
  * <extensions>true</extensions>}.
@@ -140,32 +141,108 @@ public class HKJLifecycleParticipant extends AbstractMavenLifecycleParticipant {
   }
 
   /**
-   * Reports on the skills at the root of {@code session}'s build, if any of its projects applies
-   * the plugin.
+   * Reports on the skills in each folder at the root of {@code session}'s build, if any of its
+   * projects applies the plugin.
    */
   static void reportAfterSession(
       MavenSession session, Consumer<String> warn, Consumer<String> info) {
     firstApplying(session)
         .ifPresent(
-            project ->
-                reportInstalledSkills(
-                    InstalledSkills.directory(session, project.getBasedir()), warn, info));
+            project -> {
+              List<Path> installed = installedDirectories(session, project, skillsDirs(session));
+              installed.forEach(dir -> reportInstalledSkills(dir, warn, info));
+              // An older plugin installed into .claude/skills alone, and agents still read it
+              Path older = olderDirectory(session, project);
+              if (installed.stream().noneMatch(dir -> InstalledSkills.sameDirectory(dir, older))) {
+                HKJConfiguration.bundledRelease()
+                    .flatMap(release -> InstalledSkills.inspect(older, release))
+                    .ifPresent(_ -> info.accept(InstalledSkills.droppedCopy(older)));
+              }
+            });
+  }
+
+  /**
+   * The directories at the root of {@code session}'s build that it installs into, those of {@code
+   * folders}, the folders its projects name, each once however many ways they name it.
+   */
+  private static List<Path> installedDirectories(
+      MavenSession session, MavenProject project, List<String> folders) {
+    List<Path> dirs = new ArrayList<>();
+    for (String folder : folders) {
+      Path dir = InstalledSkills.directory(session, project.getBasedir(), folder);
+      if (dirs.stream().noneMatch(seen -> InstalledSkills.sameDirectory(seen, dir))) {
+        dirs.add(dir);
+      }
+    }
+    return dirs;
+  }
+
+  /** The root's {@code .claude/skills}, the only folder an older plugin installed into. */
+  private static Path olderDirectory(MavenSession session, MavenProject project) {
+    return InstalledSkills.directory(
+        session, project.getBasedir(), HKJConfiguration.DEFAULT_SKILLS_DIRS.getFirst());
   }
 
   /**
    * Reports each copy of the HKJ skills that a project of {@code session}'s reactor holds and the
-   * build no longer updates, if any of its projects applies the plugin. It checks every project of
-   * the reactor, since an older {@code mvn hkj:install-skills}, run over a reactor, ran in each.
+   * build no longer updates, in each folder, if any of its projects applies the plugin. It checks
+   * every project of the reactor, since an older {@code mvn hkj:install-skills}, run over a
+   * reactor, ran in each. A project's own folder that the build installs into, such as {@code
+   * module/.agents/skills} named from the root, is not such a copy.
    */
   static void reportStrayCopies(MavenSession session, Consumer<String> info) {
     firstApplying(session)
-        .map(project -> InstalledSkills.directory(session, project.getBasedir()))
         .ifPresent(
-            skills ->
+            project ->
                 HKJConfiguration.bundledRelease()
                     .ifPresent(
-                        release ->
-                            reportStrayCopies(session.getProjects(), skills, release, info)));
+                        release -> {
+                          List<String> folders = skillsDirs(session);
+                          List<Path> installed = installedDirectories(session, project, folders);
+                          for (String folder : folders) {
+                            reportStrayCopies(
+                                session.getProjects(), installed, folder, release, info);
+                          }
+                          // A module's own .claude/skills is checked however the build names the
+                          // root's, since an older plugin installed there
+                          String olderFolder = HKJConfiguration.DEFAULT_SKILLS_DIRS.getFirst();
+                          if (!folders.contains(olderFolder)) {
+                            Path older = olderDirectory(session, project);
+                            boolean dropped =
+                                installed.stream()
+                                    .noneMatch(dir -> InstalledSkills.sameDirectory(dir, older));
+                            reportCopies(
+                                session.getProjects(),
+                                Stream.concat(installed.stream(), Stream.of(older)).toList(),
+                                olderFolder,
+                                release,
+                                dir ->
+                                    info.accept(
+                                        dropped
+                                            ? InstalledSkills.leftCopy(dir)
+                                            : InstalledSkills.strayCopy(dir)));
+                          }
+                        }));
+  }
+
+  /**
+   * Each folder a project of {@code session}'s reactor that applies the plugin names in {@code
+   * <skillsDirs>}, once, in the order the projects name them. A project whose configuration cannot
+   * be read names the default.
+   */
+  static List<String> skillsDirs(MavenSession session) {
+    return session.getProjects().stream()
+        .flatMap(project -> findPlugin(project, PLUGIN_KEY).stream())
+        .flatMap(
+            plugin -> {
+              try {
+                return HKJConfiguration.fromPlugin(plugin).skillsDirs().stream();
+              } catch (IllegalStateException _) {
+                return HKJConfiguration.DEFAULT_SKILLS_DIRS.stream();
+              }
+            })
+        .distinct()
+        .toList();
   }
 
   /** The first project of {@code session}'s reactor that applies the plugin. */
@@ -188,19 +265,38 @@ public class HKJLifecycleParticipant extends AbstractMavenLifecycleParticipant {
   }
 
   /**
-   * Tells each of {@code projects} whose own {@code .claude/skills} is not {@code skills} that the
-   * HKJ skills there, stamped with another release than {@code release} or none, are a copy the
-   * build no longer updates. The plugin deletes nothing, so a copy an older plugin installed into a
-   * module stays until its owner removes it.
+   * Tells each of {@code projects} whose own {@code folder} is none of {@code installed}, the
+   * directories the build installs into, that the HKJ skills there, stamped with another release
+   * than {@code release} or none, are a copy the build no longer updates. The plugin deletes
+   * nothing, so a copy an older plugin installed into a module stays until its owner removes it.
    */
   static void reportStrayCopies(
-      List<MavenProject> projects, Path skills, String release, Consumer<String> info) {
+      List<MavenProject> projects,
+      List<Path> installed,
+      String folder,
+      String release,
+      Consumer<String> info) {
+    reportCopies(
+        projects, installed, folder, release, dir -> info.accept(InstalledSkills.strayCopy(dir)));
+  }
+
+  /**
+   * Hands {@code report} each of {@code projects}' own {@code folder}, other than those in {@code
+   * kept}, whose HKJ skills are stamped with another release than {@code release}, or none.
+   */
+  private static void reportCopies(
+      List<MavenProject> projects,
+      List<Path> kept,
+      String folder,
+      String release,
+      Consumer<Path> report) {
     projects.stream()
-        .map(project -> InstalledSkills.skillsIn(project.getBasedir()))
+        .map(project -> InstalledSkills.skillsIn(project.getBasedir(), folder))
         .distinct()
-        .filter(dir -> !InstalledSkills.sameDirectory(dir, skills))
+        .filter(
+            dir -> kept.stream().noneMatch(skills -> InstalledSkills.sameDirectory(dir, skills)))
         .filter(dir -> InstalledSkills.inspect(dir, release).isPresent())
-        .forEach(dir -> info.accept(InstalledSkills.strayCopy(dir)));
+        .forEach(report);
   }
 
   /**
