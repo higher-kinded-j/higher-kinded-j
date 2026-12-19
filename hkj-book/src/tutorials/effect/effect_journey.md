@@ -113,6 +113,7 @@ String url = workflow.runWithSync(config);
 | `Path.just(a)` | `MaybePath<A>` | Present value |
 | `Path.nothing()` | `MaybePath<A>` | Absent value |
 | `Path.maybe(nullable)` | `MaybePath<A>` | From nullable |
+| `Path.maybe(optional)` | `MaybePath<A>` | From an `Optional` |
 | `Path.right(a)` | `EitherPath<E, A>` | Success |
 | `Path.left(e)` | `EitherPath<E, A>` | Failure |
 | `Path.either(either)` | `EitherPath<E, A>` | From an existing Either |

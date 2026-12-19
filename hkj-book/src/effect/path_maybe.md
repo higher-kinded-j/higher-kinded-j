@@ -32,6 +32,9 @@ MaybePath<String> nothing = Path.nothing();
 // From existing Maybe
 MaybePath<User> user = Path.maybe(repository.findById(id));
 
+// From an Optional (empty becomes Nothing)
+MaybePath<User> found = Path.maybe(jpaUsers.findById(id));
+
 // From nullable (null becomes Nothing)
 MaybePath<String> fromNullable = Path.maybe(possiblyNull);
 ```

@@ -72,8 +72,8 @@ String city = findUser(id)
 
 <!-- verify -->
 ```java
-String city = Path.maybe(Maybe.fromOptional(findUser(id)))
-    .via(user -> Path.maybe(Maybe.fromOptional(findAddress(user))))
+String city = Path.maybe(findUser(id))
+    .via(user -> Path.maybe(findAddress(user)))
     .map(Address::city)
     .run()
     .orElse("Unknown");
@@ -87,9 +87,9 @@ String city = Path.maybe(Maybe.fromOptional(findUser(id)))
 ```java
 // Seamless transition from MaybePath to EitherPath
 Either<AppError, String> city =
-    Path.maybe(Maybe.fromOptional(findUser(id)))
+    Path.maybe(findUser(id))
         .<AppError>toEitherPath(new AppError.UserNotFound(id))
-        .via(user -> Path.maybe(Maybe.fromOptional(findAddress(user)))
+        .via(user -> Path.maybe(findAddress(user))
             .<AppError>toEitherPath(new AppError.NoAddress(user.id())))
         .map(Address::city)
         .run();

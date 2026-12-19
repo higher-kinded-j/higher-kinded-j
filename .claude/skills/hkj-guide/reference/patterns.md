@@ -304,7 +304,7 @@ public EitherPath<ServiceError, Data> fetchDataSafe(String id) {
 <!-- verify -->
 ```java
 public MaybePath<User> findUser(String id) {
-    return Path.maybe(Maybe.fromOptional(modern.findUser(id)));
+    return Path.maybe(modern.findUser(id));
 }
 ```
 
@@ -354,4 +354,4 @@ public class ServiceAdapter {
 | Error enrichment | `mapError` |
 | Retry | `withRetry` + `RetryPolicy` |
 | Legacy wrapping | `Path.tryOf`, `toEitherPath` |
-| Optional bridging | `Maybe.fromOptional` |
+| Optional bridging | `Path.maybe(optional)`, `Maybe.fromOptional` |
