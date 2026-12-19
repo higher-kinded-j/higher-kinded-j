@@ -85,8 +85,7 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 
 ## Effect Paths {#effect-paths}
 
-- [`IO.fromCallable` and `Path.ioCallable`](../effect/path_io.md#creation) defer a call that can throw a checked exception. The original exception reaches the error handler ([#1858](https://github.com/higher-kinded-j/higher-kinded-j/issues/1858)).
-
+- **`IO.fromCallable` and `Path.ioCallable` defer a call that can throw a checked exception** ([#1858](https://github.com/higher-kinded-j/higher-kinded-j/issues/1858)). The call runs each time the path runs, and the original exception reaches `runSafe()` and `handleError` without a wrapper. See [IOPath’s Creation section](../effect/path_io.md#creation).
 - **`WriterPath` builds logs without copying using persistent tree nodes** ([#1741](https://github.com/higher-kinded-j/higher-kinded-j/issues/1741)). Operations like `via`, `then`, and `zipWith` join log sub-trees in O(1) time without copying either. The combined log is computed only on first read through iterative traversal. If `combine` or `combineAll` throws, the exception surfaces at that read, not during chaining.
 - **`fromPublisher` keeps its end signal when the queue is full** ([#1574](https://github.com/higher-kinded-j/higher-kinded-j/issues/1574)). A publisher sending more than requested could lose completion or failure. The stream now drains buffered elements and delivers the first end. Completion on the reading thread no longer waits for queue space.
 - **A retry can wait as long as the failure asks** ([#800](https://github.com/higher-kinded-j/higher-kinded-j/issues/800)). `RetryPolicy.delayFrom(RetryAfterHint::read)` waits for a server's `Retry-After` or an open circuit's time left instead of the backoff, capped at `maxDelay`. A typed `withRetry` reads a wait from a `Left`, and `RetryEvent.delaySource()` tells a listener which set the wait. See [Letting the Failure Choose the Delay](../resilience/retry.md#letting-the-failure-choose-the-delay).
@@ -178,8 +177,6 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 ---
 
 ## Upgrading from 0.6.0 {#upgrading}
-
-The new callable factories require no changes to existing calls to `IO.delay` or `Path.io`.
 
 ### Before you upgrade {#before-you-upgrade}
 

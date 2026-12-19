@@ -77,11 +77,30 @@ class IOPathTest {
     }
 
     @Test
+    @DisplayName("An interrupted callable leaves the interrupt status set")
+    void callableKeepsInterruptStatus() {
+      InterruptedException interrupt = new InterruptedException();
+      IOPath<String> path =
+          Path.ioCallable(
+              () -> {
+                throw interrupt;
+              });
+      try {
+        assertThatThrownBy(path::unsafeRun).isSameAs(interrupt);
+        assertThat(Thread.currentThread().isInterrupted()).isTrue();
+      } finally {
+        Thread.interrupted();
+      }
+    }
+
+    @Test
     @DisplayName("fromCallable rejects a null callable immediately and a null result at execution")
     void callableRejectsNulls() {
       assertThatNullPointerException().isThrownBy(() -> IO.fromCallable(null));
       IO<Object> empty = IO.fromCallable(() -> null);
-      assertThatNullPointerException().isThrownBy(empty::unsafeRunSync);
+      assertThatNullPointerException()
+          .isThrownBy(empty::unsafeRunSync)
+          .withMessage("callable must not return null");
     }
 
     @Test
