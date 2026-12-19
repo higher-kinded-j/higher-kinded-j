@@ -51,7 +51,7 @@ body:
     attributes:
       label: What should happen
       description: |
-        What you expected instead. If a page of the [book](https://higher-kinded-j.github.io/latest/home.html), a Javadoc comment or a skill describes the behaviour, link or quote it.
+        What you expected instead. If a page of the [book](https://higher-kinded-j.github.io/latest/), a Javadoc comment or a skill describes the behaviour, link or quote it.
     validations:
       required: true
 
