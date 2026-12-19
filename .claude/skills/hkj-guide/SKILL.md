@@ -83,7 +83,7 @@ Additional considerations:
 | `EitherPath<E, A>` | Typed errors | `Path.right(v)`, `Path.left(e)`, `Path.either(e)` | `.run()` -> `Either<E, A>` |
 | `TryPath<A>` | Exceptions | `Path.tryOf(() -> ...)`, `Path.success(v)`, `Path.failure(ex)` | `.run()` -> `Try<A>` |
 | `ValidationPath<E, A>` | Accumulating errors | `Path.valid(v, sg)`, `Path.invalid(e, sg)` | `.run()` -> `Validated<E, A>` |
-| `IOPath<A>` | Deferred side effects | `Path.io(() -> ...)`, `Path.ioPure(v)` | `.unsafeRun()` -> `A` |
+| `IOPath<A>` | Deferred side effects | `Path.io(() -> ...)`, `Path.ioCallable(callable)` for checked exceptions, `Path.ioPure(v)` | `.unsafeRun()` -> `A` |
 | `VTaskPath<A>` | Virtual threads | `Path.vtask(() -> ...)`, `Path.vtaskPure(v)` | `.unsafeRun()` -> `A` |
 | `VResultPath<E, A>` | Virtual threads + typed error | `Path.vresultRight(v)`, `Path.vresultLeft(e)`, `Path.vresultDefer(() -> either)` | `.unsafeRun()` -> `Either<E, A>` |
 | `EitherOrBothPath<L, A>` | Success that may carry warnings | `Path.rightNel(v)`, `Path.leftNel(e)`, `Path.bothNel(warn, v)` | `.run()` -> `EitherOrBoth<L, A>` |
