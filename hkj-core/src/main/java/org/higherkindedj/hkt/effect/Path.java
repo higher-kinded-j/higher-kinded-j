@@ -191,8 +191,8 @@ public final class Path {
    *
    * <p>If the value is non-null, returns a MaybePath containing it. If the value is null, returns
    * an empty MaybePath. A value whose static type is {@link Optional} or {@link Maybe} goes to the
-   * overload for that type, which unwraps it; one typed as {@code Object} or a type variable is
-   * held as it is.
+   * overload for that type, which unwraps it, and so does one whose type variable is bounded by
+   * either. One typed as {@code Object} or an unbounded type variable is held as it is.
    *
    * @param value the possibly-null value
    * @param <A> the type of the value
