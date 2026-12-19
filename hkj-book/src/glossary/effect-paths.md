@@ -523,7 +523,7 @@ record ReadLine<A>(Function<String, A> k) implements ConsoleOp<A> {
 
 **Definition:** A path over `Maybe<A>` for a value that may be absent. Absence is its only failure, so it has no error value, and `run()` returns the `Maybe`. `mapError` returns an `EitherPath`.
 
-**Factories:** `Path.just(value)`, `Path.nothing()`, and `Path.maybe(value)` for either a nullable value or an existing `Maybe`.
+**Factories:** `Path.just(value)`, `Path.nothing()`, and `Path.maybe(value)` for a nullable value, an `Optional` or an existing `Maybe`.
 
 **Related:** [MaybePath documentation](../effect/path_maybe.md), [Path](#path), [Maybe](data-effects.md#maybe), [OptionalPath](#optionalpath), [EitherPath](#eitherpath)
 
@@ -565,6 +565,7 @@ Optional<String> value = name.run();
 ```java
 // Maybe paths
 Path.maybe(nullableValue)           // Wrap nullable, null becomes Nothing
+Path.maybe(optionalValue)           // Unwrap an Optional, empty becomes Nothing
 Path.just(nonNullValue)             // Wrap known-present value
 Path.nothing()                      // Empty MaybePath
 
