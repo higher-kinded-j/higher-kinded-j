@@ -97,7 +97,7 @@ Among the library's types that can fail, only `Maybe` has `stream()`, as `Option
 
 ## On a `MaybePath` {#on-a-maybepath}
 
-Application code can hold the same chain on a [`MaybePath`](../effect/path_maybe.md). `Path.maybe` takes a `Maybe`, or a value that may be `null`, `via` chains the next lookup, and `getOrElse` reads it. These are the extra imports:
+Application code can hold the same chain on a [`MaybePath`](../effect/path_maybe.md). `Path.maybe` takes a `Maybe`, an `Optional`, or a value that may be `null`, `via` chains the next lookup, and `getOrElse` reads it. These are the extra imports:
 
 <!-- verify -->
 ```java

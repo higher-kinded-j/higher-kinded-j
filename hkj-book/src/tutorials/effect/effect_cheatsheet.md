@@ -18,6 +18,7 @@ A single-page reference for the Effect Path API. Two columns: how we wrote it be
 | The shape we have | The Path we want | Factory |
 |--------------------|------------------|---------|
 | A value that may be `null` | `MaybePath<A>` | `Path.maybe(nullable)` |
+| An `Optional` | `MaybePath<A>` | `Path.maybe(optional)` |
 | A value we know is present | `MaybePath<A>` | `Path.just(value)` |
 | Explicit absence | `MaybePath<A>` | `Path.nothing()` |
 | A value or a typed error | `EitherPath<E, A>` | `Path.right(v)` / `Path.left(e)` / `Path.either(either)` |
