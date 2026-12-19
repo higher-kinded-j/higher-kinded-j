@@ -199,7 +199,7 @@ final class FreeInterpreter {
               seen = only.value();
               advanced = true;
             } else if (answer instanceof StepInspectors.WithMore withMore) {
-              context = withContext(context, (Kind<M, ?>) withMore.context(), monad);
+              context = withContext(context, looked, monad);
               seen = withMore.value();
               advanced = true;
             }

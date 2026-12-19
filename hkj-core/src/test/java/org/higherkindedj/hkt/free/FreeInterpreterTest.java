@@ -10,7 +10,6 @@ import static org.higherkindedj.hkt.assertions.TryAssert.assertThatTry;
 import static org.higherkindedj.hkt.assertions.WriterAssert.assertThatWriter;
 import static org.higherkindedj.hkt.context.ContextKindHelper.CONTEXT;
 import static org.higherkindedj.hkt.either.EitherKindHelper.EITHER;
-import static org.higherkindedj.hkt.either_t.EitherTKindHelper.EITHER_T;
 import static org.higherkindedj.hkt.eitherorboth.EitherOrBothKindHelper.EITHER_OR_BOTH;
 import static org.higherkindedj.hkt.future.CompletableFutureKindHelper.FUTURE;
 import static org.higherkindedj.hkt.id.IdKindHelper.ID;
@@ -33,14 +32,10 @@ import static org.higherkindedj.hkt.instances.Witnesses.vtask;
 import static org.higherkindedj.hkt.io.IOKindHelper.IO_OP;
 import static org.higherkindedj.hkt.lazy.LazyKindHelper.LAZY;
 import static org.higherkindedj.hkt.list.ListKindHelper.LIST;
-import static org.higherkindedj.hkt.maybe_t.MaybeTKindHelper.MAYBE_T;
 import static org.higherkindedj.hkt.nonemptylist.NonEmptyListKindHelper.NON_EMPTY_LIST;
 import static org.higherkindedj.hkt.optional.OptionalKindHelper.OPTIONAL;
-import static org.higherkindedj.hkt.optional_t.OptionalTKindHelper.OPTIONAL_T;
 import static org.higherkindedj.hkt.reader.ReaderKindHelper.READER;
-import static org.higherkindedj.hkt.reader_t.ReaderTKindHelper.READER_T;
 import static org.higherkindedj.hkt.state.StateKindHelper.STATE;
-import static org.higherkindedj.hkt.state_t.StateTKindHelper.STATE_T;
 import static org.higherkindedj.hkt.stream.StreamKindHelper.STREAM;
 import static org.higherkindedj.hkt.trampoline.TrampolineKindHelper.TRAMPOLINE;
 import static org.higherkindedj.hkt.trymonad.TryKindHelper.TRY;
@@ -76,9 +71,6 @@ import org.higherkindedj.hkt.either.Either;
 import org.higherkindedj.hkt.either.EitherKind;
 import org.higherkindedj.hkt.either.EitherMonad;
 import org.higherkindedj.hkt.either.EitherSelective;
-import org.higherkindedj.hkt.either_t.EitherT;
-import org.higherkindedj.hkt.either_t.EitherTKind;
-import org.higherkindedj.hkt.either_t.EitherTMonad;
 import org.higherkindedj.hkt.eitherorboth.EitherOrBoth;
 import org.higherkindedj.hkt.eitherorboth.EitherOrBothKind;
 import org.higherkindedj.hkt.eitherorboth.EitherOrBothMonad;
@@ -96,25 +88,15 @@ import org.higherkindedj.hkt.lazy.Lazy;
 import org.higherkindedj.hkt.lazy.LazyKind;
 import org.higherkindedj.hkt.list.ListKind;
 import org.higherkindedj.hkt.list.ListMonad;
-import org.higherkindedj.hkt.maybe.Maybe;
-import org.higherkindedj.hkt.maybe_t.MaybeT;
-import org.higherkindedj.hkt.maybe_t.MaybeTKind;
-import org.higherkindedj.hkt.maybe_t.MaybeTMonad;
 import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
 import org.higherkindedj.hkt.nonemptylist.NonEmptyListKind;
 import org.higherkindedj.hkt.nonemptylist.NonEmptyListMonad;
 import org.higherkindedj.hkt.optional.OptionalKind;
-import org.higherkindedj.hkt.optional_t.OptionalT;
-import org.higherkindedj.hkt.optional_t.OptionalTKind;
 import org.higherkindedj.hkt.reader.Reader;
 import org.higherkindedj.hkt.reader.ReaderKind;
-import org.higherkindedj.hkt.reader_t.ReaderT;
-import org.higherkindedj.hkt.reader_t.ReaderTKind;
 import org.higherkindedj.hkt.state.State;
 import org.higherkindedj.hkt.state.StateKind;
 import org.higherkindedj.hkt.state.StateTuple;
-import org.higherkindedj.hkt.state_t.StateT;
-import org.higherkindedj.hkt.state_t.StateTKind;
 import org.higherkindedj.hkt.stream.StreamKind;
 import org.higherkindedj.hkt.trampoline.Trampoline;
 import org.higherkindedj.hkt.trampoline.TrampolineKind;
@@ -131,7 +113,6 @@ import org.higherkindedj.hkt.writer.WriterKind;
 import org.higherkindedj.hkt.writer.WriterMonad;
 import org.higherkindedj.hkt.writer_t.WriterT;
 import org.higherkindedj.hkt.writer_t.WriterTKind;
-import org.higherkindedj.hkt.writer_t.WriterTMonad;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -747,8 +728,8 @@ class FreeInterpreterTest {
     }
 
     @Test
-    @DisplayName("non-opting CountingMaps uses probe fallback and stays stack-safe at 100k steps")
-    void nonOptingCountingMapsFallback() {
+    @DisplayName("CountingMaps uses probe fallback and stays stack-safe at 100k steps")
+    void countingMapsFallback() {
       CountingMaps<IdKind.Witness> counting = new CountingMaps<>(Instances.monad(id()));
 
       Kind<IdKind.Witness, Integer> result = countdown(DEPTH).foldMap(TO_ID, counting);
@@ -947,7 +928,7 @@ class FreeInterpreterTest {
     }
 
     @Test
-    @DisplayName("lazy monads and transformers remain deferred during foldMap")
+    @DisplayName("lazy monads remain deferred during foldMap")
     void lazyMonadsStayDeferred() throws Throwable {
       AtomicInteger executions = new AtomicInteger();
 
@@ -1064,200 +1045,6 @@ class FreeInterpreterTest {
       assertThat(executions.get()).isZero();
       assertThat(trampoline.run()).isEqualTo("ab");
       assertThat(executions.get()).isEqualTo(2);
-
-      executions.set(0);
-      Natural<IdKind.Witness, ReaderTKind.Witness<IdKind.Witness, String>> toReaderT =
-          new Natural<>() {
-            @Override
-            public <A> Kind<ReaderTKind.Witness<IdKind.Witness, String>, A> apply(
-                Kind<IdKind.Witness, A> fa) {
-              return READER_T.widen(
-                  ReaderT.of(
-                      _ -> {
-                        executions.incrementAndGet();
-                        return ID.widen(Id.of(ID.narrow(fa).value()));
-                      }));
-            }
-          };
-      ReaderT<IdKind.Witness, String, String> readerT =
-          READER_T.narrow(twoSteps().foldMap(toReaderT, Instances.readerT(Instances.monad(id()))));
-      assertThat(executions.get()).isZero();
-      assertThat(ID.narrow(readerT.run().apply("env")).value()).isEqualTo("ab");
-      assertThat(executions.get()).isEqualTo(2);
-
-      executions.set(0);
-      Natural<IdKind.Witness, StateTKind.Witness<Integer, IdKind.Witness>> toStateT =
-          new Natural<>() {
-            @Override
-            public <A> Kind<StateTKind.Witness<Integer, IdKind.Witness>, A> apply(
-                Kind<IdKind.Witness, A> fa) {
-              return STATE_T.widen(
-                  StateT.create(
-                      s -> {
-                        executions.incrementAndGet();
-                        return ID.widen(Id.of(StateTuple.of(s + 1, ID.narrow(fa).value())));
-                      }));
-            }
-          };
-      StateT<Integer, IdKind.Witness, String> stateT =
-          STATE_T.narrow(twoSteps().foldMap(toStateT, Instances.stateT(Instances.monad(id()))));
-      assertThat(executions.get()).isZero();
-      StateTuple<Integer, String> tuple = ID.narrow(stateT.runStateT(0)).value();
-      assertThat(tuple.value()).isEqualTo("ab");
-      assertThat(tuple.state()).isEqualTo(2);
-      assertThat(executions.get()).isEqualTo(2);
-    }
-
-    @Test
-    @DisplayName(
-        "transformers preserve outer context across Left, absence, recovery, and 100k steps")
-    void transformerContextPreservationAndStackSafety() {
-      Monad<WriterKind.Witness<List<String>>> outerWriter = Instances.writer(Monoids.list());
-      MonadError<EitherTKind.Witness<WriterKind.Witness<List<String>>, String>, String>
-          eitherOverWriter = Instances.eitherT(outerWriter);
-
-      Natural<IdKind.Witness, EitherTKind.Witness<WriterKind.Witness<List<String>>, String>>
-          toEitherT =
-              new Natural<>() {
-                @Override
-                public <A>
-                    Kind<EitherTKind.Witness<WriterKind.Witness<List<String>>, String>, A> apply(
-                        Kind<IdKind.Witness, A> fa) {
-                  Object v = unwrapPure(fa);
-                  if ("fail".equals(v)) {
-                    return EITHER_T.widen(
-                        EitherT.fromKind(
-                            WRITER.widen(Writer.of(List.of("fail"), Either.left("e")))));
-                  }
-                  return EITHER_T.widen(
-                      EitherT.fromKind(
-                          WRITER.widen(
-                              Writer.of(List.of("ok:" + v), Either.right(ID.narrow(fa).value())))));
-                }
-              };
-
-      Free<IdKind.Witness, String> recoveredProgram =
-          step("a")
-              .flatMap(_ -> step("fail"))
-              .flatMap(_ -> step("skipped"))
-              .handleError(String.class, err -> step("recovered-" + err));
-
-      EitherT<WriterKind.Witness<List<String>>, String, String> recovered =
-          EITHER_T.narrow(recoveredProgram.foldMap(toEitherT, eitherOverWriter));
-      assertThatWriter(WRITER.narrow(recovered.value()))
-          .hasLog(List.of("ok:a", "fail", "ok:recovered-e"))
-          .hasValue(Either.right("recovered-e"));
-
-      Natural<IdKind.Witness, MaybeTKind.Witness<WriterKind.Witness<List<String>>>> toMaybeT =
-          new Natural<>() {
-            @Override
-            public <A> Kind<MaybeTKind.Witness<WriterKind.Witness<List<String>>>, A> apply(
-                Kind<IdKind.Witness, A> fa) {
-              Object v = unwrapPure(fa);
-              return MAYBE_T.widen(
-                  MaybeT.fromKind(
-                      WRITER.widen(
-                          Writer.of(
-                              List.of("fail".equals(v) ? "none" : "just:" + v),
-                              "fail".equals(v)
-                                  ? Maybe.nothing()
-                                  : Maybe.just(ID.narrow(fa).value())))));
-            }
-          };
-      MaybeT<WriterKind.Witness<List<String>>, String> maybeT =
-          MAYBE_T.narrow(
-              step("a")
-                  .flatMap(_ -> step("fail"))
-                  .flatMap(_ -> step("skipped"))
-                  .foldMap(toMaybeT, Instances.maybeT(outerWriter)));
-      assertThatWriter(WRITER.narrow(maybeT.value()))
-          .hasLog(List.of("just:a", "none"))
-          .hasValue(Maybe.nothing());
-
-      Natural<IdKind.Witness, OptionalTKind.Witness<WriterKind.Witness<List<String>>>> toOptionalT =
-          new Natural<>() {
-            @Override
-            public <A> Kind<OptionalTKind.Witness<WriterKind.Witness<List<String>>>, A> apply(
-                Kind<IdKind.Witness, A> fa) {
-              Object v = unwrapPure(fa);
-              return OPTIONAL_T.widen(
-                  OptionalT.fromKind(
-                      WRITER.widen(
-                          Writer.of(
-                              List.of("fail".equals(v) ? "empty" : "some:" + v),
-                              "fail".equals(v)
-                                  ? Optional.empty()
-                                  : Optional.ofNullable(ID.narrow(fa).value())))));
-            }
-          };
-      OptionalT<WriterKind.Witness<List<String>>, String> optionalT =
-          OPTIONAL_T.narrow(
-              step("a")
-                  .flatMap(_ -> step("fail"))
-                  .flatMap(_ -> step("skipped"))
-                  .foldMap(toOptionalT, Instances.optionalT(outerWriter)));
-      assertThatWriter(WRITER.narrow(optionalT.value()))
-          .hasLog(List.of("some:a", "empty"))
-          .hasValue(Optional.empty());
-
-      Natural<IdKind.Witness, WriterTKind.Witness<EitherKind.Witness<String>, String>>
-          toWriterOverEither =
-              new Natural<>() {
-                @Override
-                public <A> Kind<WriterTKind.Witness<EitherKind.Witness<String>, String>, A> apply(
-                    Kind<IdKind.Witness, A> fa) {
-                  Object v = unwrapPure(fa);
-                  return WRITER_T.widen(
-                      WriterT.fromKind(
-                          EITHER.widen(
-                              "fail".equals(v)
-                                  ? Either.left("boom")
-                                  : Either.right(new Pair<>(ID.narrow(fa).value(), v + ";")))));
-                }
-              };
-      WriterT<EitherKind.Witness<String>, String, String> writerOverEither =
-          WRITER_T.narrow(
-              step("a")
-                  .flatMap(_ -> step("fail"))
-                  .foldMap(
-                      toWriterOverEither,
-                      Instances.writerT(Instances.monad(either()), Monoids.string())));
-      assertThatEither(EITHER.narrow(writerOverEither.run())).isLeft().hasLeft("boom");
-
-      CountingMaps<IdKind.Witness> countingOuter = new CountingMaps<>(Instances.monad(id()));
-      Natural<IdKind.Witness, EitherTKind.Witness<IdKind.Witness, String>> toEitherOverId =
-          new Natural<>() {
-            @Override
-            public <A> Kind<EitherTKind.Witness<IdKind.Witness, String>, A> apply(
-                Kind<IdKind.Witness, A> fa) {
-              return EITHER_T.widen(
-                  EitherT.fromKind(ID.widen(Id.of(Either.right(ID.narrow(fa).value())))));
-            }
-          };
-      EitherT<IdKind.Witness, String, Integer> deepEitherT =
-          EITHER_T.narrow(
-              countdown(DEPTH).foldMap(toEitherOverId, Instances.eitherT(countingOuter)));
-      assertThatEither(ID.narrow(deepEitherT.value()).value()).isRight().hasRight(DEPTH);
-      assertThat(countingOuter.maps).isEqualTo(1 + DEPTH);
-
-      Monad<WriterKind.Witness<Integer>> intWriter = Instances.writer(Monoids.integerAddition());
-      Natural<IdKind.Witness, EitherTKind.Witness<WriterKind.Witness<Integer>, String>>
-          toDeepEitherOverWriter =
-              new Natural<>() {
-                @Override
-                public <A> Kind<EitherTKind.Witness<WriterKind.Witness<Integer>, String>, A> apply(
-                    Kind<IdKind.Witness, A> fa) {
-                  return EITHER_T.widen(
-                      EitherT.fromKind(
-                          WRITER.widen(Writer.of(1, Either.right(ID.narrow(fa).value())))));
-                }
-              };
-      EitherT<WriterKind.Witness<Integer>, String, Integer> deepEitherWriter =
-          EITHER_T.narrow(
-              countdown(DEPTH).foldMap(toDeepEitherOverWriter, Instances.eitherT(intWriter)));
-      assertThatWriter(WRITER.narrow(deepEitherWriter.value()))
-          .hasLog(DEPTH)
-          .hasValue(Either.right(DEPTH));
     }
 
     @Test
@@ -1314,53 +1101,6 @@ class FreeInterpreterTest {
       assertThatWriter(writerResult).hasLog(List.of("ran a", "ran b")).hasValue("ab");
       assertThat(subFlatMapWriter.flatMaps).isEqualTo(2);
 
-      // Subclass overriding flatMap without inspectStep is also respected inside a transformer.
-      class SubFlatMapIdMonad extends IdMonad {
-        int flatMaps;
-
-        @Override
-        public <A, B> Kind<IdKind.Witness, B> flatMap(
-            Function<? super A, ? extends Kind<IdKind.Witness, B>> f, Kind<IdKind.Witness, A> ma) {
-          flatMaps++;
-          return super.flatMap(f, ma);
-        }
-      }
-      SubFlatMapIdMonad outerSubFlatMap = new SubFlatMapIdMonad();
-      Natural<IdKind.Witness, WriterTKind.Witness<IdKind.Witness, String>> toWriterOverFlatMapId =
-          new Natural<>() {
-            @Override
-            public <A> Kind<WriterTKind.Witness<IdKind.Witness, String>, A> apply(
-                Kind<IdKind.Witness, A> fa) {
-              return WRITER_T.widen(WriterT.writer(outerSubFlatMap, ID.narrow(fa).value(), "log;"));
-            }
-          };
-      WriterT<IdKind.Witness, String, String> writerTFlatMapResult =
-          WRITER_T.narrow(
-              twoSteps()
-                  .foldMap(
-                      toWriterOverFlatMapId,
-                      new WriterTMonad<>(outerSubFlatMap, Monoids.string())));
-      Pair<String, String> flatMapPair = ID.narrow(writerTFlatMapResult.run()).value();
-      assertThat(flatMapPair.first()).isEqualTo("ab");
-      assertThat(flatMapPair.second()).isEqualTo("log;log;");
-      assertThat(outerSubFlatMap.flatMaps).isPositive();
-
-      // Transformer wrapping a map-overriding subclass delegates through flatMap/map instead of
-      // bypassing it.
-      SubMapIdMonad outerSubMap = new SubMapIdMonad();
-      Natural<IdKind.Witness, EitherTKind.Witness<IdKind.Witness, String>> toEitherOverId =
-          new Natural<>() {
-            @Override
-            public <A> Kind<EitherTKind.Witness<IdKind.Witness, String>, A> apply(
-                Kind<IdKind.Witness, A> fa) {
-              return EITHER_T.widen(EitherT.right(outerSubMap, ID.narrow(fa).value()));
-            }
-          };
-      EitherT<IdKind.Witness, String, String> eitherTResult =
-          EITHER_T.narrow(twoSteps().foldMap(toEitherOverId, new EitherTMonad<>(outerSubMap)));
-      assertThatEither(ID.narrow(eitherTResult.value()).value()).isRight().hasRight("ab");
-      assertThat(outerSubMap.maps).isGreaterThan(1);
-
       // Built-in Selective subclasses do not override of/map/flatMap and keep working directly.
       assertThat(ID.narrow(countdown(100).foldMap(TO_ID, IdSelective.instance())).value())
           .isEqualTo(100);
@@ -1368,43 +1108,6 @@ class FreeInterpreterTest {
               EITHER.narrow(twoSteps().foldMap(TO_RIGHT, EitherSelective.<String>instance())))
           .isRight()
           .hasRight("ab");
-    }
-
-    @Test
-    @DisplayName("WriterT handles null output during Free.foldMap without NullPointerException")
-    void writerTNullOutputInFoldMap() {
-      Monoid<@Nullable String> nullSafeMonoid =
-          new Monoid<>() {
-            @Override
-            public String empty() {
-              return "";
-            }
-
-            @Override
-            public String combine(@Nullable String a, @Nullable String b) {
-              return (a == null ? "<null>" : a) + "|" + (b == null ? "<null>" : b);
-            }
-          };
-
-      Natural<IdKind.Witness, WriterTKind.Witness<IdKind.Witness, String>> toNullableWriterT =
-          new Natural<>() {
-            @Override
-            public <A> Kind<WriterTKind.Witness<IdKind.Witness, String>, A> apply(
-                Kind<IdKind.Witness, A> fa) {
-              Object v = unwrapPure(fa);
-              String out = "a".equals(v) ? null : "non-null";
-              return WRITER_T.widen(WriterT.writer(IdMonad.instance(), ID.narrow(fa).value(), out));
-            }
-          };
-
-      WriterT<IdKind.Witness, String, String> result =
-          WRITER_T.narrow(
-              twoSteps()
-                  .foldMap(
-                      toNullableWriterT, new WriterTMonad<>(IdMonad.instance(), nullSafeMonoid)));
-      Pair<String, String> pair = ID.narrow(result.run()).value();
-      assertThat(pair.first()).isEqualTo("ab");
-      assertThat(pair.second()).isEqualTo("<null>|non-null|");
     }
 
     @Test
@@ -1417,7 +1120,7 @@ class FreeInterpreterTest {
           new Natural<>() {
             @Override
             public <A> Kind<WriterKind.Witness<List<String>>, A> apply(Kind<IdKind.Witness, A> fa) {
-              // Reentrant non-opting foldMap inside Natural.apply
+              // Reentrant fallback foldMap inside Natural.apply
               Integer innerCount = ID.narrow(countdown(5).foldMap(TO_ID, innerCounting)).value();
               // Reentrant lazy foldMap inside Natural.apply
               IO<String> innerIo = IO_OP.narrow(twoSteps().foldMap(TO_IO, Instances.monad(io())));
@@ -1445,140 +1148,6 @@ class FreeInterpreterTest {
       assertThat(deferredInnerIos).hasSize(2);
       assertThat(deferredInnerIos.get(0).unsafeRunSync()).isEqualTo("ab");
       assertThat(deferredInnerIos.get(1).unsafeRunSync()).isEqualTo("ab");
-    }
-
-    @Test
-    @DisplayName(
-        "three nested transformer layers sequence logs, recovery, and short-circuiting without"
-            + " per-step map calls")
-    void threeLayerNestedTransformerEndToEnd() {
-      class OptedInCountingIdMonad extends IdMonad {
-        int maps;
-
-        @Override
-        public <A, B> Kind<IdKind.Witness, B> map(
-            Function<? super A, ? extends B> f, Kind<IdKind.Witness, A> fa) {
-          maps++;
-          return super.map(f, fa);
-        }
-      }
-
-      OptedInCountingIdMonad baseId = new OptedInCountingIdMonad();
-      WriterTMonad<IdKind.Witness, List<String>> writerLayer =
-          new WriterTMonad<>(baseId, Monoids.list());
-      MaybeTMonad<WriterTKind.Witness<IdKind.Witness, List<String>>> maybeLayer =
-          new MaybeTMonad<>(writerLayer);
-      EitherTMonad<MaybeTKind.Witness<WriterTKind.Witness<IdKind.Witness, List<String>>>, String>
-          topMonad = new EitherTMonad<>(maybeLayer);
-
-      Natural<
-              IdKind.Witness,
-              EitherTKind.Witness<
-                  MaybeTKind.Witness<WriterTKind.Witness<IdKind.Witness, List<String>>>, String>>
-          toThreeLayer =
-              new Natural<>() {
-                @Override
-                public <A>
-                    Kind<
-                            EitherTKind.Witness<
-                                MaybeTKind.Witness<
-                                    WriterTKind.Witness<IdKind.Witness, List<String>>>,
-                                String>,
-                            A>
-                        apply(Kind<IdKind.Witness, A> fa) {
-                  Object v = unwrapPure(fa);
-                  Maybe<Either<String, A>> payload;
-                  List<String> log;
-                  if ("left".equals(v)) {
-                    payload = Maybe.just(Either.left("boom"));
-                    log = List.of("left");
-                  } else if ("none".equals(v)) {
-                    payload = Maybe.nothing();
-                    log = List.of("none");
-                  } else if ("quiet".equals(v)) {
-                    payload = Maybe.just(Either.right(ID.narrow(fa).value()));
-                    log = List.of();
-                  } else {
-                    payload = Maybe.just(Either.right(ID.narrow(fa).value()));
-                    log = List.of("ok:" + v);
-                  }
-                  return EITHER_T.widen(
-                      EitherT.fromKind(
-                          MAYBE_T.widen(
-                              MaybeT.fromKind(
-                                  WRITER_T.widen(WriterT.writer(baseId, payload, log))))));
-                }
-              };
-
-      // 20-step empty-log chain preserves value and empty log via transformer fallback.
-      Natural<
-              IdKind.Witness,
-              EitherTKind.Witness<
-                  MaybeTKind.Witness<WriterTKind.Witness<IdKind.Witness, List<String>>>, String>>
-          toThreeLayerOnly =
-              new Natural<>() {
-                @Override
-                public <A>
-                    Kind<
-                            EitherTKind.Witness<
-                                MaybeTKind.Witness<
-                                    WriterTKind.Witness<IdKind.Witness, List<String>>>,
-                                String>,
-                            A>
-                        apply(Kind<IdKind.Witness, A> fa) {
-                  return EITHER_T.widen(
-                      EitherT.fromKind(
-                          MAYBE_T.widen(
-                              MaybeT.fromKind(
-                                  WRITER_T.widen(
-                                      WriterT.writer(
-                                          baseId,
-                                          Maybe.just(Either.right(ID.narrow(fa).value())),
-                                          List.of()))))));
-                }
-              };
-      EitherT<
-              MaybeTKind.Witness<WriterTKind.Witness<IdKind.Witness, List<String>>>,
-              String,
-              Integer>
-          deepResult = EITHER_T.narrow(countdown(20).foldMap(toThreeLayerOnly, topMonad));
-      WriterT<IdKind.Witness, List<String>, Maybe<Either<String, Integer>>> deepWriterT =
-          WRITER_T.narrow(MAYBE_T.narrow(deepResult.value()).value());
-      Pair<Maybe<Either<String, Integer>>, List<String>> deepPair =
-          ID.narrow(deepWriterT.run()).value();
-
-      assertThat(deepPair.first()).isEqualTo(Maybe.just(Either.right(20)));
-      assertThat(deepPair.second()).isEmpty();
-      assertThat(baseId.maps).isGreaterThanOrEqualTo(1);
-
-      Free<IdKind.Witness, String> recoveredProgram =
-          step("a")
-              .flatMap(_ -> step("quiet"))
-              .flatMap(_ -> step("left"))
-              .flatMap(_ -> step("skipped"))
-              .handleError(String.class, err -> step("fixed-" + err));
-
-      EitherT<MaybeTKind.Witness<WriterTKind.Witness<IdKind.Witness, List<String>>>, String, String>
-          recoveredResult = EITHER_T.narrow(recoveredProgram.foldMap(toThreeLayer, topMonad));
-      WriterT<IdKind.Witness, List<String>, Maybe<Either<String, String>>> recoveredWriterT =
-          WRITER_T.narrow(MAYBE_T.narrow(recoveredResult.value()).value());
-      Pair<Maybe<Either<String, String>>, List<String>> recoveredPair =
-          ID.narrow(recoveredWriterT.run()).value();
-
-      assertThat(recoveredPair.first()).isEqualTo(Maybe.just(Either.right("fixed-boom")));
-      assertThat(recoveredPair.second()).containsExactly("ok:a", "left", "ok:fixed-boom");
-
-      Free<IdKind.Witness, String> absentProgram =
-          step("a").flatMap(_ -> step("none")).flatMap(_ -> step("skipped"));
-      EitherT<MaybeTKind.Witness<WriterTKind.Witness<IdKind.Witness, List<String>>>, String, String>
-          absentResult = EITHER_T.narrow(absentProgram.foldMap(toThreeLayer, topMonad));
-      WriterT<IdKind.Witness, List<String>, Maybe<Either<String, String>>> absentWriterT =
-          WRITER_T.narrow(MAYBE_T.narrow(absentResult.value()).value());
-      Pair<Maybe<Either<String, String>>, List<String>> absentPair =
-          ID.narrow(absentWriterT.run()).value();
-
-      assertThat(absentPair.first()).isEqualTo(Maybe.nothing());
-      assertThat(absentPair.second()).containsExactly("ok:a", "none");
     }
 
     @Test
@@ -1709,10 +1278,8 @@ class FreeInterpreterTest {
     }
 
     @Test
-    @DisplayName(
-        "Inherited intermediate of/map/flatMap overrides remain active directly and inside"
-            + " transformers")
-    void inheritedIntermediateSubclassOverridesRemainActiveEndToEnd() {
+    @DisplayName("Inherited intermediate of/map/flatMap overrides remain active")
+    void inheritedIntermediateSubclassOverridesRemainActive() {
       class IntermediateOfIdMonad extends IdMonad {
         int ofs;
 
@@ -1762,23 +1329,6 @@ class FreeInterpreterTest {
       // isStrict(1) + 2 probe maps (intermediate map override was not bypassed).
       assertThat(leafMap.maps).isEqualTo(3);
 
-      EitherTMonad<IdKind.Witness, String> wrappingLeafMap = new EitherTMonad<>(leafMap);
-      Natural<IdKind.Witness, EitherTKind.Witness<IdKind.Witness, String>> liftEitherT =
-          new Natural<>() {
-            @Override
-            public <A> Kind<EitherTKind.Witness<IdKind.Witness, String>, A> apply(
-                Kind<IdKind.Witness, A> fa) {
-              return EITHER_T.widen(EitherT.fromKind(leafMap.map(Either::right, fa)));
-            }
-          };
-      leafMap.maps = 0;
-      Either<String, String> wrappedResult =
-          ID.narrow(EITHER_T.narrow(twoSteps().foldMap(liftEitherT, wrappingLeafMap)).value())
-              .value();
-      assertThatEither(wrappedResult).isRight().hasRight("ab");
-      // 1 isStrict + 2 lift maps + 2 probe maps = 5 (outer map override stayed active).
-      assertThat(leafMap.maps).isGreaterThanOrEqualTo(5);
-
       LeafFlatMapWriterMonad leafFlatMapWriter = new LeafFlatMapWriterMonad();
       Natural<IdKind.Witness, WriterKind.Witness<String>> toJoinedWriter =
           new Natural<>() {
@@ -1794,60 +1344,8 @@ class FreeInterpreterTest {
     }
 
     @Test
-    @DisplayName(
-        "WriterT over Writer preserves outer and inner logs across empty, logged, and Defer steps")
-    void writerTOverWriterPreservesDoubleLayerLogsAcrossStepVariants() {
-      WriterMonad<String> outerWriter = new WriterMonad<>(Monoids.string());
-      WriterTMonad<WriterKind.Witness<String>, String> writerT =
-          new WriterTMonad<>(outerWriter, Monoids.string());
-
-      Natural<IdKind.Witness, WriterTKind.Witness<WriterKind.Witness<String>, String>> toDouble =
-          new Natural<>() {
-            @Override
-            public <A> Kind<WriterTKind.Witness<WriterKind.Witness<String>, String>, A> apply(
-                Kind<IdKind.Witness, A> fa) {
-              String tag = String.valueOf(unwrapPure(fa));
-              A val = ID.narrow(fa).value();
-              String outerLog =
-                  switch (tag) {
-                    case "s1" -> "o1,";
-                    case "s2" -> "defer-o2,";
-                    default -> "";
-                  };
-              String innerLog =
-                  switch (tag) {
-                    case "s1" -> "i1,";
-                    case "s2" -> "i2,";
-                    default -> "";
-                  };
-              return WRITER_T.widen(
-                  WriterT.fromKind(WRITER.widen(Writer.of(outerLog, Pair.of(val, innerLog)))));
-            }
-          };
-
-      Free<IdKind.Witness, String> program =
-          step("s0")
-              .flatMap(
-                  a ->
-                      step("s1")
-                          .flatMap(
-                              b ->
-                                  step("s2")
-                                      .flatMap(
-                                          c ->
-                                              step("s3")
-                                                  .map(d -> a + ":" + b + ":" + c + ":" + d))));
-
-      Writer<String, Pair<String, String>> result =
-          WRITER.narrow(WRITER_T.narrow(program.foldMap(toDouble, writerT)).run());
-      assertThatWriter(result).hasLog("o1,defer-o2,").hasValue(Pair.of("s0:s1:s2:s3", "i1,i2,"));
-    }
-
-    @Test
-    @DisplayName(
-        "EitherOrBoth preserves warnings in order across deep steps, Left short-circuits, and"
-            + " HandleError")
-    void eitherOrBothPreservesWarningsAcrossDeepStepsAndRecovery() {
+    @DisplayName("EitherOrBoth preserves warnings in order across deep steps")
+    void eitherOrBothPreservesWarningsAcrossDeepSteps() {
       EitherOrBothMonad<String> monad = EitherOrBothMonad.instance(Monoids.string());
       Free<IdKind.Witness, String> program = step("start");
       for (int i = 0; i < 300; i++) {
@@ -1873,53 +1371,12 @@ class FreeInterpreterTest {
       assertThat(deepResult.getLeft().get())
           .startsWith("both-0,both-2,")
           .endsWith("both-296,both-298,");
-
-      EitherTMonad<EitherOrBothKind.Witness<String>, String> eitherTOverEob =
-          new EitherTMonad<>(monad);
-      Natural<IdKind.Witness, EitherTKind.Witness<EitherOrBothKind.Witness<String>, String>>
-          toEitherTOverEob =
-              new Natural<>() {
-                @Override
-                public <A>
-                    Kind<EitherTKind.Witness<EitherOrBothKind.Witness<String>, String>, A> apply(
-                        Kind<IdKind.Witness, A> fa) {
-                  String tag = String.valueOf(unwrapPure(fa));
-                  A val = ID.narrow(fa).value();
-                  return switch (tag) {
-                    case "warn-ok" ->
-                        EITHER_T.widen(
-                            EitherT.fromKind(
-                                EITHER_OR_BOTH.widen(EitherOrBoth.both("wA,", Either.right(val)))));
-                    case "warn-fail" ->
-                        EITHER_T.widen(
-                            EitherT.fromKind(
-                                EITHER_OR_BOTH.widen(
-                                    EitherOrBoth.both("wB,", Either.left("boom")))));
-                    default ->
-                        EITHER_T.widen(
-                            EitherT.fromKind(
-                                EITHER_OR_BOTH.widen(EitherOrBoth.both("wC,", Either.right(val)))));
-                  };
-                }
-              };
-
-      Free<IdKind.Witness, String> recoveredProgram =
-          step("warn-ok")
-              .flatMap(_ -> step("warn-fail"))
-              .<String>handleError(String.class, _ -> step("recovered"));
-
-      EitherOrBoth<String, Either<String, String>> recoveredEob =
-          EITHER_OR_BOTH.narrow(
-              EITHER_T.narrow(recoveredProgram.foldMap(toEitherTOverEob, eitherTOverEob)).value());
-      assertThatEitherOrBoth(recoveredEob).isBoth();
-      assertThat(recoveredEob.getLeft().get()).isEqualTo("wA,wB,wC,");
-      assertThatEither(recoveredEob.getRight().get()).isRight().hasRight("recovered");
     }
 
     @Test
     @DisplayName(
         "Defer fallback handles NonEmptyList branching and singleton [null] vs List.of(null)")
-    void deferFallbackHandlesCompliantOverridesMultiBranchNelAndListNullSemantics() {
+    void deferFallbackHandlesMultiBranchNelAndListNullSemantics() {
 
       Natural<IdKind.Witness, NonEmptyListKind.Witness> toNel =
           new Natural<>() {

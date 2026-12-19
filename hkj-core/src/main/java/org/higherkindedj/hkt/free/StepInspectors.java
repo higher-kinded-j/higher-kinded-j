@@ -63,7 +63,7 @@ final class StepInspectors {
   record Only(@Nullable Object value) implements StepAnswer {}
 
   /** The step holds a single result plus context that must be sequenced in order. */
-  record WithMore(@Nullable Object value, Kind<?, ?> context) implements StepAnswer {}
+  record WithMore(@Nullable Object value) implements StepAnswer {}
 
   /** Inspection declines direct extraction and falls through to {@code probe}. */
   static final class Defer implements StepAnswer {
@@ -134,7 +134,7 @@ final class StepInspectors {
           return new Only(right.value());
         }
         if (eob instanceof EitherOrBoth.Both<?, ?> both) {
-          return new WithMore(both.right(), step);
+          return new WithMore(both.right());
         }
         return Defer.INSTANCE;
       };
@@ -176,7 +176,7 @@ final class StepInspectors {
       Writer<?, ?> writer = WRITER.narrow(uncheckedCast(step));
       return writer.log().equals(emptyLog)
           ? new Only(writer.value())
-          : new WithMore(writer.value(), step);
+          : new WithMore(writer.value());
     };
   }
 

@@ -168,14 +168,14 @@ class StepInspectorsTest {
         .isEqualTo(new Only("ok"));
     Kind<?, ?> bothKind = EITHER_OR_BOTH.widen(EitherOrBoth.both("warn", "ok"));
     StepAnswer bothAnswer = eob.inspect(bothKind);
-    assertThat(bothAnswer).isEqualTo(new WithMore("ok", bothKind));
+    assertThat(bothAnswer).isEqualTo(new WithMore("ok"));
     assertThat(eob.inspect(EITHER_OR_BOTH.widen(EitherOrBoth.left("err"))))
         .isSameAs(Defer.INSTANCE);
 
     StepInspector writer = StepInspectors.resolve(new WriterMonad<>(Monoids.string()));
     assertThat(writer.inspect(WRITER.widen(Writer.of("", "ok")))).isEqualTo(new Only("ok"));
     Kind<WriterKind.Witness<String>, String> logged = WRITER.widen(Writer.of("log", "ok"));
-    assertThat(writer.inspect(logged)).isEqualTo(new WithMore("ok", logged));
+    assertThat(writer.inspect(logged)).isEqualTo(new WithMore("ok"));
 
     StepInspector future = StepInspectors.resolve(CompletableFutureMonad.INSTANCE);
     assertThat(future.inspect(FUTURE.widen(CompletableFuture.completedFuture("ok"))))
