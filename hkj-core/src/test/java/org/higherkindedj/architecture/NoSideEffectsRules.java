@@ -46,7 +46,7 @@ class NoSideEffectsRules {
    */
   @Test
   @DisplayName("Kind implementations should not use the standard streams")
-  void kind_implementations_should_not_use_system_out() {
+  void kind_implementations_should_not_use_standard_streams() {
     noClasses()
         .that()
         .implement(Kind.class)
@@ -62,7 +62,7 @@ class NoSideEffectsRules {
    */
   @Test
   @DisplayName("Monad implementations should not use the standard streams")
-  void monad_classes_should_not_use_system_out() {
+  void monad_classes_should_not_use_standard_streams() {
     noClasses()
         .that()
         .haveSimpleNameEndingWith("Monad")
@@ -76,7 +76,7 @@ class NoSideEffectsRules {
   /** Functor implementations should not use the standard streams. */
   @Test
   @DisplayName("Functor implementations should not use the standard streams")
-  void functor_classes_should_not_use_system_out() {
+  void functor_classes_should_not_use_standard_streams() {
     noClasses()
         .that()
         .haveSimpleNameEndingWith("Functor")
