@@ -24,45 +24,21 @@ If you've used the Focus DSL from the optics chapters, the patterns will feel fa
 
 ## How to Read This Chapter
 
-The chapter has three lanes. Read the first in order, then stop: it is enough to write a service method with typed errors. Open a page from the other two when a task sends you there.
+The chapter has three lanes. Read the first in order, from the Quickstart to VResultPath, then stop: it is enough to write a service method with typed errors. ForPath's three sub-pages can wait. Open a page from the other two lanes when a task sends you there.
 
 | You want to | Go to |
 |---|---|
-| See working code in ten minutes | [Quickstart](quickstart.md) |
+| See working code first | [Quickstart](quickstart.md) |
 | Replace `try`/`catch`, null checks or `Optional` chains | [Core Paths](effect_path_overview.md), then [Migration Cookbook](migration_cookbook.md) |
+| Handle a value that may be absent | [MaybePath](path_maybe.md) |
 | Return a typed error from a service method | [EitherPath](path_either.md) |
 | Report every invalid field of a request at once | [ValidationPath](path_validation.md) |
-| Keep several earlier results in scope across steps | [ForPath Comprehension](forpath_comprehension.md) |
+| Use step one's result in step three, without nested lambdas | [ForPath Comprehension](forpath_comprehension.md) |
 | Call other services on virtual threads, with typed errors | [VTaskPath](path_vtask.md), then [VResultPath](path_vresult.md) |
 | Pick a Path type for a job | [Path Types Overview](path_types.md) |
 | Add a retry, a timeout or a circuit breaker | [Resilience Patterns](../resilience/ch_intro.md) |
-| Carry a request id or the signed-in user without passing parameters | [RequestContext](context_request.md) |
+| Carry a request id or the signed-in user without passing parameters | [RequestContext](context_request.md) and [SecurityContext](context_security.md) |
 | Read a compiler message a Path chain gave you | [Common Compiler Errors](compiler_errors.md) |
-
-~~~admonish info title="In This Chapter"
-**Read in order**, the pages that take you to a service method:
-- **[Quickstart](quickstart.md)** - Three runnable examples showing `MaybePath`, `EitherPath`, and `ForPath` in about 150 lines.
-- **[Core Paths](effect_path_overview.md)** - The problem that Path types solve, the railway model of effect composition, and your first taste of the API.
-- **[EitherPath](path_either.md)** and **[ValidationPath](path_validation.md)** - A typed error that stops the chain, and errors that accumulate.
-- **[ForPath Comprehension](forpath_comprehension.md)** - The for-comprehension for Path types, with its Examples, Parallel Composition and Traverse pages.
-- **[VTaskPath](path_vtask.md)** and **[VResultPath](path_vresult.md)** - Work on virtual threads, and the same with a typed error.
-
-**Read on demand**, one page when a task needs it:
-- **[Path Types Overview](path_types.md)** - A decision tree across the path types, and one page for each of the others: MaybePath, OptionalPath, TryPath, EitherOrBothPath, IOPath, VStreamPath, FreePath, FreeApPath, TrampolinePath, IdPath, GenericPath and custom paths with `@PathSource`.
-- **[Composition Patterns](composition.md)** - Sequential chains, independent combination, parallel execution, debugging with `peek`. With the **[Migration Cookbook](migration_cookbook.md)**, which translates imperative Java pattern by pattern, and **[Patterns and Recipes](patterns.md)**.
-- **[Optics Integration](focus_integration.md)** - Converting between Focus paths and Effect Paths, with a **[capstone](capstone_focus_effect.md)** that combines them in one pipeline.
-- **[Advanced Paths](advanced_topics.md)** - Stack-safe recursion, DSL building with Free structures, resource management, parallel execution. Under it:
-  - **[Advanced Effects](advanced_effects.md)** - Reader, State, and Writer paths.
-  - **[Effect Contexts](effect_contexts.md)** - ErrorContext, ConfigContext and the other transformer wrappers, and RequestContext and SecurityContext for request data.
-  - **[Effect Handlers](effect_handlers_intro.md)** - Programs as data, run by interpreters.
-  - **[Resilience Patterns](../resilience/ch_intro.md)** - Retry, circuit breaker, bulkhead, saga, and the `ResilienceBuilder`.
-
-**Look it up**, when you hold a question:
-- **[Capability Interfaces](capabilities.md)** - What each Path type can do: Composable, Combinable, Chainable, Recoverable, Effectful, and Accumulating.
-- **[Type Conversions](conversions.md)** - Moving between Path types as your needs change.
-- **[Common Compiler Errors](compiler_errors.md)** - The messages a Path chain gives, with minimal triggers and fixes.
-- **[Production Readiness](production_readiness.md)** - Stack traces, allocation overhead, and stack safety.
-~~~
 
 ~~~admonish note title="Compile-Time Safety"
 javac rejects a chained step that returns another kind of Path, or fails
@@ -112,26 +88,26 @@ For a guided, exercise-driven walkthrough of the Effect Path API, see the [Effec
 
 ## Chapter Contents
 
-**Read in order:**
+**Ship**, read in order:
 
-1. [Quickstart](quickstart.md) - Your first three runnable Effect Path examples
-2. [Core Paths](effect_path_overview.md) - The railway model, and `map`, `via`, `recover` and `run`
-3. [EitherPath](path_either.md) - A typed error that stops the chain
-4. [ValidationPath](path_validation.md) - Errors that accumulate
-5. [ForPath Comprehension](forpath_comprehension.md) - Several steps with every earlier value in scope
-6. [VTaskPath](path_vtask.md) - Work on virtual threads
-7. [VResultPath](path_vresult.md) - Virtual threads with a typed error
+1. [Quickstart](quickstart.md): Your first three runnable Effect Path examples
+2. [Core Paths](effect_path_overview.md): The railway model, with `map`, `via` and `run`
+3. [EitherPath](path_either.md): A typed error that stops the chain
+4. [ValidationPath](path_validation.md): Errors that accumulate
+5. [ForPath Comprehension](forpath_comprehension.md): Several steps, every earlier value in scope
+6. [VTaskPath](path_vtask.md): Work on virtual threads
+7. [VResultPath](path_vresult.md): Virtual threads with a typed error
 
-**Read on demand:**
+**On demand**, when a task calls for it:
 
-8. [Path Types Overview](path_types.md) - Choosing a Path type, and the other Path pages
-9. [Composition Patterns](composition.md) - Combining steps, the Migration Cookbook, and Patterns and Recipes
-10. [Optics Integration](focus_integration.md) - Bridging the Effect Path API with the Optics chapter
-11. [Advanced Paths](advanced_topics.md) - Advanced effects, contexts, effect handlers and resilience
+8. [Path Types Overview](path_types.md): Choosing a Path type, and a page for each of the others: MaybePath, OptionalPath, TryPath, EitherOrBothPath, IOPath, VStreamPath, FreePath, FreeApPath, TrampolinePath, IdPath, GenericPath and `@PathSource`
+9. [Composition Patterns](composition.md): Combining steps, the Migration Cookbook, and Patterns and Recipes
+10. [Optics Integration](focus_integration.md): Effect Paths with the Focus DSL, and a capstone
+11. [Advanced Paths](advanced_topics.md): Advanced effects, contexts, effect handlers and resilience
 
-**Look it up:**
+**Look it up**, when you hold a question:
 
-12. [Reference](capabilities.md) - Capability interfaces, type conversions, compiler errors, and production readiness
+12. [Reference](capabilities.md): Capability interfaces, type conversions, compiler errors, and production readiness
 
 ---
 

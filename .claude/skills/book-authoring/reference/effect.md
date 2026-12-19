@@ -26,12 +26,13 @@ the claim, since the library can change under it.
 
 - **The fluent order of a resilience chain is its nesting order**: `withCircuitBreaker`,
   `withRetry`, `withBulkhead`, `withTimeout`, innermost first. `BookResilienceOrderTest` refuses
-  another order without the comment the Style Guide's Resilience Chains section names.
+  another order. The one exception is the breaker straight after the retry, with the comment the
+  Style Guide's Resilience Chains section names.
 - **A fork sees registered keys only.** A task that `Par`, `Scope` or a parallel Path operator
   forks sees the caller's bindings of registered `ScopedValue` keys and registered thread-locals,
-  and no other plain `ThreadLocal`. `RequestCrossingTest` runs every operator the context tables
-  list, so add a row to the table and the test together. (`context_request.md`,
-  `monads/context_scoped.md`)
+  and no other plain `ThreadLocal`. With the `hkj-structured-jdk25` module it sees every binding.
+  `RequestCrossingTest` runs every operator the table on `context_request.md` lists, so add a row
+  to the table and the test together.
 - **Every `race` takes the first success.** `IOPath.race`, `VTaskPath.race`, `PathOps.raceIO` and
   `raceVTask` all wait past a failure, so a timer path that throws sets no time limit:
   `withTimeout` does. (`advanced_topics.md#race-first-to-succeed`)
@@ -43,6 +44,7 @@ the claim, since the library can change under it.
   becoming `Nothing`. (`compiler_errors.md#path-maybe-optional`)
 - **A deferred Path that nothing runs does nothing.** A page that shows one dropped on purpose says
   so on the line. The snippet gate does not run the HKJ checker, which would refuse it.
-- **A box-drawing character fails the diagram check on a Foundations or Optics page**, and will
-  here once the chapter joins the Diagram Law. Draw a railway in the `<pre>` the chapter guide
-  describes.
+- **The diagram check does not cover this chapter, so nothing stops a drawing outside an
+  accessible `<pre>`.** Draw to the Style Guide's Diagram Law regardless: a railway goes in
+  `<pre class="hkj-railway-diagram" role="img" aria-label="...">`, with its tracks coloured by the
+  `hkj-rail-*` classes.

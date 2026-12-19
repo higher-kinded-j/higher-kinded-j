@@ -60,8 +60,9 @@ only to tell them apart.
 
 ## Page Furniture
 
-Each kind of page carries the same parts. The Style Guide defines each part; this table says which
-pages take it.
+Each kind of page carries the same parts. The Style Guide defines each part, apart from the Path
+card, which [Path Pages](#path-pages) defines. This table says which pages take it, and a page takes
+its furniture when it is next rewritten.
 
 | Page | Carries | Leaves out |
 |---|---|---|
@@ -71,9 +72,10 @@ pages take it.
 | Path page | subtitle, the Path card, the Path in use, Creation and the methods, "The fine print" last, "See Also", Previous and Next | an epigraph, "Key Takeaways" |
 | Look it up page | subtitle, a table for finding the answer first | an epigraph, "What You'll Learn", "Key Takeaways" |
 
-- **A page that teaches never heads a group.** A group has an introduction in a file of its own, as
-  the Style Guide's [Group Introductions](STYLE-GUIDE.md#group-introductions) describe, and a
-  page's title names its own content.
+- **A group's introduction is a file of its own**, as the Style Guide's
+  [Group Introductions](STYLE-GUIDE.md#group-introductions) describe, and a page's title names its
+  own content. A group whose first page still teaches gets its introduction when that page is next
+  rewritten.
 - **"Key Takeaways" stays only on a page with no checkpoints.**
 - **A Path page whose type a controller can return carries an "At the Spring boundary" tip**, as
   the Style Guide's rule for signposting integrations says.
@@ -95,7 +97,6 @@ glance", with these rows:
 | Choose it when | one sentence, and a link to Path Types Overview |
 
 The Path in use comes next, then Creation and the methods table. `## The fine print` comes last.
-`path_source.md` already has this shape.
 
 ## Claims About Behaviour
 
@@ -109,41 +110,40 @@ The Path in use comes next, then Creation and the methods table. `## The fine pr
   takes a `verify:rejects` marker, or a comment on the line that says it is the mistake.
 - **A payment is not retried**, unless the example shows the idempotency key that makes the retry
   safe.
-- **The request-context tables are tested.** `RequestCrossingTest` runs every operator the tables on
-  `context_request.md` and `monads/context_scoped.md` list. An operator that starts a thread takes
-  a row in the table and in the test together.
+- **The request-context table is tested.** `RequestCrossingTest` runs every operator the table on
+  `context_request.md` lists. An operator that starts a thread takes a row in the table and in the
+  test together.
 
 ## Examples
 
-- **A page's compiled examples live in `hkj-examples`** under
+- **A new or rewritten page's compiled examples live in `hkj-examples`** under
   `org.higherkindedj.example.book.effect`, as a `<Topic>Book.java` beside a `<Topic>BookTest.java`
-  that holds the page's claims. Older programs in `org.higherkindedj.example.effect` stay linked
-  from "See Example Code" boxes.
+  that holds the page's claims, as the `pathsource` package does. Older programs in
+  `org.higherkindedj.example.effect` stay linked from "See Example Code" boxes.
 - **A new or rewritten Ship page takes every runnable block as an include** from those files, as the
   Style Guide's [Java code in hkj-book must be verified](STYLE-GUIDE.md#java-code-in-hkj-book-must-be-verified)
   rule says, and its test asserts what the block prints.
-- **The chapter's running cast is the order service**, which the Mapping and Optics chapters use
-  too, so a name keeps one shape across the three. The Style Guide's
+- **A new or rewritten page takes its cast from the order service**, which the Mapping and Optics
+  chapters use, so a name keeps one shape across the three. The Style Guide's
   [One Cast per Chapter](STYLE-GUIDE.md#one-cast-per-chapter) says when a page may add a type. Off
   the cast, each for the reason given: `TrampolinePath`, whose examples are recursion;
   `@PathSource`'s own types; `GenericPath`, `IdPath` and `OptionalPath`; a compiler-error
   reproducer; and the pages on how `Free` works.
-- **A stand-in call has one return type in the chapter**, the one the reader's framework returns: a
+- **A stand-in call returns what the reader's framework returns.** On a new or rewritten page a
   repository's `findById` gives an `Optional`, as Spring Data's does.
 - **A fixture never gives a JDK, logging or library method a signature the real one lacks.** A
   reader copies the call, not the fixture.
 
 ## Railway Diagrams
 
-The Style Guide's [Diagrams](STYLE-GUIDE.md#diagrams) rules hold here. A railway is the chapter's
-own figure, and every one is drawn the same way:
+The Style Guide's [Diagrams](STYLE-GUIDE.md#diagrams) rules hold here, and its
+[Diagram Law](STYLE-GUIDE.md#the-diagram-law) says how a railway is marked up: the `<pre>` it sits
+in, its `aria-label`, and the classes that colour its tracks. A new or redrawn railway keeps two
+more rules:
 
-- in `<pre class="hkj-ascii-diagram" role="img" aria-label="...">`, at most 44 columns wide, with an
-  `aria-label` that says the same in a sentence;
-- the success track as `════`, the failure track as `────`, and a track that carries warnings as
-  `┄┄┄┄`;
-- a word on each track that names what it carries, such as `Right` and `Left`, so the figure reads
-  without colour.
+- it is at most 44 columns wide, so it fits a phone;
+- each track carries a word that names what it holds, such as `Right` and `Left`, so the figure
+  reads without colour.
 
 ## Checks
 

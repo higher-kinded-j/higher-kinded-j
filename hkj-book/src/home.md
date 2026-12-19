@@ -443,8 +443,8 @@ If you want working code immediately, start with the **[Quickstart](quickstart.m
 ~~~
 
 ~~~admonish note title="Effect Path API (start here)" collapsible=true
-1. **[Quickstart](effect/quickstart.md):** Three runnable examples showing MaybePath, EitherPath, and ForPath in about 150 lines
-2. **[Core Paths](effect/effect_path_overview.md):** The railway model, then EitherPath, ValidationPath, ForPath comprehensions, VTaskPath and VResultPath, read in order
+1. **[Quickstart](effect/quickstart.md):** Three runnable examples showing MaybePath, EitherPath, and ForPath
+2. **[Core Paths](effect/effect_path_overview.md):** The railway model. Then EitherPath, ValidationPath, ForPath comprehensions, VTaskPath and VResultPath, each its own page, read in order
 3. **[Path Types Overview](effect/path_types.md):** Choosing a Path type, and a page for each of the others
 4. **[Composition Patterns](effect/composition.md):** Combining steps, the Migration Cookbook, and Patterns and Recipes
 5. **[Optics Integration](effect/focus_integration.md):** Bridging Effect Paths with the Focus DSL
