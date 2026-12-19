@@ -5,7 +5,7 @@ This file is for AI coding agents working in this repository. It points to what
 overlap, CONTRIBUTING.md wins.
 
 Higher-Kinded-J brings higher-kinded types, composable effects (the Effect Path API), optics with
-generated code, and compile-time DTO mapping to Java 25. [The book](https://higher-kinded-j.github.io/latest/home.html)
+generated code, and compile-time DTO mapping to Java 25. [The book](https://higher-kinded-j.github.io/latest/)
 documents the library for its users; [CONTRIBUTING.md](CONTRIBUTING.md#project-modules) lists the modules.
 
 ## Before you start

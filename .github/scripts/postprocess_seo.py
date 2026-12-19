@@ -137,9 +137,17 @@ def set_meta(content: str, attribute: str, name: str, value: str) -> str:
     return pattern.sub(lambda m: m.group(1) + escaped + m.group(2), content)
 
 
-def page_url(base_url: str, book_dir: str, file_path: str) -> str:
-    """Map a built HTML file to its canonical URL under ``base_url``."""
+def page_url(
+    base_url: str, book_dir: str, file_path: str, first_page: str | None = None
+) -> str:
+    """Map a built HTML file to its canonical URL under ``base_url``.
+
+    mdBook copies the book's first page, ``first_page`` as a SUMMARY path, to
+    the book's ``index.html``; given it, that page's own file shares the
+    book's root URL, ``base_url``, so the two copies name one URL."""
     rel = os.path.relpath(file_path, book_dir).replace(os.path.sep, "/")
+    if first_page is not None and book_sources.html_source(rel, first_page) == first_page:
+        return base_url
     # Canonicalise directory index pages to the clean directory URL
     # (".../" rather than ".../index.html"), including the site root.
     if rel == "index.html":
@@ -301,7 +309,7 @@ def main() -> None:
             meta = metas.get(book_sources.html_source(rel, first_page))
             if meta is not None and meta["description"]:
                 described += 1
-            url = page_url(base_url, book_dir, path)
+            url = page_url(base_url, book_dir, path, first_page)
             if process_file(path, url, docs_base, meta, version):
                 changed += 1
 
