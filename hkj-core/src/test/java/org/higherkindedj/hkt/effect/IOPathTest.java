@@ -5,11 +5,13 @@ package org.higherkindedj.hkt.effect;
 import static org.assertj.core.api.Assertions.*;
 
 import java.io.Closeable;
+import java.io.IOException;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -31,6 +33,7 @@ import org.higherkindedj.hkt.vtask.VTaskExecutionException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 /**
  * Comprehensive test suite for IOPath.
@@ -47,6 +50,60 @@ class IOPathTest {
   @Nested
   @DisplayName("Factory Methods via Path")
   class FactoryMethodsTests {
+    @Test
+    @DisplayName("ioCallable defers the call and repeats it for each run")
+    void callableIsDeferred() {
+      AtomicInteger calls = new AtomicInteger();
+      IOPath<Integer> path = Path.ioCallable(calls::incrementAndGet);
+      assertThat(calls.get()).isZero();
+      assertThat(path.unsafeRun()).isEqualTo(1);
+      assertThat(path.unsafeRun()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("Checked failures reach the path and Try handlers unchanged")
+    void callablePreservesFailure() {
+      IOException failure = new IOException("missing file");
+      IOPath<String> path =
+          Path.ioCallable(
+              () -> {
+                throw failure;
+              });
+      assertThatThrownBy(path::unsafeRun).isSameAs(failure);
+      Try<String> result = path.runSafe();
+      assertThat(result.isFailure()).isTrue();
+      assertThat(result.recover(error -> error == failure ? "recovered" : "wrong").orElse("failed"))
+          .isEqualTo("recovered");
+      assertThat(path.handleError(error -> error == failure ? "handled" : "wrong").unsafeRun())
+          .isEqualTo("handled");
+    }
+
+    @Test
+    @DisplayName("An interrupted callable leaves the interrupt status set")
+    void callableKeepsInterruptStatus() {
+      InterruptedException interrupt = new InterruptedException();
+      IOPath<String> path =
+          Path.ioCallable(
+              () -> {
+                throw interrupt;
+              });
+      try {
+        assertThatThrownBy(path::unsafeRun).isSameAs(interrupt);
+        assertThat(Thread.currentThread().isInterrupted()).isTrue();
+      } finally {
+        Thread.interrupted();
+      }
+    }
+
+    @Test
+    @DisplayName("fromCallable rejects a null callable immediately and a null result at execution")
+    void callableRejectsNulls() {
+      assertThatNullPointerException().isThrownBy(() -> IO.fromCallable(null));
+      IO<Object> empty = IO.fromCallable(() -> null);
+      assertThatNullPointerException()
+          .isThrownBy(empty::unsafeRunSync)
+          .withMessage("callable must not return null");
+    }
 
     @Test
     @DisplayName("Path.io() creates IOPath from supplier")
@@ -1025,34 +1082,76 @@ class IOPathTest {
     }
 
     @Test
-    @DisplayName("race() propagates exception if winner fails")
-    void racePropagatesExceptionIfWinnerFails() {
-      RuntimeException error = new RuntimeException("failed");
+    @Timeout(value = 10, unit = TimeUnit.SECONDS)
+    @DisplayName("race() returns the other path's value when the first to finish fails")
+    void raceReturnsTheOtherPathsValueWhenTheFirstToFinishFails() {
+      AtomicReference<Thread> failingThread = new AtomicReference<>();
+      CountDownLatch failingStarted = new CountDownLatch(1);
+      IOPath<String> failing =
+          Path.io(
+              () -> {
+                failingThread.set(Thread.currentThread());
+                failingStarted.countDown();
+                throw new IllegalStateException("failed");
+              });
+      // succeeds only once the failing path's thread has ended, so the failure comes first
+      IOPath<String> slower =
+          Path.io(
+              () -> {
+                try {
+                  failingStarted.await();
+                  failingThread.get().join();
+                } catch (InterruptedException e) {
+                  Thread.currentThread().interrupt();
+                }
+                return "slower";
+              });
+
+      assertThat(failing.race(slower).unsafeRun()).isEqualTo("slower");
+    }
+
+    @Test
+    @Timeout(value = 10, unit = TimeUnit.SECONDS)
+    @DisplayName("race() throws the first failure, as it is, if both fail")
+    void raceThrowsTheFirstFailureIfBothFail() {
+      RuntimeException error1 = new RuntimeException("error1");
+      RuntimeException error2 = new RuntimeException("error2");
+      AtomicReference<Thread> firstThread = new AtomicReference<>();
+      CountDownLatch firstStarted = new CountDownLatch(1);
+      IOPath<String> fail1 =
+          Path.io(
+              () -> {
+                firstThread.set(Thread.currentThread());
+                firstStarted.countDown();
+                throw error1;
+              });
+      // fails only once the first path's thread has ended, so its failure is the first
+      IOPath<String> fail2 =
+          Path.io(
+              () -> {
+                try {
+                  firstStarted.await();
+                  firstThread.get().join();
+                } catch (InterruptedException e) {
+                  Thread.currentThread().interrupt();
+                }
+                throw error2;
+              });
+
+      assertThatThrownBy(fail2.race(fail1)::unsafeRun).isSameAs(error1);
+    }
+
+    @Test
+    @DisplayName("race() throws an Error as it is if both fail")
+    void raceThrowsAnErrorAsItIsIfBothFail() {
+      AssertionError error = new AssertionError("broken");
       IOPath<String> failing =
           Path.io(
               () -> {
                 throw error;
               });
-      IOPath<String> slow =
-          Path.io(
-              () -> {
-                try {
-                  Thread.sleep(1000);
-                } catch (InterruptedException e) {
-                  Thread.currentThread().interrupt();
-                }
-                return "slow";
-              });
 
-      IOPath<String> result = failing.race(slow);
-
-      // The failing one may complete first, or the slow one may win
-      // This is non-deterministic, so we just verify no hang
-      try {
-        result.unsafeRun();
-      } catch (RuntimeException e) {
-        // Expected if failing IOPath wins the race
-      }
+      assertThatThrownBy(failing.race(failing)::unsafeRun).isSameAs(error);
     }
 
     @Test

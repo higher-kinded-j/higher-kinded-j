@@ -789,8 +789,8 @@ class IOPathResourceAndParallelTest {
   class RaceTests {
 
     @Test
-    @DisplayName("race() returns first completed result")
-    void raceReturnsFirstCompletedResult() {
+    @DisplayName("race() returns the first result to succeed")
+    void raceReturnsTheFirstResultToSucceed() {
       IOPath<String> fast = Path.ioPure("fast");
       IOPath<String> slow =
           Path.io(

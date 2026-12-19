@@ -253,16 +253,20 @@ IOPath<List<Product>> products = PathOps.parSequenceIO(fetches);
 
 ### Racing Computations
 
-Sometimes you want whichever completes first:
+Sometimes you want whichever succeeds first:
 
 <!-- verify -->
 ```java
 IOPath<Config> primary = Path.io(() -> fetchFromPrimary());
 IOPath<Config> backup = Path.io(() -> fetchFromBackup());
 
-// Returns whichever config arrives first
+// Returns the first config to arrive; if one fetch fails, the other can still win
 IOPath<Config> fastest = primary.race(backup);
 ```
+
+A failure does not end the race, so a timer path that throws sets no time limit:
+use `withTimeout`. [race: First to Succeed](advanced_topics.md#race-first-to-succeed)
+has the detail.
 
 ### Sequential vs Parallel: The Decision
 
@@ -272,11 +276,12 @@ IOPath<Config> fastest = primary.race(backup);
 | A and B independent, need both | `parZipWith` |
 | 3-4 independent operations | `parZip3`, `parZip4` |
 | List of independent operations | `parSequenceIO` |
-| Want fastest of alternatives | `race` |
+| Want the first success of alternatives | `race` |
 
 A forked step sees no plain `ThreadLocal` unless it is
-[registered](../monads/context_scoped.md#a-thread-local-of-your-own), and the first failure interrupts the
-others partway through and stops any not yet started. When in doubt, prefer
+[registered](../monads/context_scoped.md#a-thread-local-of-your-own). In `parZipWith`, `parZip3`, `parZip4`
+and `parSequenceIO`, the first failure interrupts the others partway through and
+stops any not yet started; in a race, a failure leaves the race to the others. When in doubt, prefer
 sequential; parallelise when profiling shows it matters.
 
 ~~~admonish tip title="See Also"
@@ -653,7 +658,7 @@ Path.maybe(lookupUser(id))
 | Parallel binary | `parZipWith` | Two independent computations |
 | Parallel n-ary | `parZip3`, `parZip4` | 3-4 independent computations |
 | Parallel list | `parSequenceIO` | Dynamic number of computations |
-| First-to-finish | `race` | Redundant sources, timeouts |
+| First success | `race` | Redundant sources |
 | Accumulate errors | `zipWithAccum` | Collect all validation failures |
 | Debug | `peek` | Observe without disrupting |
 | Default value | `recover` | Provide fallback on failure |

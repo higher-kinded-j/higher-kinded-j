@@ -49,7 +49,7 @@ public final class TreesBook {
                 new CategoryNode("home", List.of(new CategoryNode("lighting", List.of())))));
 
     Traversal<CategoryNode, String> everyName =
-        TreeTraversals.nested(CategoryNodeLenses.children()).andThen(CategoryNodeLenses.name());
+        CategoryNodeTraversals.childrenNested().andThen(CategoryNodeLenses.name());
 
     List<String> names = Traversals.getAll(everyName, catalogue);
     // all, garden, tools, seeds, home, lighting: a parent before its children
@@ -65,7 +65,7 @@ public final class TreesBook {
     // the function empties each node's children, and nested puts the walked children back
     CategoryNode unchanged =
         Traversals.modify(
-            TreeTraversals.nested(CategoryNodeLenses.children()),
+            CategoryNodeTraversals.childrenNested(),
             node -> new CategoryNode(node.name(), List.of()),
             catalogue);
     // ANCHOR_END: discarded

@@ -69,24 +69,24 @@ String city = findUser(id)
 ### After
 <!-- verify -->
 ```java
-String city = Path.maybe(Maybe.fromOptional(findUser(id)))
-    .via(user -> Path.maybe(Maybe.fromOptional(findAddress(user))))
+String city = Path.maybe(findUser(id))
+    .via(user -> Path.maybe(findAddress(user)))
     .map(Address::city)
     .run()
     .orElse("Unknown");
 ```
 
-`Maybe.fromOptional` is the bridge: `Path.maybe` takes a `Maybe` (or a plain nullable value), not a
-`java.util.Optional`.
+`Path.maybe` takes the `Optional` itself: an empty one becomes `Nothing`. It also takes a `Maybe` or
+a plain nullable value.
 
 **Gain:** Shares `via`, `map`, `peek`, `recover` vocabulary with all other Path types. Upgrading to typed errors is a one-line change:
 
 <!-- verify -->
 ```java
 // MaybePath -> EitherPath upgrade
-Path.maybe(Maybe.fromOptional(findUser(id)))
+Path.maybe(findUser(id))
     .<AppError>toEitherPath(new AppError.UserNotFound(id))  // the chain's error type is AppError
-    .via(user -> Path.maybe(Maybe.fromOptional(findAddress(user)))
+    .via(user -> Path.maybe(findAddress(user))
         .toEitherPath(new AppError.NoAddress(user.id())))
     .map(Address::city)
     .run();

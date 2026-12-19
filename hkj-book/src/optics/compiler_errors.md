@@ -47,6 +47,7 @@ Rows below and headings on the page say which, wherever it is not an error.
 | [`changes nothing, because`](#generatefocus-field-list-unread) | **Warning.** A field list the record's other settings never read |
 | [`is widened without it`, `holds no container widenFields widens`](#generatefocus-widenfields-cannot-widen) | **Warning.** A `widenFields` name whose path widening cannot change |
 | [`no traversal was generated for component`](#generatetraversals-no-traversal-was-generated-for-component-xy-of-type-dequet-a-note) | **Note.** `@GenerateTraversals` found no generator for a container |
+| [`no whole-tree traversal was generated for component`](#no-whole-tree-traversal) | **Note.** The list keeps its immediate traversal but gets no whole-tree factory |
 | [`Multiple TraversableGenerator SPI providers with equal priority`](#multiple-traversablegenerator-spi-providers-with-equal-priority-n-support-type-x-a-warning) | **Warning.** Two generators claim one type and neither outranks the other |
 | [`A TraversableGenerator plugin on the annotation processor path cannot be loaded`](#traversablegenerator-plugin-cannot-be-loaded) | A plugin on the annotation processor path is missing a class or was built for an earlier hkj-processor, or a jar there cannot be read |
 | [`implements no form of generateModifyF`](#traversablegenerator-plugin-implements-no-form-of-generatemodifyf) | A plugin on the annotation processor path has no traversal body to write |
@@ -924,6 +925,30 @@ It is a note rather than a warning on purpose. `@GenerateTraversals` has no per-
 ```java
 @GenerateTraversals
 record Backlog(Deque<String> queue) {}
+```
+~~~
+
+### "@GenerateTraversals: no whole-tree traversal was generated for component 'Node.children'" (a note) {#no-whole-tree-traversal}
+
+`children()` still visits the immediate children. The note says why the processor skipped the [whole-tree traversal](tree_traversals.md#a-tree-nested-in-a-record).
+
+**Fix.** Follow the reason in the note.
+
+| Reason | Remedy |
+|---|---|
+| The list may be null. | Use a non-null `List` and represent leaves with an empty list. |
+| The method `childrenNested()` is already generated. | Call `TreeTraversals.nested` with a lens for `children`. |
+| `TreeTraversals` is missing from the compilation classpath. | Use a version of `hkj-core` that includes `TreeTraversals`. Put it on the classpath of the code you compile. |
+
+~~~admonish note title="Why" collapsible=true
+The lens needs a list at every node. The processor keeps existing factory names and only emits a call to `TreeTraversals` if the compiler can see it.
+~~~
+
+~~~admonish example title="A declaration that draws it" collapsible=true
+<!-- verify:reports "no whole-tree traversal was generated for component" -->
+```java
+@GenerateTraversals
+record Node(List<Node> children, List<String> childrenNested) {}
 ```
 ~~~
 

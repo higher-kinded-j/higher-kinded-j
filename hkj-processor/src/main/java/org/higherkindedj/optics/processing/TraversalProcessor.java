@@ -31,6 +31,7 @@ import org.higherkindedj.hkt.Applicative;
 import org.higherkindedj.hkt.Kind;
 import org.higherkindedj.hkt.TypeArity;
 import org.higherkindedj.hkt.WitnessArity;
+import org.higherkindedj.optics.Lens;
 import org.higherkindedj.optics.Traversal;
 import org.higherkindedj.optics.annotations.GenerateTraversals;
 import org.higherkindedj.optics.processing.internal.Diagnostics;
@@ -162,6 +163,7 @@ public class TraversalProcessor extends AbstractProcessor {
       return;
     }
 
+    addTreeTraversals(recordElement, classBuilder, packageName);
     GeneratedNames.write(
         processingEnv,
         recordElement,
@@ -173,6 +175,120 @@ public class TraversalProcessor extends AbstractProcessor {
             + recordElement.getSimpleName()
             + "', whose Traversals class takes its name, or set @GenerateTraversals(targetPackage)"
             + " to write the class into another package");
+  }
+
+  private static final ClassName TREE_TRAVERSALS =
+      ClassName.get("org.higherkindedj.optics.util", "TreeTraversals");
+
+  /** Reserve every immediate factory before considering extra names, regardless of field order. */
+  private void addTreeTraversals(TypeElement record, TypeSpec.Builder holder, String packageName) {
+    var elements = processingEnv.getElementUtils();
+    List<? extends RecordComponentElement> edges =
+        record.getRecordComponents().stream()
+            .filter(component -> listsItself(component, record))
+            .toList();
+    if (edges.isEmpty()) {
+      return;
+    }
+    Set<String> taken =
+        holder.build().methodSpecs().stream().map(MethodSpec::name).collect(Collectors.toSet());
+    // Look on the consumer's compilation path, not the processor's own class loader.
+    boolean available = elements.getTypeElement(TREE_TRAVERSALS.canonicalName()) != null;
+    for (RecordComponentElement edge : edges) {
+      String field = edge.getSimpleName().toString();
+      String name = field + "Nested";
+      String what =
+          "no whole-tree traversal was generated for component '"
+              + record.getSimpleName()
+              + "."
+              + field
+              + "'";
+      if (NullableAnnotations.hasNullableAnnotation(edge)) {
+        Diagnostics.note(
+            processingEnv.getMessager(),
+            edge,
+            TAG,
+            what,
+            "The list may be null",
+            "Use a non-null List and represent leaves with an empty list");
+      } else if (!available) {
+        Diagnostics.note(
+            processingEnv.getMessager(),
+            edge,
+            TAG,
+            what,
+            "TreeTraversals is missing from the compilation classpath",
+            "Use a version of hkj-core that includes TreeTraversals");
+      } else if (taken.contains(name)) {
+        Diagnostics.note(
+            processingEnv.getMessager(),
+            edge,
+            TAG,
+            what,
+            "The method " + name + "() is already generated",
+            "Call TreeTraversals.nested with a lens for " + field);
+      } else {
+        holder.addMethod(treeTraversal(record, edge, name, packageName));
+      }
+    }
+  }
+
+  /**
+   * Whether a component is a {@code List} of its record's own type. The elements are compared as
+   * well as the types: a record javac hides reads as an error type, which {@code isSameType} takes
+   * for any other.
+   */
+  private boolean listsItself(RecordComponentElement component, TypeElement record) {
+    Types types = processingEnv.getTypeUtils();
+    TypeElement list = processingEnv.getElementUtils().getTypeElement("java.util.List");
+    return component.asType() instanceof DeclaredType held
+        && list.equals(held.asElement())
+        && held.getTypeArguments().stream()
+            .anyMatch(argument -> record.equals(types.asElement(argument)))
+        && types.isSameType(held, types.getDeclaredType(list, record.asType()));
+  }
+
+  private MethodSpec treeTraversal(
+      TypeElement record, RecordComponentElement edge, String name, String packageName) {
+    TypeName self = recordTypeName(record, ClassName.get(record), packageName);
+    MethodSpec.Builder method =
+        MethodSpec.methodBuilder(name)
+            .addAnnotations(
+                ProcessorUtils.rebuildSuppression(
+                    processingEnv.getElementUtils(),
+                    processingEnv.getTypeUtils(),
+                    edge.asType(),
+                    record))
+            .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
+            .addJavadoc(
+                "Visits the root and every descendant through {@code $L}, parents first.\n",
+                edge.getSimpleName())
+            .returns(ParameterizedTypeName.get(ClassName.get(Traversal.class), self, self));
+    for (TypeParameterElement parameter : record.getTypeParameters()) {
+      method.addTypeVariable(
+          ProcessorUtils.typeVariableOf(
+              processingEnv.getTypeUtils(),
+              processingEnv.getElementUtils(),
+              parameter,
+              packageName));
+    }
+    String arguments =
+        record.getRecordComponents().stream()
+            .map(
+                component ->
+                    component.equals(edge)
+                        ? "children"
+                        : "source." + component.getSimpleName() + "()")
+            .collect(Collectors.joining(", "));
+    return method
+        .addStatement(
+            "return $T.nested($T.of(source -> source.$L(), (source, children) -> new $T($L)))",
+            TREE_TRAVERSALS,
+            Lens.class,
+            edge.getSimpleName(),
+            self,
+            arguments)
+        .build();
   }
 
   private NestedOptic createTraversal(

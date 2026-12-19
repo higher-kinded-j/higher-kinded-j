@@ -24,15 +24,6 @@ public final class ArchitectureTestBase {
   public static final String BASE_PACKAGE = "org.higherkindedj";
 
   /**
-   * ImportOption that excludes package-info classes from import.
-   *
-   * <p>ArchUnit includes package-info classes in class resolution, which can cause false positives
-   * in architecture tests since these classes don't have typical class characteristics.
-   */
-  private static final ImportOption DO_NOT_INCLUDE_PACKAGE_INFO =
-      (Location location) -> !location.contains("package-info");
-
-  /**
    * ImportOption that excludes {@code org.higherkindedj.hkt.assertions}.
    *
    * <p>The {@code hkj-test} module ships AssertJ assertion helpers as a published artifact for
@@ -69,7 +60,7 @@ public final class ArchitectureTestBase {
           productionClasses =
               new ClassFileImporter()
                   .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_TESTS)
-                  .withImportOption(DO_NOT_INCLUDE_PACKAGE_INFO)
+                  .withImportOption(ImportOption.Predefined.DO_NOT_INCLUDE_PACKAGE_INFOS)
                   .withImportOption(DO_NOT_INCLUDE_TEST_ASSERTIONS)
                   .importPackages(BASE_PACKAGE);
         }

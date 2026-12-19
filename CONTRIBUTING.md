@@ -41,7 +41,7 @@ Working with an AI coding agent? [AGENTS.md](https://github.com/higher-kinded-j/
 10. **Push to your fork:** `git push origin name-of-your-feature-or-fix`
 11. **Open a Pull Request** against the `main` branch of the original repository, with a title as described in [Pull Request Titles](#pull-request-titles).
 12. **Describe your changes** in the Pull Request description, and link the issue as described in [Linking the Issue](#linking-the-issue).
-13. Ensure the **GitHub Actions CI checks pass**. [Running CI on Your Fork](#running-ci-on-your-fork) says how to see them before you open the pull request.
+13. Ensure the **GitHub Actions CI checks pass**. [Running CI on Your Fork](#running-ci-on-your-fork) says how to see them before you open the pull request. If the **Resolve the build's plugins** step fails with **Download failed**, a repository most likely refused CI's request. Unless your change adds a plugin or repository, or alters a version, it is unlikely to be the cause: re-run the job or, if you cannot, ask a maintainer to.
 
 ### Pull Request Titles
 

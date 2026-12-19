@@ -50,8 +50,7 @@ final class ForPathStepGenerator {
    * Returns the value type parameters for a descriptor, avoiding collision with extra type params.
    */
   private static String[] valueParams(PathTypeDescriptor desc) {
-    if ("E".equals(desc.extraTypeParamName) && !desc.isGeneric && !desc.isFree)
-      return EITHER_VALUE_PARAMS;
+    if ("E".equals(desc.extraTypeParamName)) return EITHER_VALUE_PARAMS;
     if (desc.isGeneric || desc.isFree) return GENERIC_VALUE_PARAMS;
     return TYPE_PARAMS;
   }
@@ -562,7 +561,7 @@ final class ForPathStepGenerator {
     } else if (desc.isGeneric) {
       // Instance monad field
       sb.append("  private final Monad<F> monad;\n");
-    } else if (desc.hasExtraTypeParam && !desc.isGeneric && !desc.isFree) {
+    } else if (desc.hasExtraTypeParam) {
       // Either: no static field, uses private static method
       // Nothing here for field; monad() method added below
     } else if (desc.isStaticMonad) {
@@ -589,7 +588,7 @@ final class ForPathStepGenerator {
     sb.append(">> computation;\n\n");
 
     // Either: private static monad() helper method
-    if (desc.hasExtraTypeParam && !desc.isGeneric && !desc.isFree) {
+    if (needsLocalMonad(desc)) {
       sb.append("  private static <E> EitherMonad<E> monad() {\n");
       sb.append("    return EitherMonad.instance();\n");
       sb.append("  }\n\n");

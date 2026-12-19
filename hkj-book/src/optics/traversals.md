@@ -64,6 +64,10 @@ The library provides a rich set of tools for creating `Traversal` instances, fou
 
 * **`@GenerateTraversals`**: Annotating a record generates a `Traversal` for every component whose container a generator recognises: `List`, `Set`, `Collection`, `Map` (its values), `Optional` and arrays from the JDK; `Maybe`, `Either`, `Try` and `Validated` from HKJ; and the third-party collections the [generator plugins](../tooling/generator_plugins.md) cover. A component that holds elements but reaches no traversal (a `Deque`, a `SortedMap`, a raw `List`) is reported as a compile-time **note** where it is declared, because the generated class compiles perfectly well without the method and the gap would otherwise be found at the call site. A component that is not a container at all is passed over silently.
 
+A record with a list of its own type also gets a [whole-tree traversal](tree_traversals.md#a-tree-nested-in-a-record). For each such component, `@GenerateTraversals` appends `Nested` to its name. For example, `children()` visits the immediate children, while `childrenNested()` starts at the root and visits every descendant, parents first. You need no extra annotation.
+
+The type must match exactly. In `Node<T>`, `List<Node<T>>` qualifies, but `List<Node<String>>`, `List<? extends Node<T>>` and other containers do not. If the list is nullable or another factory takes the name, the processor skips only the extra method and explains why in a note. Use an empty list for leaves. For a taken name, call `TreeTraversals.nested` with a lens onto the list.
+
 **Standard Container Traversals:**
 
 | Method | Container Type | Description |

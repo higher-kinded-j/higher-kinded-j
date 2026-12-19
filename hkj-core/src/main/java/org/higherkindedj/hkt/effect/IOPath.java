@@ -5,6 +5,7 @@ package org.higherkindedj.hkt.effect;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.time.Duration;
+import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.TimeoutException;
@@ -655,13 +656,27 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
   }
 
   /**
-   * Races this IOPath against another, returning the first to complete, whether it succeeds or
-   * fails.
+   * Races this IOPath against another, returning the first to succeed.
    *
-   * <p>Each runs on a virtual thread of its own. The first to complete decides the result, and the
-   * other is cancelled: it is interrupted, and the race ends once it has stopped. {@link
-   * PathOps#raceIO(java.util.List)}, like {@link VTaskPath#race}, takes the first to succeed
-   * instead.
+   * <p>Each runs on a virtual thread of its own, through {@link Par#race}. The first to succeed
+   * wins, and the other is cancelled: it is interrupted, and the race ends once it has stopped. A
+   * path that fails, even with an {@link Error}, does not end the race. If both fail, the first
+   * failure is thrown: an unchecked one as it is, and a checked one wrapped in a {@link
+   * VTaskExecutionException}.
+   *
+   * <p>So a timer path that throws sets no time limit: use {@link #withTimeout(Duration)}. To take
+   * the first to finish, even a failure, fork each path into {@link Scope#firstComplete()}:
+   *
+   * <pre>{@code
+   * VTask<Config> first =
+   *     Scope.<Config>firstComplete()
+   *         .fork(VTask.delay(loadFromCache::unsafeRun))
+   *         .fork(VTask.delay(loadFromDisk::unsafeRun))
+   *         .join();
+   * IOPath<Config> config = Path.io(first::run);
+   * }</pre>
+   *
+   * <p>{@link PathOps#raceIO(List)} races more than two paths.
    *
    * <p>A forked path sees the caller's bindings of registered {@code ScopedValue} keys, holds its
    * values of registered thread-locals, and inherits its {@code InheritableThreadLocal} values, but
@@ -676,25 +691,25 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    * <p>If the calling thread is interrupted while it waits for the result, both paths are
    * cancelled, and the path fails, once they have stopped, with a {@link VTaskExecutionException}
    * whose cause is the {@link InterruptedException}, with the interrupt status set. An interrupt
-   * that comes later, while the losing path stops, leaves the first path's result, success or
-   * failure, and sets the interrupt status. A path that ignores interrupts holds the result back
-   * until it ends; {@link #detachOnCancel()} lets the caller go on without it, though the paths
-   * then see none of the caller's bindings, nor hold its registered thread-locals.
+   * that comes later, while the losing path stops, leaves the winner's result, and sets the
+   * interrupt status. A path that ignores interrupts holds the result back until it ends; {@link
+   * #detachOnCancel()} lets the caller go on without it, though the paths then see none of the
+   * caller's bindings, nor hold its registered thread-locals.
    *
    * @param other the other IOPath to race against; must not be null
-   * @return an IOPath that returns the first result
+   * @return an IOPath that returns the first successful result
    * @throws NullPointerException if other is null
    */
   public IOPath<A> race(IOPath<A> other) {
     Objects.requireNonNull(other, "other must not be null");
 
-    VTask<A> first = Scope.<A>firstComplete().fork(asTask()).fork(other.asTask()).join();
+    VTask<A> first = Par.race(List.of(asTask(), other.asTask()));
     return new IOPath<>(IO.delay(first::run));
   }
 
   /**
-   * This path as a task, which runs it each time the task runs: for {@code Par}, {@code Scope}, a
-   * timeout, a breaker or a bulkhead, which run a task rather than a path.
+   * This path as a task, which runs it each time the task runs: for {@code Par}, a timeout, a
+   * breaker or a bulkhead, which run a task rather than a path.
    *
    * @return a task that runs this path
    */

@@ -7,6 +7,7 @@
 // src/test/resources/fixtures so an "unused import" cleanup cannot break fixtures
 // (see build.gradle.kts).
 
+import java.util.Optional;
 import org.higherkindedj.hkt.effect.MaybePath;
 import org.higherkindedj.hkt.effect.Path;
 import org.higherkindedj.hkt.maybe.Maybe;
@@ -27,12 +28,22 @@ class Fixture {
 
   static final Repository repository = new Repository();
 
+  static final JpaUsers jpaUsers = new JpaUsers();
+
   static Maybe<User> findUser(String id) {
     return Maybe.just(new User("Ada"));
   }
 
   static String expensiveDefault() {
     return "computed default";
+  }
+
+  /** A repository in Spring Data's shape, whose lookup gives an Optional. */
+  static final class JpaUsers {
+
+    Optional<User> findById(String id) {
+      return Optional.of(new User("Ada"));
+    }
   }
 
   static final class Repository {

@@ -66,6 +66,18 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
+      # Reads the cache that ci.yml saves on main, and saves nothing: the cache has a size limit,
+      # and a second writer would push entries out of it. The step after it downloads Gradle and
+      # the build's plugins, and says why if that fails.
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: true
+
+      - name: Resolve the build's plugins
+        id: resolve-plugins
+        run: .github/scripts/resolve-plugins.sh
+
       # The classes are compiled once, for Java 25; -PtestJdk only changes the JVM the tests run
       # on. The build skips the modules whose tests are tied to JDK 25. --continue reports
       # every module that fails, not the first.
@@ -78,11 +90,11 @@ jobs:
       # Each kind of parallel operation, from the jars and with no JVM flag, as an application
       # runs them: first on the JDK the build uses, then on the later one.
       - name: Run the consumer smoke program on JDK 25
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.resolve-plugins.outcome == 'success' }}
         run: ./gradlew :hkj-examples:consumerSmoke
 
       - name: Run the consumer smoke program on JDK ${{ env.LATEST_GA_JDK }}
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && steps.resolve-plugins.outcome == 'success' }}
         run: >-
           ./gradlew :hkj-examples:consumerSmoke
           -PtestJdk=${{ env.LATEST_GA_JDK }}
@@ -109,6 +121,15 @@ jobs:
 
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
+
+      # As in the job above: read the cache ci.yml saves, then resolve the build's plugins.
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: true
+
+      - name: Resolve the build's plugins
+        run: .github/scripts/resolve-plugins.sh
 
       # The gate the build defines: spelling, formatting, golden files, every module's build,
       # the benchmarks and their assertions. The mutation tests are the slowest step, so they
