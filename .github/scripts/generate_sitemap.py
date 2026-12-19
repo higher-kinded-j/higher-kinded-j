@@ -1,9 +1,11 @@
 """Generate ``sitemap.xml`` for the built mdBook.
 
 Every built page with a source in ``SUMMARY.md`` is listed, at the URL its
-canonical tag names (a directory's ``index.html`` as the directory). A built
-file without a source, such as a redirect stub left for a moved page, is not:
-a sitemap should name only URLs that answer with content.
+canonical tag names (a directory's ``index.html`` as the directory). The
+book's first page, which mdBook copies to ``index.html``, is listed once, as
+the directory, where both copies point. A built file without a source, such
+as a redirect stub left for a moved page, is not: a sitemap should name only
+URLs that answer with content.
 
 Each URL's ``lastmod`` is the date of the last commit to the page's source or
 to a file it includes, so a search engine can trust it to recrawl what
@@ -28,7 +30,7 @@ EXCLUDED_FILES = {"404.html", "print.html", "toc.html"}
 # Search engines other than Google may read priority as a hint. The key
 # selling points first, then the chapters they lead into.
 PRIORITY_PAGES = {
-    "1.0": ["index.html", "home.html"],
+    "1.0": ["index.html"],
     "0.9": [
         "effect/ch_intro.html",
         "effect/effect_path_overview.html",
@@ -95,6 +97,8 @@ def main() -> None:
                 continue
             rel = os.path.relpath(os.path.join(root, name), book_dir).replace(os.sep, "/")
             source = book_sources.html_source(rel, first_page)
+            if source == first_page and rel != "index.html":
+                continue  # listed once, as index.html's directory URL
             if source in sources:
                 entries.append((rel, dates.get(source)))
 
