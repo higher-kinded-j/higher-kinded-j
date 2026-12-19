@@ -11,14 +11,21 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
+# The last Gradle command's output, which holds the reason for a failure.
 log="$(mktemp)"
-trap 'rm -f "${log}"' EXIT
+# Every command's output, so that a refusal is reported even when a later attempt succeeds.
+attempts="$(mktemp)"
+trap 'rm -f "${log}" "${attempts}"' EXIT
+
+run_gradle() {
+  ./gradlew "$@" 2>&1 | tee -a "${attempts}" > "${log}"
+}
 
 # The wrapper tries once to download Gradle, and has no setting to try again.
 download_gradle() {
   local pause
   for pause in 10 20 0; do
-    if ./gradlew --version > "${log}" 2>&1; then
+    if run_gradle --version; then
       return 0
     fi
     sleep "${pause}"
@@ -28,19 +35,19 @@ download_gradle() {
 
 echo "Resolving the build's plugins. Gradle's log follows only if this fails."
 result=0
-{ download_gradle && ./gradlew help --info > "${log}" 2>&1; } || result=$?
+{ download_gradle && run_gradle help --info; } || result=$?
 
 # Each refused request as "HTTP <status>: <address>", from Gradle's wording or the wrapper's, with
 # its count. A 404 is left out: it is the usual answer of a repository that lacks a module.
-refused="$(grep -oE 'HTTP (response code: )?(401|403|408|429|5[0-9]{2})( for URL)?: [^] )]+' "${log}" \
+refused="$(grep -oE 'HTTP (response code: )?(401|403|408|429|5[0-9]{2})( for URL)?: [^] )]+' "${attempts}" \
   | sed -E 's/response code: //; s/ for URL//' | sort | uniq -c || true)"
-statuses="$(grep -oE 'HTTP [0-9]+' <<< "${refused}" | sort -u | paste -sd ',' || true)"
+statuses="$(grep -oE 'HTTP [0-9]+' <<< "${refused}" | sort -u | paste -sd ',' | sed 's/,/, /g' || true)"
 
 if (( result == 0 )); then
   if [[ -n "${refused}" ]]; then
     echo "${refused}"
     echo "::notice title=Downloads recovered::A repository refused some requests (${statuses}), and" \
-      "Gradle's retries succeeded. There is nothing to do. The step's log lists them."
+      "the retries succeeded. There is nothing to do. The step's log lists them."
   fi
   echo "Every plugin is resolved."
   exit 0
@@ -61,14 +68,16 @@ echo "${reason}"
 # A build script that does not compile, say, needs no more than the reason above.
 download_failure='was not found in any of the following sources|Could not (resolve|GET|HEAD|download) '
 download_failure+='|Downloading from .* failed|Server returned HTTP response code'
+# The wrapper's own exception line only, since a build script can throw a java.net exception too.
+download_failure+='|^Exception in thread "main" (java\.net\.|javax\.net\.ssl\.|java\.io\.IOException: Premature EOF)'
 if grep -qE "${download_failure}" <<< "${reason}"; then
   if [[ -n "${refused}" ]]; then
     echo "Refused requests:"
     echo "${refused}"
-    cause="A repository refused a request (${statuses})."
+    cause="A repository refused requests during this step (${statuses})."
   else
-    cause="Either a repository could not be reached, or it does not hold what was"
-    cause+=" asked for."
+    cause="Usually, a repository could not be reached, cut the download short, or does not hold"
+    cause+=" what was asked for."
   fi
   echo "::error title=Download failed::${cause} Unless your change adds a plugin or repository, or" \
     "alters a version, it is unlikely to be the cause: re-run the job or, if you cannot, ask a" \
