@@ -118,7 +118,7 @@ Either<String, Integer> failure = Either.left("Not found");
 
 // Pattern matching with fold
 String message = success.fold(
-    error -> "AppError: " + error,
+    error -> "Error: " + error,
     value -> "Got: " + value
 );  // "Got: 42"
 
