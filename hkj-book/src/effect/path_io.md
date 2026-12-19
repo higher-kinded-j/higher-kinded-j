@@ -39,9 +39,16 @@ IOPath<Connection> conn = Path.ioPath(databaseIO);
 ```
 
 Use `Path.ioCallable` for a call that can throw a checked exception. Each run calls it again.
-The underlying `IO.fromCallable` passes the original exception through without a wrapper.
+On its own, `IO.fromCallable` passes the original exception through without a wrapper.
 The unsafe runner does not declare it, so use `runSafe()` to capture it in a `Try`
 or `handleError` to supply a fallback.
+
+Steps such as `withCircuitBreaker` and `withTimeout` in [Resilience](#resilience)
+and `parZipWith` and `race` in [Parallel Execution](#parallel-execution) wrap a
+checked exception in `VTaskExecutionException`. A retry after one of these steps
+must match the cause, for example `retryIf(e -> e.getCause() instanceof IOException)`.
+If `withRetry` itself declines to retry a checked exception, `handleError` receives
+a `RuntimeException` with that exception as its cause.
 
 An `IOPath` always gives a value. `Path.ioPure(null)` throws at the call, and a supplier or `map` function that returns null fails the path when it runs, naming that function. A step with nothing to return is `Path.ioRunnable`, which gives `Unit`. [A Task Always Gives a Value](../monads/vtask_monad.md#a-task-always-gives-a-value) sets out the rule every lazy type follows.
 
@@ -195,7 +202,10 @@ IOPath<String> resilient = Path.io(() -> callFlakyService())
     .withTimeout(Duration.ofSeconds(2));                     // bounds it all, waits included
 ```
 
-`retryOn` matches the class thrown, not its cause. A `Path.io` supplier cannot throw a checked `IOException`, so name the unchecked exception your client throws, here `UncheckedIOException`. `retry(maxAttempts, initialDelay)` is shorthand for `withRetry` with exponential backoff and jitter from that delay, retrying every exception but an open circuit's rejection. Use one retry per chain: two nest, and their attempts multiply.
+`retryOn` matches the class thrown, not its cause. A `Path.io` supplier cannot throw a checked `IOException`, so name the unchecked exception your client throws, here `UncheckedIOException`.
+For `Path.ioCallable` after a circuit breaker, see [Creation](#creation) for how to match the cause.
+
+`retry(maxAttempts, initialDelay)` is shorthand for `withRetry` with exponential backoff and jitter from that delay, retrying every exception but an open circuit's rejection. Use one retry per chain: two nest, and their attempts multiply.
 
 `IOPath` has no typed error channel, so failures surface on the failure channel: `withTimeout` fails with a `CompletionException` wrapping the `TimeoutException` (the same surfacing as `CompletableFuturePath.withTimeout`), a circuit breaker that turns the call away throws `CircuitOpenException`, and a full bulkhead throws `BulkheadFullException`. When the time runs out, the computation is interrupted, and the path fails once it has stopped; to fail on time whether or not it can stop, put `detachOnCancel()` before `withTimeout`, as [VTaskPath](path_vtask.md#timeouts) explains. An interrupt of the caller reaches it too, and surfaces as a `VTaskExecutionException` wrapping the `InterruptedException`, with the interrupt status set. `handleError`, `handleErrorWith`, `catching` and `asMaybe` let it through, as [An interrupt is a stop](../monads/vtask_monad.md#an-interrupt-is-a-stop) explains. To land a timeout or rejection as a typed `Left` instead, use the static `EitherPath` combinators (`EitherPath.withTimeout(step, duration, onTimeout)` and friends).
 
