@@ -8,6 +8,8 @@ import java.util.Map;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
+import java.util.function.Supplier;
 import org.higherkindedj.hkt.Unit;
 import org.higherkindedj.hkt.effect.VStreamPath;
 import org.higherkindedj.hkt.trymonad.Try;
@@ -60,6 +62,11 @@ import tools.jackson.databind.json.JsonMapper;
  *   <li>Error mid-stream → SSE {@code event: error} with error details
  *   <li>Timeout → HTTP 504 Gateway Timeout (before streaming) or stream abort (mid-stream)
  *   <li>Client disconnect → pull loop stops and the stream is closed, so its finalisers run
+ *   <li>A registered thread-local that cannot be set on the stream's thread → as an error on the
+ *       first pull, and the controller's stream does not run; a status without a body is still
+ *       written, and the failure logged at WARN
+ *   <li>A registered thread-local that cannot be put back once the stream has answered → logged at
+ *       WARN
  * </ul>
  *
  * <p>Example usage:
@@ -79,6 +86,15 @@ import tools.jackson.databind.json.JsonMapper;
  *         .map(user -> enrichWithProfile(user));
  * }
  * }</pre>
+ *
+ * <p>The stream reads each {@link ScopedValue} key registered with {@link
+ * org.higherkindedj.hkt.propagation.ContextPropagation#register} as the request's thread has it
+ * bound, such as the {@code RequestContext} and {@code SecurityContext} keys a servlet filter
+ * binds, and holds each {@link ThreadLocal} registered with {@link
+ * org.higherkindedj.hkt.propagation.ContextPropagation#registerThreadLocal}. So does code that runs
+ * while its events, or a timeout's response, are written. Every other key and {@code ThreadLocal}
+ * stays on that thread. Work the stream puts on a thread of its own, as {@code parEvalMapUnordered}
+ * does, sees no key and holds no registered thread-local.
  *
  * @see VStreamPath
  * @see org.higherkindedj.hkt.vstream.VStream
@@ -168,169 +184,199 @@ public class VStreamPathReturnValueHandler
     // First claimant may write the initial response bytes; the loser must not touch it.
     AtomicBoolean responseOwned = new AtomicBoolean(false);
 
-    deferredResult.onTimeout(
-        () -> {
-          aborted.set(true);
-          if (responseOwned.compareAndSet(false, true)) {
-            try {
-              response.setStatus(HttpStatus.GATEWAY_TIMEOUT.value());
-              JsonResponses.setJsonContentType(response);
-              Map<String, Object> body =
-                  Map.of("success", false, "error", "VStream request timed out");
-              objectWriter.writeValue(response.getWriter(), body);
-            } catch (Exception e) {
-              log.error("Failed to write timeout response", e);
-            }
-          }
-          // Settle the DeferredResult so Spring does not dispatch an
-          // AsyncRequestTimeoutException onto the committed response.
-          deferredResult.setResult(null);
-        });
+    // The container calls this on a thread of its own, where a serialiser may read a key or a
+    // thread-local too, so it runs with the context taken here, on the request's thread
+    Runnable timingOut =
+        RequestKeys.answering(
+            () -> {
+              aborted.set(true);
+              if (responseOwned.compareAndSet(false, true)) {
+                try {
+                  response.setStatus(HttpStatus.GATEWAY_TIMEOUT.value());
+                  JsonResponses.setJsonContentType(response);
+                  Map<String, Object> body =
+                      Map.of("success", false, "error", "VStream request timed out");
+                  objectWriter.writeValue(response.getWriter(), body);
+                } catch (Exception e) {
+                  log.error("Failed to write timeout response", e);
+                }
+              }
+              // Settle the DeferredResult so Spring does not dispatch an
+              // AsyncRequestTimeoutException onto the committed response.
+              deferredResult.setResult(null);
+            });
+    deferredResult.onTimeout(timingOut);
     deferredResult.onCompletion(() -> aborted.set(true));
 
     int successStatus =
         SuccessStatusResolver.resolveSuccessStatus(returnType, HttpStatus.OK.value());
+
+    // Pulls the elements of the stream that source gives, and writes the SSE events: the
+    // controller's stream, or one that fails at once when the request's context cannot be set on
+    // the stream's thread
+    Function<Supplier<VStream<?>>, VTask<Unit>> streamingFrom =
+        source ->
+            VTask.exec(
+                () -> {
+                  AtomicLong elementCount = new AtomicLong(0);
+                  // The rest of the stream not yet read, closed on the way out so a timeout, an
+                  // abort, a disconnect or a failure still runs its finalisers. Empty once the
+                  // stream ends.
+                  AtomicReference<VStream<?>> unread = new AtomicReference<>(VStream.empty());
+                  boolean owned = false;
+                  boolean committed = false;
+                  try {
+                    // A bodiless status (204/205/304) has no body and needs no stream execution —
+                    // short-circuit before running or pulling the stream, so such an endpoint never
+                    // blocks, fails, or times out on a (possibly long) first pull.
+                    if (JsonResponses.isBodilessStatus(successStatus)) {
+                      if (!responseOwned.compareAndSet(false, true)) {
+                        return; // a timeout already owns and has settled the response
+                      }
+                      owned = true;
+                      if (aborted.get()) {
+                        // Request completed/disconnected before we claimed the response.
+                        if (metricsService != null) {
+                          metricsService.recordVStreamError("StreamAborted");
+                          metricsService.recordVStreamElements(0);
+                        }
+                        deferredResult.setResult(null);
+                        return;
+                      }
+                      response.setStatus(successStatus);
+                      if (metricsService != null) {
+                        metricsService.recordVStreamSuccess();
+                        metricsService.recordVStreamElements(0);
+                      }
+                      deferredResult.setResult(null);
+                      return;
+                    }
+
+                    VStream<?> stream = source.get();
+                    unread.set(stream);
+
+                    // The first step is pulled BEFORE claiming the response or setting any status:
+                    // a timeout during this (possibly long) first pull is then owned by onTimeout,
+                    // which writes the 504 — not left as a broken 200-empty stream. A stream that
+                    // fails on this first pull still gets the configured failure status (below).
+                    // Once the first step resolves the headers flush promptly so EventSource.onopen
+                    // fires and proxies see the response; streams that may idle before their first
+                    // step should emit an early heartbeat element.
+                    VStream.Step<?> firstStep = stream.pull().run();
+                    unread.set(rest(firstStep));
+                    if (firstStep instanceof VStream.Step.Fail<?> failed) {
+                      throw asPullFailure(failed);
+                    }
+
+                    // Claim the response; if a timeout already owns it, it has settled the request.
+                    if (!responseOwned.compareAndSet(false, true)) {
+                      return;
+                    }
+                    owned = true;
+                    if (aborted.get()) {
+                      // Request completed/disconnected between the first pull and our claim.
+                      if (metricsService != null) {
+                        metricsService.recordVStreamError("StreamAborted");
+                        metricsService.recordVStreamElements(0);
+                      }
+                      deferredResult.setResult(null);
+                      return;
+                    }
+
+                    response.setStatus(successStatus);
+                    response.setContentType(MediaType.TEXT_EVENT_STREAM_VALUE);
+                    response.setCharacterEncoding("UTF-8");
+                    response.setHeader("Cache-Control", "no-cache");
+                    PrintWriter writer = response.getWriter();
+                    response.flushBuffer();
+                    committed = true;
+
+                    boolean completed =
+                        pullAndWrite(firstStep, unread, writer, elementCount, aborted);
+
+                    if (completed) {
+                      writer.write("event: complete\ndata: {\"done\":true}\n\n");
+                      writer.flush();
+                      if (metricsService != null) {
+                        metricsService.recordVStreamSuccess();
+                        metricsService.recordVStreamElements(elementCount.get());
+                      }
+                    } else if (metricsService != null) {
+                      metricsService.recordVStreamError("StreamAborted");
+                      metricsService.recordVStreamElements(elementCount.get());
+                    }
+
+                    deferredResult.setResult(null);
+                  } catch (ClientDisconnectedException e) {
+                    log.debug("SSE client disconnected after {} elements", elementCount.get());
+                    if (metricsService != null) {
+                      metricsService.recordVStreamError("ClientDisconnected");
+                      metricsService.recordVStreamElements(elementCount.get());
+                    }
+                    deferredResult.setResult(null);
+                  } catch (Throwable e) {
+                    // An Error too: nothing else settles the request
+                    if (metricsService != null) {
+                      metricsService.recordVStreamError(e.getClass().getSimpleName());
+                      metricsService.recordVStreamElements(elementCount.get());
+                    }
+                    try {
+                      if (committed) {
+                        // Mid-stream failure on an already-open SSE stream → error event. The
+                        // status has already been sent, so the failure stays at ERROR with its
+                        // stack trace.
+                        log.error("VStreamPath streaming failed", e);
+                        writeErrorEvent(response, e);
+                        deferredResult.setResult(null);
+                      } else if (owned || responseOwned.compareAndSet(false, true)) {
+                        // First-pull failure on an uncommitted response we own → failure status.
+                        // Settle normally so Spring's async error dispatch does not reset the body.
+                        int status =
+                            FailureLog.failed(
+                                log, "VStreamPath streaming failed", declaringOf(e), failureStatus);
+                        writeFailureResponse(response, e, status);
+                        deferredResult.setResult(null);
+                      } else {
+                        // A timeout owns the uncommitted response; leave its 504 in place.
+                        log.error("VStreamPath streaming failed", e);
+                        deferredResult.setResult(null);
+                      }
+                    } catch (Throwable writeError) {
+                      log.error("Failed to write error response", writeError);
+                      deferredResult.setErrorResult(e);
+                    }
+                  } finally {
+                    if (unread.get().close().runSafe()
+                        instanceof Try.Failure<Unit>(Throwable cause)) {
+                      // The response is already settled, so there is no one else to tell
+                      log.warn("Failed to close the streamed VStream", cause);
+                    }
+                  }
+                });
+    // Taken here, before the request goes async. Should a registered thread-local not be set on the
+    // stream's thread, the controller's stream must not run without it, so a stream that fails at
+    // once runs in its place, with the request's keys alone, which answers the request as a stream
+    // failing at its first pull does and logs the failure. A status without a body is answered
+    // without pulling a stream, so the failure is logged here, as nothing else reports it.
+    Runnable starting =
+        RequestKeys.answering(
+            streamingFrom.apply(streamPath::run)::run,
+            failure -> {
+              if (JsonResponses.isBodilessStatus(successStatus)) {
+                log.warn(
+                    "Could not give the request's context to the stream's thread; the status"
+                        + " without a body is written all the same",
+                    failure);
+              }
+              streamingFrom.apply(() -> VStream.fail(failure)).run();
+            });
 
     // Enter async mode BEFORE spawning the producer, so the container is async by the time the
     // producer can touch or commit the response (avoids a commit-before-startAsync race).
     WebAsyncUtils.getAsyncManager(webRequest)
         .startDeferredResultProcessing(deferredResult, mavContainer);
 
-    // Execute the VStream on a virtual thread, pulling elements and writing SSE events
-    Thread.ofVirtual()
-        .name("hkj-vstream-handler")
-        .start(
-            () -> {
-              AtomicLong elementCount = new AtomicLong(0);
-              // The rest of the stream not yet read, closed on the way out so a timeout, an abort,
-              // a disconnect or a failure still runs its finalisers. Empty once the stream ends.
-              AtomicReference<VStream<?>> unread = new AtomicReference<>(VStream.empty());
-              boolean owned = false;
-              boolean committed = false;
-              try {
-                // A bodiless status (204/205/304) has no body and needs no stream execution —
-                // short-circuit before running or pulling the stream, so such an endpoint never
-                // blocks, fails, or times out on a (possibly long) first pull.
-                if (JsonResponses.isBodilessStatus(successStatus)) {
-                  if (!responseOwned.compareAndSet(false, true)) {
-                    return; // a timeout already owns and has settled the response
-                  }
-                  owned = true;
-                  if (aborted.get()) {
-                    // Request completed/disconnected before we claimed the response.
-                    if (metricsService != null) {
-                      metricsService.recordVStreamError("StreamAborted");
-                      metricsService.recordVStreamElements(0);
-                    }
-                    deferredResult.setResult(null);
-                    return;
-                  }
-                  response.setStatus(successStatus);
-                  if (metricsService != null) {
-                    metricsService.recordVStreamSuccess();
-                    metricsService.recordVStreamElements(0);
-                  }
-                  deferredResult.setResult(null);
-                  return;
-                }
-
-                VStream<?> stream = streamPath.run();
-                unread.set(stream);
-
-                // The first step is pulled BEFORE claiming the response or setting any status: a
-                // timeout during this (possibly long) first pull is then owned by onTimeout, which
-                // writes the 504 — not left as a broken 200-empty stream. A stream that fails on
-                // this first pull still gets the configured failure status (below). Once the first
-                // step resolves the headers flush promptly so EventSource.onopen fires and proxies
-                // see the response; streams that may idle before their first step should emit an
-                // early heartbeat element.
-                VStream.Step<?> firstStep = stream.pull().run();
-                unread.set(rest(firstStep));
-                if (firstStep instanceof VStream.Step.Fail<?> failed) {
-                  throw asPullFailure(failed);
-                }
-
-                // Claim the response; if a timeout already owns it, it has settled the request.
-                if (!responseOwned.compareAndSet(false, true)) {
-                  return;
-                }
-                owned = true;
-                if (aborted.get()) {
-                  // Request completed/disconnected between the first pull and our claim.
-                  if (metricsService != null) {
-                    metricsService.recordVStreamError("StreamAborted");
-                    metricsService.recordVStreamElements(0);
-                  }
-                  deferredResult.setResult(null);
-                  return;
-                }
-
-                response.setStatus(successStatus);
-                response.setContentType(MediaType.TEXT_EVENT_STREAM_VALUE);
-                response.setCharacterEncoding("UTF-8");
-                response.setHeader("Cache-Control", "no-cache");
-                PrintWriter writer = response.getWriter();
-                response.flushBuffer();
-                committed = true;
-
-                boolean completed = pullAndWrite(firstStep, unread, writer, elementCount, aborted);
-
-                if (completed) {
-                  writer.write("event: complete\ndata: {\"done\":true}\n\n");
-                  writer.flush();
-                  if (metricsService != null) {
-                    metricsService.recordVStreamSuccess();
-                    metricsService.recordVStreamElements(elementCount.get());
-                  }
-                } else if (metricsService != null) {
-                  metricsService.recordVStreamError("StreamAborted");
-                  metricsService.recordVStreamElements(elementCount.get());
-                }
-
-                deferredResult.setResult(null);
-              } catch (ClientDisconnectedException e) {
-                log.debug("SSE client disconnected after {} elements", elementCount.get());
-                if (metricsService != null) {
-                  metricsService.recordVStreamError("ClientDisconnected");
-                  metricsService.recordVStreamElements(elementCount.get());
-                }
-                deferredResult.setResult(null);
-              } catch (Exception e) {
-                if (metricsService != null) {
-                  metricsService.recordVStreamError(e.getClass().getSimpleName());
-                  metricsService.recordVStreamElements(elementCount.get());
-                }
-                try {
-                  if (committed) {
-                    // Mid-stream failure on an already-open SSE stream → error event. The status
-                    // has already been sent, so the failure stays at ERROR with its stack trace.
-                    log.error("VStreamPath streaming failed", e);
-                    writeErrorEvent(response, e);
-                    deferredResult.setResult(null);
-                  } else if (owned || responseOwned.compareAndSet(false, true)) {
-                    // First-pull failure on an uncommitted response we own → failure status.
-                    // Settle normally so Spring's async error dispatch does not reset the body.
-                    int status =
-                        FailureLog.failed(
-                            log, "VStreamPath streaming failed", declaringOf(e), failureStatus);
-                    writeFailureResponse(response, e, status);
-                    deferredResult.setResult(null);
-                  } else {
-                    // A timeout owns the uncommitted response; leave its 504 in place.
-                    log.error("VStreamPath streaming failed", e);
-                    deferredResult.setResult(null);
-                  }
-                } catch (Exception writeError) {
-                  log.error("Failed to write error response", writeError);
-                  deferredResult.setErrorResult(e);
-                }
-              } finally {
-                if (unread.get().close().runSafe() instanceof Try.Failure<Unit>(Throwable cause)) {
-                  // The response is already settled, so there is no one else to tell
-                  log.warn("Failed to close the streamed VStream", cause);
-                }
-              }
-            });
+    Thread.ofVirtual().name("hkj-vstream-handler").start(starting);
   }
 
   /**
@@ -404,7 +450,7 @@ public class VStreamPathReturnValueHandler
    * @param e the failure the stream ended with
    * @return the failure to read a declared header or status from
    */
-  private static Throwable declaringOf(Exception e) {
+  private static Throwable declaringOf(Throwable e) {
     return e instanceof VTaskExecutionException wrapped && wrapped.getCause() != null
         ? wrapped.getCause()
         : e;
@@ -433,7 +479,7 @@ public class VStreamPathReturnValueHandler
    * @param status the HTTP status code the failure was logged and is written with
    * @throws Exception if the body cannot be written
    */
-  private void writeFailureResponse(HttpServletResponse response, Exception e, int status)
+  private void writeFailureResponse(HttpServletResponse response, Throwable e, int status)
       throws Exception {
     response.reset();
     // Honour the headers the failure declares (e.g. Retry-After, WWW-Authenticate), matching the
@@ -469,7 +515,7 @@ public class VStreamPathReturnValueHandler
     }
   }
 
-  private void writeErrorEvent(HttpServletResponse response, Exception e) {
+  private void writeErrorEvent(HttpServletResponse response, Throwable e) {
     try {
       PrintWriter writer = response.getWriter();
       Map<String, Object> errorBody;

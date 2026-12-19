@@ -17,6 +17,7 @@ import org.gradle.api.Plugin;
 import org.gradle.api.Project;
 import org.gradle.api.artifacts.ConfigurationContainer;
 import org.gradle.api.artifacts.dsl.DependencyHandler;
+import org.gradle.api.file.Directory;
 import org.gradle.api.provider.Provider;
 import org.gradle.api.tasks.JavaExec;
 import org.gradle.api.tasks.SourceSet;
@@ -75,6 +76,7 @@ public class HKJPlugin implements Plugin<Project> {
     extension.getPreview().convention(false);
     extension.getSpring().convention(false);
     extension.getSkills().convention(false);
+    extension.getSkillsDirs().convention(List.of(InstalledSkills.DEFAULT_FOLDER));
     extension.getChecks().getPathTypeMismatch().convention(true);
 
     project.afterEvaluate(p -> configure(p, extension));
@@ -341,19 +343,36 @@ public class HKJPlugin implements Plugin<Project> {
   }
 
   /**
-   * Gives the project an {@code hkjInstallSkills} that installs into the root of the build. Every
-   * project's install writes to the same directory, and writes only what differs, so a
-   * multi-project build holds one copy however many projects install it. The build reports on that
-   * copy, and on any copy in the project's own directory, once its tasks have run.
+   * Gives the project an {@code hkjInstallSkills} that installs into each folder {@code skillsDirs}
+   * names, at the root of the build. Every project's install writes to the same folders, and writes
+   * only what differs, so a multi-project build holds one copy in each however many projects
+   * install it. The build reports on each, and on any copy in the project's own directory, once its
+   * tasks have run.
    */
   private void registerInstallSkillsTask(Project project, HKJExtension extension) {
+    Directory root = project.getLayout().getSettingsDirectory();
     TaskProvider<HKJInstallSkillsTask> install =
         project.getTasks().register(INSTALL_SKILLS, HKJInstallSkillsTask.class);
-    SkillsReport.register(project);
+    install.configure(
+        task ->
+            task.getOutputDirs()
+                .convention(
+                    extension
+                        .getSkillsDirs()
+                        .map(
+                            dirs ->
+                                InstalledSkills.folders(dirs).stream().map(root::dir).toList())));
 
-    // When skills = true, the project's install runs before its classes
     project.afterEvaluate(
         p -> {
+          // The reports read the folders now, so a later change would leave them behind the install
+          extension.getSkillsDirs().finalizeValue();
+          List<String> folders = InstalledSkills.folders(extension.getSkillsDirs().get());
+          if (folders.isEmpty()) {
+            throw new GradleException(InstalledSkills.NO_FOLDER);
+          }
+          SkillsReport.register(p, folders);
+          // When skills = true, the project's install runs before its classes
           if (Boolean.TRUE.equals(extension.getSkills().get())) {
             p.getTasks().named("classes").configure(classes -> classes.dependsOn(install));
           }
@@ -466,7 +485,13 @@ public class HKJPlugin implements Plugin<Project> {
                 : "built in (the default)")
         .append("\n");
     sb.append("  Spring integration: ").append(spring ? "enabled" : "disabled").append("\n");
-    sb.append("  Claude Code skills: ").append(skills ? "enabled" : "disabled").append("\n");
+    sb.append("  HKJ skills:         ")
+        .append(
+            skills
+                ? "enabled, into "
+                    + String.join(", ", InstalledSkills.folders(extension.getSkillsDirs().get()))
+                : "disabled")
+        .append("\n");
     sb.append("  Compile-time checks:\n");
     sb.append("    Path type mismatch: ").append(checks ? "enabled" : "disabled").append("\n");
     sb.append("  Dependencies added:\n");

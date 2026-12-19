@@ -95,15 +95,18 @@ public final class VStreamPar {
   // ===== Internal merge signal types =====
 
   /**
-   * Signal type for the queue-based merge. Each source stream pushes signals to a shared queue, and
-   * closing the run pushes {@link Closed}; the consumer VStream pulls from the queue to build the
-   * output.
+   * Signal type for the queue-based merge. Each source stream pushes its elements and its own
+   * failure to a shared queue, the merge's joiner pushes each source's end, and closing the run
+   * pushes {@link Closed}; the consumer VStream pulls from the queue to build the output.
    */
   private sealed interface MergeSignal<A> {
     /** An element produced by a source stream. */
     record Element<A>(A value) implements MergeSignal<A> {}
 
-    /** A source stream has been exhausted. */
+    /**
+     * A source stream has ended, and its thread has put back the registered thread-locals. The
+     * merge's joiner sends it.
+     */
     record SourceDone<A>() implements MergeSignal<A> {}
 
     /** A source stream failed with an exception. */
@@ -198,22 +201,27 @@ public final class VStreamPar {
    * of the source, such as one whose {@link VStream#mapTask} task failed, is handed on as it is
    * read. A task that fails, or gives null, hands on a failed element as it completes, in
    * completion order, as a result is handed on. The stream goes on after either, so a {@link
-   * VStream#recover} after it gives a value in its place. If a task is interrupted, or the function
-   * fails, the tasks still running are cancelled, the source is closed where the reading got to,
-   * and the stream fails with that failure, so a {@code recover} after it ends there. If a pull
-   * from the source fails, the tasks already running finish, and their results come before the
-   * failure; an interrupt cancels them at once. A function that closes a tail of its own run gets
-   * what closing the source throws. Closing the tail a run holds part-way, as {@link VStream#take}
-   * does once it has its elements, cancels the tasks still running and closes the source. A run
-   * that is neither read to its end nor closed leaves its thread waiting, so close the tail you
-   * stop reading at. Closing the returned stream itself stops no run. Closing a run, or an
-   * interrupted task, interrupts the thread reading the source, so a source finaliser that runs
-   * inside a pull, as one does at the source's end, can be cut short, as with {@link #merge}.
+   * VStream#recover} after it gives a value in its place. If a task is interrupted, the function
+   * fails, or a registered thread-local that the reading thread holds, such as an inherited one,
+   * cannot be set or put back on a task's thread, the tasks still running are cancelled, the source
+   * is closed where the reading got to, and the stream fails with that failure, so a {@code
+   * recover} after it ends there. If a pull from the source fails, the tasks already running
+   * finish, and their results come before the failure; an interrupt cancels them at once. A
+   * function that closes a tail of its own run gets what closing the source throws. Closing the
+   * tail a run holds part-way, as {@link VStream#take} does once it has its elements, cancels the
+   * tasks still running and closes the source. A run that is neither read to its end nor closed
+   * leaves its thread waiting, so close the tail you stop reading at. Closing the returned stream
+   * itself stops no run. Closing a run, or an interrupted task, interrupts the thread reading the
+   * source, so a source finaliser that runs inside a pull, as one does at the source's end, can be
+   * cut short, as with {@link #merge}.
    *
    * <p>The source is read, and the tasks run, on threads this stream starts, which do not see the
-   * caller's {@code ScopedValue} bindings. Bind a value the tasks need inside each task, or use
-   * {@link #parEvalMap}, whose tasks see the caller's bindings of each key registered with {@link
-   * org.higherkindedj.hkt.propagation.ContextPropagation#register}.
+   * caller's {@code ScopedValue} bindings, nor hold its registered thread-locals. Bind or set a
+   * value the tasks need inside each task, or use {@link #parEvalMap}, whose tasks see the caller's
+   * bindings of each key registered with {@link
+   * org.higherkindedj.hkt.propagation.ContextPropagation#register}, and hold its value of each
+   * thread-local registered with {@link
+   * org.higherkindedj.hkt.propagation.ContextPropagation#registerThreadLocal}.
    *
    * @param <A> The type of elements in the input stream.
    * @param <B> The type of elements in the output stream.
@@ -292,10 +300,11 @@ public final class VStreamPar {
    * queue, so the first element is available as soon as any source produces one — without waiting
    * for all sources to finish.
    *
-   * <p>If any source stream fails, at a pull or at a failed element, the error is propagated to the
-   * consumer and remaining sources are signalled to stop. A {@link VStream#recover} after a merge
-   * of several streams therefore ends the stream there, even after a failed {@link VStream#mapTask}
-   * task; a merge of one stream is that stream.
+   * <p>If any source stream fails, at a pull or at a failed element, or a registered thread-local
+   * that the merge's own thread holds, such as an inherited one, cannot be set or put back on a
+   * source's thread, the error is propagated to the consumer and remaining sources are signalled to
+   * stop. A {@link VStream#recover} after a merge of several streams therefore ends the stream
+   * there, even after a failed {@link VStream#mapTask} task; a merge of one stream is that stream.
    *
    * <p>Each run of the pulled {@code VTask} starts its own producer, which only that run's tails
    * reach. Closing the tail a run holds, or a source failing, interrupts any source still being
@@ -316,8 +325,9 @@ public final class VStreamPar {
    * theirs.
    *
    * <p>With more than one source, the sources are read on threads the merge starts, which do not
-   * see the caller's {@code ScopedValue} bindings, and each is read as fast as it gives elements,
-   * with the elements not yet pulled held without a limit. A merge of one stream is that stream.
+   * see the caller's {@code ScopedValue} bindings, nor hold its values of registered thread-locals,
+   * and each is read as fast as it gives elements, with the elements not yet pulled held without a
+   * limit. A merge of one stream is that stream.
    *
    * @param <A> The type of elements in the streams.
    * @param sources The list of streams to merge, which is copied. Must not be null, nor contain
@@ -367,8 +377,34 @@ public final class VStreamPar {
     for (int i = 0; i < streams.size(); i++) {
       positions.set(i, streams.get(i));
     }
-    // A source reports its own failure through the queue, so the scope only waits for them all
-    try (var scope = engine.open(ScopeEngine.Joiner.<@Nullable Void>awaitAll())) {
+    // A source reports its elements and its own failure through the queue. Its end is reported
+    // here, once its thread has put back the registered thread-locals, so the merge cannot end
+    // before a failure to put one back. A subtask fails only when a registered thread-local cannot
+    // be set or put back on its thread, and that stops the merge as a source's failure does,
+    // reported before the scope interrupts the other sources. A source the cancel stops sends no
+    // end, so the group is cancelled only once a signal that ends the merge is queued, a
+    // SourceError here or Closed by MergeRun.close: a new way to cancel it must queue one first.
+    ScopeEngine.Joiner<Boolean, @Nullable Void> reportingEachSource =
+        new ScopeEngine.Joiner<>() {
+          @Override
+          public boolean onComplete(ScopeEngine.Subtask<? extends Boolean> subtask) {
+            if (subtask.status() == ScopeEngine.Status.FAILED) {
+              failMerge(subtask.exception(), queue, cancelled);
+              return true;
+            }
+            if (subtask.get()) {
+              // offer() cannot fail on an unbounded LinkedBlockingQueue
+              queue.offer(new MergeSignal.SourceDone<>());
+            }
+            return false;
+          }
+
+          @Override
+          public @Nullable Void result() {
+            return null;
+          }
+        };
+    try (var scope = engine.open(reportingEachSource)) {
       try {
         for (int i = 0; i < streams.size(); i++) {
           int index = i;
@@ -396,8 +432,11 @@ public final class VStreamPar {
    * MergeSignal.SourceError} so that the consumer fails fast. Subsequent source errors are
    * discarded (only the first is reported). A failed element stops the merge in the same way, and
    * the source's position moves past it, so the stream after it is closed with the source.
+   *
+   * @return whether the source reached its end, which the merge's joiner reports once this thread
+   *     has put back its registered thread-locals
    */
-  private static <A> Void consumeSource(
+  private static <A> boolean consumeSource(
       int index,
       AtomicReferenceArray<@Nullable VStream<A>> positions,
       LinkedBlockingQueue<MergeSignal<A>> queue,
@@ -419,12 +458,11 @@ public final class VStreamPar {
           }
           case VStream.Step.Done<A> _ -> {
             positions.set(index, null);
-            queue.put(new MergeSignal.SourceDone<>());
-            return null;
+            return true;
           }
         }
       }
-      return null;
+      return false;
     } catch (Throwable t) {
       // The merge sets cancelled before it interrupts a source, so the interrupt it causes goes
       // unreported below; one that stopped the source's own pull before then is its failure
@@ -436,12 +474,14 @@ public final class VStreamPar {
         // and cannot throw InterruptedException (unlike put()).
         queue.offer(new MergeSignal.SourceError<>(t));
       }
-      return null;
+      return false;
     }
   }
 
-  // The joiner waits and never fails, so what the scope throws is the engine's own failure to open,
-  // fork or join: the merge stops and fails with it, as with a source's, unless it has stopped
+  // Reports a failure the merge's sources do not report themselves: a subtask that failed because a
+  // registered thread-local could not be set or put back on its thread, or the engine's own failure
+  // to open, fork or join, which the scope throws, since the joiner's result never fails. The merge
+  // stops and fails with it, as with a source's, unless it has stopped.
   private static <A> void failMerge(
       Throwable failure, LinkedBlockingQueue<MergeSignal<A>> queue, AtomicBoolean cancelled) {
     if (!cancelled.getAndSet(true)) {
@@ -576,7 +616,7 @@ public final class VStreamPar {
   private static final class MergeTail<A> extends TakeOnceTail<MergeSignal<A>, A> {
 
     private final MergeRun<A> run;
-    // The sources that have not yet sent SourceDone, at least one
+    // The sources whose SourceDone has not yet come, at least one
     private final int remainingSources;
 
     MergeTail(MergeRun<A> run, int remainingSources) {
@@ -858,7 +898,8 @@ public final class VStreamPar {
         }
         scope.join();
       } catch (Throwable failure) {
-        // Only an interrupt fails a subtask or the join
+        // An interrupt fails a subtask or the join, and so does a registered thread-local that
+        // cannot be set or put back, since each subtask records its task's own failure
         Closing.runAfterFailure(
             Closing.closeAll(heldBy(finishedOf(finished), held).toArray(VStream<?>[]::new)),
             failure);

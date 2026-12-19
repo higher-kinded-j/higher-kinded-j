@@ -462,6 +462,33 @@ public VTaskPath<Either<DomainError, User>> getUserVTask(@PathVariable String id
 }
 ```
 
+The path runs on a virtual thread, not the request's. The starter carries the registered `ScopedValue`
+keys onto it, so the path's steps, and the tasks `Par` and `Scope` fork for it, read what a servlet
+filter bound to `RequestContext.TRACE_ID` or `SecurityContext.PRINCIPAL` (both in
+`org.higherkindedj.hkt.context`). A returned `VStreamPath` follows the same rule.
+
+- Register a key of your own with `ContextPropagation.register(KEY)`, in
+  `org.higherkindedj.hkt.propagation`. An unregistered key reads as unbound in the path.
+- Work under `detachOnCancel`, `parEvalMapUnordered` or `VStreamPar.merge` loses the keys and the
+  registered thread-locals: read the value in an earlier step and bind or set it again inside that work
+  (for the MDC, `MDC.getCopyOfContextMap()`, or `Map.of()` when it gives null, then
+  `MDC.setContextMap` first and `MDC.clear()` in a `finally`).
+- A `ThreadLocal` crosses only once registered with `ContextPropagation.registerThreadLocal`: the
+  `ThreadLocal` itself, or the three functions that read, write and clear it, such as
+  `MDC::getCopyOfContextMap`, `MDC::setContextMap` and `MDC::clear`. Register it in a `@Bean` method returning
+  the `ContextPropagation.Registration`, and Spring closes it with the context. Unregistered, as the logging
+  MDC and, by default, Spring Security's `SecurityContextHolder` are, it is empty in the path: read it in
+  the controller method, before building the path. The path and each fork hold the very object `read` gives; a
+  `read` that gives the thread's own object, as `get` does, shares it with the request's thread,
+  which goes on to serve other requests while the path runs, so copy a mutable value, as
+  `getCopyOfContextMap` does. Call `registerThreadLocal` once per value: each call adds another
+  registration. `SecurityContextHolder`
+  does not suit a registration as it is: `getContext` makes an empty context when the thread holds
+  none, where `read` must give null, and the context can change. Read the user in the controller
+  method, or bind the library's `SecurityContext` keys in a filter.
+- A returned `IOPath` or `FreePath` runs on the request's thread. Nothing is carried to a
+  `CompletableFuturePath`, whose work has already started.
+
 ### VStreamPath: Server-Sent Events
 
 <!-- verify -->
@@ -551,6 +578,8 @@ implementation("org.springframework.boot:spring-boot-starter-thymeleaf")
 | `#maybe.orElse(m, fallback)` | The value, or `fallback` (never `null`: use `orNull`) |
 | `#try.isSuccess(t)` / `#try.isFailure(t)` | Whether `t` is a `Success` or a `Failure` |
 | `#try.value(t)` / `#try.message(t)` | The success's value or the failure's message, as a `Maybe` for `#maybe` to read |
+| `#validated.isValid(v)` / `#validated.isInvalid(v)` | Whether `v` is valid or invalid |
+| `#validated.value(v)` / `#validated.error(v)` | The valid value or validation error, as a `Maybe` for `#maybe` to read |
 
 Bind the value once on an enclosing `th:block`, then test it:
 
@@ -566,7 +595,7 @@ Bind the value once on an enclosing `th:block`, then test it:
   for no value.
 - **There is no `map` or `fold`.** SpEL has no lambdas; read into a value with
   `#maybe.orNull(m)?.field`.
-- **Reading an `Either` or `Validated` in a template is not supported yet.**
+- **Reading an `Either` in a template is not supported yet.**
 - **A `null` in place of the `Maybe` fails the template**, naming the method and the line.
 - **`hkj.thymeleaf.enabled=false` registers no dialect.** An application that builds its own
   template engine calls `engine.addDialect(new HkjDialect())`.
@@ -631,7 +660,7 @@ The starter bundles `spring-boot-restclient`, which binds `spring.http.servicecl
 | `MaybePath<Unit>` | eager, blocks the caller | 404 -> `Nothing` | no body, may be missing: 2xx gives `Just(Unit.INSTANCE)` |
 | `EitherPath<Unit, T>` / `VTaskPath<Either<Unit, T>>` | as above | `Left(Unit.INSTANCE)`, body ignored | the caller needs to know only that the call failed |
 
-Empty 2xx body: a `Right` always holds a value, so `EitherPath`/`VTaskPath` refuse it with an `EmptyResponseBodyException` (the request has already been made, so exclude it from retries); `MaybePath` yields `Nothing`. Declare `Unit`, never `Void`, for an endpoint with no body. Transport failures (connection refused, timeout) and undecodable bodies are **not** typed errors: they propagate synchronously from the eager variants, and as a failed task from the deferred ones. The generated client is a stateless, thread-safe singleton.
+Empty 2xx body: a `Right` always holds a value, so `EitherPath`/`VTaskPath` refuse it with an `EmptyResponseBodyException` (the request has already been made, so exclude it from retries); `MaybePath` yields `Nothing`. Declare `Unit`, never `Void`, for an endpoint with no body. Transport failures (connection refused, timeout) and undecodable bodies are **not** typed errors: they propagate synchronously from the eager variants, and as a failed task from the deferred ones. A transport failure that reports an interrupt, such as a cancelled call, fails the deferred task with an `InterruptedException` whose cause is the client's exception, so recoveries let it through; a timeout stays a failure. The generated client is a stateless, thread-safe singleton.
 
 ### Decoding errors: concrete vs sealed
 

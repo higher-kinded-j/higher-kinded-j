@@ -1640,26 +1640,35 @@ class PathOpsTest {
     }
 
     @Test
-    @DisplayName("raceIO() propagates last failure if all fail")
-    void raceIOPropagatesLastFailureIfAllFail() {
+    @DisplayName("raceIO() throws the first failure, as it is, if all fail")
+    void raceIOThrowsTheFirstFailureIfAllFail() {
       RuntimeException error1 = new RuntimeException("error1");
       RuntimeException error2 = new RuntimeException("error2");
+      AtomicReference<Thread> firstThread = new AtomicReference<>();
+      CountDownLatch firstStarted = new CountDownLatch(1);
       IOPath<String> fail1 =
           Path.io(
               () -> {
+                firstThread.set(Thread.currentThread());
+                firstStarted.countDown();
                 throw error1;
               });
+      // fails only once the first path's thread has ended, so its failure is the first
       IOPath<String> fail2 =
           Path.io(
               () -> {
+                try {
+                  firstStarted.await();
+                  firstThread.get().join();
+                } catch (InterruptedException e) {
+                  Thread.currentThread().interrupt();
+                }
                 throw error2;
               });
 
-      List<IOPath<String>> paths = List.of(fail1, fail2);
+      IOPath<String> result = PathOps.raceIO(List.of(fail1, fail2));
 
-      IOPath<String> result = PathOps.raceIO(paths);
-
-      assertThatThrownBy(result::unsafeRun).isInstanceOf(RuntimeException.class);
+      assertThatThrownBy(result::unsafeRun).isSameAs(error1);
     }
 
     @Test
@@ -1746,7 +1755,7 @@ class PathOpsTest {
     }
 
     @Test
-    @DisplayName("parSequenceIO() wraps checked exception in RuntimeException")
+    @DisplayName("parSequenceIO() wraps a checked exception in VTaskExecutionException")
     void parSequenceIOWrapsCheckedException() {
       Exception checkedException = new Exception("Checked exception from parallel execution");
       List<IOPath<Integer>> paths =
@@ -1759,12 +1768,12 @@ class PathOpsTest {
       IOPath<List<Integer>> result = PathOps.parSequenceIO(paths);
 
       assertThatThrownBy(result::unsafeRun)
-          .isInstanceOf(RuntimeException.class)
+          .isInstanceOf(VTaskExecutionException.class)
           .hasCause(checkedException);
     }
 
     @Test
-    @DisplayName("parZip3() wraps checked exception in RuntimeException")
+    @DisplayName("parZip3() wraps a checked exception in VTaskExecutionException")
     void parZip3WrapsCheckedException() {
       Exception checkedException = new Exception("parZip3 checked exception");
       IOPath<Integer> first = Path.ioPure(1);
@@ -1778,12 +1787,12 @@ class PathOpsTest {
       IOPath<Integer> result = PathOps.parZip3(first, second, third, (a, b, c) -> a + b + c);
 
       assertThatThrownBy(result::unsafeRun)
-          .isInstanceOf(RuntimeException.class)
+          .isInstanceOf(VTaskExecutionException.class)
           .hasCause(checkedException);
     }
 
     @Test
-    @DisplayName("parZip4() wraps checked exception in RuntimeException")
+    @DisplayName("parZip4() wraps a checked exception in VTaskExecutionException")
     void parZip4WrapsCheckedException() {
       Exception checkedException = new Exception("parZip4 checked exception");
       IOPath<Integer> first = Path.ioPure(1);
@@ -1799,7 +1808,7 @@ class PathOpsTest {
           PathOps.parZip4(first, second, third, fourth, (a, b, c, d) -> a + b + c + d);
 
       assertThatThrownBy(result::unsafeRun)
-          .isInstanceOf(RuntimeException.class)
+          .isInstanceOf(VTaskExecutionException.class)
           .hasCause(checkedException);
     }
 
@@ -1828,8 +1837,7 @@ class PathOpsTest {
     @Test
     @DisplayName("raceIO() handles success arriving when result is already done")
     void raceIOSuccessWhenResultAlreadyDone() {
-      // Two fast-completing IOPaths. Both complete successfully but only the first
-      // result.complete() succeeds - the second hits the ex == null && result.isDone() branch.
+      // Two fast-completing IOPaths: both succeed, and either may win.
       IOPath<String> fast1 = Path.ioPure("first");
       IOPath<String> fast2 = Path.ioPure("second");
 
@@ -1844,8 +1852,7 @@ class PathOpsTest {
     @Test
     @DisplayName("raceIO() handles failure when result is already done (success arrived first)")
     void raceIOFailureWhenResultAlreadyDone() {
-      // One succeeds immediately, then the other fails. The failure path hits
-      // ex != null, but result.isDone() is true, so completeExceptionally is not called.
+      // One succeeds at once; the other fails only after that, and the success stands.
       CountDownLatch successDone = new CountDownLatch(1);
       IOPath<String> succeeds =
           Path.io(
@@ -1868,46 +1875,6 @@ class PathOpsTest {
       IOPath<String> result = PathOps.raceIO(paths);
 
       assertThat(result.unsafeRun()).isEqualTo("won");
-    }
-
-    @Test
-    @DisplayName(
-        "raceIO() all fail but result completed by late success before last failure count check")
-    void raceIOAllFailButResultDone() {
-      // Three IOPaths: two fail, one succeeds. The two failures increment failure count
-      // but the success completes result first, so failures.size() == paths.size() &&
-      // !result.isDone()
-      // is never true. Instead, some failures happen after result is already done.
-      CountDownLatch successDone = new CountDownLatch(1);
-      IOPath<String> fail1 =
-          Path.io(
-              () -> {
-                Awaitility.await()
-                    .atMost(5, TimeUnit.SECONDS)
-                    .until(() -> successDone.getCount() == 0);
-                throw new RuntimeException("fail1");
-              });
-      IOPath<String> succeed =
-          Path.io(
-              () -> {
-                String value = "success";
-                successDone.countDown();
-                return value;
-              });
-      IOPath<String> fail2 =
-          Path.io(
-              () -> {
-                Awaitility.await()
-                    .atMost(5, TimeUnit.SECONDS)
-                    .until(() -> successDone.getCount() == 0);
-                throw new RuntimeException("fail2");
-              });
-
-      List<IOPath<String>> paths = List.of(fail1, succeed, fail2);
-
-      IOPath<String> result = PathOps.raceIO(paths);
-
-      assertThat(result.unsafeRun()).isEqualTo("success");
     }
 
     @Test

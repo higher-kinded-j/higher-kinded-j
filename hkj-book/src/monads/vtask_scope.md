@@ -16,7 +16,7 @@ A `Scope` is where they join up: it forks its tasks, and the `VTask` from its `j
 - Choose how they are joined: every result, the first success, the first to finish, or every failure
 - Hold a scope's failure as a value, and time the whole group out, cancelling the tasks still running
 - Run one `Scope` again, retry it, or share it between threads
-- Use a `ScopeJoiner` with a `Scope`, or with a `StructuredTaskScope` you open yourself
+- Use a `ScopeJoiner` with a `Scope`, or, with the opt-in module, with a `StructuredTaskScope` you open yourself
 ~~~
 
 ~~~admonish example title="See Example Code"
@@ -65,7 +65,7 @@ Building a scope runs nothing, and each run forks its tasks afresh.
 
 ## Choosing a joiner {#choosing-a-joiner}
 
-Java's `StructuredTaskScope` takes a `Joiner`, which decides when the scope is done and what its `join()` returns. A `Scope`'s factory chooses one:
+A joiner decides when a scope is done and what its `join()` returns, as a `Joiner` does for Java's `StructuredTaskScope`. A `Scope`'s factory chooses one:
 
 | Factory | Gives | When a task fails | Use it for |
 |---|---|---|---|
@@ -77,7 +77,7 @@ Java's `StructuredTaskScope` takes a `Joiner`, which decides when the scope is d
 
 For a fallback that answers when the fast path fails, use `anySucceed`: `firstComplete` takes a failure if it comes first.
 
-The scope is opened on the thread that runs the `VTask`, so its tasks see that thread's bindings of every registered `ScopedValue` key, such as the [request context](../effect/context_request.md)'s. [`ContextPropagation.register`](context_scoped.md#which-threads-see-a-binding) adds a key of your own. `named(...)` gives the scope a name, which `jcmd <pid> Thread.dump_to_file` shows in the name of each task's thread.
+The scope is opened on the thread that runs the `VTask`, so its tasks see that thread's bindings of every registered `ScopedValue` key, such as the [request context](../effect/context_request.md)'s. [`ContextPropagation.register`](context_scoped.md#which-threads-see-a-binding) adds a key of your own, and [`registerThreadLocal`](context_scoped.md#a-thread-local-of-your-own) a `ThreadLocal` whose value each task holds. `named(...)` gives the scope a name, which `jcmd <pid> Thread.dump_to_file` shows in the name of each task's thread.
 
 ## Keeping every failure {#keeping-every-failure}
 
@@ -178,8 +178,8 @@ The policy also serves a `StructuredTaskScope` you open yourself. That needs the
 | `join()` | Gives a `VTask` that runs the scope and gives the joined result, or fails |
 | `joinSafe()`, `joinEither()`, `joinMaybe()` | Give a `VTask` that holds a failure as a `Try`, an `Either` or a `Maybe` |
 | `taskCount()`, `hasTimeout()`, `getTimeout()` | Say how many tasks are forked, and whether a timeout is set |
-| `ScopeJoiner.allSucceed()` and the others, `firstSuccessEither()` | Give a joining policy, for `withJoiner` or a scope you open yourself |
-| `joiner.joiner()` | Gives a new joiner, for one run of one scope |
+| `ScopeJoiner.allSucceed()` and the others, `firstSuccessEither()` | Give a joining policy, for `withJoiner` or, with the opt-in module, a scope you open yourself |
+| `joiner.joiner()` | Gives a new `ScopeEngine.Joiner`, the library's own, for one run of one scope. `StructuredJoiners.of(joiner)`, in the opt-in module, gives the JDK's |
 
 ## When to use a `Scope` {#when-to-use-a-scope}
 

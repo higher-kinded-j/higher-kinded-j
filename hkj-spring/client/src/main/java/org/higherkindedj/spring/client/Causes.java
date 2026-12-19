@@ -10,7 +10,9 @@ import java.util.List;
 import java.util.Set;
 import org.jspecify.annotations.Nullable;
 
-/** The causes of a failure an exchange threw, as the client's retry reads them. */
+/**
+ * The causes of a failure an exchange threw, as the client's retry and VTask translators read them.
+ */
 final class Causes {
 
   private Causes() {

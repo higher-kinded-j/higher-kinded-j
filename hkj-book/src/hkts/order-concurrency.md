@@ -36,12 +36,12 @@ public final class OrderContext {
     }
 }
 
-// Set context at workflow entry
-ScopedValue
+// Set context at workflow entry, around running the workflow and not only building it
+Either<OrderError, OrderResult> result = ScopedValue
     .where(OrderContext.TRACE_ID, traceId)
     .where(OrderContext.TENANT_ID, tenantId)
     .where(OrderContext.DEADLINE, deadline)
-    .run(() -> workflow.process(request));
+    .call(() -> workflow.process(request).run().run());
 
 // Access context in any step (including parallel operations)
 String traceId = OrderContext.TRACE_ID.get();
@@ -102,12 +102,12 @@ VResultPath<OrderError, InventoryReservation> result =
 |------------|----------|
 | `firstSuccess(candidates)` | First `Right` wins and cancels the rest; typed failures are collected, and only when every candidate fails does the race fail with all of them |
 | `allSucceed(tasks)` | Wait for all tasks; the first typed failure cancels the rest (fail-fast) |
-| `allSucceedAccumulating(tasks)` | Run everything to completion; collect every typed failure at once |
+| `allSucceedAccumulating(tasks)` | Run everything to completion and collect every typed failure at once; a task that throws fails it and cancels the rest |
 | `withTimeout(duration, onTimeout)` | Overrunning the deadline becomes the designated typed error, on the railway |
 
 A warehouse failing with a typed `Left` does not abort the race; errors stay in the value channel rather than being thrown and caught. Under the hood these combinators run on the same `Scope`/`ScopeJoiner` substrate documented in [Structured Concurrency](../monads/vtask_scope.md); reach for raw `Scope` directly when your tasks have no typed error channel.
 
-Context values propagate to all forked tasks automatically. Each racing candidate inherits the trace ID, tenant ID, and deadline without explicit passing.
+The registered keys reach every forked task. Each racing candidate sees the trace ID, tenant ID and deadline without explicit passing.
 
 ### Example: Parallel Inventory Check
 
@@ -116,7 +116,7 @@ Context values propagate to all forked tasks automatically. Each racing candidat
 public VResultPath<OrderError, InventoryReservation> reserveInventoryParallel(
     OrderId orderId, List<ValidatedOrderLine> lines) {
 
-    // Each candidate automatically inherits the scoped values (traceId, tenantId, etc.).
+    // Each candidate sees the registered scoped values (traceId, tenantId, etc.).
     var candidates =
         List.of(
             warehouseReservation(1, Duration.ofMillis(50), orderId, lines),
@@ -356,11 +356,11 @@ On the async railway the same vocabulary chains as instance methods: `VResultPat
 When you need to scale, add context propagation and typed structured concurrency:
 
 ```java
-// Wrap entry point with context
-ScopedValue
+// Run the workflow inside its context
+Either<OrderError, OrderResult> result = ScopedValue
     .where(OrderContext.TRACE_ID, traceId)
     .where(OrderContext.DEADLINE, deadline)
-    .run(() -> workflow.process(request));
+    .call(() -> workflow.process(request).run().run());
 
 // Race alternatives - typed failures stay in the value channel
 VResultPath<NonEmptyList<MyDomainError>, Result> fastest =

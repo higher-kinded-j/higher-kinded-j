@@ -28,7 +28,7 @@ A one-page reference card for every monad transformer in Higher-Kinded-J. Use th
 
 ## Factory Methods
 
-Every transformer exposes a small set of static factories. The names follow a consistent shape: `lift` for outer-monad values, `fromKind` for already-nested values, and a primitive constructor for each effect-specific case.
+Every transformer exposes a small set of static factories. The names follow a consistent shape: `liftF` for outer-monad values, `fromKind` for already-nested values, and a primitive constructor for each effect-specific case.
 
 ### EitherT
 
@@ -65,7 +65,7 @@ Every transformer exposes a small set of static factories. The names follow a co
 | Factory | Produces |
 |---------|----------|
 | `ReaderT.of(r -> fa)`                    | from `R -> Kind<F, A>` |
-| `ReaderT.lift(monad, fa)`                | environment ignored, returns `F<A>` |
+| `ReaderT.liftF(monad, fa)`               | environment ignored, returns `F<A>` |
 | `ReaderT.reader(monad, r -> a)`          | result lifted into `F` |
 | `ReaderT.ask(monad)`                     | the environment as the value |
 

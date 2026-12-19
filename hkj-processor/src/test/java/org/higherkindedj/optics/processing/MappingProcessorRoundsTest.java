@@ -2060,9 +2060,10 @@ class MappingProcessorRoundsTest {
                 inPackage(
                     "z",
                     "BadgeMapping",
-                    "import com.example.x.ContactMappingImpl;\n\n"
-                        + namingSpec("BadgeMapping", "Badge", "BadgeDto", "ContactMappingImpl")));
+                    namingSpec("BadgeMapping", "Badge", "BadgeDto", "ContactMappingImpl")));
 
+        // BadgeMapping names the Impl by its simple name, with no import: JDK 27's javac gives an
+        // imported name the package it was imported from, which no longer leaves it shared.
         assertThat(compilation).failed();
         Assertions.assertThat(errorsOf(compilation))
             .filteredOn(error -> error.contains("generated nothing for 'ContactMapping'"))

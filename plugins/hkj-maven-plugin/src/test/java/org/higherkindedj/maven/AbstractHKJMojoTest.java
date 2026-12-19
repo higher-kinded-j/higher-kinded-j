@@ -146,6 +146,30 @@ class AbstractHKJMojoTest {
     }
 
     @Test
+    @DisplayName("does not warn about skillsDirs that name the folders the plugin reads")
+    void noWarning_forTheSameFolders() throws ReflectiveOperationException {
+      HKJConfiguration read = new HKJConfiguration("0.4.10", true, false, false, true);
+
+      goalWith("skillsDirs", List.of("./.claude/skills/", ".claude/skills", " "))
+          .warnAboutExecutionSettings(read);
+
+      assertThat(warnings).isEmpty();
+    }
+
+    @Test
+    @DisplayName("warns about skillsDirs that name other folders than the plugin reads")
+    void warnsAboutOtherFolders() throws ReflectiveOperationException {
+      HKJConfiguration read = new HKJConfiguration("0.4.10", true, false, false, true);
+
+      goalWith("skillsDirs", List.of(".agents/skills")).warnAboutExecutionSettings(read);
+
+      assertThat(warnings)
+          .singleElement()
+          .asString()
+          .contains("<skillsDirs>[.agents/skills]</skillsDirs> on this execution is not read");
+    }
+
+    @Test
     @DisplayName("install-skills warns about a differing setting too, and still installs")
     void installSkillsWarns(@TempDir Path dir) throws Exception {
       MavenProject project = Sessions.project(dir.toFile());

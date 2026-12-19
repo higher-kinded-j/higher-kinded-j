@@ -1009,6 +1009,15 @@ class MappingDeprecationTest {
         .isEqualTo(DEPRECATION_KEY.matcher(row.suppression()).results().count());
   }
 
+  /**
+   * The Impls whose only use of a deprecated type is one javac infers, as the parameter types of an
+   * implicitly typed lambda. JDK 25's javac warns there; JDK 27's does not, so on JDK 27 these warn
+   * in no category, and the suppression they carry is one JDK 25 needs.
+   */
+  private static final Set<String> INFERRED_USES_ONLY =
+      Set.of(
+          "ComponentTypeItemMappingImpl", "ArrayComponentItemMappingImpl", "MixedBoxMappingImpl");
+
   @ParameterizedTest(name = "{0}")
   @MethodSource("rows")
   @DisplayName("with the class suppression taken off, the Impl warns in exactly its categories")
@@ -1020,13 +1029,19 @@ class MappingDeprecationTest {
             .map(warning -> DEPRECATION_CODES.get(warning.getCode()))
             .filter(Objects::nonNull)
             .collect(Collectors.toUnmodifiableSet());
-    assertThat(drawn)
-        .isEqualTo(
-            DEPRECATION_KEY
-                .matcher(row.suppression())
-                .results()
-                .map(MatchResult::group)
-                .collect(Collectors.toUnmodifiableSet()));
+    Set<String> expected =
+        DEPRECATION_KEY
+            .matcher(row.suppression())
+            .results()
+            .map(MatchResult::group)
+            .collect(Collectors.toUnmodifiableSet());
+    if (INFERRED_USES_ONLY.contains(row.impl()) && Runtime.version().feature() >= 27) {
+      assertThat(drawn)
+          .satisfiesAnyOf(
+              none -> assertThat(none).isEmpty(), all -> assertThat(all).isEqualTo(expected));
+    } else {
+      assertThat(drawn).isEqualTo(expected);
+    }
   }
 
   @Test

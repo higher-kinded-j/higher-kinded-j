@@ -14,9 +14,10 @@ import org.higherkindedj.hkt.propagation.ContextPropagation;
  * authentication and authorisation checks.
  *
  * <p>{@code SecurityContext} provides a standard set of scoped values for user identity, roles,
- * permissions, and authentication tokens. These values propagate automatically to child virtual
- * threads forked within the same scope, ensuring consistent security context across concurrent
- * operations.
+ * permissions, and authentication tokens. Each key is registered with {@link ContextPropagation},
+ * so the tasks that {@code Par} and {@code Scope} fork see it as the forking thread has it bound. A
+ * task on a thread of its own, such as one {@code runAsync} or {@code detachOnCancel} starts, finds
+ * it unbound, so a check there fails with a {@code NoSuchElementException}.
  *
  * <p><b>Usage Example:</b>
  *
@@ -57,7 +58,9 @@ public final class SecurityContext {
    * The authenticated principal (user identity).
    *
    * <p>A {@code null} value indicates an anonymous/unauthenticated user. An unbound {@link
-   * ScopedValue} indicates a configuration error (security context not established).
+   * ScopedValue} means no security context reached this thread: nothing established one, which is a
+   * configuration error, or the code runs on a thread that does not see it, such as one {@code
+   * runAsync} starts.
    */
   public static final ScopedValue<Principal> PRINCIPAL = ScopedValue.newInstance();
 
@@ -279,8 +282,8 @@ public final class SecurityContext {
   // ===== EXCEPTION TYPES =====
 
   /**
-   * Exception thrown when authentication is required but not present. Maps to HTTP 401
-   * Unauthorised.
+   * Exception thrown when authentication is required but not present. Nothing maps it to a status:
+   * answer it with 401.
    */
   public static class UnauthenticatedException extends RuntimeException {
     /** Serial version UID. */
@@ -297,7 +300,8 @@ public final class SecurityContext {
   }
 
   /**
-   * Exception thrown when the user lacks required roles or permissions. Maps to HTTP 403 Forbidden.
+   * Exception thrown when the user lacks required roles or permissions. Nothing maps it to a
+   * status: answer it with 403.
    */
   public static class UnauthorisedException extends RuntimeException {
     /** Serial version UID. */

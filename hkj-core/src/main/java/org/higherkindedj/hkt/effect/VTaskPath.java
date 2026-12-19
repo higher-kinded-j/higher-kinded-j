@@ -281,11 +281,11 @@ public sealed interface VTaskPath<A> extends VTaskKind<A>, Effectful<VTaskPath<?
   /**
    * Returns a VTaskPath that gives up on this computation when cancelled, rather than wait for it
    * to stop, as {@link VTask#detachOnCancel()} describes. The computation runs on a fresh virtual
-   * thread, which does not see the caller's {@code ScopedValue} bindings; when the wait is
-   * cancelled, it is interrupted, and the cancellation takes effect at once. Apply it inside the
-   * timeout or breaker: {@code detachOnCancel().withTimeout(duration)} fails when the budget runs
-   * out, even over a call that blocks where an interrupt cannot reach it, while {@code
-   * withTimeout(duration).detachOnCancel()} changes nothing for that timeout.
+   * thread, which does not see the caller's {@code ScopedValue} bindings, nor hold its registered
+   * thread-locals; when the wait is cancelled, it is interrupted, and the cancellation takes effect
+   * at once. Apply it inside the timeout or breaker: {@code detachOnCancel().withTimeout(duration)}
+   * fails when the budget runs out, even over a call that blocks where an interrupt cannot reach
+   * it, while {@code withTimeout(duration).detachOnCancel()} changes nothing for that timeout.
    *
    * @return a new VTaskPath that stops waiting for this computation when cancelled
    */

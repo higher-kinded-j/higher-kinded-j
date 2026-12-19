@@ -5,6 +5,7 @@ package org.higherkindedj.gradle;
 import javax.inject.Inject;
 import org.gradle.api.Action;
 import org.gradle.api.model.ObjectFactory;
+import org.gradle.api.provider.ListProperty;
 import org.gradle.api.provider.Property;
 
 /**
@@ -16,6 +17,7 @@ import org.gradle.api.provider.Property;
  *     preview = false
  *     spring = false
  *     skills = false
+ *     skillsDirs = listOf(".claude/skills")
  *     checks {
  *         pathTypeMismatch = true
  *     }
@@ -63,14 +65,24 @@ public abstract class HKJExtension {
   public abstract Property<Boolean> getSpring();
 
   /**
-   * Whether to install Claude Code skills into the .claude/skills/ directory at the root of the
-   * build. Defaults to false. When enabled, the project's {@code hkjInstallSkills} runs before its
-   * {@code classes}. It writes only the files that differ, so however many projects enable it, the
-   * build holds one copy.
+   * Whether to install the HKJ skills into each folder {@link #getSkillsDirs()} names, at the root
+   * of the build. Defaults to false. When enabled, the project's {@code hkjInstallSkills} runs
+   * before its {@code classes}. It writes only the files that differ, so however many projects
+   * enable it, the build holds one copy in each folder.
    *
    * @return the skills property
    */
   public abstract Property<Boolean> getSkills();
+
+  /**
+   * The folders, relative to the root of the build, that {@code hkjInstallSkills} installs the HKJ
+   * skills into. Defaults to {@code .claude/skills}, which Claude Code, GitHub Copilot and Cursor
+   * read. Codex, Gemini CLI and Antigravity read {@code .agents/skills} instead, so a team that
+   * uses them names both. Each folder gets its own copy, with its own stamp naming the release.
+   *
+   * @return the skills folders property
+   */
+  public abstract ListProperty<String> getSkillsDirs();
 
   /**
    * Compile-time check configuration.

@@ -18,8 +18,10 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.higherkindedj.hkt.context.RequestContext;
 import org.higherkindedj.hkt.effect.Path;
 import org.higherkindedj.hkt.effect.VStreamPath;
+import org.higherkindedj.hkt.propagation.ContextPropagation;
 import org.higherkindedj.hkt.vstream.VStream;
 import org.higherkindedj.hkt.vtask.VTask;
 import org.higherkindedj.spring.actuator.HkjMetricsService;
@@ -35,6 +37,7 @@ import org.springframework.core.MethodParameter;
 import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.context.request.async.StandardServletAsyncWebRequest;
 import org.springframework.web.context.request.async.WebAsyncManager;
@@ -259,6 +262,63 @@ class VStreamPathReturnValueHandlerTest {
   }
 
   @Nested
+  @DisplayName("An Error ends the request, as an exception does")
+  class ErrorTests {
+
+    @Test
+    @DisplayName("An Error before the first element yields the failure status")
+    void errorBeforeTheFirstElementYieldsFailureStatus() throws Exception {
+      VStreamPath<Integer> path =
+          Path.vstream(VStream.fail(new NoClassDefFoundError("com/example/Missing")));
+
+      handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+
+      awaitSettled();
+      assertThat(mockResponse.getStatus()).isEqualTo(HttpStatus.INTERNAL_SERVER_ERROR.value());
+      assertThat(mockResponse.getContentAsString()).contains("com/example/Missing");
+      verify(metricsService).recordVStreamError("NoClassDefFoundError");
+    }
+
+    @Test
+    @DisplayName("An Error after the first element ends the stream with an error event")
+    void errorAfterTheFirstElementWritesAnErrorEvent() throws Exception {
+      VStreamPath<Integer> path =
+          Path.vstream(
+              VStream.of(1).concat(VStream.fail(new NoClassDefFoundError("com/example/Missing"))));
+
+      handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+
+      awaitSettled();
+      assertThat(mockResponse.getContentAsString())
+          .contains("data: 1\n\n", "event: error", "com/example/Missing")
+          .doesNotContain("event: complete");
+    }
+
+    @Test
+    @DisplayName("An Error while the error event is written still ends the request")
+    void errorWhileWritingTheErrorEventStillSettles() throws Exception {
+      VStreamPathReturnValueHandler cannotWrite =
+          new VStreamPathReturnValueHandler(
+              UnwritableStrings.mapper(),
+              HttpStatus.INTERNAL_SERVER_ERROR.value(),
+              true,
+              30000,
+              metricsService);
+
+      cannotWrite.handleReturnValue(Path.vstreamOf("first"), returnType, mavContainer, webRequest);
+
+      awaitSettled();
+    }
+
+    private void awaitSettled() {
+      await()
+          .atMost(Duration.ofSeconds(2))
+          .pollInterval(Duration.ofMillis(10))
+          .until(() -> WebAsyncUtils.getAsyncManager(webRequest).hasConcurrentResult());
+    }
+  }
+
+  @Nested
   @DisplayName("Client Disconnect and Timeout Tests")
   class ClientDisconnectTests {
 
@@ -355,6 +415,51 @@ class VStreamPathReturnValueHandlerTest {
 
       await().atMost(Duration.ofSeconds(2)).untilTrue(finalised);
       assertThat(mockResponse.getStatus()).isEqualTo(HttpStatus.GATEWAY_TIMEOUT.value());
+    }
+
+    @Test
+    @DisplayName("The timeout response is written with the request's registered keys")
+    void theTimeoutResponseIsWrittenWithTheKeys() throws Exception {
+      CountDownLatch pulling = new CountDownLatch(1);
+      CountDownLatch proceed = new CountDownLatch(1);
+      AtomicBoolean finalised = new AtomicBoolean(false);
+      VStreamPath<Integer> path =
+          Path.vstream(
+              VStream.iterate(0, n -> n + 1)
+                  .onFinalize(VTask.exec(() -> finalised.set(true)))
+                  .mapTask(
+                      n ->
+                          VTask.of(
+                              () -> {
+                                pulling.countDown();
+                                proceed.await();
+                                return n;
+                              })));
+      StandardServletAsyncWebRequest asyncWebRequest =
+          new StandardServletAsyncWebRequest(mockRequest, mockResponse);
+      WebAsyncUtils.getAsyncManager(webRequest).setAsyncWebRequest(asyncWebRequest);
+      VStreamPathReturnValueHandler tracing =
+          new VStreamPathReturnValueHandler(
+              TraceIdMapper.create(),
+              HttpStatus.INTERNAL_SERVER_ERROR.value(),
+              true,
+              30000,
+              metricsService);
+
+      ScopedValue.where(RequestContext.TRACE_ID, "req-7")
+          .call(
+              () -> {
+                tracing.handleReturnValue(path, returnType, mavContainer, webRequest);
+                return mavContainer;
+              });
+      assertThat(pulling.await(2, TimeUnit.SECONDS)).isTrue();
+      // The test's own thread stands in for the container's, outside the request's binding
+      asyncWebRequest.onTimeout(new AsyncEvent(mockRequest.getAsyncContext()));
+      proceed.countDown();
+
+      await().atMost(Duration.ofSeconds(2)).untilTrue(finalised);
+      assertThat(mockResponse.getStatus()).isEqualTo(HttpStatus.GATEWAY_TIMEOUT.value());
+      assertThat(mockResponse.getContentAsString()).contains("\"success\":\"req-7\"");
     }
 
     @Test
@@ -456,6 +561,90 @@ class VStreamPathReturnValueHandlerTest {
         assertThat(event.getLevel()).isEqualTo(Level.ERROR);
         assertThat(event.getThrowableProxy()).isNotNull();
       }
+    }
+  }
+
+  @Nested
+  @DisplayName("When the request's context cannot be set on the stream's thread")
+  class ContextNotSetTests {
+
+    @Test
+    @DisplayName("The stream is answered as failing at its first pull, logged once, at ERROR")
+    void answeredAsAFailedFirstPull() throws Exception {
+      VStreamPath<Integer> path = Path.vstream(VStream.of(1));
+
+      try (ContextPropagation.Registration _ = heldHereOnly();
+          CapturedLog log = CapturedLog.of(VStreamPathReturnValueHandler.class)) {
+        handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+
+        await()
+            .atMost(Duration.ofSeconds(2))
+            .pollInterval(Duration.ofMillis(10))
+            .untilAsserted(
+                () -> {
+                  assertThat(mockResponse.getStatus()).isEqualTo(500);
+                  assertThat(log.events())
+                      .singleElement()
+                      .satisfies(
+                          event -> {
+                            assertThat(event.getLevel()).isEqualTo(Level.ERROR);
+                            assertThat(event.getThrowableProxy().getMessage())
+                                .isEqualTo("cannot set held");
+                          });
+                });
+        assertThat(mockResponse.getContentAsString()).doesNotContain("data:");
+      }
+    }
+
+    @Test
+    @DisplayName("A status without a body is still written, and the failure logged once, at WARN")
+    void bodilessStatusIsStillWritten() throws Exception {
+      when(returnType.getMethod()).thenReturn(BodilessController.class.getDeclaredMethod("gone"));
+      VStreamPath<Integer> path = Path.vstream(VStream.of(1));
+
+      try (ContextPropagation.Registration _ = heldHereOnly();
+          CapturedLog log = CapturedLog.of(VStreamPathReturnValueHandler.class)) {
+        handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+
+        await()
+            .atMost(Duration.ofSeconds(2))
+            .pollInterval(Duration.ofMillis(10))
+            .untilAsserted(
+                () -> {
+                  assertThat(mockResponse.getStatus()).isEqualTo(204);
+                  assertThat(log.events())
+                      .singleElement()
+                      .satisfies(
+                          event -> {
+                            assertThat(event.getLevel()).isEqualTo(Level.WARN);
+                            assertThat(event.getFormattedMessage())
+                                .contains("request's context", "without a body is written");
+                            assertThat(event.getThrowableProxy().getMessage())
+                                .isEqualTo("cannot set held");
+                          });
+                });
+        assertThat(mockResponse.getContentAsString()).isEmpty();
+      }
+    }
+
+    // A value only this thread holds, as the request's thread would, which no other thread can be
+    // given
+    private ContextPropagation.Registration heldHereOnly() {
+      Thread holder = Thread.currentThread();
+      return ContextPropagation.registerThreadLocal(
+          () -> Thread.currentThread() == holder ? "held" : null,
+          value -> {
+            throw new IllegalStateException("cannot set " + value);
+          },
+          () -> {});
+    }
+  }
+
+  @SuppressWarnings("unused")
+  static class BodilessController {
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    VStreamPath<Integer> gone() {
+      return Path.vstream(VStream.empty());
     }
   }
 

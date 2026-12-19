@@ -11,6 +11,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import org.higherkindedj.hkt.Unit;
 import org.higherkindedj.hkt.either.Either;
 import org.higherkindedj.hkt.maybe.Maybe;
@@ -167,6 +168,41 @@ class SagaTest {
 
       // Step 3 failed so it is NOT compensated; steps 2 and 1 are compensated in reverse
       assertThat(compensated).containsExactly("comp-2", "comp-1");
+    }
+
+    @Test
+    @DisplayName("A step made by of or noCompensation is named by its place in the run")
+    void unnamedStepIsNamedByItsPlace() {
+      Saga<String> saga =
+          Saga.of(VTask.of(() -> "a"), (Consumer<String>) v -> {})
+              .andThen(
+                  a -> Saga.of(VTask.of(() -> "b"), (String v) -> VTask.succeed(Unit.INSTANCE)))
+              .andThen(b -> Saga.noCompensation(VTask.<String>fail(STEP_FAILURE)));
+
+      SagaError error = saga.runSafe().run().getLeft();
+
+      assertThat(error.failedStep()).isEqualTo("step-3");
+      assertThat(error.compensationResults())
+          .extracting(SagaError.CompensationResult::stepName)
+          .containsExactly("step-2", "step-1");
+    }
+
+    @Test
+    @DisplayName("A named step counts towards the place of a step made by of")
+    void namedStepCountsTowardsPlace() {
+      Saga<String> saga =
+          SagaBuilder.start()
+              .step("charge", VTask.of(() -> "paid"), v -> {})
+              .build()
+              .andThen(
+                  paid -> Saga.of(VTask.<String>fail(STEP_FAILURE), (Consumer<String>) v -> {}));
+
+      SagaError error = saga.runSafe().run().getLeft();
+
+      assertThat(error.failedStep()).isEqualTo("step-2");
+      assertThat(error.compensationResults())
+          .extracting(SagaError.CompensationResult::stepName)
+          .containsExactly("charge");
     }
 
     @Test
@@ -459,6 +495,50 @@ class SagaTest {
       assertThat(firstSteps)
           .extracting(saga -> saga.runSafe().run().getLeft().failedStep())
           .containsExactly("a", "b", "c", "d");
+    }
+
+    @Test
+    @DisplayName("A step whose function throws is reported by its name, whichever method added it")
+    void throwingStepFunctionIsNamed() {
+      RuntimeException noStock = new IllegalStateException("no stock");
+      Function<Unit, VTask<String>> throwing =
+          _ -> {
+            throw noStock;
+          };
+
+      List<Saga<String>> sagas =
+          List.of(
+              SagaBuilder.start().step("a", throwing, _ -> {}).build(),
+              SagaBuilder.start()
+                  .stepAsync("b", throwing, _ -> VTask.succeed(Unit.INSTANCE))
+                  .build(),
+              SagaBuilder.start().stepNoCompensation("c", throwing).build());
+
+      assertThat(sagas)
+          .extracting(saga -> saga.runSafe().run().getLeft())
+          .extracting(SagaError::failedStep, SagaError::originalError)
+          .containsExactly(tuple("a", noStock), tuple("b", noStock), tuple("c", noStock));
+    }
+
+    @Test
+    @DisplayName("A step whose function returns null is reported by its name")
+    void nullFromStepFunctionIsNamed() {
+      Function<String, VTask<String>> returnsNull = _ -> null;
+      Saga<String> saga =
+          SagaBuilder.start()
+              .step("charge", VTask.of(() -> "paid"), _ -> {})
+              .step("reserve", returnsNull, _ -> {})
+              .build();
+
+      SagaError error = saga.runSafe().run().getLeft();
+
+      assertThat(error.failedStep()).isEqualTo("reserve");
+      assertThat(error.originalError())
+          .isInstanceOf(NullPointerException.class)
+          .hasMessage("action must not return null");
+      assertThat(error.compensationResults())
+          .extracting(SagaError.CompensationResult::stepName)
+          .containsExactly("charge");
     }
 
     @Test

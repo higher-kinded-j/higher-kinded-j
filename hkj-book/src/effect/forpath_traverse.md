@@ -72,6 +72,20 @@ MaybePath<Kind<ListKind.Witness, Integer>> flat =
 // Result: Just([1, 10, 2, 20, 3, 30])
 ```
 
+## VResultPath: Return `allSucceed` from a Step {#vresultpath-allsucceed}
+
+A `VResultPath` comprehension has no `traverse`, `sequence` or `flatTraverse`, since those take `Kind` values. To call a path once for each element, return `VResultPath.allSucceed` from a `from` step:
+
+<!-- verify -->
+```java
+VResultPath<String, List<Integer>> reserved =
+    ForPath.from(Path.<String, List<String>>vresultRight(List.of("sku-1", "sku-2")))
+        .from(skus -> VResultPath.allSucceed(skus.stream().map(sku -> reserve(sku)).toList()))
+        .yield((skus, quantities) -> quantities);
+```
+
+It runs the calls at once, and the first `Left` cancels the rest. `allSucceedAccumulating` runs them all and keeps every typed error, though a call that throws fails it and cancels the rest.
+
 ~~~admonish example title="See Example Code"
 [ForTraverseComprehensionExample.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/basic/expression/ForTraverseComprehensionExample.java)
 ~~~

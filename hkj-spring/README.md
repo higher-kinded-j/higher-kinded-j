@@ -326,6 +326,7 @@ hkj-spring/
 │   ├── HkjDialect                      # Gives every template the expression objects
 │   ├── MaybeExpressions                # #maybe: isJust, isNothing, orNull, orElse
 │   ├── TryExpressions                  # #try: isSuccess, isFailure, value, message
+│   ├── ValidatedExpressions            # #validated: isValid, isInvalid, value, error
 │   └── HkjThymeleafAutoConfiguration   # Registers the dialect (hkj.thymeleaf.enabled)
 ├── starter/           # Dependency aggregator
 ├── example/           # Path handlers server example (Level 0)
@@ -456,11 +457,18 @@ public VTaskPath<User> getUser(@PathVariable String id) {
 
 The handler:
 1. Checks if return type is `VTaskPath`
-2. Calls `VTask.runAsync()` to execute on a virtual thread
+2. Runs the task on a virtual thread, with the request's registered `ScopedValue` keys and thread-locals there
 3. Wraps result in a Spring `DeferredResult` with configurable timeout
 4. On success: writes JSON with HTTP 200
 5. On failure: writes error JSON with configured status code
 6. On timeout: writes HTTP 504 and interrupts the task, without waiting for it to stop
+
+`RequestContext` and `SecurityContext`, in `org.higherkindedj.hkt.context`, register their keys, so a
+servlet filter that binds them reaches the path. Register a key of your own with
+`ContextPropagation.register`. A `ThreadLocal`, such as the logging MDC, crosses only once it is
+registered with `ContextPropagation.registerThreadLocal`. For the MDC, declare a `@Bean` that returns
+`ContextPropagation.registerThreadLocal(MDC::getCopyOfContextMap, MDC::setContextMap, MDC::clear)`,
+and Spring closes the registration with the application context.
 
 ### Virtual Thread SSE Streaming with VStreamPath
 
@@ -474,7 +482,7 @@ public VStreamPath<User> streamUsers() {
 
 The handler:
 1. Checks if return type is `VStreamPath`
-2. Runs the stream on a virtual thread
+2. Runs the stream on a virtual thread, with the request's registered `ScopedValue` keys and thread-locals there
 3. Emits each element as an SSE `data:` event with JSON payload
 4. Sends a completion or error event when the stream ends
 
@@ -600,7 +608,7 @@ class UserControllerTest {
 
 ## Requirements
 
-- Java 25, the release Higher-Kinded-J is built on today
+- Java 25 or later, with no preview flag
 - Spring Boot 4.1.0+
 - For `hkj-spring-boot-openapi` only: springdoc-openapi, built and tested on 3.2.0 with Spring Boot 4.1 today
 - For `hkj-spring-boot-thymeleaf` only: Thymeleaf's Spring integration, through `spring-boot-starter-thymeleaf`

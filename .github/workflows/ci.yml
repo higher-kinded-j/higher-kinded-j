@@ -29,13 +29,16 @@ jobs:
       - name: Check British spelling in prose
         run: node .github/scripts/british-spelling-check.cjs
 
-      # 3. Set up the specified JDK version (Java 25, which the build requires)
+      # 3. Set up the specified JDK version (Java 25, which the build requires). check-latest
+      #    takes the newest JDK 25 update, where the default is whichever one the runner image
+      #    has cached.
       - name: Set up JDK 25
         if: ${{ !cancelled() }}
         uses: actions/setup-java@v6
         with:
           java-version: '25'
           distribution: 'temurin' # Or 'zulu', 'adopt', etc.
+          check-latest: true
 
       # 4. Grant execute permissions to the Gradle wrapper script
       - name: Grant execute permission for gradlew

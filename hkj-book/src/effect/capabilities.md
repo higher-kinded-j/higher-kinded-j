@@ -516,6 +516,11 @@ With the build plugin, the HKJ checker's `discarded-effect` check stops the
 build here: "This IOPath is built but never used: it describes work that has not
 run." A call such as `ref.set(7)`, which builds a `VTask`, draws the same error.
 
+An expression-bodied `void` lambda or method reference whose target interface
+declares no `throws` clause, such as `ids.forEach(ref::set)`, drops the effect
+in the same way. When the dropped effect is an anonymous `VTask`, the message
+names its interface or superclass.
+
 The usual fix is to make the work part of the Path you return, so it runs when
 that Path runs:
 
@@ -534,8 +539,9 @@ Path.ioRunnable(() -> log.info("Order placed")).unsafeRun();  // logged now
 ```
 
 Assigning the Path to a variable also quiets the check, but the work still
-waits for something to run it. So does `run()` on an `IOPath` or a
-`VTaskPath`, which returns the underlying `IO` or `VTask` without running it.
+waits for something to run it. So does `run()` on an `IOPath`, which returns
+the underlying `IO` without running it.
+
 Each deferred Path runs this way:
 
 | Path | Runs with |
@@ -560,6 +566,21 @@ the `GenericPath` it returns holds an `IO` that has not run:
 
 An eager Path dropped the same way has already done its work and loses only its
 result, so the check leaves it alone.
+
+The checker cannot tell from a signature alone whether a method runs, reads or
+builds a task. Its type-based heuristic skips calls whose declared return type
+is a type parameter of the enclosing class or interface, such as `VTask.run()`,
+`VTask.execute()`, `Effectful.unsafeRun()`, `CompletableFuture.join()`,
+`Supplier.get()` or `Function.apply()`. Because it checks only declared return
+types, a `Supplier.get()` or `Function.apply()` call can still construct a task
+and go unreported. By contrast, `VTaskPath.run()` directly declares `VTask` as
+its return type, so dropping its result is still detected. A test helper of your
+own that takes a `Runnable`, such as `assertRefused(() -> ref.set(null))`, is
+reported, because the check cannot tell it from `CompletableFuture.runAsync`.
+Have the helper take a functional interface whose method declares
+`throws Throwable`, as AssertJ's `assertThatThrownBy` does via
+`ThrowingCallable`, or put `@SuppressWarnings("discarded-effect")` on the
+enclosing test method.
 
 ---
 

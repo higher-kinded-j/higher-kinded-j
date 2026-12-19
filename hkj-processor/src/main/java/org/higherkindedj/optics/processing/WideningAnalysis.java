@@ -681,6 +681,12 @@ public final class WideningAnalysis {
    * return, which javac captures: a {@code List<? extends Number>} would come back as a {@code
    * List<CAP#1>} that the step's cast does not take.
    *
+   * <p>The lens names them as well where the component's own type arguments include a wildcard, as
+   * in {@code List<? extends Number>}. JDK 27's javac keeps the capture in the lens's type, so the
+   * path would be a {@code FocusPath<Person, List<CAP#1>>}, which neither a step's cast to the
+   * container as written nor a return type that names the wildcard takes; earlier javac releases
+   * took both.
+   *
    * <p>The lens names them too where a nullable type variable sits inside the component's type, as
    * in {@code List<@Nullable T>} ({@link NullableAnnotations#hasNullableTypeVariableInside}). A
    * nullness checker that infers the lens from its read alone, as NullAway does, reads that
@@ -707,7 +713,8 @@ public final class WideningAnalysis {
     CodeBlock lens =
         !steps.isEmpty()
                 && (AccessorFunction.overloaded(elements, types, record, name, targetPackage)
-                    || NullableAnnotations.hasNullableTypeVariableInside(component.asType()))
+                    || NullableAnnotations.hasNullableTypeVariableInside(component.asType())
+                    || hasWildcardArgument(component.asType()))
             ? CodeBlock.of(
                 "$T.<$T, $T>of",
                 Lens.class,
@@ -722,6 +729,14 @@ public final class WideningAnalysis {
         recordTypeName,
         ProcessorUtils.rebuildArguments(record, name),
         name);
+  }
+
+  /** Whether a wildcard is one of a declared type's own type arguments. */
+  private static boolean hasWildcardArgument(TypeMirror type) {
+    return type.getKind() == TypeKind.DECLARED
+        && ((DeclaredType) type)
+            .getTypeArguments().stream()
+                .anyMatch(argument -> argument.getKind() == TypeKind.WILDCARD);
   }
 
   /**

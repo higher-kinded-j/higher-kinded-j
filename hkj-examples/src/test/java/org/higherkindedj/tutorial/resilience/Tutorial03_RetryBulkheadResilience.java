@@ -51,7 +51,7 @@ import org.junit.jupiter.api.Test;
  *   <li>ResilienceBuilder composes multiple patterns in the correct order
  * </ul>
  *
- * <p>Requirements: Java 25+ (virtual threads and structured concurrency)
+ * <p>Requirements: Java 25 or later
  *
  * <p>Replace each {@code answerRequired()} call with the correct code to make the tests pass.
  */

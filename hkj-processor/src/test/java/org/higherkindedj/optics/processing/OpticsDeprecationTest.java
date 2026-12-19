@@ -18,10 +18,15 @@ import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import javax.annotation.processing.Processor;
 import javax.tools.Diagnostic;
 import javax.tools.JavaFileObject;
+import org.higherkindedj.optics.processing.effect.EffectAlgebraProcessor;
+import org.higherkindedj.optics.processing.effect.PathProcessor;
+import org.higherkindedj.optics.processing.effect.PathSourceProcessor;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.io.TempDir;
@@ -81,7 +86,8 @@ class OpticsDeprecationTest {
           new Generator("Setters", SetterProcessor::new, "GenerateSetters"),
           new Generator("Folds", FoldProcessor::new, "GenerateFolds"),
           new Generator("Traversals", TraversalProcessor::new, "GenerateTraversals"),
-          new Generator("Focus", FocusProcessor::new, "GenerateFocus"));
+          new Generator("Focus", FocusProcessor::new, "GenerateFocus"),
+          new Generator("Assembly", AssemblyProcessor::new, "GenerateAssembly"));
 
   /** How a row's name says which legacy mark it carries; {@code @Deprecated} says nothing. */
   private static String legacyLabel(String legacy) {
@@ -281,8 +287,247 @@ class OpticsDeprecationTest {
       return Stream.of(shape.fromAJar(), shape.alongside());
     }
 
+    /**
+     * A source of {@code com.example} with the legacy mark on {@code element} where that is the one
+     * named, importing what the effect annotations' fixtures name.
+     */
+    private static String effectSource(String legacyOn, String source) {
+      return """
+          package com.example;
+
+          import java.util.Optional;
+          import java.util.function.Function;
+          import org.higherkindedj.hkt.TypeArity;
+          import org.higherkindedj.hkt.Unit;
+          import org.higherkindedj.hkt.WitnessArity;
+          import org.higherkindedj.hkt.effect.annotation.*;
+
+          """
+          + source.replace("<" + legacyOn + ">", "LEGACY").replaceAll("<[a-z ]+>", "");
+    }
+
+    private static Stream<Shape> effects(
+        String label, Supplier<Processor> processor, List<String> elements, String... sources) {
+      return elements.stream()
+          .map(
+              legacyOn ->
+                  new Shape(
+                      label + legacyOn,
+                      processor,
+                      false,
+                      IntStream.range(0, sources.length / 2)
+                          .boxed()
+                          .collect(
+                              Collectors.toUnmodifiableMap(
+                                  at -> "com.example." + sources[2 * at],
+                                  at -> effectSource(legacyOn, sources[2 * at + 1]))),
+                      Map.of()));
+    }
+
+    private static Stream<Shape> bridges() {
+      return effects(
+          "Path bridge over a deprecated ",
+          PathProcessor::new,
+          List.of(
+              "interface",
+              "method",
+              "return type",
+              "parameter type",
+              "thrown type",
+              "bound of the interface",
+              "bound of the method",
+              "type argument of a generic base"),
+          "Found",
+          "<return type>\npublic record Found() {}\n",
+          "Key",
+          "<parameter type>\npublic record Key() {}\n",
+          "Refused",
+          "<thrown type>\npublic class Refused extends RuntimeException {}\n",
+          "Region",
+          "<bound of the interface>\npublic interface Region {}\n",
+          "Shape",
+          "<bound of the method>\npublic interface Shape {}\n",
+          "Item",
+          "<type argument of a generic base>\npublic record Item() {}\n",
+          "Base",
+          """
+          public interface Base<T> {
+            @PathVia
+            Optional<T> first();
+          }
+          """,
+          "Service",
+          """
+          <interface>
+          @GeneratePathBridge
+          public interface Service<R extends Region> extends Base<Item> {
+            @PathVia
+            Optional<Found> find(Key key) throws Refused;
+
+            @PathVia
+            <S extends Shape> Optional<S> shaped(S like);
+
+            <method>
+            @PathVia
+            Optional<String> named(R region);
+          }
+          """);
+    }
+
+    private static Stream<Shape> algebras() {
+      return effects(
+          "Effect algebra over a deprecated ",
+          EffectAlgebraProcessor::new,
+          List.of("algebra", "map method", "operation", "operation constructor", "component type"),
+          "Line",
+          "<component type>\npublic record Line() {}\n",
+          "Console",
+          """
+          <algebra>
+          @EffectAlgebra
+          public sealed interface Console<A> permits Console.Print {
+            <map method>
+            <B> Console<B> mapK(Function<? super A, ? extends B> f);
+
+            <operation>
+            record Print<A>(Line line, Function<Unit, A> k) implements Console<A> {
+              <operation constructor>
+              public Print {}
+
+              @Override
+              public <B> Console<B> mapK(Function<? super A, ? extends B> f) {
+                return new Print<>(line, k.andThen(f));
+              }
+            }
+          }
+          """);
+    }
+
+    private static Stream<Shape> pathSources() {
+      return effects(
+          "Path over a deprecated ",
+          PathSourceProcessor::new,
+          List.of("witness", "error type"),
+          "Trouble",
+          "<error type>\npublic record Trouble() {}\n",
+          "Marker",
+          "<witness>\npublic final class Marker implements WitnessArity<TypeArity.Unary> {}\n",
+          "Api",
+          """
+          @PathSource(
+              witness = Marker.class,
+              errorType = Trouble.class,
+              capability = PathSource.Capability.RECOVERABLE)
+          public interface Api<A> {}
+          """);
+    }
+
+    /**
+     * An error hierarchy over a context, each with a component of a class of its own, with the
+     * legacy mark on the one element named.
+     */
+    private static Map<String, String> envelope(String legacyOn) {
+      Function<String, String> mark = element -> element.equals(legacyOn) ? "LEGACY" : "";
+      return Map.of(
+          "com.example.Reason",
+          "package com.example;\n" + mark.apply("component type") + "\npublic record Reason() {}\n",
+          "com.example.Trace",
+          "package com.example;\n"
+              + mark.apply("context's component type")
+              + "\npublic record Trace() {}\n",
+          "com.example.FailureContext",
+          """
+          package com.example;
+
+          %s
+          public record FailureContext(Trace trace) {
+            %s
+            public FailureContext {}
+
+            %s
+            @Override
+            public Trace trace() {
+              return trace;
+            }
+          }
+          """
+              .formatted(
+                  mark.apply("context"),
+                  mark.apply("context constructor"),
+                  mark.apply("context accessor")),
+          "com.example.Failure",
+          """
+          package com.example;
+
+          import org.higherkindedj.hkt.error.ErrorEnvelope;
+          import org.higherkindedj.optics.annotations.GenerateErrorEnvelope;
+
+          %s
+          @GenerateErrorEnvelope
+          public sealed interface Failure {
+            ErrorEnvelope<FailureContext> envelope();
+
+            %s
+            record Declined(Reason reason, ErrorEnvelope<FailureContext> envelope)
+                implements Failure {
+              %s
+              public Declined {}
+
+              %s
+              @Override
+              public Reason reason() {
+                return reason;
+              }
+            }
+          }
+          """
+              .formatted(
+                  mark.apply("hierarchy"),
+                  mark.apply("variant"),
+                  mark.apply("variant constructor"),
+                  mark.apply("variant accessor")));
+    }
+
+    private static Stream<Shape> envelopes() {
+      return Stream.of(
+              "hierarchy",
+              "variant",
+              "variant constructor",
+              "variant accessor",
+              "component type",
+              "context",
+              "context constructor",
+              "context accessor",
+              "context's component type")
+          .map(
+              legacyOn ->
+                  new Shape(
+                      "Error envelope over a deprecated " + legacyOn,
+                      ErrorEnvelopeProcessor::new,
+                      false,
+                      envelope(legacyOn),
+                      Map.of()));
+    }
+
     static Stream<Shape> shapes() {
       return Stream.of(
+              bridges(),
+              envelopes(),
+              Stream.of(
+                  generated(
+                      "Assembly of a deprecated record",
+                      AssemblyProcessor::new,
+                      """
+                      package com.example;
+
+                      import org.higherkindedj.optics.annotations.GenerateAssembly;
+
+                      LEGACY
+                      @GenerateAssembly
+                      public record Basket(String name) {}
+                      """)),
+              algebras(),
+              pathSources(),
               Stream.of(
                   new Shape(
                       "Prisms over a deprecated permitted subtype",

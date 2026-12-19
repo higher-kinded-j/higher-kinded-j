@@ -15,9 +15,7 @@ import org.junit.jupiter.api.Test;
 class FreeSwitchExhaustivenessCheckerTest {
 
   private Compilation compile(JavaFileObject source) {
-    return javac()
-        .withOptions("-Xplugin:HKJChecker", "--enable-preview", "--release", "25")
-        .compile(source);
+    return javac().withOptions("-Xplugin:HKJChecker", "--release", "25").compile(source);
   }
 
   private static JavaFileObject src(String name, String body) {

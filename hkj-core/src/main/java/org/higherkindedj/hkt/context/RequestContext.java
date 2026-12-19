@@ -12,8 +12,10 @@ import org.higherkindedj.hkt.propagation.ContextPropagation;
  * Pre-defined {@link ScopedValue} instances for common HTTP request context values.
  *
  * <p>{@code RequestContext} provides a standard set of scoped values for request tracing,
- * correlation, localisation, multi-tenancy, and timing. These values propagate automatically to
- * child virtual threads forked within the same scope.
+ * correlation, localisation, multi-tenancy, and timing. Each key is registered with {@link
+ * ContextPropagation}, so the tasks that {@code Par} and {@code Scope} fork see it as the forking
+ * thread has it bound. A task on a thread of its own, such as one {@code runAsync} or {@code
+ * detachOnCancel} starts, finds it unbound.
  *
  * <p><b>Usage Example:</b>
  *

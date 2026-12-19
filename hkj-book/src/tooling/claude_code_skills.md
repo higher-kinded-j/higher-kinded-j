@@ -3,6 +3,7 @@
 ~~~admonish info title="What You'll Learn"
 - What Claude Code skills are and how they help with HKJ development
 - How to install skills into your project with one command
+- Which folder each coding agent reads skills from, and how to install into each
 - How to tell which release your installed skills describe
 - What each of the eight HKJ skills covers
 - How skills trigger automatically and how to invoke them directly
@@ -62,7 +63,7 @@ You need Claude Code installed in your development environment. Choose one:
 - **VS Code**: Install the Claude Code extension from the marketplace
 - **JetBrains**: Install the Claude Code plugin from the JetBrains marketplace
 
-Skills are project-level files that live in your repository's `.claude/skills/` directory. Once installed, they are available to anyone on the team who uses Claude Code with the project.
+Skills are project-level files that live in your repository's `.claude/skills/` directory. Once installed, they are available to anyone on the team who uses Claude Code with the project. Other coding agents read the same skills from other folders, which the build can install into too, as [Skills for Other Coding Agents](#other-agents) says.
 
 ---
 
@@ -106,6 +107,56 @@ To install them during every build instead, set `skills` in the plugin's `<confi
 </configuration>
 ```
 
+### Skills for Other Coding Agents {#other-agents}
+
+The skills use the open `SKILL.md` format, so other coding agents read them too, each from its own folders. Each agent's own documentation, linked here, is the authority, since these folders have moved between its releases:
+
+| Agent | Project folders it reads skills from |
+|-------|--------------------------------------|
+| [Claude Code](https://code.claude.com/docs/en/skills) | `.claude/skills` |
+| [GitHub Copilot](https://docs.github.com/en/copilot/concepts/customizations/agent-skills) | `.github/skills`, `.claude/skills` and `.agents/skills` |
+| [Cursor (Grok Build)](https://docs.grok.com/build/agents-window/skills), in its Agents Window | `.cursor/skills` and `.agents/skills`, and `.claude/skills` and `.codex/skills` for compatibility |
+| [Codex](https://learn.chatgpt.com/docs/build-skills) | `.agents/skills` |
+| [Gemini CLI](https://github.com/google-gemini/gemini-cli/blob/main/docs/cli/skills.md) | `.gemini/skills` and `.agents/skills` |
+| [Antigravity](https://antigravity.google/docs/skills) | `.agents/skills` |
+
+So the default, `.claude/skills`, reaches Claude Code, Copilot and Cursor, and `.agents/skills` reaches every agent here but Claude Code. A team that also uses Codex, Gemini CLI or Antigravity names both folders, and each gets its own copy, with its own stamp:
+
+```gradle
+hkj {
+    skills = true
+    skillsDirs = ['.claude/skills', '.agents/skills']   // listOf(...) in build.gradle.kts
+}
+```
+
+```xml
+<configuration>
+    <skills>true</skills>
+    <skillsDirs>
+        <skillsDir>.claude/skills</skillsDir>
+        <skillsDir>.agents/skills</skillsDir>
+    </skillsDirs>
+</configuration>
+```
+
+Copilot and Cursor read both folders, so they may list each HKJ skill twice. Each listed skill's description takes room in the agent's context, and a second copy doubles that. The default stays `.claude/skills` alone for that reason, and so that a build adds no second folder to a repository unless it asks. A team with no Claude Code user can name `.agents/skills` alone. A build that names other folders still checks `.claude/skills`, where an older plugin installed, and says when a copy there has fallen behind. Add `.claude/skills` back to `skillsDirs` to keep that copy current, or remove its `hkj-*` directories.
+
+In a Gradle multi-project build, each project installs into and reports on the folders its own `hkj` block names, so give every project that applies the plugin the same `skillsDirs`, as a convention plugin does. Maven installs into and reports on every folder any module names.
+
+### Telling an Agent Which Release to Write For {#agents-md}
+
+Codex, Copilot, Cursor and Antigravity read an `AGENTS.md` at the root of the project, and Gemini CLI does when its `context.fileName` setting names it. Claude Code reads it only when the project has no `CLAUDE.md` or `CLAUDE.local.md`, so a project with one imports it there, with a line `@AGENTS.md`. These lines tell an agent which release to write for, and where that release's documentation is:
+
+```markdown
+## Higher-Kinded-J
+
+This project uses Higher-Kinded-J (HKJ). Write for the HKJ release this build uses, not the newest one you know: the `version` in the `hkj` block or the plugin's `<configuration>` if set, else the HKJ plugin's version, or the `hkj-core` version in a build without the plugin.
+That release's documentation index is https://higher-kinded-j.github.io/vX.Y.Z/llms.txt, with the release in place of X.Y.Z. For a -SNAPSHOT version, use https://higher-kinded-j.github.io/latest/llms.txt, which follows the main branch.
+The hkj-* skills in .claude/skills or .agents/skills describe the release their .hkj-skills-version file names.
+```
+
+The plugins leave `AGENTS.md` to you: it is your file, and a plugin writing into it would have to merge with your edits.
+
 ### Manual Installation
 
 If you are not using either build plugin, copy skills directly from the repository:
@@ -121,13 +172,14 @@ rm -rf /tmp/hkj-skills
 
 ### Verifying Installation
 
-From the root of your build:
+From the root of your build, list the skills in each folder the build names:
 
 ```bash
-ls .claude/skills/hkj-*/SKILL.md
+ls .claude/skills/hkj-*/SKILL.md   # by default, or if skillsDirs names it
+ls .agents/skills/hkj-*/SKILL.md   # if skillsDirs names it
 ```
 
-This should list eight `SKILL.md` files. `.claude/skills/.hkj-skills-version` names the Higher-Kinded-J release they describe. The diagnostics task (`./gradlew hkjDiagnostics` or `mvn hkj:diagnostics`) reports whether `skills` is on.
+Each folder should hold eight `SKILL.md` files, and a `.hkj-skills-version` naming the Higher-Kinded-J release they describe. The diagnostics task (`./gradlew hkjDiagnostics` or `mvn hkj:diagnostics`) reports whether `skills` is on, and if it is, the folders it installs into.
 
 ---
 
@@ -180,7 +232,7 @@ Each skill provides condensed reference material optimised for Claude to use whe
 
 ## Updating Skills {#updating-skills}
 
-Skills are versioned with the build plugin. Each install writes a stamp, `.claude/skills/.hkj-skills-version`, naming the release the skills describe:
+Skills are versioned with the build plugin. Each install writes a stamp into each folder, such as `.claude/skills/.hkj-skills-version`, naming the release the skills describe:
 
 ```properties
 # The Higher-Kinded-J release the hkj-* skills in this directory describe.
@@ -188,7 +240,7 @@ Skills are versioned with the build plugin. Each install writes a stamp, `.claud
 version=0.6.0
 ```
 
-With `skills = true` in the Gradle extension, each build that runs a project's `classes` task, as `build` and `test` do, also installs whatever differs from the plugin's skills. With `<skills>true</skills>` in the Maven plugin's configuration, each build that compiles does. At the end of each build, the plugin reads the stamp and tells you when the skills are out of step: Gradle before its `BUILD SUCCESSFUL` line, Maven after its build summary. A build whose own install brought them up to date has nothing to say.
+With `skills = true` in the Gradle extension, each build that runs a project's `classes` task, as `build` and `test` do, also installs whatever differs from the plugin's skills. With `<skills>true</skills>` in the Maven plugin's configuration, each build that compiles does. At the end of each build, the plugin reads the stamp in each folder and tells you when the skills there are out of step: Gradle before its `BUILD SUCCESSFUL` line, Maven after its build summary. A build whose own install brought them up to date has nothing to say.
 
 | The plugin finds | It says |
 |------------------|---------|
@@ -210,19 +262,21 @@ The skills describe the plugin's own release, which is the library's too unless 
 
 ### Removing Copies in Modules {#copies-in-modules}
 
-The plugins install only at the root of the build, and never delete a copy anywhere else. An older plugin installed a copy into each module, and nothing updates those copies, so they drift from the release you build with. Claude Code reads a module's own skills while it works in that module, so a stale copy can mislead it. Each build names every copy stamped with another release or none, in any module an older plugin could have installed into. Gradle checks each module that applies the plugin. Maven checks every module of the reactor, since an older `mvn hkj:install-skills`, run over a reactor, ran in each. Install the skills at the root first, if it holds none, then list the copies from the root of your project:
+The plugins install only into the folders the build names from its root, and never delete a copy anywhere else. An older plugin installed a copy into each module, and nothing updates those copies, so they drift from the release you build with. Claude Code reads a module's own skills while it works in that module, so a stale copy can mislead it. Each build names every copy stamped with another release or none, in any module an older plugin could have installed into. Gradle checks each module that applies the plugin. Maven checks every module of the reactor, since an older `mvn hkj:install-skills`, run over a reactor, ran in each. Install the skills at the root first, if it holds none, then list the copies from the root of your project:
 
 ```bash
 find . -path ./.claude -prune -o -path '*/.claude/skills/hkj-*' -prune -print
 ```
 
-It also lists an included build's own copy, and any directory an install task writes to on purpose: keep those. Remove the rest, with `git rm -r` if you commit your skills.
+For another folder the build names, such as `.agents/skills`, put its name in place of `.claude/skills` and `.claude`.
+
+It also lists an included build's own copy, and any folder the build installs into on purpose, one that `skillsDirs` names inside a module or a task's `outputDir` points to: keep those. Remove the rest, with `git rm -r` if you commit your skills.
 
 ---
 
 ## Version Control
 
-The `.claude/skills/` directory should be committed to your repository. This ensures every team member gets the same skill set when they use Claude Code with the project, without needing to run the install task individually.
+Commit each folder the build installs into, `.claude/skills/` by default, to your repository. This ensures every team member gets the same skill set when they use Claude Code with the project, without needing to run the install task individually.
 
 Add to `.gitignore` only if your team prefers not to commit generated files. In that case, each developer runs the install task after cloning.
 
@@ -232,6 +286,7 @@ Add to `.gitignore` only if your team prefers not to commit generated files. In 
 * **Skills are project-level knowledge files** that teach Claude Code about HKJ's API and patterns
 * **Eight skills** cover the library's major domains, from basic Path selection to architecture guidance
 * **One command** installs all skills, once, at the root of the build: `./gradlew hkjInstallSkills` or `mvn hkj:install-skills`
+* **`skillsDirs` names the folders** the skills go into: add `.agents/skills` for Codex, Gemini CLI and Antigravity
 * **Skills trigger automatically** when your question matches a skill's domain keywords
 * **Direct invocation** via `/hkj-guide` etc. is available when you know which domain you need
 * **Skills update with the plugin** version, keeping guidance in sync with the library

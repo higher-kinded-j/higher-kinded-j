@@ -12,8 +12,8 @@ import org.higherkindedj.hkt.context.RequestContext;
  * Examples demonstrating RequestContext for distributed tracing patterns.
  *
  * <p>RequestContext provides pre-defined ScopedValue constants for common request-scoped data:
- * trace IDs, correlation IDs, locale, tenant ID, request time, and deadlines. These values
- * automatically propagate to child virtual threads.
+ * trace IDs, correlation IDs, locale, tenant ID, request time, and deadlines. The tasks that {@code
+ * Par} and {@code Scope} fork see them too.
  *
  * <p>This example demonstrates:
  *

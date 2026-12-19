@@ -18,6 +18,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import org.higherkindedj.hkt.propagation.ContextPropagation;
 import org.higherkindedj.hkt.trymonad.Try;
 import org.higherkindedj.hkt.vtask.Par;
 import org.higherkindedj.hkt.vtask.Scope;
@@ -69,6 +70,22 @@ class StructuredScopeEngineTest {
       String result = ScopedValue.where(UNREGISTERED, "bound").call(seen::run);
 
       assertThat(result).isEqualTo("bound");
+    }
+
+    @Test
+    @DisplayName("a fork holds a registered thread-local's value, which the JDK does not pass on")
+    void forkHoldsARegisteredThreadLocal() {
+      ThreadLocal<String> local = new ThreadLocal<>();
+      try (ContextPropagation.Registration _ = ContextPropagation.registerThreadLocal(local)) {
+        VTask<String> seen =
+            Par.map2(VTask.of(() -> "" + local.get()), VTask.succeed(1), (s, _) -> s);
+        local.set("held");
+        try {
+          assertThat(seen.run()).isEqualTo("held");
+        } finally {
+          local.remove();
+        }
+      }
     }
 
     @Test

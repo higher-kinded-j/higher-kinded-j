@@ -12,7 +12,7 @@ A request enters your system and begins its journey through layers of services, 
 
 That small fire is the context you propagate: trace IDs, correlation identifiers, locale preferences, timing information. It may seem like overhead, but when a production incident strikes at 3 AM, that carefully preserved context is the difference between a five-minute diagnosis and a five-hour nightmare.
 
-`RequestContext` provides pre-built patterns for the most common request-scoped values, designed to integrate seamlessly with virtual threads and structured concurrency.
+`RequestContext` provides pre-built patterns for the most common request-scoped values. [`Par`](../monads/vtask_monad.md#parallel-composition-with-par) and [`Scope`](../monads/vtask_scope.md) run tasks at the same time on virtual threads, and the tasks they fork see these values too. [Integration with VTask and Scope](#integration-with-vtask-and-scope) says which threads do not.
 
 ~~~admonish info title="What You'll Learn"
 - Defining and using standard request context values
@@ -31,51 +31,18 @@ That small fire is the context you propagate: trace IDs, correlation identifiers
 
 ## The RequestContext Utility Class
 
-`RequestContext` is a utility class providing pre-defined `ScopedValue` instances for common request metadata:
+`RequestContext`, in `org.higherkindedj.hkt.context`, is a utility class providing pre-defined `ScopedValue` instances for common request metadata:
 
-```java
-public final class RequestContext {
-    private RequestContext() {}  // Utility class -- no instantiation
+| Key | Type | Holds |
+|---|---|---|
+| `TRACE_ID` | `String` | The request's unique id, made at the edge and passed to every service it reaches |
+| `CORRELATION_ID` | `String` | An id shared by the requests of one user action or business transaction |
+| `LOCALE` | `Locale` | The user's locale, for dates, numbers and messages |
+| `TENANT_ID` | `String` | The tenant whose data and configuration to use |
+| `REQUEST_TIME` | `Instant` | When the request was received |
+| `DEADLINE` | `Instant` | When the request must be done, so an operation can check it and fail fast |
 
-    /**
-     * Unique identifier for distributed tracing.
-     * Typically generated at the edge (API gateway, load balancer)
-     * and propagated through all downstream services.
-     */
-    public static final ScopedValue<String> TRACE_ID = ScopedValue.newInstance();
-
-    /**
-     * Correlation ID linking related requests.
-     * Used to group requests that are part of the same user action
-     * or business transaction, even across separate trace trees.
-     */
-    public static final ScopedValue<String> CORRELATION_ID = ScopedValue.newInstance();
-
-    /**
-     * User's preferred locale for response formatting.
-     * Influences date formats, number formats, and message translations.
-     */
-    public static final ScopedValue<Locale> LOCALE = ScopedValue.newInstance();
-
-    /**
-     * Tenant identifier for multi-tenant applications.
-     * Determines which tenant's data and configuration to use.
-     */
-    public static final ScopedValue<String> TENANT_ID = ScopedValue.newInstance();
-
-    /**
-     * Timestamp when the request was received.
-     * Useful for timeout calculations, audit logging, and latency measurement.
-     */
-    public static final ScopedValue<Instant> REQUEST_TIME = ScopedValue.newInstance();
-
-    /**
-     * Request deadline for timeout propagation.
-     * Operations should check this and fail fast if deadline has passed.
-     */
-    public static final ScopedValue<Instant> DEADLINE = ScopedValue.newInstance();
-}
-```
+It has helpers too. `generateTraceId()` and `generateTimestampedTraceId()` make a trace id, and `isDeadlineExceeded()` checks the deadline. `getTraceIdOrDefault(fallback)`, `getLocaleOrDefault(fallback)` and `getTenantIdOrDefault(fallback)` read a key that may be unbound.
 
 ~~~admonish tip title="Design Rationale: Utility Class"
 `RequestContext` uses static `ScopedValue` fields rather than bundling values in a record. This design provides:
@@ -161,8 +128,8 @@ public class RequestHandler {
     }
 
     private Response processRequest(HttpRequest request) {
-        // All code in this scope has access to request context
-        // including any virtual threads forked from here
+        // All code on this thread has access to request context,
+        // and so do the tasks that Par and Scope fork from it
         return router.route(request);
     }
 }
@@ -242,7 +209,7 @@ public class ExternalServiceClient {
 │   │                                                             │    │
 │   │   ┌──────────────┐    ┌──────────────┐                      │    │
 │   │   │ Validate     │    │ Calculate    │   (forked tasks      │    │
-│   │   │ TRACE_ID=abc │    │ TRACE_ID=abc │    inherit context)  │    │
+│   │   │ TRACE_ID=abc │    │ TRACE_ID=abc │    see these keys)   │    │
 │   │   └──────────────┘    └──────────────┘                      │    │
 │   │                                                             │    │
 │   └─────────────────────┬───────────────────────────────────────┘    │
@@ -731,7 +698,7 @@ void callLegacyService() throws Exception {
 ```
 
 ~~~admonish warning title="MDC Bridge Limitations"
-The MDC bridge only works within the thread where it's called. Virtual threads forked after the bridge call won't have MDC values; they'll need their own bridge call. For new code, prefer `ContextLogger` which reads directly from `ScopedValue`.
+The MDC bridge only works within the thread where it's called. A task that `Par` or `Scope` forks inside the bridge call holds the bridge's MDC values only if the MDC is registered, as [A thread-local of your own](../monads/context_scoped.md#a-thread-local-of-your-own) shows. Any other thread needs its own bridge call. For new code, prefer `ContextLogger` which reads directly from `ScopedValue`.
 ~~~
 
 ---
@@ -799,9 +766,9 @@ public class OrderController {
 
 ---
 
-## Integration with VTask and Scope
+## Integration with VTask and Scope {#integration-with-vtask-and-scope}
 
-Request context propagates automatically to forked virtual threads:
+`RequestContext` registers its keys, so each task a `Scope` forks sees the request's trace id:
 
 <!-- verify -->
 ```java
@@ -811,7 +778,7 @@ public class ForkingOrderService {
     public Order create(OrderRequest request) {
         log.info("Starting order creation");
 
-        // Context propagates to all forked tasks
+        // Each forked task sees the keys bound on this thread
         return Scope.<OrderComponent>allSucceed()
             .fork(() -> {
                 log.info("Validating inventory");  // Has trace ID
@@ -834,6 +801,43 @@ public class ForkingOrderService {
     }
 }
 ```
+
+What an operator's work sees of the request depends on the thread the work runs on. An `IOPath`, a `VTaskPath` or a `VResultPath` does nothing until it runs, so what matters is the thread that runs it, not the one that builds it:
+
+| The work runs on | Operators | It sees |
+|---|---|---|
+| The thread that runs the path | `withRetry`, `withBulkhead`, `withTimeout` and `withCircuitBreaker`, on an `IOPath`, a `VTaskPath` or a `VResultPath` | Every binding on that thread, and its `ThreadLocal`s, such as the logging MDC |
+| A virtual thread that `Par` or `Scope` forks from it | `zipWith`, `zipWith3`, `parZipWith` and `race` on a `VTaskPath`; `parZipWith` and `race` on an `IOPath`; `ForPath.par` over `VTaskPath`s or `VResultPath`s, at the start of a comprehension or later in it; `VResultPath.allSucceed`, `allSucceedAccumulating` and `firstSuccess`; `PathOps.sequenceVTaskPar`, `traverseVTaskPar`, `raceVTask`, `parSequenceIO`, `parZip3`, `parZip4` and `raceIO` | That thread's bindings of [registered keys](../monads/context_scoped.md#a-key-of-your-own), and its values of [registered thread-locals](../monads/context_scoped.md#a-thread-local-of-your-own) |
+| A thread that nothing carries the request to | `runAsync`; `detachOnCancel`; `CompletableFuturePath.supplyAsync` without an executor, and `supplyAsyncWithRetry` | No binding, and no plain `ThreadLocal`, registered or not |
+
+Three cases differ from the table:
+
+- **A race of one path.** Given a single path, `raceVTask` and `raceIO` return it as it is, so it runs on the thread that runs the race and sees what that thread sees.
+- **A supplier given an executor.** `supplyAsync` runs it wherever that executor does.
+- **The opt-in engine.** With the [`hkj-structured-jdk25` module](../tooling/preview_engine.md), `Par` and `Scope` fork through the JDK's own scope. A fork there sees every binding of the forking thread, registered or not. Of its `ThreadLocal`s, it holds the registered ones, as on the default engine.
+
+On a thread of the last kind, `TRACE_ID.get()` throws a `NoSuchElementException`. Code that asks `isBound()` first, as `ContextLogger` and `ExternalServiceClient` do, leaves the trace id out and reports nothing.
+
+[Which threads see a binding](../monads/context_scoped.md#which-threads-see-a-binding) lists the operators of `VTask`, `Scope` and `VStreamPar`. A `VStreamPath`'s parallel operators run through `VStreamPar`.
+
+### A controller that returns a path {#a-controller-that-returns-a-path}
+
+Spring runs a controller method on the request's thread, so the method sees what [a servlet filter](context_security.md#establishing-security-context) bound. When the method returns a `VTaskPath` or a `VStreamPath`, the [Spring Boot starter](../spring/spring_boot_integration.md#the-requests-context) runs it on a thread of its own, and carries the registered keys onto that thread. So the path reads the request's trace id there:
+
+<!-- verify -->
+```java
+@GetMapping("/orders/{id}")
+VTaskPath<Order> order(@PathVariable String id) {
+    // The steps of find read the trace id the filter bound
+    return orderService.find(id);
+}
+```
+
+[Register a key of your own](../monads/context_scoped.md#a-key-of-your-own), and the starter carries it too. It carries a `ThreadLocal` only once it is registered, as [A thread-local of your own](../monads/context_scoped.md#a-thread-local-of-your-own) shows, so the logging MDC is empty in the path until then. Register the MDC in a bean, as [The Request's Context](../spring/spring_boot_integration.md#the-requests-context) does, or fill it from the keys inside a step, as [Bridging to SLF4J MDC](#bridging-to-slf4j-mdc) shows.
+
+The starter runs a returned `IOPath` on the request's thread, where every binding and `ThreadLocal` is in place.
+
+An operator in the last row of the table still loses the request inside a returned path, and so do a `VStreamPath`'s `parEvalMapUnordered` and a `VStreamPar.merge`. Read the key, or the MDC's values, in an earlier step, then bind or set them again in the work you give the operator, as [Onto a thread that sees none](../monads/context_scoped.md#onto-a-thread-that-sees-none) shows.
 
 ---
 

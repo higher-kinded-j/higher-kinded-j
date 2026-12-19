@@ -134,12 +134,7 @@ final class DefaultVTaskPath<A> implements VTaskPath<A> {
     @SuppressWarnings("unchecked")
     VTaskPath<B> typedOther = (VTaskPath<B>) otherVTask;
 
-    return new DefaultVTaskPath<>(
-        Par.map2(
-            this.run(),
-            typedOther.run(),
-            (a, b) ->
-                Objects.requireNonNull(combiner.apply(a, b), "combiner must not return null")));
+    return new DefaultVTaskPath<>(Par.map2(this.run(), typedOther.run(), combiner));
   }
 
   @Override
@@ -151,11 +146,7 @@ final class DefaultVTaskPath<A> implements VTaskPath<A> {
     Objects.requireNonNull(third, "third must not be null");
     Objects.requireNonNull(combiner, "combiner must not be null");
 
-    // Adapt the combiner to match Par.map3's invariant signature
-    Function3<A, B, C, D> adaptedCombiner =
-        (a, b, c) ->
-            Objects.requireNonNull(combiner.apply(a, b, c), "combiner must not return null");
-    return new DefaultVTaskPath<>(Par.map3(this.run(), second.run(), third.run(), adaptedCombiner));
+    return new DefaultVTaskPath<>(Par.map3(this.run(), second.run(), third.run(), combiner));
   }
 
   // ===== Chainable implementation =====

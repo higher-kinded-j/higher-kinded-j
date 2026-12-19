@@ -161,13 +161,16 @@ class GeneratorRegistryLoadTest {
                 + " does not link against this hkj-processor")
         .contains("Update the plugin to a release built for this hkj-processor")
         .contains("override the generateModifyF form that takes a GenerationContext instead")
-        .contains("The JVM reported: java.lang.IncompatibleClassChangeError: class")
+        // JDK 25 lets the linkage error out as it is; later JDKs wrap it in a
+        // ServiceConfigurationError that names it as the cause.
+        .contains("The JVM reported: ")
+        .contains("java.lang.IncompatibleClassChangeError: class")
         .contains("plugin.OldOptionalGenerator overrides final method");
     assertThat(messager.errors.getLast())
         .contains("or a class it names is missing, does not link or is not a TraversableGenerator")
         .contains("Add the jar holding any class the plugin is missing")
         .doesNotContain("GenerationContext")
-        .endsWith("Provider plugin.Missing not found");
+        .contains("Provider plugin.Missing not found");
     // The plugins on the test's own processor path, the built-in OptionalGenerator among them.
     assertThat(loaded)
         .extracting(generator -> generator.getClass().getSimpleName())
@@ -239,8 +242,17 @@ class GeneratorRegistryLoadTest {
    * IOException} with {@code message}, as a plugin's does where a file it reads cannot be read.
    */
   private static byte[] ioFailingGenerator(String name, String superName, String message) {
+    return failingGenerator(name, superName, "java.io.IOException", message);
+  }
+
+  /**
+   * A class file for {@code name}, extending {@code superName}, whose constructor throws a {@code
+   * failureType} with {@code message}.
+   */
+  private static byte[] failingGenerator(
+      String name, String superName, String failureType, String message) {
     ClassDesc superclass = ClassDesc.of(superName);
-    ClassDesc failure = ClassDesc.of("java.io.IOException");
+    ClassDesc failure = ClassDesc.of(failureType);
     return ClassFile.of()
         .build(
             ClassDesc.of(name),
@@ -319,6 +331,32 @@ class GeneratorRegistryLoadTest {
   }
 
   @Test
+  @DisplayName("reports a constructor's linkage error as a plugin that does not link")
+  void reportsAConstructorsLinkageErrorAsNotLinking(@TempDir Path dir) throws IOException {
+    // ServiceLoader hands a constructor's error on as the cause of its own, so the plugin is told
+    // apart from one whose constructor threw something else by what the cause is.
+    Map<String, byte[]> classes = new LinkedHashMap<>();
+    classes.put(
+        "plugin.Stale",
+        failingGenerator(
+            "plugin.Stale",
+            OPTIONAL_GENERATOR,
+            "java.lang.IncompatibleClassChangeError",
+            "a method it calls has changed"));
+    RecordingMessager messager = new RecordingMessager();
+
+    try (URLClassLoader loader = plugins(dir, classes)) {
+      GeneratorRegistry.load(compilation(), loader, messager);
+    }
+
+    assertThat(messager.errors)
+        .singleElement()
+        .asString()
+        .contains("It does not link against this hkj-processor")
+        .contains("java.lang.IncompatibleClassChangeError: a method it calls has changed");
+  }
+
+  @Test
   @DisplayName("is reported once where two fail alike, and the plugins after them still load")
   void pluginsThatFailAlikeAreReportedOnceAndTheRestLoad(@TempDir Path dir) throws IOException {
     // Both extend a class the path lacks, so the JVM reports the same missing class for each.
@@ -340,9 +378,9 @@ class GeneratorRegistryLoadTest {
         .asString()
         .contains("a class it names is missing")
         // The JVM raised it, not the plugin, so no frame of the plugin's follows.
-        .endsWith(
-            "java.lang.NoClassDefFoundError: com/lib/LibBase, caused by"
-                + " java.lang.ClassNotFoundException: com.lib.LibBase");
+        // JDK 25 reports the NoClassDefFoundError as the JVM raised it; later JDKs wrap it in a
+        // ServiceConfigurationError that names the plugin, with the missing class as its cause.
+        .endsWith("java.lang.ClassNotFoundException: com.lib.LibBase");
     assertThat(loaded)
         .extracting(generator -> generator.getClass().getSimpleName())
         .contains("GoodOptionalGenerator");

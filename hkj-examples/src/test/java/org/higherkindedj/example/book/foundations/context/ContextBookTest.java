@@ -28,6 +28,7 @@ import org.higherkindedj.hkt.context.RequestContext;
 import org.higherkindedj.hkt.effect.Path;
 import org.higherkindedj.hkt.instances.Instances;
 import org.higherkindedj.hkt.maybe.Maybe;
+import org.higherkindedj.hkt.propagation.ContextPropagation;
 import org.higherkindedj.hkt.resilience.CircuitBreaker;
 import org.higherkindedj.hkt.resilience.Resilience;
 import org.higherkindedj.hkt.trymonad.Try;
@@ -42,6 +43,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import org.slf4j.MDC;
 
 /** Holds the claims the Context page makes about reading, binding and forking. */
 @DisplayName("Context: a computation that reads a ScopedValue when it runs")
@@ -116,6 +118,47 @@ class ContextBookTest {
     }
 
     @Test
+    @DisplayName(
+        "a fork holds a registered ThreadLocal's value, and one nobody registered is empty")
+    void aForkHoldsARegisteredThreadLocal() {
+      ContextBook.AUDIT_USER.set("ada");
+      ContextBook.AUDIT_REASON.set("refund");
+      try {
+        assertThat(ContextBook.holdInAFork(ContextBook.AUDIT_USER).runSafe())
+            .isEqualTo(Try.success("ada"));
+        assertThat(ContextBook.holdInAFork(ContextBook.AUDIT_REASON).runSafe())
+            .isEqualTo(Try.success("nothing"));
+      } finally {
+        ContextBook.AUDIT_USER.remove();
+        ContextBook.AUDIT_REASON.remove();
+      }
+    }
+
+    @Test
+    @DisplayName("registered as the page shows, the logging MDC reaches a fork")
+    void theMdcRegisteredReachesAFork() {
+      // ANCHOR: mdc_in_forks
+      // Forks carry the MDC from now on, until mdcInForks is closed
+      ContextPropagation.Registration mdcInForks =
+          ContextPropagation.registerThreadLocal(
+              MDC::getCopyOfContextMap, MDC::setContextMap, MDC::clear);
+      // ANCHOR_END: mdc_in_forks
+      try {
+        MDC.put("traceId", "req-7");
+        VTask<String> traceIdInAFork =
+            Par.map2(
+                VTask.of(() -> "" + MDC.get("traceId")),
+                VTask.succeed("held in a fork"),
+                (traceId, where) -> traceId);
+
+        assertThat(traceIdInAFork.run()).isEqualTo("req-7");
+      } finally {
+        mdcInForks.close();
+        MDC.clear();
+      }
+    }
+
+    @Test
     @DisplayName("a binding made while building a task has ended before the task runs")
     void bindAroundTheRun() {
       assertThat(
@@ -161,6 +204,7 @@ class ContextBookTest {
       return Stream.of(
           Arguments.of("Par.map2", Par.map2(READ, READ, (a, b) -> a)),
           Arguments.of("Par.map3", Par.map3(READ, READ, READ, (a, b, c) -> a)),
+          Arguments.of("Par.map4", Par.map4(READ, READ, READ, READ, (a, b, c, d) -> a)),
           Arguments.of("Par.zip", Par.zip(READ, READ)),
           Arguments.of("Par.zip3", Par.zip3(READ, READ, READ)),
           Arguments.of("Par.all", Par.all(List.of(READ, READ))),

@@ -50,6 +50,7 @@ The `hkj-benchmarks` module's benchmark classes cover every major type in the li
 | `VStreamBenchmark` | `VStream<A>` | Pull-based stream construction, combinator pipelines, parallel ops, chunking, Java Stream comparison |
 | `VTaskParBenchmark` | `Par` combinators | Parallel zip, all, race and traverse, each task on a virtual thread |
 | `ScopeBenchmark` | `Scope`, `Resource` | Scope joiner strategies (allSucceed, anySucceed, accumulating), Resource bracket overhead |
+| `ContextPropagationBenchmark` | `ContextPropagation` | What a fork pays to carry a registered key or thread-local, against carrying nothing |
 
 ### Effect Path Wrappers
 
@@ -361,6 +362,8 @@ The `releaseReadiness` task is a single-command quality gate that runs the build
 | 7 | `:hkj-processor:pitest` (full) | Mutation testing with STRONGER mutators | Slowest |
 
 If any step fails, the build stops immediately. All seven must pass before a release.
+
+The **Pre-release checks** workflow runs the gate on GitHub. Its weekly run on `main` leaves out step 7. A manual run includes it when the mutation tests box is ticked, as the run before a release does.
 
 - **Step 1** lists each American spelling it finds. `node .github/scripts/british-spelling-check.cjs --fix` rewrites them.
 - **Step 3** refuses to start while a golden file has uncommitted changes, since it regenerates every golden file and would overwrite them. When it fails after regenerating, the regenerated files are left in place to review and commit.

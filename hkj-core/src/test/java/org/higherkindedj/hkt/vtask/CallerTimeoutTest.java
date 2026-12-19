@@ -222,11 +222,16 @@ class CallerTimeoutTest {
                     return "inner";
                   })
               .timeout(Duration.ofNanos(200_000));
-      AtomicBoolean interruptedAfterInner = new AtomicBoolean();
+      AtomicBoolean outerInterruptKept = new AtomicBoolean();
       VTask<String> outer =
           () -> {
-            catchThrowable(inner::execute);
-            interruptedAfterInner.set(Thread.currentThread().isInterrupted());
+            Throwable innerFailure = catchThrowable(inner::execute);
+            // If the outer timer fires first and its interrupt is still pending when the inner
+            // timer fires, the inner timeout reports that interrupt by throwing, which leaves the
+            // interrupt status clear
+            outerInterruptKept.set(
+                Thread.currentThread().isInterrupted()
+                    || innerFailure instanceof InterruptedException);
             return "outer";
           };
 
@@ -236,7 +241,7 @@ class CallerTimeoutTest {
         // The outer timeout ran out while the inner task ran, so its interrupt must outlive it
         bothLandedRuns++;
         assertThat(failure).as("run %d", i).isInstanceOf(TimeoutException.class);
-        assertThat(interruptedAfterInner).as("the outer interrupt, run %d", i).isTrue();
+        assertThat(outerInterruptKept).as("the outer interrupt, run %d", i).isTrue();
       }
       assertThat(Thread.currentThread().isInterrupted()).isFalse();
     }

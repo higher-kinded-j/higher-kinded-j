@@ -40,8 +40,9 @@ higher-kinded-j.github.io/
    - Deploys to `/latest/` for main branch commits
    - Deploys to `/vX.Y.Z/` for tagged releases
    - Updates `versions.json` metadata file
-   - Preserves previous versions with `keep_files: true`
-   - Updates root `index.html` to redirect to stable version
+   - Replaces only the deployed version's directory
+   - Updates root `index.html` to redirect to stable version, naming `/latest/` as its canonical page
+   - After a `/latest/` deploy, tells IndexNow which pages changed (see Search Engines below)
 
 2. **Version Metadata** (`versions.json`)
    - Tracks all available documentation versions
@@ -63,11 +64,20 @@ higher-kinded-j.github.io/
    - Shows one line of news above every page, until its last day or until the reader closes it
    - `docs/STYLE-GUIDE.md`, "Site Announcements", says how to post one
 
-5. **Scripts**
+5. **Search Engines**
+   - **Key**: `.github/scripts/indexnow-key.txt`. Every deploy serves it from the root as `/{key}.txt`, which proves to the IndexNow engines that a list comes from this site. The key is no secret: this repository is public. All anyone else can do with it is ask the engines to crawl this site's pages. To replace it, change the file; the old key file stays at the root until a run of the root cleanup below.
+   - **Ping**: once a `/latest/` deploy has pushed, `indexnow_ping.py` sends Bing and the other engines that take IndexNow the pages whose content changed, after the site serves the key and the first of those pages, or after about ten minutes. Only pages the sitemap lists count, and a page whose only change is the change-tracking manifest every page carries does not. The first deploy after a release names nearly every page, because each page's structured data then names the new release. A failure leaves the deploy green, with an annotation in the run summary that says why.
+   - **Recrawl**: a change made outside a `/latest/` deploy reaches no engine by itself. The root cleanup below asks the IndexNow engines to recrawl every `/latest/` page and every old root redirect, and on a tidy root that is all it does.
+   - **Context7**, which coding agents ask for library docs, lists HKJ as `/llmstxt/higher-kinded-j_github_io_llms_txt`, read from `/latest/llms.txt`. A pushed release tag asks it to refresh, with the read-only Context7 API key in the `CONTEXT7_API_KEY` repository secret; without the secret, the deploy notes the skip. If that deploy fails, ask for the refresh on the library's page on Context7 instead. Between releases Context7 refreshes on its own schedule. It refreshes on request only a library under a million tokens; HKJ's is about 680,000.
+   - **DeepWiki** refreshes its wiki of the repository every week, because the README carries its badge.
+   - **Google**: Search Console treats the site as ours while `googleccde36dfc0d61673.html` is at the root, where every deploy copies it from `.github/scripts/`; some time after the file goes, Google stops treating the site as ours. Google takes no IndexNow. It reads `latest/sitemap.xml`, which `robots.txt` names. To ask it to recrawl, open Search Console, resubmit `https://higher-kinded-j.github.io/latest/sitemap.xml`, and use URL Inspection's **Request indexing** on the pages that matter most, such as the home page, the quickstart and the cheatsheet.
+
+6. **Scripts**
    - `update_versions.py`: Updates versions.json metadata
    - `root-index.html`: Landing page with version selection
    - `announcement-check.cjs`: Checks `announcement.json` in Book Checks and before the deploy copies it
    - `redirect_old_root.py`: Turns a copy of the book left at the root into redirects to `/latest/`, run by `cleanup-old-docs.yml`
+   - `indexnow_ping.py`: Tells the IndexNow engines which pages changed, after each `/latest/` deploy, or asks them to recrawl every `/latest/` page and old root redirect, from `cleanup-old-docs.yml`
 
 ## Usage
 
@@ -107,40 +117,38 @@ This triggers the workflow and deploys to `/latest/`.
 
 To create a new versioned release:
 
-1. **Tag the release** (following the library version):
+1. **Run the pre-release checks** on the commit: in the Actions tab, run the **Pre-release checks** workflow on it with the mutation tests ticked, and go on only when it passes. The publish workflow does not check this.
+
+2. **Tag the release** (following the library version):
    ```bash
    git tag v0.1.10
    git push origin v0.1.10
    ```
 
-2. The workflow automatically:
+3. The workflow automatically:
    - Detects the version tag
    - Builds the book
    - Deploys to `/v0.1.10/`
    - Updates `versions.json` with the new version
    - Marks it as the new stable version
+   - Asks Context7 to refresh HKJ's library (see Search Engines above)
 
 #### Manual Deployment
 
 You can also trigger deployment manually via GitHub Actions:
 
 1. Go to Actions → "Deploy Versioned mdBook"
-2. Click "Run workflow"
+2. Click "Run workflow", and leave "Use workflow from" on `main`: a run from a tag uses that tag's workflow, theme and scripts
 3. Enter the version (e.g., `v0.1.9` or `latest`)
 4. Click "Run workflow"
 
+Re-deploying a release takes its pages, and the code samples they include, from the tag. The theme, the scripts and the redirects come from the branch the workflow runs on, so a fix to any of them reaches an old release this way. A redirect from a page the release still has is dropped. `CONTRIBUTING.md`, `LICENSE.md` and `CODE_OF_CONDUCT.md` come from that branch too.
+
+Run one deployment at a time, and wait for it to finish. A merge to `main` that touches `hkj-book/`, `.github/scripts/` or this workflow starts one too, as does a release tag. Each pushes to the same site repository, so when two overlap the later push can be rejected. Nothing is lost: click "Run workflow" again for that version, not "Re-run jobs", which builds the old commit.
+
 #### Backfilling Old Versions
 
-To add documentation for previous releases:
-
-1. Checkout the release tag:
-   ```bash
-   git checkout v0.1.8
-   ```
-
-2. Manually trigger the workflow (see above)
-
-3. Repeat for each version you want to backfill
+To add an earlier release's documentation, run the workflow as above with its tag as the version, one release at a time. There is nothing to check out.
 
 ## Version Metadata Format
 
@@ -240,18 +248,20 @@ A copy of the book that the old workflow wrote to the root of the gh-pages repos
 
 1. Wait until no deploy is running: both workflows push to the gh-pages repository's `main`, and a push that loses the race is rejected (nothing is lost; run it again).
 2. Go to **Actions** → **Cleanup Old Root Documentation** and click **Run workflow**.
-3. Run first with `dry_run=true`. The log lists each page it would rewrite (`REDIRECT`) and each file it would delete (`REMOVE`), then a summary. No `REDIRECT` or `REMOVE` line should name `latest/`, a version directory or a file in the list below. A version directory is kept only if its name is `v` and a digit, as a release tag's is, so check one deployed by hand under any other name.
-4. If the list looks correct, run again with `dry_run=false` to make the changes.
+3. Run first with `dry_run=true`. The log lists each page it would rewrite (`REDIRECT`) and each file it would delete (`REMOVE`), then a summary, then the URLs it would ask the IndexNow engines to recrawl. No `REDIRECT` or `REMOVE` line should name `latest/`, a version directory or a file in the list below. A version directory is kept only if its name is `v` and a digit, as a release tag's is, so check one deployed by hand under any other name.
+4. If the list looks correct, run again with `dry_run=false` to make the changes and ask for the recrawl.
 
 The workflow runs `.github/scripts/redirect_old_root.py`, which replaces each old page that has a page at the same path under `/latest/` with the book's redirect page (`hkj-book/theme/redirect.hbs`), pointed at that page. Where the `/latest/` page is itself one of the book's redirects, it points at the page that one reaches. It deletes every other file at the root, `print.html` and `toc.html` included, except:
 - `index.html` (redirect page)
 - `versions.json` (version metadata)
-- `404.html`, `robots.txt`, `llms.txt`, `llms-full.txt`, `preview.png` and `announcement.json` (written to the root by the deploy)
+- `404.html`, `robots.txt`, `llms.txt`, `llms-full.txt`, `preview.png`, `announcement.json`, Google Search Console's verification file `googleccde36dfc0d61673.html`, and the IndexNow key file, named after the key in `.github/scripts/indexnow-key.txt` (written to the root by the deploy)
 - `latest/` (snapshot directory)
 - the version directories, such as `v0.6.0/`
 - `.nojekyll` and `CNAME` (GitHub Pages config)
 
-Running it again changes nothing while `/latest/` and `redirect.hbs` stay as they are.
+Last, the workflow runs `.github/scripts/indexnow_ping.py --all`, which asks the IndexNow engines to recrawl every old page at the root that redirects, so they find each redirect, and every page in `/latest/`'s sitemap. It waits until the site serves the key and the first of those pages, or for about ten minutes, before it sends the list.
+
+Running it again changes nothing at the root while `/latest/` and `redirect.hbs` stay as they are, and asks for the recrawl again. Run it that way after a change across the site that no `/latest/` deploy announced, or after a failed ping: IndexNow asks for changed pages only.
 
 ## Future Enhancements
 
@@ -269,4 +279,5 @@ Potential improvements to consider:
 - Workflow: `.github/workflows/deploy-mdbook-versioned.yml`
 - Scripts: `.github/scripts/update_versions.py`, `.github/scripts/root-index.html`, `.github/scripts/announcement.json`, `.github/scripts/announcement-check.cjs`
 - Root cleanup: `.github/workflows/cleanup-old-docs.yml`, `.github/scripts/redirect_old_root.py`
+- Search engines: `.github/scripts/indexnow_ping.py`, `.github/scripts/indexnow-key.txt`, `.github/scripts/googleccde36dfc0d61673.html`
 - Theme files: `hkj-book/theme/index.hbs`, `hkj-book/theme/version-switcher.js`, `hkj-book/theme/announcement.js`, `hkj-book/theme/additional-hkj.css`

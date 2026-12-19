@@ -4,9 +4,13 @@ package org.higherkindedj.maven;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.Path;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Properties;
+import java.util.stream.Stream;
 import org.apache.maven.model.Plugin;
 import org.codehaus.plexus.util.xml.Xpp3Dom;
 
@@ -22,16 +26,30 @@ import org.codehaus.plexus.util.xml.Xpp3Dom;
  *     <preview>false</preview>
  *     <spring>false</spring>
  *     <skills>false</skills>
+ *     <skillsDirs>
+ *         <skillsDir>.claude/skills</skillsDir>
+ *     </skillsDirs>
  *     <pathTypeMismatch>true</pathTypeMismatch>
  * </configuration>
  * }</pre>
+ *
+ * <p>{@code <skillsDirs>} names the folders, relative to the root of the build, that the skills are
+ * installed into: {@code .claude/skills} unless it names others.
  *
  * <p>Without a {@code <version>}, the library version is the plugin's own: the version bundled in
  * the plugin jar, or failing that the version the POM declares for the plugin. The consuming
  * project's version is never used, since it names a different artifact.
  */
 record HKJConfiguration(
-    String version, boolean preview, boolean spring, boolean skills, boolean pathTypeMismatch) {
+    String version,
+    boolean preview,
+    boolean spring,
+    boolean skills,
+    boolean pathTypeMismatch,
+    List<String> skillsDirs) {
+
+  /** The folder the skills go into unless the build names others: the one Claude Code reads. */
+  static final List<String> DEFAULT_SKILLS_DIRS = List.of(".claude/skills");
 
   static final String NO_VERSION_MESSAGE =
       "Could not determine the HKJ plugin version. Add <configuration><version>X</version>"
@@ -45,6 +63,16 @@ record HKJConfiguration(
     if (version.isBlank()) {
       throw new IllegalArgumentException("version must not be blank");
     }
+    skillsDirs = List.copyOf(skillsDirs);
+    if (skillsDirs.isEmpty()) {
+      throw new IllegalArgumentException("skillsDirs must name a folder");
+    }
+  }
+
+  /** A configuration that installs the skills into the default folder. */
+  HKJConfiguration(
+      String version, boolean preview, boolean spring, boolean skills, boolean pathTypeMismatch) {
+    this(version, preview, spring, skills, pathTypeMismatch, DEFAULT_SKILLS_DIRS);
   }
 
   /**
@@ -62,8 +90,9 @@ record HKJConfiguration(
     boolean spring = readBoolean(config, "spring", false);
     boolean skills = readBoolean(config, "skills", false);
     boolean pathTypeMismatch = readBoolean(config, "pathTypeMismatch", true);
+    List<String> skillsDirs = readSkillsDirs(config);
 
-    return new HKJConfiguration(version, preview, spring, skills, pathTypeMismatch);
+    return new HKJConfiguration(version, preview, spring, skills, pathTypeMismatch, skillsDirs);
   }
 
   /**
@@ -121,5 +150,46 @@ record HKJConfiguration(
 
   private static boolean readBoolean(Xpp3Dom config, String name, boolean defaultValue) {
     return readString(config, name).map(Boolean::parseBoolean).orElse(defaultValue);
+  }
+
+  /**
+   * The folders {@code <skillsDirs>} names, whatever its children's element names, or as
+   * comma-separated text, or the default when the configuration has none.
+   *
+   * @throws IllegalStateException when {@code <skillsDirs>} is there but names no folder
+   */
+  private static List<String> readSkillsDirs(Xpp3Dom config) {
+    Xpp3Dom dirs = config == null ? null : config.getChild("skillsDirs");
+    if (dirs == null) {
+      return DEFAULT_SKILLS_DIRS;
+    }
+    Stream<String> named =
+        dirs.getChildCount() > 0
+            ? Arrays.stream(dirs.getChildren()).map(Xpp3Dom::getValue).filter(Objects::nonNull)
+            : Stream.ofNullable(dirs.getValue()).flatMap(text -> Arrays.stream(text.split(",")));
+    List<String> folders = folders(named.toList());
+    if (folders.isEmpty()) {
+      throw new IllegalStateException(
+          "<skillsDirs> in the hkj-maven-plugin's configuration names no folder to install the HKJ"
+              + " skills into. Name each in an element of its own, such as"
+              + " <skillsDir>.claude/skills</skillsDir>, or leave <skillsDirs> out to install into"
+              + " .claude/skills.");
+    }
+    return folders;
+  }
+
+  /**
+   * The folders {@code named} names, each once: stripped, without a blank one, and in a normal
+   * form, so that {@code ./.claude/skills} and {@code .claude/skills/} are {@code .claude/skills}.
+   */
+  static List<String> folders(List<String> named) {
+    return named.stream()
+        .map(String::strip)
+        .filter(folder -> !folder.isEmpty())
+        .map(folder -> Path.of(folder.replace('\\', '/')).normalize().toString().replace('\\', '/'))
+        // "." and "a/.." name the root of the build itself, which holds no skills
+        .filter(folder -> !folder.isEmpty())
+        .distinct()
+        .toList();
   }
 }

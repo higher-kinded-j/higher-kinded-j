@@ -209,8 +209,11 @@ IOPath<Profile> sequential = fetchUser.zipWith(fetchPrefs, Profile::new);
 IOPath<Profile> parallel = fetchUser.parZipWith(fetchPrefs, Profile::new);
 ```
 
-The operations are the same; the execution strategy differs. Use `parZipWith`
-when you want to make the parallel intent explicit.
+The values are the same; the execution strategy differs. Use `parZipWith`
+when you want to make the parallel intent explicit. Each side runs on a virtual
+thread of its own, which sees the [registered context keys](../monads/context_scoped.md#a-key-of-your-own)
+and holds the [registered thread-locals](../monads/context_scoped.md#a-thread-local-of-your-own),
+but no other plain `ThreadLocal`, and the first failure cancels the other.
 
 ### N-ary Parallel Composition
 
@@ -271,8 +274,10 @@ IOPath<Config> fastest = primary.race(backup);
 | List of independent operations | `parSequenceIO` |
 | Want fastest of alternatives | `race` |
 
-The wrong choice doesn't break correctness, just performance. When in doubt,
-prefer sequential; parallelise when profiling shows it matters.
+A forked step sees no plain `ThreadLocal` unless it is
+[registered](../monads/context_scoped.md#a-thread-local-of-your-own), and the first failure interrupts the
+others partway through and stops any not yet started. When in doubt, prefer
+sequential; parallelise when profiling shows it matters.
 
 ~~~admonish tip title="See Also"
 See [Advanced Effect Topics](advanced_topics.md) for comprehensive coverage of

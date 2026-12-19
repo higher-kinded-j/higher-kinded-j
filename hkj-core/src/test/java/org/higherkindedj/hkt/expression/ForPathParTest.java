@@ -7,6 +7,8 @@ import static org.higherkindedj.hkt.instances.Witnesses.*;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import org.higherkindedj.hkt.Monad;
 import org.higherkindedj.hkt.effect.EitherPath;
 import org.higherkindedj.hkt.effect.GenericPath;
@@ -28,6 +30,7 @@ import org.higherkindedj.hkt.trymonad.Try;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 /**
  * Tests for the {@code par()} parallel/applicative entry points on {@link ForPath}.
@@ -271,6 +274,47 @@ class ForPathParTest {
       // If sequential, there would be ~100ms between them
       // Using 80ms threshold to be safe
       assertThat(timeDiff).isLessThan(80_000_000L); // 80ms in nanos
+    }
+
+    @Test
+    @Timeout(value = 30, unit = TimeUnit.SECONDS)
+    @DisplayName("A par step inside a comprehension runs two, three and four paths at once")
+    void parStepRunsTogether() {
+      CountDownLatch two = new CountDownLatch(2);
+      CountDownLatch three = new CountDownLatch(3);
+      CountDownLatch four = new CountDownLatch(4);
+
+      VTaskPath<Boolean> pair =
+          ForPath.from(Path.vtaskPure(true))
+              .let(a -> a)
+              .par(_ -> meeting(two), _ -> meeting(two))
+              .yield((a, b, c, d) -> a && b && c && d);
+      VTaskPath<Boolean> triple =
+          ForPath.from(Path.vtaskPure(true))
+              .let(a -> a)
+              .par(_ -> meeting(three), _ -> meeting(three), _ -> meeting(three))
+              .yield((a, b, c, d, e) -> a && b && c && d && e);
+      VTaskPath<Boolean> quadruple =
+          ForPath.from(Path.vtaskPure(true))
+              .let(a -> a)
+              .par(_ -> meeting(four), _ -> meeting(four), _ -> meeting(four), _ -> meeting(four))
+              .yield((a, b, c, d, e, f) -> a && b && c && d && e && f);
+
+      assertThat(pair.unsafeRun()).isTrue();
+      assertThat(triple.unsafeRun()).isTrue();
+      assertThat(quadruple.unsafeRun()).isTrue();
+    }
+
+    /**
+     * A task that counts itself in, then waits for the others the latch counts. It returns true
+     * only when every one of them is running at the same time.
+     */
+    static VTaskPath<Boolean> meeting(CountDownLatch started) {
+      return Path.vtaskPath(
+          () -> {
+            started.countDown();
+            return started.await(5, TimeUnit.SECONDS);
+          });
     }
   }
 

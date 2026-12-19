@@ -595,8 +595,8 @@ IOPath<Report> report = PathOps.parZip4(
 );
 ```
 
-All operations start immediately and run concurrently. The result is available
-when all complete.
+All operations start immediately, each on a virtual thread of its own. The
+result is available when all complete, and the first failure cancels the others.
 
 ### parSequenceIO: List Parallelism
 
@@ -611,7 +611,7 @@ List<IOPath<User>> fetches = userIds.stream()
 // There is no sequential `sequenceIO`: an IOPath is a description, so running a
 // list of them one after another is a fold over `via`. What PathOps offers is
 // the parallel form.
-// Parallel: ~1 * fetchTime (with enough threads)
+// Parallel: ~1 * fetchTime, each fetch on a virtual thread of its own
 IOPath<List<User>> parallel = PathOps.parSequenceIO(fetches);
 ```
 
@@ -638,11 +638,10 @@ IOPath<Config> fastest = primary.race(backup);
 ```
 
 ~~~admonish warning title="Race Caveats"
-The losing computation is *not* cancelled: each side runs in a
-`CompletableFuture`, which cannot interrupt the work behind it, so the loser
-continues running in the background. Use `race` for idempotent operations
-where completing the loser is acceptable, or race `VTaskPath`s, whose `race`
-takes the first success and interrupts the other.
+`race` takes the first computation to finish, even when it fails. The loser is
+interrupted, and the race returns once it has stopped, so a loser that ignores
+interrupts holds the race until it finishes. `raceIO`, and a `VTaskPath`'s
+`race`, take the first success instead.
 ~~~
 
 ### raceIO for Multiple Competitors
@@ -684,10 +683,13 @@ bridge the empty case to a value with
 | A and B independent, need both | `parZipWith` |
 | 3-4 independent operations | `parZip3`, `parZip4` |
 | List of independent operations | `parSequenceIO` |
-| Want fastest of alternatives | `race`, `raceIO` |
+| Want the first to finish, even a failure | `race` |
+| Want the first success of alternatives | `raceIO` |
 
-The wrong choice doesn't break correctness, just performance. When in doubt,
-prefer sequential; parallelise when profiling shows it matters.
+A forked step sees no plain `ThreadLocal` unless it is
+[registered](../monads/context_scoped.md#a-thread-local-of-your-own), and the first failure interrupts the
+others partway through and stops any not yet started. When in doubt, prefer
+sequential; parallelise when profiling shows it matters.
 
 ---
 
@@ -851,7 +853,8 @@ The connection is acquired once; the query is retried within that connection.
 | Parallel binary | `parZipWith` | Two independent computations |
 | Parallel n-ary | `parZip3`, `parZip4` | 3-4 independent computations |
 | Parallel list | `parSequenceIO` | Dynamic number of computations |
-| First-to-finish | `race`, `raceIO` | Redundant sources, timeouts |
+| First to finish | `race` | Redundant sources, even a failure |
+| First success | `raceIO` | Redundant sources |
 | Retry with backoff | `RetryPolicy`, `withRetry` | Transient failures |
 
 These patterns are the fragments Stephenson described: individually useful,

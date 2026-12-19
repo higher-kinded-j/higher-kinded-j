@@ -69,35 +69,55 @@ jobs:
           echo "version_label=${VERSION_LABEL}" >> "$GITHUB_OUTPUT"
         shell: bash
 
-      - name: Restore tagged content for re-deploys (keep current shared theme)
-        run: |
-          # When (re)deploying an existing tag whose commit is NOT the one we
-          # checked out - e.g. a manual `workflow_dispatch` from main to refresh
-          # an old release - take that version's documented CONTENT from the tag
-          # but leave theme/, scripts and workflow files at the deploying branch.
-          #
-          # This lets cross-cutting infrastructure fixes (such as the
-          # change-tracking default that must be 'off' outside /latest/) reach a
-          # frozen /vX.Y.Z/ snapshot on re-deploy, without rewriting that
-          # version's prose. On a fresh tag push HEAD already IS the tag, so the
-          # checkout below is a harmless no-op.
+      # When (re)deploying an existing tag whose commit is NOT the one we checked
+      # out - e.g. a manual `workflow_dispatch` from main to refresh an old
+      # release - take that version's documented CONTENT from the tag but leave
+      # theme/, scripts and workflow files at the deploying branch.
+      #
+      # This lets cross-cutting infrastructure fixes (such as the change-tracking
+      # default that must be 'off' outside /latest/) reach a frozen /vX.Y.Z/
+      # snapshot on re-deploy, without rewriting that version's prose. On a fresh
+      # tag push HEAD already IS the tag, so this changes no content.
+      #
+      # Two things besides hkj-book/src have to fit the release:
+      #   * The hkj-* modules, which the pages include their code samples from.
+      #     Left at main, a release's pages would show main's code, or a raw
+      #     include where main has moved the file.
+      #   * The redirects in book.toml. They stay main's, less any from a page
+      #     this release still has: mdbook fails the build on a redirect from a
+      #     page that exists. Nothing checks that the release has each target.
       - name: Restore tagged content for re-deploys (keep current shared theme)
         env:
           DEPLOY_VERSION: ${{ steps.version.outputs.version }}
         run: |
           VERSION="$DEPLOY_VERSION"
-          if [[ ! "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "Not a versioned tag ('${VERSION}'); building from current checkout"
+          if [[ "$VERSION" == "latest" ]]; then
+            echo "Building latest from the current checkout"
             exit 0
           fi
-          if ! git rev-parse -q --verify "refs/tags/${VERSION}" >/dev/null; then
-            echo "Tag ${VERSION} not found; building from current checkout"
-            exit 0
+          # Anything else must name a release, or main's book would be published as one.
+          TAG="refs/tags/${VERSION}"
+          if [[ ! "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || ! git rev-parse -q --verify "$TAG" >/dev/null; then
+            echo "::error::No release tag '${VERSION}'. Give a tag such as v0.6.0, or latest."
+            exit 1
           fi
-          echo "Restoring hkj-book/src from tag ${VERSION} (theme/scripts stay current)"
-          git checkout "refs/tags/${VERSION}" -- hkj-book/src
+
+          MODULES="$(git ls-tree -d --name-only "$TAG" | sed -n '/^hkj-book$/d; /^hkj-/p')"
+          echo "Restoring from tag ${VERSION}: hkj-book/src" $MODULES
+          echo "Theme, scripts and book.toml stay at $(git rev-parse --short HEAD)"
+          # Cleared first, or the pages added since the tag would stay beside its own.
+          rm -rf hkj-book/src
+          git checkout "$TAG" -- hkj-book/src $MODULES
+
+          for page in $(sed -nE 's#^"/([^"]+)\.html".*#\1#p' hkj-book/book.toml); do
+            if [[ -e "hkj-book/src/${page}.md" ]]; then
+              echo "Dropping the redirect from ${page}.html, a page ${VERSION} still has"
+              sed -i "\\#^\"/${page}\.html\"#d" hkj-book/book.toml
+            fi
+          done
+
           # Date the restored pages from the tag's history, not from HEAD's.
-          echo "HKJ_SOURCE_REF=refs/tags/${VERSION}" >> "$GITHUB_ENV"
+          echo "HKJ_SOURCE_REF=${TAG}" >> "$GITHUB_ENV"
         shell: bash
 
       - name: Sanitise hijacked pcollections.org links (issue 681)
@@ -147,7 +167,10 @@ jobs:
       - name: Parse-check mermaid diagrams
         run: |
           npm ci --no-audit --no-fund --prefix .github/scripts/mermaid-check
-          node .github/scripts/mermaid-check/check.cjs
+          # A release's pages may be older than what the Style Guide asks of a
+          # diagram, so theirs only have to parse. The book's checks hold a pull
+          # request's pages to the rest.
+          node .github/scripts/mermaid-check/check.cjs ${HKJ_SOURCE_REF:+--parse-only}
 
       # Only /latest/ publishes the announcement, and a tag cut from a release
       # branch may predate the file, so only a /latest/ build checks it.
@@ -221,6 +244,8 @@ jobs:
           # Every deploy (latest and each vX.Y.Z) canonicalises to /latest/ so
           # old versions consolidate ranking onto the current docs.
           HKJ_CANONICAL_BASE: "https://higher-kinded-j.github.io/latest/"
+          # Each page's Markdown alternate is the copy's own, as in the next step.
+          HKJ_DOCS_BASE: "https://higher-kinded-j.github.io/${{ steps.version.outputs.deploy_path }}/"
           DEPLOY_VERSION: ${{ steps.version.outputs.version }}
         run: |
           # softwareVersion names the release a reader can depend on: the tag
@@ -238,7 +263,9 @@ jobs:
         env:
           MDBOOK_SRC_DIR: ./${{ env.BOOK_ROOT_DIR }}/src
           MDBOOK_OUTPUT_DIR: ./${{ env.BOOK_ROOT_DIR }}/book
-          HKJ_CANONICAL_BASE: "https://higher-kinded-j.github.io/latest/"
+          # A release's llms.txt and chapter files link that release's own pages,
+          # while its HTML still canonicalises to /latest/, as above.
+          HKJ_DOCS_BASE: "https://higher-kinded-j.github.io/${{ steps.version.outputs.deploy_path }}/"
 
       - name: Generate Sitemap
         run: python .github/scripts/generate_sitemap.py
@@ -277,7 +304,7 @@ jobs:
           ls -la "$DEPLOY_PATH"
         shell: bash
 
-      - name: Create/update root index.html, 404.html, robots.txt, llms.txt, announcement.json, and social preview image
+      - name: Create/update root index.html, 404.html, robots.txt, IndexNow key, Search Console file, llms.txt, announcement.json, and social preview image
         env:
           DEPLOY_VERSION: ${{ steps.version.outputs.version }}
         run: |
@@ -296,6 +323,21 @@ jobs:
           # Copy robots.txt for search engines
           cp .github/scripts/robots.txt gh-pages-repo/robots.txt
           echo "robots.txt updated"
+
+          # Serve the IndexNow key at the root, as /{key}.txt holding the key,
+          # so the engines accept the list indexnow_ping.py sends below. The key
+          # is read as both scripts read it, which refuses a malformed file.
+          if ! KEY="$(PYTHONPATH=.github/scripts python -c 'import redirect_old_root; print(redirect_old_root.INDEXNOW_KEY)')"; then
+            echo "::error::.github/scripts/indexnow-key.txt does not hold an IndexNow key"
+            exit 1
+          fi
+          printf '%s' "$KEY" > "gh-pages-repo/$KEY.txt"
+          echo "IndexNow key file updated"
+
+          # Google Search Console checks the site's ownership by reading this
+          # file at the root, and stops trusting the site when it is gone.
+          cp .github/scripts/googleccde36dfc0d61673.html gh-pages-repo/
+          echo "Search Console verification file updated"
 
           # Copy llms.txt and llms-full.txt to the root for AI discoverability.
           # Only a /latest/ build does: a re-deploy of an old tag would put
@@ -318,17 +360,22 @@ jobs:
             echo "announcement.json copied to root"
           fi
 
-          # Copy social preview image to root for Open Graph meta tags
-          cp ${{ env.BOOK_ROOT_DIR }}/src/preview.png gh-pages-repo/preview.png
-          echo "Social preview image (preview.png) copied to root"
+          # Copy social preview image to root for Open Graph meta tags. Only a
+          # /latest/ build does: an old release may carry an older image.
+          if [ "$DEPLOY_VERSION" = "latest" ]; then
+            cp ${{ env.BOOK_ROOT_DIR }}/src/preview.png gh-pages-repo/preview.png
+            echo "Social preview image (preview.png) copied to root"
+          fi
         shell: bash
 
       - name: Commit and push changes
+        id: publish
         working-directory: gh-pages-repo
         run: |
           git config user.name 'github-actions[bot]'
           git config user.email 'github-actions[bot]@users.noreply.github.com'
 
+          echo "before=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           git add .
 
           if git diff --staged --quiet; then
@@ -336,5 +383,52 @@ jobs:
           else
             git commit -m "docs: Deploy ${{ steps.version.outputs.version_label }} documentation"
             git push origin main
+            echo "pushed=true" >> "$GITHUB_OUTPUT"
+          fi
+        shell: bash
+
+      # Bing and the other engines that take IndexNow hear which /latest/ pages
+      # changed, once the site serves them. A release's pages name /latest/ as
+      # canonical, so a version deploy sends nothing. The push is done, so a
+      # failure here leaves the deploy green, with an annotation that says why.
+      - name: Tell IndexNow which pages changed
+        if: steps.version.outputs.version == 'latest' && steps.publish.outputs.pushed == 'true'
+        continue-on-error: true
+        timeout-minutes: 15
+        env:
+          BEFORE: ${{ steps.publish.outputs.before }}
+          HKJ_CANONICAL_BASE: "https://higher-kinded-j.github.io/latest/"
+        run: python .github/scripts/indexnow_ping.py --repo-dir gh-pages-repo --before "$BEFORE"
+        shell: bash
+
+      # A release asks Context7 to read HKJ's /latest/llms.txt again, rather
+      # than wait for its own schedule, which for a library as little asked for
+      # as HKJ runs weeks apart. Only a pushed tag asks: by then /latest/
+      # describes the release, and a re-deploy of an old release has nothing
+      # new for Context7. The key is a read-only Context7 API key in the
+      # CONTEXT7_API_KEY secret; without it the step says so and stops. A
+      # failure leaves the release's deploy green.
+      - name: Ask Context7 to refresh HKJ's library
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          CONTEXT7_API_KEY: ${{ secrets.CONTEXT7_API_KEY }}
+        run: |
+          if [ -z "$CONTEXT7_API_KEY" ]; then
+            echo "::notice title=Context7::CONTEXT7_API_KEY is not set, so Context7 was not asked to refresh"
+            exit 0
+          fi
+          reply="$(mktemp)"
+          status="$(curl -sS --max-time 60 -o "$reply" -w '%{http_code}' \
+              -X POST https://context7.com/api/v1/refresh \
+              -H "Content-Type: application/json" \
+              -H "Authorization: Bearer $CONTEXT7_API_KEY" \
+              -d '{"libraryName": "/llmstxt/higher-kinded-j_github_io_llms_txt"}')" || status="none"
+          cat "$reply"
+          echo
+          if [ "$status" != "200" ]; then
+            echo "::warning title=Context7::Context7 started no refresh (HTTP status: $status); its reply, if any, is above"
+            exit 1
           fi
         shell: bash

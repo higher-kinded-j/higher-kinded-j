@@ -269,11 +269,9 @@ book. The deliberate ones are pseudo-code (`hkts/draughts.md`, `glossary/type-sy
   quotes `fromArray(T... elements)`. A signature-only snippet is wrapped in an interface, where
   the annotation the real declaration carries is not legal, and without it javac raises a
   mandatory heap-pollution warning. The other four reference tables on that page are gated.
-- **Snippets against a dependency the gate does not have.** `context_scoped.md`'s SLF4J bridge
-  (`LoggerFactory`, `MDC`) - its two `ScopedValue` holder quotations are a separate case, covered by
-  the library-types bullet above - and `vstream_performance.md`'s JMH configuration name libraries that
-  are not on the gate's classpath, and putting them there to compile two snippets would be the
-  tail wagging the dog. `common_data_structure_traversals.md`'s Vavr `HashMap` is the same case;
+- **Snippets against a dependency the gate does not have.** `vstream_performance.md`'s JMH
+  configuration names a library that is not on the gate's classpath, and putting it there to compile
+  one snippet would be the tail wagging the dog. `common_data_structure_traversals.md`'s Vavr `HashMap` is the same case;
   its pcollections neighbour, which the gate does carry, is gated. So is
   `auditing_complex_data_example.md`'s `@Benchmark` pair, which is JMH again.
 - **A stack the page invents to make a point.** `transformer_capstone.md` builds its
@@ -387,11 +385,10 @@ book. The deliberate ones are pseudo-code (`hkts/draughts.md`, `glossary/type-sy
   operation left blank, and generated classes shown with `{ ... }` bodies. The blocks on both pages
   that are real code - running a context to its answer, the service the path bridge generates from,
   the widen/narrow round trip, the composed optic paths - are gated.
-- **A page whose subject is a class the gate must not clone.** `effect/context_security.md` and
-  `effect/context_request.md` document `SecurityContext` and `RequestContext`. Gating their
-  quotations meant supplying a copy, and a copy is exactly what stops the gate noticing that the
-  real class has moved. The quotations are unmarked; the fixtures import the real classes, so every
-  snippet that *uses* them is held to the library.
+- **The source of a library class.** A page about one, such as `effect/context_security.md`,
+  describes its members in a table or in prose, and marks snippets that *use* it. Its fixture
+  imports the real class, and declares neither the class nor an exception it throws: a stand-in
+  stops the gate noticing that a snippet catches a type the library never throws.
 - **A literal `...` used as syntax.** Around two dozen fences write `permits A, B, ... { }`,
   `map(f, ...)` or `yield((a, b, c) -> ...)` to elide a part the sentence beside them is not about.
   It is not an expression, and expanding it would bury the line the page is making.

@@ -117,14 +117,14 @@ public final class For {
   // --- Parallel (Applicative) Entry Points ---
 
   /**
-   * Initiates a for-comprehension by combining two independent computations in parallel using
-   * applicative semantics ({@code map2}).
+   * Initiates a for-comprehension by combining two independent computations using applicative
+   * semantics ({@code map2}).
    *
    * <p>Unlike {@link #from(Monad, Kind)}, which chains sequentially via {@code flatMap}, this
-   * method declares that the two computations are independent and can potentially execute
-   * concurrently. The actual parallelism depends on the underlying monad; for example, {@code
-   * VTaskMonad} can execute on separate virtual threads, whilst {@code MaybeMonad} will evaluate
-   * sequentially.
+   * method declares that the two computations are independent. How they run is up to the instance's
+   * {@code map2}: no instance in the library starts them together, and {@code VTaskMonad}'s runs
+   * one after the other. To run two {@code VTask}s at once, use {@code ForPath.par} on two {@code
+   * VTaskPath}s, or {@link org.higherkindedj.hkt.vtask.Par#map2}.
    *
    * @param monad The Monad instance (used as an Applicative).
    * @param a The first independent computation.
@@ -141,7 +141,7 @@ public final class For {
   }
 
   /**
-   * Initiates a for-comprehension by combining three independent computations in parallel.
+   * Initiates a for-comprehension by combining three independent computations.
    *
    * @param monad The Monad instance (used as an Applicative).
    * @param a The first independent computation.
@@ -160,7 +160,7 @@ public final class For {
   }
 
   /**
-   * Initiates a for-comprehension by combining four independent computations in parallel.
+   * Initiates a for-comprehension by combining four independent computations.
    *
    * @param monad The Monad instance (used as an Applicative).
    * @param a The first independent computation.
@@ -182,7 +182,7 @@ public final class For {
   }
 
   /**
-   * Initiates a for-comprehension by combining five independent computations in parallel.
+   * Initiates a for-comprehension by combining five independent computations.
    *
    * @param monad The Monad instance (used as an Applicative).
    * @param a The first independent computation.
@@ -206,7 +206,7 @@ public final class For {
   }
 
   /**
-   * Initiates a filterable for-comprehension by combining two independent computations in parallel.
+   * Initiates a filterable for-comprehension by combining two independent computations.
    *
    * @param monad The MonadZero instance (used as an Applicative).
    * @param a The first independent computation.
@@ -223,8 +223,7 @@ public final class For {
   }
 
   /**
-   * Initiates a filterable for-comprehension by combining three independent computations in
-   * parallel.
+   * Initiates a filterable for-comprehension by combining three independent computations.
    *
    * @param monad The MonadZero instance (used as an Applicative).
    * @param a The first independent computation.
@@ -243,8 +242,7 @@ public final class For {
   }
 
   /**
-   * Initiates a filterable for-comprehension by combining four independent computations in
-   * parallel.
+   * Initiates a filterable for-comprehension by combining four independent computations.
    *
    * @param monad The MonadZero instance (used as an Applicative).
    * @param a The first independent computation.
@@ -266,8 +264,7 @@ public final class For {
   }
 
   /**
-   * Initiates a filterable for-comprehension by combining five independent computations in
-   * parallel.
+   * Initiates a filterable for-comprehension by combining five independent computations.
    *
    * @param monad The MonadZero instance (used as an Applicative).
    * @param a The first independent computation.
@@ -457,7 +454,7 @@ public final class For {
     }
 
     /**
-     * Combines two independent computations in parallel, both depending on the current value.
+     * Combines two independent computations, both depending on the current value.
      *
      * <p>This uses applicative semantics ({@code map2}) to express that the two sub-computations
      * are independent of each other, even though they both depend on the value from this step.
@@ -477,7 +474,7 @@ public final class For {
     }
 
     /**
-     * Combines three independent computations in parallel, all depending on the current value.
+     * Combines three independent computations, all depending on the current value.
      *
      * @param f1 First computation depending on the current value.
      * @param f2 Second computation depending on the current value.
@@ -499,7 +496,7 @@ public final class For {
     }
 
     /**
-     * Combines four independent computations in parallel, all depending on the current value.
+     * Combines four independent computations, all depending on the current value.
      *
      * @param f1 First computation depending on the current value.
      * @param f2 Second computation depending on the current value.
@@ -794,7 +791,7 @@ public final class For {
     }
 
     /**
-     * Combines two independent computations in parallel, both depending on the current value.
+     * Combines two independent computations, both depending on the current value.
      *
      * <p>This uses applicative semantics ({@code map2}) to express that the two sub-computations
      * are independent of each other, even though they both depend on the value from this step.
@@ -814,7 +811,7 @@ public final class For {
     }
 
     /**
-     * Combines three independent computations in parallel, all depending on the current value.
+     * Combines three independent computations, all depending on the current value.
      *
      * @param f1 First computation depending on the current value.
      * @param f2 Second computation depending on the current value.
@@ -836,7 +833,7 @@ public final class For {
     }
 
     /**
-     * Combines four independent computations in parallel, all depending on the current value.
+     * Combines four independent computations, all depending on the current value.
      *
      * @param f1 First computation depending on the current value.
      * @param f2 Second computation depending on the current value.

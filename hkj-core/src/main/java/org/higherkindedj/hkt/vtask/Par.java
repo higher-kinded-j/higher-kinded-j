@@ -10,6 +10,7 @@ import java.util.concurrent.Callable;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import org.higherkindedj.hkt.function.Function3;
+import org.higherkindedj.hkt.function.Function4;
 import org.higherkindedj.hkt.vtask.spi.ScopeEngine;
 import org.jspecify.annotations.Nullable;
 
@@ -26,6 +27,8 @@ import org.jspecify.annotations.Nullable;
  *   <li>{@link #zip(VTask, VTask)} - Execute two tasks in parallel, combine results
  *   <li>{@link #zip3(VTask, VTask, VTask)} - Execute three tasks in parallel, combine results
  *   <li>{@link #map2(VTask, VTask, BiFunction)} - Execute two tasks in parallel, apply function
+ *   <li>{@link #map3(VTask, VTask, VTask, Function3)} - The same for three tasks
+ *   <li>{@link #map4(VTask, VTask, VTask, VTask, Function4)} - The same for four tasks
  *   <li>{@link #race(List)} - Return the first task to succeed
  *   <li>{@link #all(List)} - Wait for all tasks to complete
  *   <li>{@link #traverse(List, Function)} - Apply function to list, execute results in parallel
@@ -52,7 +55,9 @@ import org.jspecify.annotations.Nullable;
  * }</pre>
  *
  * <p>A forked task sees the forking thread's bindings of each {@link ScopedValue} key registered
- * with {@link org.higherkindedj.hkt.propagation.ContextPropagation#register}.
+ * with {@link org.higherkindedj.hkt.propagation.ContextPropagation#register}, and holds its value
+ * of each thread-local registered with {@link
+ * org.higherkindedj.hkt.propagation.ContextPropagation#registerThreadLocal}.
  *
  * @see VTask
  * @see Scope
@@ -178,7 +183,10 @@ public final class Par {
    * @throws NullPointerException if any argument is null.
    */
   public static <A, B, C, R> VTask<R> map3(
-      VTask<A> taskA, VTask<B> taskB, VTask<C> taskC, Function3<A, B, C, R> combiner) {
+      VTask<A> taskA,
+      VTask<B> taskB,
+      VTask<C> taskC,
+      Function3<? super A, ? super B, ? super C, ? extends R> combiner) {
     Objects.requireNonNull(taskA, "taskA cannot be null");
     Objects.requireNonNull(taskB, "taskB cannot be null");
     Objects.requireNonNull(taskC, "taskC cannot be null");
@@ -200,12 +208,60 @@ public final class Par {
   }
 
   /**
+   * Executes four tasks in parallel and applies a combining function to their results.
+   *
+   * <p>All four are forked in one scope, so the first failure cancels the other three at once. The
+   * task ends, with that failure, once they have stopped.
+   *
+   * @param <A> The type of the first task's result.
+   * @param <B> The type of the second task's result.
+   * @param <C> The type of the third task's result.
+   * @param <D> The type of the fourth task's result.
+   * @param <R> The type of the combined result.
+   * @param taskA The first task. Must not be null.
+   * @param taskB The second task. Must not be null.
+   * @param taskC The third task. Must not be null.
+   * @param taskD The fourth task. Must not be null.
+   * @param combiner The function to combine the results. Must not be null, and must not return
+   *     null: a null result fails the task with a {@link NullPointerException}.
+   * @return A {@code VTask} that produces the combined result. Never null.
+   * @throws NullPointerException if any argument is null.
+   */
+  public static <A, B, C, D, R> VTask<R> map4(
+      VTask<A> taskA,
+      VTask<B> taskB,
+      VTask<C> taskC,
+      VTask<D> taskD,
+      Function4<? super A, ? super B, ? super C, ? super D, ? extends R> combiner) {
+    Objects.requireNonNull(taskA, "taskA cannot be null");
+    Objects.requireNonNull(taskB, "taskB cannot be null");
+    Objects.requireNonNull(taskC, "taskC cannot be null");
+    Objects.requireNonNull(taskD, "taskD cannot be null");
+    Objects.requireNonNull(combiner, "combiner cannot be null");
+
+    return () -> {
+      try (var scope = ScopeEngine.current().open()) {
+        var subtaskA = scope.fork(checked(taskA));
+        var subtaskB = scope.fork(checked(taskB));
+        var subtaskC = scope.fork(checked(taskC));
+        var subtaskD = scope.fork(checked(taskD));
+
+        scope.join();
+
+        return Objects.requireNonNull(
+            combiner.apply(subtaskA.get(), subtaskB.get(), subtaskC.get(), subtaskD.get()),
+            "combiner must not return null");
+      }
+    };
+  }
+
+  /**
    * Races multiple tasks, returning the result of the first one to complete successfully.
    *
    * <p>All tasks are started in parallel. As soon as one task completes successfully, its result is
-   * returned and other tasks are cancelled. If all tasks fail, the exception from one of them is
-   * thrown. The list is copied when this method is called, so changing it afterwards does not
-   * change what a run races.
+   * returned and other tasks are cancelled. If all tasks fail, the first failure is thrown. The
+   * list is copied when this method is called, so changing it afterwards does not change what a run
+   * races.
    *
    * @param <A> The type of the tasks' results.
    * @param tasks The list of tasks to race. Must not be null or empty, and must not contain nulls.

@@ -1,16 +1,19 @@
 // Fixture for hkj-book/src/effect/context_vs_config.md
 //
 // The page contrasts ConfigContext (explicit, passed at the edge) with Context over a ScopedValue
-// (implicit, inherited by forked virtual threads) on one database lookup and one fan-out. The
-// domain behind both lives here.
+// (implicit, seen by the tasks Par and Scope fork) on one database lookup and one fan-out. The
+// domain behind both lives here. RequestContext and SecurityContext are the library's own.
 //
 // NOTE: imports in a fixture serve the snippets it is spliced into. Spotless excludes
 // src/test/resources/fixtures so an "unused import" cleanup cannot break fixtures
 // (see build.gradle.kts).
 
+import java.security.Principal;
 import java.time.Duration;
 import java.util.List;
 import org.higherkindedj.hkt.context.Context;
+import org.higherkindedj.hkt.context.RequestContext;
+import org.higherkindedj.hkt.context.SecurityContext;
 import org.higherkindedj.hkt.effect.context.ConfigContext;
 import org.higherkindedj.hkt.io.IOKind;
 import org.higherkindedj.hkt.propagation.ContextPropagation;
@@ -43,17 +46,10 @@ record HttpRequest(String traceId, String userId) {}
 
 record AppConfig(String databaseUrl, String apiBaseUrl, int maxConnections, Duration timeout) {}
 
-/** The scoped values the combined example binds, declared once for the snippets that only read. */
-final class RequestContext {
-
-  static final ScopedValue<String> TRACE_ID = ScopedValue.newInstance();
+/** The application's own key, declared once for the snippets that only read it. */
+final class RequestKeys {
 
   static final ScopedValue<String> USER_ID = ScopedValue.newInstance();
-}
-
-final class SecurityContext {
-
-  static final ScopedValue<String> PRINCIPAL = ScopedValue.newInstance();
 }
 
 final class OrderRepository {

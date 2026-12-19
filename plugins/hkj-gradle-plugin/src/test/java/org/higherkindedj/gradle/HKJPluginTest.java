@@ -687,8 +687,57 @@ class HKJPluginTest {
         assertThat(module.getTasks().getByName("hkjInstallSkills"))
             .isInstanceOfSatisfying(
                 HKJInstallSkillsTask.class,
-                install -> assertThat(install.getOutputDir().get()).isEqualTo(rootSkills()));
+                install -> assertThat(install.getOutputDirs().get()).containsExactly(rootSkills()));
       }
+    }
+
+    @Test
+    @DisplayName(
+        "skillsDirs names the folders at the root of the build that a project installs into")
+    void skillsDirs_nameTheFoldersAtTheRoot() {
+      app.getExtensions()
+          .getByType(HKJExtension.class)
+          .getSkillsDirs()
+          .set(List.of(".claude/skills", ".agents/skills"));
+      HKJInstallSkillsTask install =
+          (HKJInstallSkillsTask) app.getTasks().getByName("hkjInstallSkills");
+
+      assertThat(install.getOutputDirs().get())
+          .containsExactly(
+              rootSkills(), root.getLayout().getProjectDirectory().dir(".agents/skills"));
+      assertThat(install.getInstallDirs())
+          .containsExactly(
+              rootSkills().getAsFile(),
+              root.getLayout().getProjectDirectory().dir(".agents/skills").getAsFile());
+    }
+
+    @Test
+    @SuppressWarnings("removal") // outputDir is deprecated, and still honoured
+    @DisplayName(
+        "the deprecated outputDir names the first folder, and setting it replaces that one")
+    void deprecatedOutputDir_replacesTheFirstFolder() {
+      app.getExtensions()
+          .getByType(HKJExtension.class)
+          .getSkillsDirs()
+          .set(List.of(".claude/skills", ".agents/skills"));
+      HKJInstallSkillsTask install =
+          (HKJInstallSkillsTask) app.getTasks().getByName("hkjInstallSkills");
+      assertThat(install.getOutputDir().get()).isEqualTo(rootSkills());
+
+      Directory elsewhere = root.getLayout().getProjectDirectory().dir("elsewhere");
+      install.getOutputDir().set(elsewhere);
+
+      assertThat(install.getInstallDirs())
+          .containsExactly(
+              elsewhere.getAsFile(),
+              root.getLayout().getProjectDirectory().dir(".agents/skills").getAsFile());
+
+      // An outputDir with no value replaces no folder
+      install.getOutputDir().set(app.getProviders().<Directory>provider(() -> null));
+      assertThat(install.getInstallDirs())
+          .containsExactly(
+              rootSkills().getAsFile(),
+              root.getLayout().getProjectDirectory().dir(".agents/skills").getAsFile());
     }
 
     @Test
@@ -714,7 +763,7 @@ class HKJPluginTest {
       HKJInstallSkillsTask own =
           lib.getTasks().register("installOwn", HKJInstallSkillsTask.class).get();
 
-      assertThat(own.getOutputDir().get()).isEqualTo(rootSkills());
+      assertThat(own.getOutputDirs().get()).containsExactly(rootSkills());
     }
   }
 

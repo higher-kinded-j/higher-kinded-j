@@ -187,7 +187,7 @@ class ChainStepTypingTest {
 
   private static Compilation compileAll(Map<String, String> cases) {
     return javac()
-        .withOptions("--enable-preview", "--release", "25")
+        .withOptions("--release", "25")
         .compile(cases.entrySet().stream().map(e -> source(e.getKey(), e.getValue())).toList());
   }
 

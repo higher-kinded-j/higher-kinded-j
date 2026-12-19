@@ -67,14 +67,15 @@ import org.higherkindedj.hkt.vtask.VTask;
  *
  * <h2>Context Propagation</h2>
  *
- * <p>All operations automatically inherit scoped values from the calling context:
+ * <p>Each step reads the {@link OrderContext} keys bound where the workflow runs, and so do the
+ * tasks it forks. Bind them around running it, not only around building it:
  *
  * <pre>{@code
- * ScopedValue
+ * Either<OrderError, OrderResult> result = ScopedValue
  *     .where(OrderContext.TRACE_ID, traceId)
  *     .where(OrderContext.TENANT_ID, tenantId)
  *     .where(OrderContext.DEADLINE, deadline)
- *     .run(() -> workflow.process(request));
+ *     .call(() -> workflow.process(request).run().run());
  * }</pre>
  *
  * <h2>Parallel Operations</h2>
