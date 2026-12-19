@@ -23,7 +23,7 @@ import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
  *   <li>{@code parZipWith} - combine two computations in parallel
  *   <li>{@code parZip3} / {@code parZip4} - combine 3 or 4 computations
  *   <li>{@code parSequenceIO} / {@code parSequenceFuture} - run many in parallel
- *   <li>{@code race} - first one to complete wins
+ *   <li>{@code race} - the first one to succeed wins
  *   <li>Performance comparison: sequential vs parallel
  * </ul>
  *
@@ -163,7 +163,7 @@ public class ParallelExecutionExample {
     System.out.println("--- race: First One Wins ---");
 
     // Race between fast and slow services
-    // Useful for: timeout fallbacks, redundant services, fastest mirror
+    // Useful for: redundant services, the fastest mirror
 
     IOPath<String> slowService =
         Path.io(
