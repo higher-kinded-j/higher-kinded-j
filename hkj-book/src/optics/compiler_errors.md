@@ -937,11 +937,12 @@ record Backlog(Deque<String> queue) {}
 | Reason | Remedy |
 |---|---|
 | The list may be null. | Use a non-null `List` and represent leaves with an empty list. |
+| The list may hold a null node. | Use a `List` of non-null nodes. |
 | The method `childrenNested()` is already generated. | Call `TreeTraversals.nested` with a lens for `children`. |
 | `TreeTraversals` is missing from the compilation classpath. | Use a version of `hkj-core` that includes `TreeTraversals`. Put it on the classpath of the code you compile. |
 
 ~~~admonish note title="Why" collapsible=true
-The lens needs a list at every node. The processor keeps existing factory names and only emits a call to `TreeTraversals` if the compiler can see it.
+At every node the walk needs a list that is never null and holds no null node. The processor keeps existing factory names and only emits a call to `TreeTraversals` if the compiler can see it.
 ~~~
 
 ~~~admonish example title="A declaration that draws it" collapsible=true

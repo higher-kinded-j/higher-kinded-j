@@ -50,6 +50,8 @@ import org.jspecify.annotations.NullMarked;
  * <p>{@link #transform(Lens, Function, Object)} is not an optic. It rewrites a nested tree from the
  * leaves up, for the rewrite in which a parent must see its rewritten children.
  *
+ * <p>Each walk throws a {@code NullPointerException} when it meets a null child or row.
+ *
  * <p>Example usage:
  *
  * <pre>{@code
@@ -97,8 +99,8 @@ public final class TreeTraversals {
    * applicative that is stack-safe over a long list is stack-safe here. The children of each
    * rebuilt node are an unmodifiable list.
    *
-   * @param children A lens onto a node's immediate children: an empty list, never null, for a node
-   *     with none.
+   * @param children A lens onto a node's immediate children, none of them null: an empty list,
+   *     never null, for a node with none.
    * @param <A> The node type.
    * @return A {@code Traversal} over a node and all of its descendants.
    * @throws NullPointerException if {@code children} is null.
@@ -154,8 +156,8 @@ public final class TreeTraversals {
    *         root);
    * }</pre>
    *
-   * @param children A lens onto a node's immediate children: an empty list, never null, for a node
-   *     with none.
+   * @param children A lens onto a node's immediate children, none of them null: an empty list,
+   *     never null, for a node with none.
    * @param f Rewrites a node whose children have been rewritten, never to null.
    * @param root The root of the tree to rewrite.
    * @param <A> The node type.
@@ -194,7 +196,7 @@ public final class TreeTraversals {
       parentsFirst.add(node);
       childCounts.add(kids.size());
       for (final A kid : kids.reversed()) {
-        pending.push(kid);
+        pending.push(Objects.requireNonNull(kid, "children must not contain null"));
       }
     }
   }
@@ -232,8 +234,9 @@ public final class TreeTraversals {
    * in the list. The second case is what makes a loaded subtree work: its top row still names the
    * parent it has in the table, and is treated as a root here.
    *
-   * <p>Every row is focused exactly once, whatever the list holds. Rows that no root reaches, which
-   * happens when parent keys form a cycle, are visited after the trees, in list order, each
+   * <p>Every row is focused exactly once, whatever keys and parent keys the rows hold, and a null
+   * row throws a {@code NullPointerException} before any is focused. Rows that no root reaches,
+   * which happens when parent keys form a cycle, are visited after the trees, in list order, each
    * followed by those of its descendants not yet visited, so among them a row can come before its
    * parent. When two rows share a key, the first to be visited is followed by the rows naming that
    * key as their parent.
@@ -313,7 +316,8 @@ public final class TreeTraversals {
    * a walk follows.
    *
    * @param key Gives the key that identifies a node, never null.
-   * @param children Looks up a node's immediate children: empty, never null, for a node with none.
+   * @param children Looks up a node's immediate children, none of them null: empty, never null, for
+   *     a node with none.
    * @param <K> The key type, compared with {@code equals} and {@code hashCode}.
    * @param <A> The node type.
    * @return A {@code Fold} over the start node and every node reachable from it.
@@ -336,7 +340,8 @@ public final class TreeTraversals {
    * compares that list in full each time the node is met; pass a key function instead when that
    * cost matters.
    *
-   * @param children Looks up a node's immediate children: empty, never null, for a node with none.
+   * @param children Looks up a node's immediate children, none of them null: empty, never null, for
+   *     a node with none.
    * @param <A> The node type, which is also its key.
    * @return A {@code Fold} over the start node and every node reachable from it.
    * @throws NullPointerException if {@code children} is null.
@@ -357,7 +362,8 @@ public final class TreeTraversals {
    * compares that list in full each time the node is met; pass a key function instead when that
    * cost matters.
    *
-   * @param children Looks up a node's immediate children: empty, never null, for a node with none.
+   * @param children Looks up a node's immediate children, none of them null: empty, never null, for
+   *     a node with none.
    * @param maxDepth The greatest number of steps from the start node at which a node is visited.
    * @param <A> The node type, which is also its key.
    * @return A {@code Fold} over the start node and the nodes reachable from it within the limit.
@@ -408,7 +414,8 @@ public final class TreeTraversals {
    * }</pre>
    *
    * @param key Gives the key that identifies a node, never null.
-   * @param children Looks up a node's immediate children: empty, never null, for a node with none.
+   * @param children Looks up a node's immediate children, none of them null: empty, never null, for
+   *     a node with none.
    * @param maxDepth The greatest number of steps from the start node at which a node is visited.
    * @param <K> The key type, compared with {@code equals} and {@code hashCode}.
    * @param <A> The node type.
@@ -438,7 +445,8 @@ public final class TreeTraversals {
           if (!siblings.hasNext()) {
             path.pop();
           } else {
-            final A node = siblings.next();
+            final A node =
+                Objects.requireNonNull(siblings.next(), "children must not contain null");
             if (visited.add(Objects.requireNonNull(key.apply(node), "key must not return null"))) {
               result = monoid.combine(result, f.apply(node));
               if (path.size() <= maxDepth) {
@@ -465,6 +473,7 @@ public final class TreeTraversals {
     final int size = rows.size();
     final List<K> keys = new ArrayList<>(size);
     for (final A row : rows) {
+      Objects.requireNonNull(row, "rows must not contain null");
       keys.add(Objects.requireNonNull(key.apply(row), "key must not return null"));
     }
     final Set<K> present = new HashSet<>(keys);
