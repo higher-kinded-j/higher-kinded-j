@@ -252,7 +252,7 @@ By the end of these tutorials, we will have hands-on experience building:
 After completing the tutorials, continue with:
 
 - **[Example Code](https://github.com/higher-kinded-j/higher-kinded-j/tree/main/hkj-examples/src/main/java/org/higherkindedj/example)** - production-quality examples in `hkj-examples`, including the order, market, payment, and draughts domains
-- **[API Documentation](https://higher-kinded-j.github.io/home.html)** - deep dives into every optic and typeclass
+- **[API Documentation](../home.md)** - deep dives into every optic and typeclass
 - **[Complete Walkthroughs](../hkts/order-walkthrough.md)** - how the patterns combine in real applications
 - **[One Line, Six Layers](../hkts/one_line_six_layers.md)** - the chapter-wide anchor that ties everything in this book to a single expression
 - **Our own projects** - apply these patterns to a real codebase
