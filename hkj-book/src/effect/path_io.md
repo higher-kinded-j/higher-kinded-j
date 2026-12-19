@@ -151,8 +151,10 @@ IOPath<String> content = IOPath.withResource(
 // scanner.close() is called automatically
 ```
 
-All three arguments to `bracket` are plain `Supplier`, `Function` and `Consumer`, so a
-resource whose acquisition, use or release throws a checked exception must catch it inside the lambda and rethrow it unchecked, for example by wrapping an `IOException` in an `UncheckedIOException`. `bracketIO` and `withResourceIO` take a use function that
+The three arguments to `bracket` are a `Supplier`, a `Function` and a `Consumer`.
+If acquiring, using or releasing a resource throws a checked exception, catch it
+inside the lambda and rethrow it unchecked. For example, wrap an `IOException`
+in an `UncheckedIOException`. `bracketIO` and `withResourceIO` take a use function that
 returns an `IOPath`, for when the body is itself an effect. When a release or `close()`
 throws, [The bracket Pattern](advanced_topics.md#the-bracket-pattern) says which exception
 is reported.
