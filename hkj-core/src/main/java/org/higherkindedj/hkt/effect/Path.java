@@ -55,6 +55,7 @@ import org.jspecify.annotations.Nullable;
  * MaybePath<String> empty = Path.nothing();
  * MaybePath<String> fromNullable = Path.maybe(nullableValue);
  * MaybePath<User> fromMaybe = Path.maybe(userRepo.findById(id));
+ * MaybePath<User> fromOptional = Path.maybe(jpaUsers.findById(id));
  * }</pre>
  *
  * <h2>Creating EitherPath instances</h2>
@@ -189,7 +190,9 @@ public final class Path {
    * Creates a MaybePath from a nullable value.
    *
    * <p>If the value is non-null, returns a MaybePath containing it. If the value is null, returns
-   * an empty MaybePath.
+   * an empty MaybePath. A value whose static type is {@link Optional} or {@link Maybe} goes to the
+   * overload for that type, which unwraps it, and so does one whose type variable is bounded by
+   * either. One typed as {@code Object} or an unbounded type variable is held as it is.
    *
    * @param value the possibly-null value
    * @param <A> the type of the value
@@ -210,6 +213,23 @@ public final class Path {
   public static <A> MaybePath<A> maybe(Maybe<A> maybe) {
     Objects.requireNonNull(maybe, "maybe must not be null");
     return new MaybePath<>(maybe);
+  }
+
+  /**
+   * Creates a MaybePath from an {@link Optional}, such as a repository's {@code findById} gives.
+   *
+   * <p>A present value becomes a Just, and an empty Optional becomes Nothing, so the path holds the
+   * value and not the Optional. {@link #optional(Optional)} gives an {@link OptionalPath} instead,
+   * and {@link #just(Object)} holds the Optional itself as the value.
+   *
+   * @param optional the Optional to convert; must not be null
+   * @param <A> the type of the value
+   * @return a MaybePath that is Just if the Optional is present, Nothing otherwise
+   * @throws NullPointerException if optional is null
+   */
+  public static <A> MaybePath<A> maybe(Optional<A> optional) {
+    Objects.requireNonNull(optional, "optional must not be null");
+    return new MaybePath<>(Maybe.fromOptional(optional));
   }
 
   // ===== EitherPath factory methods =====

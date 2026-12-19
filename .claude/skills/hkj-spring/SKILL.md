@@ -762,8 +762,8 @@ Consume an SSE endpoint with `HkjClientExchange.vstream(source, ElementType.clas
 public class UserService {
 
     public Either<DomainError, User> findById(String id) {
-        // Path.optional for an Optional-returning repository. Path.maybe takes a *nullable* value,
-        // so it would bind A = Optional<User> and a miss would become Just(Optional.empty()).
+        // Path.optional for an Optional-returning repository. Path.maybe(repository.findById(id))
+        // does the same on a MaybePath: an empty Optional becomes Nothing.
         // Typed as the interface: toEitherPath infers the Left type from this argument.
         DomainError notFound = new DomainError.NotFound("user", id);
         return Path.optional(repository.findById(id))
@@ -819,9 +819,8 @@ public User findById(String id) {
 
 // After: returns Either
 public Either<DomainError, User> findById(String id) {
-    // Path.optional mirrors the Optional the repository already returns. Path.maybe is for a
-    // *nullable* value: handed an Optional it binds A = Optional<User>, and the empty case
-    // becomes Just(Optional.empty()) rather than the miss you meant.
+    // Path.optional mirrors the Optional the repository already returns.
+    // Path.maybe(repository.findById(id)) takes it too: an empty Optional becomes Nothing.
     // Typed as the interface: toEitherPath infers the Left type from this argument.
     DomainError notFound = new DomainError.NotFound("user", id);
     return Path.optional(repository.findById(id))

@@ -10,8 +10,8 @@ Java's type inference works well for most Effect Path usage, but generic-heavy c
 - When to reach for `map` rather than `via`, and how to unblock a lambda javac cannot infer
 ~~~
 
-~~~admonish warning title="§2 to §5 are javac errors"
-- **§2 to §5 stop the build.** The message is quoted in each section. With the build plugin, the HKJ checker adds a line beside javac's for §2 and §5, and for a lambda in §3, that names the fix. See [Compile-Time Checks](../tooling/compile_checks.md).
+~~~admonish warning title="§2 to §5 and §7 are javac errors"
+- **§2 to §5 and §7 stop the build.** The message is quoted in each section. With the build plugin, the HKJ checker adds a line beside javac's for §2 and §5, and for a lambda in §3, that names the fix. See [Compile-Time Checks](../tooling/compile_checks.md).
 - **§6 compiles, and the HKJ checker warns.** With the build plugin, a `map` whose function returns a Path draws a warning.
 - **§1 compiles, and nothing reports it.** `E` becomes `Object` and stays there, until a chain typed on a real error rejects it.
 
@@ -34,6 +34,8 @@ The silent case carries a snippet the book's build compiles, asserting that it s
 | [`Chainable<? extends EitherPath<? extends UserNotFound,?>,B>`, naming one variant](#a-chain-typed-on-one-variant) | The chain is typed on one variant of the error | javac, and the `error-type-mismatch` note |
 | [`inference variable E has incompatible bounds`](#a-chain-typed-on-one-variant) | The same, where the step's error is inferred too | javac, and the `error-type-mismatch` note |
 | [`map() here nests the effect`](#map-nests-effect) | The function passed to `map` returns a Path | The HKJ checker's `map-nests-effect` warning |
+| [`inference variable A has incompatible equality constraints`, naming an `Optional`](#path-maybe-optional) | `Path.maybe` unwraps an `Optional`; the code expects it wrapped | javac |
+| [`reference to maybe is ambiguous`](#path-maybe-optional) | A bare `null` could be a `Maybe` or an `Optional` | javac |
 | [`is built but never used`](capabilities.md#discarded-effect) | A deferred Path or a `VTask` is never run | The HKJ checker's `discarded-effect` error |
 
 Who speaks depends on the mistake:
@@ -41,10 +43,10 @@ Who speaks depends on the mistake:
 ```mermaid
 flowchart TD
     accTitle: Who speaks when a Path chain is wrong
-    accDescr: If javac rejects the chain, the build stops, as in sections 2 to 5, and the HKJ checker names the fix for sections 2 and 5 and for a lambda in section 3. If javac accepts it, the HKJ checker warns about a map that nests a Path, as in section 6, and nothing says a word about the rest, as in section 1.
+    accDescr: If javac rejects the chain, the build stops, as in sections 2 to 5 and section 7, and the HKJ checker names the fix for sections 2 and 5 and for a lambda in section 3. If javac accepts it, the HKJ checker warns about a map that nests a Path, as in section 6, and nothing says a word about the rest, as in section 1.
     C["Your Path chain"]
     J{"Does javac<br/>reject it?"}
-    JE["Build stops: §2 to §5<br/>the HKJ checker names the fix<br/>for §2, §5 and a lambda in §3"]
+    JE["Build stops: §2 to §5, §7<br/>the HKJ checker names the fix<br/>for §2, §5 and a lambda in §3"]
     K{"Does the HKJ<br/>checker see it?"}
     W["A warning names the fix: §6"]
     N["Nothing says a word: §1"]
@@ -65,7 +67,7 @@ flowchart TD
     class N missed
 ```
 
-In words: javac stops §2 to §5, the HKJ checker warns about §6, and nothing reports §1. A deferred Path that is built and dropped is on [Capability Interfaces](capabilities.md#discarded-effect).
+In words: javac stops §2 to §5 and §7, the HKJ checker warns about §6, and nothing reports §1. A deferred Path that is built and dropped is on [Capability Interfaces](capabilities.md#discarded-effect).
 
 ---
 
@@ -505,8 +507,43 @@ For a nest you mean, `@SuppressWarnings("map-nests-effect")` on the declaration 
 
 ---
 
+## 7. `Path.maybe` given an `Optional` {#path-maybe-optional}
+
+**A javac error.** `Path.maybe(optional)` gives a `MaybePath` of the value: a present `Optional` becomes `Just`, and an empty one `Nothing`. Before 0.7.0 it wrapped the `Optional` itself, so code written then for a `MaybePath<Optional<User>>` no longer compiles. A chain that never reads the value as an `Optional` still compiles, and now sees `Nothing` for an empty one.
+
+**The error:**
+
+```
+error: incompatible types: inference variable A has incompatible equality constraints Optional<User>,User
+```
+
+**The trigger:**
+
+<!-- verify:rejects "incompatible equality constraints" -->
+```java
+Optional<User> row = Optional.empty();
+MaybePath<Optional<User>> wrapped = Path.maybe(row);
+```
+
+Where the result went into a `var`, the error comes a step later, from code that still treats the value as an `Optional`. A call such as `isPresent()` gives `cannot find symbol`. A `Maybe.fromOptional` inside the chain gives `User cannot be converted to Optional<T#1>`.
+
+**The fix:** take the value, and drop the unwrapping the chain did for itself:
+
+<!-- verify -->
+```java
+Optional<User> row = Optional.empty();
+MaybePath<User> found = Path.maybe(row);
+```
+
+To keep the `Optional` as the value, which is rarely what a lookup wants, say so with `Path.just(row)`. A null `Optional`, which used to become `Nothing`, is refused with a `NullPointerException`.
+
+`Path.maybe(null)` no longer compiles either: javac reports `reference to maybe is ambiguous`, since a bare `null` could be a `Maybe` or an `Optional`. It used to throw a `NullPointerException` when it ran. Write `Path.nothing()`.
+
+---
+
 ~~~admonish info title="Key Takeaways"
-* **§2 to §5 are javac errors.** The build plugin's checker adds a line beside javac's that names the fix.
+* **§2 to §5 and §7 are javac errors.** For §2, §3 and §5 the build plugin's checker adds a line beside javac's that names the fix.
+* **`Path.maybe` unwraps an `Optional`.** Write `Path.just(optional)` to keep it as the value.
 * **Pin `E` at the source.** `Path.<E, A>right(...)` costs nothing at runtime and stops `Object` leaking into an error type.
 * **A step must be the chain's own kind of Path.** Convert at the boundary with `toEitherPath` or `toMaybePath`.
 * **`map` transforms, `via` chains.** A function returning a plain value belongs in `map`; one returning a Path belongs in `via`, and the HKJ checker warns about a `map` given one.
