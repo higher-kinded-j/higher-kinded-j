@@ -39,7 +39,7 @@ dependencies {
     // mapping over each field kind is pinned against the real accessors rather than a stand-in.
     testImplementation(libs.protobuf.java)
     testImplementation(libs.assertj.core)
-    testImplementation(libs.archunit.junit5)
+    testImplementation(libs.archunit)
 
     // Property-based testing for verifying generated optics with random inputs
     testImplementation(libs.bundles.jqwik)

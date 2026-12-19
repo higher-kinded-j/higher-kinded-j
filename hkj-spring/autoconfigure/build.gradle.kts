@@ -55,7 +55,7 @@ dependencies {
   testImplementation(libs.bundles.spring.actuator)
   testImplementation(libs.bundles.spring.security)
   testImplementation(libs.spring.boot.starter.validation)
-  testImplementation(libs.archunit.junit5)
+  testImplementation(libs.archunit)
   testImplementation(libs.awaitility)
 }
 

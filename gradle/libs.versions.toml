@@ -98,7 +98,7 @@ assertj-core = { module = "org.assertj:assertj-core", version.ref = "assertj" }
 jqwik = { module = "net.jqwik:jqwik", version.ref = "jqwik" }
 jqwik-engine = { module = "net.jqwik:jqwik-engine", version.ref = "jqwik" }
 awaitility = { module = "org.awaitility:awaitility", version.ref = "awaitility" }
-archunit-junit5 = { module = "com.tngtech.archunit:archunit-junit5", version.ref = "archunit" }
+archunit = { module = "com.tngtech.archunit:archunit", version.ref = "archunit" }
 compile-testing = { module = "com.google.testing.compile:compile-testing", version.ref = "compile-testing" }
 truth = { module = "com.google.truth:truth", version.ref = "truth" }
 protobuf-java = { module = "com.google.protobuf:protobuf-java", version.ref = "protobuf" }
