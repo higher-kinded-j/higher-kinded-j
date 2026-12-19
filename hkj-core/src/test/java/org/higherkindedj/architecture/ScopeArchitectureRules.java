@@ -155,20 +155,7 @@ class ScopeArchitectureRules {
 
     assertThat(scopeJoiner.isInterface()).as("ScopeJoiner should be an interface").isTrue();
 
-    // Check that it's sealed by verifying it has permitted subclasses
-    boolean hasPermittedSubclasses =
-        scopeJoiner.getSubclasses().stream()
-            .anyMatch(
-                sub ->
-                    sub.getSimpleName().equals("AllSucceedJoiner")
-                        || sub.getSimpleName().equals("AnySucceedJoiner")
-                        || sub.getSimpleName().equals("FirstCompleteJoiner")
-                        || sub.getSimpleName().equals("AccumulatingJoiner")
-                        || sub.getSimpleName().equals("FirstSuccessEitherJoiner"));
-
-    assertThat(hasPermittedSubclasses)
-        .as("ScopeJoiner should have permitted implementations")
-        .isTrue();
+    assertThat(scopeJoiner.isSealed()).as("ScopeJoiner should be sealed").isTrue();
   }
 
   /**

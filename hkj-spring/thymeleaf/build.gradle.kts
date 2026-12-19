@@ -23,7 +23,7 @@ dependencies {
   testImplementation(libs.spring.boot.starter.test)
   testImplementation(libs.spring.boot.thymeleaf)
   testImplementation(libs.thymeleaf.spring6)
-  testImplementation(libs.archunit.junit5)
+  testImplementation(libs.archunit)
   testImplementation(platform(libs.junit.bom))
   testImplementation(libs.junit.jupiter)
   testRuntimeOnly(libs.junit.platform.launcher)
