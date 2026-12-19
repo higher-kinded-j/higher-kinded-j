@@ -366,5 +366,5 @@ The lens extracts and updates the postcode within the same `via` block, so the u
 
 ---
 
-**Previous:** [Core Paths](effect_path_overview.md)
-**Next:** [Path Types Overview](path_types.md)
+**Previous:** [Composition Patterns](composition.md)
+**Next:** [Patterns and Recipes](patterns.md)

@@ -148,10 +148,10 @@ MaybePath<String> byPosition = ForPath.from(Path.just("user-42"))
 ```
 
 ~~~admonish tip title="Need parallelism or typeclass-level traversal?"
-For concurrent evaluation of independent paths, see [ForPath Parallel Composition](forpath_par.md). For traversing a list of inputs through a path-producing function, see [ForPath Traverse](forpath_traverse.md). Both live under Advanced Paths.
+For concurrent evaluation of independent paths, see [ForPath Parallel Composition](forpath_par.md). For traversing a list of inputs through a path-producing function, see [ForPath Traverse](forpath_traverse.md).
 ~~~
 
 ---
 
 **Previous:** [ForPath Comprehension](forpath_comprehension.md)
-**Next:** [Optics Integration](focus_integration.md)
+**Next:** [ForPath Parallel Composition](forpath_par.md)

@@ -613,4 +613,4 @@ that powers `via`, `recover`, `mapError` and the rest is documented in
 ---
 
 **Previous:** [Quickstart](quickstart.md)
-**Next:** [Migration Cookbook](migration_cookbook.md)
+**Next:** [EitherPath](path_either.md)

@@ -199,4 +199,4 @@ static analysis and parallelism that monads cannot provide.
 ---
 
 **Previous:** [FreePath](path_free.md)
-**Next:** [VStreamPath](path_vstream.md)
+**Next:** [TrampolinePath](path_trampoline.md)

@@ -142,5 +142,5 @@ regardless of recursion depth.
 
 ---
 
-**Previous:** [Custom Paths with @PathSource](path_source.md)
-**Next:** [FreePath](path_free.md)
+**Previous:** [FreeApPath](path_freeap.md)
+**Next:** [IdPath](path_id.md)

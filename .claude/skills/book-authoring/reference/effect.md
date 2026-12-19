@@ -1,0 +1,48 @@
+# The Effect Chapter
+
+Read `docs/EFFECT-CHAPTER-GUIDE.md` first. It holds the chapter's rules: its three reading lanes,
+which chapter owns a topic, what each kind of page carries, and how a claim about behaviour is
+proved. This file adds the order to work in and the traps the chapter has met.
+
+## Moving or adding a page
+
+1. **Change `SUMMARY.md` first.** The order there is the reading order. The Ship pages sit directly
+   under the chapter, and nesting a page under a group's first page puts it in that group.
+2. **Update the lists** on the chapter intro: its routing table, "In This Chapter" and Chapter
+   Contents.
+3. **Regenerate the footers** with `python3 .github/scripts/chapter_footers.py effect`, which covers
+   `resilience/` too, since `SUMMARY.md` nests it in the chapter. Never edit a Previous or Next
+   link by hand.
+4. **Folded a page into another?** Add a redirect in `hkj-book/book.toml` to the section that
+   answers it now; the redirect keeps a `#fragment`. Then search the book, the skills and
+   `hkj-checker` for links to the old page: the checker's messages link to this chapter.
+5. **Removed a heading?** Add its old `page.html#id` to `hkj-book/theme/legacy-anchors.js`. Take
+   the new id from the anchor check's `slug()`, never by hand.
+
+## Traps the chapter has met
+
+Where a trap names a page, the book states and proves it there. Check that page before repeating
+the claim, since the library can change under it.
+
+- **The fluent order of a resilience chain is its nesting order**: `withCircuitBreaker`,
+  `withRetry`, `withBulkhead`, `withTimeout`, innermost first. `BookResilienceOrderTest` refuses
+  another order without the comment the Style Guide's Resilience Chains section names.
+- **A fork sees registered keys only.** A task that `Par`, `Scope` or a parallel Path operator
+  forks sees the caller's bindings of registered `ScopedValue` keys and registered thread-locals,
+  and no other plain `ThreadLocal`. `RequestCrossingTest` runs every operator the context tables
+  list, so add a row to the table and the test together. (`context_request.md`,
+  `monads/context_scoped.md`)
+- **Every `race` takes the first success.** `IOPath.race`, `VTaskPath.race`, `PathOps.raceIO` and
+  `raceVTask` all wait past a failure, so a timer path that throws sets no time limit:
+  `withTimeout` does. (`advanced_topics.md#race-first-to-succeed`)
+- **`IOPath`'s parallel operators wait for the paths they cancel.** A path that ignores interrupts
+  holds the result back, even under `withTimeout`; `detachOnCancel()` lets the caller go on.
+- **A recovery does not see an interrupt.** `recover`, `handleError` and their siblings let a
+  cancelled run reach the caller with the interrupt status set.
+- **`Path.maybe` unwraps an `Optional`**, and a `Maybe`; it holds any other value as it is, null
+  becoming `Nothing`. (`compiler_errors.md#path-maybe-optional`)
+- **A deferred Path that nothing runs does nothing.** A page that shows one dropped on purpose says
+  so on the line. The snippet gate does not run the HKJ checker, which would refuse it.
+- **A box-drawing character fails the diagram check on a Foundations or Optics page**, and will
+  here once the chapter joins the Diagram Law. Draw a railway in the `<pre>` the chapter guide
+  describes.

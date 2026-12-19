@@ -587,5 +587,5 @@ The systems remain subtle and pervasive, but no longer tyrannical.
 
 ---
 
-**Previous:** [ForPath Traverse](forpath_traverse.md)
+**Previous:** [Advanced Paths](advanced_topics.md)
 **Next:** [Effect Contexts](effect_contexts.md)

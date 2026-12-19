@@ -223,5 +223,5 @@ Either<String, Config> checked = Path.either(loaded)
 
 ---
 
-**Previous:** [MaybePath](path_maybe.md)
-**Next:** [TryPath](path_try.md)
+**Previous:** [Core Paths](effect_path_overview.md)
+**Next:** [ValidationPath](path_validation.md)

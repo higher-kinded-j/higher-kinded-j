@@ -273,5 +273,5 @@ messages, `TryPath` to `EitherPath` when you want typed errors). The
 
 ---
 
-**Previous:** [Migration Cookbook](migration_cookbook.md)
+**Previous:** [VResultPath](path_vresult.md)
 **Next:** [MaybePath](path_maybe.md)

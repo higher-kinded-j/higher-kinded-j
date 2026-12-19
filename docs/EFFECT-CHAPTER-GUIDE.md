@@ -1,0 +1,165 @@
+# Effect Chapter Guide
+
+This guide holds the rules particular to the book's Effect Path chapter (`hkj-book/src/effect/` and
+`hkj-book/src/resilience/`) and the examples behind it. The [Style Guide](STYLE-GUIDE.md) applies
+here as everywhere, and this guide links to it rather than repeating it. Follow both in every pull
+request that touches the chapter, including a feature pull request that changes what a Path, a
+resilience combinator or a context does.
+
+## Reading Lanes
+
+The chapter's pages form three reading lanes, the Style Guide's groups. A change goes on the page
+whose reader needs it.
+
+| Lane | Pages | Reader and job |
+|---|---|---|
+| Ship | `ch_intro`, `quickstart`, `effect_path_overview`, `path_either`, `path_validation`, `forpath_comprehension` and its pages, `path_vtask`, `path_vresult` | Reads in order, then stops and writes a service method with typed errors. |
+| On demand | Four groups, each under its first page: the other Path types (`path_types`), composition (`composition`, with `migration_cookbook` and `patterns`), Optics Integration (`focus_integration`), and Advanced Paths (`advanced_topics`, with `advanced_effects`, the contexts, the effect handlers and `resilience/`) | Reads one page when a task needs it. |
+| Look it up | `capabilities`, `conversions`, `compiler_errors`, `production_readiness` | Arrives holding a question or a compiler message. |
+
+`SUMMARY.md` holds the order, and the chapter intro's Chapter Contents lists the lanes. The Ship
+pages sit directly under the chapter, so the sidebar shows the lane first.
+
+- **A page changes its URL only when it folds into another**, and then `hkj-book/book.toml` takes a
+  redirect to the section that now answers it. Readers, other chapters and the HKJ checker's
+  messages link to these pages, and mdbook URLs follow files rather than sidebar nesting, so a
+  reorder moves nothing. Headings keep their ids as the Style Guide's
+  [Anchors](STYLE-GUIDE.md#anchors) rules say. A heading removed from a page takes an entry in
+  `hkj-book/theme/legacy-anchors.js`.
+- **A page that belongs to another chapter's reader moves in `SUMMARY.md` only.** Its file stays
+  where it is, so its URL holds.
+- **A new page needs a reader no existing page serves.** It joins its lane or group in the intro's
+  contents and takes its place in `SUMMARY.md`.
+- **Previous and Next follow `SUMMARY.md`.** After reordering it, regenerate them with
+  `python3 .github/scripts/chapter_footers.py effect`, and check them with `--check`.
+
+## What Belongs in This Chapter
+
+**The Effect chapter owns what application code writes on a Path. Foundations owns the type, and
+anything written on the type.** So the VTaskPath page keeps `parZipWith`, `withTimeout` and `run()`
+on the Path, and links `Par`, `Scope` and `Resource` on their Foundations pages. It does not teach
+them again.
+
+Each topic has one home, and other pages link to it. A topic that is not yet in its home moves there
+when its page is next rewritten:
+
+| Topic | Home |
+|---|---|
+| Running steps at once | `composition.md` |
+| Retry, breaker, bulkhead, saga | their `resilience/` pages |
+| The order of a resilience chain | `resilience/combined.md` |
+| The bracket pattern | `path_io.md` |
+| Converting between Path types | `conversions.md` |
+| Common mistakes in a chain | `composition.md` |
+| The Focus bridge | `optics/focus_effects.md` |
+
+**"Context" has two meanings, and each has its own pages.** `ErrorContext`, the Optional contexts,
+`ConfigContext` and `MutableContext` wrap a monad transformer. `RequestContext`, `SecurityContext`
+and Context vs ConfigContext carry request data in a `ScopedValue`. A page on one names the other
+only to tell them apart.
+
+## Page Furniture
+
+Each kind of page carries the same parts. The Style Guide defines each part; this table says which
+pages take it.
+
+| Page | Carries | Leaves out |
+|---|---|---|
+| Chapter intro | description line, title, italic subtitle, epigraph, a routing table, the lanes, Next | an Example Code box per lane |
+| Group intro | italic subtitle, at most 400 words, one compiled example, "Pages in this group", Previous and Next | "What You'll Learn", "Key Takeaways", teaching sections |
+| Ship page | subtitle, "What You'll Learn" of at most five outcomes, the payoff code first, a railway where the track changes, two checkpoints, "See Also" of at most four links, Previous and Next | "Key Takeaways", which the checkpoints replace |
+| Path page | subtitle, the Path card, the Path in use, Creation and the methods, "The fine print" last, "See Also", Previous and Next | an epigraph, "Key Takeaways" |
+| Look it up page | subtitle, a table for finding the answer first | an epigraph, "What You'll Learn", "Key Takeaways" |
+
+- **A page that teaches never heads a group.** A group has an introduction in a file of its own, as
+  the Style Guide's [Group Introductions](STYLE-GUIDE.md#group-introductions) describe, and a
+  page's title names its own content.
+- **"Key Takeaways" stays only on a page with no checkpoints.**
+- **A Path page whose type a controller can return carries an "At the Spring boundary" tip**, as
+  the Style Guide's rule for signposting integrations says.
+
+## Path Pages
+
+A Path page is where a search for that Path lands, so the Style Guide's
+[A Type's Page Answers a Search First](STYLE-GUIDE.md#a-types-page-answers-a-search-first) applies
+to it. Its first screen is the Path card, an `abstract` admonition titled "`EitherPath` at a
+glance", with these rows:
+
+| Row | Says |
+|---|---|
+| Holds | the type it wraps, such as `Either<E, A>` |
+| Replaces | the Java a reader writes today, such as `try`/`catch` with a result type, `Optional`, or `CompletableFuture.supplyAsync` |
+| Fails with | what the failure track carries |
+| Runs when | at once, or when `run()` or `unsafeRun()` is called, and on which thread |
+| Type page | the Foundations page for the wrapped type |
+| Choose it when | one sentence, and a link to Path Types Overview |
+
+The Path in use comes next, then Creation and the methods table. `## The fine print` comes last.
+`path_source.md` already has this shape.
+
+## Claims About Behaviour
+
+- **A sentence about behaviour is proved.** Where a page says when an effect runs, on which thread,
+  what an interrupt or a timeout does, or what crosses to another thread, a test proves it, and the
+  page includes the region beside the sentence. The snippet gate proves that code compiles, which
+  says nothing of when it runs.
+- **A copyable chain is a recommendation.** A resilience chain follows the Style Guide's
+  [Resilience Chains](STYLE-GUIDE.md#resilience-chains) order, which `BookResilienceOrderTest`
+  checks. A page that warns against a practice shows no unmarked example of it: the refused shape
+  takes a `verify:rejects` marker, or a comment on the line that says it is the mistake.
+- **A payment is not retried**, unless the example shows the idempotency key that makes the retry
+  safe.
+- **The request-context tables are tested.** `RequestCrossingTest` runs every operator the tables on
+  `context_request.md` and `monads/context_scoped.md` list. An operator that starts a thread takes
+  a row in the table and in the test together.
+
+## Examples
+
+- **A page's compiled examples live in `hkj-examples`** under
+  `org.higherkindedj.example.book.effect`, as a `<Topic>Book.java` beside a `<Topic>BookTest.java`
+  that holds the page's claims. Older programs in `org.higherkindedj.example.effect` stay linked
+  from "See Example Code" boxes.
+- **A new or rewritten Ship page takes every runnable block as an include** from those files, as the
+  Style Guide's [Java code in hkj-book must be verified](STYLE-GUIDE.md#java-code-in-hkj-book-must-be-verified)
+  rule says, and its test asserts what the block prints.
+- **The chapter's running cast is the order service**, which the Mapping and Optics chapters use
+  too, so a name keeps one shape across the three. The Style Guide's
+  [One Cast per Chapter](STYLE-GUIDE.md#one-cast-per-chapter) says when a page may add a type. Off
+  the cast, each for the reason given: `TrampolinePath`, whose examples are recursion;
+  `@PathSource`'s own types; `GenericPath`, `IdPath` and `OptionalPath`; a compiler-error
+  reproducer; and the pages on how `Free` works.
+- **A stand-in call has one return type in the chapter**, the one the reader's framework returns: a
+  repository's `findById` gives an `Optional`, as Spring Data's does.
+- **A fixture never gives a JDK, logging or library method a signature the real one lacks.** A
+  reader copies the call, not the fixture.
+
+## Railway Diagrams
+
+The Style Guide's [Diagrams](STYLE-GUIDE.md#diagrams) rules hold here. A railway is the chapter's
+own figure, and every one is drawn the same way:
+
+- in `<pre class="hkj-ascii-diagram" role="img" aria-label="...">`, at most 44 columns wide, with an
+  `aria-label` that says the same in a sentence;
+- the success track as `════`, the failure track as `────`, and a track that carries warnings as
+  `┄┄┄┄`;
+- a word on each track that names what it carries, such as `Right` and `Left`, so the figure reads
+  without colour.
+
+## Checks
+
+Run these before opening the pull request:
+
+```bash
+./gradlew :hkj-examples:test :hkj-examples:bookVerify    # the pages' tests, then the book gate
+hkj-book/check.sh                                        # headings, links, diagrams, readability
+python3 .github/scripts/chapter_footers.py effect --check  # Previous and Next match SUMMARY.md
+hkj-book/serve.sh                                        # render with the pinned mdbook
+```
+
+`serve.sh` serves until you stop it. On a pull request into `main`, CI runs the same Gradle tasks.
+The readability counts are a ratchet, used as the Style Guide's
+[Prose Limits](STYLE-GUIDE.md#prose-limits) section describes.
+
+Claude Code sessions in this repository can load the `book-authoring` skill
+(`.claude/skills/book-authoring/`), which carries the procedure and the traps. This guide stays the
+source of truth for the rules.

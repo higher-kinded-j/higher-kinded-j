@@ -170,5 +170,5 @@ String result = validated.fold(
 
 ---
 
-**Previous:** [TryPath](path_try.md)
-**Next:** [EitherOrBothPath](path_either_or_both.md)
+**Previous:** [EitherPath](path_either.md)
+**Next:** [ForPath Comprehension](forpath_comprehension.md)

@@ -874,4 +874,4 @@ systems that handle the full spectrum of real-world complexity.
 ---
 
 **Previous:** [Capstone: Effects Meet Optics](capstone_focus_effect.md)
-**Next:** [IdPath](path_id.md)
+**Next:** [Advanced Effects](advanced_effects.md)

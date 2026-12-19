@@ -111,4 +111,4 @@ String described = path.fold(() -> "nothing", s -> "got " + s);
 ---
 
 **Previous:** [Path Types Overview](path_types.md)
-**Next:** [EitherPath](path_either.md)
+**Next:** [OptionalPath](path_optional.md)

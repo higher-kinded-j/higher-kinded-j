@@ -491,4 +491,4 @@ Path.free(program, ConsoleOpFunctor.instance()), then remove @PathSource.
 ---
 
 **Previous:** [GenericPath](path_generic.md)
-**Next:** [TrampolinePath](path_trampoline.md)
+**Next:** [Composition Patterns](composition.md)
