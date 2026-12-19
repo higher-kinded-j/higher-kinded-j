@@ -452,6 +452,20 @@ public final class Path {
   }
 
   /**
+   * Defers a call that may throw a checked exception. Use {@link IOPath#runSafe()} to capture the
+   * original exception or {@link IOPath#handleError} to recover from it.
+   *
+   * @param callable the call to defer
+   * @param <A> the result type
+   * @return the deferred path
+   * @throws NullPointerException if the callable is null
+   * @since 0.7.0
+   */
+  public static <A> IOPath<A> ioCallable(Callable<A> callable) {
+    return new IOPath<>(IO.fromCallable(callable));
+  }
+
+  /**
    * Creates an IOPath that executes a side-effecting runnable.
    *
    * <p>The runnable is not executed until {@link IOPath#unsafeRun()} or {@link IOPath#runSafe()} is
