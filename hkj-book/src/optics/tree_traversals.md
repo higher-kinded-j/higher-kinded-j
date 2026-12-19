@@ -38,7 +38,7 @@ A category that holds its sub-categories is the nested shape:
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/optics/trees/CategoryNode.java:category_node}}
 ```
 
-Give `nested` the lens onto a node's children, and it returns a traversal over the node and every descendant. Compose it with a lens onto another component, here the name, to read or rewrite that component across the whole tree:
+`CategoryNodeTraversals.children()` visits the immediate children. `CategoryNodeTraversals.childrenNested()` visits the root and every descendant. The processor builds the lens for `TreeTraversals.nested` itself. Here we use `@GenerateLenses` for the name so we can read or rewrite it across the whole tree:
 
 ``` java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/optics/trees/TreesBook.java:nested}}

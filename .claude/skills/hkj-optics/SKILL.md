@@ -25,7 +25,7 @@ You are helping a developer use HKJ's optics system for type-safe immutable data
 |------------|----------|-----------|
 | `@GenerateLenses` | `record` | `{Record}Lenses` class with `Lens<S, A>` for each field |
 | `@GenerateFocus` | `record` | `{Record}Focus` class with `FocusPath`/`AffinePath`/`TraversalPath` builders; a field holding another annotated record, or a `List`, `Optional` or other container of one, gets a navigator for cross-type chaining |
-| `@GenerateTraversals` | `record` with collection fields | `{Record}Traversals` with `Traversal<S, A>` for collection fields; a component that holds elements but has no generator (`Deque`, `SortedMap`, a raw `List`) draws a processor note (a note, not a warning: there is no per-component opt-out) |
+| `@GenerateTraversals` | `record` with collection fields | `{Record}Traversals` with `Traversal<S, A>` for collection fields; an exact non-null `List<Self>` also gets `<field>Nested()` for the whole tree, parents first (skipped with a note for a nullable list, a taken name or missing `TreeTraversals`); a component that holds elements but has no generator (`Deque`, `SortedMap`, a raw `List`) draws a processor note (a note, not a warning: there is no per-component opt-out) |
 | `@GeneratePrisms` | `sealed interface` or `enum` | `{Type}Prisms` class with a `Prism<S, A>` for each permitted subtype or constant |
 | `@GenerateIsos` | a `static`, no-argument method returning an `Iso` with concrete type arguments | `{Class}Isos`, one per declaring class and target package, with a static `Iso<S, A>` field named after each method |
 | `@GenerateGetters` | `record` | `{Record}Getters` class with `Getter<S, A>` for each field |

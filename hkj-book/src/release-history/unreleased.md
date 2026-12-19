@@ -69,6 +69,7 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 
 ## Optics {#optics}
 
+- **`@GenerateTraversals` visits [a whole tree](../optics/tree_traversals.md#a-tree-nested-in-a-record)** ([#1852](https://github.com/higher-kinded-j/higher-kinded-j/issues/1852)). A non-null `List<Node>` named `children` on `Node` gains `childrenNested()` alongside `children()`. The new method needs `TreeTraversals` from `hkj-core` 0.7.0.
 - **A record with a wildcard component that Focus can widen, such as `List<? extends Address>`, gets Focus code that compiles on JDK 27** ([#1908](https://github.com/higher-kinded-j/higher-kinded-j/issues/1908)). JDK 27's `javac` kept a capture of the wildcard in the generated lens, and refused the call that followed. The lens now names its type, as it did for a nullable type variable.
 - **A generator plugin that fails to link against this `hkj-processor` is reported as one that does not link on JDK 27** ([#1908](https://github.com/higher-kinded-j/higher-kinded-j/issues/1908)). JDK 27 wraps the linkage error, so the plugin used to get the message for a plain load failure. A plugin built against an earlier release that still links is unaffected.
 - **A sorted map with a wildcard key gets its traversal again** ([#1452](https://github.com/higher-kinded-j/higher-kinded-j/issues/1452)). Generated `PSortedMap` traversals keep the original keys and comparator while updating values. Wildcard sorted-set elements and Focus widening of wildcard components are still refused.
@@ -183,6 +184,8 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 ## Upgrading from 0.6.0 {#upgrading}
 
 ### Before you upgrade {#before-you-upgrade}
+
+- Keep `hkj-processor` and `hkj-core` on the same version for whole-tree traversals. If the compiler cannot find `TreeTraversals`, the processor keeps the existing methods and reports the missing factory in a note.
 
 ### What a running program can notice {#runtime-changes}
 
