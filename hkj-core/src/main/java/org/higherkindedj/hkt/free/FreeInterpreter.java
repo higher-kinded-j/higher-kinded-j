@@ -157,6 +157,8 @@ final class FreeInterpreter {
           boolean direct,
           Target<F, M> target) {
     Monad<M> monad = target.monad();
+    StepInspectors.StepInspector inspector = null;
+    boolean inspectorResolved = false;
     Free<F, ?> current = program;
     Frame<F> rest = frames;
     // What the values so far held besides their results; null while they held nothing else
@@ -185,15 +187,38 @@ final class FreeInterpreter {
           rest = handler.rest();
           continue;
         } else if (target.strict()) {
-          Probe probe = probe(looked, monad);
-          if (probe.calls() == 1) {
-            if (!probe.nothingElse()) {
-              context = withContext(context, looked, monad);
+          if (!inspectorResolved) {
+            inspector = StepInspectors.resolve(monad);
+            inspectorResolved = true;
+          }
+          boolean advanced = false;
+          Object seen = null;
+          if (inspector != null) {
+            StepInspectors.StepAnswer answer = inspector.inspect(looked);
+            if (answer instanceof StepInspectors.Only only) {
+              seen = only.value();
+              advanced = true;
+            } else if (answer instanceof StepInspectors.WithMore withMore) {
+              context = withContext(context, (Kind<M, ?>) withMore.context(), monad);
+              seen = withMore.value();
+              advanced = true;
             }
+          }
+          if (!advanced) {
+            Probe probe = probe(looked, monad);
+            if (probe.calls() == 1) {
+              if (!probe.nothingElse()) {
+                context = withContext(context, looked, monad);
+              }
+              seen = probe.seen();
+              advanced = true;
+            }
+          }
+          if (advanced) {
             if (stepIsProgram) {
-              current = (Free<F, ?>) probe.seen();
+              current = (Free<F, ?>) seen;
             } else {
-              value = probe.seen();
+              value = seen;
               handing = true;
             }
             continue;
