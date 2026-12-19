@@ -24,7 +24,7 @@ dependencies {
   testImplementation(project(":hkj-test"))
   testImplementation(libs.awaitility)
   testImplementation(libs.bundles.jqwik)
-  testImplementation(libs.archunit.junit5)
+  testImplementation(libs.archunit)
 
   // PCollections — validates java.util.List/Set HKT compatibility (Phase 1)
   testImplementation(libs.pcollections)
