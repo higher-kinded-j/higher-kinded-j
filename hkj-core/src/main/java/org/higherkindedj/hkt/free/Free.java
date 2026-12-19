@@ -396,7 +396,8 @@ public sealed interface Free<F extends WitnessArity<TypeArity.Unary>, A> extends
    * @param monad The monad instance for M. Must not be null.
    * @param <M> The target monad type
    * @return The interpreted result in monad M
-   * @throws NullPointerException if {@code transform} or {@code monad} is null
+   * @throws NullPointerException if {@code transform} or {@code monad} is null, or if {@code
+   *     transform} returns null for an instruction
    * @see Natural
    */
   default <M extends WitnessArity<TypeArity.Unary>> Kind<M, A> foldMap(
@@ -428,7 +429,8 @@ public sealed interface Free<F extends WitnessArity<TypeArity.Unary>, A> extends
    * @param monad The monad instance for M
    * @param <M> The target monad type
    * @return The interpreted result in monad M
-   * @throws NullPointerException if {@code transform} or {@code monad} is null
+   * @throws NullPointerException if {@code transform} or {@code monad} is null, or if {@code
+   *     transform} returns null for an instruction
    * @see #foldMap(Natural, Monad)
    */
   default <M extends WitnessArity<TypeArity.Unary>> Kind<M, A> foldMap(

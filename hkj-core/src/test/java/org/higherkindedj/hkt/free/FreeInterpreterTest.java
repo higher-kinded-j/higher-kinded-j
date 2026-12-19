@@ -25,7 +25,9 @@ import static org.higherkindedj.hkt.trymonad.TryKindHelper.TRY;
 import static org.higherkindedj.hkt.vtask.VTaskKindHelper.VTASK;
 import static org.higherkindedj.hkt.writer.WriterKindHelper.WRITER;
 import static org.higherkindedj.hkt.writer_t.WriterTKindHelper.WRITER_T;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -663,6 +665,95 @@ class FreeInterpreterTest {
       Integer result = ID.narrow(program.foldMap(TO_ID, Instances.monad(id()))).value();
 
       assertThat(result).isEqualTo(50);
+    }
+  }
+
+  @Nested
+  @DisplayName("An interpreter that gives null for an instruction")
+  class WhenTheInterpreterGivesNull {
+
+    private static final String MESSAGE = "natural transformation must not return null";
+
+    // Without the check, foldMap asks for the same instruction for ever
+    private static final Duration LIMIT = Duration.ofSeconds(5);
+
+    /** Gives null for the instruction labelled "stub", and what {@code rest} gives otherwise. */
+    private static <M extends WitnessArity<TypeArity.Unary>> Natural<IdKind.Witness, M> nullFor(
+        Natural<IdKind.Witness, M> rest) {
+      return new Natural<>() {
+        @Override
+        public <A> @Nullable Kind<M, A> apply(Kind<IdKind.Witness, A> fa) {
+          return label(ID.narrow(fa).value()).equals("stub") ? null : rest.apply(fa);
+        }
+      };
+    }
+
+    /** One instruction, then the stub. */
+    private static Free<IdKind.Witness, String> stubAfterAStep() {
+      return step("a").flatMap(_ -> step("stub"));
+    }
+
+    @Test
+    @DisplayName("the first instruction, into Id: foldMap throws")
+    void firstIntoId() {
+      assertTimeoutPreemptively(
+          LIMIT,
+          () ->
+              assertThatThrownBy(() -> step("stub").foldMap(nullFor(TO_ID), Instances.monad(id())))
+                  .isInstanceOf(NullPointerException.class)
+                  .hasMessage(MESSAGE));
+    }
+
+    @Test
+    @DisplayName("the first instruction, into IO: foldMap throws")
+    void firstIntoIO() {
+      assertTimeoutPreemptively(
+          LIMIT,
+          () ->
+              assertThatThrownBy(() -> step("stub").foldMap(nullFor(TO_IO), Instances.monad(io())))
+                  .isInstanceOf(NullPointerException.class)
+                  .hasMessage(MESSAGE));
+    }
+
+    @Test
+    @DisplayName("a later instruction, into Id: foldMap throws")
+    void laterIntoId() {
+      assertTimeoutPreemptively(
+          LIMIT,
+          () ->
+              assertThatThrownBy(
+                      () -> stubAfterAStep().foldMap(nullFor(TO_ID), Instances.monad(id())))
+                  .isInstanceOf(NullPointerException.class)
+                  .hasMessage(MESSAGE));
+    }
+
+    @Test
+    @DisplayName("a later instruction, into Try: the result is a Failure holding the exception")
+    void laterIntoTry() {
+      Kind<TryKind.Witness, String> result =
+          assertTimeoutPreemptively(
+              LIMIT, () -> stubAfterAStep().foldMap(nullFor(TO_TRY), Instances.monadError(try_())));
+
+      assertThatTry(result)
+          .isFailure()
+          .hasExceptionOfType(NullPointerException.class)
+          .hasExceptionSatisfying(e -> assertThat(e).hasMessage(MESSAGE));
+    }
+
+    @Test
+    @DisplayName("a later instruction, into IO: running the IO throws")
+    void laterIntoIO() {
+      assertTimeoutPreemptively(
+          LIMIT,
+          () ->
+              assertThatThrownBy(
+                      () ->
+                          IO_OP
+                              .narrow(
+                                  stubAfterAStep().foldMap(nullFor(TO_IO), Instances.monad(io())))
+                              .unsafeRunSync())
+                  .isInstanceOf(NullPointerException.class)
+                  .hasMessage(MESSAGE));
     }
   }
 }
