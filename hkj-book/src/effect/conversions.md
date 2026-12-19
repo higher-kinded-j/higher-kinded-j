@@ -635,7 +635,7 @@ Either<String, Integer> either = path.run();
 
 // Pattern match with fold
 String result = either.fold(
-    error -> "AppError: " + error,
+    error -> "Error: " + error,
     value -> "Value: " + value
 );
 
@@ -669,7 +669,7 @@ boolean succeeded = tryValue.isSuccess();
 
 // Handle both sides, failure first
 String message = tryValue.fold(
-    cause -> "AppError: " + cause.getMessage(),
+    cause -> "Error: " + cause.getMessage(),
     ok -> "Value: " + ok);
 ```
 

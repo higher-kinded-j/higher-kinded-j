@@ -79,7 +79,7 @@ public final class ExtensionsBook {
         getEither(commissionLens, "Commission not agreed", newcomer);
     // Left(Commission not agreed)
 
-    String message = commission.fold(error -> "AppError: " + error, c -> "Commission: " + c + "%");
+    String message = commission.fold(error -> "Error: " + error, c -> "Commission: " + c + "%");
     // ANCHOR_END: get_either
     return List.of(commission, noCommission, message);
   }

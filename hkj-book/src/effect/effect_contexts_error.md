@@ -359,7 +359,7 @@ try {
     User user = userContext.runIOOrThrow();
     // Use the user
 } catch (RuntimeException e) {
-    // AppError was wrapped: e.getMessage() contains error.toString()
+    // The error was wrapped: e.getMessage() contains error.toString()
 }
 ```
 
