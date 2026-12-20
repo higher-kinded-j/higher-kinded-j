@@ -2,7 +2,9 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.spring.client.processor;
 
+import java.util.Optional;
 import javax.lang.model.element.Element;
+import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
@@ -28,13 +30,14 @@ import javax.lang.model.type.TypeMirror;
  * {@code @HttpExchange}. The generated client would otherwise fail to compile.
  *
  * @param classFiles the compilation's class files
+ * @param hidden the types javac hides though a round has brought them
  */
-record Restating(ClassFiles classFiles) {
+record Restating(ClassFiles classFiles, HiddenTypes hidden) {
 
   private static final Restate RESTATE = new Restate();
 
   /** What the generated client does with one type. */
-  sealed interface Decision permits Restate, Await, Refuse {}
+  sealed interface Decision permits Restate, Await, Refuse, Hidden {}
 
   /**
    * javac resolved the type itself, so the client restates it, or reads it, as it stands. A type
@@ -53,6 +56,15 @@ record Restating(ClassFiles classFiles) {
   record Refuse(DeclaredType missing) implements Decision {}
 
   /**
+   * No round shows more than the name of {@code type}, which javac hides though a round brought
+   * {@code written}, the top-level type a processor wrote that it belongs to, as {@link
+   * HiddenTypes} says. So the client neither waits for it nor takes it for one the classpath lacks,
+   * whether source or a class file names it: it restates it by name, and is refused where it reads
+   * more of it.
+   */
+  record Hidden(DeclaredType type, TypeElement written) implements Decision {}
+
+  /**
    * What the generated client does with {@code type} itself, which {@code writer} names: one javac
    * resolved is restated; one it could not is waited for where the writer is source, and refused
    * where the writer is a class file.
@@ -69,6 +81,10 @@ record Restating(ClassFiles classFiles) {
       return RESTATE;
     }
     DeclaredType missing = (DeclaredType) type;
+    Optional<TypeElement> hiding = hidden.hiding(type);
+    if (hiding.isPresent()) {
+      return new Hidden(missing, hiding.get());
+    }
     return classFiles.readFrom(writer) ? new Refuse(missing) : new Await(missing);
   }
 }

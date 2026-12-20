@@ -35,13 +35,17 @@ import javax.tools.Diagnostic;
  * left off, a client meta-annotation would give a wrong value, and a restated type would be written
  * by a name its generated sources cannot resolve. So a client whose annotations, interfaces or
  * signatures name in source what javac could not resolve waits for the round that brings it, as
- * {@link #awaited} says, and each round looks it up again.
+ * {@link #searched} says, and each round looks it up again.
  *
  * <p>A class this processor generates is waited for like any other: another client's arrives the
  * round after that client is generated, and a client generated against its error type would lose
  * what the class's own type says, such as a deprecation to suppress. A class generated from the
  * client itself never arrives while the client waits, nor does one generated from a client that
  * waits for it in turn, so the last round's report says so, and what to do.
+ *
+ * <p>A type javac hides though a round has brought it, as {@link HiddenTypes} says, is the
+ * exception: no later round shows it, so no client waits for it. The client is generated from its
+ * name where that is all it reads, and refused where it reads more, as {@link #searched} finds.
  *
  * <p>Nothing is written in the last round. There a client still waiting is reported with what never
  * resolved, unless an error ended the rounds early: javac makes the round after one with an error
@@ -70,11 +74,33 @@ final class WaitingClients {
    */
   private record GeneratedName(String module, String packageName, String simpleName) {}
 
+  /** What a search of a client finds: what it waits for, or what it cannot be generated without. */
+  private sealed interface Found permits Awaited, Unshown {}
+
+  /**
+   * A type javac hides, as {@link HiddenTypes} says, that a client cannot be generated without,
+   * since the processor reads more of it than its name.
+   *
+   * @param written the top-level type a processor wrote that it belongs to
+   * @param name the type as javac names it
+   * @param use what the client does with it
+   */
+  record Unshown(TypeElement written, String name, Use use) implements Found {}
+
+  /** What a client does with a type it cannot be generated without. */
+  enum Use {
+    /** The client, or an interface it extends, extends it, and so inherits its methods. */
+    EXTENDED,
+    /** An annotation the client restates is it, or names it in a value. */
+    ANNOTATION
+  }
+
   /**
    * One thing a client waits for: its name in a report, the waiting client it may be a class of,
    * where the report knows one, and whether it is a class value javac handed over with no name.
    */
-  private record Awaited(String name, Optional<TypeElement> generatedFrom, boolean classValue) {
+  private record Awaited(String name, Optional<TypeElement> generatedFrom, boolean classValue)
+      implements Found {
 
     static Awaited of(String name) {
       return new Awaited(name, Optional.empty(), false);
@@ -119,6 +145,14 @@ final class WaitingClients {
   }
 
   /**
+   * What one search of a client found.
+   *
+   * @param unshown the types javac hides that the client cannot be generated without, each once
+   * @param awaited what the client waits for another round to bring, by name, each once
+   */
+  record Searched(List<Unshown> unshown, List<String> awaited) {}
+
+  /**
    * What a client waits for another round to bring, by name, or nothing where it is ready:
    *
    * <ul>
@@ -135,19 +169,34 @@ final class WaitingClients {
    * Restating#decide} decides: each where source names it, since no later round brings what a class
    * file names.
    *
+   * <p>With it, the types javac hides that the client cannot be generated without, as {@link
+   * HiddenTypes} says, which no round shows and so none is waited for: an interface it extends, at
+   * any depth, whose methods it would inherit, and a type an annotation it restates is or names. A
+   * type its signatures restate is not among them: its name is all the generated client needs, and
+   * javac shows that.
+   *
    * <p>Every declaration of each method counts, as the client may follow any of them. In the last
    * round javac reports a name its source wrote that is still unresolved, and nothing is written.
    */
-  static List<String> awaited(
+  static Searched searched(
       TypeElement client,
       HttpExchanges.Inherited inherited,
       List<ClientMethod> declarations,
-      ProcessingEnvironment env) {
-    return search(client, inherited, declarations, env, (unresolved, site) -> Optional.empty())
-        .stream()
-        .map(Awaited::name)
-        .distinct()
-        .toList();
+      ProcessingEnvironment env,
+      HiddenTypes hidden) {
+    List<Found> found =
+        search(
+            client, inherited, declarations, env, hidden, (unresolved, site) -> Optional.empty());
+    return new Searched(
+        found.stream()
+            .flatMap(one -> one instanceof Unshown unshown ? Stream.of(unshown) : Stream.empty())
+            .distinct()
+            .toList(),
+        found.stream()
+            .flatMap(one -> one instanceof Awaited awaited ? Stream.of(awaited) : Stream.empty())
+            .map(Awaited::name)
+            .distinct()
+            .toList());
   }
 
   /**
@@ -158,7 +207,8 @@ final class WaitingClients {
    * unresolved simple name with no package, imported or not, so such a name is read in the package
    * that writes it, and the report says only what it would mean there.
    */
-  static void reportStillWaiting(List<TypeElement> clients, ProcessingEnvironment env) {
+  static void reportStillWaiting(
+      List<TypeElement> clients, ProcessingEnvironment env, HiddenTypes hidden) {
     Map<TypeElement, List<Awaited>> awaits = new LinkedHashMap<>();
     Map<TypeElement, RuntimeException> failures = new LinkedHashMap<>();
     BiFunction<DeclaredType, Element, Optional<TypeElement>> classOf = classOfAny(clients, env);
@@ -167,14 +217,20 @@ final class WaitingClients {
         awaits.put(
             client,
             search(
-                client,
-                HttpExchanges.inheritedBy(client, copyingFor(client, env)::springCouldRead),
-                ClientMethods.inheritedBy(client, env.getElementUtils(), env.getTypeUtils())
-                    .stream()
-                    .flatMap(List::stream)
-                    .toList(),
-                env,
-                classOf));
+                    client,
+                    HttpExchanges.inheritedBy(
+                        client, copyingFor(client, env, hidden)::springCouldRead),
+                    ClientMethods.inheritedBy(client, env.getElementUtils(), env.getTypeUtils())
+                        .stream()
+                        .flatMap(List::stream)
+                        .toList(),
+                    env,
+                    hidden,
+                    classOf)
+                .stream()
+                .flatMap(
+                    found -> found instanceof Awaited awaited ? Stream.of(awaited) : Stream.empty())
+                .toList());
       } catch (RuntimeException e) {
         failures.put(client, e);
       }
@@ -334,20 +390,26 @@ final class WaitingClients {
             + names.getLast();
   }
 
-  /** Everything a client waits for, each class of a waiting client marked by {@code classOf}. */
-  private static List<Awaited> search(
+  /**
+   * Everything a client waits for, each class of a waiting client marked by {@code classOf}, and
+   * each type javac hides that it cannot be generated without.
+   */
+  private static List<Found> search(
       TypeElement client,
       HttpExchanges.Inherited inherited,
       List<ClientMethod> declarations,
       ProcessingEnvironment env,
+      HiddenTypes hidden,
       BiFunction<DeclaredType, Element, Optional<TypeElement>> classOf) {
-    Search search = new Search(copyingFor(client, env), classOf);
-    Stream<Awaited> unreadable =
+    Search search = new Search(copyingFor(client, env, hidden), classOf);
+    Stream<Found> unreadable =
         inherited instanceof HttpExchanges.Unreadable found
             ? switch (search.restating().decide(found.missing(), found.writer())) {
               case Restating.Await(DeclaredType missing) ->
                   Stream.of(Awaited.of(missing.toString()));
-              case Restating.Restate _, Restating.Refuse _ -> Stream.<Awaited>empty();
+              case Restating.Hidden(DeclaredType type, TypeElement written) ->
+                  Stream.of(new Unshown(written, type.asElement().toString(), Use.ANNOTATION));
+              case Restating.Restate _, Restating.Refuse _ -> Stream.<Found>empty();
             }
             : Stream.empty();
     List<TypeElement> hierarchy = hierarchyOf(client);
@@ -356,7 +418,7 @@ final class WaitingClients {
             unreadable,
             search.interfaces(hierarchy),
             search.restated(client, declarations, hierarchy))
-        .flatMap(awaited -> awaited)
+        .flatMap(found -> found)
         .toList();
   }
 
@@ -371,11 +433,11 @@ final class WaitingClients {
 
     /** How the client treats each type javac could not resolve, read as {@code copying} reads. */
     Restating restating() {
-      return new Restating(copying.classFiles());
+      return new Restating(copying.classFiles(), copying.hidden());
     }
 
     /** What an annotation the client, a base or a declaration of a method carries waits for. */
-    Stream<Awaited> annotations(
+    Stream<Found> annotations(
         TypeElement client, HttpExchanges.Inherited inherited, List<ClientMethod> declarations) {
       record Annotated(AnnotationMirror annotation, AnnotationSpecs.Place place, Element writer) {}
       Stream<Annotated> typeLevel =
@@ -413,18 +475,19 @@ final class WaitingClients {
       return Stream.concat(typeLevel, onMethods)
           .flatMap(
               annotated ->
-                  awaitedBy(
+                  foundBy(
                       copying.decide(
                           annotated.annotation(), annotated.place(), annotated.writer())));
     }
 
     /**
      * The interfaces javac could not resolve that a clause in {@code hierarchy} names, level by
-     * level in the order each clause names them, each waited for where source names it.
+     * level in the order each clause names them, each waited for where source names it. One javac
+     * hides is one the client cannot be generated without, as none of its methods shows.
      */
-    Stream<Awaited> interfaces(List<TypeElement> hierarchy) {
+    Stream<Found> interfaces(List<TypeElement> hierarchy) {
       return hierarchy.stream()
-          .flatMap(type -> type.getInterfaces().stream().map(clause -> named(clause, type)))
+          .flatMap(type -> type.getInterfaces().stream().map(clause -> named(clause, type, true)))
           .flatMap(Optional::stream);
     }
 
@@ -442,7 +505,7 @@ final class WaitingClients {
      * there. So a clause in source is read wherever it stands, even behind an interface read from a
      * class file.
      */
-    Stream<Awaited> restated(
+    Stream<Found> restated(
         TypeElement client, List<ClientMethod> declarations, List<TypeElement> hierarchy) {
       return Stream.of(
               client.getTypeParameters().stream()
@@ -467,37 +530,45 @@ final class WaitingClients {
      * What one type its writer names waits for: the type itself, where javac could not resolve it,
      * and what a type-use annotation on it names, as its type or in a value.
      */
-    private Stream<Awaited> awaitedAt(ClientMethods.Written written) {
+    private Stream<Found> awaitedAt(ClientMethods.Written written) {
       return Stream.concat(
-          named(written.type(), written.writer()).stream(),
+          named(written.type(), written.writer(), false).stream(),
           written.type().getAnnotationMirrors().stream()
               .flatMap(
                   annotation ->
-                      awaitedBy(
+                      foundBy(
                           copying.decide(
                               annotation, AnnotationSpecs.Place.TYPE_USE, written.writer()))));
     }
 
     /**
      * A type written at {@code site} that javac could not resolve and the client waits for, by the
-     * name javac gives it, without its type arguments.
+     * name javac gives it, without its type arguments. One javac hides is found where the client
+     * inherits from it, and passed over where the client only restates it, as its name is enough
+     * there.
      */
-    private Optional<Awaited> named(TypeMirror type, Element site) {
+    private Optional<Found> named(TypeMirror type, Element site, boolean inherited) {
       return switch (restating().decide(type, site)) {
         case Restating.Await(DeclaredType missing) ->
             Optional.of(
                 new Awaited(missing.asElement().toString(), classOf.apply(missing, site), false));
+        case Restating.Hidden(DeclaredType hides, TypeElement written) ->
+            inherited
+                ? Optional.of(new Unshown(written, hides.asElement().toString(), Use.EXTENDED))
+                : Optional.empty();
         // No later round brings one a class file names.
         case Restating.Restate _, Restating.Refuse _ -> Optional.empty();
       };
     }
   }
 
-  /** What a decision waits for, if it waits. */
-  private static Stream<Awaited> awaitedBy(Copying.Decision decision) {
+  /** What a decision waits for, if it waits, or cannot do without, where javac hides it. */
+  private static Stream<Found> foundBy(Copying.Decision decision) {
     return switch (decision) {
       case Copying.Await(String name, boolean classValue) ->
           Stream.of(new Awaited(name, Optional.empty(), classValue));
+      case Copying.Hidden(String name, TypeElement written) ->
+          Stream.of(new Unshown(written, name, Use.ANNOTATION));
       case Copying.Copy _, Copying.LeaveOff _, Copying.Refuse _ -> Stream.empty();
     };
   }
@@ -546,11 +617,13 @@ final class WaitingClients {
   }
 
   /** How the client treats each annotation it restates, read in the package it is generated in. */
-  private static Copying copyingFor(TypeElement client, ProcessingEnvironment env) {
+  private static Copying copyingFor(
+      TypeElement client, ProcessingEnvironment env, HiddenTypes hidden) {
     return new Copying(
         env.getElementUtils().getPackageOf(client).getQualifiedName().toString(),
         env.getElementUtils(),
-        env.getTypeUtils());
+        env.getTypeUtils(),
+        hidden);
   }
 
   /** An element's module's name, or empty for the unnamed module or a compilation with none. */

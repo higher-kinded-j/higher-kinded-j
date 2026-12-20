@@ -100,7 +100,8 @@ final class RawTypes {
   static boolean isReifiable(TypeMirror type) {
     return switch (type.getKind()) {
       case ARRAY -> isReifiable(((ArrayType) type).getComponentType());
-      case DECLARED -> {
+      // A type javac hides reads as an error type, and keeps the type arguments its writer gave it.
+      case DECLARED, ERROR -> {
         DeclaredType declared = (DeclaredType) type;
         yield declared.getTypeArguments().stream().allMatch(RawTypes::isUnboundedWildcard)
             && isReifiable(declared.getEnclosingType());
