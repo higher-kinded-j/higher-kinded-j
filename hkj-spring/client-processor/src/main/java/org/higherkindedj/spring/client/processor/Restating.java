@@ -11,8 +11,9 @@ import javax.lang.model.type.TypeMirror;
 
 /**
  * What the generated client does with a type javac could not resolve, decided once for every place
- * that asks: the wait for a later round, and the refusal of a client that cannot have the type.
- * {@link Copying} decides the same for each annotation a declaration the client restates carries.
+ * that asks: the wait for a later round, the refusal of a client that cannot have the type, and the
+ * type javac hides though a round brought it, which is neither waited for nor missing. {@link
+ * Copying} decides the same for each annotation a declaration the client restates carries.
  *
  * <p>The types are those the client restates in its signatures, and those it reads to restate the
  * rest: an interface it extends, an annotation through which a base may carry the type-level
@@ -20,14 +21,15 @@ import javax.lang.model.type.TypeMirror;
  * status to. javac hands over such a class written in source with no type when it could not resolve
  * it, so there the wait is {@link Copying}'s, which reads the provenance the same way.
  *
- * <p>The decision is read from whether the declaration naming the type, its writer, was read from
- * source or from a class file, as {@link ClassFiles#readFrom} says. A later round can resolve only
- * what source names, and javac reports in source a name it could not resolve. A class file can name
- * a type its own module could see and this compilation cannot, and javac reports nothing about it.
- * The processor refuses the client for such a type wherever it reads one: the method's error type,
- * an {@code @OnStatus} error type, a type the success type, a parameter's type or a bound of the
- * method's own type parameter names at any depth, and the annotation through which a base may carry
- * {@code @HttpExchange}. The generated client would otherwise fail to compile.
+ * <p>A type javac hides is decided first, as {@link HiddenTypes} says, whoever names it. For any
+ * other, the decision is read from whether the declaration naming the type, its writer, was read
+ * from source or from a class file, as {@link ClassFiles#readFrom} says. A later round can resolve
+ * only what source names, and javac reports in source a name it could not resolve. A class file can
+ * name a type its own module could see and this compilation cannot, and javac reports nothing about
+ * it. The processor refuses the client for such a type wherever it reads one: the method's error
+ * type, an {@code @OnStatus} error type, a type the success type, a parameter's type or a bound of
+ * the method's own type parameter names at any depth, and the annotation through which a base may
+ * carry {@code @HttpExchange}. The generated client would otherwise fail to compile.
  *
  * @param classFiles the compilation's class files
  * @param hidden the types javac hides though a round has brought them
@@ -66,8 +68,8 @@ record Restating(ClassFiles classFiles, HiddenTypes hidden) {
 
   /**
    * What the generated client does with {@code type} itself, which {@code writer} names: one javac
-   * resolved is restated; one it could not is waited for where the writer is source, and refused
-   * where the writer is a class file.
+   * resolved is restated; one it hides is {@link Hidden}, whoever names it; any other it could not
+   * resolve is waited for where the writer is source, and refused where the writer is a class file.
    *
    * @param type the type as its writer names it
    * @param writer the declaration naming it: a method, for a type its signature or annotations

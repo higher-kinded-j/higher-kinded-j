@@ -420,14 +420,16 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
                     .map(
                         one ->
                             opening
-                                + switch (one.use()) {
-                                  case EXTENDED ->
-                                      "it inherits the methods of '" + one.name() + "'. ";
-                                  case ANNOTATION ->
-                                      "an annotation it restates is, or names, '"
-                                          + one.name()
-                                          + "'. ";
-                                }
+                                + one.annotation()
+                                    .map(
+                                        annotation ->
+                                            "an annotation it carries, "
+                                                + annotation
+                                                + ", is or names '"
+                                                + one.name()
+                                                + "'. ")
+                                    .orElseGet(
+                                        () -> "it inherits the methods of '" + one.name() + "'. ")
                                 + HiddenTypes.why(
                                     "none of the type parameters, supertypes or members of '"
                                         + one.name()
@@ -454,8 +456,9 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
    */
   private Optional<String> hiddenBindingRefusal(
       String opening, ClientMethod method, ClientMethod.Parameter parameter) {
+    TypeMirror type = ClientMethods.erasureOf(parameter, processingEnv.getTypeUtils());
     return hidden
-        .hiding(ClientMethods.erasureOf(parameter, processingEnv.getTypeUtils()))
+        .hiding(type)
         .flatMap(
             written ->
                 parameter.element().getAnnotationMirrors().stream()
@@ -472,9 +475,10 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
                                 + nameOf(mirror)
                                 + " with no name, which binds every pair of a Map and one value"
                                 + " of any other type. "
-                                + HiddenTypes.why("none of the supertypes of the parameter's type")
-                                + " Give the annotation a name, which binds one value. Or: "
-                                + HiddenTypes.fix(written)));
+                                + HiddenTypes.why("none of the supertypes of '" + type + "'")
+                                + " "
+                                + HiddenTypes.fix(written)
+                                + " Or give the annotation a name, which binds one value."));
   }
 
   /**
@@ -1134,8 +1138,8 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
               switch (restating().decide(missing, writer)) {
                 case Restating.Refuse _ ->
                     Stream.of(unreadableRefusal(iface, base, annotation, missing, writer, declare));
-                // In source the client waits for it, and javac resolved nothing an Unreadable
-                // names.
+                // In source the client waits for it, one javac hides has refused the client
+                // already, and javac resolved nothing an Unreadable names.
                 case Restating.Await _, Restating.Restate _, Restating.Hidden _ -> Stream.empty();
               };
         };
@@ -1916,8 +1920,8 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
   /**
    * The refusal of a type that {@code writer} names at {@code place}, where {@link Restating}
    * refuses the client for it: a class file names it and this compilation's classpath lacks it.
-   * Empty where javac resolved the type, and where source names one it could not, as the client
-   * then waits for a round to bring it.
+   * Empty where javac resolved the type, where source names one it could not, as the client then
+   * waits for a round to bring it, and for one javac hides, which the client restates by name.
    *
    * @param place how the refusal opens, naming where the type stands
    */

@@ -183,7 +183,8 @@ class HkjHttpClientProcessorIsolationTest {
             "ClassFiles.takenByUngeneratedClass");
     // Only to tell a type the client names that javac hides, as HiddenTypes says, from one no round
     // has brought: it keeps each root that reads as an error type, and reads nothing else of one.
-    // The client names the type, so Gradle recompiles the client when the type changes.
+    // The answer decides whether the client is written, waits or is refused, and never what is
+    // written for it, bar a rawtypes suppression javac cannot show the need for.
     assertThat(callers(processor, RoundEnvironment.class, "getRootElements"))
         .containsExactly("HiddenTypes.bring");
     assertThat(callers(processor, Filer.class, "getResource")).isEmpty();

@@ -2,9 +2,8 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.spring.client.processor;
 
-import java.util.LinkedHashSet;
+import java.util.HashSet;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
@@ -15,6 +14,7 @@ import javax.lang.model.element.Element;
 import javax.lang.model.element.PackageElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.VariableElement;
+import javax.lang.model.type.ArrayType;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
@@ -35,7 +35,11 @@ import javax.lang.model.type.TypeMirror;
  * <p>No later round shows a hidden type, so a client naming one does not wait for it, as it does
  * for a type no round has brought yet. Where its name is all the client reads, as of a type a
  * signature restates, the client is generated as a clean build generates it. Where the client reads
- * more, it is refused with the cause and what to do ({@link #why}, {@link #fix}).
+ * more, it is refused with the cause and what to do ({@link #why}, {@link #fix}). One thing is lost
+ * where it is generated: javac does not show whether such a type is generic, so one named raw is
+ * not known to be, and the generated declarations do not suppress the {@code rawtypes} warning a
+ * clean build suppresses there. A client nested in such a type is never met, as javac's annotation
+ * scan passes over its members.
  *
  * <p>A hidden type is told from a name javac could not find by the round that brought it: javac
  * hands each round the types it met as root elements, and one of those that reads as an error type
@@ -59,7 +63,7 @@ final class HiddenTypes {
    * The top-level types javac hides that a round has brought as a root, each held as itself: javac
    * keeps one symbol for such a type until the compilation ends, and finds it by name in no round.
    */
-  private final Set<TypeElement> brought = new LinkedHashSet<>();
+  private final Set<TypeElement> brought = new HashSet<>();
 
   /**
    * Notes each top-level type this round brought that javac hides. javac found each root, so one
@@ -111,18 +115,36 @@ final class HiddenTypes {
   }
 
   /**
-   * The first type javac hides that an annotation is or names, with the top-level type it belongs
-   * to: the annotation's own type, or a class, an enum constant's type or an annotation among the
-   * values it sets, at any depth.
+   * A type javac hides that an annotation is or names.
+   *
+   * @param type the hidden type, as javac names it
+   * @param written the top-level type it belongs to, the one a processor writes
+   */
+  record Named(DeclaredType type, TypeElement written) {}
+
+  /**
+   * The first type javac hides that an annotation is or names: the annotation's own type, or a
+   * class, an enum constant's type or an annotation among the values it sets, at any depth. A class
+   * value naming an array is read as its element type.
    *
    * @param annotation an annotation the processor reads
-   * @return the hidden type and the top-level type, the one a processor writes, or empty
+   * @return the hidden type, or empty
    */
-  Optional<Map.Entry<DeclaredType, TypeElement>> hiddenIn(AnnotationMirror annotation) {
+  Optional<Named> hiddenIn(AnnotationMirror annotation) {
     return typesNamedBy(annotation)
+        .map(HiddenTypes::elementTypeOf)
         .flatMap(
-            type -> hiding(type).map(written -> Map.entry((DeclaredType) type, written)).stream())
+            type -> hiding(type).map(written -> new Named((DeclaredType) type, written)).stream())
         .findFirst();
+  }
+
+  /** A type, or the element type of an array of any depth. */
+  private static TypeMirror elementTypeOf(TypeMirror type) {
+    TypeMirror element = type;
+    while (element instanceof ArrayType array) {
+      element = array.getComponentType();
+    }
+    return element;
   }
 
   /** An annotation's type, and each type the values it sets name. */

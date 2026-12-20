@@ -44,6 +44,9 @@ import javax.lang.model.util.Types;
  * one never written, as javac calls a processor only once its annotation appears, so it waits there
  * as for a missing class.
  *
+ * <p>The {@code @HkjHttpClient} processor keeps a copy of this class, as it does not depend on this
+ * module; if one copy changes, the other should.
+ *
  * @since 0.7.0
  */
 public final class HiddenTypes {

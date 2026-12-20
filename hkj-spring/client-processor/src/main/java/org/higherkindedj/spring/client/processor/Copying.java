@@ -27,12 +27,14 @@ import org.higherkindedj.spring.client.OnStatuses;
  * method, which counts what the copy writes. {@link Restating} decides the same for a type javac
  * could not resolve.
  *
- * <p>The decision is read from four things: whether the package the client is generated in can
- * write the annotation, as {@link AnnotationSpecs#writabilityIn} reads it; whether the processor
- * reads the annotation's type in place of copying it, or has no use for a copy where it would go;
- * whether Spring could read it; and whether the declaration carrying it, its writer, was read from
- * source or from a class file, as {@link ClassFiles#readFrom} says. A later round can resolve only
- * what source names, and javac reports in source a name it could not resolve.
+ * <p>A type javac hides comes first: an annotation that is one, or names one, refuses the client
+ * whatever else is true of it, as {@link HiddenTypes} says. Otherwise the decision is read from
+ * four things: whether the package the client is generated in can write the annotation, as {@link
+ * AnnotationSpecs#writabilityIn} reads it; whether the processor reads the annotation's type in
+ * place of copying it, or has no use for a copy where it would go; whether Spring could read it;
+ * and whether the declaration carrying it, its writer, was read from source or from a class file,
+ * as {@link ClassFiles#readFrom} says. A later round can resolve only what source names, and javac
+ * reports in source a name it could not resolve.
  *
  * @param targetPackage the package the client is generated in
  * @param elements the round's element utilities
@@ -102,12 +104,25 @@ record Copying(String targetPackage, Elements elements, Types types, HiddenTypes
   record Await(String name, boolean classValue) implements Decision {}
 
   /**
-   * The client is refused: the annotation is, or names, {@code name}, which javac hides though a
-   * round brought {@code written}, the top-level type a processor wrote that it belongs to, as
-   * {@link HiddenTypes} says. No round shows what a copy has to be checked against: the members,
-   * retention and target of an annotation type, or the supertypes of a class a value names.
+   * The client is refused: {@code annotation}, as a refusal names it, is, or names, {@code name},
+   * which javac hides though a round brought {@code written}, the top-level type a processor wrote
+   * that it belongs to, as {@link HiddenTypes} says. No round shows what a copy has to be checked
+   * against: the members, retention and target of an annotation type, or the supertypes of a class
+   * a value names.
    */
-  record Hidden(String name, TypeElement written) implements Decision {}
+  record Hidden(String annotation, String name, TypeElement written) implements Decision {}
+
+  /** The refusal of an annotation that is, or names, a type javac hides, if it is one. */
+  private Optional<Hidden> hides(AnnotationMirror annotation) {
+    return hidden
+        .hiddenIn(annotation)
+        .map(
+            found ->
+                new Hidden(
+                    "@" + annotation.getAnnotationType(),
+                    found.type().asElement().toString(),
+                    found.written()));
+  }
 
   /**
    * What the generated client does with {@code annotation}, which {@code writer} carries and whose
@@ -130,15 +145,12 @@ record Copying(String targetPackage, Elements elements, Types types, HiddenTypes
    * @return the decision
    */
   Decision decide(AnnotationMirror annotation, AnnotationSpecs.Place place, Element writer) {
-    AnnotationSpecs.Writability writability =
-        AnnotationSpecs.writabilityIn(annotation, place, targetPackage, elements, types);
-    Optional<Hidden> hides =
-        hidden
-            .hiddenIn(annotation)
-            .map(found -> new Hidden(found.getKey().asElement().toString(), found.getValue()));
+    Optional<Hidden> hides = hides(annotation);
     if (hides.isPresent()) {
       return hides.get();
     }
+    AnnotationSpecs.Writability writability =
+        AnnotationSpecs.writabilityIn(annotation, place, targetPackage, elements, types);
     boolean fromSource = !classFiles().readFrom(writer);
     return switch (writability) {
       // javac hands over a value it could not resolve as this mark only in source; a class file

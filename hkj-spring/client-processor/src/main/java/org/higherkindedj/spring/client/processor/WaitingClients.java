@@ -63,7 +63,8 @@ final class WaitingClients {
    * A client waiting for a later round, by its module's name and its own, since an element is a
    * round's own and is looked up again in the next, and two modules compiled together may declare
    * the same name. The unnamed module's name is empty, as is any module's where the compilation has
-   * none. hkj-processor's {@code TypeKey} keys its waiting specs by the same two parts.
+   * none. hkj-processor's {@code TypeKey} keys its waiting specs by the same two parts. A type
+   * javac hides is the one element kept as itself, as {@link HiddenTypes} says.
    */
   private record Waiting(String module, String name) {}
 
@@ -83,17 +84,11 @@ final class WaitingClients {
    *
    * @param written the top-level type a processor wrote that it belongs to
    * @param name the type as javac names it
-   * @param use what the client does with it
+   * @param annotation the annotation the client carries that is it, or names it in a value, as a
+   *     refusal names it; empty where the client, or an interface it extends, extends the type, and
+   *     so inherits its methods
    */
-  record Unshown(TypeElement written, String name, Use use) implements Found {}
-
-  /** What a client does with a type it cannot be generated without. */
-  enum Use {
-    /** The client, or an interface it extends, extends it, and so inherits its methods. */
-    EXTENDED,
-    /** An annotation the client restates is it, or names it in a value. */
-    ANNOTATION
-  }
+  record Unshown(TypeElement written, String name, Optional<String> annotation) implements Found {}
 
   /**
    * One thing a client waits for: its name in a report, the waiting client it may be a class of,
@@ -153,7 +148,8 @@ final class WaitingClients {
   record Searched(List<Unshown> unshown, List<String> awaited) {}
 
   /**
-   * What a client waits for another round to bring, by name, or nothing where it is ready:
+   * What a search of a client finds. First, what it waits for another round to bring, by name, or
+   * nothing where it is ready:
    *
    * <ul>
    *   <li>what an annotation the client or a base writes in source names, as {@link Copying#decide}
@@ -408,7 +404,8 @@ final class WaitingClients {
               case Restating.Await(DeclaredType missing) ->
                   Stream.of(Awaited.of(missing.toString()));
               case Restating.Hidden(DeclaredType type, TypeElement written) ->
-                  Stream.of(new Unshown(written, type.asElement().toString(), Use.ANNOTATION));
+                  Stream.of(
+                      new Unshown(written, type.asElement().toString(), Optional.of("@" + type)));
               case Restating.Restate _, Restating.Refuse _ -> Stream.<Found>empty();
             }
             : Stream.empty();
@@ -554,7 +551,7 @@ final class WaitingClients {
                 new Awaited(missing.asElement().toString(), classOf.apply(missing, site), false));
         case Restating.Hidden(DeclaredType hides, TypeElement written) ->
             inherited
-                ? Optional.of(new Unshown(written, hides.asElement().toString(), Use.EXTENDED))
+                ? Optional.of(new Unshown(written, hides.asElement().toString(), Optional.empty()))
                 : Optional.empty();
         // No later round brings one a class file names.
         case Restating.Restate _, Restating.Refuse _ -> Optional.empty();
@@ -567,8 +564,8 @@ final class WaitingClients {
     return switch (decision) {
       case Copying.Await(String name, boolean classValue) ->
           Stream.of(new Awaited(name, Optional.empty(), classValue));
-      case Copying.Hidden(String name, TypeElement written) ->
-          Stream.of(new Unshown(written, name, Use.ANNOTATION));
+      case Copying.Hidden(String annotation, String name, TypeElement written) ->
+          Stream.of(new Unshown(written, name, Optional.of(annotation)));
       case Copying.Copy _, Copying.LeaveOff _, Copying.Refuse _ -> Stream.empty();
     };
   }

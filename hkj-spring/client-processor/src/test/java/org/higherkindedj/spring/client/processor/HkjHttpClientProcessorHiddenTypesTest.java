@@ -104,7 +104,17 @@ class HkjHttpClientProcessorHiddenTypesTest {
       List<JavaFileObject> unchanged,
       Rebuilding.Written... written)
       throws IOException {
-    return Rebuilding.afterAChange(
+    return both(holder, client, unchanged, written).changed();
+  }
+
+  /** A clean build, then the build after a change to the client. */
+  private Rebuilding.Builds both(
+      String holder,
+      JavaFileObject client,
+      List<JavaFileObject> unchanged,
+      Rebuilding.Written... written)
+      throws IOException {
+    return Rebuilding.both(
         dir.resolve("changed"),
         Stream.concat(
                 Stream.of(USER_DTO, USER_ERROR, client, source("Holder", holder)),
@@ -213,6 +223,14 @@ class HkjHttpClientProcessorHiddenTypesTest {
                   + "EitherPath<UserError, LaterBox<String>> getUser(@PathVariable String id); }",
               List.of(LATER_BOX)),
           arguments(
+              "a success type with a raw type argument",
+              "public record Holder(LaterBox<String> box) {}",
+              "{ "
+                  + getUser
+                  + "EitherPath<UserError, LaterBox<java.util.List>> getUser(@PathVariable String"
+                  + " id); }",
+              List.of(LATER_BOX)),
+          arguments(
               "the type of a body parameter",
               "public record Holder(LaterDto dto) {}",
               "{ "
@@ -269,21 +287,49 @@ class HkjHttpClientProcessorHiddenTypesTest {
     void generatesWhatACleanBuildDoes(
         String where, String holder, String rest, List<Rebuilding.Written> written)
         throws IOException {
-      Rebuilding.Written[] writes = written.toArray(Rebuilding.Written[]::new);
-      Rebuilding.Run clean = clean(holder, client(rest), List.of(), writes);
-      Rebuilding.Run changed = afterAChange(holder, client(rest), List.of(), writes);
+      Rebuilding.Builds builds =
+          both(holder, client(rest), List.of(), written.toArray(Rebuilding.Written[]::new));
 
-      assertThat(clean.succeeded()).as("%s", clean.diagnostics()).isTrue();
+      assertSameAsClean(builds);
+    }
+
+    private static void assertSameAsClean(Rebuilding.Builds builds) {
+      Rebuilding.Run changed = builds.changed();
       assertThat(changed.succeeded()).as("%s", changed.diagnostics()).isTrue();
       assertThat(changed.generated())
           .containsKey("com/example/UserClientClient.java")
-          .isEqualTo(clean.generated());
+          .isEqualTo(builds.clean().generated());
     }
 
     @Test
-    @DisplayName("generates what a clean build does where a base read from a class file names it")
+    @DisplayName("generates where the client still waits a round for another type")
+    void aClientStillWaitingARoundLater() throws IOException {
+      // The hidden type is brought in the second round, and read in the third.
+      assertSameAsClean(
+          both(
+              "public record Holder(LaterDto dto) {}",
+              client(
+                  """
+                  {
+                    @GetExchange("/{id}")
+                    EitherPath<UserError, LaterDto> getUser(@PathVariable String id);
+
+                    @GetExchange("/{id}/soon")
+                    EitherPath<UserError, SoonDto> getSoon(@PathVariable String id);
+                  }
+                  """),
+              List.of(),
+              LATER_DTO,
+              new Rebuilding.Written(
+                  2, "com.example.SoonDto", "package com.example; public record SoonDto() {}")));
+    }
+
+    @Test
+    @DisplayName("generates what a clean build does where the client and an unchanged base name it")
     void aBaseReadFromAClassFileNamesIt() throws IOException {
       String holder = "public record Holder(LaterDto dto) {}";
+      // The client's own clause names the type too, so the client waits for the round that brings
+      // it: a type only an unchanged base names is decided before any round has.
       // No parameters: a class file compiled without -parameters records no names for them.
       JavaFileObject base =
           source(
@@ -299,14 +345,7 @@ class HkjHttpClientProcessorHiddenTypesTest {
                   }
                   """);
       JavaFileObject client = client("extends BaseApi<LaterDto> {}");
-      Rebuilding.Run clean = clean(holder, client, List.of(base), LATER_DTO);
-      Rebuilding.Run changed = afterAChange(holder, client, List.of(base), LATER_DTO);
-
-      assertThat(clean.succeeded()).as("%s", clean.diagnostics()).isTrue();
-      assertThat(changed.succeeded()).as("%s", changed.diagnostics()).isTrue();
-      assertThat(changed.generated())
-          .containsKey("com/example/UserClientClient.java")
-          .isEqualTo(clean.generated());
+      assertSameAsClean(both(holder, client, List.of(base), LATER_DTO));
     }
   }
 
@@ -361,7 +400,7 @@ class HkjHttpClientProcessorHiddenTypesTest {
       assertThat(run.reported(Diagnostic.Kind.ERROR))
           .containsExactly(
               unshown(
-                  "an annotation it restates is, or names, 'com.example.LaterMark'.",
+                  "an annotation it carries, @com.example.LaterMark, is or names 'com.example.LaterMark'.",
                   "com.example.LaterMark",
                   "LaterMark"));
       assertThat(run.generated()).containsOnlyKeys("com/example/LaterMark.java");
@@ -387,7 +426,8 @@ class HkjHttpClientProcessorHiddenTypesTest {
       assertThat(run.reported(Diagnostic.Kind.ERROR))
           .containsExactly(
               unshown(
-                  "an annotation it restates is, or names, 'com.example.LaterError'.",
+                  "an annotation it carries, @org.higherkindedj.spring.client.OnStatus, is or names"
+                      + " 'com.example.LaterError'.",
                   "com.example.LaterError",
                   "LaterError"));
       assertThat(run.generated()).containsOnlyKeys("com/example/LaterError.java");
@@ -416,10 +456,46 @@ class HkjHttpClientProcessorHiddenTypesTest {
       assertThat(run.reported(Diagnostic.Kind.ERROR))
           .containsExactly(
               unshown(
-                  "an annotation it restates is, or names, 'com.example.LaterError'.",
+                  "an annotation it carries, @org.higherkindedj.spring.client.OnStatuses, is or names"
+                      + " 'com.example.LaterError'.",
                   "com.example.LaterError",
                   "LaterError"));
       assertThat(run.generated()).containsOnlyKeys("com/example/LaterError.java");
+    }
+
+    @Test
+    @DisplayName("refuses a client carrying an annotation that names an array of one as a class")
+    void anArrayClassValue() throws IOException {
+      Rebuilding.Run run =
+          afterAChange(
+              "public record Holder(LaterDto dto) {}",
+              client(
+                  """
+                  {
+                    @Classes({String.class, LaterDto[].class})
+                    @GetExchange("/{id}")
+                    EitherPath<UserError, UserDto> getUser(@PathVariable String id);
+                  }
+                  """),
+              List.of(
+                  source(
+                      "Classes",
+                      """
+                      @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
+                      public @interface Classes {
+                        Class<?>[] value();
+                      }
+                      """)),
+              LATER_DTO);
+
+      assertThat(run.reported(Diagnostic.Kind.ERROR))
+          .containsExactly(
+              unshown(
+                  "an annotation it carries, @com.example.Classes, is or names"
+                      + " 'com.example.LaterDto'.",
+                  "com.example.LaterDto",
+                  "LaterDto"));
+      assertThat(run.generated()).containsOnlyKeys("com/example/LaterDto.java");
     }
 
     @Test
@@ -444,10 +520,11 @@ class HkjHttpClientProcessorHiddenTypesTest {
                   + " this compilation: parameter 'id' of getUser carries"
                   + " @org.springframework.web.bind.annotation.PathVariable with no name, which"
                   + " binds every pair of a Map and one value of any other type. javac shows"
-                  + " annotation processors none of the supertypes of the parameter's type. "
+                  + " annotation processors none of the supertypes of 'com.example.LaterDto'. "
                   + BECAUSE
-                  + " Give the annotation a name, which binds one value. Or: "
-                  + fix("LaterDto"));
+                  + " "
+                  + fix("LaterDto")
+                  + " Or give the annotation a name, which binds one value.");
       assertThat(run.generated()).containsOnlyKeys("com/example/LaterDto.java");
     }
   }
@@ -466,8 +543,10 @@ class HkjHttpClientProcessorHiddenTypesTest {
             List.of(),
             LATER_DTO);
 
-    assertThat(run.reported(Diagnostic.Kind.ERROR))
-        .contains(
+    assertThat(
+            run.reported(Diagnostic.Kind.ERROR).stream()
+                .filter(error -> error.startsWith("ERROR: @HkjHttpClient")))
+        .containsExactly(
             "ERROR: @HkjHttpClient generated nothing for UserClient, as no round of this"
                 + " compilation resolved what it names: "
                 + never

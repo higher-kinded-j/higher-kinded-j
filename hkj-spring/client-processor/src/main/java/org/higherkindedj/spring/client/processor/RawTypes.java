@@ -68,7 +68,9 @@ final class RawTypes {
       }
       case INTERSECTION ->
           ((IntersectionType) type).getBounds().stream().anyMatch(RawTypes::namesRaw);
-      case DECLARED -> {
+      // A type javac hides reads as an error type, and keeps the type arguments its writer gave it.
+      // Whether it is raw itself does not show, as none of its type parameters does.
+      case DECLARED, ERROR -> {
         DeclaredType declared = (DeclaredType) type;
         yield isRaw(declared)
             || declared.getTypeArguments().stream().anyMatch(RawTypes::namesRaw)

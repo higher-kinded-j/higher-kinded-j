@@ -65,12 +65,27 @@ final class Rebuilding {
   }
 
   /**
-   * A source another processor writes, in its first round.
+   * A source another processor writes.
    *
+   * @param round the round it is written in, the first being 1
    * @param qualifiedName the type it declares
    * @param text the source
    */
-  record Written(String qualifiedName, String text) {}
+  record Written(int round, String qualifiedName, String text) {
+
+    /** A source written in the first round. */
+    Written(String qualifiedName, String text) {
+      this(1, qualifiedName, text);
+    }
+  }
+
+  /**
+   * A clean build, and the build after a change that followed it.
+   *
+   * @param clean the clean build
+   * @param changed the build after a change
+   */
+  record Builds(Run clean, Run changed) {}
 
   /** Compiles {@code sources} under {@code dir} as a clean build does. */
   static Run clean(Path dir, List<JavaFileObject> sources, List<Written> written)
@@ -87,11 +102,10 @@ final class Rebuilding {
   /**
    * Compiles {@code sources} under {@code dir} as a clean build does, then as the next build does
    * after a change to each of {@code recompiled}, one of {@code sources} declaring one top-level
-   * type, and returns what the second build generated and reported. The second build is handed each
-   * of {@code byName} as a class name; where nothing is recompiled it compiles one new, empty
-   * class.
+   * type, and returns what each build generated and reported. The second build is handed each of
+   * {@code byName} as a class name; where nothing is recompiled it compiles one new, empty class.
    */
-  static Run afterAChange(
+  static Builds both(
       Path dir,
       List<JavaFileObject> sources,
       List<JavaFileObject> recompiled,
@@ -130,7 +144,18 @@ final class Rebuilding {
       files.add(Files.writeString(placeholder, "package com.example; class Unrelated {}"));
     }
     // Gradle compiles into the directory its last build wrote, first on the classpath.
-    return compile(second, classes, files, byName, List.of(classes), written);
+    return new Builds(clean, compile(second, classes, files, byName, List.of(classes), written));
+  }
+
+  /** What the second build of {@link #both} generated and reported. */
+  static Run afterAChange(
+      Path dir,
+      List<JavaFileObject> sources,
+      List<JavaFileObject> recompiled,
+      List<String> byName,
+      List<Written> written)
+      throws IOException {
+    return both(dir, sources, recompiled, byName, written).changed();
   }
 
   /** Whether a class file's binary name is one of {@code types}, or that of a class nested in. */
@@ -210,11 +235,11 @@ final class Rebuilding {
             .toList());
   }
 
-  /** Writes each of its sources in its first round, as another library's processor would. */
+  /** Writes each of its sources in its round, as another library's processor would. */
   private static final class TypeWriter extends AbstractProcessor {
 
     private final List<Written> sources;
-    private boolean wrote;
+    private int round;
 
     TypeWriter(List<Written> sources) {
       this.sources = List.copyOf(sources);
@@ -232,10 +257,8 @@ final class Rebuilding {
 
     @Override
     public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
-      if (!wrote) {
-        wrote = true;
-        sources.forEach(this::write);
-      }
+      round++;
+      sources.stream().filter(source -> source.round() == round).forEach(this::write);
       return false;
     }
 
