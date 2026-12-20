@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.hkt.free;
 
+import java.util.Objects;
 import java.util.function.Function;
 import org.higherkindedj.hkt.Kind;
 import org.higherkindedj.hkt.Monad;
@@ -299,7 +300,9 @@ final class FreeInterpreter {
   private static <F extends WitnessArity<TypeArity.Unary>, M extends WitnessArity<TypeArity.Unary>>
       Kind<M, ?> instruction(Free<F, ?> node, Target<F, M> target) {
     return node instanceof Free.Suspend<F, ?> suspend
-        ? target.transform().apply(suspend.computation())
+        ? Objects.requireNonNull(
+            target.transform().apply(suspend.computation()),
+            "natural transformation must not return null")
         : ((Free.Ap<F, ?>) node).applicative().foldMap(target.transform(), target.monad());
   }
 
