@@ -81,7 +81,7 @@ public final class TreeTraversals {
    * it returns supplies the node's own data. The children of the rebuilt node are always the
    * traversed children of the original, so a function that adds, removes or reorders children has
    * that part of its answer replaced. To change one node's children, modify through the {@code
-   * children} lens; reshaping every level is a recursion this class does not provide.
+   * children} lens; to reshape every level, use {@link #transform(Lens, Function, Object)}.
    *
    * <p>The traversal laws hold for functions that neither change a node's children nor read them to
    * decide its other components. Composing with a lens onto another component, as in {@code

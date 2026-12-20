@@ -53,7 +53,7 @@ The compiler accepts a function that prunes or adds children, and `nested` repla
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/optics/trees/TreesBook.java:discarded}}
 ```
 
-To change the children of one node, modify through the `children` lens. `TreeTraversals` has no rewrite of a tree's shape at every level, so that stays a recursion you write.
+To change the children of one node, modify through the `children` lens. To change the tree's shape at every level, use [`TreeTraversals.transform`](#nested-function-contract), which keeps the children your function returns.
 ~~~
 
 ---
