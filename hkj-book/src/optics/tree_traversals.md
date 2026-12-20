@@ -107,6 +107,7 @@ You can list or rewrite every node of a nested record, list table rows depth-fir
 ### What does the function passed to `nested` see, and keep? {#nested-function-contract}
 
 - **The function sees each node as the source holds it.** Its children are the original children, not rewritten ones.
+- **To see the rewritten children, use `TreeTraversals.transform(children, f, root)`.** It is a function beside the optics, not an optic: it calls `f` on each node after all its descendants.
 - **The function's answer supplies the node's own data.** The rebuilt node's children are always the traversed originals, so children the function adds or removes are replaced.
 - **The laws hold for functions that leave a node's children alone.** That means a function that neither changes the children nor reads them to decide another component. `nested(children).andThen(lens)` onto another component is lawful for every function.
 - **The nodes must form a tree.** `nested` has no guard against children that lead back to an ancestor, and on such input it does not finish. A record whose children list can still change can be added to that list; one that copies the list with `List.copyOf` cannot.

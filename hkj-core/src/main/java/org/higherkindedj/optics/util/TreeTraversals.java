@@ -47,6 +47,9 @@ import org.jspecify.annotations.NullMarked;
  * <p>The third is a {@code Fold} and not a {@code Traversal} because a lookup can read a node's
  * children and has nowhere to write them back.
  *
+ * <p>{@link #transform(Lens, Function, Object)} is not an optic. It rewrites a nested tree from the
+ * leaves up, for the rewrite in which a parent must see its rewritten children.
+ *
  * <p>Example usage:
  *
  * <pre>{@code
@@ -109,33 +112,104 @@ public final class TreeTraversals {
           final Function<A, Kind<F, A>> f, final A source, final Applicative<F> applicative) {
         final List<A> parentsFirst = new ArrayList<>();
         final List<Integer> childCounts = new ArrayList<>();
-        final Deque<A> pending = new ArrayDeque<>();
-        pending.push(source);
-        while (!pending.isEmpty()) {
-          final A node = pending.pop();
-          final List<A> kids =
-              Objects.requireNonNull(children.get(node), "children must not return null");
-          parentsFirst.add(node);
-          childCounts.add(kids.size());
-          for (final A kid : kids.reversed()) {
-            pending.push(kid);
-          }
-        }
+        collect(source, children, parentsFirst, childCounts);
         return applicative.map(
-            modified -> rebuild(modified, childCounts, children),
+            modified -> rebuild(modified, childCounts, children, Function.identity()),
             inOrder.modifyF(f, parentsFirst, applicative));
       }
     };
   }
 
   /**
+   * Rewrites a nested tree from the leaves up: each node's children are rewritten first, and {@code
+   * f} is then given the node holding its rewritten children.
+   *
+   * <p>This is the rewrite {@link #nested(Lens)} cannot do. There the function sees each node as
+   * the source holds it, and whatever it does to the children is replaced. Here the function sees
+   * the children as already rewritten, and the node it returns is the one its parent receives,
+   * children included. Use it where a node's new value depends on its children's new values: a
+   * total worked out from the totals below it, or an expression simplified once its operands are.
+   *
+   * <p>{@code f} is called once for each node, after every one of that node's descendants. The
+   * order among nodes that are not ancestor and descendant is not specified. Before {@code f} sees
+   * a node, its children are an unmodifiable list.
+   *
+   * <p>The nodes must form a tree, as for {@code nested}. The walk keeps its own stack, so a deep
+   * tree cannot overflow the thread's.
+   *
+   * <p>Example:
+   *
+   * <pre>{@code
+   * record Folder(String name, long size, List<Folder> children) {}
+   *
+   * // each folder's size becomes its own plus the totals of the folders in it
+   * Folder totalled =
+   *     TreeTraversals.transform(
+   *         children,
+   *         folder ->
+   *             new Folder(
+   *                 folder.name(),
+   *                 folder.size() + folder.children().stream().mapToLong(Folder::size).sum(),
+   *                 folder.children()),
+   *         root);
+   * }</pre>
+   *
+   * @param children A lens onto a node's immediate children: an empty list, never null, for a node
+   *     with none.
+   * @param f Rewrites a node whose children have been rewritten, never to null.
+   * @param root The root of the tree to rewrite.
+   * @param <A> The node type.
+   * @return The rewritten root.
+   * @throws NullPointerException if {@code children} or {@code f} is null.
+   */
+  public static <A> A transform(
+      final Lens<A, List<A>> children, final Function<? super A, ? extends A> f, final A root) {
+    Objects.requireNonNull(children, "children must not be null");
+    Objects.requireNonNull(f, "f must not be null");
+    final List<A> parentsFirst = new ArrayList<>();
+    final List<Integer> childCounts = new ArrayList<>();
+    collect(root, children, parentsFirst, childCounts);
+    return rebuild(
+        parentsFirst,
+        childCounts,
+        children,
+        node -> Objects.requireNonNull(f.apply(node), "f must not return null"));
+  }
+
+  /**
+   * Lists the nodes of a tree parents first, and beside each the number of children it has, which
+   * is what {@link #rebuild} needs to put the tree back together.
+   */
+  private static <A> void collect(
+      final A source,
+      final Lens<A, List<A>> children,
+      final List<A> parentsFirst,
+      final List<Integer> childCounts) {
+    final Deque<A> pending = new ArrayDeque<>();
+    pending.push(source);
+    while (!pending.isEmpty()) {
+      final A node = pending.pop();
+      final List<A> kids =
+          Objects.requireNonNull(children.get(node), "children must not return null");
+      parentsFirst.add(node);
+      childCounts.add(kids.size());
+      for (final A kid : kids.reversed()) {
+        pending.push(kid);
+      }
+    }
+  }
+
+  /**
    * Reassembles a tree from its nodes listed parents first and the number of children each had.
    * Working from the last node back, the children of a node are the subtrees most recently built.
+   * Each node is passed through {@code rebuilt} as it is built, and what that returns is what its
+   * parent receives.
    */
   private static <A> A rebuild(
       final List<A> parentsFirst,
       final List<Integer> childCounts,
-      final Lens<A, List<A>> children) {
+      final Lens<A, List<A>> children,
+      final Function<? super A, ? extends A> rebuilt) {
     final Deque<A> built = new ArrayDeque<>();
     for (int index = parentsFirst.size() - 1; index >= 0; index--) {
       final int count = childCounts.get(index);
@@ -143,7 +217,8 @@ public final class TreeTraversals {
       for (int child = 0; child < count; child++) {
         kids.add(built.pop());
       }
-      built.push(children.set(Collections.unmodifiableList(kids), parentsFirst.get(index)));
+      built.push(
+          rebuilt.apply(children.set(Collections.unmodifiableList(kids), parentsFirst.get(index))));
     }
     return built.pop();
   }
