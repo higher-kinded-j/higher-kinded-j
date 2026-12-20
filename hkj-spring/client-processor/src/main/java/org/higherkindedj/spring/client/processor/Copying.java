@@ -110,7 +110,7 @@ record Copying(String targetPackage, Elements elements, Types types, HiddenTypes
    * against: the members, retention and target of an annotation type, or the supertypes of a class
    * a value names.
    */
-  record Hidden(String annotation, String name, TypeElement written) implements Decision {}
+  record Hidden(TypeElement written, String name, String annotation) implements Decision {}
 
   /** The refusal of an annotation that is, or names, a type javac hides, if it is one. */
   private Optional<Hidden> hides(AnnotationMirror annotation) {
@@ -119,9 +119,9 @@ record Copying(String targetPackage, Elements elements, Types types, HiddenTypes
         .map(
             found ->
                 new Hidden(
-                    "@" + annotation.getAnnotationType(),
+                    found.written(),
                     found.type().asElement().toString(),
-                    found.written()));
+                    "@" + annotation.getAnnotationType()));
   }
 
   /**
@@ -181,9 +181,9 @@ record Copying(String targetPackage, Elements elements, Types types, HiddenTypes
    * suppression, a {@code @SuppressWarnings} it already carries, takes the categories in, since a
    * declaration can carry only one.
    *
-   * <p>One the client leaves off is not written. One it refuses or waits for is never met here,
-   * since nothing is generated for that client this round; met, it stops the client with an
-   * internal error in place of a copy that would change the request.
+   * <p>One the client leaves off is not written. One it refuses or waits for, or one javac hides,
+   * is never met here, since nothing is generated for that client this round; met, it stops the
+   * client with an internal error in place of a copy that would change the request.
    */
   List<AnnotationSpec> copiesOf(
       List<Carried> carried,

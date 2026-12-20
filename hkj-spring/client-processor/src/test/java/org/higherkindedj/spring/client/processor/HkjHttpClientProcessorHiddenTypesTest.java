@@ -162,34 +162,27 @@ class HkjHttpClientProcessorHiddenTypesTest {
             USER_DTO, USER_ERROR, source("Holder", "public record Holder(LaterClient client) {}"));
 
     @Test
-    @DisplayName("a clean build generates its three files")
-    void aCleanBuildGenerates() throws IOException {
-      Rebuilding.Run run = Rebuilding.clean(dir, SOURCES, List.of(LATER_CLIENT));
+    @DisplayName(
+        "a clean build generates it, and the build after a change refuses it with the cause")
+    void theBuildAfterAChangeRefuses() throws IOException {
+      Rebuilding.Builds builds =
+          Rebuilding.both(
+              dir, SOURCES, List.of(), List.of("com.example.Holder"), List.of(LATER_CLIENT));
 
-      assertThat(run.succeeded()).as("%s", run.diagnostics()).isTrue();
-      assertThat(run.generated())
+      assertThat(builds.clean().generated())
           .containsOnlyKeys(
               "com/example/LaterClient.java",
               "com/example/LaterClientClient.java",
               "com/example/LaterClientClientConfiguration.java",
               "com/example/LaterClientHttpExchange.java");
-    }
-
-    @Test
-    @DisplayName("the build after a change refuses it with the cause and what to do")
-    void theBuildAfterAChangeRefuses() throws IOException {
-      Rebuilding.Run run =
-          Rebuilding.afterAChange(
-              dir, SOURCES, List.of(), List.of("com.example.Holder"), List.of(LATER_CLIENT));
-
-      assertThat(run.reported(Diagnostic.Kind.ERROR))
+      assertThat(builds.changed().reported(Diagnostic.Kind.ERROR))
           .containsExactly(
               "ERROR: @HkjHttpClient cannot generate the client for 'com.example.LaterClient' in"
                   + " this compilation. javac shows annotation processors none of its methods. "
                   + BECAUSE
                   + " "
                   + fix("LaterClient"));
-      assertThat(run.generated()).containsOnlyKeys("com/example/LaterClient.java");
+      assertThat(builds.changed().generated()).containsOnlyKeys("com/example/LaterClient.java");
     }
   }
 
@@ -326,10 +319,10 @@ class HkjHttpClientProcessorHiddenTypesTest {
 
     @Test
     @DisplayName("generates what a clean build does where the client and an unchanged base name it")
-    void aBaseReadFromAClassFileNamesIt() throws IOException {
+    void theClientAndAnUnchangedBaseNameIt() throws IOException {
       String holder = "public record Holder(LaterDto dto) {}";
       // The client's own clause names the type too, so the client waits for the round that brings
-      // it: a type only an unchanged base names is decided before any round has.
+      // it: a type only an unchanged base names is decided before any round has brought it.
       // No parameters: a class file compiled without -parameters records no names for them.
       JavaFileObject base =
           source(
@@ -400,7 +393,7 @@ class HkjHttpClientProcessorHiddenTypesTest {
       assertThat(run.reported(Diagnostic.Kind.ERROR))
           .containsExactly(
               unshown(
-                  "an annotation it carries, @com.example.LaterMark, is or names 'com.example.LaterMark'.",
+                  "an annotation it restates, @com.example.LaterMark, is or names 'com.example.LaterMark'.",
                   "com.example.LaterMark",
                   "LaterMark"));
       assertThat(run.generated()).containsOnlyKeys("com/example/LaterMark.java");
@@ -426,7 +419,7 @@ class HkjHttpClientProcessorHiddenTypesTest {
       assertThat(run.reported(Diagnostic.Kind.ERROR))
           .containsExactly(
               unshown(
-                  "an annotation it carries, @org.higherkindedj.spring.client.OnStatus, is or names"
+                  "an annotation it restates, @org.higherkindedj.spring.client.OnStatus, is or names"
                       + " 'com.example.LaterError'.",
                   "com.example.LaterError",
                   "LaterError"));
@@ -456,7 +449,7 @@ class HkjHttpClientProcessorHiddenTypesTest {
       assertThat(run.reported(Diagnostic.Kind.ERROR))
           .containsExactly(
               unshown(
-                  "an annotation it carries, @org.higherkindedj.spring.client.OnStatuses, is or names"
+                  "an annotation it restates, @org.higherkindedj.spring.client.OnStatuses, is or names"
                       + " 'com.example.LaterError'.",
                   "com.example.LaterError",
                   "LaterError"));
@@ -491,7 +484,7 @@ class HkjHttpClientProcessorHiddenTypesTest {
       assertThat(run.reported(Diagnostic.Kind.ERROR))
           .containsExactly(
               unshown(
-                  "an annotation it carries, @com.example.Classes, is or names"
+                  "an annotation it restates, @com.example.Classes, is or names"
                       + " 'com.example.LaterDto'.",
                   "com.example.LaterDto",
                   "LaterDto"));

@@ -420,16 +420,8 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
                     .map(
                         one ->
                             opening
-                                + one.annotation()
-                                    .map(
-                                        annotation ->
-                                            "an annotation it carries, "
-                                                + annotation
-                                                + ", is or names '"
-                                                + one.name()
-                                                + "'. ")
-                                    .orElseGet(
-                                        () -> "it inherits the methods of '" + one.name() + "'. ")
+                                + one.use()
+                                + " "
                                 + HiddenTypes.why(
                                     "none of the type parameters, supertypes or members of '"
                                         + one.name()
@@ -475,7 +467,10 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
                                 + nameOf(mirror)
                                 + " with no name, which binds every pair of a Map and one value"
                                 + " of any other type. "
-                                + HiddenTypes.why("none of the supertypes of '" + type + "'")
+                                + HiddenTypes.why(
+                                    "none of the supertypes of '"
+                                        + processingEnv.getTypeUtils().asElement(type)
+                                        + "'")
                                 + " "
                                 + HiddenTypes.fix(written)
                                 + " Or give the annotation a name, which binds one value."));
@@ -848,8 +843,8 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
             method);
         continue;
       }
-      // javac shows no supertype against a method's error type it hides, and checks the generated
-      // client's own use of the class against it.
+      // javac shows no supertypes where it hides the method's error type, so its compile of the
+      // generated client checks the class against it.
       if (hidden.hiding(methodError).isEmpty()
           && !processingEnv.getTypeUtils().isSubtype(errorType, methodError)) {
         error(

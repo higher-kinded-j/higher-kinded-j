@@ -48,7 +48,8 @@ final class ClassFiles {
    * client naming one waits a round, as for one in source, and the last round reports a client
    * still waiting. hkj-processor's {@code ProcessorUtils.compiledFromSource} makes the opposite
    * choice, reading a type it cannot place as a class file; here waiting, then the report, keeps
-   * the client from vanishing either way.
+   * the client from vanishing either way. A type javac hides, as {@link HiddenTypes} says, and a
+   * member of one, read as source too, as javac cannot say which file either came from.
    */
   boolean readFrom(Element element) {
     return classFileOf(element).isPresent();

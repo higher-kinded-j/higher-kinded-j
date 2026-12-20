@@ -81,14 +81,47 @@ final class WaitingClients {
   /**
    * A type javac hides, as {@link HiddenTypes} says, that a client cannot be generated without,
    * since the processor reads more of it than its name.
+   */
+  sealed interface Unshown extends Found permits Inherited, Annotated {
+
+    /** The top-level type a processor wrote that the hidden type belongs to. */
+    TypeElement written();
+
+    /** The hidden type as javac names it. */
+    String name();
+
+    /** What the client does with the type, as a refusal says it, in a sentence. */
+    String use();
+  }
+
+  /**
+   * A hidden type the client, or an interface it extends, extends, and so inherits the methods of.
    *
    * @param written the top-level type a processor wrote that it belongs to
    * @param name the type as javac names it
-   * @param annotation the annotation the client carries that is it, or names it in a value, as a
-   *     refusal names it; empty where the client, or an interface it extends, extends the type, and
-   *     so inherits its methods
    */
-  record Unshown(TypeElement written, String name, Optional<String> annotation) implements Found {}
+  record Inherited(TypeElement written, String name) implements Unshown {
+
+    @Override
+    public String use() {
+      return "it inherits the methods of '" + name + "'.";
+    }
+  }
+
+  /**
+   * A hidden type that an annotation the client restates is, or names in a value.
+   *
+   * @param written the top-level type a processor wrote that it belongs to
+   * @param name the type as javac names it
+   * @param annotation the annotation, as a refusal names it
+   */
+  record Annotated(TypeElement written, String name, String annotation) implements Unshown {
+
+    @Override
+    public String use() {
+      return "an annotation it restates, " + annotation + ", is or names '" + name + "'.";
+    }
+  }
 
   /**
    * One thing a client waits for: its name in a report, the waiting client it may be a class of,
@@ -404,8 +437,7 @@ final class WaitingClients {
               case Restating.Await(DeclaredType missing) ->
                   Stream.of(Awaited.of(missing.toString()));
               case Restating.Hidden(DeclaredType type, TypeElement written) ->
-                  Stream.of(
-                      new Unshown(written, type.asElement().toString(), Optional.of("@" + type)));
+                  Stream.of(new Annotated(written, type.asElement().toString(), "@" + type));
               case Restating.Restate _, Restating.Refuse _ -> Stream.<Found>empty();
             }
             : Stream.empty();
@@ -520,14 +552,14 @@ final class WaitingClients {
                                       ClientMethods.withinAsWritten(
                                           new ClientMethods.Written(clause, type)))))
           .flatMap(written -> written)
-          .flatMap(this::awaitedAt);
+          .flatMap(this::foundAt);
     }
 
     /**
      * What one type its writer names waits for: the type itself, where javac could not resolve it,
      * and what a type-use annotation on it names, as its type or in a value.
      */
-    private Stream<Found> awaitedAt(ClientMethods.Written written) {
+    private Stream<Found> foundAt(ClientMethods.Written written) {
       return Stream.concat(
           named(written.type(), written.writer(), false).stream(),
           written.type().getAnnotationMirrors().stream()
@@ -551,7 +583,7 @@ final class WaitingClients {
                 new Awaited(missing.asElement().toString(), classOf.apply(missing, site), false));
         case Restating.Hidden(DeclaredType hides, TypeElement written) ->
             inherited
-                ? Optional.of(new Unshown(written, hides.asElement().toString(), Optional.empty()))
+                ? Optional.of(new Inherited(written, hides.asElement().toString()))
                 : Optional.empty();
         // No later round brings one a class file names.
         case Restating.Restate _, Restating.Refuse _ -> Optional.empty();
@@ -564,8 +596,8 @@ final class WaitingClients {
     return switch (decision) {
       case Copying.Await(String name, boolean classValue) ->
           Stream.of(new Awaited(name, Optional.empty(), classValue));
-      case Copying.Hidden(String annotation, String name, TypeElement written) ->
-          Stream.of(new Unshown(written, name, Optional.of(annotation)));
+      case Copying.Hidden(TypeElement written, String name, String annotation) ->
+          Stream.of(new Annotated(written, name, annotation));
       case Copying.Copy _, Copying.LeaveOff _, Copying.Refuse _ -> Stream.empty();
     };
   }

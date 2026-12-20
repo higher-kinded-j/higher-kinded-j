@@ -60,9 +60,9 @@ record Restating(ClassFiles classFiles, HiddenTypes hidden) {
   /**
    * No round shows more than the name of {@code type}, which javac hides though a round brought
    * {@code written}, the top-level type a processor wrote that it belongs to, as {@link
-   * HiddenTypes} says. So the client neither waits for it nor takes it for one the classpath lacks,
-   * whether source or a class file names it: it restates it by name, and is refused where it reads
-   * more of it.
+   * HiddenTypes} says. Once a round has brought it, the client neither waits for it nor takes it
+   * for one the classpath lacks, whether source or a class file names it: it restates it by name,
+   * and is refused where it reads more of it.
    */
   record Hidden(DeclaredType type, TypeElement written) implements Decision {}
 
