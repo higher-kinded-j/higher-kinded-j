@@ -10,10 +10,12 @@ documents the library for its users; [CONTRIBUTING.md](CONTRIBUTING.md#project-m
 
 ## Before you start
 
-- Start an issue only once it is assigned to the person you are working for. They claim a free one
-  with a comment on it, as [Claiming an Issue](CONTRIBUTING.md#claiming-an-issue) describes. If
-  someone else has it, or it is labelled `maintainer` or `ticket still in review`, choose another.
-  Wait on one labelled `deps-on-#N` until the label comes off.
+- Start an issue only once it is assigned to the person you are working for, and never open a pull
+  request for one that is not. Two contributors have more than once raced each other to the same
+  fix. They claim a free issue with a comment on it, as
+  [Claiming an Issue](CONTRIBUTING.md#claiming-an-issue) describes. If someone else has it, or it
+  is labelled `maintainer` or `ticket still in review`, choose another. Wait on one labelled
+  `deps-on-#N` until the label comes off.
 - A `good third issue` starts with a comment on the issue, not with code: the options compared, the
   measurements with the commands that produced them, and a recommendation. Open no pull request
   until a maintainer has replied to it.
@@ -109,7 +111,7 @@ about an API changes them too: see [The Claude Code skills](CONTRIBUTING.md#the-
 - Where the code under test takes a `TimeSource`, drive it with `SteppableClock` rather than
   sleeping. Otherwise, keep any wait as short as the sibling tests do.
 - Show that each new test would catch the problem: undo the fix, or break the new code, and note
-  what fails, as step 5 of [Pull Requests](CONTRIBUTING.md#pull-requests) describes.
+  what fails, as the "Add tests" step of [Pull Requests](CONTRIBUTING.md#pull-requests) describes.
 
 ## Documentation and release notes
 

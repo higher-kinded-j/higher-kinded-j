@@ -31,7 +31,7 @@ Three labels mark issues written for contributors. Each is a step up from the on
 | [`good second issue`](https://github.com/higher-kinded-j/higher-kinded-j/issues?q=is%3Aissue+is%3Aopen+no%3Aassignee+label%3A%22good+second+issue%22) | Follow a model where it does not quite fit | The model, the traps to watch for, and the one judgement call, with our answer or a recommendation | One module, about five files |
 | [`good third issue`](https://github.com/higher-kinded-j/higher-kinded-j/issues?q=is%3Aissue+is%3Aopen+no%3Aassignee+label%3A%22good+third+issue%22) | Weigh a design, then build the option we agree on | The decisions, the options, what to judge them by and how to measure them, but not the answer | Up to two modules, about ten files |
 
-Each label links to its open issues that nobody has taken yet.
+Each label links to its open issues that nobody has taken yet. Whichever you choose, claim it first, as [Claiming an Issue](#claiming-an-issue) describes.
 
 * **A first issue** is where you meet the build, the checks and a review here. The issue gives every step, so it asks for Java and Git, not a background in functional programming.
 * **A second issue** asks you to adapt a pattern rather than copy it, and names the rules the build enforces that it will meet, such as a test for every line you change, warnings treated as errors, and the architecture tests.
@@ -41,11 +41,13 @@ One merged pull request at a rung is enough to take the next one, and you are we
 
 ### Claiming an Issue
 
-Before you start, comment on the issue to say you would like to take it. We assign it to you, often with a pointer or two, and from then on it is yours. Start once it is assigned, so that two people never build the same thing.
+**Claim an issue before you start work on it, and wait until it is assigned to you.** More than once, two people have worked on the same issue at the same time and opened rival pull requests, so that one of them spent the effort for nothing. A comment and an assignment prevent that.
+
+To claim an issue, comment on it to say you would like to take it. We assign it to you, often with a pointer or two, and from then on it is yours: nobody else is given it while you work on it. Open a pull request without an assignment, and someone else may already be building the same fix.
 
 Leave an issue alone when it is:
 
-* assigned to someone else;
+* assigned to someone else, even if it looks idle (ask on the issue instead, and we will check with them);
 * labelled `ticket still in review`: we are still deciding what it should ask for;
 * labelled `maintainer`: it needs knowledge of the project's internals that the issue does not give.
 
@@ -69,22 +71,23 @@ The project covers several areas. If one of them draws you, tell us: in the comm
 
 ### Pull Requests
 
-Have the issue assigned to you first, as [Claiming an Issue](#claiming-an-issue) describes. Working with an AI coding agent? [AGENTS.md](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/AGENTS.md) points it to what this file asks, and to the project's skills, and changes with this file.
+Working with an AI coding agent? [AGENTS.md](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/AGENTS.md) points it to what this file asks, and to the project's skills, and changes with this file.
 
-1.  **Fork the repository** on GitHub.
-2.  **Clone your fork** locally: `git clone git@github.com:<your-username>/higher-kinded-j.git`
-3.  **Create a new branch** for your changes: `git checkout -b name-of-your-feature-or-fix`
-4.  **Make your changes,** keeping to what the issue asks, in the shape of the code around them (see [Matching the Code Around It](#matching-the-code-around-it)). If you find another problem on the way, say so in the pull request description, and it can have an issue of its own.
-5.  **Add tests** for your changes, and check that they would catch the problem. For a bug fix, keep the new tests, undo the fix under `src/main`, run them, and note which fail and with what message; then restore the fix. For a feature, break the new code instead, for example by returning the wrong value. The pull request template asks for what failed.
-6.  **Add a release note** for a change a user can see: a bullet in `hkj-book/src/release-history/unreleased.md`, under the heading for its area, shaped like the bullets beside it. That is what changed, in bold, then a link to the issue, then a sentence or two on what it means for a user. If someone upgrading would notice it, add it to that page's Upgrading section too. Get the facts right; the layout is tidied at release time. When `main` moves on, this file is the one most likely to conflict, so keep both sides' entries.
-7.  **Format the code:** run `./gradlew spotlessApply`, or set up the git hook under [Coding Style](#coding-style) once so that every push checks it. The build, and so CI, fails on Java that Spotless would reformat.
-8.  **Run the checks:** `./gradlew build javadoc` runs CI's main build: the tests, the coverage minimums, Spotless and the Javadoc. While you work, one module or one test class is quicker, for example `./gradlew :hkj-core:test --tests "EitherPathTest"`. If a test or check fails, check out the `main` branch and run the same command there. If it fails on `main` as well, your change did not cause it, so name the check and its message in the pull request description. If you changed the book, or a rule the book documents, see [Documentation](#documentation) too.
-9.  **Check the spelling:** `node .github/scripts/british-spelling-check.cjs` reports American spellings in prose, Javadoc and comments, as CI does before it builds. Add `--fix` to correct them. It needs Node.js, which the dev container has.
-10. **Commit your changes:** Use clear and descriptive commit messages. `git add` the files you changed or created, including new tests, then `git commit -m 'Add some feature'`.
-11. **Push to your fork:** `git push origin name-of-your-feature-or-fix`
-12. **Open a Pull Request** against the `main` branch of the original repository, with a title as described in [Pull Request Titles](#pull-request-titles).
-13. **Describe your changes** in the Pull Request description, and link the issue as described in [Linking the Issue](#linking-the-issue).
-14. Ensure the **GitHub Actions CI checks pass**. [Running CI on Your Fork](#running-ci-on-your-fork) says how to see them before you open the pull request. If the **Resolve the build's plugins** step fails with **Download failed**, a repository most likely refused CI's request. Unless your change adds a plugin or repository, or alters a version, it is unlikely to be the cause: re-run the job or, if you cannot, ask a maintainer to.
+1.  **Claim the issue,** and wait until it is assigned to you, as [Claiming an Issue](#claiming-an-issue) describes.
+2.  **Fork the repository** on GitHub.
+3.  **Clone your fork** locally: `git clone git@github.com:<your-username>/higher-kinded-j.git`
+4.  **Create a new branch** for your changes: `git checkout -b name-of-your-feature-or-fix`
+5.  **Make your changes,** keeping to what the issue asks, in the shape of the code around them (see [Matching the Code Around It](#matching-the-code-around-it)). If you find another problem on the way, say so in the pull request description, and it can have an issue of its own.
+6.  **Add tests** for your changes, and check that they would catch the problem. For a bug fix, keep the new tests, undo the fix under `src/main`, run them, and note which fail and with what message; then restore the fix. For a feature, break the new code instead, for example by returning the wrong value. The pull request template asks for what failed.
+7.  **Add a release note** for a change a user can see: a bullet in `hkj-book/src/release-history/unreleased.md`, under the heading for its area, shaped like the bullets beside it. That is what changed, in bold, then a link to the issue, then a sentence or two on what it means for a user. If someone upgrading would notice it, add it to that page's Upgrading section too. Get the facts right; the layout is tidied at release time. When `main` moves on, this file is the one most likely to conflict, so keep both sides' entries.
+8.  **Format the code:** run `./gradlew spotlessApply`, or set up the git hook under [Coding Style](#coding-style) once so that every push checks it. The build, and so CI, fails on Java that Spotless would reformat.
+9.  **Run the checks:** `./gradlew build javadoc` runs CI's main build: the tests, the coverage minimums, Spotless and the Javadoc. While you work, one module or one test class is quicker, for example `./gradlew :hkj-core:test --tests "EitherPathTest"`. If a test or check fails, check out the `main` branch and run the same command there. If it fails on `main` as well, your change did not cause it, so name the check and its message in the pull request description. If you changed the book, or a rule the book documents, see [Documentation](#documentation) too.
+10. **Check the spelling:** `node .github/scripts/british-spelling-check.cjs` reports American spellings in prose, Javadoc and comments, as CI does before it builds. Add `--fix` to correct them. It needs Node.js, which the dev container has.
+11. **Commit your changes:** Use clear and descriptive commit messages. `git add` the files you changed or created, including new tests, then `git commit -m 'Add some feature'`.
+12. **Push to your fork:** `git push origin name-of-your-feature-or-fix`
+13. **Open a Pull Request** against the `main` branch of the original repository, with a title as described in [Pull Request Titles](#pull-request-titles).
+14. **Describe your changes** in the Pull Request description, and link the issue as described in [Linking the Issue](#linking-the-issue).
+15. Ensure the **GitHub Actions CI checks pass**. [Running CI on Your Fork](#running-ci-on-your-fork) says how to see them before you open the pull request. If the **Resolve the build's plugins** step fails with **Download failed**, a repository most likely refused CI's request. Unless your change adds a plugin or repository, or alters a version, it is unlikely to be the cause: re-run the job or, if you cannot, ask a maintainer to.
 
 ### Pull Request Titles
 
@@ -174,7 +177,7 @@ The project is organised into several modules:
 
 ## Coding Style
 
-Please follow the [**Google Java Style Guide**](https://google.github.io/styleguide/javaguide.html). Keep code simple, readable, and well-tested. Write prose, Javadoc, comments and test display names in British English, such as "behaviour" and "initialise"; step 9 of [Pull Requests](#pull-requests) checks it.
+Please follow the [**Google Java Style Guide**](https://google.github.io/styleguide/javaguide.html). Keep code simple, readable, and well-tested. Write prose, Javadoc, comments and test display names in British English, such as "behaviour" and "initialise"; the spelling step of [Pull Requests](#pull-requests) checks it.
 
 [Spotless](https://github.com/diffplug/spotless) formats the Java to that style. It also rewraps Javadoc comments to fit the line length and adds the licence header to a new file. `./gradlew build` checks the formatting, so CI fails a pull request with a file Spotless would change. There are two ways to run it before you push:
 

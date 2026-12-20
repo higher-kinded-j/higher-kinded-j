@@ -41,6 +41,7 @@ Delete this section if the pull request changes neither the book nor a rule, ref
 
 ## Checklist
 
+- [ ] The issue was assigned to me before I started (see [Claiming an Issue](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/CONTRIBUTING.md#claiming-an-issue))
 - [ ] `./gradlew build javadoc` passes locally; it runs the tests, the coverage checks, Spotless and the Javadoc
 - [ ] `node .github/scripts/british-spelling-check.cjs` passes
 - [ ] `./gradlew spotlessCheck` passes, after `./gradlew spotlessApply` or through the pre-push hook (see [Coding Style](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/CONTRIBUTING.md#coding-style))
