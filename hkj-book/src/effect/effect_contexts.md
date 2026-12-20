@@ -8,10 +8,10 @@ Hoban's narrator speaks of invisible shapes: structures that exist whether or no
 
 Effect Contexts give that shape a face you can recognise.
 
-They're a middle layer between the simple Path types you've already learned and the raw transformers lurking beneath. When `EitherPath` isn't quite enough, when you need error handling *and* deferred execution, or optional values *and* IO effects, Effect Contexts provide a user-friendly API that hides the transformer machinery while preserving its power.
+They're a middle layer between the Path types of the [Effect Path API](ch_intro.md) and the raw transformers lurking beneath. When `EitherPath` isn't quite enough, when you need error handling *and* deferred execution, or optional values *and* IO effects, Effect Contexts provide a user-friendly API that hides the transformer machinery while preserving its power.
 
 ~~~admonish note title="Two kinds of context"
-The contexts on these pages wrap a monad transformer. `RequestContext` and `SecurityContext` are something else: they carry a request's data, such as a trace id or the signed-in user, in a `ScopedValue`. For those, see [RequestContext](context_request.md) and [Context vs ConfigContext](context_vs_config.md).
+Most contexts on these pages wrap a monad transformer; `VTaskContext` wraps a `VTaskPath`. `RequestContext` and `SecurityContext` are something else: they carry a request's data, such as a trace id or the signed-in user, in a `ScopedValue`. They sit in the Effect Path chapter: see [RequestContext](context_request.md) and [Context vs ConfigContext](context_vs_config.md).
 ~~~
 
 ~~~admonish info title="What You'll Learn"
