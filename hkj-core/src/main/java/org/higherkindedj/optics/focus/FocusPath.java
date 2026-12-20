@@ -124,15 +124,14 @@ public sealed interface FocusPath<S extends @Nullable Object, A extends @Nullabl
   /**
    * Creates a new source with the focused value transformed.
    *
-   * <p>This is equivalent to {@code set(f.apply(get(source)), source)}.
+   * <p>This runs the lens's own {@code modify}. For every lens the library makes, that gives what
+   * {@code set(f.apply(get(source)), source)} gives.
    *
    * @param f the transformation function
    * @param source the source structure
    * @return a new structure with the modified value
    */
-  default S modify(Function<A, A> f, S source) {
-    return set(f.apply(get(source)), source);
-  }
+  S modify(Function<A, A> f, S source);
 
   /**
    * Transforms the focused value with an effectful function.
