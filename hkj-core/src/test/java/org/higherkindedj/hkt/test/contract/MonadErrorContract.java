@@ -73,8 +73,10 @@ public final class MonadErrorContract {
     public WithOperations<F, E, A, B> withMonadOperations(
         Function<A, B> mapper,
         Function<A, Kind<F, B>> flatMapper,
-        Kind<F, Function<A, B>> functionKind) {
-      return new WithOperations<>(contextClass, monadError, kind, mapper, flatMapper, functionKind);
+        Kind<F, Function<A, B>> functionKind,
+        BiPredicate<Kind<F, ?>, Kind<F, ?>> equality) {
+      return new WithOperations<>(
+          contextClass, monadError, kind, mapper, flatMapper, functionKind, equality);
     }
   }
 
@@ -86,6 +88,7 @@ public final class MonadErrorContract {
     private final Function<A, B> mapper;
     private final Function<A, Kind<F, B>> flatMapper;
     private final Kind<F, Function<A, B>> functionKind;
+    private final BiPredicate<Kind<F, ?>, Kind<F, ?>> equality;
 
     WithOperations(
         Class<?> contextClass,
@@ -93,19 +96,29 @@ public final class MonadErrorContract {
         Kind<F, A> kind,
         Function<A, B> mapper,
         Function<A, Kind<F, B>> flatMapper,
-        Kind<F, Function<A, B>> functionKind) {
+        Kind<F, Function<A, B>> functionKind,
+        BiPredicate<Kind<F, ?>, Kind<F, ?>> equality) {
       this.contextClass = contextClass;
       this.monadError = monadError;
       this.kind = kind;
       this.mapper = mapper;
       this.flatMapper = flatMapper;
       this.functionKind = functionKind;
+      this.equality = equality;
     }
 
     public Builder<F, E, A, B> withErrorHandling(
         Function<E, Kind<F, A>> handler, Kind<F, A> fallback) {
       return new Builder<>(
-          contextClass, monadError, kind, mapper, flatMapper, functionKind, handler, fallback);
+          contextClass,
+          monadError,
+          kind,
+          mapper,
+          flatMapper,
+          functionKind,
+          handler,
+          fallback,
+          equality);
     }
   }
 
@@ -119,10 +132,10 @@ public final class MonadErrorContract {
     private final Kind<F, Function<A, B>> functionKind;
     private final Function<E, Kind<F, A>> handler;
     private final Kind<F, A> fallback;
+    private final BiPredicate<Kind<F, ?>, Kind<F, ?>> equality;
     private Maybe<A> testValue = Maybe.nothing();
     private Maybe<Function<A, Kind<F, B>>> testFunction = Maybe.nothing();
     private Maybe<Function<B, Kind<F, B>>> chainFunction = Maybe.nothing();
-    private Maybe<BiPredicate<Kind<F, ?>, Kind<F, ?>>> equality = Maybe.nothing();
 
     Builder(
         Class<?> contextClass,
@@ -132,7 +145,8 @@ public final class MonadErrorContract {
         Function<A, Kind<F, B>> flatMapper,
         Kind<F, Function<A, B>> functionKind,
         Function<E, Kind<F, A>> handler,
-        Kind<F, A> fallback) {
+        Kind<F, A> fallback,
+        BiPredicate<Kind<F, ?>, Kind<F, ?>> equality) {
       super("MonadError", contextClass);
       this.monadError = monadError;
       this.kind = kind;
@@ -141,20 +155,17 @@ public final class MonadErrorContract {
       this.functionKind = functionKind;
       this.handler = handler;
       this.fallback = fallback;
+      this.equality = equality;
     }
 
     /**
      * Configures law verification (the Monad laws: left identity, right identity, associativity).
      */
     public Builder<F, E, A, B> withLawsTesting(
-        A testValue,
-        Function<A, Kind<F, B>> testFunction,
-        Function<B, Kind<F, B>> chainFunction,
-        BiPredicate<Kind<F, ?>, Kind<F, ?>> equality) {
+        A testValue, Function<A, Kind<F, B>> testFunction, Function<B, Kind<F, B>> chainFunction) {
       this.testValue = Maybe.just(testValue);
       this.testFunction = Maybe.just(testFunction);
       this.chainFunction = Maybe.just(chainFunction);
-      this.equality = Maybe.just(equality);
       return this;
     }
 
@@ -188,6 +199,7 @@ public final class MonadErrorContract {
                 "recoverWith returns non-null",
                 Category.OPERATIONS,
                 () -> assertThat(monadError.recoverWith(kind, fallback)).isNotNull()));
+        checks.addAll(Map2LazyChecks.operations(monadError, kind, fallback, equality));
       }
 
       if (selected.contains(Category.VALIDATIONS)) {
@@ -211,6 +223,7 @@ public final class MonadErrorContract {
                   // recover (e.g. ValidatedMonad), which fails fast via handleErrorWith.
                   ContractValidations.rejectsNull(() -> monadError.recover(null, null));
                 }));
+        checks.add(Map2LazyChecks.validations(monadError, kind));
       }
 
       if (selected.contains(Category.EXCEPTIONS)) {
@@ -241,7 +254,6 @@ public final class MonadErrorContract {
       }
 
       if (selected.contains(Category.LAWS)) {
-        BiPredicate<Kind<F, ?>, Kind<F, ?>> eq = requireLaws(equality, "withLawsTesting");
         A value = requireLaws(testValue, "withLawsTesting");
         Function<A, Kind<F, B>> f = requireLaws(testFunction, "withLawsTesting");
         Function<B, Kind<F, B>> g = requireLaws(chainFunction, "withLawsTesting");
@@ -249,17 +261,17 @@ public final class MonadErrorContract {
             new Check(
                 "left identity law",
                 Category.LAWS,
-                () -> MonadLaws.assertLeftIdentity(monadError, value, f, eq)));
+                () -> MonadLaws.assertLeftIdentity(monadError, value, f, equality)));
         checks.add(
             new Check(
                 "right identity law",
                 Category.LAWS,
-                () -> MonadLaws.assertRightIdentity(monadError, kind, eq)));
+                () -> MonadLaws.assertRightIdentity(monadError, kind, equality)));
         checks.add(
             new Check(
                 "associativity law",
                 Category.LAWS,
-                () -> MonadLaws.assertAssociativity(monadError, kind, f, g, eq)));
+                () -> MonadLaws.assertAssociativity(monadError, kind, f, g, equality)));
       }
 
       return checks;

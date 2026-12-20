@@ -925,6 +925,10 @@ public final class Traversals {
    * <p>This helper traverses both positions in the tuple, applying the effectful function {@code f}
    * to each element. The result is {@code F<Tuple2<B, B>>} where both effects have been sequenced.
    *
+   * <p>{@code f} runs on the first element, then on the second. Under an applicative whose {@link
+   * Applicative#map2Lazy} stops at a failure, such as {@code Either}'s, it does not run on the
+   * second when the first fails.
+   *
    * @param tuple The source tuple to traverse.
    * @param f The effectful function to apply to each element.
    * @param applicative The {@code Applicative} instance for the effect {@code F}.
@@ -942,10 +946,8 @@ public final class Traversals {
 
     @SuppressWarnings("unchecked")
     final Kind<F, B> first = (Kind<F, B>) f.apply(tuple._1());
-    @SuppressWarnings("unchecked")
-    final Kind<F, B> second = (Kind<F, B>) f.apply(tuple._2());
 
-    return applicative.map2(first, second, Tuple2::new);
+    return applicative.map2Lazy(first, () -> f.apply(tuple._2()), Tuple2::new);
   }
 
   /**

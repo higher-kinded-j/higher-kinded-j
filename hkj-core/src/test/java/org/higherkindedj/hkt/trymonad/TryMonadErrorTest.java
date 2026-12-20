@@ -60,7 +60,7 @@ class TryMonadErrorTest extends TryTestBase {
     TypeClassContract.<TryKind.Witness, Throwable>monadError(TryMonad.class)
         .<String>instance(monadError)
         .<Integer>withKind(validKind)
-        .withMonadOperations(validMapper, validFlatMapper, validFunctionKind)
+        .withMonadOperations(validMapper, validFlatMapper, validFunctionKind, equalityChecker)
         .withErrorHandling(validHandler, validFallback)
         .verifyOnly(Category.OPERATIONS, Category.VALIDATIONS);
   }

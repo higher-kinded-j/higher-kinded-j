@@ -6,6 +6,7 @@ import static java.util.Objects.requireNonNull;
 
 import java.util.function.BiFunction;
 import java.util.function.Function;
+import java.util.function.Supplier;
 import org.higherkindedj.hkt.function.Function3;
 import org.higherkindedj.hkt.function.Function4;
 import org.higherkindedj.hkt.function.Function5;
@@ -165,6 +166,54 @@ public interface Applicative<F extends WitnessArity<TypeArity.Unary>> extends Fu
     // The key is that the lambda `a -> b -> f.apply(a, b)` helps the compiler
     // resolve the wildcard types correctly before they are passed to map.
     return ap(map(a -> b -> f.apply(a, b), fa), fb);
+  }
+
+  /**
+   * Combines two values as {@link #map2(Kind, Kind, BiFunction)} does, with the second behind a
+   * {@link Supplier}, so that an instance able to tell from {@code fa} alone what the result is
+   * need not ask for it.
+   *
+   * <p>Law: {@code map2Lazy(fa, () -> fb, f) == map2(fa, fb, f)}, for every {@code fa}, {@code fb}
+   * and {@code f}.
+   *
+   * <p>The supplier is called at most once, before this method returns. This default always calls
+   * it. {@code Either}, {@code Maybe}, {@code Optional} and {@code Try} do not call it when {@code
+   * fa} is a failure, nor {@code EitherOrBoth} when {@code fa} is a {@code Left}: their {@code
+   * map2} gives that failure whatever {@code fb} is. A traversal that joins its effects with this
+   * method therefore stops running its function at the first such failure. {@code Validated} keeps
+   * the default, because its {@code map2} gathers the errors of both sides. So does a transformer
+   * such as {@code EitherT}, whose outer effects still happen after an inner failure: a traversal
+   * under one runs its function on every element.
+   *
+   * <p>This differs from {@link Selective}, which decides from the value in the first effect
+   * whether the second one happens, and so can change the result. This method leaves the second
+   * effect out only where the result cannot depend on it.
+   *
+   * <p>An instance that overrides this method keeps the law, and refuses a null {@code fa}, {@code
+   * fb} or {@code f} whether or not it calls the supplier. An exception the supplier throws is
+   * thrown from this method, not turned into a failure.
+   *
+   * @param fa The first non-null applicative value {@code Kind<F, A>}.
+   * @param fb A non-null {@link Supplier} of the second applicative value, which must not be null.
+   * @param f A non-null pure {@link BiFunction} to combine the values.
+   * @param <A> The type of the value in {@code fa}.
+   * @param <B> The type of the value in what {@code fb} supplies.
+   * @param <C> The type of the result of applying {@code f}.
+   * @return A non-null {@code Kind<F, C>} containing the result.
+   * @throws NullPointerException if {@code fa}, {@code fb} or {@code f} is null, or if {@code fb}
+   *     is called and supplies null.
+   */
+  default <A, B, C> Kind<F, C> map2Lazy(
+      final Kind<F, A> fa,
+      final Supplier<? extends Kind<F, ? extends B>> fb,
+      final BiFunction<? super A, ? super B, ? extends C> f) {
+    requireNonNull(fa, "Kind<F, A> fa for map2Lazy cannot be null");
+    requireNonNull(fb, "supplier fb for map2Lazy cannot be null");
+    requireNonNull(f, "combining function for map2Lazy cannot be null");
+    @SuppressWarnings("unchecked") // a Kind only produces its value, so a subtype of B is a B
+    final Kind<F, B> second =
+        (Kind<F, B>) requireNonNull(fb.get(), "supplier fb for map2Lazy returned null");
+    return map2(fa, second, f);
   }
 
   /**

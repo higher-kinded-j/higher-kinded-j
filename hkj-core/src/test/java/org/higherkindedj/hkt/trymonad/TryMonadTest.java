@@ -71,7 +71,12 @@ class TryMonadTest extends TryTestBase {
         .<String>instance(monad)
         .<Integer>withKind(validKind)
         .withMonadOperations(
-            validKind2, validMapper, validFlatMapper, validFunctionKind, validCombiningFunction)
+            validKind2,
+            validMapper,
+            validFlatMapper,
+            validFunctionKind,
+            validCombiningFunction,
+            equalityChecker)
         .verifyOnly(Category.OPERATIONS, Category.VALIDATIONS);
   }
 
