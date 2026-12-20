@@ -131,5 +131,5 @@ For `par()` with raw `Kind` values (no Path wrappers), see [Independent steps wi
 
 ---
 
-**Previous:** [VStreamPath](path_vstream.md)
+**Previous:** [ForPath Examples](forpath_examples.md)
 **Next:** [ForPath Traverse](forpath_traverse.md)

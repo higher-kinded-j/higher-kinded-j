@@ -681,5 +681,5 @@ moving between Path types.
 
 ---
 
-**Previous:** [VResultPath](path_vresult.md)
-**Next:** [ForPath Comprehension](forpath_comprehension.md)
+**Previous:** [Custom Paths with @PathSource](path_source.md)
+**Next:** [Migration Cookbook](migration_cookbook.md)

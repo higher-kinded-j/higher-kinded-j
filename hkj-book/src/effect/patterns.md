@@ -829,5 +829,5 @@ Writer patterns.
 
 ---
 
-**Previous:** [Effect Handler Reference](effect_handlers.md)
-**Next:** [Resilience Patterns](../resilience/ch_intro.md)
+**Previous:** [Migration Cookbook](migration_cookbook.md)
+**Next:** [Optics Integration](focus_integration.md)

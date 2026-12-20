@@ -98,4 +98,4 @@ It runs the calls at once, and the first `Left` cancels the rest. `allSucceedAcc
 ---
 
 **Previous:** [ForPath Parallel Composition](forpath_par.md)
-**Next:** [Advanced Effects](advanced_effects.md)
+**Next:** [VTaskPath](path_vtask.md)

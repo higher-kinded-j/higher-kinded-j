@@ -448,5 +448,5 @@ Try<List<String>> result = task.runSafe();
 
 ---
 
-**Previous:** [FreeApPath](path_freeap.md)
-**Next:** [ForPath Parallel Composition](forpath_par.md)
+**Previous:** [IOPath](path_io.md)
+**Next:** [FreePath](path_free.md)

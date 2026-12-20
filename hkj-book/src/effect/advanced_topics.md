@@ -21,14 +21,13 @@ resilience. These aren't academic exercises. They're the patterns that emerge
 when simple composition meets real-world demands.
 
 ~~~admonish info title="In this section"
-The **Advanced Paths** sub-chapter expands the Effect Path API beyond the core six path types. This page is the narrative tour; the dedicated pages give API-level reference.
+This page is the narrative tour; the pages under it give API-level reference.
 
-- **Advanced path types**: [IdPath](path_id.md), [OptionalPath](path_optional.md), [GenericPath](path_generic.md), [Custom Paths with `@PathSource`](path_source.md), [TrampolinePath](path_trampoline.md), [FreePath](path_free.md), [FreeApPath](path_freeap.md), [VStreamPath](path_vstream.md)
-- **Advanced ForPath**: [Parallel Composition](forpath_par.md) and [Traverse](forpath_traverse.md) for concurrent and typeclass-level patterns
 - **Advanced effects**: [Reader/State/Writer Paths](advanced_effects.md), [Effect Contexts](effect_contexts.md), and [Effect Handlers](effect_handlers_intro.md)
-- **Production patterns**: [Patterns and Recipes](patterns.md) and the [Resilience Patterns](../resilience/ch_intro.md) sub-chapter
+- **Resilience**: the [Resilience Patterns](../resilience/ch_intro.md) sub-chapter
+- **Path types this page tours**, each with a page under [Path Types Overview](path_types.md): [TrampolinePath](path_trampoline.md), [FreePath](path_free.md) and [FreeApPath](path_freeap.md)
 
-Assumes comfort with the six core path types and the basic ForPath comprehension API from Core Paths.
+Assumes comfort with the everyday path types and the ForPath comprehension API.
 ~~~
 
 ~~~admonish info title="What You'll Learn"
@@ -874,4 +873,4 @@ systems that handle the full spectrum of real-world complexity.
 ---
 
 **Previous:** [Capstone: Effects Meet Optics](capstone_focus_effect.md)
-**Next:** [IdPath](path_id.md)
+**Next:** [Advanced Effects](advanced_effects.md)

@@ -77,5 +77,5 @@ like Cats and ZIO flexible in Scala, now available in Java.
 
 ---
 
-**Previous:** [OptionalPath](path_optional.md)
+**Previous:** [IdPath](path_id.md)
 **Next:** [Custom Paths with @PathSource](path_source.md)

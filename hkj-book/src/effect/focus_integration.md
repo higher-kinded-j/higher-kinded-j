@@ -388,5 +388,5 @@ Practise Focus-Effect bridging in [Tutorial 14: Focus-Effect Bridge](https://git
 
 ---
 
-**Previous:** [ForPath Examples](forpath_examples.md)
+**Previous:** [Patterns and Recipes](patterns.md)
 **Next:** [Capstone: Effects Meet Optics](capstone_focus_effect.md)

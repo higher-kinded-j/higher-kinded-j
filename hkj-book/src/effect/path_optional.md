@@ -69,5 +69,5 @@ MaybePath<String> maybe = path.toMaybePath();
 
 ---
 
-**Previous:** [IdPath](path_id.md)
-**Next:** [GenericPath](path_generic.md)
+**Previous:** [MaybePath](path_maybe.md)
+**Next:** [TryPath](path_try.md)

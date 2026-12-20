@@ -81,7 +81,7 @@ Every binding becomes available to every later step. Any `Nothing` in the chain 
 ## Where next?
 
 - **Coming from imperative Java?** Read the [Migration Cookbook](migration_cookbook.md): side-by-side translations of `try/catch`, nullable lookups, `CompletableFuture`, and validation.
-- **Choosing a Path type?** The [Path Types Overview](path_types.md) is a decision tree over the six core Path types.
+- **Choosing a Path type?** The [Path Types Overview](path_types.md) is a decision tree over the everyday Path types.
 - **Composing paths together?** [ForPath Comprehension](forpath_comprehension.md) is the idiomatic entry point for multi-step workflows.
 - **Hardening for production?** [Patterns and Recipes](patterns.md) covers retries, fallback policies, parallelism, and integration testing.
 

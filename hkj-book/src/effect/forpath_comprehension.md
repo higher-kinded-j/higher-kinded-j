@@ -270,5 +270,5 @@ Practise parallel composition with ForPath in [Tutorial 02: ForPath Parallel Com
 
 ---
 
-**Previous:** [Composition Patterns](composition.md)
+**Previous:** [ValidationPath](path_validation.md)
 **Next:** [ForPath Examples](forpath_examples.md)

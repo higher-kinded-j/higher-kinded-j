@@ -79,5 +79,5 @@ Composable<String> result = shout(testPath);
 
 ---
 
-**Previous:** [Advanced Paths](advanced_topics.md)
-**Next:** [OptionalPath](path_optional.md)
+**Previous:** [TrampolinePath](path_trampoline.md)
+**Next:** [GenericPath](path_generic.md)

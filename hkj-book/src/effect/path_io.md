@@ -268,4 +268,4 @@ See [Benchmarks & Performance](../benchmarks.md) for full details, comparison be
 ---
 
 **Previous:** [EitherOrBothPath](path_either_or_both.md)
-**Next:** [VTaskPath](path_vtask.md)
+**Next:** [VStreamPath](path_vstream.md)
