@@ -101,7 +101,7 @@ For a guided, exercise-driven walkthrough of the Effect Path API, see the [Effec
 **On demand**, when a task calls for it:
 
 8. [Path Types Overview](path_types.md): Choosing a Path type, and a page for each of the others: MaybePath, OptionalPath, TryPath, EitherOrBothPath, IOPath, VStreamPath, FreePath, FreeApPath, TrampolinePath, IdPath, GenericPath and `@PathSource`
-9. [Composition Patterns](composition.md): Combining steps, the Migration Cookbook, and Patterns and Recipes
+9. [Composition Patterns](composition.md): Combining steps, with the [Migration Cookbook](migration_cookbook.md) and [Patterns and Recipes](patterns.md)
 10. [Optics Integration](focus_integration.md): Effect Paths with the Focus DSL, and a capstone
 11. [Advanced Paths](advanced_topics.md): Advanced effects, contexts, effect handlers and resilience
 

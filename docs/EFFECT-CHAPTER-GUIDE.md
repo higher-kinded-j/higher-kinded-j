@@ -21,7 +21,9 @@ whose reader needs it.
 pages sit directly under the chapter, so the sidebar shows the lane first.
 
 - **A page changes its URL only when it folds into another**, and then `hkj-book/book.toml` takes a
-  redirect to the section that now answers it. Readers, other chapters and the HKJ checker's
+  redirect to the page that now answers it. The redirect carries a reader's `#fragment` across
+  only when its target names none, so the folded page's headings keep their ids on the new page,
+  or take entries in `hkj-book/theme/legacy-anchors.js`. Readers, other chapters and the HKJ checker's
   messages link to these pages, and mdbook URLs follow files rather than sidebar nesting, so a
   reorder moves nothing. Headings keep their ids as the Style Guide's
   [Anchors](STYLE-GUIDE.md#anchors) rules say. A heading removed from a page takes an entry in

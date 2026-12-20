@@ -25,7 +25,7 @@ This page is the narrative tour; the pages under it give API-level reference.
 
 - **Advanced effects**: [Reader/State/Writer Paths](advanced_effects.md), [Effect Contexts](effect_contexts.md), and [Effect Handlers](effect_handlers_intro.md)
 - **Resilience**: the [Resilience Patterns](../resilience/ch_intro.md) sub-chapter
-- **Path types this page tours**, each with a page under [Path Types Overview](path_types.md): [TrampolinePath](path_trampoline.md), [FreePath](path_free.md), [FreeApPath](path_freeap.md) and [VStreamPath](path_vstream.md)
+- **Path types this page tours**, each with a page under [Path Types Overview](path_types.md): [TrampolinePath](path_trampoline.md), [FreePath](path_free.md) and [FreeApPath](path_freeap.md)
 
 Assumes comfort with the everyday path types and the ForPath comprehension API.
 ~~~

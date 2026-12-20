@@ -13,9 +13,11 @@ proved. This file adds the order to work in and the traps the chapter has met.
 3. **Regenerate the footers** with `python3 .github/scripts/chapter_footers.py effect`, which covers
    `resilience/` too, since `SUMMARY.md` nests it in the chapter. Never edit a Previous or Next
    link by hand.
-4. **Folded a page into another?** Add a redirect in `hkj-book/book.toml` to the section that
-   answers it now; the redirect keeps a `#fragment`. Then search the book, the skills and
-   `hkj-checker` for links to the old page: the checker's messages link to this chapter.
+4. **Folded a page into another?** Add a redirect in `hkj-book/book.toml` to the page that answers
+   it now. A redirect to a page carries the reader's `#fragment` across, so keep the folded
+   headings' ids there. A redirect whose target names a section sends every old deep link to that
+   one section. Then search the book, the skills and `hkj-checker` for links to the old page: the
+   checker's messages link to this chapter.
 5. **Removed a heading?** Add its old `page.html#id` to `hkj-book/theme/legacy-anchors.js`. Take
    the new id from the anchor check's `slug()`, never by hand.
 
@@ -38,8 +40,10 @@ the claim, since the library can change under it.
   `withTimeout` does. (`advanced_topics.md#race-first-to-succeed`)
 - **`IOPath`'s parallel operators wait for the paths they cancel.** A path that ignores interrupts
   holds the result back, even under `withTimeout`; `detachOnCancel()` lets the caller go on.
-- **A recovery does not see an interrupt.** `recover`, `handleError` and their siblings let a
-  cancelled run reach the caller with the interrupt status set.
+- **On `IOPath`, `VTaskPath` and `VResultPath`, a recovery does not see an interrupt.** `recover`,
+  `handleError` and their siblings let a cancelled run reach the caller with the interrupt status
+  set. A `CompletableFuturePath`'s `recover` is given the `InterruptedException` like any other
+  failure.
 - **`Path.maybe` unwraps an `Optional`**, and a `Maybe`; it holds any other value as it is, null
   becoming `Nothing`. (`compiler_errors.md#path-maybe-optional`)
 - **A deferred Path that nothing runs does nothing.** A page that shows one dropped on purpose says
