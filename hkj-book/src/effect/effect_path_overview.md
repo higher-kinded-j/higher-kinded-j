@@ -541,7 +541,7 @@ EitherPath<AppError, String> shouted = name.map(value -> value.toUpperCase());
 
 ~~~admonish tip title="See Also"
 - [Focus DSL](../optics/focus_dsl.md) - Complete guide to Focus paths and navigation
-- [Focus-Effect Integration](focus_integration.md) - Complete bridging guide
+- [Effects with Optics](focus_integration.md) - Complete bridging guide
 - [Capability Interfaces](capabilities.md) - Type class foundations
 ~~~
 
@@ -595,7 +595,7 @@ Try<String> safe = ioPath.runSafe();    // execute, exceptions captured
 Continue to [Coming from try/catch, Optional and CompletableFuture](migration_cookbook.md) for side-by-side
 translations from imperative Java to Effect Path. The capability hierarchy
 that powers `via`, `recover`, `mapError` and the rest is documented in
-[Capability Interfaces](capabilities.md) under the Reference section.
+[Capability Interfaces](capabilities.md), the first page of [Look It Up](look_it_up.md).
 
 ~~~admonish tip title="See Also"
 - [Applicative, Selective or Monad?](../functional/abstraction_levels.md) - When to use Applicative vs Selective vs Monad

@@ -1,4 +1,4 @@
-# Cookbook
+# Effect Path Cookbook
 
 > *"When the going gets weird, the weird turn professional."*
 >

@@ -134,7 +134,7 @@ userService.findById(userId)           // EitherPath<Error, User>
 - [EitherOrBothPath](https://higher-kinded-j.github.io/latest/effect/path_either_or_both.md): success with warnings
 - [Composition Patterns](https://higher-kinded-j.github.io/latest/effect/composition.md): sequential, independent and parallel composition
 - [ForPath Comprehension](https://higher-kinded-j.github.io/latest/effect/forpath_comprehension.md): for-comprehensions that return Path types
-- [Focus-Effect Integration](https://higher-kinded-j.github.io/latest/effect/focus_integration.md): moving between optics paths and Effect Paths
+- [Effects with Optics](https://higher-kinded-j.github.io/latest/effect/focus_integration.md): moving between optics paths and Effect Paths
 - [Effect Contexts](https://higher-kinded-j.github.io/latest/effect/effect_contexts.md): transformer power without transformer syntax
 - [Effect Handlers](https://higher-kinded-j.github.io/latest/effect/effect_handlers_intro.md): `@EffectAlgebra`, programs as values, several interpreters
 - [Resilience Patterns](https://higher-kinded-j.github.io/latest/resilience/ch_intro.md): retry, circuit breaker, bulkhead and saga on Paths and `VTask`

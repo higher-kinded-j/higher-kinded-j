@@ -178,7 +178,7 @@ For the full table see the [Cheatsheet](effect_cheatsheet.md).
 
 ## Further Resources
 
-- [Effect Path Overview](../../effect/effect_path_overview.md) - chapter-level reference
+- [The Railway](../../effect/effect_path_overview.md) - chapter-level reference
 - [Path Types](../../effect/path_types.md) - every Path type in one page
 - [ForPath Comprehension](../../effect/forpath_comprehension.md) - full ForPath documentation
 - [Effect Contexts](../../effect/effect_contexts.md) - Context API documentation

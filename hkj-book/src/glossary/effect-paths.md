@@ -39,7 +39,7 @@ var program =
 
 **Operations:** `map`, `via`, `recover`, `mapError`, `withTimeout`, `completeOnTimeout`, `race` and `withRetry`.
 
-**Related:** [CompletableFuture Monad](../monads/cf_monad.md), [Migration Cookbook (Recipe 4)](../effect/migration_cookbook.md#recipe-4-completablefuture-nesting-to-completablefuturepath), [Path](#path), [VTaskPath](#vtaskpath), [Retry](concurrency.md#retry)
+**Related:** [CompletableFuture Monad](../monads/cf_monad.md), [Coming from CompletableFuture: Recipe 4](../effect/migration_cookbook.md#recipe-4-completablefuture-nesting-to-completablefuturepath), [Path](#path), [VTaskPath](#vtaskpath), [Retry](concurrency.md#retry)
 
 ---
 

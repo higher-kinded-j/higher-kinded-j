@@ -1,6 +1,6 @@
 # Coming from `try`/`catch`, `Optional` and `CompletableFuture`
 
-You have imperative Java code that works. You want to make it more composable, more testable, and more explicit about failure modes. This cookbook provides pattern-by-pattern translations from common imperative idioms to their Effect Path equivalents.
+You have imperative Java code that works. You want to make it more composable, more testable, and more explicit about failure modes. This page gives pattern-by-pattern translations from common imperative idioms to their Effect Path equivalents.
 
 Each recipe shows the imperative code you have today, the Effect Path code you could write instead, and a one-sentence explanation of what you gain.
 

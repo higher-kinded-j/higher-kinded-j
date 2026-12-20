@@ -143,7 +143,7 @@ EitherPath<AppError, String> result =
 
 This is the unification Java has been missing: effects and structure, composition and navigation, one vocabulary.
 
-**[Discover Optics Integration →](effect/focus_integration.md)**
+**[Discover Effects with Optics →](effect/focus_integration.md)**
 
 ---
 
@@ -451,7 +451,7 @@ If you want working code immediately, start with the **[Quickstart](quickstart.m
 **On demand**, when a task calls for it:
 
 3. **[Path Types Overview](effect/path_types.md):** Choosing a Path type, and a page for each of the others
-4. **[Composition Patterns](effect/composition.md):** Combining steps, Coming from try/catch, and the Cookbook
+4. **[Composition Patterns](effect/composition.md):** Combining steps, translations from try/catch, and the Cookbook
 5. **[Effects with Optics](effect/focus_integration.md):** Bridging Effect Paths with the Focus DSL
 6. **[Advanced Paths](effect/advanced_topics.md):** Advanced effects, contexts, effect handlers and resilience
 

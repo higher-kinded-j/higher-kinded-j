@@ -209,7 +209,7 @@ For `Path.ioCallable` after a circuit breaker, see [Creation](#creation) for how
 
 `IOPath` has no typed error channel, so failures surface on the failure channel: `withTimeout` fails with a `CompletionException` wrapping the `TimeoutException` (the same surfacing as `CompletableFuturePath.withTimeout`), a circuit breaker that turns the call away throws `CircuitOpenException`, and a full bulkhead throws `BulkheadFullException`. When the time runs out, the computation is interrupted, and the path fails once it has stopped; to fail on time whether or not it can stop, put `detachOnCancel()` before `withTimeout`, as [VTaskPath](path_vtask.md#timeouts) explains. An interrupt of the caller reaches it too, and surfaces as a `VTaskExecutionException` wrapping the `InterruptedException`, with the interrupt status set. `handleError`, `handleErrorWith`, `catching` and `asMaybe` let it through, as [An interrupt is a stop](../monads/vtask_monad.md#an-interrupt-is-a-stop) explains. To land a timeout or rejection as a typed `Left` instead, use the static `EitherPath` combinators (`EitherPath.withTimeout(step, duration, onTimeout)` and friends).
 
-See [Resilience Patterns](../resilience/ch_intro.md) for the per-carrier availability table, and [Cookbook](patterns.md) for more recipes.
+See [Resilience Patterns](../resilience/ch_intro.md) for the per-carrier availability table, and the [Cookbook](patterns.md) for more recipes.
 
 ---
 

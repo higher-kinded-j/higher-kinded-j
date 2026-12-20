@@ -382,7 +382,7 @@ Practise Focus-Effect bridging in [Tutorial 14: Focus-Effect Bridge](https://git
 ~~~admonish tip title="See Also"
 - [Worked Example: Effects Meet Optics](capstone_focus_effect.md) - Complete before/after example combining both domains
 - [Focus DSL](../optics/focus_dsl.md) - Complete guide to Focus paths
-- [Effect Path Overview](effect_path_overview.md) - Railway model and effect basics
+- [The Railway](effect_path_overview.md) - Railway model and effect basics
 - [Capability Interfaces](capabilities.md) - Type class foundations
 ~~~
 

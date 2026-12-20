@@ -14,7 +14,7 @@ whose reader needs it.
 | Lane | Pages | Reader and job |
 |---|---|---|
 | Ship | `ch_intro`, `quickstart`, `effect_path_overview`, `path_either`, `path_validation`, `forpath_comprehension` and its pages, `path_vtask`, `path_vresult` | Reads in order, then stops and writes a service method with typed errors. |
-| On demand | Four groups, each under its first page: the other Path types (`path_types`), composition (`composition`, with `migration_cookbook` and `patterns`), Optics Integration (`focus_integration`), and Advanced Paths (`advanced_topics`, with `advanced_effects`, the contexts, the effect handlers and `resilience/`) | Reads one page when a task needs it. |
+| On demand | Four groups, each under its first page: the other Path types (`path_types`), composition (`composition`, with `migration_cookbook` and `patterns`), Effects with Optics (`focus_integration`), and Advanced Paths (`advanced_topics`, with `advanced_effects`, the contexts, the effect handlers and `resilience/`) | Reads one page when a task needs it. |
 | Look it up | Look It Up (`look_it_up`) and its pages: `capabilities`, `conversions`, `compiler_errors`, `production_readiness` | Arrives holding a question or a compiler message. |
 
 `SUMMARY.md` holds the order, and the chapter intro's Chapter Contents lists the lanes. The Ship
@@ -72,7 +72,7 @@ its furniture when it is next rewritten.
 | Group intro | italic subtitle, at most 400 words, one compiled example, "Pages in this group", Previous and Next | "What You'll Learn", "Key Takeaways", teaching sections |
 | Ship page | subtitle, "What You'll Learn" of at most five outcomes, the payoff code first, a railway where the track changes, two checkpoints, "See Also" of at most four links, Previous and Next | "Key Takeaways", which the checkpoints replace |
 | Path page | subtitle, the Path card, the Path in use, Creation and the methods, "The fine print" last, "See Also", Previous and Next | an epigraph, "Key Takeaways" |
-| Look it up page | subtitle, a table for finding the answer first | an epigraph, "What You'll Learn", "Key Takeaways" |
+| Look it up page, Look It Up itself included | subtitle, a table for finding the answer first | an epigraph, "What You'll Learn", "Key Takeaways" |
 
 - **A group's introduction is a file of its own**, as the Style Guide's
   [Group Introductions](STYLE-GUIDE.md#group-introductions) describe, and a page's title names its

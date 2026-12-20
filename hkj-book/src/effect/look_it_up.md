@@ -16,8 +16,9 @@ The pages a returning reader comes back to, holding a question rather than readi
 | A job, and you want the Path type for it | [Path Types Overview](path_types.md) |
 | `try`/`catch`, a null check or a `CompletableFuture` chain, and you want its Path form | [Coming from try/catch, Optional and CompletableFuture](migration_cookbook.md) |
 | A resilience chain, and you want the order of its steps | [Combined Patterns](../resilience/combined.md) |
+| A common service problem, and you want a recipe for it | [Cookbook](patterns.md) |
 
-Most lookups start from one fact: a Path type either has an operation or it does not, and when it does not, a conversion reaches a Path that has it. [Capability Interfaces](capabilities.md) says which operations each Path type has, and [Type Conversions](conversions.md) how to get from one to another.
+Most lookups start from one fact: a Path type either has an operation or it does not, and when it does not, a conversion usually reaches a Path that has it. [Capability Interfaces](capabilities.md) says which operations each Path type has, and [Type Conversions](conversions.md) how to get from one to another.
 
 ---
 

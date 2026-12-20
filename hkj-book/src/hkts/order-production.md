@@ -327,7 +327,7 @@ The result is domain code that reads like a specification of *what* should happe
 
 ~~~admonish tip title="See Also"
 - [Focus DSL](../optics/focus_dsl.md) - Composable data navigation
-- [Cookbook](../effect/patterns.md) - More real-world patterns
+- [Effect Path Cookbook](../effect/patterns.md) - More real-world patterns
 - [Lenses](../optics/lenses.md) - Lens fundamentals
 ~~~
 
