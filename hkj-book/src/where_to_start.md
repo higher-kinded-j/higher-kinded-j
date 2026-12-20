@@ -119,8 +119,8 @@ on how regular the pipeline is.
 |---|---|
 | A linear pipeline: do A, then B with A's result, then C | The Path's own `.flatMap` / `.map` chain |
 | A pipeline that pulls from several independent sources | [`ForPath` comprehension](effect/forpath_comprehension.md) |
-| Independent steps you want to run in parallel | [`ForPath` parallel](effect/forpath_par.md) |
-| The same operation across a collection | [`ForPath` traverse](effect/forpath_traverse.md) |
+| Independent steps you want to run in parallel | [`ForPath` parallel](effect/forpath_comprehension.md#forpath-parallel-composition) |
+| The same operation across a collection | [`ForPath` traverse](effect/forpath_comprehension.md#forpath-traverse) |
 | A DSL you want to interpret in multiple ways (prod, audit, dry-run) | [`FreePath`](effect/path_free.md) and [Effect Handlers](effect/effect_handlers_intro.md) |
 
 `ForPath` is the answer most of the time once a pipeline has more than two

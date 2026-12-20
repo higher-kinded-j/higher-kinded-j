@@ -24,7 +24,7 @@ If you've used the Focus DSL from the optics chapters, the patterns will feel fa
 
 ## How to Read This Chapter
 
-The chapter has three lanes. Read the first in order, from the Quickstart to VResultPath, then stop: it is enough to write a service method with typed errors. ForPath's three sub-pages can wait. Open a page from the other two lanes when a task sends you there.
+The chapter has three lanes. Read the first in order, from the Quickstart to VResultPath, then stop: it is enough to write a service method with typed errors. Open a page from the other two lanes when a task sends you there.
 
 | You want to | Go to |
 |---|---|

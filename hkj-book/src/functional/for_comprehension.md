@@ -120,7 +120,7 @@ javac refuses it with "cannot find symbol", because a chain started from a plain
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/forcomprehension/ForBook.java:par}}
 ```
 
-`par` says the values are independent, and it runs them at the same time only where the instance's `map2` does. No instance's `map2` starts its values together: `IO`'s and `VTask`'s run them one after the other, and `CompletableFuture`'s waits for futures that may already be running. To run two `VTask`s at the same time, use [`ForPath.par`](../effect/forpath_par.md) on two `VTaskPath`s, which calls `Par.map2`, or call [`Par.map2`](../monads/vtask_monad.md#parallel-composition-with-par) yourself.
+`par` says the values are independent, and it runs them at the same time only where the instance's `map2` does. No instance's `map2` starts its values together: `IO`'s and `VTask`'s run them one after the other, and `CompletableFuture`'s waits for futures that may already be running. To run two `VTask`s at the same time, use [`ForPath.par`](../effect/forpath_comprehension.md#forpath-parallel-composition) on two `VTaskPath`s, which calls `Par.map2`, or call [`Par.map2`](../monads/vtask_monad.md#parallel-composition-with-par) yourself.
 
 ## Traversing inside a chain {#traversing-inside-a-chain}
 
@@ -215,7 +215,7 @@ The compiler turns every `<-` but the last into `flatMap` and the last into `map
 ~~~admonish tip title="See Also"
 - [Monad](monad.md): the `flatMap` that `from` is built on
 - [Applicative](applicative.md): the `map2` that `par` is built on
-- [ForPath Comprehension](../effect/forpath_comprehension.md): the same steps over Effect Paths, with [ForPath Traverse](../effect/forpath_traverse.md) for collections
+- [ForPath Comprehension](../effect/forpath_comprehension.md): the same steps over Effect Paths, with [ForPath Traverse](../effect/forpath_comprehension.md#forpath-traverse) for collections
 - [ForState](forstate_comprehension.md): a chain whose values are named fields, entered with `toState`
 - [For with Optics](for_optics.md): `focus`, `match`, `ForTraversal` and `ForIndexed`
 - [For with MTL Capabilities](for_mtl.md): reader, state and writer capabilities as steps

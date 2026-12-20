@@ -537,7 +537,7 @@ record ReadLine<A>(Function<String, A> k) implements ConsoleOp<A> {
 
 **Operations:** `map`, `via`, `filter`, `take`, `drop`, `concat`, `foldLeft` and `foldMap`.
 
-**Related:** [NonDetPath examples](../effect/forpath_examples.md#nondetpath-nondeterministic-choice), [Path](#path), [ListPath](#listpath)
+**Related:** [NonDetPath examples](../effect/forpath_comprehension.md#nondetpath-nondeterministic-choice), [Path](#path), [ListPath](#listpath)
 
 ---
 

@@ -157,7 +157,7 @@ Traversing its lines runs the check on each. The instance decides what a failure
 
 ## Traverse inside a `For` comprehension {#traverse-inside-for-comprehensions}
 
-`For` has `traverse`, `sequence` and `flatTraverse` steps, so a chain can check every element of a collection without leaving the comprehension. [Traversing inside a chain](for_comprehension.md#traversing-inside-a-chain) shows them, and [ForPath Traverse](../effect/forpath_traverse.md) the same steps on Effect Paths.
+`For` has `traverse`, `sequence` and `flatTraverse` steps, so a chain can check every element of a collection without leaving the comprehension. [Traversing inside a chain](for_comprehension.md#traversing-inside-a-chain) shows them, and [ForPath Traverse](../effect/forpath_comprehension.md#forpath-traverse) the same steps on Effect Paths.
 
 ---
 
