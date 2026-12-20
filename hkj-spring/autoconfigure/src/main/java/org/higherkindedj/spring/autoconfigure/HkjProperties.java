@@ -979,6 +979,12 @@ public class HkjProperties {
     /** Enable Micrometer metrics for HKJ handlers. Default: true */
     private boolean metricsEnabled = true;
 
+    /**
+     * The health status to report while a circuit breaker is open, such as OUT_OF_SERVICE or DOWN.
+     * Default: UP, so an open breaker shows in the details without failing the health check.
+     */
+    private String circuitBreakerOpenStatus = "UP";
+
     /** Creates a new Actuator configuration with default values. */
     public Actuator() {}
 
@@ -998,6 +1004,24 @@ public class HkjProperties {
      */
     public void setMetricsEnabled(boolean metricsEnabled) {
       this.metricsEnabled = metricsEnabled;
+    }
+
+    /**
+     * Returns the health status to report while a circuit breaker is open.
+     *
+     * @return the status code, such as UP, OUT_OF_SERVICE or DOWN
+     */
+    public String getCircuitBreakerOpenStatus() {
+      return circuitBreakerOpenStatus;
+    }
+
+    /**
+     * Sets the health status to report while a circuit breaker is open.
+     *
+     * @param circuitBreakerOpenStatus the status code, such as UP, OUT_OF_SERVICE or DOWN
+     */
+    public void setCircuitBreakerOpenStatus(String circuitBreakerOpenStatus) {
+      this.circuitBreakerOpenStatus = circuitBreakerOpenStatus;
     }
   }
 
