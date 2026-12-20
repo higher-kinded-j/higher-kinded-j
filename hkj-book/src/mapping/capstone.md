@@ -183,7 +183,7 @@ Third, the PATCH sibling obeys the sparse laws: an all-absent form is the identi
 - [The 422 leg](../spring/spring_boot_integration.md#the-422-leg): This result as an HTTP response, unmodified
 - [Sparse PATCH at the Spring boundary](../spring/spring_boot_integration.md#sparse-patch): The PATCH encore behind a controller
 - [What Your Spec Generates](tiers.md): Which methods each spec shape gets, and the laws The Proof checks
-- [Capstone: Effects Meet Optics](../effect/capstone_focus_effect.md): The effect-side sibling capstone
+- [Worked Example: Effects Meet Optics](../effect/capstone_focus_effect.md): The effect-side sibling capstone
 ~~~
 
 ---

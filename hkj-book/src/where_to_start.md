@@ -56,7 +56,7 @@ unit-test the error branch?* If yes, `EitherPath`. If the error is genuinely
 exceptional (file system blew up), `TryPath` is honest about it.
 
 Go to: [Effect Path Quickstart](effect/quickstart.md) ·
-[Core Paths](effect/effect_path_overview.md) ·
+[The Railway](effect/effect_path_overview.md) ·
 [full Path decision tree](effect/path_types.md)
 
 ---
@@ -168,8 +168,8 @@ You need to update a field inside a record, but the update can fail.
   carry the error).
 - **API:** Call `.focus(lens)` on the Path, or `lens.toEitherPath()` from
   Focus.
-- **Read:** [Optics Integration](effect/focus_integration.md) ·
-  [Capstone: Effects Meet Optics](effect/capstone_focus_effect.md) ·
+- **Read:** [Effects with Optics](effect/focus_integration.md) ·
+  [Worked Example: Effects Meet Optics](effect/capstone_focus_effect.md) ·
   [Tutorial14_FocusEffectBridge](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/test/java/org/higherkindedj/tutorial/optics/Tutorial14_FocusEffectBridge.java)
 
 ### Async **and** typed errors
@@ -261,7 +261,7 @@ If none of the above fits, you are in one of these situations:
 | Every element of a collection | [Traversal](optics/traversals.md) |
 | Linear pipeline | [`.flatMap`](effect/composition.md) on the Path |
 | Pipeline pulling from several sources | [`ForPath`](effect/forpath_comprehension.md) |
-| Validation + nested update | [Optics Integration](effect/focus_integration.md) |
+| Validation + nested update | [Effects with Optics](effect/focus_integration.md) |
 | Async + typed errors | [Composition Patterns](effect/composition.md) |
 | Resilience around async work | [Resilience Patterns](resilience/ch_intro.md) |
 | Polymorphic library function | [MTL Capabilities](transformers/mtl_capabilities.md) |

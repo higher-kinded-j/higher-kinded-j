@@ -1,4 +1,4 @@
-# Capstone: Effects Meet Optics
+# Worked Example: Effects Meet Optics
 
 > *"The greatest value of a picture is when it forces us to notice what we never expected to see."*
 >
@@ -213,7 +213,7 @@ Three different optic types (`AffinePath`, `FocusPath`, and plain `map`) combine
 
 ## The Two Directions
 
-This capstone uses both bridging directions described in [Focus-Effect Integration](focus_integration.md):
+This example uses both bridging directions described in [Effects with Optics](focus_integration.md):
 
 **Effects → Optics** (the `focus()` calls): You are already in an `EitherPath` pipeline and need to navigate into the contained value's structure. The `focus()` method applies an optic to the success track value.
 
@@ -246,13 +246,13 @@ EitherPath<DirectoryError, Department> lifted =
 ~~~
 
 ~~~admonish tip title="See Also"
-- [Focus-Effect Integration](focus_integration.md) - Complete bridging guide between optics and effects
-- [Effect Path Overview](effect_path_overview.md) - The railway model and operator diagrams
+- [Effects with Optics](focus_integration.md) - Complete bridging guide between optics and effects
+- [The Railway](effect_path_overview.md) - The railway model and operator diagrams
 - [Focus DSL](../optics/focus_dsl.md) - Full guide to Focus paths and navigation
 - [Stack Archetypes](../transformers/archetypes.md) - Named patterns for common effect stacks
 ~~~
 
 ---
 
-**Previous:** [Optics Integration](focus_integration.md)
+**Previous:** [Effects with Optics](focus_integration.md)
 **Next:** [Advanced Paths](advanced_topics.md)
