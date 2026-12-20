@@ -32,6 +32,8 @@ FreeBenchmark.sequentialInterpretation chainDepth=50 456
 FreeEffectBenchmark.singleEffectFoldMap chainDepth=50 3640
 FreeEffectBenchmark.handleErrorFoldMap chainDepth=50 3640
 FreeEffectBenchmark.composedEffectFoldMap chainDepth=50 6440
+FreeStepInspectionBenchmark.interpretId chainDepth=50,profile=MEGA 4456
+FreeStepInspectionBenchmark.interpretEither chainDepth=50,profile=MEGA 5344
 VStreamBenchmark.mapExecution chainDepth=50,streamSize=50 9856
 VStreamBenchmark.filterExecution chainDepth=50,streamSize=50 9128
 VStreamBenchmark.flatMapExecution chainDepth=50,streamSize=50 30712
