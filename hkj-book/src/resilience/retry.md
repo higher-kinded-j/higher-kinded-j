@@ -443,7 +443,7 @@ VTask<Data> robust = Retry.retryTask(
 ~~~admonish tip title="See Also"
 - [Circuit Breaker](circuit_breaker.md) - protecting against persistent failures
 - [Combined Patterns](combined.md) - composing retry with circuit breaker and bulkhead
-- [Effect Path API: Patterns and Recipes](../effect/patterns.md) - retry in the context of IOPath
+- [Effect Path API: Cookbook](../effect/patterns.md) - retry in the context of IOPath
 ~~~
 
 ---

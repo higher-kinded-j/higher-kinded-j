@@ -29,7 +29,7 @@ The chapter has three lanes. Read the first in order, from the Quickstart to VRe
 | You want to | Go to |
 |---|---|
 | See working code first | [Quickstart](quickstart.md) |
-| Replace `try`/`catch`, null checks or `Optional` chains | [Core Paths](effect_path_overview.md), then [Migration Cookbook](migration_cookbook.md) |
+| Replace `try`/`catch`, null checks or `Optional` chains | [The Railway](effect_path_overview.md), then [Coming from try/catch, Optional and CompletableFuture](migration_cookbook.md) |
 | Handle a value that may be absent | [MaybePath](path_maybe.md) |
 | Return a typed error from a service method | [EitherPath](path_either.md) |
 | Report every invalid field of a request at once | [ValidationPath](path_validation.md) |
@@ -48,7 +48,7 @@ accepts. See [Compile-Time Checks](../tooling/compile_checks.md) for setup.
 ~~~
 
 ~~~admonish example title="See Example Code"
-**Core Paths:**
+**The basics:**
 - [BasicPathExample.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/effect/BasicPathExample.java) - Creating and transforming paths
 - [ChainedComputationsExample.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/effect/ChainedComputationsExample.java) - Fluent chaining patterns
 - [ErrorHandlingExample.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/effect/ErrorHandlingExample.java) - Recovery and error handling
@@ -91,7 +91,7 @@ For a guided, exercise-driven walkthrough of the Effect Path API, see the [Effec
 **Ship**, read in order:
 
 1. [Quickstart](quickstart.md): Your first three runnable Effect Path examples
-2. [Core Paths](effect_path_overview.md): The railway model, with `map`, `via` and `run`
+2. [The Railway](effect_path_overview.md): The railway model, with `map`, `via` and `run`
 3. [EitherPath](path_either.md): A typed error that stops the chain
 4. [ValidationPath](path_validation.md): Errors that accumulate
 5. [ForPath Comprehension](forpath_comprehension.md): Several steps, every earlier value in scope
@@ -101,13 +101,13 @@ For a guided, exercise-driven walkthrough of the Effect Path API, see the [Effec
 **On demand**, when a task calls for it:
 
 8. [Path Types Overview](path_types.md): Choosing a Path type, and a page for each of the others: MaybePath, OptionalPath, TryPath, EitherOrBothPath, IOPath, VStreamPath, FreePath, FreeApPath, TrampolinePath, IdPath, GenericPath and `@PathSource`
-9. [Composition Patterns](composition.md): Combining steps, with the [Migration Cookbook](migration_cookbook.md) and [Patterns and Recipes](patterns.md)
-10. [Optics Integration](focus_integration.md): Effect Paths with the Focus DSL, and a capstone
+9. [Composition Patterns](composition.md): Combining steps, with [Coming from try/catch, Optional and CompletableFuture](migration_cookbook.md) and the [Cookbook](patterns.md)
+10. [Effects with Optics](focus_integration.md): Effect Paths with the Focus DSL, and a worked example
 11. [Advanced Paths](advanced_topics.md): Advanced effects, contexts, effect handlers and resilience
 
 **Look it up**, when you hold a question:
 
-12. [Reference](capabilities.md): Capability interfaces, type conversions, compiler errors, and production readiness
+12. [Look It Up](look_it_up.md): Capability interfaces, type conversions, compiler errors, and production readiness
 
 ---
 

@@ -246,7 +246,7 @@ as it works directly with the transformer's `Kind` representation.
 - [ForPath Parallel Composition](forpath_par.md) - Express independent computations with `par()`
 - [ForPath Traverse](forpath_traverse.md) - Traverse/Sequence/FlatTraverse within ForPath
 - [For Comprehension](../functional/for_comprehension.md) - The underlying For class for raw `Kind` values
-- [Effect Path Overview](effect_path_overview.md) - Introduction to the Effect Path API
+- [The Railway](effect_path_overview.md) - Introduction to the Effect Path API
 - [VTaskPath](path_vtask.md) - Virtual thread-based Effect Path for concurrent workloads
 - [Focus DSL](../optics/focus_dsl.md) - Optics integration for structural navigation
 ~~~

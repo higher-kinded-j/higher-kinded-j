@@ -565,7 +565,7 @@ Each archetype's Path type provides a fluent, concrete API. For most use cases, 
 | `TrampolinePath<A>` | *(no transformer)* | Always use the Path type directly |
 
 ~~~admonish tip title="See Also"
-- [Effect Path Overview](../effect/effect_path_overview.md) - The railway model and how Path types work
+- [The Railway](../effect/effect_path_overview.md) - The railway model and how Path types work
 - [Path Types](../effect/path_types.md) - Detailed reference for every Path type
 - [Order Processing Workflow](../examples/examples_order.md) - Full-scale example combining multiple archetypes
 - [Monad Transformers](transformers.md) - The raw transformer machinery underneath

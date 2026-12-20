@@ -126,15 +126,15 @@ userService.findById(userId)           // EitherPath<Error, User>
 
 - [Effect Path API](https://higher-kinded-j.github.io/latest/effect/ch_intro.md): why Path types, and a map of the chapter
 - [Effect Path Quickstart](https://higher-kinded-j.github.io/latest/effect/quickstart.md): `MaybePath`, `EitherPath` and `ForPath` in three short examples
-- [Core Paths Overview](https://higher-kinded-j.github.io/latest/effect/effect_path_overview.md): the problem Path types solve, and the railway model
-- [Migration Cookbook](https://higher-kinded-j.github.io/latest/effect/migration_cookbook.md): `try/catch`, nullable lookups, `CompletableFuture` and validation, translated recipe by recipe
+- [The Railway](https://higher-kinded-j.github.io/latest/effect/effect_path_overview.md): the problem Path types solve, and the railway model
+- [Coming from try/catch, Optional and CompletableFuture](https://higher-kinded-j.github.io/latest/effect/migration_cookbook.md): `try/catch`, nullable lookups, `CompletableFuture` and validation, translated recipe by recipe
 - [Path Types Overview](https://higher-kinded-j.github.io/latest/effect/path_types.md): choosing a Path type
 - [EitherPath](https://higher-kinded-j.github.io/latest/effect/path_either.md), [MaybePath](https://higher-kinded-j.github.io/latest/effect/path_maybe.md), [TryPath](https://higher-kinded-j.github.io/latest/effect/path_try.md): the everyday Path types, one page each
 - [ValidationPath](https://higher-kinded-j.github.io/latest/effect/path_validation.md): accumulating every error
 - [EitherOrBothPath](https://higher-kinded-j.github.io/latest/effect/path_either_or_both.md): success with warnings
 - [Composition Patterns](https://higher-kinded-j.github.io/latest/effect/composition.md): sequential, independent and parallel composition
 - [ForPath Comprehension](https://higher-kinded-j.github.io/latest/effect/forpath_comprehension.md): for-comprehensions that return Path types
-- [Focus-Effect Integration](https://higher-kinded-j.github.io/latest/effect/focus_integration.md): moving between optics paths and Effect Paths
+- [Effects with Optics](https://higher-kinded-j.github.io/latest/effect/focus_integration.md): moving between optics paths and Effect Paths
 - [Effect Contexts](https://higher-kinded-j.github.io/latest/effect/effect_contexts.md): transformer power without transformer syntax
 - [Effect Handlers](https://higher-kinded-j.github.io/latest/effect/effect_handlers_intro.md): `@EffectAlgebra`, programs as values, several interpreters
 - [Resilience Patterns](https://higher-kinded-j.github.io/latest/resilience/ch_intro.md): retry, circuit breaker, bulkhead and saga on Paths and `VTask`

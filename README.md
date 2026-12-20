@@ -167,7 +167,7 @@ EitherPath<AppError, String> result =
         .via(code -> validatePostcode(code));
 ```
 
-Effects and structure, composition and navigation, one vocabulary. **[Discover Optics Integration →](https://higher-kinded-j.github.io/latest/effect/focus_integration.html)**
+Effects and structure, composition and navigation, one vocabulary. **[Discover Effects with Optics →](https://higher-kinded-j.github.io/latest/effect/focus_integration.html)**
 
 ---
 

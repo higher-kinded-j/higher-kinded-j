@@ -842,9 +842,9 @@ The `GameLogic` class is completely pure; you can test the entire rules engine b
 ---
 
 ~~~admonish tip title="See Also"
-- [Effect Path Overview](../effect/effect_path_overview.md) - The railway model for effect composition
+- [The Railway](../effect/effect_path_overview.md) - The railway model for effect composition
 - [Focus DSL](../optics/focus_dsl.md) - Type-safe data navigation
-- [Focus-Effect Integration](../effect/focus_integration.md) - Bridging optics and effects
+- [Effects with Optics](../effect/focus_integration.md) - Bridging optics and effects
 - [ForPath Comprehensions](../functional/for_comprehension.md) - For-comprehension syntax
 - [WithStatePath](../effect/path_types.md) - State management patterns
 ~~~

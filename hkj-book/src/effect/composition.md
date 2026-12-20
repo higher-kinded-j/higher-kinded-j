@@ -682,4 +682,4 @@ moving between Path types.
 ---
 
 **Previous:** [Custom Paths with @PathSource](path_source.md)
-**Next:** [Migration Cookbook](migration_cookbook.md)
+**Next:** [Coming from try/catch, Optional and CompletableFuture](migration_cookbook.md)
