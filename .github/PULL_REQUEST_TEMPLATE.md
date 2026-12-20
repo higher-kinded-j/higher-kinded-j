@@ -37,14 +37,13 @@ Delete this section if the pull request changes neither the book nor a rule, ref
 
 ## Next issue
 
-<!-- Optional. If you would like another issue after this one, name an area that interests you, such as Effect Paths, optics, mapping, Spring, the book or performance. We suggest a next issue when we review, and this lets us choose one there. Delete this section if you would rather not say. See https://github.com/higher-kinded-j/higher-kinded-j/blob/main/CONTRIBUTING.md#tell-us-what-interests-you -->
+<!-- Optional. If you would like another issue after this one, name an area that interests you, such as Effect Paths, optics, mapping, Spring, the book or performance. We suggest a next issue when we review, and this lets us choose one in that area. Or say if you would rather stay on the same rung. Delete this section if you would rather not say. See https://github.com/higher-kinded-j/higher-kinded-j/blob/main/CONTRIBUTING.md#tell-us-what-interests-you -->
 
 ## Checklist
 
-- [ ] The issue was assigned to me before I started (see [Claiming an Issue](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/CONTRIBUTING.md#claiming-an-issue))
-- [ ] `./gradlew build javadoc` passes locally; it runs the tests, the coverage checks, Spotless and the Javadoc
+- [ ] The issue was assigned to me before I started, or there is no issue (see [Claiming an Issue](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/CONTRIBUTING.md#claiming-an-issue))
+- [ ] `./gradlew build javadoc` passes locally; it runs the tests, the coverage minimums, Spotless and the Javadoc. Run `./gradlew spotlessApply` first, or use the pre-push hook (see [Coding Style](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/CONTRIBUTING.md#coding-style))
 - [ ] `node .github/scripts/british-spelling-check.cjs` passes
-- [ ] `./gradlew spotlessCheck` passes, after `./gradlew spotlessApply` or through the pre-push hook (see [Coding Style](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/CONTRIBUTING.md#coding-style))
 - [ ] New code follows its siblings (see [Matching the Code Around It](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/CONTRIBUTING.md#matching-the-code-around-it))
 - [ ] I have added tests that prove my fix is effective or that my feature works
 - [ ] The Javadoc, README, book and [Claude Code skills](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/CONTRIBUTING.md#the-claude-code-skills) that describe what I changed now match it

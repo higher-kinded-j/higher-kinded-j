@@ -2,7 +2,7 @@
 
 First off, thank you for considering contributing! This project explores modern functional Java, and contributions are welcome.
 
-This document provides guidelines for contributing to this project.
+New here? Read [Choosing an Issue](#choosing-an-issue), [Claiming an Issue](#claiming-an-issue), [Development Setup](#development-setup) and [Pull Requests](#pull-requests) first. The rest is reference, for when a step sends you to it.
 
 ## Code of Conduct
 
@@ -23,71 +23,88 @@ This project and everyone participating in it is governed by the [Code of Conduc
 
 ### Choosing an Issue
 
-Three labels mark issues written for contributors. Each is a step up from the one before, so together they make a ladder, from a first change to weighing a design:
+Three labels mark issues written for people new to the project. Each is a step up from the one before, so together they make a ladder, from a first change to weighing a design. In each, the *model* is existing code the issue points you to:
 
 | Label | What you do | What the issue gives you | Typical size |
 |---|---|---|---|
-| [`good first issue`](https://github.com/higher-kinded-j/higher-kinded-j/issues?q=is%3Aissue+is%3Aopen+no%3Aassignee+label%3A%22good+first+issue%22) | Follow a model the issue names, in a new place | Every step: the files, the change and how to check it | One module, a few files |
-| [`good second issue`](https://github.com/higher-kinded-j/higher-kinded-j/issues?q=is%3Aissue+is%3Aopen+no%3Aassignee+label%3A%22good+second+issue%22) | Follow a model where it does not quite fit | The model, the traps to watch for, and the one judgement call, with our answer or a recommendation | One module, about five files |
+| [`good first issue`](https://github.com/higher-kinded-j/higher-kinded-j/issues?q=is%3Aissue+is%3Aopen+no%3Aassignee+label%3A%22good+first+issue%22) | Copy the model into a new place | Every step: the files, the change and how to check it | One module, a few files |
+| [`good second issue`](https://github.com/higher-kinded-j/higher-kinded-j/issues?q=is%3Aissue+is%3Aopen+no%3Aassignee+label%3A%22good+second+issue%22) | Adapt the model where it does not quite fit | The steps, the model, the traps to watch for, and each judgement call, with our answer or the option we recommend | One module, about five files |
 | [`good third issue`](https://github.com/higher-kinded-j/higher-kinded-j/issues?q=is%3Aissue+is%3Aopen+no%3Aassignee+label%3A%22good+third+issue%22) | Weigh a design, then build the option we agree on | The decisions, the options, what to judge them by and how to measure them, but not the answer | Up to two modules, about ten files |
 
-Each label links to its open issues that nobody has taken yet. Whichever you choose, claim it first, as [Claiming an Issue](#claiming-an-issue) describes.
+Each label links to its open issues that nobody has taken yet. One labelled `deps-on-#N` waits for another issue first, as [Claiming an Issue](#claiming-an-issue) explains. Every issue on the ladder has a **Done when** list: when each item on it holds, the work is ready for a pull request. Whichever you choose, claim it first. If none of the free issues appeals, tell us what would, as [Tell Us What Interests You](#tell-us-what-interests-you) describes.
 
-* **A first issue** is where you meet the build, the checks and a review here. The issue gives every step, so it asks for Java and Git, not a background in functional programming.
-* **A second issue** asks you to adapt a pattern rather than copy it, and names the rules the build enforces that it will meet, such as a test for every line you change, warnings treated as errors, and the architecture tests.
+* **A first issue** is where you get to know the build, the checks and how we review. The issue gives every step, so it asks for Java and Git, not a background in functional programming.
+* **A second issue** asks you to adapt a pattern rather than copy it. The issue names the build rules your change will meet, such as warnings treated as errors, and the architecture tests that say which packages may use which.
 * **A third issue comes in two parts.** First, post a comment on the issue that compares the options: what you measured, with the commands and numbers so that anyone can rerun them, and the option you recommend. We reply, and then you build it and open the pull request. We have tried the options ourselves, so ask on the issue if a measurement puzzles you. An answer that differs from ours, with the evidence behind it, is a good outcome.
 
-One merged pull request at a rung is enough to take the next one, and you are welcome to stay on a rung for as long as you like. Past the third rung, you can take any open issue that is free, as [Claiming an Issue](#claiming-an-issue) describes, or propose one of your own. If an unlabelled issue looks as if it would suit one of the rungs, say so in a comment on it.
+Start on the first rung, whatever your experience elsewhere: it is where you learn how this project builds and reviews a change. One merged pull request at a rung is enough to take the next one, and you are welcome to stay on a rung for as long as you like. Issues without a ladder label are open to anyone too, but they give fewer steps: ask on one before you claim it, and we will say whether it needs more of the project than the issue gives. If an unlabelled issue looks as if it would suit one of the rungs, say so in a comment on it.
 
 ### Claiming an Issue
 
 **Claim an issue before you start work on it, and wait until it is assigned to you.** More than once, two people have worked on the same issue at the same time and opened rival pull requests, so that one of them spent the effort for nothing. A comment and an assignment prevent that.
 
-To claim an issue, comment on it to say you would like to take it. We assign it to you, often with a pointer or two, and from then on it is yours: nobody else is given it while you work on it. Open a pull request without an assignment, and someone else may already be building the same fix.
+To claim an issue, comment on it to say you would like to take it. We assign it to you, often with a pointer or two, and from then on it is yours: nobody else is given it while you work on it. If you have had no reply after a few days, mention it again on the issue. If you reported the issue yourself, with the **Bug Report** or **Documentation Problem** form, and ticked its box to fix it, that is your claim: start once we reply and assign it. A small fix with no issue, such as a typo, can go straight to a pull request.
 
 Leave an issue alone when it is:
 
 * assigned to someone else, even if it looks idle (ask on the issue instead, and we will check with them);
+* already asked for in a comment that we have not answered yet;
 * labelled `ticket still in review`: we are still deciding what it should ask for;
-* labelled `maintainer`: it needs knowledge of the project's internals that the issue does not give.
+* labelled `maintainer`: it is work for the maintainers, and needs knowledge of the project's internals that the issue does not give.
 
-An issue labelled `deps-on-#N` waits for issue N. You can claim it, but start once the label comes off, which happens when issue N closes.
+An issue labelled `deps-on-#N` waits for issue N. You can claim it, but wait to start until the label comes off, which happens when issue N closes.
 
-Line numbers in an issue are as of the commit it names. If the code has moved since, search for the text quoted beside them. If your plans change, say so on the issue, and we will free it for someone else. Questions are welcome on the issue at any point: an issue that leaves you stuck is one we want to improve.
+Line numbers in an issue refer to the commit it names. If the code has moved since, search for the text quoted beside them. If your plans change, say so on the issue, and we will free it for someone else. If a claimed issue goes quiet for a long while, we may ask how it is going. Questions are welcome on the issue at any point: an issue that leaves you stuck is one we want to improve.
 
 ### Tell Us What Interests You
 
-The project covers several areas. If one of them draws you, tell us: in the comment that claims an issue, in your pull request's description, or, before you have taken an issue, in a thread in the [General](https://github.com/higher-kinded-j/higher-kinded-j/discussions/categories/general) discussions. When we review a pull request we suggest a next issue, one rung up, and knowing what interests you lets us choose one in that area. If there is none, you have told us which issue to write next.
+The project covers several areas. If one of them draws you, tell us wherever you are:
 
-* Effect Paths and the core types, in `hkj-core`
-* Optics and the Focus DSL, with the code `hkj-processor` generates for them
-* Compile-time mapping with `@GenerateMapping` and `@GenerateAssembly`
-* The compiler plugin, `hkj-checker`, which reports mistakes javac accepts
-* Spring Boot integration, in `hkj-spring`
-* Test support, in `hkj-test`
-* Performance, measured with the benchmarks in `hkj-benchmarks`
-* The book, its examples and the tutorials
-* Build tooling: the Gradle and Maven plugins, and the OpenRewrite recipes
+* before you have taken an issue, in a thread in the [General](https://github.com/higher-kinded-j/higher-kinded-j/discussions/categories/general) discussions;
+* when you claim one, in your comment, for example "I'd like to take this. I'm most interested in optics.";
+* in a pull request, in the template's **Next issue** section.
+
+When we approve a pull request, we suggest a next issue, on the same rung or the next, and in your area where we can. If there is none, you have told us which issue to write next. Issues also carry area labels, such as `optics`, `spring`, `concurrency` and `performance`, if you would rather browse.
+
+* **Effect Paths**: `EitherPath`, `MaybePath`, `VTaskPath` and the rest, which chain steps that can fail
+* **Concurrency and resilience**: virtual-thread tasks and streams, `Par` and `Scope`, retry and circuit breakers
+* **Foundations**: higher-kinded types, type classes and their laws, and monad transformers
+* **Optics**: lenses and prisms that read and update nested records, the Focus DSL, and the code `hkj-processor` generates for them
+* **Mapping**: compile-time mapping between records and DTOs, with `@GenerateMapping`, `@GenerateAssembly` and `@GenerateMerge`
+* **Effect handlers**: `@EffectAlgebra`, Free programs and their interpreters
+* **The compiler plugin**: `hkj-checker`, which reports mistakes javac accepts
+* **Spring**: the Spring Boot starter, its HTTP client, and OpenAPI and Thymeleaf support
+* **Testing**: AssertJ assertions and law checks for HKJ types, in `hkj-test`
+* **Performance**: measured with the JMH benchmarks in `hkj-benchmarks`
+* **Documentation**: the book, its examples and the tutorials
+* **Build and tooling**: the Gradle and Maven plugins, and the OpenRewrite recipes
 
 ### Pull Requests
 
-Working with an AI coding agent? [AGENTS.md](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/AGENTS.md) points it to what this file asks, and to the project's skills, and changes with this file.
+Working with an AI coding agent? [AGENTS.md](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/AGENTS.md) points it to what this file asks, and to the project's skills; we keep the two in step.
 
 1.  **Claim the issue,** and wait until it is assigned to you, as [Claiming an Issue](#claiming-an-issue) describes.
 2.  **Fork the repository** on GitHub.
-3.  **Clone your fork** locally: `git clone git@github.com:<your-username>/higher-kinded-j.git`
+3.  **Clone your fork** locally: `git clone https://github.com/<your-username>/higher-kinded-j.git`. Then set up JDK 25 as [Development Setup](#development-setup) describes, or skip both by opening your fork in a GitHub Codespace.
 4.  **Create a new branch** for your changes: `git checkout -b name-of-your-feature-or-fix`
 5.  **Make your changes,** keeping to what the issue asks, in the shape of the code around them (see [Matching the Code Around It](#matching-the-code-around-it)). If you find another problem on the way, say so in the pull request description, and it can have an issue of its own.
 6.  **Add tests** for your changes, and check that they would catch the problem. For a bug fix, keep the new tests, undo the fix under `src/main`, run them, and note which fail and with what message; then restore the fix. For a feature, break the new code instead, for example by returning the wrong value. The pull request template asks for what failed.
-7.  **Add a release note** for a change a user can see: a bullet in `hkj-book/src/release-history/unreleased.md`, under the heading for its area, shaped like the bullets beside it. That is what changed, in bold, then a link to the issue, then a sentence or two on what it means for a user. If someone upgrading would notice it, add it to that page's Upgrading section too. Get the facts right; the layout is tidied at release time. When `main` moves on, this file is the one most likely to conflict, so keep both sides' entries.
+7.  **Add a release note** for a change a user can see, documentation included: one bullet in `hkj-book/src/release-history/unreleased.md`, under the heading for its area. Each bullet gives what changed, in bold, then a link to the issue, then a sentence or two, in about 60 words. A change to something already listed updates that entry instead. If someone upgrading would notice it, add it to that page's Upgrading section too. The Style Guide's [Release Notes](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/docs/STYLE-GUIDE.md#release-notes) section has the detail, and the book checks hold each entry to the readability limits. Get the facts right; the layout is tidied at release time. A change only to tests, or to the project's own build, needs no note. When `main` moves on, this file is the one most likely to conflict, so keep both sides' entries.
 8.  **Format the code:** run `./gradlew spotlessApply`, or set up the git hook under [Coding Style](#coding-style) once so that every push checks it. The build, and so CI, fails on Java that Spotless would reformat.
-9.  **Run the checks:** `./gradlew build javadoc` runs CI's main build: the tests, the coverage minimums, Spotless and the Javadoc. While you work, one module or one test class is quicker, for example `./gradlew :hkj-core:test --tests "EitherPathTest"`. If a test or check fails, check out the `main` branch and run the same command there. If it fails on `main` as well, your change did not cause it, so name the check and its message in the pull request description. If you changed the book, or a rule the book documents, see [Documentation](#documentation) too.
-10. **Check the spelling:** `node .github/scripts/british-spelling-check.cjs` reports American spellings in prose, Javadoc and comments, as CI does before it builds. Add `--fix` to correct them. It needs Node.js, which the dev container has.
-11. **Commit your changes:** Use clear and descriptive commit messages. `git add` the files you changed or created, including new tests, then `git commit -m 'Add some feature'`.
-12. **Push to your fork:** `git push origin name-of-your-feature-or-fix`
-13. **Open a Pull Request** against the `main` branch of the original repository, with a title as described in [Pull Request Titles](#pull-request-titles).
-14. **Describe your changes** in the Pull Request description, and link the issue as described in [Linking the Issue](#linking-the-issue).
-15. Ensure the **GitHub Actions CI checks pass**. [Running CI on Your Fork](#running-ci-on-your-fork) says how to see them before you open the pull request. If the **Resolve the build's plugins** step fails with **Download failed**, a repository most likely refused CI's request. Unless your change adds a plugin or repository, or alters a version, it is unlikely to be the cause: re-run the job or, if you cannot, ask a maintainer to.
+9.  **Run the checks:** `./gradlew build javadoc` runs CI's main build: the tests, Spotless, the Javadoc, and the coverage minimums some modules set. While you work, one module or one test class is quicker, for example `./gradlew :hkj-core:test --tests "EitherPathTest"`. CI also compares the code `hkj-processor` generates with its golden files, and checks the benchmarks' allocation: [What the build and CI check](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/AGENTS.md#what-the-build-and-ci-check) says how to run both. If a test or check fails, commit your work, then run the same command on the project's current `main`, for example in a second worktree made with `git fetch upstream` and `git worktree add ../hkj-main upstream/main` ([Keeping Your Branch Up to Date](#keeping-your-branch-up-to-date) sets up `upstream`). If it fails there as well, your change did not cause it, so name the check and its message in the pull request description. If you changed the book, or a rule the book documents, see [Documentation](#documentation) too.
+10. **Check the coverage:** CI's Codecov check fails a pull request unless a test covers every line it adds or changes, outside `hkj-examples` and `hkj-benchmarks`. A run on your fork does not report to Codecov, so the pull request is the first place you would see it. To check first, run `./gradlew test jacocoTestReport` and open the module's report, `<module>/build/reports/jacoco/test/html/index.html`: a red line in a file you changed needs a test.
+11. **Check the spelling:** `git add` any new file first, since the check reads only the files git tracks. Then `node .github/scripts/british-spelling-check.cjs` reports American spellings in prose, Javadoc, comments and test display names, as CI does before it builds. Add `--fix` to correct them, apart from headings, which it leaves to you. It needs Node.js, which the dev container has.
+12. **Commit your changes:** Use clear and descriptive commit messages. `git add` the files you changed or created, including new tests, then `git commit -m 'Add some feature'`.
+13. **Push to your fork:** `git push origin name-of-your-feature-or-fix`
+14. **Open a Pull Request** against the `main` branch of the original repository, with a title as described in [Pull Request Titles](#pull-request-titles).
+15. **Describe your changes** in the Pull Request description, and link the issue as described in [Linking the Issue](#linking-the-issue).
+16. Ensure the **GitHub Actions CI checks pass**. [Running CI on Your Fork](#running-ci-on-your-fork) says how to see them before you open the pull request. If the **Resolve the build's plugins** step fails with **Download failed**, a repository most likely refused CI's request. Unless your change adds a plugin or repository, or alters a version, it is unlikely to be the cause: re-run the job or, if you cannot, ask a maintainer to.
+
+### After You Open It
+
+A maintainer reviews the pull request, and asks for any changes in comments on it. Sometimes we push a small fix to your branch ourselves, so leave **Allow edits by maintainers** ticked; GitHub offers it only for a fork owned by your own account, not by an organisation. Answer each comment, push your changes to the same branch, and merge `main` in if the branch falls behind, as [Keeping Your Branch Up to Date](#keeping-your-branch-up-to-date) shows.
+
+Once it is approved, the pull request is squash-merged into `main`. The approval suggests a next issue, as [Tell Us What Interests You](#tell-us-what-interests-you) describes, and the release notes thank everyone whose pull request went into the release, by name.
 
 ### Pull Request Titles
 
@@ -107,7 +124,7 @@ GitHub treats "close", "fix" or "resolve", in any form such as "closes" or "fixe
 
 ### Running CI on Your Fork
 
-CI runs on each pull request against `main`. A maintainer approves the runs only when the account is new to GitHub and has had nothing merged here before. To see the results before you open the pull request, run the same workflows in your fork:
+CI runs by itself on each pull request against `main`, except for an account that is new to GitHub and has had nothing merged here, whose runs a maintainer approves first. To see the results before you open the pull request, run the same workflows in your fork:
 
 1. On your fork's **Actions** tab, enable workflows. A new fork has them turned off.
 2. Choose **Java CI with Gradle, JaCoCo, and Codecov**, and **Book Checks** as well if you changed the book, then **Run workflow** on your branch.
@@ -143,11 +160,13 @@ The pull request is squash-merged, so the merge commit never reaches `main`. Onc
 
 ## Development Setup
 
-The quickest start needs nothing installed: open the repository in a [GitHub Codespace](https://codespaces.new/higher-kinded-j/higher-kinded-j), or in VS Code with the Dev Containers extension. The dev container has JDK 25, Node.js and the pinned book tools, so every command on this page runs in it except `hkj-book/docker.sh`, which needs Docker. It serves the book on port 3000, and forwards port 8082 to the Thymeleaf and htmx showcase, which `./gradlew :hkj-spring:thymeleaf-example:bootRun` starts. Use it to run the build and the checks from the terminal: VS Code's Java extension compiles each module's main and test sources as one, and reports errors in `hkj-core` that the build does not.
+The quickest start needs nothing installed: open the repository in a [GitHub Codespace](https://codespaces.new/higher-kinded-j/higher-kinded-j), or in VS Code with the Dev Containers extension. The dev container has JDK 25, Node.js and the pinned book tools, so every command on this page runs in it except `hkj-book/docker.sh`, which needs Docker. It serves the book on port 3000, and forwards port 8082 to the Thymeleaf and htmx showcase, which `./gradlew :hkj-spring:thymeleaf-example:bootRun` starts. Run the build and the checks from its terminal.
+
+VS Code's Java extension compiles each module's main and test sources as one, so it reports errors in `hkj-core` that the build does not: trust the terminal.
 
 To set up your own machine instead:
 
-* You need a Java Development Kit (JDK), version **25**. The library compiles for Java 25 with no preview features, but one module, `hkj-structured-jdk25`, uses JDK 25's, so the build runs on that release.
+* You need a Java Development Kit (JDK), version **25**. The library compiles for Java 25 with no preview features, but one module, `hkj-structured-jdk25`, uses JDK 25's preview features, so the build runs on that release.
 * This project uses Gradle. You can use the included Gradle Wrapper (`gradlew`) to build and test.
     * Build the project: `./gradlew build`
     * Run tests: `./gradlew test`
@@ -159,21 +178,21 @@ To set up your own machine instead:
 
 The project is organised into several modules:
 
-* **hkj-core** -- Core library with HKT simulation, Effect Path API, and Optics
-* **hkj-api** -- Public API interfaces
-* **hkj-annotations** -- Annotations for code generation
-* **hkj-processor / hkj-processor-plugins** -- Annotation processor and extensible plugins
-* **hkj-checker** -- Javac compiler plugin that explains rejected Path chain steps and reports mistakes javac accepts
-* **hkj-bom** -- Bill of Materials that aligns the versions of the core library, `hkj-test` and the Spring starter
-* **hkj-test** -- AssertJ assertion helpers for HKJ types (test-scope dependency)
-* **hkj-structured-jdk25** -- Opt-in: runs `Par` and `Scope` on JDK 25's preview `StructuredTaskScope`; the one module built with `--enable-preview`. [PREVIEW-FEATURES-GUIDE.md](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/docs/PREVIEW-FEATURES-GUIDE.md) says how to build a feature on a preview API without tying the library to one JDK
-* **plugins/hkj-gradle-plugin** -- Gradle plugin for one-line project setup
-* **plugins/hkj-maven-plugin** -- Maven plugin for automated build configuration
-* **hkj-spring** -- Spring Boot integration: the starter and its auto-configuration, an HTTP client, OpenAPI and Thymeleaf support, and example applications
-* **hkj-openrewrite** -- OpenRewrite recipes for automated migrations
-* **hkj-examples** -- Example projects
-* **hkj-benchmarks** -- JMH performance benchmarks
-* **hkj-book** -- Documentation (mdbook)
+* **hkj-core**: Core library with HKT simulation, Effect Path API, and Optics
+* **hkj-api**: Public API interfaces
+* **hkj-annotations**: Annotations for code generation
+* **hkj-processor / hkj-processor-plugins**: Annotation processor and extensible plugins
+* **hkj-checker**: Javac compiler plugin that explains rejected Path chain steps and reports mistakes javac accepts
+* **hkj-bom**: Bill of Materials that aligns the versions of the core library, `hkj-test` and the Spring starter
+* **hkj-test**: AssertJ assertion helpers for HKJ types (test-scope dependency)
+* **hkj-structured-jdk25**: Opt-in: runs `Par` and `Scope` on JDK 25's preview `StructuredTaskScope`; the one module built with `--enable-preview`. [PREVIEW-FEATURES-GUIDE.md](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/docs/PREVIEW-FEATURES-GUIDE.md) says how to build a feature on a preview API without tying the library to one JDK
+* **plugins/hkj-gradle-plugin**: Gradle plugin for one-line project setup
+* **plugins/hkj-maven-plugin**: Maven plugin for automated build configuration
+* **hkj-spring**: Spring Boot integration: the starter and its auto-configuration, the annotations an error uses to declare its HTTP status, an HTTP client, OpenAPI and Thymeleaf support, and example applications
+* **hkj-openrewrite**: OpenRewrite recipes for automated migrations
+* **hkj-examples**: Example projects
+* **hkj-benchmarks**: JMH performance benchmarks
+* **hkj-book**: Documentation (mdbook)
 
 ## Coding Style
 
@@ -194,7 +213,7 @@ Spotless sets the layout; the rest comes from the code next to yours. Before you
 * **Package-private test classes,** each with a class-level `@DisplayName`. [TESTING-GUIDE.md](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/docs/TESTING-GUIDE.md) says how the tests are laid out and which shared harnesses to use.
 * **No test that repeats one already there.** Look through the class you add to before writing a new case.
 
-## Adding a Path type
+## Adding a Path Type
 
 A Path names its *family* in the capability interfaces it implements: its own class with the value type left open, as in `MaybePath<A> implements Recoverable<MaybePath<?>, Unit, A>`. The family is what lets javac check that a step passed to `via` is the same kind of Path, so choose it with the class, because changing it later breaks every caller.
 
@@ -217,11 +236,11 @@ Three rules keep the choice sound:
 
 Changes to the book in `hkj-book/src` follow the [Style Guide](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/docs/STYLE-GUIDE.md). Some chapters add rules of their own, listed in its [Chapter Guides](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/docs/STYLE-GUIDE.md#chapter-guides) table. The [Mapping Chapter Guide](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/docs/MAPPING-CHAPTER-GUIDE.md) is one: it says where a new mapping rule or refusal belongs, so a feature that adds one updates those pages in the same pull request. [BOOK-SNIPPETS.md](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/BOOK-SNIPPETS.md) explains how the build compiles the book's Java.
 
-### The Claude Code skills
+### The Claude Code Skills
 
 The `hkj-*` skills under `.claude/skills` repeat parts of the book, such as the cheat-sheet rows, the Path tables and their code. They ship inside the Gradle and Maven plugins, and a user installs them into their own project with `./gradlew hkjInstallSkills` or `mvn hkj:install-skills`, as [Claude Code Skills](https://higher-kinded-j.github.io/latest/tooling/claude_code_skills.html) describes. So when you change what the book says about an API, search the skills for the same text, for example `grep -rn "StreamPath" .claude/skills`, and change it there too. `./gradlew :hkj-examples:bookVerify` compiles the snippets the skills mark for checking, as it does the book's.
 
-### Previewing the book
+### Previewing the Book
 
 The quickest route needs only [Docker](https://docs.docker.com/get-docker/), with no Rust, Node or mdbook installed:
 

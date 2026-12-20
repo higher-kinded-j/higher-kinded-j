@@ -11,14 +11,18 @@ documents the library for its users; [CONTRIBUTING.md](CONTRIBUTING.md#project-m
 ## Before you start
 
 - Start an issue only once it is assigned to the person you are working for, and never open a pull
-  request for one that is not. Two contributors have more than once raced each other to the same
-  fix. They claim a free issue with a comment on it, as
-  [Claiming an Issue](CONTRIBUTING.md#claiming-an-issue) describes. If someone else has it, or it
-  is labelled `maintainer` or `ticket still in review`, choose another. Wait on one labelled
-  `deps-on-#N` until the label comes off.
+  request for one that is not: two contributors have more than once raced each other to the same
+  fix. The person you work for claims a free issue with a comment on it, as
+  [Claiming an Issue](CONTRIBUTING.md#claiming-an-issue) describes. If someone else has it, has
+  asked for it in a comment not yet answered, or it is labelled `maintainer` or
+  `ticket still in review`, choose another. Wait on one labelled `deps-on-#N` until the label
+  comes off.
+- Line numbers in an issue refer to the commit it names. If the code has moved since, find the
+  place by the text quoted beside them.
 - A `good third issue` starts with a comment on the issue, not with code: the options compared, the
   measurements with the commands that produced them, and a recommendation. Open no pull request
-  until a maintainer has replied to it.
+  until a maintainer has replied to it. An answer that differs from the maintainers', with the
+  evidence behind it, is welcome.
 - Do what the issue asks, and no more. Report anything else you find in the pull request description.
 - Before writing a class, method or test, open its nearest sibling, or the model the issue names,
   and follow its shape: see [Matching the Code Around It](CONTRIBUTING.md#matching-the-code-around-it).
@@ -40,6 +44,8 @@ for compiling and testing, but that does not change the JVM Gradle itself runs o
 ./gradlew spotlessApply                             # format the Java
 node .github/scripts/british-spelling-check.cjs     # British spelling in prose, as CI checks it
 ```
+
+The spelling check reads only the files git tracks, so `git add` a new file before running it.
 
 For a change to the book, or to a rule, refusal or diagnostic the book documents, also run:
 
@@ -118,12 +124,15 @@ about an API changes them too: see [The Claude Code skills](CONTRIBUTING.md#the-
 - A change to the book follows [docs/STYLE-GUIDE.md](docs/STYLE-GUIDE.md), and the chapter's own
   guide where its Chapter Guides table lists one. The `book-authoring` skill has the procedure.
 - A change a user can see gets an entry in `hkj-book/src/release-history/unreleased.md`, under its
-  area, with its upgrade impact in that page's Upgrading section. The entry must be accurate; its
-  layout is tidied at release time.
+  area, with its upgrade impact in that page's Upgrading section, as the Style Guide's
+  [Release Notes](docs/STYLE-GUIDE.md#release-notes) section describes. The entry must be accurate;
+  its layout is tidied at release time. When merging `main` in, this file conflicts most often:
+  keep both sides' entries.
 
 ## Pull requests
 
-Fill in the pull request template, and follow [Pull Request Titles](CONTRIBUTING.md#pull-request-titles),
+Fill in the pull request template, but leave its Next issue section to the person you work for:
+write only an area they named, or delete the section. Follow [Pull Request Titles](CONTRIBUTING.md#pull-request-titles),
 [Linking the Issue](CONTRIBUTING.md#linking-the-issue) and
 [Keeping Your Branch Up to Date](CONTRIBUTING.md#keeping-your-branch-up-to-date). Two of their rules
 are the ones most often missed:

@@ -324,15 +324,6 @@ graph TD;
 
 Contributions are very welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for details.
 
-**Areas for Contribution:**
-
-* Enhance the Effect Path API with new patterns and Path types
-* Improve annotation processor capabilities
-* Add HKT simulations for more Java types
-* Extend optics with new combinators
-* Create more examples and tutorials
-* Improve documentation
-
 **How to Contribute:**
 
 1. Choose an issue, claim it with a comment, and wait until it is assigned to you
@@ -341,4 +332,4 @@ Contributions are very welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for detai
 4. Implement and test your changes
 5. Submit a Pull Request
 
-Unsure where to start? [Choosing an Issue](CONTRIBUTING.md#choosing-an-issue) lays out three labelled steps, from a first change to weighing a design, and [Tell Us What Interests You](CONTRIBUTING.md#tell-us-what-interests-you) says how to steer us towards the area you would like to work on.
+Unsure where to start? [Choosing an Issue](CONTRIBUTING.md#choosing-an-issue) lays out three labelled steps, from a first change to weighing a design. [Tell Us What Interests You](CONTRIBUTING.md#tell-us-what-interests-you) lists the areas you could work in, and says how to steer us towards the one you would like.
