@@ -8,8 +8,10 @@ This guide covers the Spring Boot Actuator integration for higher-kinded-j, prov
 - [Quick Start](#quick-start)
 - [Components](#components)
   - [HkjMetricsService](#hkjmetricsservice)
+  - [HkjResilienceMetrics](#hkjresiliencemetrics)
   - [HkjMetricsEndpoint](#hkjmetricsendpoint)
   - [HkjAsyncHealthIndicator](#hkjasynchealthindicator)
+  - [HkjCircuitBreakerHealthIndicator](#hkjcircuitbreakerhealthindicator)
 - [Configuration](#configuration)
 - [Metrics Details](#metrics-details)
 - [Health Checks](#health-checks)
@@ -23,7 +25,7 @@ The higher-kinded-j Actuator integration provides:
 
 - **Metrics tracking** for Either, Validated, VTask, VStream, and EffectBoundary operations
 - **Custom actuator endpoint** exposing HKJ configuration and metrics
-- **Health indicator** for async executor monitoring
+- **Health indicators** for the async executor, virtual threads and each circuit breaker
 - **Micrometer integration** for metrics export to monitoring systems
 
 ### Benefits
