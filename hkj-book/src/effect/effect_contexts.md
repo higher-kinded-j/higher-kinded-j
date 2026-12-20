@@ -10,6 +10,10 @@ Effect Contexts give that shape a face you can recognise.
 
 They're a middle layer between the simple Path types you've already learned and the raw transformers lurking beneath. When `EitherPath` isn't quite enough, when you need error handling *and* deferred execution, or optional values *and* IO effects, Effect Contexts provide a user-friendly API that hides the transformer machinery while preserving its power.
 
+~~~admonish note title="Two kinds of context"
+The contexts on these pages wrap a monad transformer. `RequestContext` and `SecurityContext` are something else: they carry a request's data, such as a trace id or the signed-in user, in a `ScopedValue`. For those, see [RequestContext](context_request.md) and [Context vs ConfigContext](context_vs_config.md).
+~~~
+
 ~~~admonish info title="What You'll Learn"
 - Why monad transformers are powerful but syntactically demanding
 - The three-layer architecture: Paths, Effect Contexts, Raw Transformers
@@ -313,5 +317,5 @@ Effect Contexts occupy the middle ground: more power than simple Paths, more cla
 
 ---
 
-**Previous:** [Advanced Effects](advanced_effects.md)
+**Previous:** [Stack Archetypes](../transformers/archetypes.md)
 **Next:** [ErrorContext](effect_contexts_error.md)

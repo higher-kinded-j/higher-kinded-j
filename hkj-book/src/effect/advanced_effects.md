@@ -1,4 +1,4 @@
-# Advanced Effects
+# Reader, State and Writer Paths
 
 > *"We are surrounded by huge institutions we can never penetrate... They've
 > made themselves user-friendly, but they define the tastes to which we conform.
@@ -13,7 +13,7 @@ infrastructure. These are the "institutions" your code must navigate. They're
 everywhere, they're necessary, and handling them explicitly at every call site
 creates clutter that obscures your actual logic.
 
-This chapter introduces three effect types that model these pervasive concerns:
+This page introduces three effect types that model these pervasive concerns:
 **Reader** for environment access, **State** for threaded computation state, and
 **Writer** for accumulated output. Each represents a different kind of
 computational context that you'd otherwise pass explicitly through every
@@ -588,4 +588,4 @@ The systems remain subtle and pervasive, but no longer tyrannical.
 ---
 
 **Previous:** [Advanced Paths](advanced_topics.md)
-**Next:** [Effect Contexts](effect_contexts.md)
+**Next:** [RequestContext](context_request.md)

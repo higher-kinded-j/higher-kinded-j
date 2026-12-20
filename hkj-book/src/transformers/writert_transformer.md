@@ -383,7 +383,7 @@ Use `Writer` when you need output accumulation in pure code. Use `WriterT` when 
 ---
 
 ~~~admonish tip title="See Also"
-- [WriterPath / Advanced Effects](../effect/advanced_effects.md) - The Path-API equivalent
+- [WriterPath](../effect/advanced_effects.md) - The Path-API equivalent
 - [MonadWriter](mtl_writer.md) - The MTL capability for stack-independent code
 - [Stack Archetypes](archetypes.md) - The Audit Stack archetype maps to `WriterT`/`WriterPath`
 - [Migration Cookbook](migration_cookbook.md) - Side-by-side translations

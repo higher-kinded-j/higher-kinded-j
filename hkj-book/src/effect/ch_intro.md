@@ -103,7 +103,7 @@ For a guided, exercise-driven walkthrough of the Effect Path API, see the [Effec
 8. [Path Types Overview](path_types.md): Choosing a Path type, and a page for each of the others: MaybePath, OptionalPath, TryPath, EitherOrBothPath, IOPath, VStreamPath, FreePath, FreeApPath, TrampolinePath, IdPath, GenericPath and `@PathSource`
 9. [Composition Patterns](composition.md): Combining steps, with [Coming from try/catch, Optional and CompletableFuture](migration_cookbook.md) and the [Cookbook](patterns.md)
 10. [Effects with Optics](focus_integration.md): Effect Paths with the Focus DSL, and a worked example
-11. [Advanced Paths](advanced_topics.md): Advanced effects, contexts, effect handlers and resilience
+11. [Advanced Paths](advanced_topics.md): Reader, State and Writer paths, request context, effect handlers and resilience
 
 **Look it up**, when you hold a question:
 

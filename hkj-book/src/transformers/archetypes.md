@@ -574,4 +574,4 @@ Each archetype's Path type provides a fluent, concrete API. For most use cases, 
 ---
 
 **Previous:** [Migration Cookbook](migration_cookbook.md)
-**Next:** [Monad Transformers](transformers.md)
+**Next:** [Effect Contexts](../effect/effect_contexts.md)

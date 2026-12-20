@@ -453,7 +453,7 @@ If you want working code immediately, start with the **[Quickstart](quickstart.m
 3. **[Path Types Overview](effect/path_types.md):** Choosing a Path type, and a page for each of the others
 4. **[Composition Patterns](effect/composition.md):** Combining steps, translations from try/catch, and the Cookbook
 5. **[Effects with Optics](effect/focus_integration.md):** Bridging Effect Paths with the Focus DSL
-6. **[Advanced Paths](effect/advanced_topics.md):** Advanced effects, contexts, effect handlers and resilience
+6. **[Advanced Paths](effect/advanced_topics.md):** Reader, State and Writer paths, request context, effect handlers and resilience
 
 **Look it up**, when you hold a question:
 
@@ -524,9 +524,10 @@ For the cases where the Path API does not fit (a different outer monad, polymorp
 1. **[Path or Transformer?](transformers/when_to_drop_to_transformers.md):** The triage page; read this first to know whether the rest of the chapter applies to you
 2. **[Quickstart](transformers/quickstart.md):** Three runnable transformer examples in about 150 lines
 3. **[Stack Archetypes](transformers/archetypes.md):** Seven named patterns covering the most common composition problems
-4. **[MTL Capabilities](transformers/mtl_capabilities.md):** Stack-independent capability abstractions for polymorphic library code
-5. **[Capstone](transformers/transformer_capstone.md):** End-to-end multi-capability workflow combining typed errors, configuration, audit, and async
-6. **[Common Compiler Errors](transformers/common_errors.md):** Five common errors and the fix for each
+4. **[Effect Contexts](effect/effect_contexts.md):** A transformer stack behind a Path-like API: `ErrorContext`, `ConfigContext` and the rest
+5. **[MTL Capabilities](transformers/mtl_capabilities.md):** Stack-independent capability abstractions for polymorphic library code
+6. **[Capstone](transformers/transformer_capstone.md):** End-to-end multi-capability workflow combining typed errors, configuration, audit, and async
+7. **[Common Compiler Errors](transformers/common_errors.md):** Five common errors and the fix for each
 ~~~
 
 ~~~admonish note title="Effect Handlers" collapsible=true
