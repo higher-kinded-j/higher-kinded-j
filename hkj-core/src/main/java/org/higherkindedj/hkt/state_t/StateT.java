@@ -33,8 +33,9 @@ import org.higherkindedj.hkt.util.validation.Validation;
  * length does not overflow the stack. Each state function in it is called when, and as often as, a
  * nested call would call it. The argument side of an {@code ap}, and the {@code StateT} a {@code
  * flatMap} function returns, need the state left before them, so they still run inside the outer
- * monad's {@code flatMap}. A state function you write yourself is a plain step: the loop calls it
- * as it is.
+ * monad's {@code flatMap}. A long chain nested on that side can still overflow the stack when that
+ * {@code flatMap} calls its function at once, as {@code Id}'s does; over {@code IO} it runs at any
+ * length. A state function you write yourself is a plain step: the loop calls it as it is.
  *
  * @param <S> The type of the state.
  * @param <F> The higher-kinded type witness for the underlying monad.
