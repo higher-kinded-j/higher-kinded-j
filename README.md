@@ -335,9 +335,10 @@ Contributions are very welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for detai
 
 **How to Contribute:**
 
-1. Fork the repository
-2. Create a feature branch
-3. Implement and test your changes
-4. Submit a Pull Request
+1. Choose an issue, and claim it with a comment
+2. Fork the repository
+3. Create a feature branch
+4. Implement and test your changes
+5. Submit a Pull Request
 
-If you're unsure where to start, feel free to open a GitHub Issue first.
+Unsure where to start? [Choosing an Issue](CONTRIBUTING.md#choosing-an-issue) lays out three labelled steps, from a first change to weighing a design, and [Tell Us What Interests You](CONTRIBUTING.md#tell-us-what-interests-you) says how to steer us towards the area you would like to work on.

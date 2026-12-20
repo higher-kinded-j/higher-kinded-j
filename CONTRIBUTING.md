@@ -18,30 +18,73 @@ This project and everyone participating in it is governed by the [Code of Conduc
 
 ### Suggesting Enhancements
 
-* Open a new issue to discuss your enhancement suggestion. Please provide details about the motivation and potential implementation.
-* Use the "Feature Request" issue template if available.
+* To talk an idea over before you write it up, start a thread in the [Ideas](https://github.com/higher-kinded-j/higher-kinded-j/discussions/categories/ideas) discussions. To ask how to do something with the library, use [Q&A](https://github.com/higher-kinded-j/higher-kinded-j/discussions/categories/q-a).
+* To propose a change, [open an issue](https://github.com/higher-kinded-j/higher-kinded-j/issues/new/choose) with the **Feature Request** template. Say what problem it solves and how you would use it. If you would like to build it yourself, say so, and we will agree its shape on the issue before you start.
 
-### Your First Code Contribution
+### Choosing an Issue
 
-Unsure where to begin contributing? You can start by looking through `good first issue` or `help wanted` issues (you can add these labels yourself to issues you think fit). Once you have a first change merged, `good second issue` marks the next step up: still one module and a clear model to copy, but with a judgement call or two to make along the way. After that, `good third issue` asks you to weigh a design. The issue names the options, what to judge them by and how to measure them. You post a short comparison and your recommendation on the issue, and build it once we agree.
+Three labels mark issues written for contributors. Each is a step up from the one before, so together they make a ladder, from a first change to weighing a design:
 
-Working with an AI coding agent? [AGENTS.md](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/AGENTS.md) points it to what this file asks, and to the project's skills, and changes with this file.
+| Label | What you do | What the issue gives you | Typical size |
+|---|---|---|---|
+| [`good first issue`](https://github.com/higher-kinded-j/higher-kinded-j/issues?q=is%3Aissue+is%3Aopen+no%3Aassignee+label%3A%22good+first+issue%22) | Follow a model the issue names, in a new place | Every step: the files, the change and how to check it | One module, a few files |
+| [`good second issue`](https://github.com/higher-kinded-j/higher-kinded-j/issues?q=is%3Aissue+is%3Aopen+no%3Aassignee+label%3A%22good+second+issue%22) | Follow a model where it does not quite fit | The model, the traps to watch for, and the one judgement call, with our answer or a recommendation | One module, about five files |
+| [`good third issue`](https://github.com/higher-kinded-j/higher-kinded-j/issues?q=is%3Aissue+is%3Aopen+no%3Aassignee+label%3A%22good+third+issue%22) | Weigh a design, then build the option we agree on | The decisions, the options, what to judge them by and how to measure them, but not the answer | Up to two modules, about ten files |
+
+Each label links to its open issues that nobody has taken yet.
+
+* **A first issue** is where you meet the build, the checks and a review here. The issue gives every step, so it asks for Java and Git, not a background in functional programming.
+* **A second issue** asks you to adapt a pattern rather than copy it, and names the rules the build enforces that it will meet, such as a test for every line you change, warnings treated as errors, and the architecture tests.
+* **A third issue comes in two parts.** First, post a comment on the issue that compares the options: what you measured, with the commands and numbers so that anyone can rerun them, and the option you recommend. We reply, and then you build it and open the pull request. We have tried the options ourselves, so ask on the issue if a measurement puzzles you. An answer that differs from ours, with the evidence behind it, is a good outcome.
+
+One merged pull request at a rung is enough to take the next one, and you are welcome to stay on a rung for as long as you like. Past the third rung, you can take any open issue that is free, as [Claiming an Issue](#claiming-an-issue) describes, or propose one of your own. If an unlabelled issue looks as if it would suit one of the rungs, say so in a comment on it.
+
+### Claiming an Issue
+
+Before you start, comment on the issue to say you would like to take it. We assign it to you, often with a pointer or two, and from then on it is yours. Start once it is assigned, so that two people never build the same thing.
+
+Leave an issue alone when it is:
+
+* assigned to someone else;
+* labelled `ticket still in review`: we are still deciding what it should ask for;
+* labelled `maintainer`: it needs knowledge of the project's internals that the issue does not give.
+
+An issue labelled `deps-on-#N` waits for issue N. You can claim it, but start once the label comes off, which happens when issue N closes.
+
+Line numbers in an issue are as of the commit it names. If the code has moved since, search for the text quoted beside them. If your plans change, say so on the issue, and we will free it for someone else. Questions are welcome on the issue at any point: an issue that leaves you stuck is one we want to improve.
+
+### Tell Us What Interests You
+
+The project covers several areas. If one of them draws you, tell us: in the comment that claims an issue, in your pull request's description, or, before you have taken an issue, in a thread in the [General](https://github.com/higher-kinded-j/higher-kinded-j/discussions/categories/general) discussions. When we review a pull request we suggest a next issue, one rung up, and knowing what interests you lets us choose one in that area. If there is none, you have told us which issue to write next.
+
+* Effect Paths and the core types, in `hkj-core`
+* Optics and the Focus DSL, with the code `hkj-processor` generates for them
+* Compile-time mapping with `@GenerateMapping` and `@GenerateAssembly`
+* The compiler plugin, `hkj-checker`, which reports mistakes javac accepts
+* Spring Boot integration, in `hkj-spring`
+* Test support, in `hkj-test`
+* Performance, measured with the benchmarks in `hkj-benchmarks`
+* The book, its examples and the tutorials
+* Build tooling: the Gradle and Maven plugins, and the OpenRewrite recipes
 
 ### Pull Requests
+
+Have the issue assigned to you first, as [Claiming an Issue](#claiming-an-issue) describes. Working with an AI coding agent? [AGENTS.md](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/AGENTS.md) points it to what this file asks, and to the project's skills, and changes with this file.
 
 1.  **Fork the repository** on GitHub.
 2.  **Clone your fork** locally: `git clone git@github.com:<your-username>/higher-kinded-j.git`
 3.  **Create a new branch** for your changes: `git checkout -b name-of-your-feature-or-fix`
 4.  **Make your changes,** keeping to what the issue asks, in the shape of the code around them (see [Matching the Code Around It](#matching-the-code-around-it)). If you find another problem on the way, say so in the pull request description, and it can have an issue of its own.
 5.  **Add tests** for your changes, and check that they would catch the problem. For a bug fix, keep the new tests, undo the fix under `src/main`, run them, and note which fail and with what message; then restore the fix. For a feature, break the new code instead, for example by returning the wrong value. The pull request template asks for what failed.
-6.  **Format the code:** run `./gradlew spotlessApply`, or set up the git hook under [Coding Style](#coding-style) once so that every push checks it. The build, and so CI, fails on Java that Spotless would reformat.
-7.  **Run the tests:** Make sure the full test suite passes using `./gradlew test`. If a test or check fails, check out the `main` branch and run the same command there. If it fails on `main` as well, your change did not cause it, so name the check and its message in the pull request description. If you changed the book, or a rule the book documents, see [Documentation](#documentation) too.
-8.  **Build the project:** Ensure the project builds without errors using `./gradlew build`.
-9.  **Commit your changes:** Use clear and descriptive commit messages. `git add` the files you changed or created, including new tests, then `git commit -m 'Add some feature'`.
-10. **Push to your fork:** `git push origin name-of-your-feature-or-fix`
-11. **Open a Pull Request** against the `main` branch of the original repository, with a title as described in [Pull Request Titles](#pull-request-titles).
-12. **Describe your changes** in the Pull Request description, and link the issue as described in [Linking the Issue](#linking-the-issue).
-13. Ensure the **GitHub Actions CI checks pass**. [Running CI on Your Fork](#running-ci-on-your-fork) says how to see them before you open the pull request. If the **Resolve the build's plugins** step fails with **Download failed**, a repository most likely refused CI's request. Unless your change adds a plugin or repository, or alters a version, it is unlikely to be the cause: re-run the job or, if you cannot, ask a maintainer to.
+6.  **Add a release note** for a change a user can see: a bullet in `hkj-book/src/release-history/unreleased.md`, under the heading for its area, shaped like the bullets beside it. That is what changed, in bold, then a link to the issue, then a sentence or two on what it means for a user. If someone upgrading would notice it, add it to that page's Upgrading section too. Get the facts right; the layout is tidied at release time. When `main` moves on, this file is the one most likely to conflict, so keep both sides' entries.
+7.  **Format the code:** run `./gradlew spotlessApply`, or set up the git hook under [Coding Style](#coding-style) once so that every push checks it. The build, and so CI, fails on Java that Spotless would reformat.
+8.  **Run the checks:** `./gradlew build javadoc` runs CI's main build: the tests, the coverage minimums, Spotless and the Javadoc. While you work, one module or one test class is quicker, for example `./gradlew :hkj-core:test --tests "EitherPathTest"`. If a test or check fails, check out the `main` branch and run the same command there. If it fails on `main` as well, your change did not cause it, so name the check and its message in the pull request description. If you changed the book, or a rule the book documents, see [Documentation](#documentation) too.
+9.  **Check the spelling:** `node .github/scripts/british-spelling-check.cjs` reports American spellings in prose, Javadoc and comments, as CI does before it builds. Add `--fix` to correct them. It needs Node.js, which the dev container has.
+10. **Commit your changes:** Use clear and descriptive commit messages. `git add` the files you changed or created, including new tests, then `git commit -m 'Add some feature'`.
+11. **Push to your fork:** `git push origin name-of-your-feature-or-fix`
+12. **Open a Pull Request** against the `main` branch of the original repository, with a title as described in [Pull Request Titles](#pull-request-titles).
+13. **Describe your changes** in the Pull Request description, and link the issue as described in [Linking the Issue](#linking-the-issue).
+14. Ensure the **GitHub Actions CI checks pass**. [Running CI on Your Fork](#running-ci-on-your-fork) says how to see them before you open the pull request. If the **Resolve the build's plugins** step fails with **Download failed**, a repository most likely refused CI's request. Unless your change adds a plugin or repository, or alters a version, it is unlikely to be the cause: re-run the job or, if you cannot, ask a maintainer to.
 
 ### Pull Request Titles
 
@@ -123,7 +166,7 @@ The project is organised into several modules:
 * **hkj-structured-jdk25** -- Opt-in: runs `Par` and `Scope` on JDK 25's preview `StructuredTaskScope`; the one module built with `--enable-preview`. [PREVIEW-FEATURES-GUIDE.md](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/docs/PREVIEW-FEATURES-GUIDE.md) says how to build a feature on a preview API without tying the library to one JDK
 * **plugins/hkj-gradle-plugin** -- Gradle plugin for one-line project setup
 * **plugins/hkj-maven-plugin** -- Maven plugin for automated build configuration
-* **hkj-spring** -- Spring Boot integration (autoconfigure, starter, example)
+* **hkj-spring** -- Spring Boot integration: the starter and its auto-configuration, an HTTP client, OpenAPI and Thymeleaf support, and example applications
 * **hkj-openrewrite** -- OpenRewrite recipes for automated migrations
 * **hkj-examples** -- Example projects
 * **hkj-benchmarks** -- JMH performance benchmarks
@@ -131,7 +174,7 @@ The project is organised into several modules:
 
 ## Coding Style
 
-Please follow the [**Google Java Style Guide**](https://google.github.io/styleguide/javaguide.html). Keep code simple, readable, and well-tested.
+Please follow the [**Google Java Style Guide**](https://google.github.io/styleguide/javaguide.html). Keep code simple, readable, and well-tested. Write prose, Javadoc, comments and test display names in British English, such as "behaviour" and "initialise"; step 9 of [Pull Requests](#pull-requests) checks it.
 
 [Spotless](https://github.com/diffplug/spotless) formats the Java to that style. It also rewraps Javadoc comments to fit the line length and adds the licence header to a new file. `./gradlew build` checks the formatting, so CI fails a pull request with a file Spotless would change. There are two ways to run it before you push:
 

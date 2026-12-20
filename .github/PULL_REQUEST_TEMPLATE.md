@@ -35,9 +35,14 @@ Delete this section if the pull request changes neither the book nor a rule, ref
 - [ ] Each new rule or refusal is where the chapter's guide says it lives; a generated page, such as Compiler Messages, is regenerated rather than edited
 - [ ] The readability counts this lowered are quoted here, and so is whether a war story or dialogue was used and why, or why a candidate site went without
 
+## Next issue
+
+<!-- Optional. If you would like another issue after this one, name an area that interests you, such as Effect Paths, optics, mapping, Spring, the book or performance. We suggest a next issue when we review, and this lets us choose one there. Delete this section if you would rather not say. See https://github.com/higher-kinded-j/higher-kinded-j/blob/main/CONTRIBUTING.md#tell-us-what-interests-you -->
+
 ## Checklist
 
-- [ ] `./gradlew build` passes locally; it runs the tests, the coverage checks and Spotless
+- [ ] `./gradlew build javadoc` passes locally; it runs the tests, the coverage checks, Spotless and the Javadoc
+- [ ] `node .github/scripts/british-spelling-check.cjs` passes
 - [ ] `./gradlew spotlessCheck` passes, after `./gradlew spotlessApply` or through the pre-push hook (see [Coding Style](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/CONTRIBUTING.md#coding-style))
 - [ ] New code follows its siblings (see [Matching the Code Around It](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/CONTRIBUTING.md#matching-the-code-around-it))
 - [ ] I have added tests that prove my fix is effective or that my feature works

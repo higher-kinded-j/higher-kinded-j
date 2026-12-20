@@ -10,7 +10,13 @@ documents the library for its users; [CONTRIBUTING.md](CONTRIBUTING.md#project-m
 
 ## Before you start
 
-- Take an issue only if it is unassigned or assigned to you. If someone else has it, choose another.
+- Start an issue only once it is assigned to the person you are working for. They claim a free one
+  with a comment on it, as [Claiming an Issue](CONTRIBUTING.md#claiming-an-issue) describes. If
+  someone else has it, or it is labelled `maintainer` or `ticket still in review`, choose another.
+  Wait on one labelled `deps-on-#N` until the label comes off.
+- A `good third issue` starts with a comment on the issue, not with code: the options compared, the
+  measurements with the commands that produced them, and a recommendation. Open no pull request
+  until a maintainer has replied to it.
 - Do what the issue asks, and no more. Report anything else you find in the pull request description.
 - Before writing a class, method or test, open its nearest sibling, or the model the issue names,
   and follow its shape: see [Matching the Code Around It](CONTRIBUTING.md#matching-the-code-around-it).
