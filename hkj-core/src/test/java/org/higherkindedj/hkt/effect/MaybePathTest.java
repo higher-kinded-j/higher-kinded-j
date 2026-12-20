@@ -153,6 +153,17 @@ class MaybePathTest {
     }
 
     @Test
+    @DisplayName("getOrElse() rejects a null default for Just and for Nothing")
+    void getOrElseRejectsNullDefault() {
+      assertThatNullPointerException()
+          .isThrownBy(() -> Path.just(TEST_VALUE).getOrElse(null))
+          .withMessage("other for orElse cannot be null");
+      assertThatNullPointerException()
+          .isThrownBy(() -> Path.<String>nothing().getOrElse(null))
+          .withMessage("other for orElse cannot be null");
+    }
+
+    @Test
     @DisplayName("getOrElseGet() returns value for Just without calling supplier")
     void getOrElseGetReturnsValueForJustWithoutCallingSupplier() {
       MaybePath<String> path = Path.just(TEST_VALUE);

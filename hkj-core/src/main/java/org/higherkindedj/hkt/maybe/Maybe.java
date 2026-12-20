@@ -144,11 +144,15 @@ public sealed interface Maybe<T> extends MaybeKind<T> permits Just, Nothing {
 
   /**
    * Returns the value if present (i.e., this is a {@link Just}), otherwise returns {@code other}.
-   * The {@code other} parameter must not be {@code null}.
    *
-   * @param other the non-null value to be returned if there is no value present.
-   * @return the value, if present, otherwise {@code other}. The result is guaranteed to be
-   *     non-null.
+   * <p>A {@code null} is not a fallback: {@code orElse(null)} throws. To leave the {@code Maybe}
+   * for code that takes {@code null}, use {@link #fold(Supplier, Function)}, as in {@code
+   * maybe.<@Nullable String>fold(() -> null, value -> value)}.
+   *
+   * @param other the non-null value to be returned if there is no value present. Checked even when
+   *     this is a {@link Just}, so a null fails in both cases.
+   * @return the value, if present, otherwise {@code other}. Never null.
+   * @throws NullPointerException if {@code other} is null.
    */
   T orElse(T other);
 

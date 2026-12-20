@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.*;
 import static org.higherkindedj.hkt.assertions.MaybeAssert.assertThatMaybe;
 import static org.higherkindedj.hkt.util.validation.Operation.FLAT_MAP;
 import static org.higherkindedj.hkt.util.validation.Operation.FOLD;
+import static org.higherkindedj.hkt.util.validation.Operation.OR_ELSE;
 import static org.higherkindedj.hkt.util.validation.Operation.OR_ELSE_GET;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
@@ -156,7 +157,15 @@ class MaybeTest extends MaybeTestBase {
     @DisplayName("orElse() returns default for Nothing instances")
     void orElseReturnsDefaultForNothing() {
       assertThat(nothingInstance.orElse(defaultValue)).isEqualTo(defaultValue);
-      assertThat(nothingInstance.orElse(null)).isNull();
+    }
+
+    @Test
+    @DisplayName("orElse() rejects a null other on a Just and on a Nothing")
+    void orElseRejectsNullOther() {
+      ValidationTestBuilder.create()
+          .assertFunctionNull(() -> justInstance.orElse(null), "other", OR_ELSE)
+          .assertFunctionNull(() -> nothingInstance.orElse(null), "other", OR_ELSE)
+          .execute();
     }
 
     @Test

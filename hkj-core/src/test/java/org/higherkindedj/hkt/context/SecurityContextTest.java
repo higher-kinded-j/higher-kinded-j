@@ -144,7 +144,7 @@ class SecurityContextTest {
             ScopedValue.where(SecurityContext.PRINCIPAL, testPrincipal).call(ctx::run);
 
         assertThat(result.isJust()).isTrue();
-        assertThat(result.orElse(null)).isSameAs(testPrincipal);
+        assertThat(result.get()).isSameAs(testPrincipal);
       }
 
       @Test

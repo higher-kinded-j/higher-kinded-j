@@ -88,8 +88,13 @@ public final class MaybePath<A> implements Recoverable<MaybePath<?>, Unit, A> {
   /**
    * Returns the contained value if present, otherwise returns the provided default.
    *
-   * @param defaultValue the value to return if this path is empty
-   * @return the contained value or the default
+   * <p>A {@code null} is not a default: use {@code run().fold(...)} to leave the path for code that
+   * takes {@code null}.
+   *
+   * @param defaultValue the non-null value to return if this path is empty. Checked even when the
+   *     path holds a value.
+   * @return the contained value or the default. Never null.
+   * @throws NullPointerException if {@code defaultValue} is null.
    */
   public A getOrElse(A defaultValue) {
     return value.orElse(defaultValue);

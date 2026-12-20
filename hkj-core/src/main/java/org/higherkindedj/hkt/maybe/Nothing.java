@@ -48,7 +48,7 @@ final class Nothing<T> implements Maybe<T> {
 
   @Override
   public T orElse(T other) {
-    return other;
+    return Validation.function().require(other, "other", OR_ELSE);
   }
 
   @Override

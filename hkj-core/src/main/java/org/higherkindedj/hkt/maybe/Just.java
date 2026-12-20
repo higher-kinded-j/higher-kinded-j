@@ -4,6 +4,7 @@ package org.higherkindedj.hkt.maybe;
 
 import static org.higherkindedj.hkt.util.validation.Operation.FLAT_MAP;
 import static org.higherkindedj.hkt.util.validation.Operation.MAP;
+import static org.higherkindedj.hkt.util.validation.Operation.OR_ELSE;
 
 import java.util.function.Function;
 import java.util.function.Supplier;
@@ -37,6 +38,7 @@ record Just<T>(T value) implements Maybe<T> {
 
   @Override
   public T orElse(T other) {
+    Validation.function().require(other, "other", OR_ELSE);
     return value;
   }
 
