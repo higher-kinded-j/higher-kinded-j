@@ -5,7 +5,6 @@ package org.higherkindedj.hkt.reader_t;
 import static org.higherkindedj.hkt.reader_t.ReaderTKindHelper.READER_T;
 import static org.higherkindedj.hkt.util.validation.Operation.*;
 
-import java.util.Objects;
 import java.util.function.Function;
 import org.higherkindedj.hkt.Applicative;
 import org.higherkindedj.hkt.Kind;
@@ -102,17 +101,8 @@ public class ReaderTMonad<F extends WitnessArity<TypeArity.Unary>, R_ENV>
     ReaderT<F, R_ENV, ? extends Function<A, B>> ffT = READER_T.narrow(ff);
     ReaderT<F, R_ENV, A> faT = READER_T.narrow(fa);
 
-    Applicative<F> outerApplicative = this.outerMonad;
-
-    Function<R_ENV, Kind<F, B>> newRun =
-        r -> {
-          Kind<F, ? extends Function<A, B>> funcKind = ffT.run().apply(r);
-          Kind<F, A> valKind = faT.run().apply(r);
-          return outerApplicative.ap(
-              outerApplicative.map(ReaderTMonad::<A, B>nonNullResult, funcKind), valKind);
-        };
-
-    ReaderT<F, R_ENV, B> resultReaderT = new ReaderT<>(newRun);
+    ReaderT<F, R_ENV, B> resultReaderT =
+        new ReaderT<>(new ReaderTStep.Applied<>(outerMonad, ffT.run(), faT.run()));
     return READER_T.widen(resultReaderT);
   }
 
@@ -142,14 +132,8 @@ public class ReaderTMonad<F extends WitnessArity<TypeArity.Unary>, R_ENV>
 
     ReaderT<F, R_ENV, A> faT = READER_T.narrow(fa);
 
-    Function<R_ENV, Kind<F, B>> newRun =
-        r -> {
-          Kind<F, A> kindA = faT.run().apply(r);
-          return outerMonad.<A, B>map(
-              a -> Objects.requireNonNull(f.apply(a), "f must not return null"), kindA);
-        };
-
-    ReaderT<F, R_ENV, B> resultReaderT = new ReaderT<>(newRun);
+    ReaderT<F, R_ENV, B> resultReaderT =
+        new ReaderT<>(new ReaderTStep.Mapped<>(outerMonad, faT.run(), f));
     return READER_T.widen(resultReaderT);
   }
 
@@ -186,26 +170,8 @@ public class ReaderTMonad<F extends WitnessArity<TypeArity.Unary>, R_ENV>
 
     ReaderT<F, R_ENV, A> maT = READER_T.narrow(ma);
 
-    Function<R_ENV, Kind<F, B>> newRun =
-        r -> {
-          Kind<F, A> kindA = maT.run().apply(r);
-
-          Function<A, Kind<F, B>> functionForOuterFlatMap =
-              a -> {
-                Kind<ReaderTKind.Witness<F, R_ENV>, B> resultReaderTKind = f.apply(a);
-                Validation.function().requireNonNullResult(resultReaderTKind, "f", FLAT_MAP);
-                ReaderT<F, R_ENV, B> nextReaderT = READER_T.narrow(resultReaderTKind);
-                return nextReaderT.run().apply(r);
-              };
-          return outerMonad.flatMap(functionForOuterFlatMap, kindA);
-        };
-
-    ReaderT<F, R_ENV, B> resultReaderT = new ReaderT<>(newRun);
+    ReaderT<F, R_ENV, B> resultReaderT =
+        new ReaderT<>(new ReaderTStep.FlatMapped<>(outerMonad, maT.run(), f));
     return READER_T.widen(resultReaderT);
-  }
-
-  /** Wraps a function so a null result fails, as the transformer's value is never null. */
-  private static <A, B> Function<A, B> nonNullResult(Function<A, B> function) {
-    return a -> Objects.requireNonNull(function.apply(a), "f must not return null");
   }
 }

@@ -58,6 +58,9 @@ public class ReaderTMonadReader<F extends WitnessArity<TypeArity.Unary>, R_ENV>
    * computation {@code ma}. This is equivalent to {@code ReaderT(r ->
    * narrow(ma).run().apply(f.apply(r)))}.
    *
+   * <p>Unlike {@code map}, {@code flatMap} and {@code ap}, {@code local} nests: running a long loop
+   * of it nests one call per step, and can overflow the stack.
+   *
    * @param f The function to modify the environment. Must not be null.
    * @param ma The computation to run in the modified environment. Must not be null.
    * @param <A> The result type of the computation.

@@ -26,6 +26,17 @@ import org.higherkindedj.hkt.util.validation.Validation;
  * ReaderTKind.Witness<F, R>} serves as the witness for a ReaderT with a fixed outer monad witness
  * {@code F} and a fixed environment type {@code R}.
  *
+ * <p>A chain built with {@link ReaderTMonad}'s {@code map}, {@code flatMap} and {@code ap}, and
+ * with {@link #mapT}, runs in one loop when {@code run().apply(env)} is called, so a chain of any
+ * length does not overflow the stack. Each run function in it is called when, and as often as, a
+ * nested call would call it, and {@code ap} runs its function side before its argument side. A run
+ * function you write yourself is a plain step: the loop calls it as it is.
+ *
+ * <p>Two shapes still nest one call per step, and can overflow the stack: a long loop of {@link
+ * ReaderTMonadReader#local}, or of {@code ConfigContext.local}; and a {@code flatMap} function that
+ * itself builds the rest of a long chain, when the outer monad's {@code flatMap} calls it at once,
+ * as {@code Id}'s does. Over {@code IO} the second runs at any length.
+ *
  * @param <F> The witness type of the outer monad (e.g., {@code OptionalKind.Witness}, {@code
  *     IOKind.Witness}). This represents the type constructor of the underlying monad.
  * @param <R_ENV> The type of the read-only environment.
@@ -164,7 +175,7 @@ public record ReaderT<F extends WitnessArity<TypeArity.Unary>, R_ENV, A>(
   public <G extends WitnessArity<TypeArity.Unary>> ReaderT<G, R_ENV, A> mapT(
       Function<Kind<F, A>, Kind<G, A>> f) {
     Validation.function().require(f, "f", MAP_T);
-    return ReaderT.of(env -> f.apply(this.run().apply(env)));
+    return new ReaderT<>(new ReaderTStep.Transformed<>(run, f));
   }
 
   /**
