@@ -4,6 +4,7 @@ package org.higherkindedj.optics.focus;
 
 import java.util.List;
 import java.util.Objects;
+import java.util.function.Function;
 import org.higherkindedj.optics.Affine;
 import org.higherkindedj.optics.Iso;
 import org.higherkindedj.optics.Lens;
@@ -38,6 +39,11 @@ record LensFocusPath<S extends @Nullable Object, A extends @Nullable Object>(
   @Override
   public S set(A value, S source) {
     return lens.set(value, source);
+  }
+
+  @Override
+  public S modify(Function<A, A> f, S source) {
+    return lens.modify(f, source);
   }
 
   // ===== Composition Methods =====

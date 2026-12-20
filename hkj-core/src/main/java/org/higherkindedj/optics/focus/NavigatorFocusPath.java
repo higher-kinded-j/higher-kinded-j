@@ -98,7 +98,7 @@ public abstract non-sealed class NavigatorFocusPath<
 
   @Override
   public final S modify(Function<A, A> f, S source) {
-    return lens.set(f.apply(lens.get(source)), source);
+    return lens.modify(f, source);
   }
 
   @Override
