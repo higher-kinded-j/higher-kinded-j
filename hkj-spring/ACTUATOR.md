@@ -274,6 +274,41 @@ Monitors the health of the async thread pool executor used by CompletableFutureP
 - **queueCapacity**: Maximum queue size
 - **queueRemainingCapacity**: Available queue slots
 
+### HkjCircuitBreakerHealthIndicator
+
+Reports every `CircuitBreaker` bean in the application, under its bean name. It registers only when the application defines at least one.
+
+#### Health Statuses
+
+| Status | Condition |
+|--------|-----------|
+| `UP` | No breaker is open; a half-open breaker is letting a trial call through |
+| `UP`, or the configured status | A breaker is open |
+
+An open breaker is guarding against a dependency that is failing, which restarting or removing this instance would not mend. Spring Boot answers both `DOWN` and `OUT_OF_SERVICE` with a 503, so by default an open breaker leaves the indicator `UP` and shows only in the details. Set `hkj.actuator.circuit-breaker-open-status` to `OUT_OF_SERVICE` or `DOWN` to fail the health check while a breaker is open.
+
+#### Health Response
+
+```json
+{
+  "status": "UP",
+  "components": {
+    "hkjCircuitBreaker": {
+      "status": "UP",
+      "details": {
+        "paymentsBreaker": {
+          "status": "OPEN",
+          "successfulCalls": 120,
+          "failedCalls": 5,
+          "rejectedCalls": 17,
+          "lastStateChange": "2026-12-06T10:15:30Z"
+        }
+      }
+    }
+  }
+}
+```
+
 ## Configuration
 
 ### Complete Configuration Options
@@ -294,12 +329,15 @@ hkj:
   # Actuator integration
   actuator:
     metrics-enabled: true
+    circuit-breaker-open-status: UP   # Health status while a breaker is open
 
 # Spring Boot Actuator
 management:
   health:
     hkj-async:
       enabled: true   # Requires a user-defined "hkjAsyncExecutor" bean
+    hkj-circuit-breakers:
+      enabled: true   # Registers only when there is a CircuitBreaker bean
   endpoints:
     web:
       exposure:

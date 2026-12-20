@@ -1276,11 +1276,14 @@ Track functional programming patterns in production with built-in Actuator integ
 hkj:
   actuator:
     metrics-enabled: true               # Enable metrics tracking (default: true)
+    circuit-breaker-open-status: UP     # Health status while a breaker is open (default: UP)
 
 management:
   health:
     hkj-async:
       enabled: true                     # Async executor health indicator (default: true)
+    hkj-circuit-breakers:
+      enabled: true                     # Circuit breaker health indicator (default: true)
   endpoints:
     web:
       exposure:
@@ -1288,6 +1291,8 @@ management:
 ```
 
 The `hkj-async` health indicator only registers when your application defines an `Executor` bean named `hkjAsyncExecutor` (see [Async Executor Configuration](#async-executor-configuration)); without that bean there is nothing to monitor. Any `Executor` is accepted: a `ThreadPoolTaskExecutor` reports full pool statistics, while other types (e.g. a virtual-thread executor) report `UP` with a `type` detail (or `DOWN` if shut down).
+
+The `hkj-circuit-breakers` indicator registers when your application defines a `CircuitBreaker` bean. It lists each breaker under its bean name, with its status and its call counts. An open breaker leaves the indicator `UP`. The breaker is guarding against a dependency that is failing, and Spring Boot answers both `DOWN` and `OUT_OF_SERVICE` with a 503, which would take this instance out of service too. To report an open breaker as another status, set `hkj.actuator.circuit-breaker-open-status`.
 
 ### Available Metrics
 
@@ -1300,6 +1305,7 @@ The starter automatically tracks:
 - **EffectBoundary metrics:** Free-program execution counts and durations (via `ObservableEffectBoundary`)
 - **Thread pool health:** Active threads, queue size, saturation (requires a `hkjAsyncExecutor` bean)
 - **Resilience metrics:** Each `CircuitBreaker` bean's state and calls by outcome, and each `Bulkhead` bean's active calls and free permits, tagged with the bean's name
+- **Circuit breaker health:** Each breaker's status and call counts (requires a `CircuitBreaker` bean)
 
 ### Custom HKJ Endpoint
 

@@ -3,11 +3,13 @@
 package org.higherkindedj.spring.autoconfigure;
 
 import io.micrometer.core.instrument.MeterRegistry;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.Executor;
 import org.higherkindedj.hkt.resilience.Bulkhead;
 import org.higherkindedj.hkt.resilience.CircuitBreaker;
 import org.higherkindedj.spring.actuator.HkjAsyncHealthIndicator;
+import org.higherkindedj.spring.actuator.HkjCircuitBreakerHealthIndicator;
 import org.higherkindedj.spring.actuator.HkjMetricsEndpoint;
 import org.higherkindedj.spring.actuator.HkjMetricsService;
 import org.higherkindedj.spring.actuator.HkjResilienceMetrics;
@@ -21,6 +23,7 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.health.contributor.HealthIndicator;
+import org.springframework.boot.health.contributor.Status;
 import org.springframework.context.annotation.Bean;
 
 /**
@@ -42,6 +45,7 @@ import org.springframework.context.annotation.Bean;
  *   <li>{@link HkjAsyncHealthIndicator} - Health indicator for async executor
  *   <li>{@link HkjVirtualThreadHealthIndicator} - Health indicator for virtual threads
  *   <li>{@link HkjResilienceMetrics} - Micrometer meters for each circuit breaker and bulkhead bean
+ *   <li>{@link HkjCircuitBreakerHealthIndicator} - Health indicator for each circuit breaker bean
  * </ul>
  *
  * <p>Configuration properties:
@@ -52,6 +56,10 @@ import org.springframework.context.annotation.Bean;
  *   <li>management.health.hkj-async.enabled - Enable/disable health indicator (default: true)
  *   <li>management.health.hkj-virtual-threads.enabled - Enable/disable virtual thread health
  *       (default: true)
+ *   <li>management.health.hkj-circuit-breakers.enabled - Enable/disable circuit breaker health
+ *       (default: true)
+ *   <li>hkj.actuator.circuit-breaker-open-status - Health status while a breaker is open (default:
+ *       UP)
  * </ul>
  */
 @AutoConfiguration(after = HkjAutoConfiguration.class)
@@ -161,5 +169,32 @@ public class HkjActuatorAutoConfiguration {
   public HkjResilienceMetrics hkjResilienceMetrics(
       Map<String, CircuitBreaker> breakers, Map<String, Bulkhead> bulkheads) {
     return new HkjResilienceMetrics(breakers, bulkheads);
+  }
+
+  /**
+   * Creates the circuit breaker health indicator.
+   *
+   * <p>Reports each {@link CircuitBreaker} bean under its bean name. An open breaker leaves the
+   * indicator {@code UP} unless {@code hkj.actuator.circuit-breaker-open-status} names another
+   * status.
+   *
+   * <p>Enabled by default when the application has a circuit breaker bean. Disable with: {@code
+   * management.health.hkj-circuit-breakers.enabled=false}
+   *
+   * @param breakers the application's circuit breakers by bean name
+   * @param properties the HKJ configuration properties
+   * @return the circuit breaker health indicator
+   */
+  @Bean(name = "hkjCircuitBreakerHealthIndicator")
+  @ConditionalOnBean(CircuitBreaker.class)
+  @ConditionalOnProperty(
+      name = "management.health.hkj-circuit-breakers.enabled",
+      havingValue = "true",
+      matchIfMissing = true)
+  public HkjCircuitBreakerHealthIndicator hkjCircuitBreakerHealthIndicator(
+      Map<String, CircuitBreaker> breakers, HkjProperties properties) {
+    String openStatus = properties.getActuator().getCircuitBreakerOpenStatus();
+    return new HkjCircuitBreakerHealthIndicator(
+        breakers, new Status(openStatus.toUpperCase(Locale.ROOT)));
   }
 }
