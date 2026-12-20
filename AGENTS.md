@@ -10,11 +10,11 @@ documents the library for its users; [CONTRIBUTING.md](CONTRIBUTING.md#project-m
 
 ## Before you start
 
-- Start an issue only once it is assigned to the person you are working for, and never open a pull
-  request for one that is not: two contributors have more than once raced each other to the same
-  fix. The person you work for claims a free issue with a comment on it, as
-  [Claiming an Issue](CONTRIBUTING.md#claiming-an-issue) describes. If someone else has it, has
-  asked for it in a comment not yet answered, or it is labelled `maintainer` or
+- Start an issue only once the person you are working for has claimed it with a comment, and never
+  open a pull request for one that someone else claimed first: two contributors have more than once
+  raced each other to the same fix. The first claim on a free issue takes it, with no need to wait
+  for an assignment, as [Claiming an Issue](CONTRIBUTING.md#claiming-an-issue) describes. If someone
+  else has claimed it, in a comment or by assignment, or it is labelled `maintainer` or
   `ticket still in review`, choose another. Wait on one labelled `deps-on-#N` until the label
   comes off.
 - Line numbers in an issue refer to the commit it names. If the code has moved since, find the

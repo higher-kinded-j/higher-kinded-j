@@ -31,7 +31,7 @@ Three labels mark issues written for people new to the project. Each is a step u
 | [`good second issue`](https://github.com/higher-kinded-j/higher-kinded-j/issues?q=is%3Aissue+is%3Aopen+no%3Aassignee+label%3A%22good+second+issue%22) | Adapt the model where it does not quite fit | The steps, the model, the traps to watch for, and each judgement call, with our answer or the option we recommend | One module, about five files |
 | [`good third issue`](https://github.com/higher-kinded-j/higher-kinded-j/issues?q=is%3Aissue+is%3Aopen+no%3Aassignee+label%3A%22good+third+issue%22) | Weigh a design, then build the option we agree on | The decisions, the options, what to judge them by and how to measure them, but not the answer | Up to two modules, about ten files |
 
-Each label links to its open issues that nobody has taken yet. One labelled `deps-on-#N` waits for another issue first, as [Claiming an Issue](#claiming-an-issue) explains. Every issue on the ladder has a **Done when** list: when each item on it holds, the work is ready for a pull request. Whichever you choose, claim it first. If none of the free issues appeals, tell us what would, as [Tell Us What Interests You](#tell-us-what-interests-you) describes.
+Each label links to its open issues that are not yet assigned; read the comments on one before you claim it, since someone may have claimed it already. One labelled `deps-on-#N` waits for another issue first, as [Claiming an Issue](#claiming-an-issue) explains. Every issue on the ladder has a **Done when** list: when each item on it holds, the work is ready for a pull request. Whichever you choose, claim it first. If none of the free issues appeals, tell us what would, as [Tell Us What Interests You](#tell-us-what-interests-you) describes.
 
 * **A first issue** is where you get to know the build, the checks and how we review. The issue gives every step, so it asks for Java and Git, not a background in functional programming.
 * **A second issue** asks you to adapt a pattern rather than copy it. The issue names the build rules your change will meet, such as warnings treated as errors, and the architecture tests that say which packages may use which.
@@ -41,14 +41,13 @@ Start on the first rung, whatever your experience elsewhere: it is where you lea
 
 ### Claiming an Issue
 
-**Claim an issue before you start work on it, and wait until it is assigned to you.** More than once, two people have worked on the same issue at the same time and opened rival pull requests, so that one of them spent the effort for nothing. A comment and an assignment prevent that.
+**Claim an issue with a comment before you start work on it.** More than once, two people have worked on the same issue at the same time and opened rival pull requests, so that one of them spent the effort for nothing. A claim on the issue prevents that.
 
-To claim an issue, comment on it to say you would like to take it. We assign it to you, often with a pointer or two, and from then on it is yours: nobody else is given it while you work on it. If you have had no reply after a few days, mention it again on the issue. If you reported the issue yourself, with the **Bug Report** or **Documentation Problem** form, and ticked its box to fix it, that is your claim: start once we reply and assign it. A small fix with no issue, such as a typo, can go straight to a pull request.
+To claim an issue, comment on it to say you would like to take it. The first claim on a free issue takes it, and you can start straight away: there is no need to wait for us. We assign it to you when we next look, often with a pointer or two, and from then on nobody else is given it while you work on it. If you reported the issue yourself, with the **Bug Report** or **Documentation Problem** form, and ticked its box to fix it, that tick is your claim. A small fix with no issue, such as a typo, can go straight to a pull request.
 
 Leave an issue alone when it is:
 
-* assigned to someone else, even if it looks idle (ask on the issue instead, and we will check with them);
-* already asked for in a comment that we have not answered yet;
+* claimed by someone else, in a comment or by assignment, even if it looks idle (ask on the issue instead, and we will check with them);
 * labelled `ticket still in review`: we are still deciding what it should ask for;
 * labelled `maintainer`: it is work for the maintainers, and needs knowledge of the project's internals that the issue does not give.
 
@@ -83,7 +82,7 @@ When we approve a pull request, we suggest a next issue, on the same rung or the
 
 Working with an AI coding agent? [AGENTS.md](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/AGENTS.md) points it to what this file asks, and to the project's skills; we keep the two in step.
 
-1.  **Claim the issue,** and wait until it is assigned to you, as [Claiming an Issue](#claiming-an-issue) describes.
+1.  **Claim the issue** with a comment on it, as [Claiming an Issue](#claiming-an-issue) describes. You can start as soon as you have.
 2.  **Fork the repository** on GitHub.
 3.  **Clone your fork** locally: `git clone https://github.com/<your-username>/higher-kinded-j.git`. Then set up JDK 25 as [Development Setup](#development-setup) describes, or skip both by opening your fork in a GitHub Codespace.
 4.  **Create a new branch** for your changes: `git checkout -b name-of-your-feature-or-fix`
