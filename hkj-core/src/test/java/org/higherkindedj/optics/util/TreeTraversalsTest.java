@@ -265,6 +265,121 @@ class TreeTraversalsTest {
   }
 
   @Nested
+  @DisplayName("transform")
+  class Transform {
+
+    /** Appends the names of a node's children, as they are when the node is rewritten. */
+    private static Category absorb(Category category) {
+      return new Category(
+          category.name() + String.join("", names(category.children())), category.children());
+    }
+
+    @Test
+    @DisplayName("gives the function each node holding its rewritten children")
+    void givesEachNodeItsRewrittenChildren() {
+      Category result = TreeTraversals.transform(CHILDREN, Transform::absorb, TREE);
+
+      assertThat(names(Traversals.getAll(NODES, result)))
+          .containsExactly("abdecf", "bde", "d", "e", "cf", "f");
+    }
+
+    @Test
+    @DisplayName("keeps what the function does to a node's children, where nested replaces it")
+    void keepsTheChildrenTheFunctionReturns() {
+      Function<Category, Category> dropLeaves =
+          category ->
+              new Category(
+                  category.name(),
+                  category.children().stream().filter(kid -> !kid.children().isEmpty()).toList());
+
+      assertThat(TreeTraversals.transform(CHILDREN, dropLeaves, TREE))
+          .isEqualTo(Category.leaf("a"));
+      assertThat(Traversals.modify(NODES, dropLeaves, TREE)).isEqualTo(TREE);
+    }
+
+    @Test
+    @DisplayName("returns an equal tree for a function that returns each node")
+    void returnsAnEqualTreeForIdentity() {
+      assertThat(TreeTraversals.transform(CHILDREN, Function.identity(), TREE)).isEqualTo(TREE);
+    }
+
+    @Test
+    @DisplayName("calls the function once for a tree of one node")
+    void rewritesASingleNode() {
+      assertThat(TreeTraversals.transform(CHILDREN, Transform::absorb, Category.leaf("x")))
+          .isEqualTo(Category.leaf("x"));
+    }
+
+    @Test
+    @DisplayName("hands the function an unmodifiable list of children")
+    void handsTheFunctionUnmodifiableChildren() {
+      assertThatThrownBy(
+              () ->
+                  TreeTraversals.transform(
+                      CHILDREN,
+                      category -> {
+                        category.children().add(Category.leaf("x"));
+                        return category;
+                      },
+                      TREE))
+          .isInstanceOf(UnsupportedOperationException.class);
+    }
+
+    @Test
+    @DisplayName("rewrites a tree fifty thousand levels deep")
+    void rewritesADeepTree() {
+      Category chain = Category.leaf("0");
+      for (int level = 1; level < 50_000; level++) {
+        chain = Category.of(String.valueOf(level), chain);
+      }
+
+      Category counted =
+          TreeTraversals.transform(
+              CHILDREN,
+              category ->
+                  new Category(
+                      category.children().isEmpty()
+                          ? "1"
+                          : String.valueOf(
+                              Integer.parseInt(category.children().getFirst().name()) + 1),
+                      category.children()),
+              chain);
+
+      assertThat(counted.name()).isEqualTo("50000");
+    }
+
+    @Test
+    @DisplayName("rejects a function that returns null")
+    void rejectsAFunctionThatReturnsNull() {
+      assertThatNullPointerException()
+          .isThrownBy(() -> TreeTraversals.transform(CHILDREN, category -> null, TREE))
+          .withMessage("f must not return null");
+    }
+
+    @Test
+    @DisplayName("rejects a lens that returns null")
+    void rejectsALensThatReturnsNull() {
+      Lens<Category, List<Category>> nulls =
+          Lens.of(category -> null, (category, kids) -> category);
+
+      assertThatNullPointerException()
+          .isThrownBy(() -> TreeTraversals.transform(nulls, Function.identity(), TREE))
+          .withMessage("children must not return null");
+    }
+
+    @Test
+    @DisplayName("rejects a null lens and a null function")
+    void rejectsNullArguments() {
+      assertThatNullPointerException()
+          .isThrownBy(() -> TreeTraversals.transform(null, Function.identity(), TREE))
+          .withMessage("children must not be null");
+      assertThatNullPointerException()
+          .isThrownBy(() -> TreeTraversals.transform(CHILDREN, null, TREE))
+          .withMessage("f must not be null");
+    }
+  }
+
+  @Nested
   @DisplayName("rows")
   class FlatRows {
 
