@@ -15,7 +15,7 @@ whose reader needs it.
 |---|---|---|
 | Ship | `ch_intro`, `quickstart`, `effect_path_overview`, `path_either`, `path_validation`, `forpath_comprehension` and its pages, `path_vtask`, `path_vresult` | Reads in order, then stops and writes a service method with typed errors. |
 | On demand | Four groups, each under its first page: the other Path types (`path_types`), composition (`composition`, with `migration_cookbook` and `patterns`), Optics Integration (`focus_integration`), and Advanced Paths (`advanced_topics`, with `advanced_effects`, the contexts, the effect handlers and `resilience/`) | Reads one page when a task needs it. |
-| Look it up | `capabilities`, `conversions`, `compiler_errors`, `production_readiness` | Arrives holding a question or a compiler message. |
+| Look it up | Look It Up (`look_it_up`) and its pages: `capabilities`, `conversions`, `compiler_errors`, `production_readiness` | Arrives holding a question or a compiler message. |
 
 `SUMMARY.md` holds the order, and the chapter intro's Chapter Contents lists the lanes. The Ship
 pages sit directly under the chapter, so the sidebar shows the lane first.

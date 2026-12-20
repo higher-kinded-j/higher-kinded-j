@@ -1,4 +1,4 @@
-# Migration Cookbook
+# Coming from `try`/`catch`, `Optional` and `CompletableFuture`
 
 You have imperative Java code that works. You want to make it more composable, more testable, and more explicit about failure modes. This cookbook provides pattern-by-pattern translations from common imperative idioms to their Effect Path equivalents.
 
@@ -360,11 +360,11 @@ The lens extracts and updates the postcode within the same `via` block, so the u
 ~~~admonish tip title="See Also"
 - [Cheat Sheet](../cheatsheet.md) - One-page operator reference for all Path types
 - [Path Types](path_types.md) - Detailed reference for when to use each Path type
-- [Patterns and Recipes](patterns.md) - More real-world patterns and composition strategies
+- [Cookbook](patterns.md) - More real-world patterns and composition strategies
 - [Stack Archetypes](../transformers/archetypes.md) - Named patterns for common enterprise problems
 ~~~
 
 ---
 
 **Previous:** [Composition Patterns](composition.md)
-**Next:** [Patterns and Recipes](patterns.md)
+**Next:** [Cookbook](patterns.md)

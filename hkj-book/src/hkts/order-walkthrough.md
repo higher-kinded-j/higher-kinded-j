@@ -252,7 +252,7 @@ The pyramid of doom we started with was not a failure of Java. It was a failure 
 ~~~admonish tip title="See Also"
 - [Effect Path Overview](../effect/effect_path_overview.md) - The railway model and core operations
 - [Path Types](../effect/path_types.md) - Complete reference for all Path types
-- [Patterns and Recipes](../effect/patterns.md) - More real-world patterns
+- [Cookbook](../effect/patterns.md) - More real-world patterns
 - [Focus DSL](../optics/focus_dsl.md) - Composable data navigation
 - [Monad](../functional/monad.md) - The type class powering `via` and `flatMap`
 ~~~

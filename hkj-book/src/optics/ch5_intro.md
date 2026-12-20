@@ -30,7 +30,7 @@ Four optics of three different kinds compose into one value, and that value is r
 4. [Plan Introspection and Guardrails](optic_batching_guardrails.md): See and bound a batch before it runs
 5. [Auditing Complex Data](auditing_complex_data_example.md): An audit trail of every change
 
-[Capstone: Effects Meet Optics](../effect/capstone_focus_effect.md) combines optics with [Effect Paths](../glossary/effect-paths.md#effect-path) in a single pipeline.
+[Worked Example: Effects Meet Optics](../effect/capstone_focus_effect.md) combines optics with [Effect Paths](../glossary/effect-paths.md#effect-path) in a single pipeline.
 
 ---
 

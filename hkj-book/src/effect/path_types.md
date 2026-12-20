@@ -268,7 +268,7 @@ messages, `TryPath` to `EitherPath` when you want typed errors). The
 ~~~admonish tip title="See Also"
 - [Composition Patterns](composition.md) - Combining and sequencing Path operations
 - [Type Conversions](conversions.md) - Converting between Path types
-- [Patterns and Recipes](patterns.md) - Common usage patterns
+- [Cookbook](patterns.md) - Common usage patterns
 ~~~
 
 ---

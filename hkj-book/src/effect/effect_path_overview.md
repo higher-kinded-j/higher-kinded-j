@@ -1,4 +1,4 @@
-# Core Paths
+# The Railway
 
 ## _Effect Path Overview_
 
@@ -20,7 +20,7 @@ code reviewing a poorly implemented service layer.
 ~~~
 
 ~~~admonish tip title="Coming from imperative Java?"
-Start with the [Migration Cookbook](migration_cookbook.md): side-by-side translations of `try/catch`, nullable lookups, `CompletableFuture`, and validation patterns you already know.
+Start with [Coming from try/catch, Optional and CompletableFuture](migration_cookbook.md): side-by-side translations of `try/catch`, nullable lookups, `CompletableFuture`, and validation patterns you already know.
 ~~~
 
 ---
@@ -592,7 +592,7 @@ Try<String> safe = ioPath.runSafe();    // execute, exceptions captured
 | `mapError(f)` | Transform the error, stay on failure track | Relabel the delay announcement |
 | `run()`, `unsafeRun()` | Exit the railway: `run()` unwraps the result, `unsafeRun()` runs a deferred Path | Arrive at destination |
 
-Continue to the [Migration Cookbook](migration_cookbook.md) for side-by-side
+Continue to [Coming from try/catch, Optional and CompletableFuture](migration_cookbook.md) for side-by-side
 translations from imperative Java to Effect Path. The capability hierarchy
 that powers `via`, `recover`, `mapError` and the rest is documented in
 [Capability Interfaces](capabilities.md) under the Reference section.

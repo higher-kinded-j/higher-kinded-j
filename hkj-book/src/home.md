@@ -399,7 +399,7 @@ Twenty-one Path types share one vocabulary. Most applications start with `Either
 | `VTaskPath<A>` | Virtual thread-based concurrency with Par combinators |
 | `VStreamPath<A>` | Lazy pull-based streaming of effectful elements |
 
-Each Path wraps its underlying effect and shares the railway vocabulary its effect supports, from `map` and `via` to recovery and the bridge to the Focus DSL. See [Core Paths](effect/effect_path_overview.md) for the railway model behind them.
+Each Path wraps its underlying effect and shares the railway vocabulary its effect supports, from `map` and `via` to recovery and the bridge to the Focus DSL. See [The Railway](effect/effect_path_overview.md) for the railway model behind them.
 ~~~
 
 ---
@@ -446,18 +446,18 @@ If you want working code immediately, start with the **[Quickstart](quickstart.m
 **Ship**, read in order:
 
 1. **[Quickstart](effect/quickstart.md):** Three runnable examples showing MaybePath, EitherPath, and ForPath
-2. **[Core Paths](effect/effect_path_overview.md):** The railway model. Then EitherPath, ValidationPath, ForPath comprehensions, VTaskPath and VResultPath, each its own page, read in order
+2. **[The Railway](effect/effect_path_overview.md):** The railway model. Then EitherPath, ValidationPath, ForPath comprehensions, VTaskPath and VResultPath, each its own page, read in order
 
 **On demand**, when a task calls for it:
 
 3. **[Path Types Overview](effect/path_types.md):** Choosing a Path type, and a page for each of the others
-4. **[Composition Patterns](effect/composition.md):** Combining steps, the Migration Cookbook, and Patterns and Recipes
-5. **[Optics Integration](effect/focus_integration.md):** Bridging Effect Paths with the Focus DSL
+4. **[Composition Patterns](effect/composition.md):** Combining steps, Coming from try/catch, and the Cookbook
+5. **[Effects with Optics](effect/focus_integration.md):** Bridging Effect Paths with the Focus DSL
 6. **[Advanced Paths](effect/advanced_topics.md):** Advanced effects, contexts, effect handlers and resilience
 
 **Look it up**, when you hold a question:
 
-7. **[Reference](effect/capabilities.md):** Capability type classes, type conversions, compiler errors, and production readiness
+7. **[Look It Up](effect/look_it_up.md):** Capability type classes, type conversions, compiler errors, and production readiness
 ~~~
 
 ~~~admonish note title="Optics" collapsible=true

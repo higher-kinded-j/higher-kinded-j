@@ -1,4 +1,4 @@
-# Patterns and Recipes
+# Cookbook
 
 > *"When the going gets weird, the weird turn professional."*
 >
@@ -829,5 +829,5 @@ Writer patterns.
 
 ---
 
-**Previous:** [Migration Cookbook](migration_cookbook.md)
-**Next:** [Optics Integration](focus_integration.md)
+**Previous:** [Coming from try/catch, Optional and CompletableFuture](migration_cookbook.md)
+**Next:** [Effects with Optics](focus_integration.md)

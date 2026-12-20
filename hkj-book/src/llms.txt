@@ -126,8 +126,8 @@ userService.findById(userId)           // EitherPath<Error, User>
 
 - [Effect Path API](https://higher-kinded-j.github.io/latest/effect/ch_intro.md): why Path types, and a map of the chapter
 - [Effect Path Quickstart](https://higher-kinded-j.github.io/latest/effect/quickstart.md): `MaybePath`, `EitherPath` and `ForPath` in three short examples
-- [Core Paths Overview](https://higher-kinded-j.github.io/latest/effect/effect_path_overview.md): the problem Path types solve, and the railway model
-- [Migration Cookbook](https://higher-kinded-j.github.io/latest/effect/migration_cookbook.md): `try/catch`, nullable lookups, `CompletableFuture` and validation, translated recipe by recipe
+- [The Railway](https://higher-kinded-j.github.io/latest/effect/effect_path_overview.md): the problem Path types solve, and the railway model
+- [Coming from try/catch, Optional and CompletableFuture](https://higher-kinded-j.github.io/latest/effect/migration_cookbook.md): `try/catch`, nullable lookups, `CompletableFuture` and validation, translated recipe by recipe
 - [Path Types Overview](https://higher-kinded-j.github.io/latest/effect/path_types.md): choosing a Path type
 - [EitherPath](https://higher-kinded-j.github.io/latest/effect/path_either.md), [MaybePath](https://higher-kinded-j.github.io/latest/effect/path_maybe.md), [TryPath](https://higher-kinded-j.github.io/latest/effect/path_try.md): the everyday Path types, one page each
 - [ValidationPath](https://higher-kinded-j.github.io/latest/effect/path_validation.md): accumulating every error

@@ -858,7 +858,7 @@ public EitherPath<HttpError, UserDto> getUser(String id) {
 | OptionalPath | EitherPath | `toEitherPath(error)`, `toEitherPath(errorSupplier)` | Empty → Left |
 | Any Kind | GenericPath | `Path.generic(kind, monad)` | Universal wrapper |
 
-Continue to [Patterns and Recipes](patterns.md) for real-world usage patterns.
+Continue to [Cookbook](patterns.md) for real-world usage patterns.
 
 ~~~admonish tip title="See Also"
 - [Natural Transformation](../functional/natural_transformation.md) - The concept behind converting between type constructors
@@ -866,5 +866,5 @@ Continue to [Patterns and Recipes](patterns.md) for real-world usage patterns.
 
 ---
 
-**Previous:** [Reference](capabilities.md)
+**Previous:** [Capability Interfaces](capabilities.md)
 **Next:** [Common Compiler Errors](compiler_errors.md)
