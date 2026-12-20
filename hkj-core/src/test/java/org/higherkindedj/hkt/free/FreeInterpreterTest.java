@@ -8,20 +8,39 @@ import static org.higherkindedj.hkt.assertions.EitherAssert.assertThatEither;
 import static org.higherkindedj.hkt.assertions.EitherOrBothAssert.assertThatEitherOrBoth;
 import static org.higherkindedj.hkt.assertions.TryAssert.assertThatTry;
 import static org.higherkindedj.hkt.assertions.WriterAssert.assertThatWriter;
+import static org.higherkindedj.hkt.context.ContextKindHelper.CONTEXT;
 import static org.higherkindedj.hkt.either.EitherKindHelper.EITHER;
 import static org.higherkindedj.hkt.eitherorboth.EitherOrBothKindHelper.EITHER_OR_BOTH;
+import static org.higherkindedj.hkt.future.CompletableFutureKindHelper.FUTURE;
 import static org.higherkindedj.hkt.id.IdKindHelper.ID;
+import static org.higherkindedj.hkt.instances.Witnesses.completableFuture;
+import static org.higherkindedj.hkt.instances.Witnesses.context;
 import static org.higherkindedj.hkt.instances.Witnesses.either;
 import static org.higherkindedj.hkt.instances.Witnesses.id;
 import static org.higherkindedj.hkt.instances.Witnesses.io;
+import static org.higherkindedj.hkt.instances.Witnesses.lazy;
 import static org.higherkindedj.hkt.instances.Witnesses.list;
+import static org.higherkindedj.hkt.instances.Witnesses.nonEmptyList;
+import static org.higherkindedj.hkt.instances.Witnesses.optional;
+import static org.higherkindedj.hkt.instances.Witnesses.reader;
 import static org.higherkindedj.hkt.instances.Witnesses.state;
+import static org.higherkindedj.hkt.instances.Witnesses.stream;
+import static org.higherkindedj.hkt.instances.Witnesses.trampoline;
 import static org.higherkindedj.hkt.instances.Witnesses.try_;
+import static org.higherkindedj.hkt.instances.Witnesses.vstream;
 import static org.higherkindedj.hkt.instances.Witnesses.vtask;
 import static org.higherkindedj.hkt.io.IOKindHelper.IO_OP;
+import static org.higherkindedj.hkt.lazy.LazyKindHelper.LAZY;
 import static org.higherkindedj.hkt.list.ListKindHelper.LIST;
+import static org.higherkindedj.hkt.nonemptylist.NonEmptyListKindHelper.NON_EMPTY_LIST;
+import static org.higherkindedj.hkt.optional.OptionalKindHelper.OPTIONAL;
+import static org.higherkindedj.hkt.reader.ReaderKindHelper.READER;
 import static org.higherkindedj.hkt.state.StateKindHelper.STATE;
+import static org.higherkindedj.hkt.stream.StreamKindHelper.STREAM;
+import static org.higherkindedj.hkt.trampoline.TrampolineKindHelper.TRAMPOLINE;
 import static org.higherkindedj.hkt.trymonad.TryKindHelper.TRY;
+import static org.higherkindedj.hkt.validated.ValidatedKindHelper.VALIDATED;
+import static org.higherkindedj.hkt.vstream.VStreamKindHelper.VSTREAM;
 import static org.higherkindedj.hkt.vtask.VTaskKindHelper.VTASK;
 import static org.higherkindedj.hkt.writer.WriterKindHelper.WRITER;
 import static org.higherkindedj.hkt.writer_t.WriterTKindHelper.WRITER_T;
@@ -29,36 +48,69 @@ import static org.higherkindedj.hkt.writer_t.WriterTKindHelper.WRITER_T;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
+import java.util.stream.Stream;
 import org.higherkindedj.hkt.Kind;
 import org.higherkindedj.hkt.Monad;
 import org.higherkindedj.hkt.MonadError;
+import org.higherkindedj.hkt.Monoid;
 import org.higherkindedj.hkt.Monoids;
 import org.higherkindedj.hkt.Natural;
 import org.higherkindedj.hkt.Pair;
 import org.higherkindedj.hkt.Semigroups;
 import org.higherkindedj.hkt.TypeArity;
 import org.higherkindedj.hkt.WitnessArity;
+import org.higherkindedj.hkt.context.Context;
+import org.higherkindedj.hkt.context.ContextKind;
 import org.higherkindedj.hkt.either.Either;
 import org.higherkindedj.hkt.either.EitherKind;
+import org.higherkindedj.hkt.either.EitherMonad;
+import org.higherkindedj.hkt.either.EitherSelective;
 import org.higherkindedj.hkt.eitherorboth.EitherOrBoth;
 import org.higherkindedj.hkt.eitherorboth.EitherOrBothKind;
+import org.higherkindedj.hkt.eitherorboth.EitherOrBothMonad;
 import org.higherkindedj.hkt.free_ap.FreeAp;
+import org.higherkindedj.hkt.future.CompletableFutureKind;
+import org.higherkindedj.hkt.future.CompletableFutureMonad;
 import org.higherkindedj.hkt.id.Id;
 import org.higherkindedj.hkt.id.IdKind;
+import org.higherkindedj.hkt.id.IdMonad;
+import org.higherkindedj.hkt.id.IdSelective;
 import org.higherkindedj.hkt.instances.Instances;
 import org.higherkindedj.hkt.io.IO;
 import org.higherkindedj.hkt.io.IOKind;
+import org.higherkindedj.hkt.lazy.Lazy;
+import org.higherkindedj.hkt.lazy.LazyKind;
 import org.higherkindedj.hkt.list.ListKind;
+import org.higherkindedj.hkt.list.ListMonad;
+import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
+import org.higherkindedj.hkt.nonemptylist.NonEmptyListKind;
+import org.higherkindedj.hkt.nonemptylist.NonEmptyListMonad;
+import org.higherkindedj.hkt.optional.OptionalKind;
+import org.higherkindedj.hkt.reader.Reader;
+import org.higherkindedj.hkt.reader.ReaderKind;
 import org.higherkindedj.hkt.state.State;
 import org.higherkindedj.hkt.state.StateKind;
 import org.higherkindedj.hkt.state.StateTuple;
+import org.higherkindedj.hkt.stream.StreamKind;
+import org.higherkindedj.hkt.trampoline.Trampoline;
+import org.higherkindedj.hkt.trampoline.TrampolineKind;
 import org.higherkindedj.hkt.trymonad.Try;
 import org.higherkindedj.hkt.trymonad.TryKind;
+import org.higherkindedj.hkt.validated.Validated;
+import org.higherkindedj.hkt.validated.ValidatedKind;
+import org.higherkindedj.hkt.vstream.VStream;
+import org.higherkindedj.hkt.vstream.VStreamKind;
 import org.higherkindedj.hkt.vtask.VTask;
 import org.higherkindedj.hkt.vtask.VTaskKind;
 import org.higherkindedj.hkt.writer.Writer;
 import org.higherkindedj.hkt.writer.WriterKind;
+import org.higherkindedj.hkt.writer.WriterMonad;
 import org.higherkindedj.hkt.writer_t.WriterT;
 import org.higherkindedj.hkt.writer_t.WriterTKind;
 import org.jspecify.annotations.Nullable;
@@ -663,6 +715,702 @@ class FreeInterpreterTest {
       Integer result = ID.narrow(program.foldMap(TO_ID, Instances.monad(id()))).value();
 
       assertThat(result).isEqualTo(50);
+    }
+  }
+
+  @Nested
+  @DisplayName("StepInspectors fast path, fallback, and edge cases")
+  class StepInspectorsIntegration {
+
+    private static @Nullable Object unwrapPure(Kind<IdKind.Witness, ?> fa) {
+      Object value = ID.narrow(fa).value();
+      return value instanceof Free.Pure<?, ?> pure ? pure.value() : value;
+    }
+
+    @Test
+    @DisplayName("CountingMaps uses probe fallback and stays stack-safe at 100k steps")
+    void countingMapsFallback() {
+      CountingMaps<IdKind.Witness> counting = new CountingMaps<>(Instances.monad(id()));
+
+      Kind<IdKind.Witness, Integer> result = countdown(DEPTH).foldMap(TO_ID, counting);
+
+      assertThat(ID.narrow(result).value()).isEqualTo(DEPTH);
+      assertThat(counting.maps).isEqualTo(1 + DEPTH);
+
+      CountingMaps<WriterKind.Witness<Integer>> countingWriter =
+          new CountingMaps<>(Instances.writer(Monoids.integerAddition()));
+      Natural<IdKind.Witness, WriterKind.Witness<Integer>> toLoggedWriter =
+          new Natural<>() {
+            @Override
+            public <A> Kind<WriterKind.Witness<Integer>, A> apply(Kind<IdKind.Witness, A> fa) {
+              return WRITER.widen(Writer.of(1, ID.narrow(fa).value()));
+            }
+          };
+      Writer<Integer, String> writerResult =
+          WRITER.narrow(twoSteps().foldMap(toLoggedWriter, countingWriter));
+      assertThatWriter(writerResult).hasLog(2).hasValue("ab");
+      assertThat(countingWriter.maps).isEqualTo(1 + 2);
+    }
+
+    @Test
+    @DisplayName("empty Writer log avoids Monoid.combine calls and Free.Ap preserves Writer log")
+    void writerEmptyLogAndAp() {
+      AtomicInteger combines = new AtomicInteger();
+      Monoid<Integer> countingMonoid =
+          new Monoid<>() {
+            @Override
+            public Integer empty() {
+              return 0;
+            }
+
+            @Override
+            public Integer combine(Integer a, Integer b) {
+              combines.incrementAndGet();
+              return a + b;
+            }
+          };
+      Natural<IdKind.Witness, WriterKind.Witness<Integer>> zeroLogWriter =
+          new Natural<>() {
+            @Override
+            public <A> Kind<WriterKind.Witness<Integer>, A> apply(Kind<IdKind.Witness, A> fa) {
+              return WRITER.widen(Writer.of(0, ID.narrow(fa).value()));
+            }
+          };
+
+      Writer<Integer, Integer> emptyResult =
+          WRITER.narrow(countdown(100).foldMap(zeroLogWriter, Instances.writer(countingMonoid)));
+
+      assertThat(emptyResult.value()).isEqualTo(100);
+      assertThat(emptyResult.log()).isZero();
+      assertThat(combines.get()).isZero();
+
+      Natural<IdKind.Witness, WriterKind.Witness<List<String>>> listWriter =
+          new Natural<>() {
+            @Override
+            public <A> Kind<WriterKind.Witness<List<String>>, A> apply(Kind<IdKind.Witness, A> fa) {
+              return WRITER.widen(
+                  Writer.of(List.of("step-" + unwrapPure(fa)), ID.narrow(fa).value()));
+            }
+          };
+      FreeAp<IdKind.Witness, Integer> both =
+          FreeAp.lift(ID.widen(Id.of(2))).map2(FreeAp.lift(ID.widen(Id.of(3))), Integer::sum);
+      Free<IdKind.Witness, Integer> program =
+          new Free.Ap<>(both).flatMap(sum -> step("x").map(_ -> sum));
+
+      Writer<List<String>, Integer> apResult =
+          WRITER.narrow(program.foldMap(listWriter, Instances.writer(Monoids.list())));
+
+      assertThat(apResult.value()).isEqualTo(5);
+      assertThat(apResult.log()).containsExactly("step-2", "step-3", "step-x");
+    }
+
+    @Test
+    @DisplayName(
+        "strict monads handle Optional, Validated, NonEmptyList, CompletableFuture, and Left")
+    void strictMonadVariants() {
+      Natural<IdKind.Witness, OptionalKind.Witness> toOptional =
+          new Natural<>() {
+            @Override
+            public <A> Kind<OptionalKind.Witness, A> apply(Kind<IdKind.Witness, A> fa) {
+              return OPTIONAL.widen(
+                  "trigger".equals(unwrapPure(fa))
+                      ? Optional.empty()
+                      : Optional.ofNullable(ID.narrow(fa).value()));
+            }
+          };
+      Optional<String> presentOpt =
+          OPTIONAL.narrow(twoSteps().foldMap(toOptional, Instances.monad(optional())));
+      Optional<String> emptyOpt =
+          OPTIONAL.narrow(
+              step("trigger").map(s -> s + "!").foldMap(toOptional, Instances.monad(optional())));
+      assertThat(presentOpt).contains("ab");
+      assertThat(emptyOpt).isEmpty();
+
+      Natural<IdKind.Witness, ValidatedKind.Witness<String>> toValidated =
+          new Natural<>() {
+            @Override
+            public <A> Kind<ValidatedKind.Witness<String>, A> apply(Kind<IdKind.Witness, A> fa) {
+              return VALIDATED.widen(
+                  "trigger".equals(unwrapPure(fa))
+                      ? Validated.invalid("missing")
+                      : Validated.valid(ID.narrow(fa).value()));
+            }
+          };
+      Validated<String, String> valid =
+          VALIDATED.narrow(
+              twoSteps().foldMap(toValidated, Instances.validated(Semigroups.first())));
+      Validated<String, String> invalid =
+          VALIDATED.narrow(
+              step("trigger")
+                  .map(s -> s + "!")
+                  .foldMap(toValidated, Instances.validated(Semigroups.first())));
+      assertThat(valid).isEqualTo(Validated.valid("ab"));
+      assertThat(invalid).isEqualTo(Validated.invalid("missing"));
+
+      Natural<IdKind.Witness, NonEmptyListKind.Witness> toNel =
+          new Natural<>() {
+            @Override
+            public <A> Kind<NonEmptyListKind.Witness, A> apply(Kind<IdKind.Witness, A> fa) {
+              return NON_EMPTY_LIST.widen(NonEmptyList.single(ID.narrow(fa).value()));
+            }
+          };
+      NonEmptyList<Integer> deepNel =
+          NON_EMPTY_LIST.narrow(countdown(DEPTH).foldMap(toNel, Instances.monad(nonEmptyList())));
+      assertThat(deepNel.head()).isEqualTo(DEPTH);
+      assertThat(deepNel.tail()).isEmpty();
+
+      AtomicInteger tailCalls = new AtomicInteger();
+      Natural<IdKind.Witness, EitherKind.Witness<String>> toEither =
+          new Natural<>() {
+            @Override
+            public <A> Kind<EitherKind.Witness<String>, A> apply(Kind<IdKind.Witness, A> fa) {
+              return EITHER.widen(
+                  "trigger".equals(unwrapPure(fa))
+                      ? Either.left("stopped")
+                      : Either.right(ID.narrow(fa).value()));
+            }
+          };
+      Either<String, String> shortCircuited =
+          EITHER.narrow(
+              step("trigger")
+                  .map(
+                      s -> {
+                        tailCalls.incrementAndGet();
+                        return s;
+                      })
+                  .foldMap(toEither, Instances.monad(either())));
+      assertThatEither(shortCircuited).isLeft().hasLeft("stopped");
+      assertThat(tailCalls.get()).isZero();
+    }
+
+    @Test
+    @DisplayName("CompletableFuture handles completed, null, failed, pending, and 100k chains")
+    void completableFutureVariants() {
+      Natural<IdKind.Witness, CompletableFutureKind.Witness> completed =
+          new Natural<>() {
+            @Override
+            public <A> Kind<CompletableFutureKind.Witness, A> apply(Kind<IdKind.Witness, A> fa) {
+              return FUTURE.widen(CompletableFuture.completedFuture(ID.narrow(fa).value()));
+            }
+          };
+      CompletableFuture<Integer> deepFuture =
+          FUTURE.narrow(countdown(DEPTH).foldMap(completed, Instances.monad(completableFuture())));
+      assertThat(deepFuture.join()).isEqualTo(DEPTH);
+
+      Free<IdKind.Witness, String> apNullProgram =
+          new Free.Ap<>(FreeAp.<IdKind.Witness, String>lift(ID.widen(Id.of(null))));
+      CompletableFuture<String> nullableFuture =
+          FUTURE.narrow(apNullProgram.foldMap(completed, Instances.monad(completableFuture())));
+      assertThat(nullableFuture.join()).isNull();
+
+      CompletableFuture<String> pendingSource = new CompletableFuture<>();
+      CompletableFuture<String> pendingOut =
+          FUTURE.narrow(
+              Free.liftF(FUTURE.widen(pendingSource), Instances.functor(completableFuture()))
+                  .map(s -> s + "-done")
+                  .foldMap(Natural.identity(), Instances.monad(completableFuture())));
+      assertThat(pendingSource.isDone()).isFalse();
+      assertThat(pendingOut.isDone()).isFalse();
+      pendingSource.complete("ok");
+      assertThat(pendingOut.join()).isEqualTo("ok-done");
+
+      Natural<IdKind.Witness, CompletableFutureKind.Witness> failedNat =
+          new Natural<>() {
+            @Override
+            public <A> Kind<CompletableFutureKind.Witness, A> apply(Kind<IdKind.Witness, A> fa) {
+              return FUTURE.widen(
+                  CompletableFuture.failedFuture(new IllegalStateException("failed-step")));
+            }
+          };
+      CompletableFuture<String> failedOut =
+          FUTURE.narrow(step("ignored").foldMap(failedNat, Instances.monad(completableFuture())));
+      assertThat(failedOut).isCompletedExceptionally();
+    }
+
+    @Test
+    @DisplayName("lazy monads remain deferred during foldMap")
+    void lazyMonadsStayDeferred() throws Throwable {
+      AtomicInteger executions = new AtomicInteger();
+
+      Natural<IdKind.Witness, LazyKind.Witness> toLazy =
+          new Natural<>() {
+            @Override
+            public <A> Kind<LazyKind.Witness, A> apply(Kind<IdKind.Witness, A> fa) {
+              return LAZY.widen(
+                  Lazy.defer(
+                      () -> {
+                        executions.incrementAndGet();
+                        return ID.narrow(fa).value();
+                      }));
+            }
+          };
+      Lazy<String> lazy = LAZY.narrow(twoSteps().foldMap(toLazy, Instances.monad(lazy())));
+      assertThat(executions.get()).isZero();
+      assertThat(lazy.force()).isEqualTo("ab");
+      assertThat(executions.get()).isEqualTo(2);
+
+      executions.set(0);
+      Natural<IdKind.Witness, ReaderKind.Witness<String>> toReader =
+          new Natural<>() {
+            @Override
+            public <A> Kind<ReaderKind.Witness<String>, A> apply(Kind<IdKind.Witness, A> fa) {
+              return READER.widen(
+                  Reader.of(
+                      env -> {
+                        executions.incrementAndGet();
+                        return ID.narrow(fa).value();
+                      }));
+            }
+          };
+      Reader<String, String> reader =
+          READER.narrow(twoSteps().foldMap(toReader, Instances.monad(reader())));
+      assertThat(executions.get()).isZero();
+      assertThat(reader.run("env")).isEqualTo("ab");
+      assertThat(executions.get()).isEqualTo(2);
+
+      executions.set(0);
+      Natural<IdKind.Witness, StreamKind.Witness> toStream =
+          new Natural<>() {
+            @Override
+            public <A> Kind<StreamKind.Witness, A> apply(Kind<IdKind.Witness, A> fa) {
+              return STREAM.widen(
+                  Stream.generate(
+                          () -> {
+                            executions.incrementAndGet();
+                            return ID.narrow(fa).value();
+                          })
+                      .limit(1));
+            }
+          };
+      Stream<String> stream =
+          STREAM.narrow(twoSteps().foldMap(toStream, Instances.monad(stream())));
+      assertThat(executions.get()).isZero();
+      assertThat(stream.toList()).containsExactly("ab");
+      assertThat(executions.get()).isEqualTo(2);
+
+      executions.set(0);
+      Natural<IdKind.Witness, VStreamKind.Witness> toVStream =
+          new Natural<>() {
+            @Override
+            public <A> Kind<VStreamKind.Witness, A> apply(Kind<IdKind.Witness, A> fa) {
+              return VSTREAM.widen(
+                  VStream.defer(
+                      () -> {
+                        executions.incrementAndGet();
+                        return VStream.of(ID.narrow(fa).value());
+                      }));
+            }
+          };
+      VStream<String> vstream =
+          VSTREAM.narrow(twoSteps().foldMap(toVStream, Instances.monad(vstream())));
+      assertThat(executions.get()).isZero();
+      assertThat(vstream.toList().run()).containsExactly("ab");
+      assertThat(executions.get()).isEqualTo(2);
+
+      executions.set(0);
+      Natural<IdKind.Witness, ContextKind.Witness<String>> toContext =
+          new Natural<>() {
+            @Override
+            public <A> Kind<ContextKind.Witness<String>, A> apply(Kind<IdKind.Witness, A> fa) {
+              return CONTEXT.widen(
+                  Context.<String, String>succeed("ignored")
+                      .map(
+                          _ -> {
+                            executions.incrementAndGet();
+                            return ID.narrow(fa).value();
+                          }));
+            }
+          };
+      Context<String, String> context =
+          CONTEXT.narrow(twoSteps().foldMap(toContext, Instances.monad(context())));
+      assertThat(executions.get()).isZero();
+      assertThat(context.run()).isEqualTo("ab");
+      assertThat(executions.get()).isEqualTo(2);
+
+      executions.set(0);
+      Natural<IdKind.Witness, TrampolineKind.Witness> toTrampoline =
+          new Natural<>() {
+            @Override
+            public <A> Kind<TrampolineKind.Witness, A> apply(Kind<IdKind.Witness, A> fa) {
+              return TRAMPOLINE.widen(
+                  Trampoline.defer(
+                      () -> {
+                        executions.incrementAndGet();
+                        return Trampoline.done(ID.narrow(fa).value());
+                      }));
+            }
+          };
+      Trampoline<String> trampoline =
+          TRAMPOLINE.narrow(twoSteps().foldMap(toTrampoline, Instances.monad(trampoline())));
+      assertThat(executions.get()).isZero();
+      assertThat(trampoline.run()).isEqualTo("ab");
+      assertThat(executions.get()).isEqualTo(2);
+    }
+
+    @Test
+    @DisplayName(
+        "subclasses overriding of/map/flatMap are excluded from StepInspectors and fall back to"
+            + " probe")
+    void subclassOverridesFallbackSafely() {
+      class SubMapIdMonad extends IdMonad {
+        int maps;
+
+        @Override
+        public <A, B> Kind<IdKind.Witness, B> map(
+            Function<? super A, ? extends B> f, Kind<IdKind.Witness, A> fa) {
+          maps++;
+          return super.map(f, fa);
+        }
+      }
+      SubMapIdMonad subMapId = new SubMapIdMonad();
+      assertThat(ID.narrow(countdown(50).foldMap(TO_ID, subMapId)).value()).isEqualTo(50);
+      assertThat(subMapId.maps).isEqualTo(1 + 50);
+
+      class SubOfIdMonad extends IdMonad {
+        int ofs;
+
+        @Override
+        public <A> Kind<IdKind.Witness, A> of(@Nullable A a) {
+          ofs++;
+          return super.of(a);
+        }
+      }
+      SubOfIdMonad subOfId = new SubOfIdMonad();
+      assertThat(ID.narrow(countdown(10).foldMap(TO_ID, subOfId)).value()).isEqualTo(10);
+      // 1 in isStrict + 10 in probe + 1 final Pure handing
+      assertThat(subOfId.ofs).isEqualTo(12);
+
+      class SubFlatMapWriterMonad extends WriterMonad<List<String>> {
+        int flatMaps;
+
+        SubFlatMapWriterMonad() {
+          super(Monoids.list());
+        }
+
+        @Override
+        public <A, B> Kind<WriterKind.Witness<List<String>>, B> flatMap(
+            Function<? super A, ? extends Kind<WriterKind.Witness<List<String>>, B>> f,
+            Kind<WriterKind.Witness<List<String>>, A> ma) {
+          flatMaps++;
+          return super.flatMap(f, ma);
+        }
+      }
+      SubFlatMapWriterMonad subFlatMapWriter = new SubFlatMapWriterMonad();
+      Writer<List<String>, String> writerResult =
+          WRITER.narrow(twoSteps().foldMap(TO_WRITER, subFlatMapWriter));
+      assertThatWriter(writerResult).hasLog(List.of("ran a", "ran b")).hasValue("ab");
+      assertThat(subFlatMapWriter.flatMaps).isEqualTo(2);
+
+      // Built-in Selective subclasses do not override of/map/flatMap and keep working directly.
+      assertThat(ID.narrow(countdown(100).foldMap(TO_ID, IdSelective.instance())).value())
+          .isEqualTo(100);
+      assertThatEither(
+              EITHER.narrow(twoSteps().foldMap(TO_RIGHT, EitherSelective.<String>instance())))
+          .isRight()
+          .hasRight("ab");
+    }
+
+    @Test
+    @DisplayName("reentrant foldMap calls isolate inspection state, fallback, and laziness")
+    void reentrantFoldMapIsolation() {
+      CountingMaps<IdKind.Witness> innerCounting = new CountingMaps<>(Instances.monad(id()));
+      List<IO<String>> deferredInnerIos = new ArrayList<>();
+
+      Natural<IdKind.Witness, WriterKind.Witness<List<String>>> outerTransform =
+          new Natural<>() {
+            @Override
+            public <A> Kind<WriterKind.Witness<List<String>>, A> apply(Kind<IdKind.Witness, A> fa) {
+              // Reentrant fallback foldMap inside Natural.apply
+              Integer innerCount = ID.narrow(countdown(5).foldMap(TO_ID, innerCounting)).value();
+              // Reentrant lazy foldMap inside Natural.apply
+              IO<String> innerIo = IO_OP.narrow(twoSteps().foldMap(TO_IO, Instances.monad(io())));
+              deferredInnerIos.add(innerIo);
+              return WRITER.widen(Writer.of(List.of("outer:" + innerCount), ID.narrow(fa).value()));
+            }
+          };
+
+      Free<IdKind.Witness, String> outerProgram =
+          step("x")
+              .flatMap(
+                  x -> {
+                    // Reentrant strict built-in monad foldMap inside continuation
+                    Either<String, String> innerEither =
+                        EITHER.narrow(twoSteps().foldMap(TO_RIGHT, Instances.monad(either())));
+                    return step(x + "-" + innerEither.getRight());
+                  });
+
+      Writer<List<String>, String> outerResult =
+          WRITER.narrow(outerProgram.foldMap(outerTransform, Instances.writer(Monoids.list())));
+
+      assertThatWriter(outerResult).hasLog(List.of("outer:5", "outer:5")).hasValue("x-ab");
+      // Each of the 2 inner countdown(5) calls did 1 (isStrict) + 5 (probe) = 6 map calls
+      assertThat(innerCounting.maps).isEqualTo(12);
+      assertThat(deferredInnerIos).hasSize(2);
+      assertThat(deferredInnerIos.get(0).unsafeRunSync()).isEqualTo("ab");
+      assertThat(deferredInnerIos.get(1).unsafeRunSync()).isEqualTo("ab");
+    }
+
+    @Test
+    @DisplayName("subclasses overriding ap or handleErrorWith fall back safely and keep overrides")
+    void apAndHandleErrorWithSubclassOverridesRemainActive() {
+      class SubApAndHandleErrorEitherMonad extends EitherMonad<String> {
+        int aps;
+        int handleErrors;
+        int maps;
+
+        @Override
+        public <A, B> Kind<EitherKind.Witness<String>, B> ap(
+            Kind<EitherKind.Witness<String>, ? extends Function<A, B>> ffKind,
+            Kind<EitherKind.Witness<String>, A> faKind) {
+          aps++;
+          return super.ap(ffKind, faKind);
+        }
+
+        @Override
+        public <A> Kind<EitherKind.Witness<String>, A> handleErrorWith(
+            Kind<EitherKind.Witness<String>, A> ma,
+            Function<? super String, ? extends Kind<EitherKind.Witness<String>, A>> handler) {
+          handleErrors++;
+          return super.handleErrorWith(ma, handler);
+        }
+
+        @Override
+        public <A, B> Kind<EitherKind.Witness<String>, B> map(
+            Function<? super A, ? extends B> f, Kind<EitherKind.Witness<String>, A> fa) {
+          maps++;
+          return super.map(f, fa);
+        }
+      }
+
+      SubApAndHandleErrorEitherMonad customEither = new SubApAndHandleErrorEitherMonad();
+      FreeAp<IdKind.Witness, Integer> apNode =
+          FreeAp.lift(ID.widen(Id.of(2))).map2(FreeAp.lift(ID.widen(Id.of(3))), Integer::sum);
+      Free<IdKind.Witness, Integer> apProgram =
+          new Free.Ap<>(apNode).flatMap(sum -> step("x").map(_ -> sum * 10));
+
+      assertThatEither(EITHER.narrow(apProgram.foldMap(TO_RIGHT, customEither)))
+          .isRight()
+          .hasRight(50);
+      assertThat(customEither.aps).isEqualTo(2);
+      // Subclass falls back to probe (1 isStrict + 2 FreeAp maps + 2 probe maps).
+      assertThat(customEither.maps).isEqualTo(5);
+
+      Natural<IdKind.Witness, EitherKind.Witness<String>> toFailingRight =
+          new Natural<>() {
+            @Override
+            public <A> Kind<EitherKind.Witness<String>, A> apply(Kind<IdKind.Witness, A> fa) {
+              return EITHER.widen(
+                  "fail".equals(unwrapPure(fa))
+                      ? Either.left("boom")
+                      : Either.right(ID.narrow(fa).value()));
+            }
+          };
+
+      Free<IdKind.Witness, String> recoveredProgram =
+          step("a")
+              .flatMap(_ -> step("fail"))
+              .handleError(String.class, err -> step("recovered-" + err));
+      Free<IdKind.Witness, String> allRightProgram =
+          step("a")
+              .flatMap(a -> step(a + "b"))
+              .handleError(String.class, err -> step("unused-" + err));
+
+      customEither.maps = 0;
+      assertThatEither(EITHER.narrow(recoveredProgram.foldMap(toFailingRight, customEither)))
+          .isRight()
+          .hasRight("recovered-boom");
+      assertThatEither(EITHER.narrow(allRightProgram.foldMap(toFailingRight, customEither)))
+          .isRight()
+          .hasRight("ab");
+      assertThat(customEither.handleErrors).isEqualTo(2);
+      assertThat(customEither.maps).isGreaterThanOrEqualTo(3);
+    }
+
+    @Test
+    @DisplayName(
+        "Cancelled CompletableFuture short-circuits via Defer without blocking or invoking"
+            + " continuations")
+    void cancelledCompletableFutureShortCircuitsCleanly() {
+      CompletableFuture<Integer> cancelled = new CompletableFuture<>();
+      cancelled.cancel(true);
+      AtomicInteger continuations = new AtomicInteger();
+
+      Natural<IdKind.Witness, CompletableFutureKind.Witness> toFuture =
+          new Natural<>() {
+            @Override
+            public <A> Kind<CompletableFutureKind.Witness, A> apply(Kind<IdKind.Witness, A> fa) {
+              Object raw = unwrapPure(fa);
+              if ("cancel".equals(raw)) {
+                @SuppressWarnings("unchecked")
+                CompletableFuture<A> cancelledTyped = (CompletableFuture<A>) cancelled;
+                return FUTURE.widen(cancelledTyped);
+              }
+              return FUTURE.widen(CompletableFuture.completedFuture(ID.narrow(fa).value()));
+            }
+          };
+
+      Free<IdKind.Witness, String> program =
+          step("ok")
+              .flatMap(
+                  first ->
+                      step("cancel")
+                          .flatMap(
+                              second -> {
+                                continuations.incrementAndGet();
+                                return Free.pure(first + "-" + second);
+                              }));
+
+      CompletableFuture<String> result =
+          FUTURE.narrow(program.foldMap(toFuture, CompletableFutureMonad.INSTANCE));
+      assertThat(continuations.get()).isZero();
+      assertThat(result.isCompletedExceptionally()).isTrue();
+      assertThatThrownBy(result::join)
+          .isInstanceOf(CompletionException.class)
+          .hasCauseInstanceOf(CancellationException.class);
+
+      // A terminal cancelled Ap step with no continuation returns the cancelled future directly.
+      Free<IdKind.Witness, String> terminalCancel =
+          new Free.Ap<>(FreeAp.lift(ID.widen(Id.of("cancel"))));
+      CompletableFuture<String> terminalResult =
+          FUTURE.narrow(terminalCancel.foldMap(toFuture, CompletableFutureMonad.INSTANCE));
+      assertThat(terminalResult.isCancelled()).isTrue();
+      assertThatThrownBy(terminalResult::join).isInstanceOf(CancellationException.class);
+    }
+
+    @Test
+    @DisplayName("Inherited intermediate of/map/flatMap overrides remain active")
+    void inheritedIntermediateSubclassOverridesRemainActive() {
+      class IntermediateOfIdMonad extends IdMonad {
+        int ofs;
+
+        @Override
+        public <A> Kind<IdKind.Witness, A> of(@Nullable A value) {
+          ofs++;
+          return super.of(value);
+        }
+      }
+      class LeafOfIdMonad extends IntermediateOfIdMonad {}
+
+      class IntermediateMapIdMonad extends IdMonad {
+        int maps;
+
+        @Override
+        public <A, B> Kind<IdKind.Witness, B> map(
+            Function<? super A, ? extends B> f, Kind<IdKind.Witness, A> fa) {
+          maps++;
+          return super.map(f, fa);
+        }
+      }
+      class LeafMapIdMonad extends IntermediateMapIdMonad {}
+
+      class IntermediateFlatMapWriterMonad extends WriterMonad<String> {
+        int flatMaps;
+
+        IntermediateFlatMapWriterMonad() {
+          super(Monoids.string());
+        }
+
+        @Override
+        public <A, B> Kind<WriterKind.Witness<String>, B> flatMap(
+            Function<? super A, ? extends Kind<WriterKind.Witness<String>, B>> f,
+            Kind<WriterKind.Witness<String>, A> ma) {
+          flatMaps++;
+          return super.flatMap(f, ma);
+        }
+      }
+      class LeafFlatMapWriterMonad extends IntermediateFlatMapWriterMonad {}
+
+      LeafOfIdMonad leafOf = new LeafOfIdMonad();
+      assertThat(ID.narrow(twoSteps().foldMap(TO_ID, leafOf)).value()).isEqualTo("ab");
+      assertThat(leafOf.ofs).isGreaterThanOrEqualTo(2);
+
+      LeafMapIdMonad leafMap = new LeafMapIdMonad();
+      assertThat(ID.narrow(twoSteps().foldMap(TO_ID, leafMap)).value()).isEqualTo("ab");
+      // isStrict(1) + 2 probe maps (intermediate map override was not bypassed).
+      assertThat(leafMap.maps).isEqualTo(3);
+
+      LeafFlatMapWriterMonad leafFlatMapWriter = new LeafFlatMapWriterMonad();
+      Natural<IdKind.Witness, WriterKind.Witness<String>> toJoinedWriter =
+          new Natural<>() {
+            @Override
+            public <A> Kind<WriterKind.Witness<String>, A> apply(Kind<IdKind.Witness, A> fa) {
+              return WRITER.widen(Writer.of(unwrapPure(fa) + ",", ID.narrow(fa).value()));
+            }
+          };
+      Writer<String, String> writerResult =
+          WRITER.narrow(twoSteps().foldMap(toJoinedWriter, leafFlatMapWriter));
+      assertThatWriter(writerResult).hasLog("a,b,").hasValue("ab");
+      assertThat(leafFlatMapWriter.flatMaps).isGreaterThanOrEqualTo(2);
+    }
+
+    @Test
+    @DisplayName("EitherOrBoth preserves warnings in order across deep steps")
+    void eitherOrBothPreservesWarningsAcrossDeepSteps() {
+      EitherOrBothMonad<String> monad = EitherOrBothMonad.instance(Monoids.string());
+      Free<IdKind.Witness, String> program = step("start");
+      for (int i = 0; i < 300; i++) {
+        String tag = i % 2 == 0 ? "both-" + i : "right-" + i;
+        program = program.flatMap(_ -> step(tag));
+      }
+      Natural<IdKind.Witness, EitherOrBothKind.Witness<String>> toEob =
+          new Natural<>() {
+            @Override
+            public <A> Kind<EitherOrBothKind.Witness<String>, A> apply(Kind<IdKind.Witness, A> fa) {
+              String tag = String.valueOf(unwrapPure(fa));
+              A val = ID.narrow(fa).value();
+              return tag.startsWith("both-")
+                  ? EITHER_OR_BOTH.widen(EitherOrBoth.both(tag + ",", val))
+                  : EITHER_OR_BOTH.widen(EitherOrBoth.right(val));
+            }
+          };
+
+      EitherOrBoth<String, String> deepResult =
+          EITHER_OR_BOTH.narrow(program.foldMap(toEob, monad));
+      assertThatEitherOrBoth(deepResult).isBoth();
+      assertThat(deepResult.getRight().get()).isEqualTo("right-299");
+      assertThat(deepResult.getLeft().get())
+          .startsWith("both-0,both-2,")
+          .endsWith("both-296,both-298,");
+    }
+
+    @Test
+    @DisplayName(
+        "Defer fallback handles NonEmptyList branching and singleton [null] vs List.of(null)")
+    void deferFallbackHandlesMultiBranchNelAndListNullSemantics() {
+
+      Natural<IdKind.Witness, NonEmptyListKind.Witness> toNel =
+          new Natural<>() {
+            @Override
+            public <A> Kind<NonEmptyListKind.Witness, A> apply(Kind<IdKind.Witness, A> fa) {
+              Object tag = unwrapPure(fa);
+              A val = ID.narrow(fa).value();
+              return "branch".equals(tag)
+                  ? NON_EMPTY_LIST.widen(NonEmptyList.of(val, val))
+                  : NON_EMPTY_LIST.widen(NonEmptyList.of(val));
+            }
+          };
+      Free<IdKind.Witness, String> nelProgram =
+          step("one").flatMap(a -> step("branch").map(b -> a + ":" + b));
+      NonEmptyList<String> nelResult =
+          NON_EMPTY_LIST.narrow(nelProgram.foldMap(toNel, NonEmptyListMonad.INSTANCE));
+      assertThat(nelResult).containsExactly("one:branch", "one:branch");
+
+      Free<ListKind.Witness, String> singletonNull =
+          new Free.Ap<>(FreeAp.lift(LIST.widen(Collections.singletonList((String) null))))
+              .flatMap(x -> Free.pure("saw-" + String.valueOf(x)));
+      assertThat(LIST.narrow(singletonNull.foldMap(Natural.identity(), ListMonad.INSTANCE)))
+          .containsExactly("saw-null");
+
+      AtomicInteger emptyContinuations = new AtomicInteger();
+      Free<ListKind.Witness, String> ofNull =
+          new Free.Ap<>(FreeAp.lift(ListMonad.INSTANCE.<String>of(null)))
+              .flatMap(
+                  x -> {
+                    emptyContinuations.incrementAndGet();
+                    return Free.pure("unexpected-" + x);
+                  });
+      assertThat(LIST.narrow(ofNull.foldMap(Natural.identity(), ListMonad.INSTANCE))).isEmpty();
+      assertThat(emptyContinuations.get()).isZero();
     }
   }
 }

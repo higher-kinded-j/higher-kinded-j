@@ -18,13 +18,15 @@ import org.jspecify.annotations.Nullable;
  * <p>The interpreter walks the program in a loop, holding the {@code flatMap} continuations still
  * to run, and the {@code handleError} handlers around them, on a stack of its own, so a deep
  * program does not deepen the call stack. Each instruction gives a value in the monad, and the loop
- * maps over it to see what it holds:
+ * looks at what it holds. {@link StepInspectors} reads that from a value of the library's own
+ * strict monads; for any other strict monad, the loop maps over the value and counts how often the
+ * mapper runs:
  *
  * <ul>
- *   <li>When the mapper runs once, the value holds one result, and the loop carries on with it.
- *       Anything else the value holds, such as a {@code Writer}'s log or an {@code EitherOrBoth}'s
- *       warning, joins a context value that each later instruction's value is sequenced after. By
- *       the monad's associativity, that gives what nesting each instruction inside the last would.
+ *   <li>When the value holds one result, the loop carries on with it. Anything else the value
+ *       holds, such as a {@code Writer}'s log or an {@code EitherOrBoth}'s warning, joins a context
+ *       value that each later instruction's value is sequenced after. By the monad's associativity,
+ *       that gives what nesting each instruction inside the last would.
  *   <li>Otherwise the rest of the program, up to the nearest handler, runs inside the monad's
  *       {@code flatMap}. A value with no result, such as a {@code Left}, ends that part of the
  *       program. A lazy monad, such as {@code IO}, runs it later. A value with several results,
@@ -157,6 +159,8 @@ final class FreeInterpreter {
           boolean direct,
           Target<F, M> target) {
     Monad<M> monad = target.monad();
+    StepInspectors.StepInspector inspector = null;
+    boolean inspectorResolved = false;
     Free<F, ?> current = program;
     Frame<F> rest = frames;
     // What the values so far held besides their results; null while they held nothing else
@@ -185,15 +189,38 @@ final class FreeInterpreter {
           rest = handler.rest();
           continue;
         } else if (target.strict()) {
-          Probe probe = probe(looked, monad);
-          if (probe.calls() == 1) {
-            if (!probe.nothingElse()) {
+          if (!inspectorResolved) {
+            inspector = StepInspectors.resolve(monad);
+            inspectorResolved = true;
+          }
+          boolean advanced = false;
+          Object seen = null;
+          if (inspector != null) {
+            StepInspectors.StepAnswer answer = inspector.inspect(looked);
+            if (answer instanceof StepInspectors.Only only) {
+              seen = only.value();
+              advanced = true;
+            } else if (answer instanceof StepInspectors.WithMore withMore) {
               context = withContext(context, looked, monad);
+              seen = withMore.value();
+              advanced = true;
             }
+          }
+          if (!advanced) {
+            Probe probe = probe(looked, monad);
+            if (probe.calls() == 1) {
+              if (!probe.nothingElse()) {
+                context = withContext(context, looked, monad);
+              }
+              seen = probe.seen();
+              advanced = true;
+            }
+          }
+          if (advanced) {
             if (stepIsProgram) {
-              current = (Free<F, ?>) probe.seen();
+              current = (Free<F, ?>) seen;
             } else {
-              value = probe.seen();
+              value = seen;
               handing = true;
             }
             continue;
