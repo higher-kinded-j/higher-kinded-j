@@ -50,10 +50,17 @@ the claim, since the library can change under it.
 - **`Path.maybe` unwraps an `Optional`**, and a `Maybe`; it holds any other value as it is, null
   becoming `Nothing`. (`compiler_errors.md#path-maybe-optional`)
 - **A deferred Path that nothing runs does nothing.** A page that shows one dropped on purpose says
-  so on the line. The snippet gate runs the HKJ checker, which refuses it, so mark the fence
+  so on the line. The snippet gate runs the HKJ checker, whose `discarded-effect` check refuses a
+  Path or `VTask` built as a bare statement, so mark that fence
   `verify:rejects "This IOPath is built but never used"`, with the dropped type in place of
-  `IOPath`, and quote the message in visible text. A `map` that nests an effect takes
-  `verify:reports`, since that check only warns.
+  `IOPath`, and quote the message in visible text. The check reads declared return types, so it
+  skips a method that returns a type parameter of its class or interface, such as `Supplier.get()`:
+  a fence dropping one stays a plain `verify`. A method's own type parameter, as on `Either.fold`,
+  is still checked. (`tooling/compile_checks.md` lists what the check reads.)
+- **A `map` that nests an effect draws a warning only from a lambda returning the same kind of
+  Path.** Mark that fence `verify:reports "map() here nests the effect"`. The check does not read a
+  method reference, nor a lambda returning another kind of Path, so a fence showing either stays a
+  plain `verify`. (`compiler_errors.md#map-nests-effect`)
 - **The diagram check does not cover this chapter, so nothing stops a drawing outside an
   accessible `<pre>`.** Draw to the Style Guide's Diagram Law regardless: a railway goes in
   `<pre class="hkj-railway-diagram" role="img" aria-label="...">`, with its tracks coloured by the

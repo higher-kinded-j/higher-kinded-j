@@ -312,7 +312,12 @@ ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
 Future<Result> futureA = executor.submit(taskA::run);
 Future<Result> futureB = executor.submit(taskB::run);
 // If we return early, tasks may still be running!
+```
 
+The same two tasks, run the structured way instead:
+
+<!-- verify -->
+```java
 // Structured: tasks are bounded by scope
 List<Result> results = Scope.<Result>allSucceed()
     .fork(taskA)
