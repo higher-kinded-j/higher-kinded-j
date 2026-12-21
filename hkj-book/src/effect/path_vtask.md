@@ -453,5 +453,5 @@ See [Benchmarks & Performance](../benchmarks.md) for full details, comparison be
 
 ---
 
-**Previous:** [ForPath Traverse](forpath_traverse.md)
+**Previous:** [ForPath Comprehension](forpath_comprehension.md)
 **Next:** [VResultPath](path_vresult.md)

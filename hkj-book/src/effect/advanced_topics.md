@@ -543,7 +543,7 @@ connection. If any step fails, all acquired resources are still released.
 >
 > — Neal Stephenson, *Cryptonomicon*
 
-*Looking for parallel ForPath comprehensions specifically? See [ForPath Parallel Composition](forpath_par.md). This section covers parallel primitives across path types: `parZipWith`, `parSequence`, and `race`.*
+*Looking for parallel ForPath comprehensions specifically? See [ForPath Parallel Composition](forpath_comprehension.md#forpath-parallel-composition). This section covers parallel primitives across path types: `parZipWith`, `parSequence`, and `race`.*
 
 Some computations are independent. Fetching user data and fetching preferences
 don't depend on each other; why wait for one to finish before starting the other?
