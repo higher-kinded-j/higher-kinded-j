@@ -333,12 +333,12 @@ public final class VStreamPar {
    * @param sources The list of streams to merge, which is copied. Must not be null, nor contain
    *     null.
    * @return A new {@code VStream} containing all elements from all source streams.
-   * @throws NullPointerException if streams is null or contains null.
+   * @throws NullPointerException if sources is null or contains null.
    */
   public static <A> VStream<A> merge(List<VStream<A>> sources) {
     // A copy, so a list changed after this call cannot change what each run reads
     List<VStream<A>> streams =
-        List.copyOf(Objects.requireNonNull(sources, "streams must not be null"));
+        List.copyOf(Objects.requireNonNull(sources, "sources must not be null"));
 
     if (streams.isEmpty()) {
       return VStream.empty();

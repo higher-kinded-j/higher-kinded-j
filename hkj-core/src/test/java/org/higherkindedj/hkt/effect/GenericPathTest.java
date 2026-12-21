@@ -102,8 +102,17 @@ class GenericPathTest {
     void ofThrowsOnNullMonad() {
       Kind<MaybeKind.Witness, String> kind = MAYBE.just("hello");
       assertThatNullPointerException()
-          .isThrownBy(() -> GenericPath.of(kind, null))
+          .isThrownBy(() -> GenericPath.of(kind, (Monad<MaybeKind.Witness>) null))
           .withMessage("monad must not be null");
+    }
+
+    @Test
+    @DisplayName("of() throws NullPointerException when monadError is null")
+    void ofThrowsOnNullMonadError() {
+      Kind<MaybeKind.Witness, String> kind = MAYBE.just("hello");
+      assertThatNullPointerException()
+          .isThrownBy(() -> GenericPath.of(kind, (MonadError<MaybeKind.Witness, Unit>) null))
+          .withMessage("monadError must not be null");
     }
 
     @Test
@@ -130,8 +139,16 @@ class GenericPathTest {
     @DisplayName("pure() throws NullPointerException when monad is null")
     void pureThrowsOnNullMonad() {
       assertThatNullPointerException()
-          .isThrownBy(() -> GenericPath.pure("hello", null))
+          .isThrownBy(() -> GenericPath.pure("hello", (Monad<MaybeKind.Witness>) null))
           .withMessage("monad must not be null");
+    }
+
+    @Test
+    @DisplayName("pure() throws NullPointerException when monadError is null")
+    void pureThrowsOnNullMonadError() {
+      assertThatNullPointerException()
+          .isThrownBy(() -> GenericPath.pure("hello", (MonadError<MaybeKind.Witness, Unit>) null))
+          .withMessage("monadError must not be null");
     }
   }
 
