@@ -1587,6 +1587,14 @@ class VStreamParTest {
     }
 
     @Test
+    @DisplayName("merge() refuses a null list, naming it")
+    void mergeRefusesANullList() {
+      assertThatNullPointerException()
+          .isThrownBy(() -> VStreamPar.merge((List<VStream<Integer>>) null))
+          .withMessage("sources must not be null");
+    }
+
+    @Test
     @DisplayName("merge() single stream returned as-is")
     void mergeSingleStream() {
       VStream<Integer> single = VStream.of(1, 2, 3);

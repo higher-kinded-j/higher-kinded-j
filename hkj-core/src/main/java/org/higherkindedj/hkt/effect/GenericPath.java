@@ -118,7 +118,7 @@ public final class GenericPath<F extends WitnessArity<TypeArity.Unary>, A>
    */
   public static <F extends WitnessArity<TypeArity.Unary>, E, A> GenericPath<F, A> of(
       Kind<F, A> value, MonadError<F, E> monadError) {
-    Objects.requireNonNull(monadError, "monad must not be null");
+    Objects.requireNonNull(monadError, "monadError must not be null");
     return new GenericPath<>(value, monadError, monadError);
   }
 
@@ -151,7 +151,7 @@ public final class GenericPath<F extends WitnessArity<TypeArity.Unary>, A>
    */
   public static <F extends WitnessArity<TypeArity.Unary>, E, A> GenericPath<F, A> pure(
       A value, MonadError<F, E> monadError) {
-    Objects.requireNonNull(monadError, "monad must not be null");
+    Objects.requireNonNull(monadError, "monadError must not be null");
     return new GenericPath<>(monadError.of(value), monadError, monadError);
   }
 
