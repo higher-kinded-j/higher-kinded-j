@@ -25,7 +25,7 @@ This page is the narrative tour; the pages under it give API-level reference.
 
 - **Environment and request data**: [Reader, State and Writer Paths](advanced_effects.md), with [RequestContext](context_request.md), [SecurityContext](context_security.md) and [Context vs ConfigContext](context_vs_config.md)
 - **Programs as data**: [Effect Handlers](effect_handlers_intro.md)
-- **Combined effects**: [Effect Contexts](effect_contexts.md), the wrappers over monad transformers, which the [Transformers chapter](../transformers/ch_intro.md) lists
+- **Combined effects**: [Effect Contexts](effect_contexts.md), most of which wrap a monad transformer; the [Transformers chapter](../transformers/ch_intro.md) lists them
 - **Resilience**: the [Resilience Patterns](../resilience/ch_intro.md) sub-chapter
 - **Path types this page tours**, each with a page under [Path Types Overview](path_types.md): [TrampolinePath](path_trampoline.md), [FreePath](path_free.md) and [FreeApPath](path_freeap.md)
 

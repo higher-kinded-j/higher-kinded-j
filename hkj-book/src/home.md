@@ -524,7 +524,7 @@ For the cases where the Path API does not fit (a different outer monad, polymorp
 1. **[Path or Transformer?](transformers/when_to_drop_to_transformers.md):** The triage page; read this first to know whether the rest of the chapter applies to you
 2. **[Quickstart](transformers/quickstart.md):** Three runnable transformer examples in about 150 lines
 3. **[Stack Archetypes](transformers/archetypes.md):** Seven named patterns covering the most common composition problems
-4. **[Effect Contexts](effect/effect_contexts.md):** A transformer stack behind a Path-like API: `ErrorContext`, `ConfigContext` and the rest
+4. **[Effect Contexts](effect/effect_contexts.md):** Common transformers behind a Path-like API: `ErrorContext`, the Optional contexts, `ConfigContext` and `MutableContext`
 5. **[MTL Capabilities](transformers/mtl_capabilities.md):** Stack-independent capability abstractions for polymorphic library code
 6. **[Capstone](transformers/transformer_capstone.md):** End-to-end multi-capability workflow combining typed errors, configuration, audit, and async
 7. **[Common Compiler Errors](transformers/common_errors.md):** Five common errors and the fix for each

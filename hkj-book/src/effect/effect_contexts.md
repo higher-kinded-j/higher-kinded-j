@@ -133,7 +133,7 @@ Most code lives in Layer 1. When you need combined effects, Layer 2 handles the 
 
 ## Available Effect Contexts
 
-Each Effect Context wraps a specific transformer, exposing its capabilities through a streamlined API:
+Each Effect Context wraps a specific transformer or, for `VTaskContext`, a `VTaskPath`, and exposes its capabilities through a streamlined API:
 
 | Context | Wraps | Primary Use Case |
 |---------|-------|------------------|
@@ -271,7 +271,7 @@ Try<Config> config = VTaskContext
 
 ## Escape Hatches
 
-Every Effect Context provides access to its underlying transformer via an escape hatch method. When you need capabilities beyond what the Context API exposes, you can drop to Layer 3:
+Every Effect Context has an escape hatch method that returns what it wraps: a transformer or, for `VTaskContext`, a `VTaskPath`. When you need capabilities beyond what the Context API exposes, you can drop to Layer 3:
 
 <!-- verify -->
 ```java
