@@ -225,7 +225,7 @@ final class HttpClient {
 
 final class DataSource {
 
-  Connection getConnection() {
+  Connection getConnection() throws SQLException {
     return null;
   }
 }
