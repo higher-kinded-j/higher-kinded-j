@@ -623,13 +623,6 @@ public interface VStream<A> extends VStreamKind<A> {
    * InterruptedException}, bare or as {@link VTask#run()} wraps it, ends the stream instead,
    * closing the rest of it.
    *
-   * <p>A direct step runs on the calling thread: pulling an {@code N}-deep chain of direct stages
-   * builds {@code N} nested frames before the first step returns. On {@code main} a loop-built
-   * chain of {@code mapTask}`s ran to about 15,000 stages; with direct steps it runs out of stack
-   * at about a quarter of that depth, roughly 3,500 to 4,000 stages. Chains that long are rare, but
-   * the difference is real. Prefer {@code flatMap} for a very deep map-task pipeline, or break it
-   * into shorter chains.
-   *
    * @param f A function producing a {@link VTask} for each element. Must not be null.
    * @param <B> The type of the transformed elements.
    * @return A new {@code VStream} with effectfully transformed elements. Never null.

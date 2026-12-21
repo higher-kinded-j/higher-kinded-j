@@ -20,9 +20,9 @@ _Each element costs a call on your own thread, and threads start only where you 
 
 ## What a pull costs {#what-a-pull-costs}
 
-Each element reaches the consumer as a step. The public `pull()` returns a `VTask` that gives the step when it runs. Library stages can give that same step directly, without building a task just to run it at once. A terminal task runs these steps on its own thread and starts none. [What a pull gives](vstream.md#what-a-pull-gives) traces a small pipeline.
+Each element reaches the consumer as a step. The public `pull()` returns a `VTask` that gives the step when it runs, and the library's own stages ask each other for the step directly, without building a task only to run it at once. A terminal operation run with `run()` or `runSafe()` makes every pull on that thread, and starts none. [What a pull gives](vstream.md#what-a-pull-gives) traces a small pipeline.
 
-List, single-value, range and iterator sources use direct steps, as do `map`, `filter`, `flatMap`, `concat` and `mapTask`. A stage you write yourself needs only `pull()`; library stages fall back to it. Steps, tails and calls still cost something for each element. A `mapTask` also runs the task your function gives it.
+List, single-value, range and iterator sources give their steps directly, and so do `map`, `filter`, `flatMap`, `concat` and `mapTask`. Each stage still adds a step and a call for every element: nanoseconds, where starting a thread takes microseconds. A stage you write yourself needs only `pull()`, and the stages around it call that as before.
 
 Building a pipeline runs nothing. `map`, `filter`, `flatMap` and `mapTask` each wrap the stream they are given, and their functions run only when a terminal operation pulls.
 

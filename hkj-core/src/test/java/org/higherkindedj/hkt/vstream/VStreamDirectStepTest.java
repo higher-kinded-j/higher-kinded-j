@@ -152,8 +152,8 @@ class VStreamDirectStepTest {
             return VTask.succeed(Unit.INSTANCE);
           }
         };
-    // A converted map stage sits between recover and the hand-written stream: the pull throw
-    // surfaces directly to recover rather than being hidden inside a task.
+    // The map stage pulls the hand-written stream only as its own step runs, so recover sees the
+    // throw as a failed pull.
     VStream<Integer> pipeline = handWritten.map(n -> n * 10).recover(e -> -1);
     assertThat(pipeline.toList().run()).containsExactly(-1);
   }
