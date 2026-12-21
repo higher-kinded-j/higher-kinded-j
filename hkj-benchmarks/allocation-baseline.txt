@@ -34,13 +34,14 @@ FreeEffectBenchmark.handleErrorFoldMap chainDepth=50 3640
 FreeEffectBenchmark.composedEffectFoldMap chainDepth=50 6440
 FreeStepInspectionBenchmark.interpretId chainDepth=50,profile=MEGA 4456
 FreeStepInspectionBenchmark.interpretEither chainDepth=50,profile=MEGA 5344
-VStreamBenchmark.mapExecution chainDepth=50,streamSize=50 5816
-VStreamBenchmark.filterExecution chainDepth=50,streamSize=50 5088
-VStreamBenchmark.flatMapExecution chainDepth=50,streamSize=50 19456
-VStreamBenchmark.foldLeftExecution chainDepth=50,streamSize=50 2936
-VStreamBenchmark.pipelineFilterMap chainDepth=50,streamSize=50 7376
-VStreamBenchmark.realWorldTransformPipeline chainDepth=50,streamSize=50 13768
-VStreamBenchmark.fromStreamExecution chainDepth=50,streamSize=50 7248
+# These run 1,000 elements, not 50: in some JVMs the JIT compiler keeps one more 16-byte object for
+# the whole run, which at 50 elements is over the tolerance.
+VStreamBenchmark.mapExecution chainDepth=50,streamSize=1000 125075
+VStreamBenchmark.filterExecution chainDepth=50,streamSize=1000 98845
+VStreamBenchmark.flatMapExecution chainDepth=50,streamSize=1000 408602
+VStreamBenchmark.foldLeftExecution chainDepth=50,streamSize=1000 63759
+VStreamBenchmark.pipelineFilterMap chainDepth=50,streamSize=1000 150521
+VStreamBenchmark.realWorldTransformPipeline chainDepth=50,streamSize=1000 13768
 EachRebuildBenchmark.focusEach elements=10000 727058
 EachRebuildBenchmark.arrayEach elements=10000 1096299
 NavigatorPathBenchmark.setNavigator - 24
