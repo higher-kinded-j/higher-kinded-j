@@ -13,6 +13,9 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Predicate;
+import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import javax.lang.model.SourceVersion;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
@@ -26,10 +29,12 @@ import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.PrimitiveType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
+import javax.lang.model.type.WildcardType;
 import javax.lang.model.util.ElementFilter;
 import javax.lang.model.util.Types;
 import org.higherkindedj.optics.processing.internal.NamingConvention;
 import org.higherkindedj.optics.processing.internal.SubtypePrismGenerator;
+import org.higherkindedj.optics.processing.internal.WrittenType;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
 
 /**
@@ -48,14 +53,27 @@ import org.higherkindedj.optics.processing.util.ProcessorUtils;
 public class TypeKindAnalyser {
 
   private final Types typeUtils;
+  private final Predicate<? super TypeMirror> generated;
+
+  /**
+   * Creates a new TypeKindAnalyser for types that name no class an importer generates.
+   *
+   * @param typeUtils the type utilities from the processing environment
+   */
+  public TypeKindAnalyser(Types typeUtils) {
+    this(typeUtils, type -> false);
+  }
 
   /**
    * Creates a new TypeKindAnalyser.
    *
    * @param typeUtils the type utilities from the processing environment
+   * @param generated whether a type javac has not resolved is a class an importer generates, which
+   *     extends nothing, so no wither handing one back hands back its own class
    */
-  public TypeKindAnalyser(Types typeUtils) {
+  public TypeKindAnalyser(Types typeUtils, Predicate<? super TypeMirror> generated) {
     this.typeUtils = typeUtils;
+    this.generated = generated;
   }
 
   /**
@@ -276,7 +294,8 @@ public class TypeKindAnalyser {
       // Must hand back the declaring class as declared: the lens returns the result as that type,
       // so a raw return would be an unchecked conversion, and 'Tagged<String>' from a 'Tagged<T>'
       // no conversion at all.
-      if (!ProcessorUtils.returnsOwner(typeUtils, classType, method)) {
+      if (returnsGenerated(classElement, method)
+          || !ProcessorUtils.returnsOwner(typeUtils, classType, method)) {
         continue;
       }
 
@@ -371,6 +390,65 @@ public class TypeKindAnalyser {
     return afterWith.substring(0, 1).toLowerCase(Locale.ROOT) + afterWith.substring(1);
   }
 
+  /**
+   * Whether a wither's return names a class an importer generates and has not written yet: as the
+   * class handed back, or as an argument of the declaring class. javac's error type for it passes
+   * for a subtype of anything, so {@link ProcessorUtils#returnsOwner} would take the wither for one
+   * that hands back its own class. Any other error type is left to that test, since a class another
+   * processor writes may be a subtype.
+   */
+  private boolean returnsGenerated(TypeElement classElement, ExecutableElement wither) {
+    TypeMirror returned = wither.getReturnType();
+    return generated.test(returned)
+        || (classElement.equals(typeUtils.asElement(returned))
+            && WrittenType.partsOf(returned).anyMatch(generated));
+  }
+
+  /**
+   * Whether an accessor's return and a wither's parameter are the same type. javac's error type for
+   * a class not written yet, as another element's companion is, passes for any type, so where
+   * either type names one, the two are compared part by part, and such a class by its name.
+   */
+  private boolean sameType(TypeMirror read, TypeMirror taken) {
+    List<TypeMirror> readParts = WrittenType.partsOf(read).toList();
+    List<TypeMirror> takenParts = WrittenType.partsOf(taken).toList();
+    if (Stream.concat(readParts.stream(), takenParts.stream())
+        .noneMatch(part -> part.getKind() == TypeKind.ERROR)) {
+      return typeUtils.isSameType(read, taken);
+    }
+    return readParts.size() == takenParts.size()
+        && IntStream.range(0, readParts.size())
+            .allMatch(at -> samePart(readParts.get(at), takenParts.get(at)));
+  }
+
+  /** Whether two parts are the same, leaving the parts each is written from to be compared next. */
+  private boolean samePart(TypeMirror read, TypeMirror taken) {
+    return read.getKind() == taken.getKind()
+        && switch (read.getKind()) {
+          case ERROR -> sameUnresolvedName(writtenName(read), writtenName(taken));
+          case DECLARED, TYPEVAR -> typeUtils.asElement(read).equals(typeUtils.asElement(taken));
+          case WILDCARD ->
+              (((WildcardType) read).getSuperBound() == null)
+                  == (((WildcardType) taken).getSuperBound() == null);
+          // A primitive, an array, whose component is a part of its own, or no type at all.
+          default -> true;
+        };
+  }
+
+  /**
+   * Whether two names javac could not resolve may be one class. javac keeps each as it was written,
+   * so {@code AddressLenses} and {@code com.example.AddressLenses} may be the same class, and are
+   * taken to be.
+   */
+  private static boolean sameUnresolvedName(String read, String taken) {
+    return read.equals(taken) || read.endsWith("." + taken) || taken.endsWith("." + read);
+  }
+
+  /** An unresolved type's name as it was written, without its type arguments or annotations. */
+  private static String writtenName(TypeMirror unresolved) {
+    return ProcessorUtils.qualifiedTypeName(unresolved).replaceFirst("<.*", "");
+  }
+
   private ExecutableElement findGetterMethod(
       TypeElement classElement, String fieldName, String witherName, VariableElement witherParam) {
     TypeMirror expectedType = witherParam.asType();
@@ -396,7 +474,7 @@ public class TypeKindAnalyser {
           continue;
         }
         // Return type must match wither parameter type
-        if (typeUtils.isSameType(method.getReturnType(), expectedType)) {
+        if (sameType(method.getReturnType(), expectedType)) {
           return method;
         }
       }

@@ -606,6 +606,140 @@ class OpticsRoundsTest {
     }
   }
 
+  /**
+   * A record or an imported class whose generated optics turn on what a class another element
+   * generates is. Where that element is built beside it, javac's error type for the class passes
+   * for any type, so what is generated is held to what it is with the class on the classpath.
+   */
+  enum CompanionShape {
+    FOLD_OF_A_COMPANION(
+        "a fold of another record's companion",
+        "BasketFolds",
+        "Fold<Basket, ItemGetters> held()",
+        true,
+        record("Basket", "@GenerateFolds", "String id, ItemGetters held")),
+    FOLD_OF_AN_IMPORTED_CLASS(
+        "a fold of a class an importer writes",
+        "BasketFolds",
+        "Fold<Basket, AddressLenses> held()",
+        true,
+        record("Basket", "@GenerateFolds", "String id, AddressLenses held")),
+    FOLD_OVER_A_LIST(
+        "a fold over a list of another record's companion",
+        "BasketFolds",
+        "Fold<Basket, ItemGetters> held()",
+        true,
+        record("Basket", "@GenerateFolds", "String id, List<ItemGetters> held")),
+    TAKES_STRING("a wither taking a String", false, "AddressLenses", "String"),
+    TAKES_THE_CLASS("a wither taking the class", true, "AddressLenses", "AddressLenses"),
+    TAKES_IT_IN_FULL(
+        "a wither naming the class in full", true, "AddressLenses", "com.example.AddressLenses"),
+    READS_IT_IN_FULL(
+        "an accessor naming the class in full", true, "com.example.AddressLenses", "AddressLenses"),
+    TAKES_ANOTHER(
+        "a wither taking another class not written yet", false, "AddressLenses", "StreetLenses"),
+    LIST_OF_STRING(
+        "a list of the class, and one of String", false, "List<AddressLenses>", "List<String>"),
+    LIST_OF_IT("a list of the class", true, "List<AddressLenses>", "List<AddressLenses>"),
+    OTHER_CONTAINER(
+        "a list of the class, and an Optional",
+        false,
+        "List<AddressLenses>",
+        "Optional<AddressLenses>"),
+    CONTAINED("the class, and a list of it", false, "AddressLenses", "List<AddressLenses>"),
+    SAME_BOUND(
+        "a wildcard the class bounds",
+        true,
+        "List<? extends AddressLenses>",
+        "List<? extends AddressLenses>"),
+    SAME_LOWER_BOUND(
+        "a wildcard the class bounds below",
+        true,
+        "List<? super AddressLenses>",
+        "List<? super AddressLenses>"),
+    OTHER_BOUND(
+        "a wildcard the class bounds above, and one it bounds below",
+        false,
+        "List<? extends AddressLenses>",
+        "List<? super AddressLenses>"),
+    ARRAY("an array of the class", true, "AddressLenses[]", "AddressLenses[]"),
+    TYPE_VARIABLE(
+        "a type variable beside the class", true, "Map<T, AddressLenses>", "Map<T, AddressLenses>"),
+    RETURNS_THE_CLASS(
+        "a wither handing back the class", false, "String", "String", "AddressLenses"),
+    RETURNS_ITS_OWN_CLASS_OF_IT(
+        "a wither handing back its own class, over the class",
+        false,
+        "String",
+        "String",
+        "Person<AddressLenses>");
+
+    private final String description;
+    private final String generated;
+    private final String optic;
+    private final boolean written;
+    private final List<JavaFileObject> sources;
+
+    CompanionShape(
+        String description,
+        String generated,
+        String optic,
+        boolean written,
+        JavaFileObject... sources) {
+      this.description = description;
+      this.generated = generated;
+      this.optic = optic;
+      this.written = written;
+      this.sources = List.of(sources);
+    }
+
+    CompanionShape(String description, boolean written, String read, String taken) {
+      this(description, written, read, taken, "Person<T>");
+    }
+
+    /** An imported class with a {@code name} lens, and one for {@code held} where it pairs. */
+    CompanionShape(
+        String description, boolean written, String read, String taken, String returned) {
+      this(
+          "an import: " + description,
+          "PersonLenses",
+          " held()",
+          written,
+          source(
+              "com.example.Person",
+              """
+              package com.example;
+
+              import java.util.List;
+              import java.util.Map;
+              import java.util.Optional;
+
+              public abstract class Person<T> {
+                public abstract String name();
+                public abstract Person<T> withName(String name);
+                public abstract %s held();
+                public abstract %s withHeld(%s held);
+              }
+              """
+                  .formatted(read, returned, taken)),
+          source(
+              "com.example.PersonImports",
+              """
+              package com.example;
+
+              import org.higherkindedj.optics.annotations.ImportOptics;
+
+              @ImportOptics({Person.class})
+              class PersonImports {}
+              """));
+    }
+
+    @Override
+    public String toString() {
+      return description;
+    }
+  }
+
   @Nested
   @DisplayName("A companion is never waited for")
   class Companions {
@@ -688,6 +822,58 @@ class OpticsRoundsTest {
       assertThat(compilation).succeededWithoutWarnings();
       assertThat(compilation).generatedSourceFile("com.example.PersonLenses").isNotNull();
       assertThat(compilation).generatedSourceFile("com.example.AddressLenses").isNotNull();
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(CompanionShape.class)
+    @DisplayName("what names another element's class is generated as with it on the classpath")
+    void whatNamesAnotherElementsClassIsGeneratedAsOnTheClasspath(
+        CompanionShape shape, @TempDir Path temp) throws IOException {
+      List<JavaFileObject> others =
+          List.of(
+              record("Item", "@GenerateGetters", "String name"),
+              record("Address", "", "String street"),
+              record("Street", "", "String name"),
+              source(
+                  "com.example.Imports",
+                  """
+                  package com.example;
+
+                  import org.higherkindedj.optics.annotations.ImportOptics;
+
+                  @ImportOptics({Address.class, Street.class})
+                  public interface Imports {}
+                  """));
+
+      Compilation beside =
+          compileOptics(List.of(), Stream.concat(others.stream(), shape.sources.stream()).toList());
+      Compilation library = compileOptics(List.of(), others);
+      assertThat(library).succeededWithoutWarnings();
+      Compilation onClasspath =
+          compileOptics(
+              List.of(GeneratorTestHelper.classDirectory(library, temp.resolve("library"))),
+              shape.sources);
+
+      assertThat(beside).succeededWithoutWarnings();
+      assertThat(onClasspath).succeededWithoutWarnings();
+      String generated = generatedSource(beside, shape.generated);
+      Assertions.assertThat(generated).isEqualTo(generatedSource(onClasspath, shape.generated));
+      Assertions.assertThat(generated.contains(shape.optic)).isEqualTo(shape.written);
+    }
+
+    private static Compilation compileOptics(List<Path> classes, List<JavaFileObject> sources) {
+      return javac()
+          .withProcessors(
+              new TypeWriter(WRITTEN),
+              new GetterProcessor(),
+              new FoldProcessor(),
+              new ImportOpticsProcessor())
+          .withClasspath(GeneratorTestHelper.classpathWith(classes.toArray(Path[]::new)))
+          .compile(sources);
+    }
+
+    private static String generatedSource(Compilation compilation, String name) {
+      return contents(compilation.generatedSourceFile("com.example." + name).orElseThrow());
     }
 
     @Test
@@ -1510,6 +1696,69 @@ class OpticsRoundsTest {
       Assertions.assertThat(fromSource.succeeded()).isTrue();
       Assertions.assertThat(fromSource.generated()).containsKey("com/example/PersonLenses.java");
       Assertions.assertThat(fromClassFiles).isEqualTo(fromSource);
+    }
+
+    @Test
+    @DisplayName("an imported wither handing back a written subtype keeps its lens")
+    void anImportedWitherHandingBackAWrittenSubtypeKeepsItsLens(@TempDir Path temp)
+        throws IOException {
+      // Holder's class file names FullPerson, which Gradle deleted, so javac hides it from the
+      // importer once it is written again. Its error type may be a subtype, unlike a companion's.
+      Source fullPerson =
+          new Source(
+              "com.gen.FullPerson",
+              """
+              package com.gen;
+
+              public final class FullPerson extends com.example.Person {}
+              """);
+      JavaFileObject imports =
+          source(
+              "com.example.Imports",
+              """
+              package com.example;
+
+              import org.higherkindedj.optics.annotations.ImportOptics;
+
+              @ImportOptics({Person.class})
+              public interface Imports {}
+              """);
+      JavaFileObject person =
+          source(
+              "com.example.Person",
+              """
+              package com.example;
+
+              public class Person {
+                public String name() {
+                  return "";
+                }
+
+                public com.gen.FullPerson withName(String name) {
+                  return new com.gen.FullPerson();
+                }
+              }
+              """);
+      JavaFileObject holder =
+          record("Holder", "@GenerateLenses", "com.gen.FullPerson person, String name");
+      List<JavaFileObject> sources = List.of(person, imports, holder);
+      List<Source> written = Stream.concat(WRITTEN.stream(), Stream.of(fullPerson)).toList();
+
+      Reprocessing.Run fromSource =
+          Reprocessing.fromSource(
+              temp.resolve("source"), sources, List.of(), () -> List.of(new TypeWriter(written)));
+      Reprocessing.Run recompiled =
+          Reprocessing.fromClassNames(
+              temp.resolve("recompiled"),
+              sources,
+              List.of(person, imports),
+              List.of(),
+              () -> List.of(new TypeWriter(written)));
+
+      Assertions.assertThat(fromSource.succeeded()).isTrue();
+      Assertions.assertThat(fromSource.generated().get("com/example/PersonLenses.java"))
+          .contains("Lens<Person, String> name()");
+      Assertions.assertThat(recompiled).isEqualTo(fromSource);
     }
 
     @Test

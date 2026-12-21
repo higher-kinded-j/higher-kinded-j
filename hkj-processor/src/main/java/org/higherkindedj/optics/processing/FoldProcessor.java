@@ -19,6 +19,7 @@ import javax.lang.model.element.RecordComponentElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.TypeParameterElement;
 import javax.lang.model.type.DeclaredType;
+import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
@@ -260,7 +261,9 @@ public class FoldProcessor extends AbstractProcessor {
   }
 
   private boolean isIterableType(TypeMirror type) {
-    if (!(type instanceof DeclaredType)) {
+    // A kind test, not instanceof: javac's error type for a class not written yet, as another
+    // element's companion is, is a DeclaredType too, and passes for a subtype of anything.
+    if (type.getKind() != TypeKind.DECLARED) {
       return false;
     }
     Types typeUtils = processingEnv.getTypeUtils();

@@ -25,6 +25,7 @@ import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.PackageElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.TypeParameterElement;
+import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.ElementFilter;
@@ -112,6 +113,12 @@ public class ImportOpticsProcessor extends AbstractProcessor {
    */
   private final Set<String> brought = new HashSet<>();
 
+  /**
+   * The classes the importers met so far generate, by qualified and by simple name (see {@link
+   * #companionNames}), those of importers already processed among them.
+   */
+  private final Set<String> companions = new HashSet<>();
+
   /** The traversal generators on the processor path, loaded once. */
   private final List<TraversableGenerator> generators = new ArrayList<>();
 
@@ -148,9 +155,10 @@ public class ImportOpticsProcessor extends AbstractProcessor {
       return true;
     }
     List<Element> importers = unprocessed.stream().map(key -> key.in(elements)).toList();
+    Set<String> awaited = companionNames(importers);
+    companions.addAll(awaited);
     WaitingImporters waiting =
-        new WaitingImporters(
-            elements, processingEnv.getTypeUtils(), companionNames(importers), this::hidden);
+        new WaitingImporters(elements, processingEnv.getTypeUtils(), awaited, this::hidden);
     for (Element element : importers) {
       // ImportOptics is not @Inherited, so every element met carries it itself.
       AnnotationMirror importOptics = ProcessorUtils.findAnnotation(element, IMPORT_OPTICS_FQN);
@@ -421,7 +429,8 @@ public class ImportOpticsProcessor extends AbstractProcessor {
   private void processType(
       TypeElement typeElement, String targetPackage, boolean allowMutable, Element sourceElement) {
 
-    TypeKindAnalyser typeAnalyser = new TypeKindAnalyser(processingEnv.getTypeUtils());
+    TypeKindAnalyser typeAnalyser =
+        new TypeKindAnalyser(processingEnv.getTypeUtils(), this::generated);
     ExternalLensGenerator lensGenerator = new ExternalLensGenerator(processingEnv, generators);
     ExternalPrismGenerator prismGenerator = new ExternalPrismGenerator(processingEnv);
 
@@ -750,6 +759,13 @@ public class ImportOpticsProcessor extends AbstractProcessor {
   private Optional<TypeElement> hiding(TypeMirror type) {
     return HiddenTypes.hiding(
         type, outermost -> brought.contains(outermost.getQualifiedName().toString()));
+  }
+
+  /** Whether a type javac has not resolved is named as a class this processor generates. */
+  private boolean generated(TypeMirror type) {
+    return type.getKind() == TypeKind.ERROR
+        && companions.contains(
+            ((TypeElement) ((DeclaredType) type).asElement()).getQualifiedName().toString());
   }
 
   /** Whether javac hides a type from the processors though a round brought it. */
