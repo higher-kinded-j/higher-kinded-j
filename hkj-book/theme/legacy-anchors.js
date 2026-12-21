@@ -29,6 +29,7 @@
     "effect/capstone_focus_effect.html#capstone-effects-meet-optics": "effect/capstone_focus_effect.html#worked-example-effects-meet-optics",
     "effect/migration_cookbook.html#migration-cookbook": "effect/migration_cookbook.html#coming-from-trycatch-optional-and-completablefuture",
     "effect/patterns.html#patterns-and-recipes": "effect/patterns.html#effect-path-cookbook",
+    "effect/advanced_effects.html#advanced-effects": "effect/advanced_effects.html#reader-state-and-writer-paths",
     "optics/compiler_errors.html#instanceof--names--which-carries-type-parameters-of-its-own-and-is-a-member-of-a-generic-type": "optics/optics_spec_interfaces.html#parameterised-targets",
     "transformers/common_errors.html#3-method-mapt-cannot-be-applied-on-statet": "transformers/statet_transformer.html#transforming-the-outer-monad-with-mapt",
     "transformers/common_errors.html#4-the-phantom-l-on-eithertfromeither--eitherright": "transformers/common_errors.html#3-the-phantom-l-on-eithertfromeither--eitherright",

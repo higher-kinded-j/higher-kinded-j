@@ -1,4 +1,4 @@
-# Advanced Effects
+# Reader, State and Writer Paths
 
 > *"We are surrounded by huge institutions we can never penetrate... They've
 > made themselves user-friendly, but they define the tastes to which we conform.
@@ -13,7 +13,7 @@ infrastructure. These are the "institutions" your code must navigate. They're
 everywhere, they're necessary, and handling them explicitly at every call site
 creates clutter that obscures your actual logic.
 
-This chapter introduces three effect types that model these pervasive concerns:
+This page introduces three effect types that model these pervasive concerns:
 **Reader** for environment access, **State** for threaded computation state, and
 **Writer** for accumulated output. Each represents a different kind of
 computational context that you'd otherwise pass explicitly through every
@@ -579,6 +579,7 @@ provide for error handling.
 The systems remain subtle and pervasive, but no longer tyrannical.
 
 ~~~admonish tip title="See Also"
+- [RequestContext](context_request.md), [SecurityContext](context_security.md) and [Context vs ConfigContext](context_vs_config.md) - A `ReaderPath` is given its environment once, where it runs. Request data that forked tasks must also see, such as a trace id or the signed-in user, travels in a `ScopedValue` instead. The library registers the keys in `RequestContext` and `SecurityContext`; [register a key of your own](../monads/context_scoped.md#a-key-of-your-own) so that forked tasks see it too
 - [Reader Monad](../monads/reader_monad.md) - The underlying type for ReaderPath
 - [State Monad](../monads/state_monad.md) - The underlying type for WithStatePath
 - [Writer Monad](../monads/writer_monad.md) - The underlying type for WriterPath
@@ -588,4 +589,4 @@ The systems remain subtle and pervasive, but no longer tyrannical.
 ---
 
 **Previous:** [Advanced Paths](advanced_topics.md)
-**Next:** [Effect Contexts](effect_contexts.md)
+**Next:** [RequestContext](context_request.md)

@@ -467,7 +467,7 @@ ReaderT<IOKind.Witness, AppConfig, String> transformer = ctx.toReaderT();
 ~~~admonish tip title="See Also"
 - [ReaderT Transformer](../transformers/readert_transformer.md) - The underlying transformer
 - [Reader Monad](../monads/reader_monad.md) - The Reader type
-- [Advanced Effects](advanced_effects.md) - ReaderPath for simpler Reader usage
+- [Reader, State and Writer Paths](advanced_effects.md) - ReaderPath for simpler Reader usage
 ~~~
 
 ---

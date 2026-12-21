@@ -818,7 +818,7 @@ When the going gets weird (and it will), these patterns are your professional
 toolkit. They won't make the weirdness go away, but they'll help you handle
 it with composure.
 
-Continue to [Advanced Effects](advanced_effects.md) for Reader, State, and
+Continue to [Reader, State and Writer Paths](advanced_effects.md) for Reader, State, and
 Writer patterns.
 
 ~~~admonish tip title="See Also"

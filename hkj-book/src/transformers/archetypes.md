@@ -568,10 +568,11 @@ Each archetype's Path type provides a fluent, concrete API. For most use cases, 
 - [The Railway](../effect/effect_path_overview.md) - The railway model and how Path types work
 - [Path Types](../effect/path_types.md) - Detailed reference for every Path type
 - [Order Processing Workflow](../examples/examples_order.md) - Full-scale example combining multiple archetypes
+- [Effect Contexts](../effect/effect_contexts.md) - A Path-like API over `EitherT`, `MaybeT`, `OptionalT`, `ReaderT` and `StateT`
 - [Monad Transformers](transformers.md) - The raw transformer machinery underneath
 ~~~
 
 ---
 
 **Previous:** [Migration Cookbook](migration_cookbook.md)
-**Next:** [Monad Transformers](transformers.md)
+**Next:** [Effect Contexts](../effect/effect_contexts.md)

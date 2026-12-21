@@ -865,5 +865,5 @@ Practise request tracing patterns in [Tutorial 03: RequestContext Patterns](http
 
 ---
 
-**Previous:** [MutableContext](effect_contexts_mutable.md)
+**Previous:** [Reader, State and Writer Paths](advanced_effects.md)
 **Next:** [SecurityContext](context_security.md)

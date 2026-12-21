@@ -8,11 +8,11 @@ proved. This file adds the order to work in and the traps the chapter has met.
 
 1. **Change `SUMMARY.md` first.** The order there is the reading order. The Ship pages sit directly
    under the chapter, and nesting a page under a group's first page puts it in that group.
-2. **Update the lists** on the chapter intro: its routing table, "In This Chapter" and Chapter
-   Contents.
+2. **Update the lists** on the chapter intro: its routing table and Chapter Contents.
 3. **Regenerate the footers** with `python3 .github/scripts/chapter_footers.py effect`, which covers
    `resilience/` too, since `SUMMARY.md` nests it in the chapter. Never edit a Previous or Next
-   link by hand.
+   link by hand. The four transformer-wrapper contexts keep their files in `effect/`, but
+   `SUMMARY.md` lists them in the Transformers chapter, so run the tool for `transformers` too.
 4. **Folded a page into another?** Add a redirect in `hkj-book/book.toml` to the page that answers
    it now. A redirect to a page carries the reader's `#fragment` across, so keep the folded
    headings' ids there. A redirect whose target names a section sends every old deep link to that

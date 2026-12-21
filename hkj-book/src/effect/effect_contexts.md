@@ -8,7 +8,11 @@ Hoban's narrator speaks of invisible shapes: structures that exist whether or no
 
 Effect Contexts give that shape a face you can recognise.
 
-They're a middle layer between the simple Path types you've already learned and the raw transformers lurking beneath. When `EitherPath` isn't quite enough, when you need error handling *and* deferred execution, or optional values *and* IO effects, Effect Contexts provide a user-friendly API that hides the transformer machinery while preserving its power.
+They're a middle layer between the Path types of the [Effect Path API](ch_intro.md) and the raw transformers lurking beneath. When `EitherPath` isn't quite enough, when you need error handling *and* deferred execution, or optional values *and* IO effects, Effect Contexts provide a user-friendly API that hides the transformer machinery while preserving its power.
+
+~~~admonish note title="Two kinds of context"
+Most contexts on these pages wrap a monad transformer; `VTaskContext` wraps a `VTaskPath`. `RequestContext` and `SecurityContext` are something else: they carry a request's data, such as a trace id or the signed-in user, in a `ScopedValue`. They sit in the Effect Path chapter: see [RequestContext](context_request.md) and [Context vs ConfigContext](context_vs_config.md).
+~~~
 
 ~~~admonish info title="What You'll Learn"
 - Why monad transformers are powerful but syntactically demanding
@@ -129,7 +133,7 @@ Most code lives in Layer 1. When you need combined effects, Layer 2 handles the 
 
 ## Available Effect Contexts
 
-Each Effect Context wraps a specific transformer, exposing its capabilities through a streamlined API:
+Each Effect Context wraps a specific transformer or, for `VTaskContext`, a `VTaskPath`, and exposes its capabilities through a streamlined API:
 
 | Context | Wraps | Primary Use Case |
 |---------|-------|------------------|
@@ -267,7 +271,7 @@ Try<Config> config = VTaskContext
 
 ## Escape Hatches
 
-Every Effect Context provides access to its underlying transformer via an escape hatch method. When you need capabilities beyond what the Context API exposes, you can drop to Layer 3:
+Every Effect Context has an escape hatch method that returns what it wraps: a transformer or, for `VTaskContext`, a `VTaskPath`. When you need capabilities beyond what the Context API exposes, you can drop to Layer 3:
 
 <!-- verify -->
 ```java
@@ -313,5 +317,5 @@ Effect Contexts occupy the middle ground: more power than simple Paths, more cla
 
 ---
 
-**Previous:** [Advanced Effects](advanced_effects.md)
+**Previous:** [Stack Archetypes](../transformers/archetypes.md)
 **Next:** [ErrorContext](effect_contexts_error.md)

@@ -216,5 +216,5 @@ Higher-Kinded-J provides six transformers. Each solves a specific composition pr
 
 ---
 
-**Previous:** [Stack Archetypes](archetypes.md)
+**Previous:** [MutableContext](../effect/effect_contexts_mutable.md)
 **Next:** [EitherT](eithert_transformer.md)

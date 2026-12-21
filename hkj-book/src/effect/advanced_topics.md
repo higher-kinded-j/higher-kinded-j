@@ -23,7 +23,9 @@ when simple composition meets real-world demands.
 ~~~admonish info title="In this section"
 This page is the narrative tour; the pages under it give API-level reference.
 
-- **Advanced effects**: [Reader/State/Writer Paths](advanced_effects.md), [Effect Contexts](effect_contexts.md), and [Effect Handlers](effect_handlers_intro.md)
+- **Environment and request data**: [Reader, State and Writer Paths](advanced_effects.md), with [RequestContext](context_request.md), [SecurityContext](context_security.md) and [Context vs ConfigContext](context_vs_config.md)
+- **Programs as data**: [Effect Handlers](effect_handlers_intro.md)
+- **Combined effects**: [Effect Contexts](effect_contexts.md), most of which wrap a monad transformer; the [Transformers chapter](../transformers/ch_intro.md) lists them
 - **Resilience**: the [Resilience Patterns](../resilience/ch_intro.md) sub-chapter
 - **Path types this page tours**, each with a page under [Path Types Overview](path_types.md): [TrampolinePath](path_trampoline.md), [FreePath](path_free.md) and [FreeApPath](path_freeap.md)
 
@@ -873,4 +875,4 @@ systems that handle the full spectrum of real-world complexity.
 ---
 
 **Previous:** [Worked Example: Effects Meet Optics](capstone_focus_effect.md)
-**Next:** [Advanced Effects](advanced_effects.md)
+**Next:** [Reader, State and Writer Paths](advanced_effects.md)

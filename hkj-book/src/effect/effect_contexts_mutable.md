@@ -455,10 +455,10 @@ StateT<Counter, IOKind.Witness, Integer> transformer = ctx.toStateT();
 ~~~admonish tip title="See Also"
 - [StateT Transformer](../transformers/statet_transformer.md) - The underlying transformer
 - [State Monad](../monads/state_monad.md) - The State type
-- [Advanced Effects](advanced_effects.md) - WithStatePath for simpler State usage
+- [Reader, State and Writer Paths](advanced_effects.md) - WithStatePath for simpler State usage
 ~~~
 
 ---
 
 **Previous:** [ConfigContext](effect_contexts_config.md)
-**Next:** [RequestContext](context_request.md)
+**Next:** [Monad Transformers](../transformers/transformers.md)
