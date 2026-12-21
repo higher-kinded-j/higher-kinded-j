@@ -447,6 +447,32 @@ class TypeKindAnalyserTest {
     }
 
     @Test
+    @DisplayName("a type javac cannot resolve pairs only with itself, under its own type arguments")
+    void anUnresolvedTypePairsOnlyWithItself() {
+      var source =
+          JavaFileObjects.forSourceString(
+              "com.test.Holder",
+              """
+              package com.test;
+
+              public abstract class Holder {
+                public abstract Missing<String> same();
+                public abstract Holder withSame(Missing<String> same);
+                public abstract Missing<String> other();
+                public abstract Holder withOther(Missing<Integer> other);
+              }
+              """);
+      AnalyserTestProcessor processor = new AnalyserTestProcessor("com.test.Holder");
+
+      Compilation compilation = javac().withProcessors(processor).compile(source);
+
+      assertThat(compilation).hadErrorContaining("cannot find symbol");
+      assertThat(processor.getResult().witherMethods())
+          .extracting(WitherInfo::fieldName)
+          .containsExactly("same");
+    }
+
+    @Test
     @DisplayName("a wither pairs with a getter spelt as JavaBeans spells it, and withURL sets uRL")
     void witherPairsWithAJavaBeansGetter() {
       // geteMail and witheMail are the pair Lombok's beanspec capitalisation writes for 'eMail'.

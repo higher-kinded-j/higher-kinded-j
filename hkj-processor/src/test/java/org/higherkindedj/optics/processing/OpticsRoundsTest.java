@@ -691,6 +691,11 @@ class OpticsRoundsTest {
         true,
         "Map<?, AddressLenses>",
         "Map<? extends Object, AddressLenses>"),
+    BOUNDED_BY_A_VARIABLE(
+        "a wildcard a type variable bounds, beside the class",
+        true,
+        "Map<? extends T, AddressLenses>",
+        "Map<? extends T, AddressLenses>"),
     RAW("a raw list, and one of the class", false, "List", "List<AddressLenses>"),
     ENCLOSED_BY_IT(
         "an inner class of a class over the class, and over String",
