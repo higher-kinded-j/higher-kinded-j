@@ -33,6 +33,14 @@ abstract class SteppedStream<A> implements VStream<A> {
     return this::checkedStep;
   }
 
+  /**
+   * A converted stage's {@code step()} runs on the calling thread through {@link #checkedStep()},
+   * so a hand-written stream whose {@code pull()} throws between two converted stages surfaces its
+   * throw directly to {@code recover} or {@code mapError}, rather than as a failed task. A stage
+   * you write yourself still goes through its public {@code pull()}, so its throws are wrapped in a
+   * task as before.
+   */
+
   /** A direct stage whose close forwards to its upstream, as {@link DerivedStream} does. */
   abstract static class Derived<U, A> extends SteppedStream<A> {
     final VStream<U> upstream;

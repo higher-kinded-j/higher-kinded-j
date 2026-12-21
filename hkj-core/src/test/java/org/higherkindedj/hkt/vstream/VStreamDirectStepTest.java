@@ -135,4 +135,49 @@ class VStreamDirectStepTest {
     assertThat(closed).hasValue(1);
     assertThat(unreached).hasValue(0);
   }
+
+  @Test
+  @DisplayName("recover sees a hand-written stream's pull throw through a converted stage")
+  void recoverSeesHandWrittenPullThrowThroughConvertedStage() {
+    IllegalStateException failure = new IllegalStateException("hand-written pull fails");
+    VStream<Integer> handWritten =
+        new VStream<>() {
+          @Override
+          public VTask<Step<Integer>> pull() {
+            throw failure;
+          }
+
+          @Override
+          public VTask<Unit> close() {
+            return VTask.succeed(Unit.INSTANCE);
+          }
+        };
+    // A converted map stage sits between recover and the hand-written stream: the pull throw
+    // surfaces directly to recover rather than being hidden inside a task.
+    VStream<Integer> pipeline = handWritten.map(n -> n * 10).recover(e -> -1);
+    assertThat(pipeline.toList().run()).containsExactly(-1);
+  }
+
+  @Test
+  @DisplayName("mapError sees a hand-written stream's pull throw through a converted stage")
+  void mapErrorSeesHandWrittenPullThrowThroughConvertedStage() {
+    IllegalStateException failure = new IllegalStateException("hand-written pull fails");
+    VStream<Integer> handWritten =
+        new VStream<>() {
+          @Override
+          public VTask<Step<Integer>> pull() {
+            throw failure;
+          }
+
+          @Override
+          public VTask<Unit> close() {
+            return VTask.succeed(Unit.INSTANCE);
+          }
+        };
+    VStream<Integer> pipeline =
+        handWritten.map(n -> n * 10).mapError(e -> new IllegalStateException("mapped: " + e));
+    assertThatThrownBy(() -> pipeline.toList().run())
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("mapped: java.lang.IllegalStateException: hand-written pull fails");
+  }
 }
