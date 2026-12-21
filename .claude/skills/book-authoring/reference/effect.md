@@ -65,3 +65,9 @@ the claim, since the library can change under it.
   accessible `<pre>`.** Draw to the Style Guide's Diagram Law regardless: a railway goes in
   `<pre class="hkj-railway-diagram" role="img" aria-label="...">`, with its tracks coloured by the
   `hkj-rail-*` classes.
+- **`OrderError` is shared with Foundations, and its switches are exhaustive.** A new case fails to
+  compile in `EitherBook`, `BifunctorBook` and the Core Types capstone tutorial until each handles
+  it, and two Foundations pages include those switches. Add a case only when a Ship step needs it.
+- **Draw one run's railway with `RailTrace`**, from `org.higherkindedj.example.book.effect`, and
+  include the golden file its test writes. Its source spells the track glyphs as Unicode escapes,
+  so the file can be included on a page the diagram check covers.

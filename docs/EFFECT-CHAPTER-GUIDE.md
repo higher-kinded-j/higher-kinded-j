@@ -135,9 +135,43 @@ The Path in use comes next, then Creation and the methods table. `## The fine pr
   the cast, each for the reason given: `@PathSource`'s own types; the `GenericPath` and
   `OptionalPath` sections; a compiler-error reproducer; and the pages on how `Free` works.
 - **A stand-in call returns what the reader's framework returns.** On a new or rewritten page a
-  repository's `findById` gives an `Optional`, as Spring Data's does.
+  repository's `findById` gives an `Optional`, as Spring Data's does. `JpaOrders` is that
+  repository.
 - **A fixture never gives a JDK, logging or library method a signature the real one lacks.** A
   reader copies the call, not the fixture.
+
+### The Cast Sheet
+
+The order service takes an order through six steps, and each step is where one Path earns its
+place. A Ship page teaches its Path on the step this table gives it.
+
+| Step | What happens | Path | Page |
+|---|---|---|---|
+| find | `jpaOrders.findById(id)` gives an `Optional`, and a missing order becomes `NotFound` | `MaybePath`, then `toEitherPath` | Quickstart, The Railway |
+| validate | the delivery address and each line are checked, and every fault is kept | `ValidationPath` with `Path.fields()` | ValidationPath |
+| price | the rate and the courier's quote are fetched at the same time | `VTaskPath` with `parZipWith` | VTaskPath |
+| pay | the gateway is charged within a time limit, and is never retried | `VResultPath` with `withTimeout` | VResultPath |
+| save | the order is stored, unless the one on record has shipped | `EitherPath` | EitherPath |
+| notify | the customer is told, and a failed notice does not fail the order | `recover` | The Railway |
+
+The roles those steps call live in `org.higherkindedj.example.book.effect`, the parent of the page
+packages, so every page shares them:
+
+- `JpaOrders`, with `InMemoryJpaOrders`: a repository shaped like Spring Data's.
+- `Rates` and `Courier`: two remote services whose calls block and may throw an `IOException`. They
+  have the shape the Foundations VTask page declares for the same roles.
+- `PaymentGateway`, with `Receipt` and `Declined`: a charge that answers with a receipt or the
+  gateway's own refusal. `StubGateway` stands in for it and counts its charges, so a test can say
+  when a card was charged and how many times.
+- `OrderError`, in `org.higherkindedj.example.book.foundations`: the service's errors, which the
+  Foundations chapter shares. `OutOfStock`, `PaymentDeclined` and `PaymentUnavailable` are the
+  cases this chapter's steps add.
+
+**A railway that shows one run is drawn by the run.** `RailTrace` names each step as a chain is
+built and marks the track each one left its value on. A test writes its `html()` form to a golden
+file, and the page includes that file in its railway's `<pre>`, so the figure cannot drift from the
+code. `RailTrace` refuses a line wider than the 44 columns below. A railway that shows a rule rather
+than a run, such as what `recover` does, is still drawn by hand.
 
 ## Railway Diagrams
 
