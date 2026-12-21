@@ -3,6 +3,8 @@
 package org.higherkindedj.example.book.effect;
 
 import java.math.BigDecimal;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.higherkindedj.example.book.optics.cast.Order;
@@ -15,32 +17,34 @@ import org.higherkindedj.hkt.either.Either;
 public final class StubGateway implements PaymentGateway {
 
   private final AtomicInteger charges = new AtomicInteger();
-  private final String declineCode;
+  private final Optional<GatewayDeclined> refusal;
   private final CountDownLatch release;
 
-  private StubGateway(String declineCode, CountDownLatch release) {
-    this.declineCode = declineCode;
+  private StubGateway(Optional<GatewayDeclined> refusal, CountDownLatch release) {
+    this.refusal = refusal;
     this.release = release;
   }
 
   /** A gateway that takes every charge. */
   public static StubGateway accepting() {
-    return new StubGateway("", new CountDownLatch(0));
+    return new StubGateway(Optional.empty(), new CountDownLatch(0));
   }
 
   /** A gateway that refuses every charge with the given code. */
   public static StubGateway declining(String code) {
-    if (code.isEmpty()) {
+    Objects.requireNonNull(code, "code must not be null");
+    if (code.isBlank()) {
       throw new IllegalArgumentException("a decline needs a code");
     }
-    return new StubGateway(code, new CountDownLatch(0));
+    return new StubGateway(Optional.of(new GatewayDeclined(code)), new CountDownLatch(0));
   }
 
   /**
    * A gateway that does not answer until {@code release} is counted down, then takes the charge.
    */
   public static StubGateway stalled(CountDownLatch release) {
-    return new StubGateway("", release);
+    Objects.requireNonNull(release, "release must not be null");
+    return new StubGateway(Optional.empty(), release);
   }
 
   /** How many charges this gateway has been asked for, answered or not. */
@@ -49,7 +53,7 @@ public final class StubGateway implements PaymentGateway {
   }
 
   @Override
-  public Either<Declined, Receipt> charge(Order order, BigDecimal amount) {
+  public Either<GatewayDeclined, PaymentReceipt> charge(Order order, BigDecimal amount) {
     charges.incrementAndGet();
     try {
       release.await();
@@ -57,9 +61,12 @@ public final class StubGateway implements PaymentGateway {
       Thread.currentThread().interrupt();
       throw new IllegalStateException("interrupted while waiting for the gateway", interrupted);
     }
-    return declineCode.isEmpty()
-        ? Either.right(
-            new Receipt(order.id(), amount, "ch_" + order.id().toString().substring(0, 8)))
-        : Either.left(new Declined(declineCode));
+    return refusal
+        .<Either<GatewayDeclined, PaymentReceipt>>map(Either::left)
+        .orElseGet(
+            () ->
+                Either.right(
+                    new PaymentReceipt(
+                        order.id(), amount, "ch_" + order.id().toString().substring(0, 8))));
   }
 }

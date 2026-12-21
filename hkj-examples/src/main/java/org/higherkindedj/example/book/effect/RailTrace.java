@@ -6,9 +6,12 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import org.higherkindedj.hkt.effect.EitherPath;
+import org.higherkindedj.hkt.effect.Path;
 import org.higherkindedj.hkt.effect.VResultPath;
+import org.higherkindedj.hkt.vtask.VTask;
 
 /**
  * Draws the railway a chain of steps ran on: one line for each named step, saying which track the
@@ -25,8 +28,15 @@ import org.higherkindedj.hkt.effect.VResultPath;
  * }</pre>
  *
  * <p>A step is named when the chain is built and marked when it runs, so a step the chain never
- * reaches is drawn as skipped. On a {@link VResultPath}, which runs later, draw the trace after the
- * path has run. A trace may be marked from more than one thread.
+ * reaches is drawn as skipped. A step that throws is drawn as having thrown, with the exception's
+ * type. On a {@link VResultPath}, which runs later, draw the trace after the path has run. A trace
+ * draws one run: a mark stays until its step is marked again, so start a new trace, and build the
+ * chain again, for a second run. A trace may be marked from more than one thread.
+ *
+ * <p>A trace follows an {@link EitherPath} and a {@link VResultPath}; convert another Path to one
+ * of them before observing it. A mark records what the observed path gave, so an operator added
+ * after the observation is not seen: to draw a time limit's {@code Left}, observe the path that
+ * {@code withTimeout} returns.
  */
 public final class RailTrace {
 
@@ -40,6 +50,7 @@ public final class RailTrace {
   private enum Track {
     SUCCESS("hkj-rail-ok"),
     FAILURE("hkj-rail-err"),
+    THREW("hkj-rail-err"),
     SKIPPED("hkj-rail-err");
 
     private final String cssClass;
@@ -71,27 +82,52 @@ public final class RailTrace {
   /** Names a path in the chain, and marks the track it is on when it runs. */
   public <E, A> VResultPath<E, A> observe(String step, VResultPath<E, A> path) {
     name(step);
-    return path.peek(value -> succeeded(step, value)).peekLeft(error -> failed(step, error));
+    return marked(step, path);
   }
 
   /** Names a step for {@code via}, and marks the track the value leaves it on. */
   public <E, A, B> Function<A, EitherPath<E, B>> step(
       String step, Function<? super A, EitherPath<E, B>> next) {
     name(step);
-    return value ->
-        next.apply(value)
-            .peek(result -> succeeded(step, result))
-            .peekLeft(error -> failed(step, error));
+    return value -> {
+      EitherPath<E, B> result;
+      try {
+        result = next.apply(value);
+      } catch (RuntimeException thrown) {
+        threw(step, thrown);
+        throw thrown;
+      }
+      return result.peek(given -> succeeded(step, given)).peekLeft(error -> failed(step, error));
+    };
   }
 
   /** Names a step for a {@link VResultPath}'s {@code via}, and marks it when the path runs. */
-  public <E, A, B> Function<A, VResultPath<E, B>> deferredStep(
+  public <E, A, B> Function<A, VResultPath<E, B>> stepWhenRun(
       String step, Function<? super A, VResultPath<E, B>> next) {
     name(step);
-    return value ->
-        next.apply(value)
-            .peek(result -> succeeded(step, result))
-            .peekLeft(error -> failed(step, error));
+    return value -> {
+      VResultPath<E, B> result;
+      try {
+        result = next.apply(value);
+      } catch (RuntimeException thrown) {
+        threw(step, thrown);
+        throw thrown;
+      }
+      return marked(step, result);
+    };
+  }
+
+  private <E, A> VResultPath<E, A> marked(String step, VResultPath<E, A> path) {
+    VResultPath<E, A> observed =
+        path.peek(value -> succeeded(step, value)).peekLeft(error -> failed(step, error));
+    return Path.vresult(
+        observed
+            .run()
+            .recoverWith(
+                thrown -> {
+                  threw(step, thrown);
+                  return VTask.fail(thrown);
+                }));
   }
 
   /** The trace as a program prints it, one line for each step in the order the steps were named. */
@@ -163,13 +199,29 @@ public final class RailTrace {
     mark(step, new Mark(Track.FAILURE, FAILURE_TRACK + " Left(" + nameOf(error) + ")"));
   }
 
+  private void threw(String step, Throwable thrown) {
+    mark(step, new Mark(Track.THREW, FAILURE_TRACK + " threw " + nameOf(thrown)));
+  }
+
   private synchronized void mark(String step, Mark mark) {
     marks.put(step, mark);
   }
 
-  /** A value is drawn as its type's name, so a line stays short and says the same on every run. */
+  /**
+   * A value is drawn as its type's name, so a line stays short and says the same on every run. A
+   * collection is drawn as the interface a reader knows it by, and a type with no name of its own,
+   * such as a lambda's, as {@code value}.
+   */
   private static String nameOf(Object value) {
-    return value == null ? "null" : value.getClass().getSimpleName();
+    return switch (value) {
+      case List<?> _ -> "List";
+      case Set<?> _ -> "Set";
+      case Map<?, ?> _ -> "Map";
+      default -> {
+        String name = value.getClass().getSimpleName();
+        yield name.isEmpty() || value.getClass().isHidden() ? "value" : name;
+      }
+    };
   }
 
   private static String pad(String step, int width) {

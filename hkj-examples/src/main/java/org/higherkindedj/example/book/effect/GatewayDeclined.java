@@ -3,4 +3,4 @@
 package org.higherkindedj.example.book.effect;
 
 /** The payment gateway's own refusal, with the gateway's code for the reason. */
-public record Declined(String code) {}
+public record GatewayDeclined(String code) {}

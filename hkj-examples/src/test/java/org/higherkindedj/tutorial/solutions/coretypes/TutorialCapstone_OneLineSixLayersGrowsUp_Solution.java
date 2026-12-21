@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
+import org.higherkindedj.example.book.foundations.CheckoutError;
 import org.higherkindedj.example.book.foundations.InMemoryOrderRepository;
 import org.higherkindedj.example.book.foundations.OrderError;
 import org.higherkindedj.example.book.foundations.OrderRepository;
@@ -360,11 +361,7 @@ public class TutorialCapstone_OneLineSixLayersGrowsUp_Solution {
         error ->
             switch (error) {
               case OrderError.NotFound(UUID id) -> Path.right(order(id, OrderStatus.NEW));
-              case OrderError.AlreadyShipped _,
-                  OrderError.OutOfStock _,
-                  OrderError.PaymentDeclined _,
-                  OrderError.PaymentUnavailable _ ->
-                  Path.left(error);
+              case OrderError.AlreadyShipped _, CheckoutError _ -> Path.left(error);
             };
 
     assertThatEither(missing.recoverWith(startAfresh).run())

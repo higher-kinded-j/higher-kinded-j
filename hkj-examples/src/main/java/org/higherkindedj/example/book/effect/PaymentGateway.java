@@ -11,6 +11,6 @@ import org.higherkindedj.hkt.either.Either;
 public interface PaymentGateway {
 
   /** Takes the amount for the order. The card is charged by the time this returns a receipt. */
-  Either<Declined, Receipt> charge(Order order, BigDecimal amount);
+  Either<GatewayDeclined, PaymentReceipt> charge(Order order, BigDecimal amount);
 }
 // ANCHOR_END: payment_gateway

@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import org.higherkindedj.example.book.optics.cast.Customer;
 import org.higherkindedj.example.book.optics.cast.EmailAddress;
 import org.higherkindedj.example.book.optics.cast.LineItem;
@@ -64,9 +65,9 @@ class EffectCastTest {
   void acceptingGatewayGivesAReceipt() {
     StubGateway gateway = StubGateway.accepting();
 
-    Either<Declined, Receipt> answer = gateway.charge(order(PLACED), AMOUNT);
+    Either<GatewayDeclined, PaymentReceipt> answer = gateway.charge(order(PLACED), AMOUNT);
 
-    assertThatEither(answer).isRight().hasRight(new Receipt(PLACED, AMOUNT, "ch_00000000"));
+    assertThatEither(answer).isRight().hasRight(new PaymentReceipt(PLACED, AMOUNT, "ch_00000000"));
     assertThat(gateway.charges()).isEqualTo(1);
   }
 
@@ -75,18 +76,24 @@ class EffectCastTest {
   void decliningGatewayAnswersWithItsCode() {
     StubGateway gateway = StubGateway.declining("insufficient_funds");
 
-    Either<Declined, Receipt> answer = gateway.charge(order(PLACED), AMOUNT);
+    Either<GatewayDeclined, PaymentReceipt> answer = gateway.charge(order(PLACED), AMOUNT);
 
-    assertThatEither(answer).isLeft().hasLeft(new Declined("insufficient_funds"));
+    assertThatEither(answer).isLeft().hasLeft(new GatewayDeclined("insufficient_funds"));
     assertThat(gateway.charges()).isEqualTo(1);
   }
 
   @Test
-  @DisplayName("a decline needs a code")
+  @DisplayName("a decline needs a code, and a stalled gateway a latch")
   void declineNeedsACode() {
-    assertThatThrownBy(() -> StubGateway.declining(""))
+    assertThatThrownBy(() -> StubGateway.declining(" "))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessage("a decline needs a code");
+    assertThatThrownBy(() -> StubGateway.declining(null))
+        .isInstanceOf(NullPointerException.class)
+        .hasMessage("code must not be null");
+    assertThatThrownBy(() -> StubGateway.stalled(null))
+        .isInstanceOf(NullPointerException.class)
+        .hasMessage("release must not be null");
   }
 
   @Test
@@ -95,23 +102,26 @@ class EffectCastTest {
   void stalledGatewayAnswersWhenReleased() throws Exception {
     CountDownLatch release = new CountDownLatch(1);
     StubGateway gateway = StubGateway.stalled(release);
-    CountDownLatch answered = new CountDownLatch(1);
+    AtomicReference<Either<GatewayDeclined, PaymentReceipt>> answer = new AtomicReference<>();
 
     Thread caller =
-        Thread.ofVirtual()
-            .start(
-                () -> {
-                  gateway.charge(order(PLACED), AMOUNT);
-                  answered.countDown();
-                });
-    while (gateway.charges() == 0) {
-      Thread.onSpinWait();
-    }
+        Thread.ofVirtual().start(() -> answer.set(gateway.charge(order(PLACED), AMOUNT)));
+    awaitParked(caller);
 
-    assertThat(answered.getCount()).isEqualTo(1);
+    assertThat(gateway.charges()).isEqualTo(1);
+    assertThat(answer.get()).isNull();
     release.countDown();
     caller.join();
-    assertThat(answered.getCount()).isZero();
+    assertThatEither(answer.get()).isRight();
+  }
+
+  /**
+   * Waits until the thread is parked in the gateway, sleeping between looks so a timeout ends it.
+   */
+  private static void awaitParked(Thread thread) throws InterruptedException {
+    while (thread.getState() != Thread.State.WAITING) {
+      Thread.sleep(1);
+    }
   }
 
   @Test
@@ -133,9 +143,7 @@ class EffectCastTest {
                     stillInterrupted[0] = Thread.currentThread().isInterrupted();
                   }
                 });
-    while (gateway.charges() == 0) {
-      Thread.onSpinWait();
-    }
+    awaitParked(caller);
     caller.interrupt();
     caller.join();
 
