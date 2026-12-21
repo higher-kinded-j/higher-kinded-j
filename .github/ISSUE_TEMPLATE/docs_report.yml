@@ -51,6 +51,6 @@ body:
     attributes:
       label: Would you like to fix it?
       description: |
-        Tick this, and we will reply with where to look and assign the issue to you: start once we reply. [CONTRIBUTING.md](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/CONTRIBUTING.md#previewing-the-book) says how to preview the book, and [AGENTS.md](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/AGENTS.md) guides an AI assistant through the change.
+        Tick this to claim the fix: it is yours, and you can start straight away. We will reply with where to look, and assign the issue to you. [CONTRIBUTING.md](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/CONTRIBUTING.md#previewing-the-book) says how to preview the book, and [AGENTS.md](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/AGENTS.md) guides an AI assistant through the change.
       options:
         - label: I would like to fix this myself.
