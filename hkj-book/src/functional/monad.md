@@ -267,7 +267,7 @@ Where this lives: [Helpers built on `flatMap` and `map`](#helpers).
 - **`MonadError` extends `Monad`.** [MonadError](monad_error.md), the next page, adds raising an error and recovering from one.
 - **`MonadZero` extends `Monad` and `Alternative`.** [MonadZero](monad_zero.md) adds an empty value, so a chain can filter.
 - **`For` takes a `Monad`.** `For.from(monad, source)` writes a chain of `flatMap` calls as a list of steps, as [For comprehensions](for_comprehension.md) shows.
-- **`GenericPath` takes a `Monad`.** `GenericPath.of(kind, monad)` turns any `Kind` that has a `Monad` into a Path, with `via`, as [GenericPath](../effect/path_generic.md) shows.
+- **`GenericPath` takes a `Monad`.** `GenericPath.of(kind, monad)` turns any `Kind` that has a `Monad` into a Path, with `via`, as [GenericPath](../effect/path_source.md#genericpath) shows.
 
 ---
 

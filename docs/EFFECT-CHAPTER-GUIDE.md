@@ -23,7 +23,10 @@ pages sit directly under the chapter, so the sidebar shows the lane first.
 - **A page changes its URL only when it folds into another**, and then `hkj-book/book.toml` takes a
   redirect to the page that now answers it. The redirect carries a reader's `#fragment` across
   only when its target names none, so the folded page's headings keep their ids on the new page,
-  or take entries in `hkj-book/theme/legacy-anchors.js`. Readers, other chapters and the HKJ checker's
+  or take entries in `hkj-book/theme/legacy-anchors.js`, keyed by the new page with the old id.
+  Where those ids would clash with the new
+  page's own, such as a second `Creation`, the folded headings take new ids and the redirect names
+  the folded section, as OptionalPath's does on the MaybePath page. Readers, other chapters and the HKJ checker's
   messages link to these pages, and mdbook URLs follow files rather than sidebar nesting, so a
   reorder moves nothing. Headings keep their ids as the Style Guide's
   [Anchors](STYLE-GUIDE.md#anchors) rules say. A heading removed from a page takes an entry in
@@ -129,9 +132,8 @@ The Path in use comes next, then Creation and the methods table. `## The fine pr
 - **A new or rewritten page takes its cast from the order service**, which the Mapping and Optics
   chapters use, so a name keeps one shape across the three. The Style Guide's
   [One Cast per Chapter](STYLE-GUIDE.md#one-cast-per-chapter) says when a page may add a type. Off
-  the cast, each for the reason given: `TrampolinePath`, whose examples are recursion;
-  `@PathSource`'s own types; `GenericPath`, `IdPath` and `OptionalPath`; a compiler-error
-  reproducer; and the pages on how `Free` works.
+  the cast, each for the reason given: `@PathSource`'s own types; the `GenericPath` and
+  `OptionalPath` sections; a compiler-error reproducer; and the pages on how `Free` works.
 - **A stand-in call returns what the reader's framework returns.** On a new or rewritten page a
   repository's `findById` gives an `Optional`, as Spring Data's does.
 - **A fixture never gives a JDK, logging or library method a signature the real one lacks.** A

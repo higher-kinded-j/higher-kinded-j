@@ -307,9 +307,11 @@ The seven **core path types**: the everyday API for almost every workflow:
 | [`VResultPath<E, A>`](path_vresult.md) | `VTask<Either<E, A>>` | Async work with a typed domain error |
 
 Seven additional path types (`IdPath`, `OptionalPath`, `GenericPath`,
-`TrampolinePath`, `FreePath`, `FreeApPath`, `VStreamPath`) each have a page
-under [Path Types Overview](path_types.md), for stack-safe recursion,
-free-monad DSLs, and lazy streaming. See [Path Types Overview](path_types.md) for the
+`TrampolinePath`, `FreePath`, `FreeApPath`, `VStreamPath`) cover stack-safe
+recursion, free-monad DSLs, and lazy streaming. `FreePath`, `FreeApPath` and
+`VStreamPath` have pages of their own; `OptionalPath` is with MaybePath,
+`GenericPath` with `@PathSource`, and `IdPath` and `TrampolinePath` are on their
+Foundations pages. See [Path Types Overview](path_types.md) for the
 full decision tree.
 
 Each Path type wraps its underlying effect and provides:

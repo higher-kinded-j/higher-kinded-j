@@ -27,7 +27,7 @@ This page is the narrative tour; the pages under it give API-level reference.
 - **Programs as data**: [Effect Handlers](effect_handlers_intro.md)
 - **Combined effects**: [Effect Contexts](effect_contexts.md), most of which wrap a monad transformer; the [Transformers chapter](../transformers/ch_intro.md) lists them
 - **Resilience**: the [Resilience Patterns](../resilience/ch_intro.md) sub-chapter
-- **Path types this page tours**, each with a page under [Path Types Overview](path_types.md): [TrampolinePath](path_trampoline.md), [FreePath](path_free.md) and [FreeApPath](path_freeap.md)
+- **Path types this page tours**: [TrampolinePath](../monads/trampoline_monad.md), on its Foundations page, and [FreePath](path_free.md) and [FreeApPath](path_freeap.md), each with a page under [Path Types Overview](path_types.md)
 
 Assumes comfort with the everyday path types and the ForPath comprehension API.
 ~~~
@@ -58,7 +58,7 @@ Assumes comfort with the everyday path types and the ForPath comprehension API.
 >
 > — Neal Stephenson, *Cryptonomicon*
 
-*Looking for the API reference? See [TrampolinePath](path_trampoline.md). This section is the narrative: when stack safety matters and how trampolining converts unbounded recursion into a constant-space loop.*
+*Looking for the API reference? See [TrampolinePath](../monads/trampoline_monad.md). This section is the narrative: when stack safety matters and how trampolining converts unbounded recursion into a constant-space loop.*
 
 Recursion is elegant, until it overflows your stack. Java's call stack is
 finite, typically 512KB to 1MB depending on configuration. A recursive

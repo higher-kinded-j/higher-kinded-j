@@ -132,6 +132,7 @@ Generic code takes `Id` through its `Monad`, from `Instances.monad(id())`, which
 | A transformer's inner monad, when the code is written for any | `Id`, as in `StateT<S, IdKind.Witness, A>` |
 | A state, an environment or a log threaded through steps | [State](state_monad.md), [Reader](reader_monad.md) or [Writer](writer_monad.md) |
 | A step that cannot fail, in a chain of Paths | [`IdPath`](../glossary/effect-paths.md#idpath) |
+| A Path to hand to code written for any Path, such as a method that takes a `Composable<A>`, in a test | `IdPath`, which has no failure to set up |
 | A value in ordinary code | The value itself: `Id` adds nothing |
 
 ~~~admonish info title="Hands-On Learning"

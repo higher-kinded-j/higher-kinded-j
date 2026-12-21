@@ -3,6 +3,7 @@
 _Give your effect a named Path class, generated when you build._
 
 ~~~admonish info title="What You'll Learn"
+- Wrap any `Kind` that has a `Monad` in a `GenericPath`
 - Decide whether `GenericPath` is enough for your effect, or a generated Path is worth a build step
 - Generate a Path for your effect's witness, then compose with `map`, `via` and `run`
 - Predict which methods each `capability` level generates
@@ -15,7 +16,7 @@ _Give your effect a named Path class, generated when you build._
 ~~~
 
 Say your library ships `Traced<A>`, a value together with the log of steps that produced it.
-[`GenericPath`](path_generic.md) can wrap it, given a `Monad` you write for it, but every signature
+[`GenericPath`](#genericpath) can wrap it, given a `Monad` you write for it, but every signature
 that holds one then spells out the effect's witness: `GenericPath<TracedKind.Witness, Integer>`.
 `@PathSource` has the annotation processor write a Path class for the effect instead,
 `TracedPath<Integer>`, with `map`, `via` and the rest declared on it.
@@ -25,6 +26,61 @@ Think of `CompletableFuture`, which gives an asynchronous task a named type with
 callers compose it without handling its [`Kind`](../glossary/type-system.md#kind). Unlike a
 `CompletableFuture`, it runs nothing itself. It holds your effect's value and the `Monad` that
 composes it.
+
+---
+
+## GenericPath: A Path over Any Monad {#genericpath}
+
+`GenericPath<F, A>` is the escape hatch. It wraps *any* `Kind<F, A>` with
+a `Monad` instance, letting you use Path operations on custom types.
+
+### Creation {#genericpath-creation}
+
+<!-- verify -->
+```java
+Monad<ListKind.Witness> listMonad = Instances.monadZero(list());
+Kind<ListKind.Witness, Integer> listKind =
+    ListKindHelper.LIST.widen(List.of(1, 2, 3));
+
+GenericPath<ListKind.Witness, Integer> listPath =
+    Path.generic(listKind, listMonad);
+```
+
+### Core Operations {#genericpath-core-operations}
+
+<!-- verify -->
+```java
+GenericPath<ListKind.Witness, Integer> numbers = Path.generic(listKind, listMonad);
+
+GenericPath<ListKind.Witness, String> strings = numbers.map(n -> "n" + n);
+
+GenericPath<ListKind.Witness, Integer> doubled = numbers.via(n ->
+    Path.generic(ListKindHelper.LIST.widen(List.of(n, n * 2)), listMonad));
+```
+
+### Extraction {#genericpath-extraction}
+
+<!-- verify -->
+```java
+Kind<ListKind.Witness, Integer> kind = path.runKind();
+List<Integer> list = ListKindHelper.LIST.narrow(kind);
+```
+
+### When to Use {#genericpath-when-to-use}
+
+`GenericPath` is right when:
+- You have a custom monad not covered by specific Path types
+- Writing highly generic code across multiple monad types
+- Experimenting with new effect types
+
+[When `GenericPath` is enough](#when-genericpath-is-enough), next, compares it with a generated Path.
+
+~~~admonish tip title="Extensibility by Design"
+`GenericPath` demonstrates the power of higher-kinded types in Java: write
+your algorithm once, and it works with `Maybe`, `Either`, `List`, `IO`, or
+any custom monad. This is the same abstraction power that makes libraries
+like Cats and ZIO flexible in Scala, now available in Java.
+~~~
 
 ---
 
@@ -481,7 +537,6 @@ Path.free(program, ConsoleOpFunctor.instance()), then remove @PathSource.
 ~~~
 
 ~~~admonish tip title="See Also"
-- [GenericPath](path_generic.md): the escape hatch every custom monad has without a build step
 - [Capability Interfaces](capabilities.md): what `Composable`, `Combinable` and `Chainable` promise
 - [PathProvider registration](../monads/vstream_advanced.md#pathprovider-spi-registration): registering a `PathProvider`, so `Path.from` finds a Path for your witness
 - [Adding Your Own Type](../hkts/extending-simulation.md): writing a witness, a helper and a `Monad`
@@ -490,5 +545,5 @@ Path.free(program, ConsoleOpFunctor.instance()), then remove @PathSource.
 
 ---
 
-**Previous:** [GenericPath](path_generic.md)
+**Previous:** [FreeApPath](path_freeap.md)
 **Next:** [Composition Patterns](composition.md)
