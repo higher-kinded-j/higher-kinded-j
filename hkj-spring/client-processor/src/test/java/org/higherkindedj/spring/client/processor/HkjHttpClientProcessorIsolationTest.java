@@ -181,7 +181,12 @@ class HkjHttpClientProcessorIsolationTest {
             // The answer can only refuse the client, never change what is written for it, so a
             // class Gradle does not recompile with the client is safe to look up here.
             "ClassFiles.takenByUngeneratedClass");
-    assertThat(callers(processor, RoundEnvironment.class, "getRootElements")).isEmpty();
+    // Only to tell a type the client names that javac hides, as HiddenTypes says, from one no round
+    // has brought: it keeps each root that reads as an error type, and reads nothing else of one.
+    // The answer decides whether the client is written, waits or is refused, and never what is
+    // written for it, which is read from the client alone.
+    assertThat(callers(processor, RoundEnvironment.class, "getRootElements"))
+        .containsExactly("HiddenTypes.bring");
     assertThat(callers(processor, Filer.class, "getResource")).isEmpty();
     assertThat(callers(processor, Filer.class, "createResource")).isEmpty();
   }

@@ -195,7 +195,23 @@ javac's annotation scan passes over the members of such a type, so a type nested
 | `@GeneratePathBridge`, on it | refuses it the same way, as its methods cannot be read |
 | `@GeneratePathBridge` or `@EffectAlgebra`, naming it as a type-use annotation in what it copies | generates what a clean build does, without that annotation, as an optic leaves one off |
 
-An algebra carrying `@EffectAlgebra` that is such a type, or that permits one, is refused whichever annotation names it. So is a `@GeneratePathBridge` interface that is such a type, or that has one anywhere among its supertypes, even a supertype declaring no `@PathVia` method. A clean build generates or checks each type these tables refuse, and each incremental build after a change refuses it again. To build incrementally, declare in source the type the refusal's last sentence names. Or have its processor write it in a source set of its own, with `hkj-processor` there too where the type carries an HKJ annotation. An effect or mapping annotation on a type nested in such a type is not met at all, and nothing says so.
+An algebra carrying `@EffectAlgebra` that is such a type, or that permits one, is refused whichever annotation names it. So is a `@GeneratePathBridge` interface that is such a type, or that has one anywhere among its supertypes, even a supertype declaring no `@PathVia` method.
+
+The `@HkjHttpClient` processor reads such a type so:
+
+| An `@HkjHttpClient` client | In the build after a change |
+|---|---|
+| Naming such a type in a signature: a success, error or parameter type, a type argument or a bound | generates what a clean build does, from the type's name. Where the signature names it raw, the generated files lack the `rawtypes` suppression a clean build writes |
+| Naming it only through a method inherited from a base Gradle did not recompile | refuses the client as naming a type that `is not on this compilation's classpath`, as it decides before any round has written the type |
+| Extending it, at any depth | refuses the client, `cannot generate the client for '…' in this compilation`, as the methods it inherits cannot be read |
+| Carrying it as an annotation, or naming it in an annotation's value, as an `@OnStatus` error class | refuses the client the same way, as there is nothing to check a copy against |
+| Giving a parameter of that type a binding annotation with no name, as a bare `@PathVariable` | refuses the client the same way, as a `Map`, which binds every pair, cannot be told from a single value. A binding with a name is generated |
+| That is such a type itself | refuses it the same way, as its methods cannot be read |
+| Nested in such a type | is not met at all, and nothing says so |
+
+That processor is isolating, so it reads a client only in a build that compiles the client again.
+
+A clean build generates or checks each type these tables refuse, and each incremental build after a change refuses it again. To build incrementally, declare in source the type the refusal says to declare. Or have its processor write it in a source set of its own. Where the type carries an HKJ annotation, put the processor that reads it there too: `hkj-processor`, or `hkj-spring-boot-client-processor` for an `@HkjHttpClient` interface. An effect or mapping annotation on a type nested in such a type is not met at all, and nothing says so.
 
 Unregistered third-party processors on the same processor path disable incrementality for the whole source set, so if compile times regress, audit the other entries on the path first. Gradle's `--info` output names the cause of a full recompilation, as in `Full recompilation is required because ...`.
 
