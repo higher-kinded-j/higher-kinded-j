@@ -540,7 +540,7 @@ EitherPath<String, Kind<ListKind.Witness, String>> result =
 
 ### Sequence: Flip the Nesting
 
-Sometimes you already have a collection of effectful values (e.g., a `List<MaybePath<Integer>>`) and need to "turn it inside-out" into a single effect containing the collection (`MaybePath<List<Integer>>`). `sequence()` does exactly this; it's equivalent to `traverse` with the identity function.
+Sometimes the collection already holds effects, say a `Kind<ListKind.Witness, Kind<MaybeKind.Witness, Integer>>`, and you need to turn it inside out into a single effect holding the collection, a `MaybePath<Kind<ListKind.Witness, Integer>>`. `sequence()` does exactly this; it's equivalent to `traverse` with the identity function. For a plain `List<MaybePath<Integer>>`, call `PathOps.sequenceMaybe` instead, which returns a `MaybePath<List<Integer>>`.
 
 ### FlatTraverse: Traverse and Flatten
 
