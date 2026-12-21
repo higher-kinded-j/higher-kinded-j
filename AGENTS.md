@@ -10,13 +10,14 @@ documents the library for its users; [CONTRIBUTING.md](CONTRIBUTING.md#project-m
 
 ## Before you start
 
-- Start an issue only once the person you are working for has claimed it with a comment, and never
-  open a pull request for one that someone else claimed first: two contributors have more than once
-  raced each other to the same fix. The first claim on a free issue takes it, with no need to wait
-  for an assignment, as [Claiming an Issue](CONTRIBUTING.md#claiming-an-issue) describes. If someone
-  else has claimed it, in a comment or by assignment, or it is labelled `maintainer` or
-  `ticket still in review`, choose another. Wait on one labelled `deps-on-#N` until the label
-  comes off.
+- Start an issue only once the person you are working for has claimed it, and never open a pull
+  request for one that someone else claimed first: two contributors have more than once raced each
+  other to the same fix. A claim is a comment on the issue, or the tick on the fix box of a report
+  they filed themselves. The first claim on a free issue takes it, with no need to wait for an
+  assignment, as [Claiming an Issue](CONTRIBUTING.md#claiming-an-issue) describes. A small fix with
+  no issue, such as a typo, can go straight to a pull request. If someone else has claimed it, in a
+  comment or by assignment, or it is labelled `maintainer` or `ticket still in review`, choose
+  another. Wait on one labelled `deps-on-#N` until the label comes off.
 - Line numbers in an issue refer to the commit it names. If the code has moved since, find the
   place by the text quoted beside them.
 - A `good third issue` starts with a comment on the issue, not with code: the options compared, the

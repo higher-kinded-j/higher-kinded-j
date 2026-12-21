@@ -326,7 +326,7 @@ Contributions are very welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for detai
 
 **How to Contribute:**
 
-1. Choose an issue, and claim it with a comment before you start
+1. Choose an issue, and claim it before you start, with a comment or by ticking the fix box on your own report (a small fix with no issue, such as a typo, can go straight to a pull request)
 2. Fork the repository
 3. Create a feature branch
 4. Implement and test your changes
