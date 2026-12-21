@@ -113,10 +113,7 @@ public class ImportOpticsProcessor extends AbstractProcessor {
    */
   private final Set<String> brought = new HashSet<>();
 
-  /**
-   * The classes the importers met so far generate, by qualified and by simple name (see {@link
-   * #companionNames}), those of importers already processed among them.
-   */
+  /** The classes the importers read this round generate (see {@link #companionNames}). */
   private final Set<String> companions = new HashSet<>();
 
   /** The traversal generators on the processor path, loaded once. */
@@ -155,10 +152,10 @@ public class ImportOpticsProcessor extends AbstractProcessor {
       return true;
     }
     List<Element> importers = unprocessed.stream().map(key -> key.in(elements)).toList();
-    Set<String> awaited = companionNames(importers);
-    companions.addAll(awaited);
+    companions.clear();
+    companions.addAll(companionNames(importers));
     WaitingImporters waiting =
-        new WaitingImporters(elements, processingEnv.getTypeUtils(), awaited, this::hidden);
+        new WaitingImporters(elements, processingEnv.getTypeUtils(), companions, this::hidden);
     for (Element element : importers) {
       // ImportOptics is not @Inherited, so every element met carries it itself.
       AnnotationMirror importOptics = ProcessorUtils.findAnnotation(element, IMPORT_OPTICS_FQN);
@@ -172,9 +169,9 @@ public class ImportOpticsProcessor extends AbstractProcessor {
   }
 
   /**
-   * The classes the importers met so far generate, by qualified and by simple name: a companion for
-   * each class an importer lists, and a spec's own generated class. A missing type named like one
-   * of them is written by this processor, so no importer waits for it.
+   * The classes the given importers generate, by qualified and by simple name: a companion for each
+   * class an importer lists, and a spec's own generated class. A missing type named like one of
+   * them is written by this processor, so no importer waits for it.
    */
   private Set<String> companionNames(List<Element> importers) {
     Set<String> names = new HashSet<>();

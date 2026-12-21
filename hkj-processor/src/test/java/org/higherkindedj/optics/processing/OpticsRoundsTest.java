@@ -42,7 +42,9 @@ import org.junit.jupiter.params.provider.EnumSource;
 /**
  * The optics generators over what another annotation processor writes in the same build: an element
  * naming it waits until it resolves, and is then generated as it would be had it been written by
- * hand. One naming what no round brings is reported where it is declared.
+ * hand. One naming a class an optics generator or an importer writes does not wait for it, and is
+ * generated as it would be with that class on the classpath. One naming what no round brings is
+ * reported where it is declared.
  */
 @DisplayName("Optics generators across rounds")
 class OpticsRoundsTest {
@@ -630,6 +632,18 @@ class OpticsRoundsTest {
         "Fold<Basket, ItemGetters> held()",
         true,
         record("Basket", "@GenerateFolds", "String id, List<ItemGetters> held")),
+    FOLD_OF_A_NAVIGATOR(
+        "a fold of a navigator nested in another record's companion",
+        "BasketFolds",
+        "Fold<Basket, OrderFocus.TownNavigator<Order>> held()",
+        true,
+        record("Basket", "@GenerateFolds", "OrderFocus.TownNavigator<Order> held")),
+    LENS_OF_A_NAVIGATOR(
+        "a lens of a navigator nested in another record's companion",
+        "BasketLenses",
+        "Lens<Basket, OrderFocus.TownNavigator<Order>> held()",
+        true,
+        record("Basket", "@GenerateLenses", "OrderFocus.TownNavigator<Order> held")),
     TAKES_STRING("a wither taking a String", false, "AddressLenses", "String"),
     TAKES_THE_CLASS("a wither taking the class", true, "AddressLenses", "AddressLenses"),
     TAKES_IT_IN_FULL(
@@ -662,6 +676,27 @@ class OpticsRoundsTest {
         false,
         "List<? extends AddressLenses>",
         "List<? super AddressLenses>"),
+    BOUND_AND_NONE(
+        "a wildcard the class bounds, and one nothing does",
+        false,
+        "List<? extends AddressLenses>",
+        "List<?>"),
+    LOWER_BOUND_AND_NONE(
+        "a wildcard nothing bounds, and one the class bounds below",
+        false,
+        "List<?>",
+        "List<? super AddressLenses>"),
+    BOUNDED_BY_OBJECT(
+        "a wildcard nothing bounds, and one Object does, beside the class",
+        true,
+        "Map<?, AddressLenses>",
+        "Map<? extends Object, AddressLenses>"),
+    RAW("a raw list, and one of the class", false, "List", "List<AddressLenses>"),
+    ENCLOSED_BY_IT(
+        "an inner class of a class over the class, and over String",
+        false,
+        "Outer<AddressLenses>.Inner",
+        "Outer<String>.Inner"),
     ARRAY("an array of the class", true, "AddressLenses[]", "AddressLenses[]"),
     TYPE_VARIABLE(
         "a type variable beside the class", true, "Map<T, AddressLenses>", "Map<T, AddressLenses>"),
@@ -672,7 +707,15 @@ class OpticsRoundsTest {
         false,
         "String",
         "String",
-        "Person<AddressLenses>");
+        "Person<AddressLenses>"),
+    RETURNS_A_SUBTYPE_OF_IT(
+        "a wither handing back a subtype over the class",
+        false,
+        "String",
+        "String",
+        "Sub<AddressLenses>"),
+    RETURNS_A_SUBTYPE("a wither handing back a subtype", true, "String", "String", "Sub<T>"),
+    RETURNS_NOTHING("a wither handing back nothing", false, "String", "String", "void");
 
     private final String description;
     private final String generated;
@@ -719,6 +762,12 @@ class OpticsRoundsTest {
                 public abstract Person<T> withName(String name);
                 public abstract %s held();
                 public abstract %s withHeld(%s held);
+              }
+
+              abstract class Sub<T> extends Person<T> {}
+
+              class Outer<T> {
+                class Inner {}
               }
               """
                   .formatted(read, returned, taken)),
@@ -826,7 +875,8 @@ class OpticsRoundsTest {
 
     @ParameterizedTest(name = "{0}")
     @EnumSource(CompanionShape.class)
-    @DisplayName("what names another element's class is generated as with it on the classpath")
+    @DisplayName(
+        "optics naming another element's generated class are the same as with it on the classpath")
     void whatNamesAnotherElementsClassIsGeneratedAsOnTheClasspath(
         CompanionShape shape, @TempDir Path temp) throws IOException {
       List<JavaFileObject> others =
@@ -834,6 +884,8 @@ class OpticsRoundsTest {
               record("Item", "@GenerateGetters", "String name"),
               record("Address", "", "String street"),
               record("Street", "", "String name"),
+              record("Town", "@GenerateFocus", "String name"),
+              record("Order", "@GenerateFocus(generateNavigators = true)", "Town town"),
               source(
                   "com.example.Imports",
                   """
@@ -867,6 +919,8 @@ class OpticsRoundsTest {
               new TypeWriter(WRITTEN),
               new GetterProcessor(),
               new FoldProcessor(),
+              new LensProcessor(),
+              new FocusProcessor(),
               new ImportOpticsProcessor())
           .withClasspath(GeneratorTestHelper.classpathWith(classes.toArray(Path[]::new)))
           .compile(sources);
@@ -1699,7 +1753,8 @@ class OpticsRoundsTest {
     }
 
     @Test
-    @DisplayName("an imported wither handing back a written subtype keeps its lens")
+    @DisplayName(
+        "an imported wither handing back a subtype another processor writes keeps its lens")
     void anImportedWitherHandingBackAWrittenSubtypeKeepsItsLens(@TempDir Path temp)
         throws IOException {
       // Holder's class file names FullPerson, which Gradle deleted, so javac hides it from the

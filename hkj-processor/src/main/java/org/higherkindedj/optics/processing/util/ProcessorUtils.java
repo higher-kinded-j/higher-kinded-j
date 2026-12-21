@@ -2511,7 +2511,7 @@ public final class ProcessorUtils {
           sameKind.getTypeArguments().size() == declared.getTypeArguments().size()
               ? sameKind
               : declared;
-      ClassName rawType = ClassName.get((TypeElement) declared.asElement());
+      ClassName rawType = classNameOf(declared);
       TypeMirror enclosingType = declared.getEnclosingType();
       // A static member has no enclosing instance type, so javac reports NONE for it and the kind
       // test alone settles both cases.
@@ -2538,6 +2538,22 @@ public final class ProcessorUtils {
       return argumentNames.isEmpty()
           ? rawType
           : ParameterizedTypeName.get(rawType, argumentNames.toArray(new TypeName[0]));
+    }
+
+    /**
+     * A class's name. One javac has not resolved keeps the name it was written with, and javac
+     * takes what qualifies it for a package, though {@code OrderFocus.AddressNavigator} names a
+     * class nested in one. Where the first part is spelt as a class, the name is written out as it
+     * stands, with no import: an import of it would name a package that does not exist.
+     */
+    private static ClassName classNameOf(DeclaredType declared) {
+      TypeElement element = (TypeElement) declared.asElement();
+      List<String> parts = List.of(element.getQualifiedName().toString().split("\\."));
+      return declared.getKind() == TypeKind.ERROR
+              && Character.isUpperCase(parts.getFirst().charAt(0))
+          ? ClassName.get(
+              "", parts.getFirst(), parts.subList(1, parts.size()).toArray(String[]::new))
+          : ClassName.get(element);
     }
 
     private TypeName wildcardNameOf(WildcardType wildcard, TypeMirror declared) {

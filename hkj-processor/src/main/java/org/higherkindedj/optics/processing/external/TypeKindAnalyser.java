@@ -15,7 +15,6 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
 import java.util.stream.IntStream;
-import java.util.stream.Stream;
 import javax.lang.model.SourceVersion;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
@@ -32,6 +31,7 @@ import javax.lang.model.type.TypeMirror;
 import javax.lang.model.type.WildcardType;
 import javax.lang.model.util.ElementFilter;
 import javax.lang.model.util.Types;
+import org.higherkindedj.optics.processing.internal.HiddenTypes;
 import org.higherkindedj.optics.processing.internal.NamingConvention;
 import org.higherkindedj.optics.processing.internal.SubtypePrismGenerator;
 import org.higherkindedj.optics.processing.internal.WrittenType;
@@ -256,7 +256,7 @@ public class TypeKindAnalyser {
    *       draw}, and {@code with2D} names no field a lens method can be named after
    *   <li>Take exactly one parameter
    *   <li>Hand back the declaring class under its own type arguments, as {@link
-   *       ProcessorUtils#returnsOwner} reads it
+   *       ProcessorUtils#returnsOwner} reads it, naming no class an importer generates
    *   <li>Be public and non-static
    * </ul>
    *
@@ -391,48 +391,84 @@ public class TypeKindAnalyser {
   }
 
   /**
-   * Whether a wither's return names a class an importer generates and has not written yet: as the
-   * class handed back, or as an argument of the declaring class. javac's error type for it passes
-   * for a subtype of anything, so {@link ProcessorUtils#returnsOwner} would take the wither for one
-   * that hands back its own class. Any other error type is left to that test, since a class another
-   * processor writes may be a subtype.
+   * Whether a wither hands back a class an importer generates and has not written yet, or its own
+   * class over one, itself or as a supertype of what it hands back. javac's error type for such a
+   * class passes for a subtype of anything, so {@link ProcessorUtils#returnsOwner} would take the
+   * wither for one that hands back its own class. Any other error type is left to that test, since
+   * a class another processor writes may be a subtype.
    */
   private boolean returnsGenerated(TypeElement classElement, ExecutableElement wither) {
     TypeMirror returned = wither.getReturnType();
-    return generated.test(returned)
-        || (classElement.equals(typeUtils.asElement(returned))
-            && WrittenType.partsOf(returned).anyMatch(generated));
+    return switch (returned.getKind()) {
+      case ERROR -> generated.test(returned);
+      case DECLARED, TYPEVAR ->
+          HiddenTypes.hierarchyOf(typeUtils, returned).stream()
+              .filter(met -> classElement.equals(typeUtils.asElement(met)))
+              .flatMap(WrittenType::partsOf)
+              .anyMatch(generated);
+      default -> false;
+    };
   }
 
   /**
-   * Whether an accessor's return and a wither's parameter are the same type. javac's error type for
-   * a class not written yet, as another element's companion is, passes for any type, so where
-   * either type names one, the two are compared part by part, and such a class by its name.
+   * Whether an accessor's return and a wither's parameter are the same type. javac's error type,
+   * which it gives for a class an importer has not written yet and for one it hides (see {@link
+   * HiddenTypes}), passes for any type, so a type naming one is compared part by part, and the
+   * class itself by its name.
    */
   private boolean sameType(TypeMirror read, TypeMirror taken) {
-    List<TypeMirror> readParts = WrittenType.partsOf(read).toList();
-    List<TypeMirror> takenParts = WrittenType.partsOf(taken).toList();
-    if (Stream.concat(readParts.stream(), takenParts.stream())
-        .noneMatch(part -> part.getKind() == TypeKind.ERROR)) {
-      return typeUtils.isSameType(read, taken);
+    if (read.getKind() != taken.getKind()) {
+      return false;
     }
-    return readParts.size() == takenParts.size()
-        && IntStream.range(0, readParts.size())
-            .allMatch(at -> samePart(readParts.get(at), takenParts.get(at)));
+    return switch (read.getKind()) {
+      case ERROR ->
+          sameUnresolvedName(writtenName(read), writtenName(taken)) && sameArguments(read, taken);
+      case DECLARED ->
+          namesUnresolved(read) || namesUnresolved(taken)
+              ? typeUtils.asElement(read).equals(typeUtils.asElement(taken))
+                  && sameArguments(read, taken)
+                  && sameType(
+                      ((DeclaredType) read).getEnclosingType(),
+                      ((DeclaredType) taken).getEnclosingType())
+              : typeUtils.isSameType(read, taken);
+      case ARRAY ->
+          sameType(((ArrayType) read).getComponentType(), ((ArrayType) taken).getComponentType());
+      // isSameType holds for no two wildcards.
+      case WILDCARD ->
+          sameBound(upperBound((WildcardType) read), upperBound((WildcardType) taken))
+              && sameBound(
+                  ((WildcardType) read).getSuperBound(), ((WildcardType) taken).getSuperBound());
+      // The enclosing type of a type nothing encloses.
+      case NONE -> true;
+      default -> typeUtils.isSameType(read, taken);
+    };
   }
 
-  /** Whether two parts are the same, leaving the parts each is written from to be compared next. */
-  private boolean samePart(TypeMirror read, TypeMirror taken) {
-    return read.getKind() == taken.getKind()
-        && switch (read.getKind()) {
-          case ERROR -> sameUnresolvedName(writtenName(read), writtenName(taken));
-          case DECLARED, TYPEVAR -> typeUtils.asElement(read).equals(typeUtils.asElement(taken));
-          case WILDCARD ->
-              (((WildcardType) read).getSuperBound() == null)
-                  == (((WildcardType) taken).getSuperBound() == null);
-          // A primitive, an array, whose component is a part of its own, or no type at all.
-          default -> true;
-        };
+  private static boolean namesUnresolved(TypeMirror type) {
+    return WrittenType.partsOf(type).anyMatch(part -> part.getKind() == TypeKind.ERROR);
+  }
+
+  private boolean sameArguments(TypeMirror read, TypeMirror taken) {
+    List<? extends TypeMirror> readArguments = ((DeclaredType) read).getTypeArguments();
+    List<? extends TypeMirror> takenArguments = ((DeclaredType) taken).getTypeArguments();
+    return readArguments.size() == takenArguments.size()
+        && IntStream.range(0, readArguments.size())
+            .allMatch(at -> sameType(readArguments.get(at), takenArguments.get(at)));
+  }
+
+  /** Whether two wildcard bounds are the same, either null where the wildcard has none. */
+  private boolean sameBound(TypeMirror read, TypeMirror taken) {
+    return read == null || taken == null ? read == taken : sameType(read, taken);
+  }
+
+  /** A wildcard's upper bound, or null for none, which {@code ? extends Object} has too. */
+  private TypeMirror upperBound(WildcardType wildcard) {
+    TypeMirror bound = wildcard.getExtendsBound();
+    return bound != null
+            && typeUtils.asElement(bound) instanceof TypeElement type
+            && type.getQualifiedName().contentEquals("java.lang.Object")
+        ? null
+        : bound;
   }
 
   /**

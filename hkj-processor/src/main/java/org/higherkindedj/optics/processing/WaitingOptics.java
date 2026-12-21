@@ -55,11 +55,11 @@ import org.higherkindedj.optics.processing.util.ProcessorUtils;
  * the processor an error type in its place, named as the source wrote it, so a type the source
  * imports reads as its simple name alone. A companion generated against it writes that name with no
  * import, and stops compiling once the real type is written, or misreads the shape it stands for: a
- * fold takes it for something to iterate. An annotation naming such a type, or a constant such a
- * type declares, is read no better: a type-use annotation is left off the generated code, and an
- * attribute of the processor's own annotation cannot be read at all. So an element whose companion
- * would read anything javac could not resolve waits, and is looked at again in the next round,
- * where javac supplies what was written.
+ * fold takes it for one value, though it may be something to iterate. An annotation naming such a
+ * type, or a constant such a type declares, is read no better: a type-use annotation is left off
+ * the generated code, and an attribute of the processor's own annotation cannot be read at all. So
+ * an element whose companion would read anything javac could not resolve waits, and is looked at
+ * again in the next round, where javac supplies what was written.
  *
  * <p>What is read is the element's annotations, then, for a type, its declaration, and for a
  * method, its return type. A declaration is the bounds of its type parameters, the types of its
