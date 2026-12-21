@@ -32,7 +32,7 @@ import org.jspecify.annotations.Nullable;
  * <p>Use the {@link Path} factory class to create instances:
  *
  * <pre>{@code
- * TryPath<String> path = Path.tryOf(() -> Files.readString(file));
+ * TryPath<Integer> path = Path.tryOf(() -> Integer.parseInt("42"));
  * TryPath<Integer> success = Path.success(42);
  * TryPath<Integer> failure = Path.failure(new IOException("File not found"));
  * }</pre>
@@ -48,10 +48,9 @@ import org.jspecify.annotations.Nullable;
  * <h2>Exception handling</h2>
  *
  * <pre>{@code
- * String content = Path.tryOf(() -> Files.readString(path))
+ * Try<String> content = Path.tryPath(Try.attempt(() -> Files.readString(path)))
  *     .recover(ex -> "default content")
- *     .run()
- *     .get();
+ *     .run();
  * }</pre>
  *
  * @param <A> the type of the success value

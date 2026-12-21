@@ -51,7 +51,7 @@ import org.jspecify.annotations.Nullable;
  * <p>Use the {@link Path} factory class to create instances:
  *
  * <pre>{@code
- * IOPath<String> path = Path.io(() -> Files.readString(file));
+ * IOPath<String> path = Path.ioCallable(() -> Files.readString(file));
  * IOPath<Unit> action = Path.ioRunnable(() -> System.out.println("Hello"));
  * IOPath<Integer> pure = Path.ioPure(42);
  * }</pre>
@@ -74,10 +74,10 @@ import org.jspecify.annotations.Nullable;
  *
  * <pre>{@code
  * // Unsafe - exceptions propagate
- * String content = Path.io(() -> Files.readString(path)).unsafeRun();
+ * String content = Path.ioCallable(() -> Files.readString(path)).unsafeRun();
  *
  * // Safe - exceptions are captured
- * Try<String> result = Path.io(() -> Files.readString(path)).runSafe();
+ * Try<String> result = Path.ioCallable(() -> Files.readString(path)).runSafe();
  * }</pre>
  *
  * @param <A> the type of the value produced by the computation

@@ -61,7 +61,7 @@ public sealed interface Effectful<P, A> extends Chainable<P, A> permits IOPath, 
    * <p>Example:
    *
    * <pre>{@code
-   * String content = Path.io(() -> Files.readString(path))
+   * String content = Path.ioCallable(() -> Files.readString(path))
    *     .map(String::trim)
    *     .unsafeRun();
    * }</pre>
@@ -80,7 +80,7 @@ public sealed interface Effectful<P, A> extends Chainable<P, A> permits IOPath, 
    * <p>Example:
    *
    * <pre>{@code
-   * Try<String> result = Path.io(() -> Files.readString(path))
+   * Try<String> result = Path.ioCallable(() -> Files.readString(path))
    *     .runSafe();
    *
    * String summary = result.fold(

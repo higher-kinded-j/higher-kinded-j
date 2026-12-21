@@ -57,12 +57,11 @@ import org.higherkindedj.optics.focus.FocusPath;
  * <pre>{@code
  * record AppConfig(String dbUrl, int timeout) {}
  *
- * ReaderPath<AppConfig, Connection> connect = ReaderPath.asks(AppConfig::dbUrl)
- *     .via(url -> ReaderPath.asks(cfg ->
- *         DriverManager.getConnection(url, cfg.timeout())));
+ * ReaderPath<AppConfig, String> target = ReaderPath.asks(AppConfig::dbUrl)
+ *     .via(url -> ReaderPath.asks((AppConfig cfg) -> url + "?timeout=" + cfg.timeout()));
  *
  * // Run with environment
- * Connection conn = connect.run(new AppConfig("jdbc:...", 30));
+ * String address = target.run(new AppConfig("jdbc:...", 30));
  * }</pre>
  *
  * @param <R> the environment type
