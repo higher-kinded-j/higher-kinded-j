@@ -211,7 +211,7 @@ The `@HkjHttpClient` processor reads such a type so:
 
 That processor is isolating, so it reads a client only in a build that compiles the client again.
 
-A clean build generates or checks each type these tables refuse, and each incremental build after a change refuses it again. To build incrementally, declare in source the type the refusal says to declare. Or have its processor write it in a source set of its own, with `hkj-processor` there too where the type carries an HKJ annotation. An effect or mapping annotation on a type nested in such a type is not met at all, and nothing says so.
+A clean build generates or checks each type these tables refuse, and each incremental build after a change refuses it again. To build incrementally, declare in source the type the refusal says to declare. Or have its processor write it in a source set of its own. Where the type carries an HKJ annotation, put the processor that reads it there too: `hkj-processor`, or `hkj-spring-boot-client-processor` for an `@HkjHttpClient` interface. An effect or mapping annotation on a type nested in such a type is not met at all, and nothing says so.
 
 Unregistered third-party processors on the same processor path disable incrementality for the whole source set, so if compile times regress, audit the other entries on the path first. Gradle's `--info` output names the cause of a full recompilation, as in `Full recompilation is required because ...`.
 

@@ -428,8 +428,10 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
                                         + "'")
                                 + " "
                                 + HiddenTypes.fix(one.written())),
+                // Every declaration, as the client may follow any, and one that names the binding
+                // would hide another that does not.
                 groups.stream()
-                    .map(List::getFirst)
+                    .flatMap(List::stream)
                     .flatMap(
                         method ->
                             method.parameters().stream()

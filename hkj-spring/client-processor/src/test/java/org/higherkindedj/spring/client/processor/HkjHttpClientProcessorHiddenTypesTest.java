@@ -520,6 +520,61 @@ class HkjHttpClientProcessorHiddenTypesTest {
                   + " Or give the annotation a name, which binds one value.");
       assertThat(run.generated()).containsOnlyKeys("com/example/LaterDto.java");
     }
+
+    @ParameterizedTest(name = "extends {0}")
+    @ValueSource(strings = {"Named, Bare", "Bare, Named"})
+    @DisplayName("refuses an unnamed binding whichever of a method's declarations carries it")
+    void anUnnamedBindingOnOneDeclaration(String clause) throws IOException {
+      // The same method from two bases, compiled again with the client: one names the binding and
+      // one does not, and the client follows whichever javac lists first.
+      JavaFileObject named =
+          source(
+              "Named",
+              IMPORTS
+                  + """
+                  public interface Named {
+                    @GetExchange("/{id}")
+                    EitherPath<UserError, UserDto> getUser(@PathVariable("id") LaterDto id);
+                  }
+                  """);
+      JavaFileObject bare =
+          source(
+              "Bare",
+              IMPORTS
+                  + """
+                  public interface Bare {
+                    @GetExchange("/{id}")
+                    EitherPath<UserError, UserDto> getUser(@PathVariable LaterDto id);
+                  }
+                  """);
+      JavaFileObject client = client("extends " + clause + " {}");
+      Rebuilding.Run run =
+          Rebuilding.afterAChange(
+              dir,
+              List.of(
+                  USER_DTO,
+                  USER_ERROR,
+                  named,
+                  bare,
+                  client,
+                  source("Holder", "public record Holder(LaterDto dto) {}")),
+              List.of(named, bare, client),
+              List.of("com.example.Holder"),
+              List.of(LATER_DTO));
+
+      assertThat(run.reported(Diagnostic.Kind.ERROR))
+          .containsExactly(
+              "ERROR: @HkjHttpClient cannot generate the client for 'com.example.UserClient' in"
+                  + " this compilation: parameter 'id' of getUser carries"
+                  + " @org.springframework.web.bind.annotation.PathVariable with no name, which"
+                  + " binds every pair of a Map and one value of any other type. javac shows"
+                  + " annotation processors none of the supertypes of 'com.example.LaterDto'. "
+                  + BECAUSE
+                  + " "
+                  + fix("LaterDto")
+                  + " Or give the annotation a name, which binds one value.");
+      assertThat(run.generated()).containsOnlyKeys("com/example/LaterDto.java");
+    }
   }
 
   @ParameterizedTest(name = "{0}")
