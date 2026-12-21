@@ -16,6 +16,7 @@ import static org.higherkindedj.hkt.either.EitherKindHelper.EITHER;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.NoSuchElementException;
+import org.higherkindedj.example.book.foundations.CheckoutError;
 import org.higherkindedj.example.book.foundations.OrderError;
 import org.higherkindedj.example.book.optics.cast.Order;
 import org.higherkindedj.example.book.optics.cast.OrderStatus;
@@ -86,6 +87,9 @@ class EitherBookTest {
       assertThat(describe(markPaid(ORDERS, UNKNOWN))).isEqualTo("no order " + UNKNOWN);
       assertThat(describe(markPaid(ORDERS, SHIPPED.id())))
           .isEqualTo("order " + SHIPPED.id() + " has shipped");
+      assertThat(
+              describe(Either.left(CheckoutError.paymentDeclined(UNKNOWN, "insufficient_funds"))))
+          .isEqualTo("order " + UNKNOWN + " is not paid for");
     }
 
     @Test

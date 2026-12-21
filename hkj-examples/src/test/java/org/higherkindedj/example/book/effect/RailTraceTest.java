@@ -8,14 +8,26 @@ import static org.higherkindedj.example.book.effect.EffectCastTest.AMOUNT;
 import static org.higherkindedj.example.book.effect.EffectCastTest.PLACED;
 import static org.higherkindedj.example.book.effect.EffectCastTest.order;
 
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.higherkindedj.example.book.foundations.CheckoutError;
 import org.higherkindedj.example.book.foundations.OrderError;
 import org.higherkindedj.example.book.optics.cast.Order;
 import org.higherkindedj.hkt.effect.EitherPath;
 import org.higherkindedj.hkt.effect.Path;
 import org.higherkindedj.hkt.effect.VResultPath;
+import org.higherkindedj.hkt.vtask.VTask;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 /** Holds what a page may say of a railway that {@link RailTrace} drew. */
 @DisplayName("RailTrace draws the track each step left its value on")
@@ -25,12 +37,12 @@ class RailTraceTest {
     return Path.right(order(PLACED));
   }
 
-  private static EitherPath<OrderError, Receipt> charge(Order order) {
-    return Path.right(new Receipt(order.id(), AMOUNT, "ch_1"));
+  private static EitherPath<OrderError, PaymentReceipt> charge(Order order) {
+    return Path.right(new PaymentReceipt(order.id(), AMOUNT, "ch_1"));
   }
 
-  private static EitherPath<OrderError, Receipt> declined(Order order) {
-    return Path.left(OrderError.paymentDeclined(order.id(), "insufficient_funds"));
+  private static EitherPath<OrderError, PaymentReceipt> declined(Order order) {
+    return Path.left(CheckoutError.paymentDeclined(order.id(), "insufficient_funds"));
   }
 
   @Test
@@ -44,7 +56,7 @@ class RailTraceTest {
         .isEqualTo(
             """
             find    ══● Right(Order)
-            charge  ══● Right(Receipt)
+            charge  ══● Right(PaymentReceipt)
             """);
   }
 
@@ -62,7 +74,7 @@ class RailTraceTest {
                 "notify",
                 receipt -> {
                   notices.incrementAndGet();
-                  return Path.<OrderError, Receipt>right(receipt);
+                  return Path.<OrderError, PaymentReceipt>right(receipt);
                 }));
 
     assertThat(trace.text())
@@ -95,15 +107,15 @@ class RailTraceTest {
   @DisplayName("a VResultPath's steps are skipped until the path runs, and marked once it has")
   void marksADeferredPathWhenItRuns() {
     RailTrace trace = RailTrace.start();
-    VResultPath<OrderError, Receipt> path =
+    VResultPath<OrderError, PaymentReceipt> path =
         trace
             .observe("find", Path.<OrderError, Order>vresultRight(order(PLACED)))
             .via(
-                trace.deferredStep(
+                trace.stepWhenRun(
                     "charge",
                     order ->
-                        Path.<OrderError, Receipt>vresultLeft(
-                            OrderError.paymentUnavailable(order.id()))));
+                        Path.<OrderError, PaymentReceipt>vresultLeft(
+                            CheckoutError.paymentUnavailable(order.id()))));
 
     assertThat(trace.text())
         .isEqualTo(
@@ -120,6 +132,114 @@ class RailTraceTest {
             find    ══● Right(Order)
             charge  ──● Left(PaymentUnavailable)
             """);
+  }
+
+  @Test
+  @DisplayName(
+      "a step that throws is drawn as having thrown, and the exception still reaches the caller")
+  void drawsAStepThatThrows() {
+    RailTrace eager = RailTrace.start();
+    EitherPath<OrderError, Order> found = eager.observe("find", find());
+
+    assertThatThrownBy(
+            () ->
+                found.via(
+                    eager.<OrderError, Order, PaymentReceipt>step(
+                        "charge",
+                        order -> {
+                          throw new IllegalStateException("the gateway's client broke");
+                        })))
+        .isInstanceOf(IllegalStateException.class);
+    assertThat(eager.text())
+        .isEqualTo(
+            """
+            find    \u2550\u2550\u25CF Right(Order)
+            charge  \u2500\u2500\u25CF threw IllegalStateException
+            """);
+
+    RailTrace whenRun = RailTrace.start();
+    VResultPath<OrderError, BigDecimal> quoted =
+        whenRun
+            .observe("find", Path.<OrderError, Order>vresultRight(order(PLACED)))
+            .via(
+                whenRun.stepWhenRun(
+                    "quote",
+                    order ->
+                        Path.<OrderError, BigDecimal>vresult(
+                            VTask.fail(new IOException("the courier is down")))))
+            .via(whenRun.stepWhenRun("save", Path::vresultRight));
+
+    assertThat(quoted.run().runSafe().isFailure()).isTrue();
+    assertThat(whenRun.text())
+        .isEqualTo(
+            """
+            find   \u2550\u2550\u25CF Right(Order)
+            quote  \u2500\u2500\u25CF threw IOException
+            save   \u2500\u2500  skipped
+            """);
+  }
+
+  @Test
+  @DisplayName("a time limit's Left is drawn when the path withTimeout returns is the one observed")
+  @Timeout(value = 5, unit = TimeUnit.SECONDS)
+  void drawsATimeLimit() {
+    RailTrace trace = RailTrace.start();
+    StubGateway gateway = StubGateway.stalled(new CountDownLatch(1));
+    Order order = order(PLACED);
+    VResultPath<OrderError, PaymentReceipt> pay =
+        Path.<OrderError, PaymentReceipt>vresultDefer(
+                () ->
+                    gateway
+                        .charge(order, AMOUNT)
+                        .mapLeft(refused -> CheckoutError.paymentDeclined(PLACED, refused.code())))
+            .withTimeout(Duration.ofMillis(20), () -> CheckoutError.paymentUnavailable(PLACED));
+
+    trace.observe("pay", pay).run().run();
+
+    assertThat(trace.text()).isEqualTo("pay  \u2500\u2500\u25CF Left(PaymentUnavailable)\n");
+  }
+
+  @Test
+  @DisplayName("a collection is drawn as List, Set or Map, and a lambda as value")
+  void drawsACollectionByItsInterface() {
+    RailTrace trace = RailTrace.start();
+    Runnable lambda = () -> {};
+
+    trace.observe("list", Path.<OrderError, List<String>>right(List.of("a", "b", "c")));
+    trace.observe("set", Path.<OrderError, Set<String>>right(Set.of("a")));
+    trace.observe("map", Path.<OrderError, Map<String, String>>right(Map.of("a", "b")));
+    trace.observe("lambda", Path.<OrderError, Runnable>right(lambda));
+
+    assertThat(trace.text())
+        .isEqualTo(
+            """
+            list    \u2550\u2550\u25CF Right(List)
+            set     \u2550\u2550\u25CF Right(Set)
+            map     \u2550\u2550\u25CF Right(Map)
+            lambda  \u2550\u2550\u25CF Right(value)
+            """);
+  }
+
+  @Test
+  @DisplayName("steps marked from many threads are all drawn")
+  @Timeout(value = 5, unit = TimeUnit.SECONDS)
+  void marksFromManyThreads() throws Exception {
+    RailTrace trace = RailTrace.start();
+    List<VResultPath<OrderError, Order>> paths = new ArrayList<>();
+    for (int i = 0; i < 20; i++) {
+      paths.add(trace.observe("step" + i, Path.<OrderError, Order>vresultRight(order(PLACED))));
+    }
+
+    List<Thread> threads = new ArrayList<>();
+    for (int i = paths.size() - 1; i >= 0; i--) {
+      VResultPath<OrderError, Order> path = paths.get(i);
+      threads.add(Thread.ofVirtual().start(() -> path.run().run()));
+    }
+    for (Thread thread : threads) {
+      thread.join();
+    }
+
+    assertThat(trace.text().lines()).hasSize(20).allMatch(line -> line.endsWith("Right(Order)"));
   }
 
   @Test
@@ -141,7 +261,7 @@ class RailTraceTest {
             """);
   }
 
-  private static EitherPath<OrderError, Receipt> charge0(Receipt receipt) {
+  private static EitherPath<OrderError, PaymentReceipt> charge0(PaymentReceipt receipt) {
     return Path.right(receipt);
   }
 

@@ -5,20 +5,18 @@ package org.higherkindedj.example.book.foundations;
 import java.util.UUID;
 
 // ANCHOR: order_error
-/** Why the order service refused a request. */
-public sealed interface OrderError {
+/**
+ * Why the order service refused a request. {@link CheckoutError} groups the errors that paying for
+ * an order adds.
+ */
+public sealed interface OrderError
+    permits OrderError.NotFound, OrderError.AlreadyShipped, CheckoutError {
 
   /** No order has this id. */
   record NotFound(UUID orderId) implements OrderError {}
 
   /** The order has shipped, so it can no longer change. */
   record AlreadyShipped(UUID orderId) implements OrderError {}
-
-  record OutOfStock(UUID orderId, String sku) implements OrderError {}
-
-  record PaymentDeclined(UUID orderId, String code) implements OrderError {}
-
-  record PaymentUnavailable(UUID orderId) implements OrderError {}
 
   /** Typed as {@code OrderError}, so a chain that starts with it can end in any other variant. */
   static OrderError notFound(UUID orderId) {
@@ -27,18 +25,6 @@ public sealed interface OrderError {
 
   static OrderError alreadyShipped(UUID orderId) {
     return new AlreadyShipped(orderId);
-  }
-
-  static OrderError outOfStock(UUID orderId, String sku) {
-    return new OutOfStock(orderId, sku);
-  }
-
-  static OrderError paymentDeclined(UUID orderId, String code) {
-    return new PaymentDeclined(orderId, code);
-  }
-
-  static OrderError paymentUnavailable(UUID orderId) {
-    return new PaymentUnavailable(orderId);
   }
 }
 // ANCHOR_END: order_error

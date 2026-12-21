@@ -6,4 +6,4 @@ import java.math.BigDecimal;
 import java.util.UUID;
 
 /** What the payment gateway gives back for a charge it took. */
-public record Receipt(UUID orderId, BigDecimal amount, String reference) {}
+public record PaymentReceipt(UUID orderId, BigDecimal amount, String reference) {}

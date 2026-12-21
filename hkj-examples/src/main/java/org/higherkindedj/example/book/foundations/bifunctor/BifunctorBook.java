@@ -10,6 +10,7 @@ import java.time.Instant;
 import java.util.Currency;
 import java.util.List;
 import java.util.UUID;
+import org.higherkindedj.example.book.foundations.CheckoutError;
 import org.higherkindedj.example.book.foundations.OrderError;
 import org.higherkindedj.example.book.optics.cast.Customer;
 import org.higherkindedj.example.book.optics.cast.EmailAddress;
@@ -58,9 +59,7 @@ public final class BifunctorBook {
     return switch (error) {
       case OrderError.NotFound _ -> "no such order";
       case OrderError.AlreadyShipped _ -> "the order has shipped";
-      case OrderError.OutOfStock _ -> "a line is out of stock";
-      case OrderError.PaymentDeclined _ -> "the payment was declined";
-      case OrderError.PaymentUnavailable _ -> "the payment service did not answer";
+      case CheckoutError _ -> "the order could not be paid for";
     };
   }
 
