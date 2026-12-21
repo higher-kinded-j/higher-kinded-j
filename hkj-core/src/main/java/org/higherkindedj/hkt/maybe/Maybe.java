@@ -37,9 +37,8 @@ import org.jspecify.annotations.Nullable;
  * implementation that forgot to be a {@code MaybeKind} would be a compile error rather than a
  * latent failure.
  *
- * @param <T> the type of the value held by this {@code Maybe} instance. This type parameter itself
- *     can be nullable if {@code T} represents a type that can be null, but a {@link Just} instance
- *     will always wrap a non-null value.
+ * @param <T> the type of the value held by this {@code Maybe} instance. A {@link Just} always holds
+ *     a non-null value.
  */
 public sealed interface Maybe<T> extends MaybeKind<T> permits Just, Nothing {
 

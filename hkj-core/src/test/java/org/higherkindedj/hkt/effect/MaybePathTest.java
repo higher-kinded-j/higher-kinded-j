@@ -157,10 +157,10 @@ class MaybePathTest {
     void getOrElseRejectsNullDefault() {
       assertThatNullPointerException()
           .isThrownBy(() -> Path.just(TEST_VALUE).getOrElse(null))
-          .withMessage("other for orElse cannot be null");
+          .withMessage("defaultValue must not be null");
       assertThatNullPointerException()
           .isThrownBy(() -> Path.<String>nothing().getOrElse(null))
-          .withMessage("other for orElse cannot be null");
+          .withMessage("defaultValue must not be null");
     }
 
     @Test
