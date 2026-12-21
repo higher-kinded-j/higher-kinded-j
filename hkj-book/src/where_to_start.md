@@ -43,7 +43,7 @@ You want chaining, short-circuiting, and a clear extraction point.
 | Your situation | Reach for |
 |---|---|
 | Value may be missing; the reason does not matter | [`MaybePath`](effect/path_maybe.md) |
-| Bridging to Java's `Optional` | [`OptionalPath`](effect/path_optional.md) |
+| Bridging to Java's `Optional` | [`OptionalPath`](effect/path_maybe.md#optionalpath) |
 | Failure carries a typed domain error you control | [`EitherPath`](effect/path_either.md) |
 | Failure comes from code that throws exceptions | [`TryPath`](effect/path_try.md) |
 | You want **all** validation errors, not just the first | [`ValidationPath`](effect/path_validation.md) |
@@ -99,7 +99,7 @@ across threads, and you want a sane composition story.
 | Lazy pull-based streaming, possibly infinite | [`VStreamPath`](effect/path_vstream.md) |
 | Existing `CompletableFuture<T>` returns you must integrate with | [`CompletableFuturePath`](monads/cf_monad.md) |
 | Memoise a deferred computation | [`LazyPath`](monads/lazy_monad.md) |
-| Deeply recursive algorithm that would blow the stack | [`TrampolinePath`](effect/path_trampoline.md) |
+| Deeply recursive algorithm that would blow the stack | [`TrampolinePath`](monads/trampoline_monad.md) |
 
 If you are starting a new service from scratch, default to
 [`VTaskPath`](effect/path_vtask.md); it gives you virtual-thread
@@ -230,7 +230,7 @@ tests, audits, or dry-runs.
 
 If none of the above fits, you are in one of these situations:
 
-- **A custom monad with no Path.** Use [`GenericPath<F, A>`](effect/path_generic.md)
+- **A custom monad with no Path.** Use [`GenericPath<F, A>`](effect/path_source.md#genericpath)
   or [`@PathSource`](effect/path_source.md).
 - **Your codebase has a container type of its own.** Read
   [Adding Your Own Type](hkts/extending-simulation.md).

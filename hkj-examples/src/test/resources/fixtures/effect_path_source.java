@@ -10,8 +10,12 @@
 // src/test/resources/fixtures so an "unused import" cleanup cannot break fixtures
 // (see build.gradle.kts).
 
+import static org.higherkindedj.hkt.instances.Witnesses.list;
+
 import java.util.List;
 import org.higherkindedj.example.book.effect.pathsource.*;
+import org.higherkindedj.hkt.Kind;
+import org.higherkindedj.hkt.Monad;
 import org.higherkindedj.hkt.TypeArity;
 import org.higherkindedj.hkt.WitnessArity;
 import org.higherkindedj.hkt.effect.GenericPath;
@@ -19,8 +23,19 @@ import org.higherkindedj.hkt.effect.Path;
 import org.higherkindedj.hkt.effect.annotation.EffectAlgebra;
 import org.higherkindedj.hkt.effect.annotation.PathSource;
 import org.higherkindedj.hkt.either.EitherKind;
+import org.higherkindedj.hkt.instances.Instances;
+import org.higherkindedj.hkt.list.ListKind;
+import org.higherkindedj.hkt.list.ListKindHelper;
 
 class Fixture {
+
+  // The GenericPath section wraps a list in a GenericPath.
+  static final Monad<ListKind.Witness> listMonad = Instances.monadZero(list());
+
+  static final Kind<ListKind.Witness, Integer> listKind =
+      ListKindHelper.LIST.widen(List.of(1, 2, 3));
+
+  static final GenericPath<ListKind.Witness, Integer> path = Path.generic(listKind, listMonad);
 
   // Traced, TracedPath and OutcomePath are qualified: a snippet that declares its own Traced or
   // Outcome generates its own Path beside it, and one snippet declares a TracedPath, so each simple

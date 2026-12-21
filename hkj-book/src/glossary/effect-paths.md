@@ -390,7 +390,7 @@ var program =
 
 **Operations:** `map`, `via`, `recover`, `supportsRecovery()`, `toMaybePath(narrower)`, `toEitherPath(narrower)`; `runKind()` returns the `Kind`.
 
-**Related:** [GenericPath documentation](../effect/path_generic.md), [Path](#path), [Monad](type-classes.md#monad), [MonadError](type-classes.md#monaderror), [mapK](#mapk)
+**Related:** [GenericPath documentation](../effect/path_source.md#genericpath), [Path](#path), [Monad](type-classes.md#monad), [MonadError](type-classes.md#monaderror), [mapK](#mapk)
 
 ---
 
@@ -406,7 +406,7 @@ String value = name.get();
 
 **Factories:** `Path.id(value)` and `Path.idPath(id)`.
 
-**Related:** [IdPath documentation](../effect/path_id.md), [Path](#path), [Monad](type-classes.md#monad)
+**Related:** [Identity](../monads/identity.md), which teaches `IdPath`, [Path](#path), [Monad](type-classes.md#monad)
 
 ---
 
@@ -553,7 +553,7 @@ Optional<String> value = name.run();
 
 **Factories:** `Path.optional(optional)` and `Path.present(value)`.
 
-**Related:** [OptionalPath documentation](../effect/path_optional.md), [Path](#path), [Maybe](data-effects.md#maybe)
+**Related:** [OptionalPath documentation](../effect/path_maybe.md#optionalpath), [Path](#path), [Maybe](data-effects.md#maybe)
 
 ---
 
@@ -757,7 +757,7 @@ EitherPath<ApiError, User> partial = fetchUser(id)
 
 **Operations:** `map`, `via` and `toLazyPath()`.
 
-**Related:** [TrampolinePath documentation](../effect/path_trampoline.md), [Path](#path), [LazyPath](#lazypath), [Trampoline Documentation](../monads/trampoline_monad.md)
+**Related:** [Trampoline](../monads/trampoline_monad.md), which teaches `TrampolinePath`, [Path](#path), [LazyPath](#lazypath)
 
 ---
 

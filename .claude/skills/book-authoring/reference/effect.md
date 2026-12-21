@@ -13,11 +13,14 @@ proved. This file adds the order to work in and the traps the chapter has met.
    `resilience/` too, since `SUMMARY.md` nests it in the chapter. Never edit a Previous or Next
    link by hand. The four transformer-wrapper contexts keep their files in `effect/`, but
    `SUMMARY.md` lists them in the Transformers chapter, so run the tool for `transformers` too.
-4. **Folded a page into another?** Add a redirect in `hkj-book/book.toml` to the page that answers
-   it now. A redirect to a page carries the reader's `#fragment` across, so keep the folded
-   headings' ids there. A redirect whose target names a section sends every old deep link to that
-   one section. Then search the book, the skills and `hkj-checker` for links to the old page: the
-   checker's messages link to this chapter.
+4. **Folded a page into another?** Add a redirect in `hkj-book/book.toml`. A redirect to a page
+   carries the reader's `#fragment` across, so keep the folded headings' ids there, as the ForPath
+   page does. Where those ids would clash with the page's own, give the folded headings new ids
+   and redirect to the folded section, which sends every old deep link to that section, as
+   OptionalPath's does. Where the new page teaches the material under headings of its own, as
+   Identity does for IdPath, redirect to the page and add `legacy-anchors.js` entries keyed by
+   the new page with each old id. Then search the book, the skills and `hkj-checker` for links to the
+   old page: the checker's messages link to this chapter.
 5. **Removed a heading?** Add its old `page.html#id` to `hkj-book/theme/legacy-anchors.js`. Take
    the new id from the anchor check's `slug()`, never by hand.
 

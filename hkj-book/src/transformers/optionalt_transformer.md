@@ -12,7 +12,7 @@
 - Building async workflows where each step might return empty results
 - Using `For` comprehensions to compose multi-step lookups without manual fallback wiring
 - Using `some`, `none`, `fromOptional`, `liftF`, and `fromKind` to construct `OptionalT` values
-- When to use the [`OptionalPath`](../effect/path_optional.md) Path type instead of raw `OptionalT`
+- When to use the [`OptionalPath`](../effect/path_maybe.md#optionalpath) Path type instead of raw `OptionalT`
 ~~~
 
 ~~~admonish example title="See Example Code"
@@ -20,7 +20,7 @@
 ~~~
 
 ~~~admonish note title="Path First, Stack Later"
-For most use cases, [`OptionalPath<A>`](../effect/path_optional.md) (or [`MaybePath<A>`](../effect/path_maybe.md) for the FP-native equivalent) is the better starting point. It wraps `OptionalT` in a fluent API that hides the witness types and `Kind` widening.
+For most use cases, [`OptionalPath<A>`](../effect/path_maybe.md#optionalpath) (or [`MaybePath<A>`](../effect/path_maybe.md) for the FP-native equivalent) is the better starting point. It wraps `OptionalT` in a fluent API that hides the witness types and `Kind` widening.
 
 Reach for raw `OptionalT` only when you need to combine optionality with a specific outer monad (`CompletableFuture`, `IO`, `VTask`, custom) or when you are writing polymorphic library code that names `MonadError<F, Unit>`.
 ~~~
@@ -314,7 +314,7 @@ They operate at different levels of the transformer stack.
 ---
 
 ~~~admonish tip title="See Also"
-- [OptionalPath](../effect/path_optional.md) - The Path-API equivalent, recommended for most use cases
+- [OptionalPath](../effect/path_maybe.md#optionalpath) - The Path-API equivalent, recommended for most use cases
 - [Stack Archetypes](archetypes.md) - The Lookup Stack archetype maps to `OptionalT`/`MaybePath`
 - [Migration Cookbook](migration_cookbook.md) - Side-by-side translations
 - [Monad Transformers](transformers.md) - General concept and choosing the right transformer
