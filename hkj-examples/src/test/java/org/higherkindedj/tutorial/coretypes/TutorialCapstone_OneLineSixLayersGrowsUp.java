@@ -408,12 +408,14 @@ public class TutorialCapstone_OneLineSixLayersGrowsUp {
    * a refused save.
    *
    * <pre>
-   *   // Nudge:    One kind of error can be put right; the other cannot.
+   *   // Nudge:    One kind of error can be put right; the others cannot.
    *   // Strategy: a switch with a record pattern for OrderError.NotFound, giving Path.right, and a
-   *   //           case for AlreadyShipped, giving Path.left.
+   *   //           case that names every other kind, giving Path.left(error).
    *   // Spoiler:  error -&gt; switch (error) {
    *   //             case OrderError.NotFound(UUID id) -&gt; Path.right(order(id, OrderStatus.NEW));
-   *   //             case OrderError.AlreadyShipped shipped -&gt; Path.left(shipped);
+   *   //             case OrderError.AlreadyShipped _, OrderError.OutOfStock _,
+   *   //                 OrderError.PaymentDeclined _, OrderError.PaymentUnavailable _ -&gt;
+   *   //               Path.left(error);
    *   //           }
    * </pre>
    */
