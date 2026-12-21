@@ -463,9 +463,9 @@ public class TypeKindAnalyser {
     TypeElement element = (TypeElement) read.asElement();
     List<? extends TypeMirror> readArguments = read.getTypeArguments();
     List<? extends TypeMirror> takenArguments = taken.getTypeArguments();
-    if (readArguments.size() != element.getTypeParameters().size()) {
-      // A class file compiled against another version of the class, which getDeclaredType refuses
-      // and javac reports where the generated lens names the type.
+    if (!argumentCounts(read).equals(argumentCounts(element.asType()))) {
+      // A class inside a raw one, or a class file compiled against another version of the class.
+      // getDeclaredType refuses either, and javac reports it.
       return sameArguments(read, taken, argument -> true);
     }
     TypeMirror[] resolved =
@@ -484,6 +484,16 @@ public class TypeKindAnalyser {
     return typeUtils.isSameType(
         typeUtils.getDeclaredType(enclosing, element, readArguments.toArray(TypeMirror[]::new)),
         typeUtils.getDeclaredType(enclosing, element, resolved));
+  }
+
+  /** How many type arguments a type has, and then each type enclosing it. */
+  private static List<Integer> argumentCounts(TypeMirror type) {
+    return Stream.iterate(
+            type,
+            each -> each.getKind() == TypeKind.DECLARED,
+            each -> ((DeclaredType) each).getEnclosingType())
+        .map(each -> ((DeclaredType) each).getTypeArguments().size())
+        .toList();
   }
 
   /**

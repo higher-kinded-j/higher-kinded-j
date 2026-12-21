@@ -519,6 +519,76 @@ class TypeKindAnalyserTest {
     }
 
     @Test
+    @DisplayName("a wither whose type variable a missing class bounds is the only one left out")
+    void aTypeVariableBoundedByAMissingClassLeavesOutItsWither(@TempDir Path temp)
+        throws IOException {
+      Compilation earlier =
+          javac()
+              .compile(
+                  JavaFileObjects.forSourceString(
+                      "com.test.Missing", "package com.test; public class Missing {}"),
+                  JavaFileObjects.forSourceString(
+                      "com.test.Holder",
+                      """
+                      package com.test;
+
+                      public abstract class Holder {
+                        public abstract String name();
+                        public abstract Holder withName(String name);
+                        public abstract String held();
+                        public abstract <S extends Missing> S withHeld(String held);
+                        public abstract String kept();
+                        public abstract <R extends Missing, S extends R> S withKept(String kept);
+                      }
+                      """));
+      assertThat(earlier).succeeded();
+      Path classes = GeneratorTestHelper.classDirectoryWithout(earlier, temp, "com.test.Missing");
+      AnalyserTestProcessor processor = new AnalyserTestProcessor("com.test.Holder");
+
+      Compilation compilation =
+          javac()
+              .withProcessors(processor)
+              .withClasspath(GeneratorTestHelper.classpathWith(classes))
+              .compile(
+                  JavaFileObjects.forSourceString(
+                      "com.test.Other", "package com.test; public class Other {}"));
+
+      assertThat(compilation).succeeded();
+      assertThat(processor.getResult().witherMethods())
+          .extracting(WitherInfo::fieldName)
+          .containsExactly("name");
+    }
+
+    @Test
+    @DisplayName("a generic class inside a raw one is compared, though javac refuses it")
+    void aGenericClassInsideARawOneIsLeftToJavac() {
+      var source =
+          JavaFileObjects.forSourceString(
+              "com.test.Holder",
+              """
+              package com.test;
+
+              public abstract class Holder {
+                public static class Outer<T> {
+                  public class Inner<U> {}
+                }
+
+                public abstract Outer.Inner<Missing> held();
+                public abstract Holder withHeld(Outer.Inner<Missing> held);
+              }
+              """);
+      AnalyserTestProcessor processor = new AnalyserTestProcessor("com.test.Holder");
+
+      Compilation compilation = javac().withProcessors(processor).compile(source);
+
+      // An exception out of the analyser would be reported in place of javac's own error.
+      assertThat(compilation).hadErrorContaining("cannot find symbol");
+      assertThat(processor.getResult().witherMethods())
+          .extracting(WitherInfo::fieldName)
+          .containsExactly("held");
+    }
+
+    @Test
     @DisplayName("a wither pairs with a getter spelt as JavaBeans spells it, and withURL sets uRL")
     void witherPairsWithAJavaBeansGetter() {
       // geteMail and witheMail are the pair Lombok's beanspec capitalisation writes for 'eMail'.

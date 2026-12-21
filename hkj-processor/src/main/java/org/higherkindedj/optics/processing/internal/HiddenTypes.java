@@ -16,6 +16,7 @@ import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
+import javax.lang.model.type.TypeVariable;
 import javax.lang.model.util.Types;
 
 /**
@@ -136,7 +137,8 @@ public final class HiddenTypes {
    * reads as an error type, as javac shows none of its supertypes.
    *
    * @param types the round's type utilities; must not be null
-   * @param type a class or interface type; must not be null
+   * @param type a class or interface type, or a type variable, whose bounds are read as its
+   *     supertypes; must not be null
    * @return the types, {@code type} first; unmodifiable (non-null)
    */
   public static List<TypeMirror> hierarchyOf(Types types, TypeMirror type) {
@@ -146,6 +148,11 @@ public final class HiddenTypes {
     Set<Element> seen = new HashSet<>();
     // Grows as it is walked: each type adds the supertypes no earlier one had.
     for (int at = 0; at < met.size(); at++) {
+      if (met.get(at) instanceof TypeVariable variable) {
+        // directSupertypes fails the build on a bound missing from the classpath, unless javac has
+        // been asked for its kind, which settles it as an error type.
+        variable.getUpperBound().getKind();
+      }
       types.directSupertypes(met.get(at)).stream()
           .filter(supertype -> seen.add(types.asElement(supertype)))
           .forEach(met::add);
