@@ -712,6 +712,16 @@ class OpticsRoundsTest {
         false,
         "Outer<AddressLenses>.Inner",
         "Outer<String>.Inner"),
+    INNER_OVER_IT(
+        "a generic inner class of a generic class, over the class",
+        true,
+        "Outer<String>.Holding<AddressLenses>",
+        "Outer<String>.Holding<AddressLenses>"),
+    INNER_ENCLOSED_BY_IT(
+        "a generic inner class of a class over the class",
+        true,
+        "Outer<AddressLenses>.Holding<String>",
+        "Outer<AddressLenses>.Holding<String>"),
     ARRAY("an array of the class", true, "AddressLenses[]", "AddressLenses[]"),
     TYPE_VARIABLE(
         "a type variable beside the class", true, "Map<T, AddressLenses>", "Map<T, AddressLenses>"),
@@ -736,6 +746,12 @@ class OpticsRoundsTest {
         "String",
         "String",
         "<S extends AddressLenses> S"),
+    RETURNS_A_VARIABLE_BOUNDED_THROUGH_ANOTHER(
+        "a wither handing back a type variable the class bounds through another",
+        false,
+        "String",
+        "String",
+        "<R extends AddressLenses, S extends R> S"),
     RETURNS_A_VARIABLE_BOUNDED_BY_ITS_OWN_CLASS_OF_IT(
         "a wither handing back a type variable its own class bounds, over the class",
         false,
@@ -803,6 +819,8 @@ class OpticsRoundsTest {
 
               class Outer<T> {
                 class Inner {}
+
+                class Holding<U> {}
               }
               """
                   .formatted(read, returned, taken)),

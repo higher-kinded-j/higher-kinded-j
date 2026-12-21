@@ -15,6 +15,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import javax.lang.model.SourceVersion;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
@@ -28,7 +29,6 @@ import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.PrimitiveType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
-import javax.lang.model.type.TypeVariable;
 import javax.lang.model.type.WildcardType;
 import javax.lang.model.util.ElementFilter;
 import javax.lang.model.util.Types;
@@ -392,30 +392,25 @@ public class TypeKindAnalyser {
   }
 
   /**
-   * Whether a wither hands back a class an importer generates and has not written yet, or its own
-   * class over one, itself or as a supertype of what it hands back. javac's error type for such a
-   * class passes for a subtype of anything, so {@link ProcessorUtils#returnsOwner} would take the
-   * wither for one that hands back its own class. Any other error type is left to that test, since
-   * a class another processor writes may be a subtype.
+   * Whether a wither hands back a class an importer generates and has not written yet, a type
+   * variable such a class bounds, or its own class over one, itself or as a supertype of what it
+   * hands back. javac's error type for such a class passes for a subtype of anything, so {@link
+   * ProcessorUtils#returnsOwner} would take the wither for one that hands back its own class. Any
+   * other error type is left to that test, since a class another processor writes may be a subtype.
    */
   private boolean returnsGenerated(TypeElement classElement, ExecutableElement wither) {
     TypeMirror returned = wither.getReturnType();
     return switch (returned.getKind()) {
-      case ERROR -> generated.test(returned);
-      case DECLARED -> overGenerated(classElement, returned);
-      case TYPEVAR ->
-          generated.test(((TypeVariable) returned).getUpperBound())
-              || overGenerated(classElement, returned);
+      case DECLARED, ERROR, TYPEVAR ->
+          HiddenTypes.hierarchyOf(typeUtils, returned).stream()
+              .flatMap(
+                  met ->
+                      classElement.equals(typeUtils.asElement(met))
+                          ? WrittenType.partsOf(met)
+                          : Stream.of(met))
+              .anyMatch(generated);
       default -> false;
     };
-  }
-
-  /** Whether a type is a class, or a subtype of it, over a class an importer generates. */
-  private boolean overGenerated(TypeElement classElement, TypeMirror returned) {
-    return HiddenTypes.hierarchyOf(typeUtils, returned).stream()
-        .filter(met -> classElement.equals(typeUtils.asElement(met)))
-        .flatMap(WrittenType::partsOf)
-        .anyMatch(generated);
   }
 
   /**
@@ -465,8 +460,14 @@ public class TypeKindAnalyser {
         || !sameArguments(read, taken, TypeKindAnalyser::namesUnresolved)) {
       return false;
     }
+    TypeElement element = (TypeElement) read.asElement();
     List<? extends TypeMirror> readArguments = read.getTypeArguments();
     List<? extends TypeMirror> takenArguments = taken.getTypeArguments();
+    if (readArguments.size() != element.getTypeParameters().size()) {
+      // A class file compiled against another version of the class, which getDeclaredType refuses
+      // and javac reports where the generated lens names the type.
+      return sameArguments(read, taken, argument -> true);
+    }
     TypeMirror[] resolved =
         IntStream.range(0, readArguments.size())
             .mapToObj(
@@ -475,10 +476,14 @@ public class TypeKindAnalyser {
                         ? readArguments.get(at)
                         : takenArguments.get(at))
             .toArray(TypeMirror[]::new);
-    TypeElement element = (TypeElement) read.asElement();
+    // getDeclaredType takes the arguments of a class inside a generic one only with that one's.
+    DeclaredType enclosing =
+        read.getEnclosingType().getKind() == TypeKind.DECLARED
+            ? (DeclaredType) read.getEnclosingType()
+            : null;
     return typeUtils.isSameType(
-        typeUtils.getDeclaredType(element, readArguments.toArray(TypeMirror[]::new)),
-        typeUtils.getDeclaredType(element, resolved));
+        typeUtils.getDeclaredType(enclosing, element, readArguments.toArray(TypeMirror[]::new)),
+        typeUtils.getDeclaredType(enclosing, element, resolved));
   }
 
   /**

@@ -2545,6 +2545,9 @@ public final class ProcessorUtils {
      * takes what qualifies it for a package, though {@code OrderFocus.AddressNavigator} names a
      * class nested in one. Where the first part is spelt as a class, the name is written out as it
      * stands, with no import: an import of it would name a package that does not exist.
+     *
+     * <p>hkj-spring's client processor has no need of this in its copy: a client waits for each
+     * name javac could not find, and a type javac hides carries its full name.
      */
     private static ClassName classNameOf(DeclaredType declared) {
       TypeElement element = (TypeElement) declared.asElement();
