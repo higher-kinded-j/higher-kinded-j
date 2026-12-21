@@ -179,7 +179,7 @@ Whenever absence is normal and expected, not an error. Cache lookups, configurat
 <!-- verify -->
 ```java
 // Without MaybePath: null-check chains
-Config config = database.find(key).orElse(null);
+Config config = database.find(key).fold(() -> null, found -> found);
 if (config == null) {
     config = System.getenv(key) != null ? Config.parse(System.getenv(key)) : null;
 }

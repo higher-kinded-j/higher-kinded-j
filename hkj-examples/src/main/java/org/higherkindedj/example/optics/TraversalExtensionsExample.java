@@ -128,7 +128,7 @@ public class TraversalExtensionsExample {
     // Empty list returns Nothing
     List<LineItem> empty = List.of();
     Maybe<List<BigDecimal>> noPrices = getAllMaybe(allPrices, empty);
-    System.out.println("Empty list: " + noPrices.orElse(null));
+    System.out.println("Empty list: " + noPrices);
 
     System.out.println();
   }

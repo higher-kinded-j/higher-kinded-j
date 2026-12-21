@@ -191,7 +191,7 @@ class ScopeTest {
 
       assertThat(scope.hasTimeout()).isTrue();
       assertThat(scope.getTimeout().isJust()).isTrue();
-      assertThat(scope.getTimeout().orElse(null)).isEqualTo(Duration.ofSeconds(5));
+      assertThat(scope.getTimeout().get()).isEqualTo(Duration.ofSeconds(5));
     }
 
     @Test
@@ -820,7 +820,7 @@ class ScopeTest {
       Maybe<List<String>> maybe = result.run();
 
       assertThat(maybe.isJust()).isTrue();
-      assertThat(maybe.orElse(null)).containsExactly("test");
+      assertThat(maybe.get()).containsExactly("test");
     }
 
     @Test

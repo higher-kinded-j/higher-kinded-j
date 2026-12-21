@@ -348,7 +348,7 @@ class FocusPathEnhancementsTest {
 
       Maybe<Person> maybePerson = MaybeKindHelper.MAYBE.narrow(result);
       assertThat(maybePerson.isJust()).isTrue();
-      assertThat(maybePerson.orElse(null).name()).isEqualTo("ALICE");
+      assertThat(maybePerson.get().name()).isEqualTo("ALICE");
     }
 
     @Test
@@ -368,7 +368,7 @@ class FocusPathEnhancementsTest {
 
       Maybe<Config> maybeConfig = MaybeKindHelper.MAYBE.narrow(result);
       assertThat(maybeConfig.isJust()).isTrue();
-      assertThat(maybeConfig.orElse(null).apiKey()).isEmpty();
+      assertThat(maybeConfig.get().apiKey()).isEmpty();
     }
 
     @Test
@@ -396,7 +396,7 @@ class FocusPathEnhancementsTest {
       Maybe<Team> maybeTeam = MaybeKindHelper.MAYBE.narrow(result);
       assertThat(maybeTeam.isJust()).isTrue();
 
-      Team updatedTeam = maybeTeam.orElse(null);
+      Team updatedTeam = maybeTeam.get();
       assertThat(updatedTeam.members().stream().map(Person::age)).containsExactly(31, 26);
     }
   }
