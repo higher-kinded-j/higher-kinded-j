@@ -28,6 +28,7 @@ import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.PrimitiveType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
+import javax.lang.model.type.TypeVariable;
 import javax.lang.model.type.WildcardType;
 import javax.lang.model.util.ElementFilter;
 import javax.lang.model.util.Types;
@@ -401,13 +402,20 @@ public class TypeKindAnalyser {
     TypeMirror returned = wither.getReturnType();
     return switch (returned.getKind()) {
       case ERROR -> generated.test(returned);
-      case DECLARED, TYPEVAR ->
-          HiddenTypes.hierarchyOf(typeUtils, returned).stream()
-              .filter(met -> classElement.equals(typeUtils.asElement(met)))
-              .flatMap(WrittenType::partsOf)
-              .anyMatch(generated);
+      case DECLARED -> overGenerated(classElement, returned);
+      case TYPEVAR ->
+          generated.test(((TypeVariable) returned).getUpperBound())
+              || overGenerated(classElement, returned);
       default -> false;
     };
+  }
+
+  /** Whether a type is a class, or a subtype of it, over a class an importer generates. */
+  private boolean overGenerated(TypeElement classElement, TypeMirror returned) {
+    return HiddenTypes.hierarchyOf(typeUtils, returned).stream()
+        .filter(met -> classElement.equals(typeUtils.asElement(met)))
+        .flatMap(WrittenType::partsOf)
+        .anyMatch(generated);
   }
 
   /**
@@ -422,20 +430,18 @@ public class TypeKindAnalyser {
     }
     return switch (read.getKind()) {
       case ERROR ->
-          sameUnresolvedName(writtenName(read), writtenName(taken)) && sameArguments(read, taken);
+          sameUnresolvedName(writtenName(read), writtenName(taken))
+              && sameArguments((DeclaredType) read, (DeclaredType) taken, argument -> true);
       case DECLARED ->
           namesUnresolved(read) || namesUnresolved(taken)
-              ? typeUtils.asElement(read).equals(typeUtils.asElement(taken))
-                  && sameArguments(read, taken)
-                  && sameType(
-                      ((DeclaredType) read).getEnclosingType(),
-                      ((DeclaredType) taken).getEnclosingType())
+              ? sameDeclared((DeclaredType) read, (DeclaredType) taken)
               : typeUtils.isSameType(read, taken);
       case ARRAY ->
           sameType(((ArrayType) read).getComponentType(), ((ArrayType) taken).getComponentType());
       // isSameType holds for no two wildcards.
       case WILDCARD ->
-          sameBound(upperBound((WildcardType) read), upperBound((WildcardType) taken))
+          sameBound(
+                  ((WildcardType) read).getExtendsBound(), ((WildcardType) taken).getExtendsBound())
               && sameBound(
                   ((WildcardType) read).getSuperBound(), ((WildcardType) taken).getSuperBound());
       // The enclosing type of a type nothing encloses.
@@ -448,27 +454,51 @@ public class TypeKindAnalyser {
     return WrittenType.partsOf(type).anyMatch(part -> part.getKind() == TypeKind.ERROR);
   }
 
-  private boolean sameArguments(TypeMirror read, TypeMirror taken) {
-    List<? extends TypeMirror> readArguments = ((DeclaredType) read).getTypeArguments();
-    List<? extends TypeMirror> takenArguments = ((DeclaredType) taken).getTypeArguments();
+  /**
+   * Whether two declared types are the same, where either names an unresolved type. An argument
+   * naming one is compared here, and the rest are left to javac, which reads {@code ?} as bounded
+   * by what its type parameter is.
+   */
+  private boolean sameDeclared(DeclaredType read, DeclaredType taken) {
+    if (!read.asElement().equals(taken.asElement())
+        || !sameType(read.getEnclosingType(), taken.getEnclosingType())
+        || !sameArguments(read, taken, TypeKindAnalyser::namesUnresolved)) {
+      return false;
+    }
+    List<? extends TypeMirror> readArguments = read.getTypeArguments();
+    List<? extends TypeMirror> takenArguments = taken.getTypeArguments();
+    TypeMirror[] resolved =
+        IntStream.range(0, readArguments.size())
+            .mapToObj(
+                at ->
+                    namesUnresolved(readArguments.get(at))
+                        ? readArguments.get(at)
+                        : takenArguments.get(at))
+            .toArray(TypeMirror[]::new);
+    TypeElement element = (TypeElement) read.asElement();
+    return typeUtils.isSameType(
+        typeUtils.getDeclaredType(element, readArguments.toArray(TypeMirror[]::new)),
+        typeUtils.getDeclaredType(element, resolved));
+  }
+
+  /**
+   * Whether two types have as many arguments, and each pair in which {@code compared} holds for
+   * either is the same.
+   */
+  private boolean sameArguments(
+      DeclaredType read, DeclaredType taken, Predicate<TypeMirror> compared) {
+    List<? extends TypeMirror> readArguments = read.getTypeArguments();
+    List<? extends TypeMirror> takenArguments = taken.getTypeArguments();
     return readArguments.size() == takenArguments.size()
         && IntStream.range(0, readArguments.size())
+            .filter(
+                at -> compared.test(readArguments.get(at)) || compared.test(takenArguments.get(at)))
             .allMatch(at -> sameType(readArguments.get(at), takenArguments.get(at)));
   }
 
   /** Whether two wildcard bounds are the same, either null where the wildcard has none. */
   private boolean sameBound(TypeMirror read, TypeMirror taken) {
     return read == null || taken == null ? read == taken : sameType(read, taken);
-  }
-
-  /** A wildcard's upper bound, or null for none, which {@code ? extends Object} has too. */
-  private TypeMirror upperBound(WildcardType wildcard) {
-    TypeMirror bound = wildcard.getExtendsBound();
-    return bound != null
-            && typeUtils.asElement(bound) instanceof TypeElement type
-            && type.getQualifiedName().contentEquals("java.lang.Object")
-        ? null
-        : bound;
   }
 
   /**

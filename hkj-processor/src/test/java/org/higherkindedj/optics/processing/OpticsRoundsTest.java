@@ -691,6 +691,16 @@ class OpticsRoundsTest {
         true,
         "Map<?, AddressLenses>",
         "Map<? extends Object, AddressLenses>"),
+    BOUNDED_AS_THE_PARAMETER_IS(
+        "a wildcard nothing bounds, and one its type parameter's bound does, beside the class",
+        true,
+        "Box<?, AddressLenses>",
+        "Box<? extends Number, AddressLenses>"),
+    BOUNDED_MORE_TIGHTLY(
+        "a wildcard nothing bounds, and one bounded more tightly, beside the class",
+        false,
+        "Box<?, AddressLenses>",
+        "Box<? extends Integer, AddressLenses>"),
     BOUNDED_BY_A_VARIABLE(
         "a wildcard a type variable bounds, beside the class",
         true,
@@ -720,6 +730,24 @@ class OpticsRoundsTest {
         "String",
         "Sub<AddressLenses>"),
     RETURNS_A_SUBTYPE("a wither handing back a subtype", true, "String", "String", "Sub<T>"),
+    RETURNS_A_VARIABLE_BOUNDED_BY_IT(
+        "a wither handing back a type variable the class bounds",
+        false,
+        "String",
+        "String",
+        "<S extends AddressLenses> S"),
+    RETURNS_A_VARIABLE_BOUNDED_BY_ITS_OWN_CLASS_OF_IT(
+        "a wither handing back a type variable its own class bounds, over the class",
+        false,
+        "String",
+        "String",
+        "<S extends Person<AddressLenses>> S"),
+    RETURNS_A_VARIABLE(
+        "a wither handing back a type variable its own class bounds",
+        true,
+        "String",
+        "String",
+        "<S extends Person<T>> S"),
     RETURNS_NOTHING("a wither handing back nothing", false, "String", "String", "void");
 
     private final String description;
@@ -770,6 +798,8 @@ class OpticsRoundsTest {
               }
 
               abstract class Sub<T> extends Person<T> {}
+
+              class Box<N extends Number, A> {}
 
               class Outer<T> {
                 class Inner {}
