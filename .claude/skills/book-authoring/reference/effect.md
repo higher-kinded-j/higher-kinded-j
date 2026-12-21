@@ -50,7 +50,10 @@ the claim, since the library can change under it.
 - **`Path.maybe` unwraps an `Optional`**, and a `Maybe`; it holds any other value as it is, null
   becoming `Nothing`. (`compiler_errors.md#path-maybe-optional`)
 - **A deferred Path that nothing runs does nothing.** A page that shows one dropped on purpose says
-  so on the line. The snippet gate does not run the HKJ checker, which would refuse it.
+  so on the line. The snippet gate runs the HKJ checker, which refuses it, so mark the fence
+  `verify:rejects "This IOPath is built but never used"`, with the dropped type in place of
+  `IOPath`, and quote the message in visible text. A `map` that nests an effect takes
+  `verify:reports`, since that check only warns.
 - **The diagram check does not cover this chapter, so nothing stops a drawing outside an
   accessible `<pre>`.** Draw to the Style Guide's Diagram Law regardless: a railway goes in
   `<pre class="hkj-railway-diagram" role="img" aria-label="...">`, with its tracks coloured by the

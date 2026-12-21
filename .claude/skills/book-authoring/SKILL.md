@@ -83,6 +83,10 @@ guide's "Chapter Guides" section says.
   prints that value. Lead an explanation with words: `// the Address from Record Mapping Basics`.
 - **A gate that reports zero is checking nothing.** Read its counts. The output gate names each
   example with the number of output comments it checked.
+- **The snippet gate runs the HKJ checker too.** A deferred Path or a `VTask` written as a bare
+  statement is an error there, and a checker warning, such as the nudge away from `Free.liftF` or
+  `InjectInstances`, fails a plain `verify` like any other warning. Bind or run what a snippet
+  builds; mark a shape shown on purpose `verify:rejects` or `verify:reports`.
 - **The snippet gate normalises what it compiles.** It drops a top-level access modifier, for
   example. When a probe and the gate disagree, suspect the harness.
 - **mdbook heading ids drop punctuation.** A colon or a full stop vanishes rather than becoming a

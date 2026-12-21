@@ -108,13 +108,17 @@ protobuf {
 // The processors the documentation gate hands to javac: this module's own, plus the @HkjHttpClient
 // one, so the hkj-spring skill's client snippets are checked against the generated
 // <Name>HttpExchange rather than a stub of it. Kept out of the main compile, which has no
-// @HkjHttpClient to process.
+// @HkjHttpClient to process. The root build already puts hkj-checker on annotationProcessor, so it
+// reaches this path that way too; it is named here as well so the gate keeps the plugin it runs if
+// that wiring changes. javac looks for a plugin on the processor path, and runs it only where a
+// compile names it with -Xplugin, as the gate's does.
 val bookProcessor: Configuration by configurations.creating {
     extendsFrom(configurations.annotationProcessor.get())
 }
 
 dependencies {
     bookProcessor(project(":hkj-spring:client-processor"))
+    bookProcessor(project(":hkj-checker"))
 }
 
 // The book-snippet fixtures (src/test/resources/fixtures) are .java for IDE support, but they are
@@ -244,6 +248,14 @@ val bookVerify = tasks.register<Test>("bookVerify") {
         CommandLineArgumentProvider {
             listOf("-Dhkj.book.processorPath=${processorPath.asPath}")
         }
+    )
+    // The gate runs javac in this JVM, and the HKJ checker reads javac's internals, as its own tests
+    // do with the same exports.
+    jvmArgs(
+        "--add-exports", "jdk.compiler/com.sun.tools.javac.api=ALL-UNNAMED",
+        "--add-exports", "jdk.compiler/com.sun.tools.javac.code=ALL-UNNAMED",
+        "--add-exports", "jdk.compiler/com.sun.tools.javac.tree=ALL-UNNAMED",
+        "--add-exports", "jdk.compiler/com.sun.tools.javac.util=ALL-UNNAMED",
     )
 }
 

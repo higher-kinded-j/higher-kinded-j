@@ -472,7 +472,7 @@ warning: map() here nests the effect: the function returns IOPath, so the result
 
 **The trigger:**
 
-<!-- verify -->
+<!-- verify:reports "map() here nests the effect" -->
 ```java
 IOPath<IOPath<User>> nested =
     Path.io(() -> userId)

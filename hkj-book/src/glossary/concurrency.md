@@ -314,11 +314,12 @@ Future<Result> futureB = executor.submit(taskB::run);
 // If we return early, tasks may still be running!
 
 // Structured: tasks are bounded by scope
-Scope.<Result>allSucceed()
+List<Result> results = Scope.<Result>allSucceed()
     .fork(taskA)
     .fork(taskB)
-    .join();
-// Guaranteed: both tasks complete before we continue
+    .join()   // builds a VTask: nothing has run yet
+    .run();   // forks both tasks and waits for them
+// Guaranteed: both tasks have completed by the next line
 ```
 
 **No preview feature needed:** `Scope` and `ScopeJoiner` run on virtual threads through Higher-Kinded-J's own engine. Java's structured concurrency API (JEP 505/525) is in preview; the opt-in [`hkj-structured-jdk25` module](../tooling/preview_engine.md) runs them on it, on JDK 25 with `--enable-preview`.

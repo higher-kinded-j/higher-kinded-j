@@ -598,7 +598,7 @@ converts with `toEitherPath`.
 
 ### Mistake 3: _Forgetting to Run_
 
-<!-- verify -->
+<!-- verify:rejects "This IOPath is built but never used" -->
 ```java
 // Bug: nothing happens. An IOPath describes the save; nothing runs it
 void saveUser(User user) {
@@ -607,7 +607,14 @@ void saveUser(User user) {
         return user;
     });
 }
+```
 
+javac accepts this. With the build plugin, the HKJ checker's
+[`discarded-effect`](capabilities.md#discarded-effect) check stops the build:
+"This IOPath is built but never used: it describes work that has not run."
+
+<!-- verify -->
+```java
 // Fixed: return it, and run it once at the edge of the program
 IOPath<User> saveUserLater(User user) {
     return Path.io(() -> {
@@ -625,10 +632,8 @@ A Spring controller can return the `IOPath` itself, and the
 [Spring Boot starter](../spring/spring_boot_integration.md) runs it.
 
 Only a deferred Path, such as `IOPath` or `VTaskPath`, waits to be run. A `MaybePath`, `EitherPath`
-or `TryPath` runs each step as you chain it, so dropping one loses only its result. With the build
-plugin, the [HKJ checker](../tooling/compile_checks.md) stops the build on a deferred Path built and
-dropped as a bare statement:
-`This IOPath is built but never used: it describes work that has not run.`
+or `TryPath` runs each step as you chain it, so dropping one loses only its result, and the
+[HKJ checker](../tooling/compile_checks.md) lets it pass.
 
 ### Mistake 4: _Converting Back and Forth_
 
