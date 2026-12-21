@@ -15,8 +15,8 @@ import java.util.LinkedHashSet;
  * {@link Union} node (an O(1) operation regardless of operand size) and is flattened to an
  * insertion-ordered, de-duplicated set exactly once, when a round is run.
  *
- * <p>It is the binary generalisation of a cons-list (cf. {@code org.higherkindedj.hkt.util.FList}):
- * a cons-list gives O(1) prepend of one element; this gives O(1) merge of two trees.
+ * <p>It is the binary generalisation of a cons-list: a cons-list gives O(1) prepend of one element;
+ * this gives O(1) merge of two trees.
  *
  * @param <K> the request key type
  */

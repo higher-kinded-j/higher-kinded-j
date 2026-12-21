@@ -6,6 +6,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.higherkindedj.hkt.instances.Witnesses.*;
+import static org.higherkindedj.hkt.validated.ValidatedKindHelper.VALIDATED;
 import static org.higherkindedj.hkt.vstream.VStreamKindHelper.VSTREAM;
 
 import java.util.ArrayList;
@@ -13,6 +14,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.function.Function;
+import java.util.stream.IntStream;
 import org.higherkindedj.hkt.Kind;
 import org.higherkindedj.hkt.Monad;
 import org.higherkindedj.hkt.MonadError;
@@ -24,6 +26,9 @@ import org.higherkindedj.hkt.id.IdMonad;
 import org.higherkindedj.hkt.instances.Instances;
 import org.higherkindedj.hkt.optional.OptionalKind;
 import org.higherkindedj.hkt.optional.OptionalKindHelper;
+import org.higherkindedj.hkt.test.fixtures.CopyCountingSemigroup;
+import org.higherkindedj.hkt.validated.Validated;
+import org.higherkindedj.hkt.validated.ValidatedKind;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -280,6 +285,28 @@ class VStreamTypeClassTest {
   class VStreamTraverseTests {
 
     private final VStreamTraverse traverse = VStreamTraverse.INSTANCE;
+
+    @Test
+    @DisplayName(
+        "traverse with Validated over 5,000 failures keeps every error in order, copying few")
+    void traverseValidatedFailuresCopyFewElements() {
+      CopyCountingSemigroup<String> errors = new CopyCountingSemigroup<>();
+      List<Integer> elements = IntStream.range(0, 5_000).boxed().toList();
+      Function<Integer, Kind<ValidatedKind.Witness<List<String>>, Integer>> f =
+          i -> VALIDATED.widen(Validated.invalid(List.of("e" + i)));
+
+      List<String> gathered =
+          VALIDATED
+              .narrow(
+                  traverse.traverse(
+                      Instances.validated(errors), f, VSTREAM.widen(VStream.fromList(elements))))
+              .getError();
+
+      assertThat(gathered).hasSize(5_000).startsWith("e0").endsWith("e4999");
+      // Joined one at a time, 5,000 failures copy 12,502,499 elements
+      assertThat(errors.copies()).isLessThan(200_000);
+    }
+
     private final MonadError<OptionalKind.Witness, Unit> optionalApplicative =
         Instances.monadError(optional());
 

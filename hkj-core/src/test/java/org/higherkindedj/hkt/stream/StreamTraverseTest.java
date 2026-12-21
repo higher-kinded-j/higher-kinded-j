@@ -8,10 +8,12 @@ import static org.higherkindedj.hkt.assertions.StreamAssert.assertThatStream;
 import static org.higherkindedj.hkt.instances.Witnesses.maybe;
 import static org.higherkindedj.hkt.maybe.MaybeKindHelper.MAYBE;
 import static org.higherkindedj.hkt.stream.StreamKindHelper.STREAM;
+import static org.higherkindedj.hkt.validated.ValidatedKindHelper.VALIDATED;
 
 import java.util.List;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import org.higherkindedj.hkt.Applicative;
 import org.higherkindedj.hkt.Foldable;
@@ -22,7 +24,10 @@ import org.higherkindedj.hkt.Traverse;
 import org.higherkindedj.hkt.instances.Instances;
 import org.higherkindedj.hkt.maybe.Maybe;
 import org.higherkindedj.hkt.maybe.MaybeKind;
+import org.higherkindedj.hkt.test.fixtures.CopyCountingSemigroup;
 import org.higherkindedj.hkt.test.fixtures.CountingListMonoid;
+import org.higherkindedj.hkt.validated.Validated;
+import org.higherkindedj.hkt.validated.ValidatedKind;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -75,6 +80,28 @@ class StreamTraverseTest extends StreamTestBase {
   @Nested
   @DisplayName("traverse method")
   class TraverseTests {
+
+    @Test
+    @DisplayName(
+        "traverse with Validated over 5,000 failures keeps every error in order, copying few")
+    void traverseValidatedFailuresCopyFewElements() {
+      CopyCountingSemigroup<String> errors = new CopyCountingSemigroup<>();
+      List<Integer> elements = IntStream.range(0, 5_000).boxed().toList();
+      Function<Integer, Kind<ValidatedKind.Witness<List<String>>, Integer>> f =
+          i -> VALIDATED.widen(Validated.invalid(List.of("e" + i)));
+
+      List<String> gathered =
+          VALIDATED
+              .narrow(
+                  StreamTraverse.INSTANCE.traverse(
+                      Instances.validated(errors), f, STREAM.widen(elements.stream())))
+              .getError();
+
+      assertThat(gathered).hasSize(5_000).startsWith("e0").endsWith("e4999");
+      // Joined one at a time, 5,000 failures copy 12,502,499 elements
+      assertThat(errors.copies()).isLessThan(200_000);
+    }
+
     private final Function<Integer, Kind<MaybeKind.Witness, String>> intToJustString =
         i -> MAYBE.widen(Maybe.just("v" + i));
 
