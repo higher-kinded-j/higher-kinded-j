@@ -519,7 +519,7 @@ class TypeKindAnalyserTest {
     }
 
     @Test
-    @DisplayName("a wither whose type variable a missing class bounds is the only one left out")
+    @DisplayName("only the withers whose type variable a missing class bounds are left out")
     void aTypeVariableBoundedByAMissingClassLeavesOutItsWither(@TempDir Path temp)
         throws IOException {
       Compilation earlier =
