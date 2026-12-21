@@ -23,7 +23,6 @@ import org.higherkindedj.hkt.trymonad.Try;
 import org.higherkindedj.hkt.util.Cleanup;
 import org.higherkindedj.hkt.util.validation.Validation;
 import org.higherkindedj.hkt.vtask.VTask;
-import org.higherkindedj.hkt.vtask.internal.Interrupts;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -291,7 +290,12 @@ public interface VStream<A> extends VStreamKind<A> {
    */
   static <A> VStream<A> of(A value) {
     Validation.coreType().requireValue(value, VStream.class, OF);
-    return () -> VTask.succeed(new Step.Emit<>(value, empty()));
+    return new SteppedStream<>() {
+      @Override
+      Step<A> step() {
+        return new Step.Emit<>(value, empty());
+      }
+    };
   }
 
   /**
@@ -530,7 +534,12 @@ public interface VStream<A> extends VStreamKind<A> {
     if (start >= end) {
       return empty();
     }
-    return () -> VTask.succeed(new Step.Emit<>(start, range(start + 1, end)));
+    return new SteppedStream<>() {
+      @Override
+      Step<Integer> step() {
+        return new Step.Emit<>(start, range(start + 1, end));
+      }
+    };
   }
 
   /**
@@ -621,37 +630,30 @@ public interface VStream<A> extends VStreamKind<A> {
    */
   default <B> VStream<B> mapTask(Function<? super A, ? extends VTask<B>> f) {
     Objects.requireNonNull(f, "f must not be null");
-    return new DerivedStream<A, B>(this) {
+    return new SteppedStream.Derived<A, B>(this) {
       @Override
-      public VTask<Step<B>> pull() {
-        return pullFlatMap(
-            step ->
-                switch (step) {
-                  case Step.Emit<A> e -> {
-                    VStream<B> tail = e.tail().mapTask(f);
-                    VTask<B> task =
-                        Closing.applyNonNullOrClose(
-                            f, e.value(), e.tail(), "mapTask function returned null task");
-                    // A failed task fails its element, and the stream goes on after it
-                    yield Interrupts.recoverWithAnyFailure(
-                        task.map(b -> (Step<B>) new Step.Emit<>(b, tail)),
-                        error -> {
-                          if (Executing.isInterrupt(error)) {
-                            // An interrupt stops the stream, so the rest, which only this
-                            // step holds, is closed
-                            Closing.closeAfterFailure(tail, error);
-                            return VTask.fail(error);
-                          }
-                          return VTask.succeed(new Step.Fail<>(error, tail));
-                        });
-                  }
-                  case Step.Skip<A> s ->
-                      VTask.succeed((Step<B>) new Step.Skip<>(s.tail().mapTask(f)));
-                  case Step.Fail<A> failed ->
-                      VTask.succeed(
-                          (Step<B>) new Step.Fail<>(failed.error(), failed.tail().mapTask(f)));
-                  case Step.Done<A> _ -> VTask.succeed(new Step.Done<>());
-                });
+      Step<B> step() throws Throwable {
+        return switch (Executing.pulled(upstream)) {
+          case Step.Emit<A> e -> {
+            VStream<B> tail = e.tail().mapTask(f);
+            VTask<B> task =
+                Closing.applyNonNullOrClose(
+                    f, e.value(), e.tail(), "mapTask function returned null task");
+            // A failed task fails its element, and the stream goes on after it
+            try {
+              yield new Step.Emit<>(Executing.executed(task), tail);
+            } catch (Throwable error) {
+              if (Executing.isInterrupt(error)) {
+                Closing.closeAfterFailure(tail, error);
+                throw error;
+              }
+              yield new Step.Fail<>(error, tail);
+            }
+          }
+          case Step.Skip<A> s -> new Step.Skip<>(s.tail().mapTask(f));
+          case Step.Fail<A> failed -> new Step.Fail<>(failed.error(), failed.tail().mapTask(f));
+          case Step.Done<A> _ -> new Step.Done<>();
+        };
       }
     };
   }
@@ -670,23 +672,7 @@ public interface VStream<A> extends VStreamKind<A> {
    */
   default VStream<A> filter(Predicate<? super A> predicate) {
     Objects.requireNonNull(predicate, "predicate must not be null");
-    return new DerivedStream<A, A>(this) {
-      @Override
-      public VTask<Step<A>> pull() {
-        return pullMap(
-            step ->
-                switch (step) {
-                  case Step.Emit<A> e ->
-                      Closing.testOrClose(predicate, e.value(), e.tail())
-                          ? new Step.Emit<>(e.value(), e.tail().filter(predicate))
-                          : new Step.Skip<>(e.tail().filter(predicate));
-                  case Step.Skip<A> s -> new Step.Skip<>(s.tail().filter(predicate));
-                  case Step.Fail<A> failed ->
-                      new Step.Fail<>(failed.error(), failed.tail().filter(predicate));
-                  case Step.Done<A> _ -> new Step.Done<>();
-                });
-      }
-    };
+    return new FilteredStream<>(this, predicate);
   }
 
   /**
@@ -1161,7 +1147,7 @@ public interface VStream<A> extends VStreamKind<A> {
       List<A> result = new ArrayList<>();
       VStream<A> current = this;
       try {
-        Step<A> step = Executing.executed(current.pull());
+        Step<A> step = Executing.pulled(current);
         while (true) {
           switch (step) {
             case Step.Emit<A> e -> {
@@ -1229,7 +1215,7 @@ public interface VStream<A> extends VStreamKind<A> {
       B acc = initial;
       VStream<A> current = this;
       try {
-        Step<A> step = Executing.executed(current.pull());
+        Step<A> step = Executing.pulled(current);
         while (true) {
           switch (step) {
             case Step.Emit<A> e -> {
@@ -1826,7 +1812,7 @@ public interface VStream<A> extends VStreamKind<A> {
     VStream<A> current = stream;
     R result;
     try {
-      Step<A> step = Executing.executed(current.pull());
+      Step<A> step = Executing.pulled(current);
       search:
       while (true) {
         switch (step) {
@@ -1941,27 +1927,28 @@ public interface VStream<A> extends VStreamKind<A> {
     if (index >= list.size()) {
       return empty();
     }
-    return () ->
-        VTask.delay(
-            () ->
-                new Step.Emit<>(
-                    Objects.requireNonNull(
-                        list.get(index), "VStream.fromList element cannot be null"),
-                    fromListAt(list, index + 1)));
+    return new SteppedStream<>() {
+      @Override
+      Step<A> step() {
+        return new Step.Emit<>(
+            Objects.requireNonNull(list.get(index), "VStream.fromList element cannot be null"),
+            fromListAt(list, index + 1));
+      }
+    };
   }
 
   /** Streams an iterator's elements, failing with {@code nullElement} on a null one. */
   private static <A> VStream<A> fromIteratorRefusing(Iterator<A> iterator, String nullElement) {
-    return () ->
-        VTask.delay(
-            () -> {
-              if (iterator.hasNext()) {
-                A value = Objects.requireNonNull(iterator.next(), nullElement);
-                return new Step.Emit<>(value, fromIteratorRefusing(iterator, nullElement));
-              } else {
-                return new Step.Done<>();
-              }
-            });
+    return new SteppedStream<>() {
+      @Override
+      Step<A> step() {
+        if (iterator.hasNext()) {
+          A value = Objects.requireNonNull(iterator.next(), nullElement);
+          return new Step.Emit<>(value, fromIteratorRefusing(iterator, nullElement));
+        }
+        return new Step.Done<>();
+      }
+    };
   }
 
   /** Streams {@code seed}, then each value {@code f} gives from the one before. */
@@ -1993,7 +1980,7 @@ public interface VStream<A> extends VStreamKind<A> {
  * unless the stream owns its sub-streams, as {@code VStreamPar.parEvalFlatMap} does, whose batch
  * built them: closing it then closes a sub-stream it has not reached too.
  */
-final class FlatMapStream<A, B> extends DerivedStream<A, B> {
+final class FlatMapStream<A, B> extends SteppedStream.Derived<A, B> {
 
   private final Function<? super A, ? extends VStream<B>> f;
   private final boolean ownsSubStreams;
@@ -2011,25 +1998,21 @@ final class FlatMapStream<A, B> extends DerivedStream<A, B> {
   }
 
   @Override
-  public VTask<Step<B>> pull() {
-    return pullFlatMap(
-        step ->
-            switch (step) {
-              case Step.Emit<A> e -> {
-                VStream<B> inner =
-                    Closing.applyNonNullOrClose(
-                        f, e.value(), e.tail(), "flatMap function returned null stream");
-                yield VTask.succeed(
-                    new Step.Skip<>(
-                        ownsSubStreams
-                            ? DerivedStream.concatContinuing(inner, rest(e.tail()))
-                            : DerivedStream.concatContinuingUnreached(inner, rest(e.tail()))));
-              }
-              case Step.Skip<A> s -> VTask.succeed(new Step.Skip<>(rest(s.tail())));
-              case Step.Fail<A> failed ->
-                  VTask.succeed(new Step.Fail<>(failed.error(), rest(failed.tail())));
-              case Step.Done<A> _ -> VTask.succeed(new Step.Done<>());
-            });
+  Step<B> step() throws Throwable {
+    return switch (Executing.pulled(upstream)) {
+      case Step.Emit<A> e -> {
+        VStream<B> inner =
+            Closing.applyNonNullOrClose(
+                f, e.value(), e.tail(), "flatMap function returned null stream");
+        yield new Step.Skip<>(
+            ownsSubStreams
+                ? DerivedStream.concatContinuing(inner, rest(e.tail()))
+                : DerivedStream.concatContinuingUnreached(inner, rest(e.tail())));
+      }
+      case Step.Skip<A> s -> new Step.Skip<>(rest(s.tail()));
+      case Step.Fail<A> failed -> new Step.Fail<>(failed.error(), rest(failed.tail()));
+      case Step.Done<A> _ -> new Step.Done<>();
+    };
   }
 }
 
@@ -2267,7 +2250,7 @@ final class InterleaveStream<A> implements VStream<A> {
  * @param <A> The source element type.
  * @param <B> The output element type.
  */
-final class MappedStream<A, B> extends DerivedStream<A, B> {
+final class MappedStream<A, B> extends SteppedStream.Derived<A, B> {
 
   private final Function<? super A, ? extends B> mapper;
 
@@ -2277,20 +2260,16 @@ final class MappedStream<A, B> extends DerivedStream<A, B> {
   }
 
   @Override
-  public VTask<Step<B>> pull() {
-    return pullMap(
-        step ->
-            switch (step) {
-              case Step.Emit<A> e ->
-                  new Step.Emit<>(
-                      Closing.applyNonNullOrClose(
-                          mapper, e.value(), e.tail(), "f must not return null"),
-                      e.tail().map(mapper));
-              case Step.Skip<A> s -> new Step.Skip<>(s.tail().map(mapper));
-              case Step.Fail<A> failed ->
-                  new Step.Fail<>(failed.error(), failed.tail().map(mapper));
-              case Step.Done<A> _ -> new Step.Done<>();
-            });
+  Step<B> step() throws Throwable {
+    return switch (Executing.pulled(upstream)) {
+      case Step.Emit<A> e ->
+          new Step.Emit<>(
+              Closing.applyNonNullOrClose(mapper, e.value(), e.tail(), "f must not return null"),
+              e.tail().map(mapper));
+      case Step.Skip<A> s -> new Step.Skip<>(s.tail().map(mapper));
+      case Step.Fail<A> failed -> new Step.Fail<>(failed.error(), failed.tail().map(mapper));
+      case Step.Done<A> _ -> new Step.Done<>();
+    };
   }
 
   @Override

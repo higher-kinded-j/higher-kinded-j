@@ -1,0 +1,138 @@
+// Copyright (c) 2025 - 2026 Magnus Smith
+// Licensed under the MIT License. See LICENSE.md in the project root for license information.
+package org.higherkindedj.hkt.vstream;
+
+import static org.assertj.core.api.Assertions.*;
+
+import java.util.Iterator;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+import org.higherkindedj.hkt.Unit;
+import org.higherkindedj.hkt.vtask.VTask;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+/** Checks the shared public-pull/direct-step contract and sources used by direct stages. */
+@DisplayName("Direct stream steps")
+class VStreamDirectStepTest {
+
+  @AfterEach
+  void clearInterruptStatus() {
+    Thread.interrupted();
+  }
+
+  @Test
+  @DisplayName("an iterator is untouched until the pull task runs")
+  void iteratorIsDeferred() throws Throwable {
+    AtomicInteger asked = new AtomicInteger();
+    AtomicInteger read = new AtomicInteger();
+    Iterator<Integer> iterator =
+        new Iterator<>() {
+          @Override
+          public boolean hasNext() {
+            asked.incrementAndGet();
+            return read.get() < 2;
+          }
+
+          @Override
+          public Integer next() {
+            return read.incrementAndGet();
+          }
+        };
+    VStream<Integer> source = VStream.fromIterator(iterator);
+    var pull = source.pull();
+    assertThat(asked).hasValue(0);
+    assertThat(read).hasValue(0);
+
+    var first = (VStream.Step.Emit<Integer>) pull.execute();
+    assertThat(first.value()).isEqualTo(1);
+    assertThat(asked).hasValue(1);
+    assertThat(read).hasValue(1);
+    assertThat(first.tail().toList().run()).containsExactly(2);
+    assertThat(source.toList().run()).isEmpty();
+  }
+
+  @Test
+  @DisplayName("the public pull and direct entry reject the same null step")
+  void refusesNullSteps() {
+    SteppedStream<Integer> invalid =
+        new SteppedStream<>() {
+          @Override
+          Step<Integer> step() {
+            return null;
+          }
+        };
+    assertThatNullPointerException()
+        .isThrownBy(() -> invalid.pull().execute())
+        .withMessage("the task returned null, and a VTask always gives a value");
+    assertThatNullPointerException()
+        .isThrownBy(() -> Executing.pulled(invalid))
+        .withMessage("the task returned null, and a VTask always gives a value");
+  }
+
+  @Test
+  @DisplayName("a bare interrupt from a direct step sets the interrupt status")
+  void interruptSetsStatus() {
+    InterruptedException interrupted = new InterruptedException("stop");
+    SteppedStream<Integer> source =
+        new SteppedStream<>() {
+          @Override
+          Step<Integer> step() throws Throwable {
+            throw interrupted;
+          }
+        };
+    assertThatThrownBy(() -> source.pull().execute()).isSameAs(interrupted);
+    assertThat(Thread.currentThread().isInterrupted()).isTrue();
+    Thread.interrupted();
+    assertThatThrownBy(() -> Executing.pulled(source)).isSameAs(interrupted);
+    assertThat(Thread.currentThread().isInterrupted()).isTrue();
+  }
+
+  @Test
+  @DisplayName("filter and concat chains built in a loop keep their result")
+  void longChains() {
+    VStream<Integer> filtered = VStream.of(1);
+    VStream<Integer> concatenated = VStream.of(1);
+    for (int n = 0; n < 15_000; n++) {
+      filtered = filtered.filter(x -> true);
+    }
+    for (int n = 0; n < 1_000; n++) {
+      concatenated = concatenated.concat(VStream.empty());
+    }
+    assertThat(filtered.toList().run()).isEqualTo(List.of(1));
+    assertThat(concatenated.toList().run()).isEqualTo(List.of(1));
+  }
+
+  @Test
+  @DisplayName("an unreached nested concat hands on the inner step without losing either stream")
+  void handsOnNestedConcat() {
+    assertThat(VStream.<Integer>empty().concat(VStream.of(1).concat(VStream.of(2))).toList().run())
+        .containsExactly(1, 2);
+  }
+
+  @Test
+  @DisplayName("a failing nested concat closes what its unreached wrapper has now pulled")
+  void closesNestedConcatAfterFailure() {
+    AtomicInteger closed = new AtomicInteger();
+    AtomicInteger unreached = new AtomicInteger();
+    IllegalStateException failure = new IllegalStateException("failed");
+    VStream<Integer> failing =
+        new VStream<>() {
+          @Override
+          public VTask<Step<Integer>> pull() {
+            return VTask.fail(failure);
+          }
+
+          @Override
+          public VTask<Unit> close() {
+            return VTask.exec(closed::incrementAndGet);
+          }
+        };
+    VStream<Integer> nested =
+        failing.concat(VStream.of(2).onFinalize(VTask.exec(unreached::incrementAndGet)));
+    assertThatThrownBy(() -> DerivedStream.unreached(nested).toList().run()).isSameAs(failure);
+    assertThat(closed).hasValue(1);
+    assertThat(unreached).hasValue(0);
+  }
+}
