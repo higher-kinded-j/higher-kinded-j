@@ -12,6 +12,7 @@ import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Function;
 import java.util.function.Supplier;
+import org.higherkindedj.hkt.Unit;
 import org.higherkindedj.hkt.util.InterruptedWaitReports;
 import org.higherkindedj.hkt.vtask.VTask;
 import org.higherkindedj.hkt.vtask.VTaskExecutionException;
@@ -92,7 +93,8 @@ public final class Retry {
     Objects.requireNonNull(policy, "policy must not be null");
     Objects.requireNonNull(supplier, "supplier must not be null");
     try {
-      return retrying(policy, supplier::get);
+      return retrying(
+          policy, () -> Objects.requireNonNull(supplier.get(), "supplier must not return null"));
     } catch (RuntimeException | Error e) {
       throw e;
     } catch (Throwable t) {
@@ -121,7 +123,7 @@ public final class Retry {
         policy,
         () -> {
           runnable.run();
-          return null;
+          return Unit.INSTANCE;
         });
   }
 

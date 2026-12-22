@@ -16,6 +16,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.higherkindedj.hkt.effect.capability.Recoverable;
+import org.higherkindedj.hkt.resilience.RetryExhaustedException;
 import org.higherkindedj.hkt.resilience.RetryPolicy;
 import org.higherkindedj.hkt.vtask.VTaskExecutionException;
 import org.junit.jupiter.api.DisplayName;
@@ -1248,6 +1249,26 @@ class CompletableFuturePathTest {
 
       assertThat(result.join()).isEqualTo("success");
       assertThat(attempts.get()).isGreaterThanOrEqualTo(3);
+    }
+
+    @Test
+    @DisplayName("supplyAsyncWithRetry() retries a supplier that returns null, as any failure")
+    void supplyAsyncWithRetryRetriesASupplierThatReturnsNull() {
+      AtomicInteger attempts = new AtomicInteger(0);
+      RetryPolicy policy = RetryPolicy.fixed(3, Duration.ofMillis(1));
+
+      CompletableFuturePath<String> result =
+          CompletableFuturePath.supplyAsyncWithRetry(
+              () -> {
+                attempts.incrementAndGet();
+                return null;
+              },
+              policy);
+
+      assertThatThrownBy(result::join)
+          .isInstanceOf(CompletionException.class)
+          .hasCauseInstanceOf(RetryExhaustedException.class);
+      assertThat(attempts.get()).isEqualTo(3);
     }
 
     @Test
