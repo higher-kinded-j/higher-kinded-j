@@ -7,10 +7,10 @@ import static org.higherkindedj.example.book.effect.vresult.VResultPathBook.PLAC
 import static org.higherkindedj.example.book.effect.vresult.VResultPathBook.SHIPPED;
 import static org.higherkindedj.example.book.effect.vresult.VResultPathBook.UNKNOWN;
 import static org.higherkindedj.example.book.effect.vresult.VResultPathBook.charge;
-import static org.higherkindedj.example.book.effect.vresult.VResultPathBook.open;
 import static org.higherkindedj.example.book.effect.vresult.VResultPathBook.order;
 import static org.higherkindedj.example.book.effect.vresult.VResultPathBook.orders;
 import static org.higherkindedj.example.book.effect.vresult.VResultPathBook.pay;
+import static org.higherkindedj.example.book.effect.vresult.VResultPathBook.payable;
 import static org.higherkindedj.hkt.assertions.EitherAssert.assertThatEither;
 
 import java.io.IOException;
@@ -101,6 +101,7 @@ class VResultPathBookTest {
     // ANCHOR: one_attempt
     Either<OrderError, PaymentReceipt> result =
         charge(refusing, CircuitBreaker.withDefaults(), LIMIT, order)
+            // the mistake: a retry around a charge
             .withRetry(RetryPolicy.fixed(3, Duration.ofMillis(1)))
             .unsafeRun();
 
@@ -139,6 +140,21 @@ class VResultPathBookTest {
   }
 
   @Test
+  @DisplayName("a charge the time limit cuts short does not count against the breaker")
+  void aCallCutShortDoesNotCountAgainstTheBreaker() {
+    CircuitBreaker breaker = CircuitBreaker.withDefaults();
+    StubGateway stalled = StubGateway.stalled(new CountDownLatch(1));
+
+    for (int attempt = 0; attempt < 8; attempt++) {
+      assertThatEither(pay(orders(), stalled, breaker, Duration.ofMillis(20), PLACED).unsafeRun())
+          .isLeft()
+          .hasLeft(CheckoutError.paymentUnavailable(PLACED));
+    }
+
+    assertThat(breaker.currentStatus()).isEqualTo(CircuitBreaker.Status.CLOSED);
+  }
+
+  @Test
   @DisplayName("the page's railway is the one a stalled gateway draws through pay's two steps")
   void drawsTheTimeout() {
     CountDownLatch never = new CountDownLatch(1);
@@ -146,7 +162,7 @@ class VResultPathBookTest {
     RailTrace trace = RailTrace.start();
 
     trace
-        .observe("open", open(orders(), PLACED))
+        .observe("payable", payable(orders(), PLACED))
         .via(
             trace.stepWhenRun(
                 "charge",

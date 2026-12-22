@@ -30,7 +30,7 @@ It speaks the family vocabulary exactly (`map`/`via`/`then` on the success chann
 | **Holds** | a `VTask<Either<E, A>>`: work that waits to be run, and gives a `Right` with the value or a `Left` with an error of type `E` |
 | **Replaces** | a `CompletableFuture` whose exceptions a caller unwraps to find out what went wrong |
 | **Fails with** | the first `Left` a step gives, on the typed track; an exception a step throws stays an exception |
-| **Runs when** | a run method is called, and again for each call: see [When Does It Run, and Where?](path_types.md#when-does-it-run) |
+| **Runs when** | a run method is called, and again for each call, on the caller's thread for `unsafeRun()`: see [When Does It Run, and Where?](path_types.md#when-does-it-run) |
 | **Type page** | [VTask](../monads/vtask_monad.md#on-a-vresultpath) and [Either](../monads/either_monad.md) |
 | **Choose it when** | the work calls another system and its caller must tell the failures apart; [Path Types Overview](path_types.md) compares the rest |
 ~~~
@@ -57,22 +57,22 @@ The order service's pay step calls the payment gateway, and a gateway can be slo
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/vresult/VResultPathBook.java:pay}}
 ```
 
-`charge` reads from the inside out:
+`charge` reads top to bottom, each line wrapping the ones before it:
 
-1. `Path.vresultDefer` takes a supplier of an `Either`, and does not call it until the path is run. The gateway is asked then.
+1. `Path.vresultDefer` takes a supplier of an `Either`, and does not call it until the path is run. The gateway is asked then. The two types are written out because `mapError` follows, and Java cannot infer them through it.
 2. `mapError` turns the gateway's refusal into the service's `PaymentDeclined`, as it did on `EitherPath`.
-3. `withCircuitBreaker` stops asking a gateway that keeps failing. The function says what an open circuit becomes: `PaymentUnavailable`.
-4. `withTimeout` gives the whole of it a time limit, and says what running out of time becomes: `PaymentUnavailable` again.
+3. `withCircuitBreaker` puts a [circuit breaker](../resilience/circuit_breaker.md) round the call: once enough calls have thrown, it stops asking the gateway for a while. The function says what an open circuit becomes: `PaymentUnavailable`.
+4. `withTimeout` gives the whole of it a time limit, and says what running out of time becomes: `PaymentUnavailable` again. The charge is interrupted, and the `Left` arrives once it has stopped, as [Timeouts](path_vtask.md#timeouts) explains.
 
-There is no `withRetry`. A charge that timed out may still have gone through, so a second attempt could take the money twice.
+There is no `withRetry`. A retry repeats a call that threw, and a call that threw may still have taken the money.
 
-`open` finds the order and applies the rule when the path is run:
+`payable` finds the order and applies the rule when the path is run:
 
 ```java
-{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/vresult/VResultPathBook.java:open}}
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/vresult/VResultPathBook.java:payable}}
 ```
 
-`unsafeRun()` runs the path and hands back the `Either`. Here it is for an order that can be paid, a card the gateway refuses, and an order that has shipped:
+`unsafeRun()` runs the path and hands back the `Either`. A step that threw still throws here. Here it is for an order that can be paid, a card the gateway refuses, and an order that has shipped:
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/vresult/VResultPathBook.java:outcomes}}
@@ -86,7 +86,7 @@ Nothing is looked up or charged before that call:
 
 A test draws the run for a gateway that never answers, with a limit of 50 milliseconds. Each line is a step with the track its value left on:
 
-<pre class="hkj-railway-diagram" role="img" aria-label="The pay step for a gateway that does not answer in time. Open leaves the order on the success track as a Right. Charge moves to the failure track with a Left holding PaymentUnavailable.">
+<pre class="hkj-railway-diagram" role="img" aria-label="The pay step for a gateway that does not answer in time. Payable leaves the order on the success track as a Right. Charge moves to the failure track with a Left holding PaymentUnavailable.">
 {{#include ../../../hkj-examples/src/test/resources/golden/effect-vresultpath-railway.html.golden}}</pre>
 
 In words: the time ran out, and the caller got a `Left` it can switch over, where a `VTaskPath` would have failed with a `TimeoutException`.
@@ -97,10 +97,14 @@ An open circuit lands the same way, and the gateway is not asked at all:
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/vresult/VResultPathBook.java:breaker}}
 ```
 
-A declined card is an answer, not a fault, so it does not count against the breaker: `VResultPathBookTest` declines twenty charges and finds the circuit still closed.
+The breaker counts calls that throw. A declined card is an answer, not a fault, so it does not count: `VResultPathBookTest` declines twenty charges and finds the circuit still closed. A charge that this time limit cuts short counts as neither, so a gateway that is only slow does not open the circuit. The breaker's own `callTimeout` is the setting for that.
 
 ~~~admonish note title="`OrderError` so far"
 `NotFound`, `AlreadyShipped`, and `CheckoutError` with `PaymentDeclined` and `PaymentUnavailable`. This page adds none, and gives `PaymentUnavailable` its two real sources: a time limit and an open circuit.
+~~~
+
+~~~admonish tip title="At the Spring boundary"
+The [Spring Boot starter](../spring/spring_boot_integration.md) has no handler for a `VResultPath`. Convert at the edge: `toEitherPath()` runs the path and gives an `EitherPath`, and `toVTaskPath(...)` gives a `VTaskPath`, both of which a controller can return.
 ~~~
 
 ~~~admonish tip title="You can ship now"
@@ -108,7 +112,7 @@ A declined card is an answer, not a fault, so it does not count against the brea
 ~~~
 
 ~~~admonish question title="Checkpoint: where does the timeout go?" id="check-vresultpath-timeout"
-The gateway does not answer within the limit. A caller runs `pay` inside `try Ellipsis catch (TimeoutException e)` to handle it. Does the catch block run?
+The gateway does not answer within the limit. A caller wraps `pay(...).unsafeRun()` in a `try`, and catches `RuntimeException` to handle the timeout. Does the catch block run?
 ~~~
 
 ~~~admonish success title="Answer and why" collapsible=true id="check-vresultpath-timeout-answer"
@@ -124,7 +128,7 @@ A colleague adds `.withRetry(RetryPolicy.fixed(3, ...))` to the charge. The gate
 ~~~
 
 ~~~admonish success title="Answer and why" collapsible=true id="check-vresultpath-one-attempt-answer"
-**Once.** `withRetry(policy)` repeats a step that *threw*. A `Left` is a decision the step reached, and asking again would get the same one, so the path ends with it at the first attempt. `VResultPathBookTest` counts one charge. The retry would still repeat a charge whose call threw, which is why `charge` has none. Where this lives: [Resilience](#resilience).
+**Once.** A retry repeats a call that threw. A `Left` is a decision the step reached, and asking again would get the same one, so the path ends with it at the first attempt. `VResultPathBookTest` counts one charge. The retry is still a mistake on a charge, and the test marks it as one. Where this lives: [Resilience](#resilience).
 
 ```java
 {{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/vresult/VResultPathBookTest.java:one_attempt}}
