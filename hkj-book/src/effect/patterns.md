@@ -299,7 +299,7 @@ For true resource safety with acquisition and release:
 <!-- verify -->
 ```java
 public IOPath<Result> withConnection(Function<Connection, Result> action) {
-    return Path.io(() -> dataSource.getConnection())
+    return Path.ioCallable(() -> dataSource.getConnection())
         .via(conn -> Path.io(() -> action.apply(conn))
             .guarantee(() -> {
                 try { conn.close(); }
@@ -307,6 +307,8 @@ public IOPath<Result> withConnection(Function<Connection, Result> action) {
             }));
 }
 ```
+
+`getConnection()` throws the checked `SQLException`, so it needs [`Path.ioCallable`](path_io.md#creation), which takes a `Callable`. `Path.io` takes a `Supplier`, which cannot throw one.
 
 ### Composing Effect Pipelines
 
