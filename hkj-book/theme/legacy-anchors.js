@@ -25,7 +25,7 @@
     "effect/effect_contexts_config.html#flatmap-type-preserving-chain": "effect/effect_contexts_config.html#flatmap-another-name-for-via",
     "effect/effect_contexts_optional.html#flatmap-type-preserving-chain": "effect/effect_contexts_optional.html#flatmap-another-name-for-via",
     "effect/compiler_errors.html#5-the-error-type-is-silently-erased-across-a-chain": "effect/compiler_errors.html#5-a-step-that-fails-with-another-error-type",
-    "effect/effect_path_overview.html#core-paths": "effect/effect_path_overview.html#the-railway",
+    "effect/effect_path_overview.html#core-paths": "effect/path_types.html#quick-reference",
     "effect/effect_path_overview.html#effect-path-overview": "effect/effect_path_overview.html#the-railway",
     "effect/effect_path_overview.html#mapfn": "effect/effect_path_overview.html#map",
     "effect/effect_path_overview.html#maperrorfn": "effect/effect_path_overview.html#operators-as-railway-switches",

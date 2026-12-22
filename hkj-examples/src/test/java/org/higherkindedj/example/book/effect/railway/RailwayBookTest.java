@@ -100,6 +100,9 @@ class RailwayBookTest {
 
     assertThat(asked).hasValue(0);
     // ANCHOR_END: skipped
+
+    bill(orders(), counting(asked), PLACED);
+    assertThat(asked).hasValue(1);
   }
 
   @Test
@@ -143,6 +146,30 @@ class RailwayBookTest {
     assertThatTry(quote(quoting("3.50"), order).recover(thrown -> STANDARD_DELIVERY).run())
         .isSuccess()
         .hasValue(QUOTED);
+  }
+
+  @Test
+  @DisplayName("map is not called for a failure, and recover is not called for a success")
+  void aSkippedStepsFunctionIsNotCalled() {
+    Order order = order(PLACED, OrderStatus.NEW);
+    AtomicInteger mapped = new AtomicInteger();
+    AtomicInteger recovered = new AtomicInteger();
+
+    RailwayBook.find(orders(), UNKNOWN)
+        .map(
+            found -> {
+              mapped.incrementAndGet();
+              return found.status();
+            });
+    quote(quoting("3.50"), order)
+        .recover(
+            thrown -> {
+              recovered.incrementAndGet();
+              return STANDARD_DELIVERY;
+            });
+
+    assertThat(mapped).hasValue(0);
+    assertThat(recovered).hasValue(0);
   }
 
   @Test
