@@ -37,6 +37,10 @@ The order service's pay step finds the order, refuses one that has shipped, and 
 
 `OrderError` is the service's sealed error type, and every step of `pay` fails with it. The gateway does not know that type. It answers with an `Either<GatewayDeclined, PaymentReceipt>`, so `charge` wraps the answer with `Path.either`, and `mapError` turns the gateway's refusal into the service's `PaymentDeclined`. That is the place for `mapError`: at the edge, where another system's error enters your code.
 
+~~~admonish note title="`OrderError` so far"
+`NotFound` and `AlreadyShipped` came with the Quickstart. This page adds `PaymentDeclined` here and `PaymentUnavailable` under [the fine print](#the-fine-print), grouped as `CheckoutError`, so a `switch` that does not care which can handle both in one arm.
+~~~
+
 Here is the step for an order that can be paid, a card the gateway refuses, and an order that has shipped:
 
 ```java
