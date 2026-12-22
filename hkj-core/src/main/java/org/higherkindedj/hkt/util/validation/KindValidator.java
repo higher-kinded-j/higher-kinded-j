@@ -146,7 +146,7 @@ public enum KindValidator {
    * @return The validated input
    * @throws NullPointerException if input or inputType is null
    */
-  public <T> T requireForWiden(T input, Class<T> inputType) {
+  public <T> T requireForWiden(@Nullable T input, Class<T> inputType) {
     Objects.requireNonNull(inputType, "inputType cannot be null");
 
     if (input == null) {
@@ -167,7 +167,7 @@ public enum KindValidator {
    * @throws NullPointerException if kind is null
    */
   public <F extends WitnessArity<?>, A> Kind<F, A> requireNonNull(
-      Kind<F, A> kind, Operation operation) {
+      @Nullable Kind<F, A> kind, Operation operation) {
     return requireNonNull(kind, operation, null);
   }
 
@@ -183,7 +183,7 @@ public enum KindValidator {
    * @throws NullPointerException if kind is null
    */
   public <F extends WitnessArity<?>, A> Kind<F, A> requireNonNull(
-      Kind<F, A> kind, Operation operation, @Nullable String descriptor) {
+      @Nullable Kind<F, A> kind, Operation operation, @Nullable String descriptor) {
 
     if (kind == null) {
       String contextMessage =
@@ -202,15 +202,15 @@ public enum KindValidator {
    * <p>This combines validation of both the function Kind and argument Kind, reducing boilerplate
    * in Applicative implementations.
    *
-   * @param ff the function Kind (must be non-null)
-   * @param fa the argument Kind (must be non-null)
+   * @param ff the function Kind (refused if null)
+   * @param fa the argument Kind (refused if null)
    * @param <F> the functor type constructor
    * @param <A> input type
    * @param <B> output type
    * @throws NullPointerException if ff or fa is null
    */
   public <F extends WitnessArity<?>, A, B> void validateAp(
-      Kind<F, ? extends Function<A, B>> ff, Kind<F, A> fa) {
+      @Nullable Kind<F, ? extends Function<A, B>> ff, @Nullable Kind<F, A> fa) {
     requireNonNull(ff, AP, "function");
     requireNonNull(fa, AP, "argument");
   }

@@ -792,10 +792,14 @@ public final class CompletableFuturePath<A>
    *
    * <p>{@code join} throws a new {@link CancellationException} whose message is {@code join} and
    * whose cause is the future's own {@link CancellationException}. {@link #recover(Function)} is
-   * given that cause, so this returns it. Any other throwable is returned as it is.
+   * given that cause, so this returns it. Any other throwable is returned as it is, as is a
+   * cancellation with no cause.
    */
   private static Throwable withoutJoinCancellation(Throwable thrown) {
-    return thrown instanceof CancellationException cancelled ? cancelled.getCause() : thrown;
+    return thrown instanceof CancellationException cancelled
+            && cancelled.getCause() instanceof Throwable cause
+        ? cause
+        : thrown;
   }
 
   /**

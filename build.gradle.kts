@@ -145,8 +145,9 @@ subprojects {
         }
         tasks.withType<JavaCompile>().configureEach {
             // JMH's generated benchmark wrappers are harness code compiled on their own
-            // processor path, with nothing of ours to check.
-            if (name == "jmhCompileGeneratedClasses") return@configureEach
+            // processor path, with nothing of ours to check. hkj-core's nullnessCheck compiles
+            // sources compileJava has already checked, on a processor path of its own.
+            if (name == "jmhCompileGeneratedClasses" || name == "nullnessCheck") return@configureEach
             options.compilerArgs.add("-Xplugin:HKJChecker severity=warn")
             // The checker reads jdk.compiler internals, which the compiler JVM must export.
             options.isFork = true

@@ -465,7 +465,7 @@ public sealed interface FocusPath<S extends @Nullable Object, A extends @Nullabl
    * @see FocusPaths#nullable()
    */
   default AffinePath<S, @NonNull A> nullable() {
-    return via(FocusPaths.<@NonNull A>nullable());
+    return via(Affine.<A, @NonNull A>of(Optional::ofNullable, (_, value) -> value));
   }
 
   // ===== List Decomposition Methods =====

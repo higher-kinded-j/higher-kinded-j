@@ -156,7 +156,8 @@ final class CompletionOrderStream {
               return null;
             }
           };
-      try (var scope = engine.open(stoppingAtAFailedSubtask)) {
+      try (ScopeEngine.Group<@Nullable Object, @Nullable Void> scope =
+          engine.open(stoppingAtAFailedSubtask)) {
         try {
           ended = readSource(scope);
         } catch (Throwable t) {

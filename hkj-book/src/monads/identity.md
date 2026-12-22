@@ -106,6 +106,8 @@ The library ships `State`, `Reader` and `Writer` as types of their own, which ar
 
 A traversal's `modify` runs through `Id`, so `Id` holds whatever an element holds. `Id.of(null)` holds the null, and the monad's `map` keeps a `null` that its function returns. `IdPath` refuses one: `Path.id(null)` throws `NullPointerException`, and so does `Path.idPath` given an `Id` that holds `null`. [Values, never null](../hkts/core-concepts.md#values-never-null) sets out the rule for each type.
 
+To a nullness checker, an `Id<@Nullable String>` may hold `null` and an `Id<String>` holds none, unless `IdMonad.of` was handed one. `Applicative.of` takes a `null`, `Id` keeps it, and the checker still reads the value as non-null.
+
 ## Creating instances {#creating-instances}
 
 `Id.of(value)` wraps a value, and `Instances.monad(id()).of(value)` does the same through the instance. `Path.id(value)` starts an `IdPath`, and `Path.idPath(id)` turns an `Id` into one.

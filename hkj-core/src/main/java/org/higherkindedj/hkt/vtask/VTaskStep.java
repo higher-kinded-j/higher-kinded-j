@@ -77,7 +77,7 @@ final class VTaskStep<A> implements VTask<A>, Step<VTask<?>> {
   }
 
   @Override
-  public @Nullable Object apply(@Nullable Object argument) throws Throwable {
+  public Object apply(Object argument) throws Throwable {
     return switch (kind) {
       case MAP -> Objects.requireNonNull(function().apply(argument), "f must not return null");
       case FLAT_MAP -> {

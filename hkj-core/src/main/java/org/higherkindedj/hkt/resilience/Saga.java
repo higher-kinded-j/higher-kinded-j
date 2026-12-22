@@ -294,8 +294,13 @@ public final class Saga<A> {
     private final String stepName;
 
     SagaStepFailure(String stepName, Throwable cause) {
-      super(cause);
+      super(Objects.requireNonNull(cause, "cause must not be null"));
       this.stepName = stepName;
+    }
+
+    @Override
+    public Throwable getCause() {
+      return Objects.requireNonNull(super.getCause(), "a step failure holds its cause");
     }
   }
 

@@ -70,10 +70,9 @@ public interface Function15<
    * @param t13 The thirteenth function argument.
    * @param t14 The fourteenth function argument.
    * @param t15 The fifteenth function argument.
-   * @return The function result. The nullability of the result depends on the specific
-   *     implementation of this function and the type {@code R}.
+   * @return The function result, which may be {@code null} only if {@code R} permits it.
    */
-  @Nullable R apply(
+  R apply(
       T1 t1,
       T2 t2,
       T3 t3,

@@ -451,9 +451,7 @@ public class VStreamPathReturnValueHandler
    * @return the failure to read a declared header or status from
    */
   private static Throwable declaringOf(Throwable e) {
-    return e instanceof VTaskExecutionException wrapped && wrapped.getCause() != null
-        ? wrapped.getCause()
-        : e;
+    return e instanceof VTaskExecutionException wrapped ? wrapped.getCause() : e;
   }
 
   /**

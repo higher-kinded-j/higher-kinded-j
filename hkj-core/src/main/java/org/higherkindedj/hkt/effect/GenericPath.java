@@ -19,6 +19,7 @@ import org.higherkindedj.hkt.effect.capability.Combinable;
 import org.higherkindedj.hkt.either.Either;
 import org.higherkindedj.hkt.function.Function3;
 import org.higherkindedj.hkt.maybe.Maybe;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Escape hatch for using custom monads in Path composition.
@@ -72,7 +73,7 @@ public final class GenericPath<F extends WitnessArity<TypeArity.Unary>, A>
 
   private final Kind<F, A> value;
   private final Monad<F> monad;
-  private final MonadError<F, ?> monadError; // null if not provided
+  private final @Nullable MonadError<F, ?> monadError;
 
   /**
    * Creates a new GenericPath wrapping the given Kind with the specified Monad instance.
@@ -81,10 +82,10 @@ public final class GenericPath<F extends WitnessArity<TypeArity.Unary>, A>
    * @param monad the Monad instance for this type; must not be null
    * @param monadError the optional MonadError instance; may be null
    */
-  private GenericPath(Kind<F, A> value, Monad<F> monad, MonadError<F, ?> monadError) {
+  private GenericPath(Kind<F, A> value, Monad<F> monad, @Nullable MonadError<F, ?> monadError) {
     this.value = Objects.requireNonNull(value, "value must not be null");
     this.monad = Objects.requireNonNull(monad, "monad must not be null");
-    this.monadError = monadError; // nullable
+    this.monadError = monadError;
   }
 
   // ===== Factory Methods =====
