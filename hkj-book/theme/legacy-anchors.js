@@ -32,7 +32,7 @@
     "effect/migration_cookbook.html#migration-cookbook": "effect/migration_cookbook.html#coming-from-trycatch-optional-and-completablefuture",
     "effect/patterns.html#patterns-and-recipes": "effect/patterns.html#effect-path-cookbook",
     "effect/quickstart.html#effect-path-api-quickstart": "effect/quickstart.html#quickstart",
-    "effect/quickstart.html#1-handle-absence-with-maybepath": "effect/quickstart.html#the-method",
+    "effect/quickstart.html#1-handle-absence-with-maybepath": "effect/path_maybe.html",
     "effect/quickstart.html#2-handle-typed-errors-with-eitherpath": "effect/quickstart.html#the-method",
     "effect/quickstart.html#3-compose-multiple-paths-with-forpath": "effect/forpath_comprehension.html",
     "effect/quickstart.html#where-next": "effect/quickstart.html#quickstart",

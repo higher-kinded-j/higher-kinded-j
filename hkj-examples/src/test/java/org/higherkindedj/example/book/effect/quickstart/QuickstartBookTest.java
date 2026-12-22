@@ -3,6 +3,7 @@
 package org.higherkindedj.example.book.effect.quickstart;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.higherkindedj.example.book.effect.quickstart.QuickstartBook.markPaid;
 import static org.higherkindedj.example.book.effect.quickstart.QuickstartBook.order;
 import static org.higherkindedj.hkt.assertions.EitherAssert.assertThatEither;
@@ -82,6 +83,39 @@ class QuickstartBookTest {
     assertThat(orders.searches).hasValue(1);
     assertThat(orders.saves).hasValue(0);
     assertThat(orders.findById(SHIPPED)).contains(order(SHIPPED, OrderStatus.SHIPPED));
+  }
+
+  @Test
+  @DisplayName("an exception from the repository is thrown by the method, not held as a Left")
+  void throwsWhatTheRepositoryThrows() {
+    IllegalStateException down = new IllegalStateException("the database is down");
+    JpaOrders failsToSearch =
+        new JpaOrders() {
+          @Override
+          public Optional<Order> findById(UUID id) {
+            throw down;
+          }
+
+          @Override
+          public Order save(Order order) {
+            return order;
+          }
+        };
+    JpaOrders failsToSave =
+        new JpaOrders() {
+          @Override
+          public Optional<Order> findById(UUID id) {
+            return Optional.of(order(id, OrderStatus.NEW));
+          }
+
+          @Override
+          public Order save(Order order) {
+            throw down;
+          }
+        };
+
+    assertThatThrownBy(() -> markPaid(failsToSearch, PLACED)).isSameAs(down);
+    assertThatThrownBy(() -> markPaid(failsToSave, PLACED)).isSameAs(down);
   }
 
   @Test

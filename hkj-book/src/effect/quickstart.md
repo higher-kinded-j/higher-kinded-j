@@ -2,7 +2,7 @@
 
 # Quickstart: One Service Method {#quickstart}
 
-_Find an order, apply a rule, change it and save it, with a typed error for each way it can fail._
+_Find an order, apply a rule, change it and save it, with a typed error for each reason it can refuse._
 
 ~~~admonish info title="What You'll Learn"
 - Write a service method as one Effect Path expression
@@ -69,6 +69,8 @@ No step checks whether the one before it failed. Once a step fails, the error tr
 </pre>
 
 In words: the method returns the first error a step gave, or the saved order when no step gave one.
+
+Only a refusal the method names becomes a `Left`. If the repository itself throws, say because the database is down, `markPaid` throws that exception too, and no Path comes back. [TryPath](path_try.md) is the Path that holds an exception as a value.
 
 An `EitherPath` does its work as each line is reached, top to bottom, so the order is saved by the time `markPaid` returns. `run()` only hands over the result, however often it is called:
 
