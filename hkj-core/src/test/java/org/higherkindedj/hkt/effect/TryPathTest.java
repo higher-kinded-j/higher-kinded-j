@@ -802,7 +802,7 @@ class TryPathTest {
       MaybePath<String> result = path.toMaybePath();
 
       assertThat(result.run().isJust()).isTrue();
-      assertThat(result.getOrElse(null)).isEqualTo(TEST_VALUE);
+      assertThat(result.run().get()).isEqualTo(TEST_VALUE);
     }
 
     @Test

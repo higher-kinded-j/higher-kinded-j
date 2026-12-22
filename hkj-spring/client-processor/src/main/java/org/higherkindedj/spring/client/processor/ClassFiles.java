@@ -48,7 +48,8 @@ final class ClassFiles {
    * client naming one waits a round, as for one in source, and the last round reports a client
    * still waiting. hkj-processor's {@code ProcessorUtils.compiledFromSource} makes the opposite
    * choice, reading a type it cannot place as a class file; here waiting, then the report, keeps
-   * the client from vanishing either way.
+   * the client from vanishing either way. A type javac hides, as {@link HiddenTypes} says, and a
+   * member of one, read as source too, as javac cannot say which file either came from.
    */
   boolean readFrom(Element element) {
     return classFileOf(element).isPresent();
@@ -178,9 +179,13 @@ final class ClassFiles {
   /**
    * The source or class file the compiler read an element from. Only the compiler can say, through
    * {@code Elements.getFileObjectOf}, a default method that throws unless the compiler overrides
-   * it, as javac does; there the file is unknown.
+   * it, as javac does; there the file is unknown. So it is for a type javac hides and for a member
+   * of one, which javac throws on, as {@link HiddenTypes#placeable} says.
    */
   private Optional<JavaFileObject> fileOf(Element element) {
+    if (!HiddenTypes.placeable(element)) {
+      return Optional.empty();
+    }
     try {
       return Optional.ofNullable(elements.getFileObjectOf(element))
           .filter(

@@ -1,4 +1,4 @@
-# Core Paths
+# The Railway
 
 ## _Effect Path Overview_
 
@@ -20,7 +20,7 @@ code reviewing a poorly implemented service layer.
 ~~~
 
 ~~~admonish tip title="Coming from imperative Java?"
-Start with the [Migration Cookbook](migration_cookbook.md): side-by-side translations of `try/catch`, nullable lookups, `CompletableFuture`, and validation patterns you already know.
+Start with [Coming from try/catch, Optional and CompletableFuture](migration_cookbook.md): side-by-side translations of `try/catch`, nullable lookups, `CompletableFuture`, and validation patterns you already know.
 ~~~
 
 ---
@@ -307,9 +307,11 @@ The seven **core path types**: the everyday API for almost every workflow:
 | [`VResultPath<E, A>`](path_vresult.md) | `VTask<Either<E, A>>` | Async work with a typed domain error |
 
 Seven additional path types (`IdPath`, `OptionalPath`, `GenericPath`,
-`TrampolinePath`, `FreePath`, `FreeApPath`, `VStreamPath`) live under
-[Advanced Paths](advanced_topics.md) for stack-safe recursion, free-monad
-DSLs, and lazy streaming. See [Path Types Overview](path_types.md) for the
+`TrampolinePath`, `FreePath`, `FreeApPath`, `VStreamPath`) cover stack-safe
+recursion, free-monad DSLs, and lazy streaming. `FreePath`, `FreeApPath` and
+`VStreamPath` have pages of their own; `OptionalPath` is with MaybePath,
+`GenericPath` with `@PathSource`, and `IdPath` and `TrampolinePath` are on their
+Foundations pages. See [Path Types Overview](path_types.md) for the
 full decision tree.
 
 Each Path type wraps its underlying effect and provides:
@@ -541,7 +543,7 @@ EitherPath<AppError, String> shouted = name.map(value -> value.toUpperCase());
 
 ~~~admonish tip title="See Also"
 - [Focus DSL](../optics/focus_dsl.md) - Complete guide to Focus paths and navigation
-- [Focus-Effect Integration](focus_integration.md) - Complete bridging guide
+- [Effects with Optics](focus_integration.md) - Complete bridging guide
 - [Capability Interfaces](capabilities.md) - Type class foundations
 ~~~
 
@@ -592,10 +594,10 @@ Try<String> safe = ioPath.runSafe();    // execute, exceptions captured
 | `mapError(f)` | Transform the error, stay on failure track | Relabel the delay announcement |
 | `run()`, `unsafeRun()` | Exit the railway: `run()` unwraps the result, `unsafeRun()` runs a deferred Path | Arrive at destination |
 
-Continue to the [Migration Cookbook](migration_cookbook.md) for side-by-side
+Continue to [Coming from try/catch, Optional and CompletableFuture](migration_cookbook.md) for side-by-side
 translations from imperative Java to Effect Path. The capability hierarchy
 that powers `via`, `recover`, `mapError` and the rest is documented in
-[Capability Interfaces](capabilities.md) under the Reference section.
+[Capability Interfaces](capabilities.md), the first page of [Look It Up](look_it_up.md).
 
 ~~~admonish tip title="See Also"
 - [Applicative, Selective or Monad?](../functional/abstraction_levels.md) - When to use Applicative vs Selective vs Monad
@@ -613,4 +615,4 @@ that powers `via`, `recover`, `mapError` and the rest is documented in
 ---
 
 **Previous:** [Quickstart](quickstart.md)
-**Next:** [Migration Cookbook](migration_cookbook.md)
+**Next:** [EitherPath](path_either.md)

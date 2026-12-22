@@ -229,4 +229,4 @@ All counts are **lower bounds**: `FlatMapped` continuations are opaque functions
 ---
 
 **Previous:** [Effect Handlers](effect_handlers_intro.md)
-**Next:** [Patterns and Recipes](patterns.md)
+**Next:** [Resilience Patterns](../resilience/ch_intro.md)

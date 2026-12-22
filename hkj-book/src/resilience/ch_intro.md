@@ -93,5 +93,5 @@ Practise the whole chapter in the [Resilience Patterns Tutorials](../tutorials/r
 
 ---
 
-**Previous:** [Patterns and Recipes](../effect/patterns.md)
+**Previous:** [Effect Handler Reference](../effect/effect_handlers.md)
 **Next:** [Retry](retry.md)

@@ -66,7 +66,7 @@ VResultPath<OrderError, OrderResult> place(OrderRequest request) {
 }
 ```
 
-The first failure cancels the other call. A `Left` becomes the result, and a thrown exception fails the path. `zipWith` and `zipWith3` run their paths one after the other instead, and stop at the first `Left`. `VTaskPath.zipWith` runs both at once. To call a path once for each element of a list, return `VResultPath.allSucceed` from a `from` step. [ForPath Parallel Composition](forpath_par.md#vresultpath-typed-errors-run-at-once) has the details.
+The first failure cancels the other call. A `Left` becomes the result, and a thrown exception fails the path. `zipWith` and `zipWith3` run their paths one after the other instead, and stop at the first `Left`. `VTaskPath.zipWith` runs both at once. To call a path once for each element of a list, return `VResultPath.allSucceed` from a `from` step. [ForPath Parallel Composition](forpath_comprehension.md#vresultpath-typed-errors-run-at-once) has the details.
 
 ---
 
@@ -148,10 +148,10 @@ VTask<B>           folded  = path.fold(this::onError, this::onValue);
 ~~~admonish tip title="See Also"
 - [VTaskPath](path_vtask.md) - The async half
 - [EitherPath](path_either.md) - The typed-error half and the shared vocabulary
-- [Effect Path Overview](effect_path_overview.md) - Where every path sits in the lattice
+- [The Railway](effect_path_overview.md) - Where every path sits in the lattice
 ~~~
 
 ---
 
 **Previous:** [VTaskPath](path_vtask.md)
-**Next:** [Composition Patterns](composition.md)
+**Next:** [Path Types Overview](path_types.md)

@@ -20,6 +20,13 @@ enable = true
 level = 1
 [output.html.redirect]
 "/optics/fluent_api_field_guide.html" = "fluent_api.html#field-notes"
+"/effect/forpath_examples.html" = "forpath_comprehension.html"
+"/effect/forpath_par.html" = "forpath_comprehension.html"
+"/effect/forpath_traverse.html" = "forpath_comprehension.html"
+"/effect/path_optional.html" = "path_maybe.html#optionalpath"
+"/effect/path_generic.html" = "path_source.html#genericpath"
+"/effect/path_id.html" = "../monads/identity.html"
+"/effect/path_trampoline.html" = "../monads/trampoline_monad.html"
 "/usage-guide.html" = "hkts/usage-guide.html"
 "/core-concepts.html" = "hkts/core-concepts.html"
 "/draughts.html" = "hkts/draughts.html"

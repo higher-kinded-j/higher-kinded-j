@@ -9,6 +9,7 @@
 
 import java.util.Optional;
 import org.higherkindedj.hkt.effect.MaybePath;
+import org.higherkindedj.hkt.effect.OptionalPath;
 import org.higherkindedj.hkt.effect.Path;
 import org.higherkindedj.hkt.maybe.Maybe;
 import org.jspecify.annotations.Nullable;

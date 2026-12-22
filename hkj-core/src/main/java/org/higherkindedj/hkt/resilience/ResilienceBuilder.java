@@ -148,7 +148,7 @@ public final class ResilienceBuilder<A> {
    * @return this builder
    */
   public ResilienceBuilder<A> withTimeout(Duration duration) {
-    this.timeout = Objects.requireNonNull(duration, "timeout must not be null");
+    this.timeout = Objects.requireNonNull(duration, "duration must not be null");
     return this;
   }
 

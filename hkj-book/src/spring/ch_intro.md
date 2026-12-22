@@ -91,7 +91,7 @@ Spring.
 | Security integration | Functional authentication patterns |
 
 ~~~admonish note title="ReaderPath vs @Autowired"
-If you use Spring's dependency injection and wonder how `ReaderPath` compares, see [ReaderPath vs Spring Dependency Injection](../effect/advanced_effects.md#readerpath-vs-spring-dependency-injection) in the Advanced Effects chapter. The short version: Spring DI is best for application-scoped singletons; `ReaderPath` shines for per-request context that varies at runtime.
+If you use Spring's dependency injection and wonder how `ReaderPath` compares, see [ReaderPath vs Spring Dependency Injection](../effect/advanced_effects.md#readerpath-vs-spring-dependency-injection) on the Reader, State and Writer Paths page. The short version: Spring DI is best for application-scoped singletons; `ReaderPath` shines for per-request context that varies at runtime.
 ~~~
 
 ---

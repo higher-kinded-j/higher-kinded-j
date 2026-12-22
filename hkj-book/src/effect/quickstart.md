@@ -80,10 +80,10 @@ Every binding becomes available to every later step. Any `Nothing` in the chain 
 
 ## Where next?
 
-- **Coming from imperative Java?** Read the [Migration Cookbook](migration_cookbook.md): side-by-side translations of `try/catch`, nullable lookups, `CompletableFuture`, and validation.
-- **Choosing a Path type?** The [Path Types Overview](path_types.md) is a decision tree over the six core Path types.
+- **Coming from imperative Java?** Read [Coming from try/catch, Optional and CompletableFuture](migration_cookbook.md): side-by-side translations of `try/catch`, nullable lookups, `CompletableFuture`, and validation.
+- **Choosing a Path type?** The [Path Types Overview](path_types.md) is a decision tree over the everyday Path types.
 - **Composing paths together?** [ForPath Comprehension](forpath_comprehension.md) is the idiomatic entry point for multi-step workflows.
-- **Hardening for production?** [Patterns and Recipes](patterns.md) covers retries, fallback policies, parallelism, and integration testing.
+- **Hardening for production?** The [Cookbook](patterns.md) covers retries, fallback policies, parallelism, and integration testing.
 
 ~~~admonish tip title="Ready for hands-on?"
 The [Effect API Tutorial](../tutorials/effect/effect_journey.md) is an exercise-driven companion to this chapter. Each lesson pairs a concept with a runnable Java exercise (in `Tutorial01_EffectPathBasics.java` and friends) and a worked solution. Recommended once you've finished this Quickstart.
@@ -92,4 +92,4 @@ The [Effect API Tutorial](../tutorials/effect/effect_journey.md) is an exercise-
 ---
 
 **Previous:** [Effect Path API](ch_intro.md)
-**Next:** [Core Paths](effect_path_overview.md)
+**Next:** [The Railway](effect_path_overview.md)

@@ -23,7 +23,7 @@ ForPath.par(pathA, pathB, pathC) → Steps3 → .let() / .from() / .yield()
 For `VTaskPath` and `VResultPath`, `par()` forks each step onto a virtual thread, achieving true concurrency. For other Path types, execution is sequential but the code documents the dependency structure of your workflow.
 
 ~~~admonish tip title="Read First"
-Before starting this tutorial, read the [ForPath Comprehension](../../effect/forpath_comprehension.md) chapter, particularly the [ForPath Parallel Composition](../../effect/forpath_par.md) section.
+Before starting this tutorial, read the [ForPath Comprehension](../../effect/forpath_comprehension.md) chapter, particularly the [ForPath Parallel Composition](../../effect/forpath_comprehension.md#forpath-parallel-composition) section.
 ~~~
 
 ---

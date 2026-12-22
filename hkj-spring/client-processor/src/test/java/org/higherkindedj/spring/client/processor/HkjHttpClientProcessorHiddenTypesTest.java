@@ -1,0 +1,605 @@
+// Copyright (c) 2025 - 2026 Magnus Smith
+// Licensed under the MIT License. See LICENSE.md in the project root for license information.
+package org.higherkindedj.spring.client.processor;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
+
+import com.google.testing.compile.JavaFileObjects;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.stream.Stream;
+import javax.tools.Diagnostic;
+import javax.tools.JavaFileObject;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
+
+/**
+ * In Gradle's incremental build javac hides, from every annotation processor, a type another
+ * processor writes that a class file of the same build names, as {@link HiddenTypes} says. {@link
+ * HkjHttpClientProcessor} then generates what a clean build does from the type's name, where the
+ * name is all it reads, and refuses the client with the cause and what to do where it reads more.
+ * It neither stops with an internal exception nor reports the type as one no round resolved.
+ *
+ * <p>In each case {@code Holder}, an unchanged class the build after a change reads from its class
+ * file, names the written type.
+ */
+@DisplayName("HkjHttpClientProcessor - a type another processor writes that a class file names")
+class HkjHttpClientProcessorHiddenTypesTest {
+
+  private static final String IMPORTS =
+      """
+      import org.higherkindedj.hkt.effect.EitherPath;
+      import org.higherkindedj.spring.client.HkjHttpClient;
+      import org.higherkindedj.spring.client.OnStatus;
+      import org.springframework.web.bind.annotation.PathVariable;
+      import org.springframework.web.bind.annotation.RequestBody;
+      import org.springframework.web.service.annotation.GetExchange;
+      import org.springframework.web.service.annotation.HttpExchange;
+      """;
+
+  private static final String BECAUSE =
+      "A class file this compilation read, such as one Gradle did not recompile, names it, and"
+          + " another processor writes it. javac looked the name up as the file was written, found"
+          + " nothing, and keeps that answer for every processor until the compilation ends.";
+
+  private static final JavaFileObject USER_ERROR =
+      source("UserError", "public record UserError(String code) {}");
+  private static final JavaFileObject USER_DTO =
+      source("UserDto", "public record UserDto(String id) {}");
+
+  private static final Rebuilding.Written LATER_DTO =
+      written("LaterDto", "public record LaterDto(String id) {}");
+  private static final Rebuilding.Written LATER_BOX =
+      written("LaterBox", "public record LaterBox<T>(T value) {}");
+
+  @TempDir Path dir;
+
+  private static JavaFileObject source(String name, String text) {
+    return JavaFileObjects.forSourceString("com.example." + name, "package com.example;\n" + text);
+  }
+
+  private static Rebuilding.Written written(String name, String text) {
+    return new Rebuilding.Written("com.example." + name, "package com.example;\n" + text);
+  }
+
+  /** A client in source, which the build after a change compiles again. */
+  private static JavaFileObject client(String rest) {
+    return source(
+        "UserClient",
+        IMPORTS + "@HttpExchange(\"/users\")\n@HkjHttpClient\npublic interface UserClient " + rest);
+  }
+
+  private static String fix(String written) {
+    return "Build from clean, which compiles every type from source; an incremental build that"
+        + " compiles the client again refuses it again. To build incrementally, declare '"
+        + written
+        + "' in source rather than have a processor write it.";
+  }
+
+  private static String unshown(String use, String name, String written) {
+    return "ERROR: @HkjHttpClient cannot generate the client for 'com.example.UserClient' in this"
+        + " compilation: "
+        + use
+        + " javac shows annotation processors none of the type parameters, supertypes or members"
+        + " of '"
+        + name
+        + "'. "
+        + BECAUSE
+        + " "
+        + fix(written);
+  }
+
+  /** The build after a change to the client, where {@code Holder} names a written type. */
+  private Rebuilding.Run afterAChange(
+      String holder,
+      JavaFileObject client,
+      List<JavaFileObject> unchanged,
+      Rebuilding.Written... written)
+      throws IOException {
+    return both(holder, client, unchanged, written).changed();
+  }
+
+  /** A clean build, then the build after a change to the client. */
+  private Rebuilding.Builds both(
+      String holder,
+      JavaFileObject client,
+      List<JavaFileObject> unchanged,
+      Rebuilding.Written... written)
+      throws IOException {
+    return Rebuilding.both(
+        dir.resolve("changed"),
+        Stream.concat(
+                Stream.of(USER_DTO, USER_ERROR, client, source("Holder", holder)),
+                unchanged.stream())
+            .toList(),
+        List.of(client),
+        List.of("com.example.Holder"),
+        List.of(written));
+  }
+
+  private Rebuilding.Run clean(
+      String holder,
+      JavaFileObject client,
+      List<JavaFileObject> unchanged,
+      Rebuilding.Written... written)
+      throws IOException {
+    return Rebuilding.clean(
+        dir.resolve("clean"),
+        Stream.concat(
+                Stream.of(USER_DTO, USER_ERROR, client, source("Holder", holder)),
+                unchanged.stream())
+            .toList(),
+        List.of(written));
+  }
+
+  @Nested
+  @DisplayName("the client itself")
+  class TheClientItself {
+
+    private static final Rebuilding.Written LATER_CLIENT =
+        written(
+            "LaterClient",
+            IMPORTS
+                + """
+                @HttpExchange("/users")
+                @HkjHttpClient
+                public interface LaterClient {
+                  @GetExchange("/{id}")
+                  EitherPath<UserError, UserDto> getUser(@PathVariable String id);
+                }
+                """);
+
+    private static final List<JavaFileObject> SOURCES =
+        List.of(
+            USER_DTO, USER_ERROR, source("Holder", "public record Holder(LaterClient client) {}"));
+
+    @Test
+    @DisplayName(
+        "a clean build generates it, and the build after a change refuses it with the cause")
+    void theBuildAfterAChangeRefuses() throws IOException {
+      Rebuilding.Builds builds =
+          Rebuilding.both(
+              dir, SOURCES, List.of(), List.of("com.example.Holder"), List.of(LATER_CLIENT));
+
+      assertThat(builds.clean().generated())
+          .containsOnlyKeys(
+              "com/example/LaterClient.java",
+              "com/example/LaterClientClient.java",
+              "com/example/LaterClientClientConfiguration.java",
+              "com/example/LaterClientHttpExchange.java");
+      assertThat(builds.changed().reported(Diagnostic.Kind.ERROR))
+          .containsExactly(
+              "ERROR: @HkjHttpClient cannot generate the client for 'com.example.LaterClient' in"
+                  + " this compilation. javac shows annotation processors none of its methods. "
+                  + BECAUSE
+                  + " "
+                  + fix("LaterClient"));
+      assertThat(builds.changed().generated()).containsOnlyKeys("com/example/LaterClient.java");
+    }
+  }
+
+  @Nested
+  @DisplayName("a type the client only restates")
+  class ATypeTheClientRestates {
+
+    static Stream<Arguments> restated() {
+      String getUser = "@GetExchange(\"/{id}\")\n";
+      return Stream.of(
+          arguments(
+              "the success type",
+              "public record Holder(LaterDto dto) {}",
+              "{ "
+                  + getUser
+                  + "EitherPath<UserError, LaterDto> getUser(@PathVariable String id); }",
+              List.of(LATER_DTO)),
+          arguments(
+              "a type argument of the success type",
+              "public record Holder(LaterDto dto) {}",
+              "{ "
+                  + getUser
+                  + "EitherPath<UserError, java.util.List<LaterDto>> getUser(@PathVariable String"
+                  + " id); }",
+              List.of(LATER_DTO)),
+          arguments(
+              "a success type with type arguments",
+              "public record Holder(LaterBox<String> box) {}",
+              "{ "
+                  + getUser
+                  + "EitherPath<UserError, LaterBox<String>> getUser(@PathVariable String id); }",
+              List.of(LATER_BOX)),
+          arguments(
+              "a success type with a raw type argument",
+              "public record Holder(LaterBox<String> box) {}",
+              "{ "
+                  + getUser
+                  + "EitherPath<UserError, LaterBox<java.util.List>> getUser(@PathVariable String"
+                  + " id); }",
+              List.of(LATER_BOX)),
+          arguments(
+              "the type of a body parameter",
+              "public record Holder(LaterDto dto) {}",
+              "{ "
+                  + getUser
+                  + "EitherPath<UserError, UserDto> getUser(@PathVariable String id, @RequestBody"
+                  + " LaterDto body); }",
+              List.of(LATER_DTO)),
+          arguments(
+              "the type of a parameter whose binding is named",
+              "public record Holder(LaterDto dto) {}",
+              "{ "
+                  + getUser
+                  + "EitherPath<UserError, UserDto> getUser(@PathVariable(\"id\") LaterDto id); }",
+              List.of(LATER_DTO)),
+          arguments(
+              "the element type of a varargs parameter, with type arguments",
+              "public record Holder(LaterBox<String> box) {}",
+              "{ "
+                  + getUser
+                  + "EitherPath<UserError, UserDto> getUser(@PathVariable String id, @RequestBody"
+                  + " LaterBox<String>... boxes); }",
+              List.of(LATER_BOX)),
+          arguments(
+              "a bound of a method's type parameter",
+              "public record Holder(LaterDto dto) {}",
+              "{ "
+                  + getUser
+                  + "<B extends LaterDto> EitherPath<UserError, UserDto> getUser(@PathVariable"
+                  + " String id, @RequestBody B body); }",
+              List.of(LATER_DTO)),
+          arguments(
+              "the error type",
+              "public record Holder(LaterError error) {}",
+              "{ "
+                  + getUser
+                  + "EitherPath<LaterError, UserDto> getUser(@PathVariable String id); }",
+              List.of(written("LaterError", "public record LaterError(String code) {}"))),
+          arguments(
+              "the error type an @OnStatus class is checked against",
+              "public record Holder(LaterError error) {}",
+              "{ "
+                  + getUser
+                  + "@OnStatus(value = 404, error = NotFound.class)\n"
+                  + "EitherPath<LaterError, UserDto> getUser(@PathVariable String id); }",
+              List.of(
+                  written("LaterError", "public interface LaterError {}"),
+                  written(
+                      "NotFound", "public record NotFound(String id) implements LaterError {}"))));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("restated")
+    @DisplayName("the build after a change generates what a clean build does, where it is")
+    void generatesWhatACleanBuildDoes(
+        String where, String holder, String rest, List<Rebuilding.Written> written)
+        throws IOException {
+      Rebuilding.Builds builds =
+          both(holder, client(rest), List.of(), written.toArray(Rebuilding.Written[]::new));
+
+      assertSameAsClean(builds);
+    }
+
+    private static void assertSameAsClean(Rebuilding.Builds builds) {
+      Rebuilding.Run changed = builds.changed();
+      assertThat(changed.succeeded()).as("%s", changed.diagnostics()).isTrue();
+      assertThat(changed.generated())
+          .containsKey("com/example/UserClientClient.java")
+          .isEqualTo(builds.clean().generated());
+    }
+
+    @Test
+    @DisplayName("generates where the client still waits a round for another type")
+    void aClientStillWaitingARoundLater() throws IOException {
+      // The hidden type is brought in the second round, and read in the third.
+      assertSameAsClean(
+          both(
+              "public record Holder(LaterDto dto) {}",
+              client(
+                  """
+                  {
+                    @GetExchange("/{id}")
+                    EitherPath<UserError, LaterDto> getUser(@PathVariable String id);
+
+                    @GetExchange("/{id}/soon")
+                    EitherPath<UserError, SoonDto> getSoon(@PathVariable String id);
+                  }
+                  """),
+              List.of(),
+              LATER_DTO,
+              new Rebuilding.Written(
+                  2, "com.example.SoonDto", "package com.example; public record SoonDto() {}")));
+    }
+
+    @Test
+    @DisplayName("generates what a clean build does where the client and an unchanged base name it")
+    void theClientAndAnUnchangedBaseNameIt() throws IOException {
+      String holder = "public record Holder(LaterDto dto) {}";
+      // The client's own clause names the type too, so the client waits for the round that brings
+      // it: a type only an unchanged base names is decided before any round has brought it.
+      // No parameters: a class file compiled without -parameters records no names for them.
+      JavaFileObject base =
+          source(
+              "BaseApi",
+              IMPORTS
+                  + """
+                  public interface BaseApi<T> {
+                    @GetExchange("/first")
+                    EitherPath<UserError, LaterDto> first();
+
+                    @GetExchange("/second")
+                    EitherPath<UserError, T> second();
+                  }
+                  """);
+      JavaFileObject client = client("extends BaseApi<LaterDto> {}");
+      assertSameAsClean(both(holder, client, List.of(base), LATER_DTO));
+    }
+  }
+
+  @Nested
+  @DisplayName("a type the client reads more of than its name")
+  class ATypeTheClientReadsMoreOf {
+
+    @Test
+    @DisplayName("refuses a client that inherits the methods of one")
+    void aBaseInterface() throws IOException {
+      Rebuilding.Run run =
+          afterAChange(
+              "public record Holder(LaterBase base) {}",
+              client("extends LaterBase {}"),
+              List.of(),
+              written(
+                  "LaterBase",
+                  IMPORTS
+                      + """
+                      public interface LaterBase {
+                        @GetExchange("/{id}")
+                        EitherPath<UserError, UserDto> getUser(@PathVariable String id);
+                      }
+                      """));
+
+      assertThat(run.reported(Diagnostic.Kind.ERROR))
+          .containsExactly(
+              unshown(
+                  "it inherits the methods of 'com.example.LaterBase'.",
+                  "com.example.LaterBase",
+                  "LaterBase"));
+      assertThat(run.generated()).containsOnlyKeys("com/example/LaterBase.java");
+    }
+
+    @Test
+    @DisplayName("refuses a client carrying an annotation that is one")
+    void anAnnotationType() throws IOException {
+      Rebuilding.Run run =
+          afterAChange(
+              "@LaterMark public record Holder(String id) {}",
+              client(
+                  """
+                  {
+                    @LaterMark
+                    @GetExchange("/{id}")
+                    EitherPath<UserError, UserDto> getUser(@PathVariable String id);
+                  }
+                  """),
+              List.of(),
+              written("LaterMark", "public @interface LaterMark {}"));
+
+      assertThat(run.reported(Diagnostic.Kind.ERROR))
+          .containsExactly(
+              unshown(
+                  "an annotation it restates, @com.example.LaterMark, is or names 'com.example.LaterMark'.",
+                  "com.example.LaterMark",
+                  "LaterMark"));
+      assertThat(run.generated()).containsOnlyKeys("com/example/LaterMark.java");
+    }
+
+    @Test
+    @DisplayName("refuses a client whose @OnStatus names one as its error class")
+    void anOnStatusErrorClass() throws IOException {
+      Rebuilding.Run run =
+          afterAChange(
+              "public record Holder(LaterError error) {}",
+              client(
+                  """
+                  {
+                    @GetExchange("/{id}")
+                    @OnStatus(value = 404, error = LaterError.class)
+                    EitherPath<Err, UserDto> getUser(@PathVariable String id);
+                  }
+                  """),
+              List.of(source("Err", "public interface Err {}")),
+              written("LaterError", "public record LaterError(String id) implements Err {}"));
+
+      assertThat(run.reported(Diagnostic.Kind.ERROR))
+          .containsExactly(
+              unshown(
+                  "an annotation it restates, @org.higherkindedj.spring.client.OnStatus, is or names"
+                      + " 'com.example.LaterError'.",
+                  "com.example.LaterError",
+                  "LaterError"));
+      assertThat(run.generated()).containsOnlyKeys("com/example/LaterError.java");
+    }
+
+    @Test
+    @DisplayName("refuses a client whose repeated @OnStatus names one as an error class")
+    void aRepeatedOnStatusErrorClass() throws IOException {
+      Rebuilding.Run run =
+          afterAChange(
+              "public record Holder(LaterError error) {}",
+              client(
+                  """
+                  {
+                    @GetExchange("/{id}")
+                    @OnStatus(value = 404, error = Missing.class)
+                    @OnStatus(value = 409, error = LaterError.class)
+                    EitherPath<Err, UserDto> getUser(@PathVariable String id);
+                  }
+                  """),
+              List.of(
+                  source("Err", "public interface Err {}"),
+                  source("Missing", "public record Missing(String id) implements Err {}")),
+              written("LaterError", "public record LaterError(String id) implements Err {}"));
+
+      assertThat(run.reported(Diagnostic.Kind.ERROR))
+          .containsExactly(
+              unshown(
+                  "an annotation it restates, @org.higherkindedj.spring.client.OnStatuses, is or names"
+                      + " 'com.example.LaterError'.",
+                  "com.example.LaterError",
+                  "LaterError"));
+      assertThat(run.generated()).containsOnlyKeys("com/example/LaterError.java");
+    }
+
+    @Test
+    @DisplayName("refuses a client carrying an annotation that names an array of one as a class")
+    void anArrayClassValue() throws IOException {
+      Rebuilding.Run run =
+          afterAChange(
+              "public record Holder(LaterDto dto) {}",
+              client(
+                  """
+                  {
+                    @Classes({String.class, LaterDto[].class})
+                    @GetExchange("/{id}")
+                    EitherPath<UserError, UserDto> getUser(@PathVariable String id);
+                  }
+                  """),
+              List.of(
+                  source(
+                      "Classes",
+                      """
+                      @java.lang.annotation.Retention(java.lang.annotation.RetentionPolicy.RUNTIME)
+                      public @interface Classes {
+                        Class<?>[] value();
+                      }
+                      """)),
+              LATER_DTO);
+
+      assertThat(run.reported(Diagnostic.Kind.ERROR))
+          .containsExactly(
+              unshown(
+                  "an annotation it restates, @com.example.Classes, is or names"
+                      + " 'com.example.LaterDto'.",
+                  "com.example.LaterDto",
+                  "LaterDto"));
+      assertThat(run.generated()).containsOnlyKeys("com/example/LaterDto.java");
+    }
+
+    @Test
+    @DisplayName("refuses a parameter of one whose binding annotation gives no name")
+    void anUnnamedBinding() throws IOException {
+      Rebuilding.Run run =
+          afterAChange(
+              "public record Holder(LaterDto dto) {}",
+              client(
+                  """
+                  {
+                    @GetExchange("/{id}")
+                    EitherPath<UserError, UserDto> getUser(@PathVariable LaterDto id);
+                  }
+                  """),
+              List.of(),
+              LATER_DTO);
+
+      assertThat(run.reported(Diagnostic.Kind.ERROR))
+          .containsExactly(
+              "ERROR: @HkjHttpClient cannot generate the client for 'com.example.UserClient' in"
+                  + " this compilation: parameter 'id' of getUser carries"
+                  + " @org.springframework.web.bind.annotation.PathVariable with no name, which"
+                  + " binds every pair of a Map and one value of any other type. javac shows"
+                  + " annotation processors none of the supertypes of 'com.example.LaterDto'. "
+                  + BECAUSE
+                  + " "
+                  + fix("LaterDto")
+                  + " Or give the annotation a name, which binds one value.");
+      assertThat(run.generated()).containsOnlyKeys("com/example/LaterDto.java");
+    }
+
+    @ParameterizedTest(name = "extends {0}")
+    @ValueSource(strings = {"Named, Bare", "Bare, Named"})
+    @DisplayName("refuses an unnamed binding whichever of a method's declarations carries it")
+    void anUnnamedBindingOnOneDeclaration(String clause) throws IOException {
+      // The same method from two bases, compiled again with the client: one names the binding and
+      // one does not, and the client follows whichever javac lists first.
+      JavaFileObject named =
+          source(
+              "Named",
+              IMPORTS
+                  + """
+                  public interface Named {
+                    @GetExchange("/{id}")
+                    EitherPath<UserError, UserDto> getUser(@PathVariable("id") LaterDto id);
+                  }
+                  """);
+      JavaFileObject bare =
+          source(
+              "Bare",
+              IMPORTS
+                  + """
+                  public interface Bare {
+                    @GetExchange("/{id}")
+                    EitherPath<UserError, UserDto> getUser(@PathVariable LaterDto id);
+                  }
+                  """);
+      JavaFileObject client = client("extends " + clause + " {}");
+      Rebuilding.Run run =
+          Rebuilding.afterAChange(
+              dir,
+              List.of(
+                  USER_DTO,
+                  USER_ERROR,
+                  named,
+                  bare,
+                  client,
+                  source("Holder", "public record Holder(LaterDto dto) {}")),
+              List.of(named, bare, client),
+              List.of("com.example.Holder"),
+              List.of(LATER_DTO));
+
+      assertThat(run.reported(Diagnostic.Kind.ERROR))
+          .containsExactly(
+              "ERROR: @HkjHttpClient cannot generate the client for 'com.example.UserClient' in"
+                  + " this compilation: parameter 'id' of getUser carries"
+                  + " @org.springframework.web.bind.annotation.PathVariable with no name, which"
+                  + " binds every pair of a Map and one value of any other type. javac shows"
+                  + " annotation processors none of the supertypes of 'com.example.LaterDto'. "
+                  + BECAUSE
+                  + " "
+                  + fix("LaterDto")
+                  + " Or give the annotation a name, which binds one value.");
+      assertThat(run.generated()).containsOnlyKeys("com/example/LaterDto.java");
+    }
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @ValueSource(strings = {"NeverDto", "com.example.NeverDto"})
+  @DisplayName("a type no round writes is still reported as one no round resolved, named as")
+  void aTypeNoRoundWrites(String never) throws IOException {
+    Rebuilding.Run run =
+        clean(
+            "public record Holder(String id) {}",
+            client(
+                "{ @GetExchange(\"/{id}\") EitherPath<UserError, "
+                    + never
+                    + "> getUser(@PathVariable String id); }"),
+            List.of(),
+            LATER_DTO);
+
+    assertThat(
+            run.reported(Diagnostic.Kind.ERROR).stream()
+                .filter(error -> error.startsWith("ERROR: @HkjHttpClient")))
+        .containsExactly(
+            "ERROR: @HkjHttpClient generated nothing for UserClient, as no round of this"
+                + " compilation resolved what it names: "
+                + never
+                + ". Correct each name or make it accessible, or add the dependency or the"
+                + " processor that writes it.");
+    assertThat(run.generated()).containsOnlyKeys("com/example/LaterDto.java");
+  }
+}

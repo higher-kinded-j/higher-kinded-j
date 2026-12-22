@@ -200,5 +200,5 @@ String answered = IOKindHelper.IO_OP.narrow(underTest.runKind()).unsafeRunSync()
 
 ---
 
-**Previous:** [TrampolinePath](path_trampoline.md)
+**Previous:** [VStreamPath](path_vstream.md)
 **Next:** [FreeApPath](path_freeap.md)

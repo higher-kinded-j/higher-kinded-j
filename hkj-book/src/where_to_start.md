@@ -43,7 +43,7 @@ You want chaining, short-circuiting, and a clear extraction point.
 | Your situation | Reach for |
 |---|---|
 | Value may be missing; the reason does not matter | [`MaybePath`](effect/path_maybe.md) |
-| Bridging to Java's `Optional` | [`OptionalPath`](effect/path_optional.md) |
+| Bridging to Java's `Optional` | [`OptionalPath`](effect/path_maybe.md#optionalpath) |
 | Failure carries a typed domain error you control | [`EitherPath`](effect/path_either.md) |
 | Failure comes from code that throws exceptions | [`TryPath`](effect/path_try.md) |
 | You want **all** validation errors, not just the first | [`ValidationPath`](effect/path_validation.md) |
@@ -56,7 +56,7 @@ unit-test the error branch?* If yes, `EitherPath`. If the error is genuinely
 exceptional (file system blew up), `TryPath` is honest about it.
 
 Go to: [Effect Path Quickstart](effect/quickstart.md) ·
-[Core Paths](effect/effect_path_overview.md) ·
+[The Railway](effect/effect_path_overview.md) ·
 [full Path decision tree](effect/path_types.md)
 
 ---
@@ -99,7 +99,7 @@ across threads, and you want a sane composition story.
 | Lazy pull-based streaming, possibly infinite | [`VStreamPath`](effect/path_vstream.md) |
 | Existing `CompletableFuture<T>` returns you must integrate with | [`CompletableFuturePath`](monads/cf_monad.md) |
 | Memoise a deferred computation | [`LazyPath`](monads/lazy_monad.md) |
-| Deeply recursive algorithm that would blow the stack | [`TrampolinePath`](effect/path_trampoline.md) |
+| Deeply recursive algorithm that would blow the stack | [`TrampolinePath`](monads/trampoline_monad.md) |
 
 If you are starting a new service from scratch, default to
 [`VTaskPath`](effect/path_vtask.md); it gives you virtual-thread
@@ -119,8 +119,8 @@ on how regular the pipeline is.
 |---|---|
 | A linear pipeline: do A, then B with A's result, then C | The Path's own `.flatMap` / `.map` chain |
 | A pipeline that pulls from several independent sources | [`ForPath` comprehension](effect/forpath_comprehension.md) |
-| Independent steps you want to run in parallel | [`ForPath` parallel](effect/forpath_par.md) |
-| The same operation across a collection | [`ForPath` traverse](effect/forpath_traverse.md) |
+| Independent steps you want to run in parallel | [`ForPath` parallel](effect/forpath_comprehension.md#forpath-parallel-composition) |
+| The same operation across a collection | [`ForPath` traverse](effect/forpath_comprehension.md#forpath-traverse) |
 | A DSL you want to interpret in multiple ways (prod, audit, dry-run) | [`FreePath`](effect/path_free.md) and [Effect Handlers](effect/effect_handlers_intro.md) |
 
 `ForPath` is the answer most of the time once a pipeline has more than two
@@ -168,8 +168,8 @@ You need to update a field inside a record, but the update can fail.
   carry the error).
 - **API:** Call `.focus(lens)` on the Path, or `lens.toEitherPath()` from
   Focus.
-- **Read:** [Optics Integration](effect/focus_integration.md) ·
-  [Capstone: Effects Meet Optics](effect/capstone_focus_effect.md) ·
+- **Read:** [Effects with Optics](effect/focus_integration.md) ·
+  [Worked Example: Effects Meet Optics](effect/capstone_focus_effect.md) ·
   [Tutorial14_FocusEffectBridge](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/test/java/org/higherkindedj/tutorial/optics/Tutorial14_FocusEffectBridge.java)
 
 ### Async **and** typed errors
@@ -230,7 +230,7 @@ tests, audits, or dry-runs.
 
 If none of the above fits, you are in one of these situations:
 
-- **A custom monad with no Path.** Use [`GenericPath<F, A>`](effect/path_generic.md)
+- **A custom monad with no Path.** Use [`GenericPath<F, A>`](effect/path_source.md#genericpath)
   or [`@PathSource`](effect/path_source.md).
 - **Your codebase has a container type of its own.** Read
   [Adding Your Own Type](hkts/extending-simulation.md).
@@ -261,7 +261,7 @@ If none of the above fits, you are in one of these situations:
 | Every element of a collection | [Traversal](optics/traversals.md) |
 | Linear pipeline | [`.flatMap`](effect/composition.md) on the Path |
 | Pipeline pulling from several sources | [`ForPath`](effect/forpath_comprehension.md) |
-| Validation + nested update | [Optics Integration](effect/focus_integration.md) |
+| Validation + nested update | [Effects with Optics](effect/focus_integration.md) |
 | Async + typed errors | [Composition Patterns](effect/composition.md) |
 | Resilience around async work | [Resilience Patterns](resilience/ch_intro.md) |
 | Polymorphic library function | [MTL Capabilities](transformers/mtl_capabilities.md) |

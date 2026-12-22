@@ -14,6 +14,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.stream.Collectors;
@@ -453,6 +454,17 @@ class NavigatorPathTest {
           .as("%s.%s through a navigator, over %s", tier, c.method(), basket)
           .isEqualTo(outcome(c, plain, basket));
     }
+  }
+
+  @Test
+  @DisplayName("a navigator's modify runs its lens's own modify, once")
+  void aNavigatorsModifyRunsItsLensModify() {
+    AtomicInteger calls = new AtomicInteger();
+    FocusNavigator<String, String> navigator =
+        new FocusNavigator<>(FocusPath.of(FocusPathTest.countingModify(calls)));
+
+    assertThat(navigator.modify(String::toUpperCase, "fig")).isEqualTo("FIG");
+    assertThat(calls).hasValue(1);
   }
 
   private static Stream<Arguments> bases() {

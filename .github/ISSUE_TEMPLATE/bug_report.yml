@@ -121,6 +121,6 @@ body:
     attributes:
       label: Would you like to fix it?
       description: |
-        Tick this, and we will reply with where to look and what a finished fix looks like, and assign the issue to you: start once we reply. Your reproduction becomes the fix's test. [CONTRIBUTING.md](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/CONTRIBUTING.md) says how to open the pull request, and [AGENTS.md](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/AGENTS.md) guides an AI assistant through it.
+        Tick this to claim the fix: it is yours, and you can start straight away. We will reply with where to look and what a finished fix looks like, and assign the issue to you. Your reproduction becomes the fix's test. [CONTRIBUTING.md](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/CONTRIBUTING.md) says how to open the pull request, and [AGENTS.md](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/AGENTS.md) guides an AI assistant through it.
       options:
         - label: I would like to fix this bug myself.

@@ -205,7 +205,7 @@ Integer result = countdown(1_000_000).run();  // completes without overflow
 | Mutual recursion (A calls B calls A) | No | Use `TrampolinePath` |
 
 ~~~admonish tip title="See Also"
-- [TrampolinePath](path_trampoline.md) - Creation, usage, and conversion
+- [TrampolinePath](../monads/trampoline_monad.md) - Creation, usage, and conversion
 - [Advanced Topics: Stack-Safe Recursion](advanced_topics.md#stack-safe-recursion-with-trampolinepath) - Deep dive with fibonacci, mutual recursion, and integration patterns
 - [Safe Recursion Stack archetype](../transformers/archetypes.md#the-safe-recursion-stack) - When to reach for `TrampolinePath` in enterprise applications
 ~~~

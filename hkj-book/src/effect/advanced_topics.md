@@ -21,14 +21,15 @@ resilience. These aren't academic exercises. They're the patterns that emerge
 when simple composition meets real-world demands.
 
 ~~~admonish info title="In this section"
-The **Advanced Paths** sub-chapter expands the Effect Path API beyond the core six path types. This page is the narrative tour; the dedicated pages give API-level reference.
+This page is the narrative tour; the pages under it give API-level reference.
 
-- **Advanced path types**: [IdPath](path_id.md), [OptionalPath](path_optional.md), [GenericPath](path_generic.md), [Custom Paths with `@PathSource`](path_source.md), [TrampolinePath](path_trampoline.md), [FreePath](path_free.md), [FreeApPath](path_freeap.md), [VStreamPath](path_vstream.md)
-- **Advanced ForPath**: [Parallel Composition](forpath_par.md) and [Traverse](forpath_traverse.md) for concurrent and typeclass-level patterns
-- **Advanced effects**: [Reader/State/Writer Paths](advanced_effects.md), [Effect Contexts](effect_contexts.md), and [Effect Handlers](effect_handlers_intro.md)
-- **Production patterns**: [Patterns and Recipes](patterns.md) and the [Resilience Patterns](../resilience/ch_intro.md) sub-chapter
+- **Environment and request data**: [Reader, State and Writer Paths](advanced_effects.md), with [RequestContext](context_request.md), [SecurityContext](context_security.md) and [Context vs ConfigContext](context_vs_config.md)
+- **Programs as data**: [Effect Handlers](effect_handlers_intro.md)
+- **Combined effects**: [Effect Contexts](effect_contexts.md), most of which wrap a monad transformer; the [Transformers chapter](../transformers/ch_intro.md) lists them
+- **Resilience**: the [Resilience Patterns](../resilience/ch_intro.md) sub-chapter
+- **Path types this page tours**: [TrampolinePath](../monads/trampoline_monad.md), on its Foundations page, and [FreePath](path_free.md) and [FreeApPath](path_freeap.md), each with a page under [Path Types Overview](path_types.md)
 
-Assumes comfort with the six core path types and the basic ForPath comprehension API from Core Paths.
+Assumes comfort with the everyday path types and the ForPath comprehension API.
 ~~~
 
 ~~~admonish info title="What You'll Learn"
@@ -57,7 +58,7 @@ Assumes comfort with the six core path types and the basic ForPath comprehension
 >
 > — Neal Stephenson, *Cryptonomicon*
 
-*Looking for the API reference? See [TrampolinePath](path_trampoline.md). This section is the narrative: when stack safety matters and how trampolining converts unbounded recursion into a constant-space loop.*
+*Looking for the API reference? See [TrampolinePath](../monads/trampoline_monad.md). This section is the narrative: when stack safety matters and how trampolining converts unbounded recursion into a constant-space loop.*
 
 Recursion is elegant, until it overflows your stack. Java's call stack is
 finite, typically 512KB to 1MB depending on configuration. A recursive
@@ -542,7 +543,7 @@ connection. If any step fails, all acquired resources are still released.
 >
 > — Neal Stephenson, *Cryptonomicon*
 
-*Looking for parallel ForPath comprehensions specifically? See [ForPath Parallel Composition](forpath_par.md). This section covers parallel primitives across path types: `parZipWith`, `parSequence`, and `race`.*
+*Looking for parallel ForPath comprehensions specifically? See [ForPath Parallel Composition](forpath_comprehension.md#forpath-parallel-composition). This section covers parallel primitives across path types: `parZipWith`, `parSequence`, and `race`.*
 
 Some computations are independent. Fetching user data and fetching preferences
 don't depend on each other; why wait for one to finish before starting the other?
@@ -873,5 +874,5 @@ systems that handle the full spectrum of real-world complexity.
 
 ---
 
-**Previous:** [Capstone: Effects Meet Optics](capstone_focus_effect.md)
-**Next:** [IdPath](path_id.md)
+**Previous:** [Worked Example: Effects Meet Optics](capstone_focus_effect.md)
+**Next:** [Reader, State and Writer Paths](advanced_effects.md)

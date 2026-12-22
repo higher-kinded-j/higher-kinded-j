@@ -167,7 +167,7 @@ EitherPath<AppError, String> result =
         .via(code -> validatePostcode(code));
 ```
 
-Effects and structure, composition and navigation, one vocabulary. **[Discover Optics Integration →](https://higher-kinded-j.github.io/latest/effect/focus_integration.html)**
+Effects and structure, composition and navigation, one vocabulary. **[Discover Effects with Optics →](https://higher-kinded-j.github.io/latest/effect/focus_integration.html)**
 
 ---
 
@@ -324,20 +324,12 @@ graph TD;
 
 Contributions are very welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) for details.
 
-**Areas for Contribution:**
-
-* Enhance the Effect Path API with new patterns and Path types
-* Improve annotation processor capabilities
-* Add HKT simulations for more Java types
-* Extend optics with new combinators
-* Create more examples and tutorials
-* Improve documentation
-
 **How to Contribute:**
 
-1. Fork the repository
-2. Create a feature branch
-3. Implement and test your changes
-4. Submit a Pull Request
+1. Choose an issue, and claim it before you start, with a comment or by ticking the fix box on your own report (a small fix with no issue, such as a typo, can go straight to a pull request)
+2. Fork the repository
+3. Create a feature branch
+4. Implement and test your changes
+5. Submit a Pull Request
 
-If you're unsure where to start, feel free to open a GitHub Issue first.
+Unsure where to start? [Choosing an Issue](CONTRIBUTING.md#choosing-an-issue) lays out three labelled steps, from a first change to weighing a design. [Tell Us What Interests You](CONTRIBUTING.md#tell-us-what-interests-you) lists the areas you could work in, and says how to steer us towards the one you would like.

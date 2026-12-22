@@ -105,6 +105,8 @@ If none of those signals apply, the rest of this chapter is reference material r
 
 ## Where to go from here
 
+Two effects at once, such as typed errors over `IO`, may need no raw stack: see [Effect Contexts](../effect/effect_contexts.md).
+
 If a Path type covers your case, leave this chapter and go to:
 
 - [Effect Path API Quickstart](../effect/quickstart.md), three runnable examples in 150 lines

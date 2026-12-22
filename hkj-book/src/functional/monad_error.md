@@ -304,7 +304,7 @@ So on a Path, `recover` and `recoverWith` take a function of the error, which ru
 
 ### What builds on `MonadError` {#what-builds-on-monaderror}
 
-- **`GenericPath` takes one.** `GenericPath.of(kind, monadError)` gives a Path over any `Kind` that can recover, with the Path meanings of `recover` and `recoverWith`, as [GenericPath](../effect/path_generic.md) shows.
+- **`GenericPath` takes one.** `GenericPath.of(kind, monadError)` gives a Path over any `Kind` that can recover, with the Path meanings of `recover` and `recoverWith`, as [GenericPath](../effect/path_source.md#genericpath) shows.
 - **Three transformers have one.** `EitherT`, `MaybeT` and `OptionalT` raise and recover in their own error type over any outer `Monad`, as [Monad Transformers](../transformers/ch_intro.md) shows.
 
 ---

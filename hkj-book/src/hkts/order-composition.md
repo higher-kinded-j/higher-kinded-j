@@ -321,7 +321,7 @@ The `fold()` method handles both cases: on error, it recovers with a "no notific
 ~~~admonish tip title="See Also"
 - [ForState: Named State Comprehensions](../functional/forstate_comprehension.md) - Full ForState API reference
 - [For Comprehension](../functional/for_comprehension.md) - The `toState()` bridge documentation
-- [Effect Path Overview](../effect/effect_path_overview.md) - The railway model and core operations
+- [The Railway](../effect/effect_path_overview.md) - The railway model and core operations
 - [EitherPath](../effect/path_either.md) - Complete reference for EitherPath
 ~~~
 

@@ -9,6 +9,7 @@ It's the simplest failure mode: either you have a value, or you don't.
 - Recovery and filtering
 - Extraction patterns
 - When to use (and when not to)
+- `OptionalPath`, the same over Java's `Optional`
 ~~~
 
 ~~~admonish example title="See Example Code"
@@ -103,12 +104,65 @@ String described = path.fold(() -> "nothing", s -> "got " + s);
 - Callers need to know the reason for failure → use [EitherPath](path_either.md)
 - You're wrapping code that throws → use [TryPath](path_try.md)
 
+---
+
+## OptionalPath: The Same over `java.util.Optional` {#optionalpath}
+
+`OptionalPath<A>` wraps Java's `java.util.Optional<A>`, bridging the
+standard library and the Path API.
+
+### Creation {#optionalpath-creation}
+
+<!-- verify -->
+```java
+OptionalPath<String> present = Path.present("hello");
+OptionalPath<String> absent = Path.absent();
+OptionalPath<User> user = Path.optional(jpaUsers.findById(id));
+```
+
+### Core Operations {#optionalpath-core-operations}
+
+<!-- verify -->
+```java
+OptionalPath<String> name = Path.present("Alice");
+
+OptionalPath<Integer> length = name.map(String::length);
+OptionalPath<String> upper = name.via(s -> Path.present(s.toUpperCase()));
+```
+
+### Extraction and Conversion {#optionalpath-extraction-and-conversion}
+
+<!-- verify -->
+```java
+OptionalPath<String> path = Path.present("hello");
+
+Optional<String> optional = path.run();
+String value = path.getOrElse("default");
+String described = path.fold(() -> "nothing", s -> "got " + s);
+boolean hasValue = path.isPresent();
+
+// Convert to MaybePath for richer operations
+MaybePath<String> maybe = path.toMaybePath();
+```
+
+### When to Use {#optionalpath-when-to-use}
+
+`OptionalPath` is right when:
+- You're integrating with Java APIs that return `Optional`
+- You prefer staying close to standard library semantics
+- Bridging between Higher-Kinded-J and existing codebases
+
+`OptionalPath` is wrong when:
+- You're not constrained by `Optional`: `MaybePath`, on this page, is slightly richer
+
+---
+
 ~~~admonish tip title="See Also"
 - [Maybe Monad](../monads/maybe_monad.md) - Underlying type for MaybePath
-- [OptionalPath](path_optional.md) - Similar, but wraps Java's `Optional`
+- [Optional Monad](../monads/optional_monad.md) - Underlying type for OptionalPath
 ~~~
 
 ---
 
 **Previous:** [Path Types Overview](path_types.md)
-**Next:** [EitherPath](path_either.md)
+**Next:** [TryPath](path_try.md)

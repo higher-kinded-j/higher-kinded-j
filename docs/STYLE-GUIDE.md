@@ -799,6 +799,7 @@ guides, and the chapter guide links here rather than repeating this guide.
 | Mapping at the Boundary | `hkj-book/src/mapping/` | [Mapping Chapter Guide](MAPPING-CHAPTER-GUIDE.md) |
 | Optics | `hkj-book/src/optics/` | [Optics Chapter Guide](OPTICS-CHAPTER-GUIDE.md) |
 | Foundations | `hkj-book/src/hkts/`, `functional/` and `monads/`, as `SUMMARY.md` lists them | [Foundations Chapter Guide](FOUNDATIONS-CHAPTER-GUIDE.md) |
+| Effect Path API | `hkj-book/src/effect/` and `resilience/` | [Effect Chapter Guide](EFFECT-CHAPTER-GUIDE.md) |
 
 To give a chapter a guide, write `docs/<CHAPTER>-CHAPTER-GUIDE.md` and add its row here. Procedure
 and traps for Claude Code sessions go in the `book-authoring` skill, as a

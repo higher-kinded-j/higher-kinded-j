@@ -164,5 +164,5 @@ When returned from a Spring controller, `EitherOrBothPath` maps to:
 
 ---
 
-**Previous:** [ValidationPath](path_validation.md)
+**Previous:** [TryPath](path_try.md)
 **Next:** [IOPath](path_io.md)

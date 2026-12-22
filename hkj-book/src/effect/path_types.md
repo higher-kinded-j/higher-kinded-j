@@ -51,7 +51,7 @@ Before diving into specifics, orient yourself by the problem you're solving:
                                  VResultPath  EitherPath
 ```
 
-*The decision tree above covers the seven core path types in this section. For deferred side effects, [`IOPath`](path_io.md) and [`VTaskPath`](path_vtask.md) follow shortly. For stack-safe recursion via [`TrampolinePath`](path_trampoline.md), and for free-monad DSLs via [`FreePath`](path_free.md) / [`FreeApPath`](path_freeap.md), see [Advanced Paths](advanced_topics.md).*
+*The decision tree above covers seven everyday path types. For deferred side effects, see [`IOPath`](path_io.md) and [`VTaskPath`](path_vtask.md). For stack-safe recursion, see [`TrampolinePath`](../monads/trampoline_monad.md), and for free-monad DSLs [`FreePath`](path_free.md) and [`FreeApPath`](path_freeap.md); [Advanced Paths](advanced_topics.md) tours them.*
 
 ### _"The value might not exist"_
 
@@ -61,7 +61,7 @@ configuration, a field that might be null.
 **Reach for [`MaybePath`](path_maybe.md)** if absence is normal and expected, not an error
 condition. Nobody needs to know *why* the value is missing.
 
-**Reach for [`OptionalPath`](path_optional.md)** if you're bridging to Java's `Optional` ecosystem
+**Reach for [`OptionalPath`](path_maybe.md#optionalpath)** if you're bridging to Java's `Optional` ecosystem
 and want to stay close to the standard library.
 
 ### _"The operation might fail, and I need to know why"_
@@ -118,7 +118,7 @@ and terminal operations bridge back to `VTaskPath`.
 
 Deep recursive algorithms that would blow the stack with direct recursion.
 
-**Reach for [`TrampolinePath`](path_trampoline.md)** for guaranteed stack safety regardless of depth.
+**Reach for [`TrampolinePath`](../monads/trampoline_monad.md)** for guaranteed stack safety regardless of depth.
 
 ### _"I want to build an interpretable DSL"_
 
@@ -132,13 +132,13 @@ multiple interpretation strategies.
 
 No failure case, no absence; you just want Path operations on a pure value.
 
-**Reach for [`IdPath`](path_id.md)** when you need a trivial Path for generic code or testing.
+**Reach for [`IdPath`](../monads/identity.md)** when you need a trivial Path for generic code or testing.
 
 ### _"None of the above"_
 
 You have a custom monad, or you're writing highly generic code.
 
-**Reach for [`GenericPath`](path_generic.md)** as the escape hatch; it wraps any `Kind<F, A>`
+**Reach for [`GenericPath`](path_source.md#genericpath)** as the escape hatch; it wraps any `Kind<F, A>`
 with a `Monad` instance. When your library ships the effect, and its users write the type in their
 own signatures, [generate a Path class for it with `@PathSource`](path_source.md) instead. Keep
 `GenericPath` where they need `ForPath`, `Path.from`, or a witness with type arguments.
@@ -158,10 +158,10 @@ own signatures, [generate a Path class for it with `@PathSource`](path_source.md
 | [`VStreamPath<A>`](path_vstream.md) | `VStream<A>` | Via VTask | **Lazy pull** | Lazy streaming of effectful elements |
 | [`ValidationPath<E, A>`](path_validation.md) | `Validated<E, A>` | `E` (accumulated) | Immediate | Form validation |
 | [`EitherOrBothPath<L, A>`](path_either_or_both.md) | `EitherOrBoth<L, A>` | `L` (fatal, or non-fatal warnings alongside a value) | Immediate | Success that may carry warnings |
-| [`IdPath<A>`](path_id.md) | `Id<A>` | None (always succeeds) | Immediate | Pure values |
-| [`OptionalPath<A>`](path_optional.md) | `Optional<A>` | None (absence) | Immediate | Java stdlib bridge |
-| [`GenericPath<F, A>`](path_generic.md) | `Kind<F, A>` | Depends on monad | Depends | Custom monads |
-| [`TrampolinePath<A>`](path_trampoline.md) | `Trampoline<A>` | None | **Deferred** | Stack-safe recursion |
+| [`IdPath<A>`](../monads/identity.md) | `Id<A>` | None (always succeeds) | Immediate | Pure values |
+| [`OptionalPath<A>`](path_maybe.md#optionalpath) | `Optional<A>` | None (absence) | Immediate | Java stdlib bridge |
+| [`GenericPath<F, A>`](path_source.md#genericpath) | `Kind<F, A>` | Depends on monad | Depends | Custom monads |
+| [`TrampolinePath<A>`](../monads/trampoline_monad.md) | `Trampoline<A>` | None | **Deferred** | Stack-safe recursion |
 | [`FreePath<F, A>`](path_free.md) | `Free<F, A>` | None | Interpreted | DSL building |
 | [`FreeApPath<F, A>`](path_freeap.md) | `FreeAp<F, A>` | None | Interpreted | Applicative DSLs |
 | [`CompletableFuturePath<A>`](../monads/cf_monad.md#on-a-completablefuturepath) | `CompletableFuture<A>` | `Exception` | Already running | Async work from a `CompletableFuture` API |
@@ -182,8 +182,8 @@ own signatures, [generate a Path class for it with `@PathSource`](path_source.md
 These types wrap values and evaluate operations immediately:
 
 - **[MaybePath](path_maybe.md)** - For values that might be absent
-- **[OptionalPath](path_optional.md)** - Bridge to Java's `Optional`
-- **[IdPath](path_id.md)** - Always contains a value (identity)
+- **[OptionalPath](path_maybe.md#optionalpath)** - Bridge to Java's `Optional`
+- **[IdPath](../monads/identity.md)** - Always contains a value (identity); taught on its Foundations page
 - **[WriterPath](../monads/writer_monad.md#on-a-writerpath)** - A value with the log that produced it
 
 ### Error Handling (Immediate Evaluation)
@@ -204,7 +204,7 @@ These types describe computations without executing them:
 - **[VTaskPath](path_vtask.md)** - Virtual thread concurrency, runs when you call `unsafeRun()`
 - **[VResultPath](path_vresult.md)** - Async work with a typed domain error (`VTask<Either<E, A>>`)
 - **[VStreamPath](path_vstream.md)** - Lazy pull-based streaming of effectful elements
-- **[TrampolinePath](path_trampoline.md)** - Stack-safe recursion
+- **[TrampolinePath](../monads/trampoline_monad.md)** - Stack-safe recursion; taught on its Foundations page
 - **[LazyPath](../monads/lazy_monad.md#on-a-lazypath)** - Computed once, on first use, then cached
 - **[ReaderPath](../monads/reader_monad.md#on-a-readerpath)** - Runs when given an environment
 - **[WithStatePath](../monads/state_monad.md#on-a-withstatepath)** - Runs from a start state, and threads it through each step
@@ -226,7 +226,7 @@ These types support building domain-specific languages:
 
 ### Universal
 
-- **[GenericPath](path_generic.md)** - Works with any monad
+- **[GenericPath](path_source.md#genericpath)** - Works with any monad
 - **[Custom Paths with `@PathSource`](path_source.md)** - A named Path generated for your own effect
 
 ---
@@ -268,10 +268,10 @@ messages, `TryPath` to `EitherPath` when you want typed errors). The
 ~~~admonish tip title="See Also"
 - [Composition Patterns](composition.md) - Combining and sequencing Path operations
 - [Type Conversions](conversions.md) - Converting between Path types
-- [Patterns and Recipes](patterns.md) - Common usage patterns
+- [Cookbook](patterns.md) - Common usage patterns
 ~~~
 
 ---
 
-**Previous:** [Migration Cookbook](migration_cookbook.md)
+**Previous:** [VResultPath](path_vresult.md)
 **Next:** [MaybePath](path_maybe.md)

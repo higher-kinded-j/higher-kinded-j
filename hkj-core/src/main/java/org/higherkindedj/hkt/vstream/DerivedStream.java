@@ -2,6 +2,8 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.hkt.vstream;
 
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.List;
 import java.util.function.Function;
 import org.higherkindedj.hkt.Unit;
@@ -161,7 +163,7 @@ abstract class DerivedStream<U, A> implements VStream<A> {
    * <p>One class for all four, since a loop that pulls a kind of stream it has not met before
    * becomes slower to call.
    */
-  private static final class Concat<A> extends DerivedStream<A, A> {
+  private static final class Concat<A> extends SteppedStream.Derived<A, A> {
 
     private final VStream<A> second;
     // Whether closing closes second, which goes on with a stream already being read
@@ -186,14 +188,46 @@ abstract class DerivedStream<U, A> implements VStream<A> {
     }
 
     @Override
-    public VTask<Step<A>> pull() {
-      // One task for each pull, where pullMap would add a function for its step, since a
-      // concatenation is pulled for every element it hands on
+    Step<A> step() throws Throwable {
+      if (upstream instanceof Concat<A>) {
+        return nested();
+      }
       if (!firstReached) {
         return firstPull();
       }
-      VTask<Step<A>> pulled = upstream.pull();
-      return () -> next(pulled.execute());
+      return next(Executing.pulled(upstream));
+    }
+
+    /**
+     * Runs a left-nested chain without growing the call stack. Each concatenation still rebuilds
+     * its own step and tail, including the reached state that decides what closing it closes.
+     */
+    private Step<A> nested() throws Throwable {
+      Deque<Concat<A>> pending = new ArrayDeque<>();
+      pending.push(this);
+      VStream<A> source = upstream;
+      while (source instanceof Concat<A> concat) {
+        pending.push(concat);
+        source = concat.upstream;
+      }
+      Step<A> step;
+      try {
+        step = Executing.pulled(source);
+      } catch (Throwable failure) {
+        for (Concat<A> concat : pending) {
+          if (!concat.firstReached) {
+            Closing.closeAfterFailure(concat.upstream, failure);
+          }
+        }
+        throw failure;
+      }
+      while (!pending.isEmpty()) {
+        Concat<A> concat = pending.pop();
+        if (concat.firstReached || !concat.handsOn) {
+          step = concat.next(step);
+        }
+      }
+      return step;
     }
 
     /** The step after one of {@code first}'s, over the rest of {@code first}. */
@@ -213,25 +247,16 @@ abstract class DerivedStream<U, A> implements VStream<A> {
      * that hands on {@code first}'s steps gives them as they are, so from here on the run holds
      * {@code first}'s own tails.
      */
-    private VTask<Step<A>> firstPull() {
-      VTask<Step<A>> pulled;
+    private Step<A> firstPull() throws Throwable {
+      Step<A> step;
       try {
-        pulled = upstream.pull();
+        step = Executing.pulled(upstream);
       } catch (Throwable t) {
         // A hand-written stream may fail as it builds its pull, before the pull runs
         Closing.closeAfterFailure(upstream, t);
         throw t;
       }
-      return () -> {
-        Step<A> step;
-        try {
-          step = pulled.execute();
-        } catch (Throwable t) {
-          Closing.closeAfterFailure(upstream, t);
-          throw t;
-        }
-        return handsOn ? step : next(step);
-      };
+      return handsOn ? step : next(step);
     }
 
     /** The concatenation over the rest of {@code first}, which this run has now reached. */

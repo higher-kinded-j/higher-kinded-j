@@ -448,10 +448,10 @@ See [Benchmarks & Performance](../benchmarks.md) for full details, comparison be
 - [Shared State](../monads/vtask_shared_state.md) - `Ref`, `Promise` and `memoize()` for state that tasks share
 - [IOPath](path_io.md) - The synchronous effect path, run on the calling thread
 - [Composition Patterns](composition.md) - More composition techniques applicable to all Path types
-- [Patterns and Recipes](patterns.md) - Resilience and resource patterns
+- [Cookbook](patterns.md) - Resilience and resource patterns
 ~~~
 
 ---
 
-**Previous:** [IOPath](path_io.md)
+**Previous:** [ForPath Comprehension](forpath_comprehension.md)
 **Next:** [VResultPath](path_vresult.md)

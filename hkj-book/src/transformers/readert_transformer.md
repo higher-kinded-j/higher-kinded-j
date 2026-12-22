@@ -366,7 +366,7 @@ The environment-threading is completely unaffected.
 ---
 
 ~~~admonish tip title="See Also"
-- [ReaderPath / Advanced Effects](../effect/advanced_effects.md) - The Path-API equivalent
+- [ReaderPath](../effect/advanced_effects.md) - The Path-API equivalent
 - [MonadReader](mtl_reader.md) - The MTL capability for stack-independent code
 - [Stack Archetypes](archetypes.md) - The Context Stack archetype maps to `ReaderT`/`ReaderPath`
 - [Migration Cookbook](migration_cookbook.md) - Side-by-side translations

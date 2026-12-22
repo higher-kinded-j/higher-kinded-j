@@ -7,7 +7,9 @@
 // nothing to say the section is elsewhere. This map is the missing half, and the book's anchor check keeps
 // the live links honest in the other direction. It also carries a heading
 // renamed on its own page when the old id would mislead, such as one that
-// gave a time estimate.
+// gave a time estimate. And it carries a page that folded into another whose
+// headings differ: the redirect brings the old fragment to the new page, so
+// the entry is keyed by the new page with the old id.
 //
 // An entry maps an old "page.html#fragment" to its new "page.html#fragment",
 // relative to the book root. Matching is on the path suffix, so the same entry
@@ -23,6 +25,25 @@
     "effect/effect_contexts_config.html#flatmap-type-preserving-chain": "effect/effect_contexts_config.html#flatmap-another-name-for-via",
     "effect/effect_contexts_optional.html#flatmap-type-preserving-chain": "effect/effect_contexts_optional.html#flatmap-another-name-for-via",
     "effect/compiler_errors.html#5-the-error-type-is-silently-erased-across-a-chain": "effect/compiler_errors.html#5-a-step-that-fails-with-another-error-type",
+    "effect/effect_path_overview.html#core-paths": "effect/effect_path_overview.html#the-railway",
+    "effect/capabilities.html#reference": "effect/capabilities.html#capability-interfaces",
+    "effect/focus_integration.html#optics-integration": "effect/focus_integration.html#effects-with-optics",
+    "effect/capstone_focus_effect.html#capstone-effects-meet-optics": "effect/capstone_focus_effect.html#worked-example-effects-meet-optics",
+    "effect/migration_cookbook.html#migration-cookbook": "effect/migration_cookbook.html#coming-from-trycatch-optional-and-completablefuture",
+    "effect/patterns.html#patterns-and-recipes": "effect/patterns.html#effect-path-cookbook",
+    "effect/advanced_effects.html#advanced-effects": "effect/advanced_effects.html#reader-state-and-writer-paths",
+    "monads/identity.html#idpath": "monads/identity.html#the-monad-that-adds-nothing",
+    "monads/identity.html#creation": "monads/identity.html#creating-instances",
+    "monads/identity.html#core-operations": "monads/identity.html#methods",
+    "monads/identity.html#extraction": "monads/identity.html#methods",
+    "monads/identity.html#when-to-use": "monads/identity.html#when-to-use-id",
+    "monads/trampoline_monad.html#trampolinepath": "monads/trampoline_monad.html#the-same-sum-held-as-steps",
+    "monads/trampoline_monad.html#creation": "monads/trampoline_monad.html#creating-instances",
+    "monads/trampoline_monad.html#core-operations": "monads/trampoline_monad.html#methods",
+    "monads/trampoline_monad.html#stack-safe-recursion": "monads/trampoline_monad.html#the-same-sum-held-as-steps",
+    "monads/trampoline_monad.html#mutual-recursion": "monads/trampoline_monad.html#two-functions-that-call-each-other",
+    "monads/trampoline_monad.html#extraction": "monads/trampoline_monad.html#methods",
+    "monads/trampoline_monad.html#when-to-use": "monads/trampoline_monad.html#when-to-use-trampoline",
     "optics/compiler_errors.html#instanceof--names--which-carries-type-parameters-of-its-own-and-is-a-member-of-a-generic-type": "optics/optics_spec_interfaces.html#parameterised-targets",
     "transformers/common_errors.html#3-method-mapt-cannot-be-applied-on-statet": "transformers/statet_transformer.html#transforming-the-outer-monad-with-mapt",
     "transformers/common_errors.html#4-the-phantom-l-on-eithertfromeither--eitherright": "transformers/common_errors.html#3-the-phantom-l-on-eithertfromeither--eitherright",

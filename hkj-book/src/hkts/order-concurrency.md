@@ -388,7 +388,7 @@ VResultPath<MyDomainError, List<Result>> all =
 - [VTaskPath](../effect/path_vtask.md) - Virtual thread effect type
 - [Structured Concurrency](../monads/vtask_scope.md) - The Scope substrate beneath `firstSuccess`
 - [Resource Management](../monads/vtask_resource.md) - Resource patterns
-- [Effect Path Overview](../effect/effect_path_overview.md) - The railway model
+- [The Railway](../effect/effect_path_overview.md) - The railway model
 ~~~
 
 ---

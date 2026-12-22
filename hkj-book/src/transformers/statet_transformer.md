@@ -386,7 +386,7 @@ If your stateful computation does not need to combine with another effect, use `
 ---
 
 ~~~admonish tip title="See Also"
-- [WithStatePath / Advanced Effects](../effect/advanced_effects.md) - The Path-API equivalent
+- [WithStatePath](../effect/advanced_effects.md) - The Path-API equivalent
 - [MonadState](mtl_state.md) - The MTL capability for stack-independent code
 - [Stack Archetypes](archetypes.md) - The Workflow Stack archetype maps to `StateT`/`WithStatePath`
 - [Migration Cookbook](migration_cookbook.md) - Side-by-side translations

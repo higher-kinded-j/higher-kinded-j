@@ -107,6 +107,7 @@ Same semantics. Vastly different ergonomics.
 - **Transformers at a Glance** – A one-page reference card listing every transformer, its factory methods, key operations, the equivalent Effect Path type, and the matching MTL capability.
 - **Migration Cookbook** – Pattern-by-pattern translations from imperative Java (and from the Effect Path API) into raw transformers. Recipes for nested `thenCompose`, manual config threading, manual log threading, and manual state threading.
 - **Stack Archetypes** – Seven named patterns (Service, Lookup, Validation, Context, Audit, Workflow, Safe Recursion) that cover the most common enterprise composition problems. Start here to find the right pattern for your use case.
+- **Effect Contexts**: `ErrorContext`, the Optional contexts, `ConfigContext` and `MutableContext` each put a transformer behind a Path-like API. Try one before you write a raw stack: each hands back its transformer when you need it.
 - **The Problem** – Monads don't compose naturally. A `CompletableFuture<Either<E, A>>` requires nested operations that become unwieldy. Transformers restore ergonomic composition.
 - **EitherT** – Adds typed error handling to any monad. Wrap your async operations with `EitherT` to get a single `flatMap` that handles both async sequencing and error propagation.
 - **OptionalT** – Lifts `java.util.Optional` into another monadic context. When your async operation might return nothing, OptionalT provides clean composition.
@@ -118,7 +119,7 @@ Same semantics. Vastly different ergonomics.
 - **Common Compiler Errors** – The five error messages developers hit most often when working with raw transformers, with the minimal trigger for each and the fix.
 - **Capstone: A Multi-Capability Workflow** – A complete order-processing example that combines typed errors, configuration, audit, and async execution. Three side-by-side versions (imperative, MTL polymorphic, Effect Path) make the trade-offs concrete.
 
-See also [Capstone: Effects Meet Optics](../effect/capstone_focus_effect.md) for a complete example combining effect paths with optics in a single pipeline.
+See also [Worked Example: Effects Meet Optics](../effect/capstone_focus_effect.md) for a complete example combining effect paths with optics in a single pipeline.
 ~~~
 
 ---
@@ -130,20 +131,21 @@ See also [Capstone: Effects Meet Optics](../effect/capstone_focus_effect.md) for
 3. [Transformers at a Glance](transformers_at_a_glance.md) - One-page reference card
 4. [Migration Cookbook](migration_cookbook.md) - Imperative and Path translations
 5. [Stack Archetypes](archetypes.md) - Named patterns for the most common composition problems
-6. [Monad Transformers](transformers.md) - Why monads stack poorly and what transformers solve
-7. [EitherT](eithert_transformer.md) - Typed errors in any monadic context
-8. [OptionalT](optionalt_transformer.md) - Java Optional lifting
-9. [MaybeT](maybet_transformer.md) - Maybe lifting
-10. [ReaderT](readert_transformer.md) - Environment threading
-11. [StateT](statet_transformer.md) - State management in effectful computation
-12. [WriterT](writert_transformer.md) - Output accumulation and audit trails
-13. [MTL Capabilities](mtl_capabilities.md) - Stack-independent capability abstractions
+6. [Effect Contexts](../effect/effect_contexts.md) - Common transformers behind a Path-like API
+7. [Monad Transformers](transformers.md) - Why monads stack poorly and what transformers solve
+8. [EitherT](eithert_transformer.md) - Typed errors in any monadic context
+9. [OptionalT](optionalt_transformer.md) - Java Optional lifting
+10. [MaybeT](maybet_transformer.md) - Maybe lifting
+11. [ReaderT](readert_transformer.md) - Environment threading
+12. [StateT](statet_transformer.md) - State management in effectful computation
+13. [WriterT](writert_transformer.md) - Output accumulation and audit trails
+14. [MTL Capabilities](mtl_capabilities.md) - Stack-independent capability abstractions
     - [MonadReader](mtl_reader.md) - Environment access and scoped modification
     - [MonadState](mtl_state.md) - State threading and mutation
     - [MonadWriter](mtl_writer.md) - Output accumulation and log inspection
     - [Combining Capabilities](mtl_combining.md) - Multi-capability functions and concrete instances
-14. [Common Compiler Errors](common_errors.md) - The five errors developers hit most often, with the fix for each
-15. [Capstone: A Multi-Capability Workflow](transformer_capstone.md) - End-to-end example combining typed errors, config, audit, and async
+15. [Common Compiler Errors](common_errors.md) - The five errors developers hit most often, with the fix for each
+16. [Capstone: A Multi-Capability Workflow](transformer_capstone.md) - End-to-end example combining typed errors, config, audit, and async
 
 ---
 

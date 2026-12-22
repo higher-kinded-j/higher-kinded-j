@@ -35,10 +35,15 @@ Delete this section if the pull request changes neither the book nor a rule, ref
 - [ ] Each new rule or refusal is where the chapter's guide says it lives; a generated page, such as Compiler Messages, is regenerated rather than edited
 - [ ] The readability counts this lowered are quoted here, and so is whether a war story or dialogue was used and why, or why a candidate site went without
 
+## Next issue
+
+<!-- Optional. If you would like another issue after this one, name an area that interests you, such as Effect Paths, optics, mapping, Spring, the book or performance. We suggest a next issue when we review, and this lets us choose one in that area. Or say if you would rather stay on the same rung. Delete this section if you would rather not say. See https://github.com/higher-kinded-j/higher-kinded-j/blob/main/CONTRIBUTING.md#tell-us-what-interests-you -->
+
 ## Checklist
 
-- [ ] `./gradlew build` passes locally; it runs the tests, the coverage checks and Spotless
-- [ ] `./gradlew spotlessCheck` passes, after `./gradlew spotlessApply` or through the pre-push hook (see [Coding Style](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/CONTRIBUTING.md#coding-style))
+- [ ] I claimed the issue before I started, with a comment or by ticking the fix box on my own report, or there is no issue (see [Claiming an Issue](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/CONTRIBUTING.md#claiming-an-issue))
+- [ ] `./gradlew build javadoc` passes locally; it runs the tests, the coverage minimums, Spotless and the Javadoc. Run `./gradlew spotlessApply` first, or use the pre-push hook (see [Coding Style](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/CONTRIBUTING.md#coding-style))
+- [ ] `node .github/scripts/british-spelling-check.cjs` passes
 - [ ] New code follows its siblings (see [Matching the Code Around It](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/CONTRIBUTING.md#matching-the-code-around-it))
 - [ ] I have added tests that prove my fix is effective or that my feature works
 - [ ] The Javadoc, README, book and [Claude Code skills](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/CONTRIBUTING.md#the-claude-code-skills) that describe what I changed now match it

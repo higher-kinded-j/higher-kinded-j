@@ -1,4 +1,4 @@
-# Optics Integration
+# Effects with Optics
 
 ## _Focus-Effect Integration · Bridging Structural Navigation and Effect Composition_
 
@@ -15,12 +15,12 @@ But like the subtle knife, the bridge API lets you cut cleanly between them.
 When you hold structured data and need the railway semantics of effects, the `toXxxPath` methods open a window from optics into effects. When you're deep in an effect pipeline and need to navigate the contained structure, `focus()` opens a window back. The passage is seamless. The types guide you. Each world remains itself, but now they connect.
 
 ~~~admonish info title="In this section"
-The **Optics Integration** sub-chapter shows how the Effect Path API and the [Optics chapter](../optics/ch_intro.md) compose:
+These two pages show how the Effect Path API and the [Optics chapter](../optics/ch_intro.md) compose:
 
 - **This page** - the bridge API: `toMaybePath()`, `toEitherPath()`, `focus()`, and the conversion mechanics between FocusPath / AffinePath / TraversalPath and the Effect Path types.
-- **[Capstone: Effects Meet Optics](capstone_focus_effect.md)** - a complete worked example replacing 30 lines of defensive Java with a single optics-and-effects pipeline.
+- **[Worked Example: Effects Meet Optics](capstone_focus_effect.md)** - 30 lines of defensive Java replaced by a single optics-and-effects pipeline.
 
-Assumes you've read the [Focus DSL](../optics/focus_dsl.md) and the basic Effect Path types from Core Paths.
+Assumes you've read the [Focus DSL](../optics/focus_dsl.md) and the Effect chapter's read-in-order pages, from [The Railway](effect_path_overview.md) on.
 ~~~
 
 ~~~admonish info title="What You'll Learn"
@@ -380,13 +380,13 @@ Practise Focus-Effect bridging in [Tutorial 14: Focus-Effect Bridge](https://git
 ~~~
 
 ~~~admonish tip title="See Also"
-- [Capstone: Effects Meet Optics](capstone_focus_effect.md) - Complete before/after example combining both domains
+- [Worked Example: Effects Meet Optics](capstone_focus_effect.md) - Complete before/after example combining both domains
 - [Focus DSL](../optics/focus_dsl.md) - Complete guide to Focus paths
-- [Effect Path Overview](effect_path_overview.md) - Railway model and effect basics
+- [The Railway](effect_path_overview.md) - Railway model and effect basics
 - [Capability Interfaces](capabilities.md) - Type class foundations
 ~~~
 
 ---
 
-**Previous:** [ForPath Examples](forpath_examples.md)
-**Next:** [Capstone: Effects Meet Optics](capstone_focus_effect.md)
+**Previous:** [Cookbook](patterns.md)
+**Next:** [Worked Example: Effects Meet Optics](capstone_focus_effect.md)

@@ -37,9 +37,8 @@ import org.jspecify.annotations.Nullable;
  * implementation that forgot to be a {@code MaybeKind} would be a compile error rather than a
  * latent failure.
  *
- * @param <T> the type of the value held by this {@code Maybe} instance. This type parameter itself
- *     can be nullable if {@code T} represents a type that can be null, but a {@link Just} instance
- *     will always wrap a non-null value.
+ * @param <T> the type of the value held by this {@code Maybe} instance. A {@link Just} always holds
+ *     a non-null value.
  */
 public sealed interface Maybe<T> extends MaybeKind<T> permits Just, Nothing {
 
@@ -144,11 +143,15 @@ public sealed interface Maybe<T> extends MaybeKind<T> permits Just, Nothing {
 
   /**
    * Returns the value if present (i.e., this is a {@link Just}), otherwise returns {@code other}.
-   * The {@code other} parameter must not be {@code null}.
    *
-   * @param other the non-null value to be returned if there is no value present.
-   * @return the value, if present, otherwise {@code other}. The result is guaranteed to be
-   *     non-null.
+   * <p>A {@code null} is not a fallback: {@code orElse(null)} throws. To leave the {@code Maybe}
+   * for code that takes {@code null}, use {@link #fold(Supplier, Function)}, as in {@code
+   * maybe.<@Nullable String>fold(() -> null, value -> value)}.
+   *
+   * @param other the non-null value to be returned if there is no value present. Checked even when
+   *     this is a {@link Just}, so a null fails in both cases.
+   * @return the value, if present, otherwise {@code other}. Never null.
+   * @throws NullPointerException if {@code other} is null.
    */
   T orElse(T other);
 

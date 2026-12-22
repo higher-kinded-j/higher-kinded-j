@@ -1,4 +1,4 @@
-# Patterns and Recipes
+# Effect Path Cookbook
 
 > *"When the going gets weird, the weird turn professional."*
 >
@@ -818,7 +818,7 @@ When the going gets weird (and it will), these patterns are your professional
 toolkit. They won't make the weirdness go away, but they'll help you handle
 it with composure.
 
-Continue to [Advanced Effects](advanced_effects.md) for Reader, State, and
+Continue to [Reader, State and Writer Paths](advanced_effects.md) for Reader, State, and
 Writer patterns.
 
 ~~~admonish tip title="See Also"
@@ -829,5 +829,5 @@ Writer patterns.
 
 ---
 
-**Previous:** [Effect Handler Reference](effect_handlers.md)
-**Next:** [Resilience Patterns](../resilience/ch_intro.md)
+**Previous:** [Coming from try/catch, Optional and CompletableFuture](migration_cookbook.md)
+**Next:** [Effects with Optics](focus_integration.md)

@@ -123,5 +123,5 @@ String message = tryValue.fold(
 
 ---
 
-**Previous:** [EitherPath](path_either.md)
-**Next:** [ValidationPath](path_validation.md)
+**Previous:** [MaybePath](path_maybe.md)
+**Next:** [EitherOrBothPath](path_either_or_both.md)

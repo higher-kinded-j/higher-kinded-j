@@ -27,18 +27,21 @@ import org.higherkindedj.spring.client.OnStatuses;
  * method, which counts what the copy writes. {@link Restating} decides the same for a type javac
  * could not resolve.
  *
- * <p>The decision is read from four things: whether the package the client is generated in can
- * write the annotation, as {@link AnnotationSpecs#writabilityIn} reads it; whether the processor
- * reads the annotation's type in place of copying it, or has no use for a copy where it would go;
- * whether Spring could read it; and whether the declaration carrying it, its writer, was read from
- * source or from a class file, as {@link ClassFiles#readFrom} says. A later round can resolve only
- * what source names, and javac reports in source a name it could not resolve.
+ * <p>A type javac hides comes first: an annotation that is one, or names one, refuses the client
+ * whatever else is true of it, as {@link HiddenTypes} says. Otherwise the decision is read from
+ * four things: whether the package the client is generated in can write the annotation, as {@link
+ * AnnotationSpecs#writabilityIn} reads it; whether the processor reads the annotation's type in
+ * place of copying it, or has no use for a copy where it would go; whether Spring could read it;
+ * and whether the declaration carrying it, its writer, was read from source or from a class file,
+ * as {@link ClassFiles#readFrom} says. A later round can resolve only what source names, and javac
+ * reports in source a name it could not resolve.
  *
  * @param targetPackage the package the client is generated in
  * @param elements the round's element utilities
  * @param types the round's type utilities
+ * @param hidden the types javac hides though a round has brought them
  */
-record Copying(String targetPackage, Elements elements, Types types) {
+record Copying(String targetPackage, Elements elements, Types types, HiddenTypes hidden) {
 
   private static final LeaveOff LEAVE_OFF = new LeaveOff();
 
@@ -60,7 +63,7 @@ record Copying(String targetPackage, Elements elements, Types types) {
   }
 
   /** What the generated client does with one annotation. */
-  sealed interface Decision permits Copy, LeaveOff, Refuse, Await {}
+  sealed interface Decision permits Copy, LeaveOff, Refuse, Await, Hidden {}
 
   /**
    * The annotation is written as it stands. Where a part of it is deprecated, the copy draws a
@@ -101,13 +104,35 @@ record Copying(String targetPackage, Elements elements, Types types) {
   record Await(String name, boolean classValue) implements Decision {}
 
   /**
+   * The client is refused: {@code annotation}, as a refusal names it, is, or names, {@code name},
+   * which javac hides though a round brought {@code written}, the top-level type a processor wrote
+   * that it belongs to, as {@link HiddenTypes} says. No round shows what a copy has to be checked
+   * against: the members, retention and target of an annotation type, or the supertypes of a class
+   * a value names.
+   */
+  record Hidden(TypeElement written, String name, String annotation) implements Decision {}
+
+  /** The refusal of an annotation that is, or names, a type javac hides, if it is one. */
+  private Optional<Hidden> hides(AnnotationMirror annotation) {
+    return hidden
+        .hiddenIn(annotation)
+        .map(
+            found ->
+                new Hidden(
+                    found.written(),
+                    found.type().asElement().toString(),
+                    "@" + annotation.getAnnotationType()));
+  }
+
+  /**
    * What the generated client does with {@code annotation}, which {@code writer} carries and whose
    * copy would be written at {@code place}. In order: one whose reading stops, in source, at
    * something javac could not resolve, or at another version of a type, waits, whatever else is
    * true of it; one the processor reads in place of copying is left off; one the package can write
    * is copied; and one it cannot is refused where Spring could read it, and otherwise left off. The
    * reading stops at the first part it cannot write, in the order {@link
-   * AnnotationSpecs#writabilityIn} reads them.
+   * AnnotationSpecs#writabilityIn} reads them. Before any of that, one that is a type javac hides,
+   * or names one in a value it sets, is refused, whether source or a class file carries it.
    *
    * <p>A type missing from the classpath, or another version of one, is the processor's to refuse
    * only where a class file names it. So is a {@code @Target} constant this JDK lacks, which javac
@@ -120,6 +145,10 @@ record Copying(String targetPackage, Elements elements, Types types) {
    * @return the decision
    */
   Decision decide(AnnotationMirror annotation, AnnotationSpecs.Place place, Element writer) {
+    Optional<Hidden> hides = hides(annotation);
+    if (hides.isPresent()) {
+      return hides.get();
+    }
     AnnotationSpecs.Writability writability =
         AnnotationSpecs.writabilityIn(annotation, place, targetPackage, elements, types);
     boolean fromSource = !classFiles().readFrom(writer);
@@ -152,9 +181,9 @@ record Copying(String targetPackage, Elements elements, Types types) {
    * suppression, a {@code @SuppressWarnings} it already carries, takes the categories in, since a
    * declaration can carry only one.
    *
-   * <p>One the client leaves off is not written. One it refuses or waits for is never met here,
-   * since nothing is generated for that client this round; met, it stops the client with an
-   * internal error in place of a copy that would change the request.
+   * <p>One the client leaves off is not written. One it refuses or waits for, or one javac hides,
+   * is never met here, since nothing is generated for that client this round; met, it stops the
+   * client with an internal error in place of a copy that would change the request.
    */
   List<AnnotationSpec> copiesOf(
       List<Carried> carried,
@@ -169,7 +198,7 @@ record Copying(String targetPackage, Elements elements, Types types) {
                     switch (decide(one.annotation(), place, one.writer())) {
                       case Copy decision -> Stream.of(new Copied(one.annotation(), decision));
                       case LeaveOff _ -> Stream.empty();
-                      case Refuse _, Await _ ->
+                      case Refuse _, Await _, Hidden _ ->
                           throw new IllegalStateException(
                               "@"
                                   + one.annotation().getAnnotationType()

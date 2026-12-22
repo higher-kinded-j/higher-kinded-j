@@ -69,7 +69,7 @@ import org.jspecify.annotations.Nullable;
  * <h2>Creating TryPath instances</h2>
  *
  * <pre>{@code
- * TryPath<String> fromSupplier = Path.tryOf(() -> Files.readString(path));
+ * TryPath<Integer> fromSupplier = Path.tryOf(() -> Integer.parseInt("42"));
  * TryPath<Integer> success = Path.success(42);
  * TryPath<Integer> failure = Path.failure(new IOException("Not found"));
  * TryPath<Config> fromTry = Path.tryPath(someTry);
@@ -78,7 +78,7 @@ import org.jspecify.annotations.Nullable;
  * <h2>Creating IOPath instances</h2>
  *
  * <pre>{@code
- * IOPath<String> deferred = Path.io(() -> Files.readString(path));
+ * IOPath<String> deferred = Path.ioCallable(() -> Files.readString(path));
  * IOPath<Unit> action = Path.ioRunnable(() -> System.out.println("Hello"));
  * IOPath<Integer> pure = Path.ioPure(42);
  * IOPath<Config> fromIO = Path.ioPath(someIO);
