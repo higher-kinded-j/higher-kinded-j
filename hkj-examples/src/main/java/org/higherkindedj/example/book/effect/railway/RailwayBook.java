@@ -93,7 +93,7 @@ public final class RailwayBook {
     return quote(courier, order).getOrElse(STANDARD_DELIVERY);
   }
 
-  // Try.attempt runs a call that may throw, and holds what it threw as a failure
+  // Try.attempt runs a call that may throw, and holds any exception it threw as a failure
   static TryPath<BigDecimal> quote(Courier courier, Order order) {
     return Path.tryPath(Try.attempt(() -> courier.quote(order)));
   }
@@ -165,11 +165,14 @@ public final class RailwayBook {
     System.out.println(noGoods);
 
     // ANCHOR: via
-    Either<OrderError, Order> open = find(orders, PLACED).via(RailwayBook::requireNotShipped).run();
-    Either<OrderError, Order> closed =
-        find(orders, SHIPPED).via(RailwayBook::requireNotShipped).run();
+    Either<OrderError, OrderStatus> open =
+        find(orders, PLACED).via(RailwayBook::requireNotShipped).map(Order::status).run();
+    // Right(NEW)
+    Either<OrderError, OrderStatus> closed =
+        find(orders, SHIPPED).via(RailwayBook::requireNotShipped).map(Order::status).run();
     // Left(AlreadyShipped[orderId=00000000-0000-0000-0000-000000000002])
     // ANCHOR_END: via
+    System.out.println(open);
     System.out.println(closed);
 
     // ANCHOR: recover
@@ -200,6 +203,7 @@ public final class RailwayBook {
 
     // run() gives the plain value the Path holds, to return or to switch over
     Either<OrderError, Bill> either = path.run();
+    // Right(Bill[orderId=00000000-0000-0000-0000-000000000001, goods=40.00, delivery=3.50])
 
     // fold gives one value from whichever track the Path is on, failure first
     String line = path.fold(error -> "no bill: " + error, made -> "delivery " + made.delivery());
@@ -209,6 +213,7 @@ public final class RailwayBook {
     BigDecimal charge = quote(down, order).getOrElse(STANDARD_DELIVERY);
     // 4.99
     // ANCHOR_END: leaving
+    System.out.println(either);
     System.out.println(line);
     System.out.println(charge);
 
@@ -220,9 +225,5 @@ public final class RailwayBook {
     // Success(3.50)
     // ANCHOR_END: deferred
     System.out.println(asked);
-
-    if (open.isRight() && either.isRight()) {
-      System.out.println("done");
-    }
   }
 }
