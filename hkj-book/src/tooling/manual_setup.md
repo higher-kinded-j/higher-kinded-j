@@ -164,6 +164,7 @@ Where a class file Gradle reads names a type another processor writes, javac sho
 |---|---|
 | `@GenerateLenses`, `@GenerateFocus`, `@GenerateTraversals`, `@GenerateGetters`, `@GenerateSetters` or `@GenerateFolds`, on a record | generates what a clean build does, from its components |
 | The same, on a record with a type parameter its components name, or that a record the same generator reads in that round names with type arguments | refuses it, `the … class of '…' cannot be generated in this compilation`, as its type parameters cannot be read |
+| `@GenerateFolds`, on a record with a component of such a type | folds the component as one value, as a clean build does. Where the type is an `Iterable`, which a clean build folds element by element, the generated `Folds` class does not compile, at a call to `notIterable` |
 | `@GeneratePrisms`, on a sealed interface or an enum | refuses it the same way, as its type parameters or constants cannot be read |
 | `@GenerateFocus`, on a record a navigator steps into | navigates into it as a clean build does, but for a record whose type parameter leaves no trace |
 | An optics annotation on a type nested in it | generates or refuses as on a type of its own, where a record component names the nested type: one of the type it is nested in, of a record the generator meets, or of another type nested there that one of these names. Where none does, generates nothing, with no message |
