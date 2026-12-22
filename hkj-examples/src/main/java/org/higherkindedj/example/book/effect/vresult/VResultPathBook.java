@@ -44,24 +44,24 @@ public final class VResultPathBook {
   // ANCHOR: pay
   static VResultPath<OrderError, PaymentReceipt> pay(
       JpaOrders orders, PaymentGateway gateway, CircuitBreaker breaker, Duration limit, UUID id) {
-    return open(orders, id).via(order -> charge(gateway, breaker, limit, order));
+    return payable(orders, id).via(order -> charge(gateway, breaker, limit, order));
   }
 
-  // The charge is guarded, and never retried: a second attempt could take the money twice
+  // The charge is guarded, and never retried: a call that threw may still have taken the money
   static VResultPath<OrderError, PaymentReceipt> charge(
       PaymentGateway gateway, CircuitBreaker breaker, Duration limit, Order order) {
     return Path.<GatewayDeclined, PaymentReceipt>vresultDefer(
             () -> gateway.charge(order, total(order)))
         .mapError(refused -> CheckoutError.paymentDeclined(order.id(), refused.code()))
-        .withCircuitBreaker(breaker, open -> CheckoutError.paymentUnavailable(order.id()))
+        .withCircuitBreaker(breaker, rejected -> CheckoutError.paymentUnavailable(order.id()))
         .withTimeout(limit, () -> CheckoutError.paymentUnavailable(order.id()));
   }
 
   // ANCHOR_END: pay
 
-  // ANCHOR: open
+  // ANCHOR: payable
   // An order that exists and has not shipped, looked up when the path is run
-  static VResultPath<OrderError, Order> open(JpaOrders orders, UUID id) {
+  static VResultPath<OrderError, Order> payable(JpaOrders orders, UUID id) {
     return Path.vresultDefer(
         () ->
             Path.maybe(orders.findById(id))
@@ -70,7 +70,7 @@ public final class VResultPathBook {
                 .run());
   }
 
-  // ANCHOR_END: open
+  // ANCHOR_END: payable
 
   static EitherPath<OrderError, Order> requireNotShipped(Order order) {
     return order.status() == OrderStatus.SHIPPED
@@ -104,18 +104,19 @@ public final class VResultPathBook {
     PaymentGateway gateway = StubGateway.accepting();
     PaymentGateway refusing = StubGateway.declining("insufficient_funds");
     Duration limit = Duration.ofSeconds(2);
+    CircuitBreaker breaker = CircuitBreaker.withDefaults();
 
     // ANCHOR: outcomes
     Either<OrderError, PaymentReceipt> paid =
-        pay(orders, gateway, CircuitBreaker.withDefaults(), limit, PLACED).unsafeRun();
+        pay(orders, gateway, breaker, limit, PLACED).unsafeRun();
     // Right(PaymentReceipt[orderId=00000000-0000-0000-0000-000000000001, amount=40.00,
     //   reference=ch_00000000])
     Either<OrderError, PaymentReceipt> declined =
-        pay(orders, refusing, CircuitBreaker.withDefaults(), limit, PLACED).unsafeRun();
+        pay(orders, refusing, breaker, limit, PLACED).unsafeRun();
     // Left(PaymentDeclined[orderId=00000000-0000-0000-0000-000000000001,
     //   code=insufficient_funds])
     Either<OrderError, PaymentReceipt> shipped =
-        pay(orders, gateway, CircuitBreaker.withDefaults(), limit, SHIPPED).unsafeRun();
+        pay(orders, gateway, breaker, limit, SHIPPED).unsafeRun();
     // Left(AlreadyShipped[orderId=00000000-0000-0000-0000-000000000002])
     // ANCHOR_END: outcomes
     System.out.println(paid);
