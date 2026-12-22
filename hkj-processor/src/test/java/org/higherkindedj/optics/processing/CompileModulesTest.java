@@ -82,6 +82,14 @@ class CompileModulesTest {
         .hasMessageContaining("at jdk.compiler/com.sun.tools.javac.");
   }
 
+  @Test
+  @DisplayName("writes each source at the path its package gives it")
+  void writesEachSourceUnderItsPackage() throws IOException {
+    GeneratorTestHelper.compileModules(tmp, List.of(new LensProcessor()), MODULES);
+
+    assertThat(tmp.resolve("src/shapes/com/example/Spot.java")).exists();
+  }
+
   /** Links {@code link} to {@code target}, skipping the test where the system refuses. */
   private static Path link(Path link, Path target) throws IOException {
     try {

@@ -1708,9 +1708,8 @@ class MappingProcessorClasspathTest {
       List<Path> files = new ArrayList<>();
       files.add(write(src, "module-info.java", "module " + module + " {}\n"));
       for (JavaFileObject source : sources) {
-        // JavaFileObjects.forSourceString names the file /com/upstream/Upstream.java.
-        files.add(
-            write(src, source.getName().substring(1), source.getCharContent(true).toString()));
+        // JavaFileObjects.forSourceString names the file com/upstream/Upstream.java.
+        files.add(write(src, source.getName(), source.getCharContent(true).toString()));
       }
       List<File> classpath = new ArrayList<>(classpathWith());
       classDirs.forEach(dir -> classpath.add(dir.toFile()));

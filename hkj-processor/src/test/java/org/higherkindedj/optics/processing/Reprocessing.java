@@ -172,18 +172,14 @@ final class Reprocessing {
         sources.stream()
             .filter(source -> !recompiled.contains(source))
             .filter(
-                source ->
-                    clean
-                        .aggregated()
-                        .contains(
-                            typeOf(source.getName().replaceFirst("^/", "")).replace('/', '.')))
+                source -> clean.aggregated().contains(typeOf(source.getName()).replace('/', '.')))
             .filter(source -> source.getName().endsWith("/package-info.java"))
             .toList();
     // A recompiled type's class files go as its generated ones do, and it is not handed over.
     // Each source is named with '/', as each generated one is.
     Set<String> recompiledSources =
         Stream.concat(recompiled.stream(), packageInfos.stream())
-            .map(source -> source.getName().replaceFirst("^/", ""))
+            .map(JavaFileObject::getName)
             .collect(Collectors.toSet());
     Set<String> removed = new TreeSet<>(clean.run().generated().keySet());
     removed.addAll(recompiledSources);
@@ -360,9 +356,9 @@ final class Reprocessing {
       throws IOException {
     List<Path> files = new ArrayList<>();
     for (JavaFileObject source : sources) {
-      // JavaFileObjects.forSourceString names the file /com/example/Contact.java, or Contact.java
-      // in the unnamed package.
-      Path file = src.resolve(source.getName().replaceFirst("^/", ""));
+      // JavaFileObjects.forSourceString names the file com/example/Contact.java, or Contact.java in
+      // the unnamed package.
+      Path file = src.resolve(source.getName());
       Files.createDirectories(file.getParent());
       files.add(Files.writeString(file, source.getCharContent(true)));
     }

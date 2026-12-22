@@ -416,9 +416,8 @@ public final class GeneratorTestHelper {
                   + module.getKey()
                   + (exported.isEmpty() ? " {}\n" : " {\n" + exported + "}\n")));
       for (final JavaFileObject source : module.getValue()) {
-        // JavaFileObjects.forSourceString names the file /com/example/Contact.java.
-        files.add(
-            write(root, source.getName().substring(1), source.getCharContent(true).toString()));
+        // JavaFileObjects.forSourceString names the file com/example/Contact.java.
+        files.add(write(root, source.getName(), source.getCharContent(true).toString()));
       }
     }
     final JavaCompiler javac = ToolProvider.getSystemJavaCompiler();
