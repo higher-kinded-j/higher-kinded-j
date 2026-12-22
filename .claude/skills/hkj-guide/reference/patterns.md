@@ -123,15 +123,16 @@ Acquire, use, release. Cleanup runs via `guarantee` regardless of outcome.
 
 ```java
 public IOPath<Result> withConnection(Function<Connection, Result> action) {
-    return Path.io(() -> dataSource.getConnection())
+    return Path.ioCallable(() -> dataSource.getConnection())
         .via(conn -> Path.io(() -> action.apply(conn))
             .guarantee(() -> { try { conn.close(); } catch (SQLException e) { log.warn("Close failed", e); } }));
 }
 ```
 
-`Path.io` takes a `Supplier`, so an acquire that throws a *checked* exception (`getConnection()`
-does) must be wrapped by you. `IOPath.bracket` / `IOPath.withResource` are the same shape with the
-release built in.
+`getConnection()` throws a *checked* exception, so the acquire is a `Path.ioCallable`, which takes a
+`Callable`; `Path.io` takes a `Supplier`, which cannot throw one. `IOPath.bracket` /
+`IOPath.withResource` are the same shape with the release built in, but their acquire is a
+`Supplier` too, so there a checked exception must be wrapped by you.
 
 ### Composing Deferred Pipelines
 
