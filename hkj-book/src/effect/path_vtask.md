@@ -9,8 +9,8 @@ _Blocking work that waits to be run, and runs side by side on virtual threads._
 |---|---|
 | **Holds** | a `VTask<A>`: a description of work that may block, which gives a value or throws |
 | **Replaces** | an `ExecutorService`, the `Future`s it hands back, and the `try`/`catch` around each `get()` |
-| **Fails with** | the exception the work threw, a checked one included |
-| **Runs when** | a run method is called, and again for each call; joined tasks run on virtual threads at the same time: see [When Does It Run, and Where?](path_types.md#when-does-it-run) |
+| **Fails with** | the exception the work threw, a checked one included; an `Error` is thrown on, not held |
+| **Runs when** | a run method is called, and again for each call: `runSafe()` and `unsafeRun()` on the calling thread, joined tasks on virtual threads at the same time; see [When Does It Run, and Where?](path_types.md#when-does-it-run) |
 | **Type page** | [VTask](../monads/vtask_monad.md) |
 | **Choose it when** | the work blocks on I/O and parts of it can run at the same time; for a typed error on the same work choose [VResultPath](path_vresult.md), and [Path Types Overview](path_types.md) compares the rest |
 ~~~
@@ -52,21 +52,23 @@ The order service prices an order in euros. It needs two answers from other syst
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/vtask/VTaskPathBook.java:price}}
 ```
 
-`Path.vtask` puts each call on a `VTaskPath` without making it. `parZipWith` joins the two: when the path is run, each call gets a virtual thread of its own, and the function is given both answers. The price takes as long as the slower service, not the two added together. `VTaskPathBookTest` holds this with two services that each wait for the other to have been asked.
+`Path.vtask` takes a `Callable`, so the call it wraps may throw a checked exception, and it puts the call on a `VTaskPath` without making it. `parZipWith` joins the two: when the path is run, the calls are made at the same time, each on a virtual thread, and the function is given both answers. The price takes as long as the slower service, not the two added together. `VTaskPathBookTest` holds this with two services that each wait for the other to have been asked. `ForPath.par`, on the page before this one, is the same join written as a comprehension.
 
-`runSafe()` runs the path and holds the result as a `Try`. Here `rates` answers 1.17, `down` is a rate service that cannot be reached, and the courier quotes 3.50 for an order worth 40.00:
+`runSafe()` runs the path and holds the result as a `Try`: a `Success` with the value, or a `Failure` with the exception. Here `rates` answers 1.17, `down` is a rate service that cannot be reached, and the courier quotes 3.50 for an order worth 40.00:
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/vtask/VTaskPathBook.java:outcomes}}
 ```
 
-The second run failed with the exception the rate service threw. The third is the same step with two guards:
+The second run failed with the exception the rate service threw. `unsafeRun()` runs a path too, and gives the value itself or throws. It declares no checked exception, so for this `IOException` it throws a `VTaskExecutionException` with the original as its cause.
+
+The third run is the same step with two guards:
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/vtask/VTaskPathBook.java:guarded}}
 ```
 
-`handleError` gives the stored rate in place of a failure, so a rate service that is down no longer fails the price. `withTimeout` gives the courier a limit. A courier that does not answer in time fails the path with a `TimeoutException`:
+`handleError` gives the stored rate in place of a failure, so a rate service that is down no longer fails the price. `withTimeout` gives the courier a limit. A courier that does not answer in time fails the path with a `TimeoutException`. Here `stalled` is a courier that never answers:
 
 ```java
 {{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/vtask/VTaskPathBookTest.java:time_limit}}
@@ -77,7 +79,7 @@ The second run failed with the exception the rate service threw. The third is th
 ~~~
 
 ~~~admonish tip title="At the Spring boundary"
-With the [Spring Boot starter](../spring/spring_boot_integration.md), a controller method returns the `VTaskPath` as it is. The starter runs it on a virtual thread and writes the value as the response body; a failure becomes an error response, and a timeout an HTTP 504.
+With the [Spring Boot starter](../spring/spring_boot_integration.md), a controller method returns the `VTaskPath` as it is. The starter runs it on a virtual thread and writes the value as the response body. A failure becomes an error response, HTTP 500 unless configured or the exception declares a status, and a path's own `TimeoutException` is such a failure. The starter's separate limit on the whole request, 30 seconds by default, answers HTTP 504.
 ~~~
 
 ~~~admonish tip title="You can ship now"
@@ -101,7 +103,7 @@ The rate service throws an `IOException`. One caller runs the path with `runSafe
 ~~~
 
 ~~~admonish success title="Answer and why" collapsible=true id="check-vtaskpath-run-methods-answer"
-**`runSafe()` gives a `Failure` holding the `IOException`. `unsafeRun()` throws a `VTaskExecutionException` with the `IOException` as its cause.** `unsafeRun()` declares no checked exception, so it has to wrap one; a `RuntimeException` it throws as it is. `runSafe()` wraps nothing. `VTaskPathBookTest` holds both. Where this lives: [Running tasks](#running-tasks).
+**`runSafe()` gives a `Failure` holding the `IOException`. `unsafeRun()` throws a `VTaskExecutionException` with the `IOException` as its cause.** `unsafeRun()` has to wrap a checked exception, and throws a `RuntimeException` as it is. `runSafe()` wraps nothing. `VTaskPathBookTest` holds both. Where this lives: [Running tasks](#running-tasks).
 
 ```java
 {{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/vtask/VTaskPathBookTest.java:run_methods}}
@@ -114,7 +116,8 @@ The rate service throws an `IOException`. One caller runs the path with `runSafe
 |---|---|---|
 | `Path.vtask`, `Path.vtaskPure`, `Path.vtaskFail`, `Path.vtaskExec`, `Path.vtaskPath` | make a `VTaskPath` from a call, a value, a failure, a `Runnable` or a `VTask` | [Creation](#creation) |
 | `map`, `via`, `then`, `peek` | change the value, chain a step, run one after another, look at the value | [Core operations](#core-operations) |
-| `parZipWith`, `zipWith` | run two paths at the same time and join their results | [In use](#in-use) |
+| `parZipWith` | run two paths at the same time and join their results | [In use](#in-use) |
+| `zipWith`, `zipWith3`, `race` | join two or three paths at the same time, or keep the first to succeed | [Par, Scope and Resource](#parallel-execution-with-par) |
 | `runSafe`, `unsafeRun`, `runAsync` | run the path | [Running tasks](#running-tasks) |
 | `handleError`, `handleErrorWith` | give a value, or another path, in place of a failure | [Error handling](#error-handling) |
 | `withTimeout`, `timeout`, `detachOnCancel` | limit how long the work may take | [Timeouts](#timeouts) |
@@ -156,7 +159,7 @@ so you can spawn millions without exhausting resources.
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/vtask/VTaskPathBook.java:running}}
 ```
 
-~~~admonish note title="Execution Guidance"
+~~~admonish note title="Which run method"
 Prefer `runSafe()` for most use cases. It captures failures in a `Try`,
 maintaining functional error handling throughout your codebase. Use `unsafeRun()`
 at system boundaries where you need to interact with exception-based APIs.
@@ -181,6 +184,8 @@ Neither sees an interrupt, so a cancelled request stays cancelled, as [An interr
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/vtask/VTaskPathBook.java:converting}}
 ```
 
+A failure that reaches `unsafeRun()` on the `IOPath` from `toIOPath()` arrives as `unsafeRun()` throws it: a checked exception is wrapped in a `VTaskExecutionException`.
+
 ## VTaskPath vs IOPath {#vtaskpath-vs-iopath}
 
 | Aspect | VTaskPath | IOPath |
@@ -204,7 +209,7 @@ Neither sees an interrupt, so a cancelled request stays cancelled, as [An interr
 
 ## Par, Scope and Resource {#parallel-execution-with-par}
 
-`parZipWith` and `zipWith` are built on `Par`, which works on a plain `VTask`. When two paths are not enough, take the task out with `run()`, use the tool that fits, and put the result back with `Path.vtaskPath`:
+`parZipWith` and `zipWith` are built on `Par`, which works on a plain `VTask`. On the path itself, `zipWith` does what `parZipWith` does, `zipWith3` joins three paths, and `race` keeps the first to succeed. For a list of tasks, or a group that needs more control, take the task out with `run()`, use the tool that fits, and put the result back with `Path.vtaskPath`:
 
 - [Running tasks at the same time](../monads/vtask_monad.md#parallel-composition-with-par): `Par.zip`, `map2`, `all`, `traverse` and `race`, for a list of tasks or the first to succeed.
 - [Structured Concurrency](../monads/vtask_scope.md): `Scope`, for a group of tasks with one time limit, or one that keeps every error.
@@ -215,7 +220,7 @@ Neither sees an interrupt, so a cancelled request stays cancelled, as [An interr
 
 ### Timeouts {#timeouts}
 
-`timeout(duration)` fails the path with a `TimeoutException` when the work takes longer, as [In use](#in-use) shows. `withTimeout(duration)` is the same operation under the family-wide `with*` name, so resilience chains read uniformly across `IOPath`, `VTaskPath`, and `VResultPath`. Each combinator wraps everything chained before it, so chain them innermost first, as [The Correct Order](../resilience/combined.md#the-correct-order) explains. The breaker comes first and the timeout last:
+`timeout(duration)` fails the path with a `TimeoutException` when the work takes longer, as [In use](#in-use) shows. A `handleError` after it sees that exception like any other failure. Inside `parZipWith`, "the caller's own thread" in what follows is the virtual thread the join forked for that path. `withTimeout(duration)` is the same operation under the family-wide `with*` name, so resilience chains read uniformly across `IOPath`, `VTaskPath`, and `VResultPath`. Each combinator wraps everything chained before it, so chain them innermost first, as [The Correct Order](../resilience/combined.md#the-correct-order) explains. The breaker comes first and the timeout last:
 
 <!-- verify -->
 ```java

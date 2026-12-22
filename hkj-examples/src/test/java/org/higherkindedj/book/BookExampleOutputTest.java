@@ -209,11 +209,11 @@ class BookExampleOutputTest {
           Map.entry("VStreamAdvancedBook", 11),
           Map.entry("VStreamBook", 12),
           Map.entry("VStreamHktBook", 10),
-          Map.entry("VTaskPathBook", 12),
           Map.entry("VStreamLinesBook", 1),
           Map.entry("VStreamParBook", 10),
           Map.entry("VStreamResourcesBook", 18),
           Map.entry("VTaskBook", 10),
+          Map.entry("VTaskPathBook", 13),
           Map.entry("WhyHktBook", 3),
           Map.entry("WorkingWithKindBook", 3),
           Map.entry("WriterBook", 3));
