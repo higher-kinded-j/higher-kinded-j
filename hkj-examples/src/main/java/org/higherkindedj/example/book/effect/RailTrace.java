@@ -8,9 +8,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Function;
+import java.util.regex.Pattern;
 import org.higherkindedj.hkt.effect.EitherPath;
 import org.higherkindedj.hkt.effect.Path;
 import org.higherkindedj.hkt.effect.VResultPath;
+import org.higherkindedj.hkt.either.Either;
 import org.higherkindedj.hkt.vtask.VTask;
 
 /**
@@ -28,10 +30,11 @@ import org.higherkindedj.hkt.vtask.VTask;
  * }</pre>
  *
  * <p>A step is named when the chain is built and marked when it runs, so a step the chain never
- * reaches is drawn as skipped. A step that throws is drawn as having thrown, with the exception's
- * type. On a {@link VResultPath}, which runs later, draw the trace after the path has run. A trace
- * draws one run: a mark stays until its step is marked again, so start a new trace, and build the
- * chain again, for a second run. A trace may be marked from more than one thread.
+ * reaches is drawn as skipped. A step that throws, or that an interrupt stops, is drawn as having
+ * thrown, with the exception's type. On a {@link VResultPath}, which runs later, draw the trace
+ * after the path has run. A trace draws one run: a mark stays until its step is marked again, so
+ * start a new trace, and build the chain again, for a second run. A trace may be marked from more
+ * than one thread.
  *
  * <p>A trace follows an {@link EitherPath} and a {@link VResultPath}; convert another Path to one
  * of them before observing it. A mark records what the observed path gave, so an operator added
@@ -42,6 +45,8 @@ public final class RailTrace {
 
   /** The widest line a trace draws: the width a railway may take on a page. */
   public static final int MAX_WIDTH = 44;
+
+  private static final Pattern LINE_BREAK = Pattern.compile("\\R");
 
   private static final String SUCCESS_TRACK = "══●";
   private static final String FAILURE_TRACK = "──●";
@@ -89,45 +94,45 @@ public final class RailTrace {
   public <E, A, B> Function<A, EitherPath<E, B>> step(
       String step, Function<? super A, EitherPath<E, B>> next) {
     name(step);
-    return value -> {
-      EitherPath<E, B> result;
-      try {
-        result = next.apply(value);
-      } catch (RuntimeException thrown) {
-        threw(step, thrown);
-        throw thrown;
-      }
-      return result.peek(given -> succeeded(step, given)).peekLeft(error -> failed(step, error));
-    };
+    return value ->
+        applied(step, next, value)
+            .peek(given -> succeeded(step, given))
+            .peekLeft(error -> failed(step, error));
   }
 
   /** Names a step for a {@link VResultPath}'s {@code via}, and marks it when the path runs. */
   public <E, A, B> Function<A, VResultPath<E, B>> stepWhenRun(
       String step, Function<? super A, VResultPath<E, B>> next) {
     name(step);
-    return value -> {
-      VResultPath<E, B> result;
-      try {
-        result = next.apply(value);
-      } catch (RuntimeException thrown) {
-        threw(step, thrown);
-        throw thrown;
-      }
-      return marked(step, result);
-    };
+    return value -> marked(step, applied(step, next, value));
   }
 
+  /** The path a step's function gives, marking the step if the function itself throws. */
+  private <A, P> P applied(String step, Function<? super A, P> next, A value) {
+    try {
+      return next.apply(value);
+    } catch (RuntimeException | Error thrown) {
+      threw(step, thrown);
+      throw thrown;
+    }
+  }
+
+  /**
+   * Marks a path when it runs. {@code VTask.recoverWith} never sees an interrupt, so the task is
+   * run here, and whatever it throws is marked and thrown on as it is.
+   */
   private <E, A> VResultPath<E, A> marked(String step, VResultPath<E, A> path) {
-    VResultPath<E, A> observed =
-        path.peek(value -> succeeded(step, value)).peekLeft(error -> failed(step, error));
+    VTask<Either<E, A>> task =
+        path.peek(value -> succeeded(step, value)).peekLeft(error -> failed(step, error)).run();
     return Path.vresult(
-        observed
-            .run()
-            .recoverWith(
-                thrown -> {
-                  threw(step, thrown);
-                  return VTask.fail(thrown);
-                }));
+        () -> {
+          try {
+            return task.execute();
+          } catch (Throwable thrown) {
+            threw(step, thrown);
+            throw thrown;
+          }
+        });
   }
 
   /** The trace as a program prints it, one line for each step in the order the steps were named. */
@@ -185,6 +190,9 @@ public final class RailTrace {
   private synchronized void name(String step) {
     if (step.isBlank()) {
       throw new IllegalArgumentException("a step needs a name");
+    }
+    if (LINE_BREAK.matcher(step).find()) {
+      throw new IllegalArgumentException("a step's name is one line, as its drawing is");
     }
     if (marks.putIfAbsent(step, SKIPPED) != null) {
       throw new IllegalArgumentException("the trace already has a step named " + step);

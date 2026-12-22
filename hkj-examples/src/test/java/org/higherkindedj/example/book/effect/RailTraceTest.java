@@ -24,10 +24,14 @@ import org.higherkindedj.example.book.optics.cast.Order;
 import org.higherkindedj.hkt.effect.EitherPath;
 import org.higherkindedj.hkt.effect.Path;
 import org.higherkindedj.hkt.effect.VResultPath;
+import org.higherkindedj.hkt.either.Either;
+import org.higherkindedj.hkt.trymonad.Try;
 import org.higherkindedj.hkt.vtask.VTask;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /** Holds what a page may say of a railway that {@link RailTrace} drew. */
 @DisplayName("RailTrace draws the track each step left its value on")
@@ -180,6 +184,79 @@ class RailTraceTest {
   }
 
   @Test
+  @DisplayName("a step whose function throws an Error is drawn as having thrown it")
+  void drawsAStepWhoseFunctionThrowsAnError() {
+    AssertionError broken = new AssertionError("a stub was not set up");
+
+    RailTrace eager = RailTrace.start();
+    EitherPath<OrderError, Order> found = eager.observe("find", find());
+    assertThatThrownBy(
+            () ->
+                found.via(
+                    eager.<OrderError, Order, PaymentReceipt>step(
+                        "charge",
+                        order -> {
+                          throw broken;
+                        })))
+        .isSameAs(broken);
+
+    RailTrace whenRun = RailTrace.start();
+    VResultPath<OrderError, PaymentReceipt> charged =
+        whenRun
+            .observe("find", Path.<OrderError, Order>vresultRight(order(PLACED)))
+            .via(
+                whenRun.stepWhenRun(
+                    "charge",
+                    order -> {
+                      throw broken;
+                    }));
+    assertThatThrownBy(() -> charged.run().run()).isSameAs(broken);
+
+    assertThat(List.of(eager.text(), whenRun.text()))
+        .containsOnly(
+            """
+            find    ══● Right(Order)
+            charge  ──● threw AssertionError
+            """);
+  }
+
+  @Test
+  @DisplayName(
+      "a step an interrupt stops is drawn as having thrown, and the interrupt still stands")
+  void drawsAnInterruptedStep() {
+    InterruptedException stop = new InterruptedException("the caller gave up");
+    VResultPath<OrderError, Order> stopped = Path.vresult(VTask.fail(stop));
+
+    RailTrace observed = RailTrace.start();
+    assertInterruptedBy(stop, observed.observe("find", stopped));
+    assertThat(observed.text()).isEqualTo("find  ──● threw InterruptedException\n");
+
+    RailTrace step = RailTrace.start();
+    assertInterruptedBy(
+        stop,
+        step.observe("find", Path.<OrderError, Order>vresultRight(order(PLACED)))
+            .via(step.stepWhenRun("charge", order -> stopped))
+            .via(step.stepWhenRun("save", Path::vresultRight)));
+    assertThat(step.text())
+        .isEqualTo(
+            """
+            find    ══● Right(Order)
+            charge  ──● threw InterruptedException
+            save    ──  skipped
+            """);
+  }
+
+  /** The path fails with that very exception, and leaves the thread's interrupt status set. */
+  private static void assertInterruptedBy(
+      InterruptedException stop, VResultPath<OrderError, Order> path) {
+    Try<Either<OrderError, Order>> outcome = path.run().runSafe();
+    boolean interrupted = Thread.interrupted(); // read and cleared, so no later test sees it
+
+    assertThat(interrupted).isTrue();
+    assertThat(outcome).isEqualTo(Try.failure(stop));
+  }
+
+  @Test
   @DisplayName("a time limit's Left is drawn when the path withTimeout returns is the one observed")
   @Timeout(value = 5, unit = TimeUnit.SECONDS)
   void drawsATimeLimit() {
@@ -289,6 +366,18 @@ class RailTraceTest {
     assertThatThrownBy(() -> trace.step("find", RailTraceTest::charge))
         .isInstanceOf(IllegalArgumentException.class)
         .hasMessage("the trace already has a step named find");
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"find\nsave", "find\n", "find\r\nsave", "find\rsave", "find\u2028save"})
+  @DisplayName("a name that would break a step's line in two is refused")
+  void refusesANameOfMoreThanOneLine(String name) {
+    RailTrace trace = RailTrace.start();
+
+    assertThatThrownBy(() -> trace.observe(name, find()))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessage("a step's name is one line, as its drawing is");
+    assertThat(trace.text()).isEmpty();
   }
 
   @Test
