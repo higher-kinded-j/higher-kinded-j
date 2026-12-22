@@ -36,7 +36,8 @@ import org.higherkindedj.hkt.trymonad.Try;
 /**
  * The code the ForPath page shows: the order service's pay step, whose last line needs the order,
  * the amount and the gateway's receipt together, written as a nested chain and then as a
- * comprehension. {@code ForPathBookTest} holds the claims the page makes, and the book's output
+ * comprehension; and its price step, whose two calls need nothing from each other and are asked at
+ * once with {@code par()}. {@code ForPathBookTest} holds the claims the page makes, and the book's output
  * gate runs {@link #main} against the comments in the regions.
  */
 public final class ForPathBook {

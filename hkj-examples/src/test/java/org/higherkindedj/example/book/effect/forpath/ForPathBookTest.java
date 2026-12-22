@@ -22,9 +22,12 @@ import static org.higherkindedj.hkt.assertions.TryAssert.assertThatTry;
 
 import java.io.IOException;
 import java.math.BigDecimal;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.higherkindedj.example.book.effect.Courier;
@@ -45,8 +48,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 
-/** Holds the claims the ForPath page makes about the order service's pay step. */
-@DisplayName("ForPath: the pay step, with every earlier value in scope")
+/** Holds the claims the ForPath page makes about the order service's pay and price steps. */
+@DisplayName("ForPath: the pay step with every earlier value in scope, and the price step at once")
 @Timeout(value = 20, unit = TimeUnit.SECONDS)
 class ForPathBookTest {
 
@@ -145,19 +148,23 @@ class ForPathBookTest {
   void parAsksBothServicesAtTheSameTime() {
     // ANCHOR: at_once
     CountDownLatch bothStarted = new CountDownLatch(2);
+    Set<Boolean> onAVirtualThread = ConcurrentHashMap.newKeySet();
     Rates rates =
         () -> {
+          onAVirtualThread.add(Thread.currentThread().isVirtual());
           awaitTheOther(bothStarted);
           return new BigDecimal("1.17");
         };
     Courier courier =
         order -> {
+          onAVirtualThread.add(Thread.currentThread().isVirtual());
           awaitTheOther(bothStarted);
           return new BigDecimal("3.50");
         };
 
     // Run one after the other, the first call would wait for a second that never came
     assertThatTry(quote(rates, courier, order()).runSafe()).isSuccess().hasValue(QUOTED);
+    assertThat(onAVirtualThread).containsExactly(true);
     // ANCHOR_END: at_once
   }
 
@@ -171,6 +178,36 @@ class ForPathBookTest {
       Thread.currentThread().interrupt();
       throw new IOException(e);
     }
+  }
+
+  @Test
+  @DisplayName("a rate service that fails cancels the courier's call, and the quote fails with it")
+  void aFailedPathCancelsTheOther() {
+    // ANCHOR: cancels
+    CountDownLatch courierAsked = new CountDownLatch(1);
+    AtomicBoolean courierInterrupted = new AtomicBoolean();
+    Courier stalled =
+        order -> {
+          courierAsked.countDown();
+          try {
+            new CountDownLatch(1).await(); // an answer that never comes
+          } catch (InterruptedException e) {
+            courierInterrupted.set(true);
+            throw new IOException(e);
+          }
+          return BigDecimal.ZERO;
+        };
+    Rates failing =
+        () -> {
+          awaitTheOther(courierAsked);
+          throw new IOException("rates unreachable");
+        };
+
+    assertThatTry(quote(failing, stalled, order()).runSafe())
+        .isFailure()
+        .hasExceptionOfType(IOException.class);
+    assertThat(courierInterrupted).isTrue();
+    // ANCHOR_END: cancels
   }
 
   @Test

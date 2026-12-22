@@ -1,4 +1,4 @@
-<!-- description: Write Java steps that each need several earlier results as one flat ForPath comprehension, with from, let and yield, on EitherPath and on VResultPath. -->
+<!-- description: Write Java steps that each need several earlier results as one flat ForPath comprehension, with from, let and yield, on EitherPath and on VResultPath, and ask independent calls at once with par. -->
 
 # ForPath: For-Comprehensions with Effect Paths
 
@@ -84,7 +84,7 @@ Each run does the work again, so the second charges a second time. [When Does It
 
 ### Steps that need nothing from each other {#independent-steps}
 
-A `from` step waits for the step before it, because it may use that step's value. The price step has two calls that use nothing of each other's: the exchange rate and the courier's quote. `ForPath.par` takes both, and the lines after it are given both results:
+A `from` step waits for the step before it, because it may use that step's value. The price step has two calls that use nothing of each other's: the exchange rate and the courier's quote. `ForPath.par` takes both, and the lines after it are given both results. `Path.vtask` puts each blocking call on a `VTaskPath` without making it:
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/forpath/ForPathBook.java:quote}}
@@ -100,16 +100,22 @@ On a [`VTaskPath`](path_vtask.md), `par()` starts a virtual thread for each path
 {{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/forpath/ForPathBookTest.java:at_once}}
 ```
 
-The first path to fail cancels the other, and the quote fails with what it threw. A `VResultPath` runs `par()` the same way and [keeps its typed errors](#vresultpath-typed-errors-run-at-once). On an `EitherPath` or a `MaybePath` there is no work left to start, so `par()` only says that the values are independent. [When is `par()` actually parallel?](#when-is-par-actually-parallel) has every Path.
+The first path to fail cancels the other, and the quote fails with what it threw. Here the courier never answers, and the rate service fails once the courier has been asked:
 
-The VTaskPath page asks the same two services with [`parZipWith`](path_vtask.md#in-use), which is enough for two paths and one function. Reach for `par()` when more lines follow, as the `let` does here. To call a path once for each element of a list, return [`allSucceed` from a step](#vresultpath-allsucceed).
+```java
+{{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/forpath/ForPathBookTest.java:cancels}}
+```
+
+A `VResultPath` runs `par()` the same way and [keeps its typed errors](#vresultpath-typed-errors-run-at-once). On an `EitherPath` or a `MaybePath` there is no work left to start, so `par()` only says that the values are independent. [When is `par()` actually parallel?](#when-is-par-actually-parallel) has every Path.
+
+The VTaskPath page asks the same two services with [`parZipWith`](path_vtask.md#in-use), which is enough for two paths and one function. Reach for `par()` when more lines follow, as the `let` does here. On a `VResultPath`, to call a path once for each element of a list, return [`allSucceed` from a step](#vresultpath-allsucceed). [Composition Patterns](composition.md) has the other ways to run steps at once.
 
 ~~~admonish note title="`OrderError` so far"
 `NotFound`, `AlreadyShipped`, and `CheckoutError` with `PaymentDeclined` and `PaymentUnavailable`. This page adds none: a comprehension fails with whatever its steps fail with.
 ~~~
 
 ~~~admonish tip title="You can ship now"
-`ForPath.from` to start, `from` for each step that returns a Path, `let` for each plain value and `yield` to finish are enough to write a method whose last line needs several earlier results. `ForPath.par` opens one on calls that can run at once. The rest of the page is reference: each operation, optics, an example for each Path type, `par()` in full and lists.
+`ForPath.from` to start, `from` for each step that returns a Path, `let` for each plain value and `yield` to finish are enough to write a method whose last line needs several earlier results. `ForPath.par` starts a comprehension with calls that can run at once. The rest of the page is reference: each operation, optics, an example for each Path type, `par()` in full and lists.
 ~~~
 
 ~~~admonish question title="Checkpoint: what is the third step given?" id="check-forpath-third-step"

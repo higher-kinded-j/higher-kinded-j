@@ -153,7 +153,7 @@ table gives it, when it is next rewritten.
 |---|---|---|
 | find | `jpaOrders.findById(id)` gives an `Optional`, and a missing order becomes `NotFound` | Quickstart, The Railway |
 | validate | the request's name, email address and each line are checked, and every fault is kept under its field | ValidationPath |
-| price | the rate and the courier's quote are fetched at the same time; a courier that cannot be reached leaves the standard delivery charge | VTaskPath; The Railway, for the courier's quote alone and its fallback |
+| price | the rate and the courier's quote are fetched at the same time; a courier that cannot be reached leaves the standard delivery charge | VTaskPath; ForPath, for `par()` over the same two calls; The Railway, for the courier's quote alone and its fallback |
 | pay | the gateway is charged, and its refusal becomes the service's error; the charge has a time limit and is never retried; the step needs the order, its price and its customer | EitherPath for the typed errors, VResultPath for the time limit, ForPath for the three values |
 | save | the service refuses an order whose record has shipped, with `AlreadyShipped`, and stores any other | Quickstart |
 | notify | the customer is told, and a failed notice does not fail the order | no page yet |
