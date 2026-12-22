@@ -19,11 +19,11 @@ concurrency:
   group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
-# Every job uses Gradle's build cache, which holds the results of tasks by their inputs. A pull
-# request reuses a result saved on main when the task's inputs are the same, and the log marks that
-# task FROM-CACHE. The book, golden file and allocation checks always run. A run on main, or a
-# manual one, reuses nothing (--rerun-tasks), so every merge is tested in full, and a run on main
-# saves its results. To test a branch in full, run this workflow on it by hand.
+# Every job uses Gradle's build cache, which stores each task's result under a key made from the
+# task's inputs. A pull request reuses a result saved on main when the task's inputs are the same,
+# and the log marks that task FROM-CACHE. The book, golden file and allocation checks always run. A
+# run on main, or a manual one, reuses nothing (--rerun-tasks), so every merge is tested in full,
+# and a run on main saves its results. To test a branch in full, run this workflow on it by hand.
 env:
   BUILD_CACHE: ${{ github.event_name == 'pull_request' && '--build-cache' || '--build-cache --rerun-tasks' }}
 
