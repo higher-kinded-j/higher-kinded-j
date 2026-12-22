@@ -91,8 +91,15 @@ public final class Retry {
   public static <A> A execute(RetryPolicy policy, Supplier<A> supplier) {
     Objects.requireNonNull(policy, "policy must not be null");
     Objects.requireNonNull(supplier, "supplier must not be null");
+    // A null result is a failed attempt, so the policy sees it as any other failure
+    return attempt(
+        policy, () -> Objects.requireNonNull(supplier.get(), "supplier must not return null"));
+  }
+
+  // Runs the retry loop and rethrows what it stops with, as execute() always has
+  private static <A> A attempt(RetryPolicy policy, VTask<A> task) {
     try {
-      return retrying(policy, supplier::get);
+      return retrying(policy, task);
     } catch (RuntimeException | Error e) {
       throw e;
     } catch (Throwable t) {
@@ -117,7 +124,8 @@ public final class Retry {
    */
   public static void execute(RetryPolicy policy, Runnable runnable) {
     Objects.requireNonNull(runnable, "runnable must not be null");
-    execute(
+    Objects.requireNonNull(policy, "policy must not be null");
+    attempt(
         policy,
         () -> {
           runnable.run();

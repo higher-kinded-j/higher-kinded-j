@@ -636,7 +636,7 @@ public final class CompletableFuturePath<A>
     Objects.requireNonNull(supplier, "supplier must not be null");
     Objects.requireNonNull(policy, "policy must not be null");
     return new CompletableFuturePath<>(
-        CompletableFuture.supplyAsync(nonNullResult(() -> Retry.execute(policy, supplier))));
+        CompletableFuture.supplyAsync(() -> Retry.execute(policy, supplier)));
   }
 
   /**
