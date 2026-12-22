@@ -204,7 +204,7 @@ class BookExampleOutputTest {
           Map.entry("TryBook", 10),
           Map.entry("ValidatedAssemblyBook", 3),
           Map.entry("ValidatedBook", 10),
-          Map.entry("ValidationPathBook", 9),
+          Map.entry("ValidationPathBook", 10),
           Map.entry("VStreamAdvancedBook", 11),
           Map.entry("VStreamBook", 12),
           Map.entry("VStreamHktBook", 10),
