@@ -125,9 +125,7 @@ class Fixture {
       composedProgram();
 
   static final Free<ConsoleOpKind.Witness, String> riskyOperation =
-      Free.liftF(
-          ConsoleOpKindHelper.CONSOLE_OP.widen(new ConsoleOp.ReadLine<String>(s -> s)),
-          ConsoleOpFunctor.instance());
+      ConsoleOpOps.readLine(Function.identity());
 
   private static Free<EitherFKind.Witness<ConsoleOpKind.Witness, DbOpKind.Witness>, String>
       composedProgram() {

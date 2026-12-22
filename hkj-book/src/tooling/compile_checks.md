@@ -19,12 +19,14 @@ Errors* chapters cross-link here.
 Some HKJ mistakes are *silent*: the code type-checks, then does nothing
 or the wrong thing. A representative example:
 
+<!-- verify:rejects "This IOPath is built but never used" -->
 ```java
 Path.io(() -> save(order));   // an IOPath built, and never run
 ```
 
-This compiles, and the order is never saved. The checker turns this
-class of bug into a compile-time diagnostic.
+javac accepts this, and the order is never saved. The checker's
+`discarded-effect` check turns it into a compile-time error: "This IOPath
+is built but never used: it describes work that has not run."
 
 Other mistakes javac rejects, with a message that names the library's
 capability types rather than the fix. A step that returns another kind
@@ -85,12 +87,18 @@ heuristic and advisory ones default to *warn*.
 `discarded-effect` flags a dropped `Deferred` Path or `VTask`.
 For example, `ref.set(7)` builds a task and `ref.set(7).run()` sets the value.
 
+<!-- verify -->
 ```java
 Path.just(1).peek(log);      // MaybePath: eager — log() has already run
+```
+
+<!-- verify:rejects "This IOPath is built but never used" -->
+```java
 Path.io(() -> 1).peek(log);  // IOPath: deferred — log() never runs
 ```
 
-Both discard their result; only the second did nothing. `Deferred` is a
+Both discard their result, but only the second did nothing, and only the
+second is reported: "This IOPath is built but never used". `Deferred` is a
 sealed capability over `IOPath`, `VTaskPath`, `VResultPath`,
 `ReaderPath`, `WithStatePath`, `LazyPath`, `StreamPath`, `VStreamPath`,
 `TrampolinePath`, `FreePath` and `FreeApPath`. `CompletableFuturePath` is excluded —

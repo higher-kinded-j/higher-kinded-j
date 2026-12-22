@@ -103,6 +103,14 @@ Each marked snippet is compiled **independently**, with the real HKJ classpath a
 annotation processor, so a `@GenerateMapping` or `@GenerateAssembly` snippet is checked against
 genuinely generated code, not a stand-in.
 
+The compile also runs the HKJ checker, the javac plugin (`-Xplugin:HKJChecker`) that the build
+plugins add to a reader's build, at its default severities. So a snippet is held to what that build
+says, not only to what javac says. An effect built and dropped, which javac accepts, fails the gate
+as it fails the reader's build. A checker warning, such as a `map` that nests an effect or a nudge
+towards `@ComposeEffects`, fails it like any other warning. A page that shows such code on purpose
+quotes the checker under a diagnostic marker, as
+[Marking a snippet the processor refuses](#marking-a-snippet-the-processor-refuses) says.
+
 Snippets are compiled separately rather than a whole page at once because a page's snippets are
 illustrations, not one program: two of them may show the same type before and after a change.
 
@@ -137,7 +145,10 @@ interface ShapeOpticsSpec<T> extends OpticsSpec<Shape> {
 
 `verify:reports` is for the diagnostics that do not stop a build: `@GenerateTraversals` raises a
 **note** for a container no generator claims, and `@GeneratePathBridge` a **warning** when no
-`@PathVia` method survives. Both are documented behaviour, and a compile check sees neither.
+`@PathVia` method survives. Both are documented behaviour, and a compile check sees neither. The
+HKJ checker's warn-default checks are the same kind: `effect/compiler_errors.md` quotes the
+`map-nests-effect` warning under `verify:reports`. An error-default check, such as
+`discarded-effect`, takes `verify:rejects`, as `effect/composition.md` shows.
 
 A fragment must be at least ten characters, so it cannot be whittled down until it matches any
 message at all. Quote the distinctive middle of the message rather than the `@Annotation:` prefix,
@@ -277,16 +288,11 @@ book. The deliberate ones are pseudo-code (`hkts/draughts.md`, `glossary/type-sy
 - **A stack the page invents to make a point.** `transformer_capstone.md` builds its
   three-layer `TestStack` through a `buildTestStack` helper that no module provides; it stands for
   the boundary wiring a reader would write, not for an API.
-- **Code whose only diagnostic comes from the HKJ checker.** `compile_checks.md` opens with a
-  `via` that mixes two Path types and a discarded `IOPath`. Both compile; what refuses them is the
-  checker, and the checker is a *javac plugin*, which the gate does not ask for. Turning it on is
-  worth doing - it fires correctly on both, and on a dozen other pages - but it is a change to what
-  every gated snippet must satisfy, so it belongs in its own change rather than this sweep. The
-  page's third unmarked fence is unrelated: a `StateOps` class over an undefined `op` and
-  `functor()`, which is the undeclared-helper shape rather than a checker case. Where a page says
-  javac accepts such code, as `effect/capabilities.md` does for a discarded `IOPath` and
-  `effect/compiler_errors.md` does for a `map` that nests one, a plain `verify` holds that half; it
-  becomes `verify:rejects` or `verify:reports` once the gate runs the checker.
+- **A library class quoted to show the suppression it carries.** `tooling/compile_checks.md`
+  quotes HKJ's own `StateOps`, its body elided to one `Free.liftF` over an `op` and a `functor()`
+  the page never declares, to show the `@SuppressWarnings("migration-nudge")` on it. The
+  local-variable suppression beside it is gated, and the gate runs the checker, so it proves the
+  suppression silences the warning.
 - **A generic varargs call the caller cannot make quietly.** `alternative.md` shows
   `orElseAll(first, () -> second, () -> third, ...)`. `Alternative.orElseAll` is a `default`
   method, so it cannot carry `@SafeVarargs`, and every call with three or more alternatives raises

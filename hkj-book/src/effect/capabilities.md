@@ -498,7 +498,7 @@ completes: at once on a completed future, later on one still running.
 A deferred Path, or a `VTask`, written as a statement on its own does nothing.
 It describes work, and the description is thrown away:
 
-<!-- verify -->
+<!-- verify:rejects "This IOPath is built but never used" -->
 ```java
 Path.ioRunnable(() -> log.info("Order placed"));  // built and dropped: nothing is logged
 ```
