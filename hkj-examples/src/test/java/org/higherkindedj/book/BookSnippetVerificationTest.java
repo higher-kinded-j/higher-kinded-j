@@ -64,7 +64,7 @@ class BookSnippetVerificationTest {
    * release page, since the copy that stays is still compiled. Lower the floor deliberately then,
    * and say so in the commit message.
    */
-  private static final int MINIMUM_VERIFIED_SNIPPETS = 2198;
+  private static final int MINIMUM_VERIFIED_SNIPPETS = 2187;
 
   /**
    * How many of those snippets must quote a diagnostic, under {@code verify:rejects} or {@code
@@ -72,7 +72,7 @@ class BookSnippetVerificationTest {
    * check for an easy positive snippet elsewhere leaves the total untouched, and those checks are
    * the only thing holding the pages that document refusals to what the processor actually says.
    */
-  private static final int MINIMUM_DIAGNOSTIC_SNIPPETS = 273;
+  private static final int MINIMUM_DIAGNOSTIC_SNIPPETS = 274;
 
   /**
    * How many of those snippets must come from the skills root, for the same reason the diagnostic

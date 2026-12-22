@@ -441,7 +441,7 @@ Try<List<String>> result = task.runSafe();
 - [Performance](../monads/vstream_performance.md) - Benchmarks, overhead characteristics, and optimisation tips
 - [VTaskPath](path_vtask.md) - Single-value deferred task path (terminal operations return this)
 - [StreamPath](../monads/stream_monad.md) - Reusable Java Stream path, rebuilt for each terminal operation
-- [The Railway](effect_path_overview.md) - How all path types fit together
+- [The Railway](effect_path_overview.md) - The railway model every Path follows
 - [Effects with Optics](focus_integration.md) - Optics meet Effect Path
 - [Each Type Class](../optics/each_typeclass.md) - Canonical element-wise traversal (includes VStream)
 ~~~

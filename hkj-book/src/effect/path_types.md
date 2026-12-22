@@ -145,6 +145,30 @@ own signatures, [generate a Path class for it with `@PathSource`](path_source.md
 
 ---
 
+## Creating Paths {#creating-paths}
+
+The `Path` class provides factory methods for all Path types. A small sampler:
+
+<!-- verify -->
+```java
+// MaybePath: optional values
+MaybePath<String> greeting = Path.just("Hello");
+MaybePath<String> empty = Path.nothing();
+MaybePath<User> user = Path.maybe(repository.findById(id));
+
+// EitherPath: typed errors
+EitherPath<String, Integer> success = Path.right(42);
+EitherPath<String, Integer> failure = Path.left("Something went wrong");
+
+// TryPath: exception handling
+TryPath<Config> config = Path.tryOf(() -> loadConfig());
+
+// IOPath: deferred side effects
+IOPath<Instant> timestamp = Path.io(Instant::now);
+```
+
+For a checked exception, use [`Path.ioCallable`](path_io.md#creation). A call such as `Files.readString` stays deferred. `Path.vtask` also accepts a `Callable`. Use `Try.attempt` when you want to run the call immediately.
+
 ## When Does It Run, and Where? {#when-does-it-run}
 
 A Path either does its work as the chain is built, or waits until you run it. The difference decides when a card is charged, so know it before you chain a step with a side effect.
