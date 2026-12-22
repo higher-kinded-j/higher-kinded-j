@@ -82,7 +82,7 @@ hand-maintained and they drifted: two shipped examples did not compile, one docu
 taking a type it does not take, and one printed an output it does not produce. A reader copying those
 examples got a compiler error. A coding assistant reading them generated code that would not build.
 
-The gate closes that hole. It runs with `hkj-examples`' tests, as part of `gradle build`, so CI enforces it.
+The gate closes that hole. It runs as part of `gradle build`, and CI runs it in a job of its own, **Book snippets**.
 
 ## Marking a snippet
 

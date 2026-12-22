@@ -345,7 +345,7 @@ They run only when asked for: by that path, or through `benchmarkValidation` or 
 
 ## Release Quality Gate
 
-The `releaseReadiness` task is a single-command quality gate that runs the build's verification steps and the two checks CI runs before its build, ordered from fastest to slowest so failures surface early. The book's own checks are separate: run `hkj-book/check.sh`.
+The `releaseReadiness` task is a single-command quality gate that runs the build's verification steps and two more checks that CI runs, ordered from fastest to slowest so failures surface early. The book's own checks are separate: run `hkj-book/check.sh`.
 
 ```bash
 ./gradlew releaseReadiness

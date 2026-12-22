@@ -13,113 +13,134 @@ on:
 permissions:
   contents: read # Allow checkout
 
+# Four jobs that run side by side, each on a runner of its own, so a run takes as long as its
+# slowest job. Between them they run `./gradlew build javadoc`, except the benchmark assertion
+# tests, which read the results of a benchmark run, and the checks that command leaves out:
+#   - build runs everything the other three do not name, so a new module or check lands there;
+#   - processor runs hkj-processor's checks, the slowest in the build;
+#   - book compiles the book's snippets;
+#   - extra-checks runs the golden file, StructuredTaskScope and allocation checks.
+# A task moved out of the build job is excluded there with -x, and must be named in another job.
+#
+# No job waits for another, and within a job a step runs even when a check before it failed
+# (!cancelled()), so one push reports every failure. --continue does the same for Gradle's tasks:
+# it runs every task that does not depend on a failed one.
 jobs:
-  build-and-test: # Define a job named 'build-and-test'
-    runs-on: ubuntu-latest # Use the latest Ubuntu runner
+  build:
+    name: Build and test
+    runs-on: ubuntu-latest
 
     steps:
-      # 1. Check out repository code so the workflow can access it
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      # 2. Check that the repository's prose uses British spelling, as docs/STYLE-GUIDE.md asks.
-      #    It reads only non-code text and needs no build, so it runs first. The steps after it
-      #    run even when a check before them fails (!cancelled()), so one push reports every
-      #    failure: a misspelling or a stale golden file does not hide the build's results.
+      # Check that the repository's prose uses British spelling, as docs/STYLE-GUIDE.md asks. It
+      # reads only non-code text and needs no build, so it runs first.
       - name: Check British spelling in prose
         run: node .github/scripts/british-spelling-check.cjs
 
-      # 3. Set up the specified JDK version (Java 25, which the build requires). check-latest
-      #    takes the newest JDK 25 update, where the default is whichever one the runner image
-      #    has cached.
-      - name: Set up JDK 25
+      - name: Set up the build
+        id: setup
         if: ${{ !cancelled() }}
-        uses: actions/setup-java@v6
-        with:
-          java-version: '25'
-          distribution: 'temurin' # Or 'zulu', 'adopt', etc.
-          check-latest: true
+        uses: ./.github/actions/set-up-build
 
-      # 4. Grant execute permissions to the Gradle wrapper script
-      - name: Grant execute permission for gradlew
-        if: ${{ !cancelled() }}
-        run: chmod +x gradlew
+      # Compile, run the tests (which trigger jacocoTestReport via finalizedBy) and build every
+      # module's Javadoc, as the snapshot publish on main does, so a comment javadoc refuses fails
+      # the pull request rather than the publish. This compiles the JMH benchmarks but does not
+      # run them.
+      - name: Build with Gradle & Generate JaCoCo Report
+        id: build
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: >-
+          ./gradlew build javadoc --continue
+          -x :hkj-benchmarks:test
+          -x :hkj-processor:check
+          -x :hkj-examples:bookVerify
 
-      # 5. Restore Gradle's user home (the distribution, plugins, dependencies and compiled
-      #    build scripts) from the Actions cache, so that a run asks Maven Central for little.
-      #    Maven Central limits requests by IP address, and GitHub's runners share theirs. A run
-      #    on main saves the cache, which is the action's default; a pull request, from a fork as
-      #    well, only reads it. No other workflow saves it: pre-release.yml reads it, and
-      #    publish.yml does without.
-      - name: Set up Gradle
-        if: ${{ !cancelled() }}
-        uses: gradle/actions/setup-gradle@v6
+      # Upload the JaCoCo XML reports to Codecov, whenever the build passed, even if the spelling
+      # check failed. The processor job uploads hkj-processor's, and codecov.yml makes Codecov
+      # wait for both uploads. A run hosted in a contributor's fork has no Codecov token, so it
+      # skips the upload; a pull request from a fork runs here, and uploads.
+      - name: Upload coverage reports to Codecov
+        if: ${{ !cancelled() && steps.build.outcome == 'success' && github.repository == 'higher-kinded-j/higher-kinded-j' }}
+        uses: codecov/codecov-action@v7
+        env:
+          CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
-      # 6. Download Gradle and the build's plugins, and say why if that fails. The Gradle steps
-      #    after it run only if it succeeds: a build that cannot be configured has nothing to
-      #    report, and each one would fail with the same error.
-      - name: Resolve the build's plugins
-        id: resolve-plugins
-        if: ${{ !cancelled() }}
-        run: .github/scripts/resolve-plugins.sh
+  processor:
+    name: hkj-processor checks
+    runs-on: ubuntu-latest
 
-      # 7. Verify golden files are up to date.
-      #    Regenerates golden files and fails if any differs from what's committed, or is new
-      #    and not committed at all, which the build's own tests would not notice. This ensures
-      #    code generator changes are always accompanied by updated golden files. The release
-      #    gate (releaseReadiness) runs the same task. A failure leaves the regenerated files in
-      #    the working tree, and the build's golden tests read those, so the step puts the
-      #    committed copies back before the build compares against them.
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up the build
+        uses: ./.github/actions/set-up-build
+
+      # Every check of the module: its tests, the plugin guide's example, the nullness suite, the
+      # coverage minimums and the formatting.
+      - name: Check hkj-processor & Generate JaCoCo Report
+        run: ./gradlew :hkj-processor:check --continue
+
+      # The other half of the coverage: see the build job's upload.
+      - name: Upload coverage reports to Codecov
+        if: ${{ github.repository == 'higher-kinded-j/higher-kinded-j' }}
+        uses: codecov/codecov-action@v7
+        env:
+          CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+
+  book:
+    name: Book snippets
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up the build
+        uses: ./.github/actions/set-up-build
+
+      # Compile the book's and the skills' snippets against the library, and check the book's
+      # includes, generated tables and exercise counts, and the checker's links into the book. The
+      # estate example's tests run first. The Book Checks workflow covers what needs no build.
+      - name: Verify the book's snippets
+        run: ./gradlew :hkj-examples:bookVerify --continue
+
+  extra-checks:
+    name: Golden files, structured engine and allocation
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Set up the build
+        id: setup
+        uses: ./.github/actions/set-up-build
+
+      # Verify golden files are up to date. This regenerates them and fails if any differs from
+      # what's committed, or is new and not committed at all, which the processor's own tests
+      # would not notice. It ensures code generator changes are always accompanied by updated
+      # golden files. The release gate (releaseReadiness) runs the same task. The regenerated
+      # files stay in this job's working tree, where nothing after this step reads them.
       - name: Verify golden files are up to date
-        if: ${{ !cancelled() && steps.resolve-plugins.outcome == 'success' }}
         run: |
           if ! ./gradlew :hkj-processor:verifyGoldenFiles; then
             echo "::error::Golden file check failed (see the log). If the golden files are out of date, run ./gradlew :hkj-processor:updateGoldenFiles and commit them."
-            git checkout HEAD -- hkj-processor/src/test/resources/golden
-            git clean -fdq -- hkj-processor/src/test/resources/golden
             exit 1
           fi
 
-      # 8. Run the Gradle build task.
-      #    This will compile, run tests (triggering jacocoTestReport via finalizedBy)
-      #    and generate the XML report needed by Codecov. --continue runs every task that does
-      #    not depend on a failed one, so a formatting failure does not hide the test results.
-      #    javadoc builds every module's Javadoc, as the snapshot publish on main does, so a
-      #    comment javadoc refuses fails the pull request rather than the publish. The build
-      #    compiles the JMH benchmarks but does not run them, and leaves out the benchmark
-      #    assertion tests, which read the results of a run.
-      - name: Build with Gradle & Generate JaCoCo Report
-        id: build
-        if: ${{ !cancelled() && steps.resolve-plugins.outcome == 'success' }}
-        run: ./gradlew build javadoc --continue -x :hkj-benchmarks:test
-
-      # 9. Upload the generated JaCoCo XML report to Codecov, whenever the build passed, even if
-      #    the spelling or golden file check failed. A run hosted in a contributor's fork has no
-      #    Codecov token, so it skips the upload; a pull request from a fork runs here, and
-      #    uploads as before.
-      - name: Upload coverage reports to Codecov
-        if: ${{ !cancelled() && steps.build.outcome == 'success' && github.repository == 'higher-kinded-j/higher-kinded-j' }}
-        uses: codecov/codecov-action@v7 # Use the official Codecov action
-        env:
-          CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }} # Read the token from GitHub secrets
-          # Optional configurations for the Codecov action:
-          # with:
-          # files: ./build/reports/jacoco/test/jacocoTestReport.xml # Specify report file if not default
-          # flags: unittests # Add flags to categorise coverage reports
-          # fail_ci_if_error: true # Make the workflow fail if Codecov upload fails
-
-      # 10. Run hkj-core's tests again on the StructuredTaskScope engine, which the opt-in
-      #     hkj-structured-jdk25 module provides. The build ran them on the default engine;
-      #     both must pass, since one SPI serves both.
+      # Run hkj-core's tests on the StructuredTaskScope engine, which the opt-in
+      # hkj-structured-jdk25 module provides. The build job runs them on the default engine; both
+      # must pass, since one SPI serves both.
       - name: Test hkj-core on the StructuredTaskScope engine
-        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: ./gradlew :hkj-core:test -PscopeEngine=structured -x jacocoTestReport
 
-      # 11. Check that the benchmarks in hkj-benchmarks/allocation-baseline.txt allocate the bytes
-      #     per operation it records. Those figures are the same from one machine to the next, so a
-      #     change that allocates more or less shows in its pull request. It runs even when the
-      #     build or another check failed, so one push reports every failure.
+      # Check that the benchmarks in hkj-benchmarks/allocation-baseline.txt allocate the bytes per
+      # operation it records. Those figures are the same from one machine to the next, so a change
+      # that allocates more or less shows in its pull request.
       - name: Check allocation against the baseline
-        if: ${{ !cancelled() && steps.resolve-plugins.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: ./gradlew :hkj-benchmarks:allocationCheck
-
