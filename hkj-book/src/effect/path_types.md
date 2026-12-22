@@ -145,7 +145,54 @@ own signatures, [generate a Path class for it with `@PathSource`](path_source.md
 
 ---
 
-## Quick Reference
+## When Does It Run, and Where? {#when-does-it-run}
+
+A Path either does its work as the chain is built, or waits until you run it. The difference decides when a card is charged, so know it before you chain a step with a side effect.
+
+| Path | A step runs | On | `run()` gives |
+|---|---|---|---|
+| `MaybePath`, `EitherPath`, `TryPath`, `ValidationPath` | on the line that adds it, or never, when the value is on the other track | the thread that builds the chain | the result, already worked out |
+| `IOPath` | each time `unsafeRun()`, `runSafe()` or `toTryPath()` is called | the thread that calls it | an `IO` that has not run |
+| `VTaskPath` | each time `unsafeRun()`, `runSafe()`, `toTryPath()` or `runAsync()` is called | the thread that calls it, or a new virtual thread for `runAsync()`; a step that forks runs its paths on virtual threads of their own | a `VTask` that has not run |
+| `VResultPath` | each time `unsafeRun()` or `runAsync()` is called | the same as `VTaskPath` | a `VTask<Either<E, A>>` that has not run |
+
+The [Quick Reference](#quick-reference) table's Evaluation column says when every other Path runs. A test holds each row of this table, and the rest of this section shows them.
+
+**A Path that holds a value has run by the time you have it.** The step has run once, and `run()` runs nothing again:
+
+```java
+{{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/EffectBehaviourClaims.java:at_once}}
+```
+
+**An `IOPath` waits, and runs again on every call.** Build it where you like; nothing happens until `unsafeRun()` or `runSafe()`:
+
+```java
+{{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/EffectBehaviourClaims.java:io}}
+```
+
+**A `VTaskPath` waits too, and `runAsync()` moves it to a virtual thread.** `unsafeRun()` and `runSafe()` stay on the thread that calls them, and `toTryPath()` runs the path as well:
+
+```java
+{{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/EffectBehaviourClaims.java:vtask}}
+```
+
+**A `VResultPath` runs as a `VTaskPath` does**, and hands back an `Either`:
+
+```java
+{{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/EffectBehaviourClaims.java:vresult}}
+```
+
+**On a `VTaskPath`, `zipWith` and `parZipWith` each start a virtual thread for both paths**, and run them at the same time. An `IOPath`'s `zipWith` runs one after the other, and its `parZipWith` forks. Each path here waits until the other has started, so the call returns only because both ran at once:
+
+```java
+{{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/EffectBehaviourClaims.java:par}}
+```
+
+A thread that a step starts does not always see what the first thread carried, such as a trace id or the signed-in user. A `parZipWith` fork keeps the request data that is registered, and `runAsync()` keeps none. [Integration with VTask and Scope](context_request.md#integration-with-vtask-and-scope) lists every operator that starts a thread and what it sees there.
+
+---
+
+## Quick Reference {#quick-reference}
 
 | Path Type | Wraps | Error Type | Evaluation | Key Use Case |
 |-----------|-------|------------|------------|--------------|
