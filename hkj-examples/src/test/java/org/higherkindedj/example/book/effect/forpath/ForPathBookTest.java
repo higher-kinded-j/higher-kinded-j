@@ -50,6 +50,19 @@ class ForPathBookTest {
     assertThatEither(pay(orders, StubGateway.declining("insufficient_funds"), PLACED).run())
         .isLeft()
         .hasLeft(CheckoutError.paymentDeclined(PLACED, "insufficient_funds"));
+    assertThatEither(payNested(orders, StubGateway.declining("insufficient_funds"), PLACED).run())
+        .isLeft()
+        .hasLeft(CheckoutError.paymentDeclined(PLACED, "insufficient_funds"));
+  }
+
+  @Test
+  @DisplayName("on an EitherPath every line has run by the time the method returns")
+  void anEagerComprehensionHasRunWhenItReturns() {
+    StubGateway gateway = StubGateway.accepting();
+
+    pay(orders(), gateway, PLACED);
+
+    assertThat(gateway.charges()).isEqualTo(1);
   }
 
   @Test
@@ -76,16 +89,16 @@ class ForPathBookTest {
     ForPath.from(open(orders(), PLACED))
         .let(order -> total(order))
         .from(
-            found -> {
-              received.set(found);
-              return charge(gateway, found._1(), found._2());
+            bound -> {
+              received.set(bound);
+              return charge(gateway, bound._1(), bound._2());
             })
         .yield((order, amount, receipt) -> receipt);
 
     assertThat(received.get()).isInstanceOf(Tuple2.class);
-    Tuple2<?, ?> found = (Tuple2<?, ?>) received.get();
-    assertThat(found._1()).isInstanceOf(Order.class);
-    assertThat(found._2()).isEqualTo(new BigDecimal("40.00"));
+    Tuple2<?, ?> bound = (Tuple2<?, ?>) received.get();
+    assertThat(bound._1()).isInstanceOf(Order.class);
+    assertThat(bound._2()).isEqualTo(new BigDecimal("40.00"));
     // ANCHOR_END: third_step
   }
 
@@ -98,11 +111,13 @@ class ForPathBookTest {
     VResultPath<OrderError, Confirmation> later = payWhenRun(orders(), gateway, PLACED);
     assertThat(gateway.charges()).isZero();
 
-    later.run().run();
+    later.unsafeRun();
     assertThat(gateway.charges()).isEqualTo(1);
+
+    later.unsafeRun();
+    assertThat(gateway.charges()).isEqualTo(2);
     // ANCHOR_END: waits
 
-    assertThatEither(later.run().run()).isRight().hasRight(PAID);
-    assertThat(gateway.charges()).isEqualTo(2);
+    assertThatEither(later.unsafeRun()).isRight().hasRight(PAID);
   }
 }

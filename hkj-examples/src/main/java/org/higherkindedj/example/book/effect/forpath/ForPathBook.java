@@ -67,7 +67,7 @@ public final class ForPathBook {
       JpaOrders orders, PaymentGateway gateway, UUID id) {
     return ForPath.from(open(orders, id))
         .let(order -> total(order))
-        .from(found -> charge(gateway, found._1(), found._2()))
+        .from(bound -> charge(gateway, bound._1(), bound._2()))
         .yield(
             (order, amount, receipt) ->
                 new Confirmation(order.customer().name(), amount, receipt.reference()));
@@ -97,10 +97,7 @@ public final class ForPathBook {
       JpaOrders orders, PaymentGateway gateway, UUID id) {
     return ForPath.from(Path.vresultDefer(() -> open(orders, id).run()))
         .let(order -> total(order))
-        .from(
-            found ->
-                Path.<OrderError, PaymentReceipt>vresultDefer(
-                    () -> charge(gateway, found._1(), found._2()).run()))
+        .from(bound -> Path.vresultDefer(() -> charge(gateway, bound._1(), bound._2()).run()))
         .yield(
             (order, amount, receipt) ->
                 new Confirmation(order.customer().name(), amount, receipt.reference()));
