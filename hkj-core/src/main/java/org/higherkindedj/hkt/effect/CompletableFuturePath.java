@@ -797,8 +797,7 @@ public final class CompletableFuturePath<A>
    */
   private static Throwable withoutJoinCancellation(Throwable thrown) {
     return thrown instanceof CancellationException cancelled
-            && cancelled.getCause() instanceof Throwable cause
-        ? cause
+        ? Objects.requireNonNullElse(cancelled.getCause(), cancelled)
         : thrown;
   }
 
