@@ -97,7 +97,7 @@ For a guided, exercise-driven walkthrough of the Effect Path API, see the [Effec
 **Ship**, read in order:
 
 1. [Quickstart](quickstart.md): One service method with a typed error, and what it returns
-2. [The Railway](effect_path_overview.md): The railway model, with `map`, `via` and `run`
+2. [The Railway](effect_path_overview.md): The railway model, with `map`, `via` and `recover`
 3. [EitherPath](path_either.md): A typed error that stops the chain
 4. [ValidationPath](path_validation.md): Errors that accumulate
 5. [ForPath Comprehension](forpath_comprehension.md): Several steps, every earlier value in scope

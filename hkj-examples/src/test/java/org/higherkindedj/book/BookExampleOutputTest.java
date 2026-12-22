@@ -186,6 +186,7 @@ class BookExampleOutputTest {
           Map.entry("PathSourceBook", 6),
           Map.entry("ProfunctorBook", 4),
           Map.entry("QuickstartBook", 3),
+          Map.entry("RailwayBook", 13),
           Map.entry("ReaderBook", 2),
           Map.entry("ResourceBook", 12),
           Map.entry("ResourceSafetyBook", 3),

@@ -148,7 +148,7 @@ VTask<B>           folded  = path.fold(this::onError, this::onValue);
 ~~~admonish tip title="See Also"
 - [VTaskPath](path_vtask.md) - The async half
 - [EitherPath](path_either.md) - The typed-error half and the shared vocabulary
-- [The Railway](effect_path_overview.md) - Where every path sits in the lattice
+- [The Railway](effect_path_overview.md) - The railway model every Path follows
 ~~~
 
 ---
