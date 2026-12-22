@@ -17,6 +17,9 @@
 codecov:
   notify:
     after_n_builds: 2
+  # A pull request's report can come from Gradle's build cache, dated when main ran the tests. By
+  # default Codecov discards a report over 12 hours old. Gradle reuses one only for the same code.
+  max_report_age: false
 
 coverage:
   status:

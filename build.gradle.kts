@@ -42,8 +42,7 @@ val testJdk: Int? = providers.gradleProperty("testJdk").orNull?.let { given ->
 // Tests run under a fixed English locale, so their results do not depend on the machine's default
 // locale: javac translates its messages, and a comma-decimal or Turkish locale changes %.2f and
 // toUpperCase output. To run a module's tests under another locale by hand:
-// ./gradlew :hkj-core:test --rerun -PtestLocale=tr_TR
-// Gradle does not count the locale as an input, so without --rerun it may skip the tests.
+// ./gradlew :hkj-core:test -PtestLocale=tr_TR
 // A test run from an IDE with its own runner bypasses this setting; IntelliJ should delegate test
 // runs to Gradle.
 val testLocale = providers.gradleProperty("testLocale").orElse("en_GB").get()
@@ -100,6 +99,13 @@ subprojects {
 
     tasks.withType<Test>().configureEach {
         jvmArgs("-Duser.language=$testLanguage", "-Duser.country=$testCountry")
+        // Gradle counts neither the locale nor the JDK's vendor and update as an input, so without
+        // these it could skip the tests, or reuse a cached result, when one of them changes.
+        inputs.property("testLocale", testLocale)
+        inputs.property(
+            "testJvm",
+            javaLauncher.map { "${it.metadata.vendor} ${it.metadata.javaRuntimeVersion}" }
+        )
     }
 
     tasks.withType<JavaCompile>().configureEach {

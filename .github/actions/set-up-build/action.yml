@@ -17,11 +17,12 @@ runs:
       shell: bash
       run: chmod +x gradlew
 
-    # Restore Gradle's user home (the distribution, plugins, dependencies, compiled build scripts
-    # and build cache) from the Actions cache, so that a run asks Maven Central for little. Maven Central
-    # limits requests by IP address, and GitHub's runners share theirs. A run on main saves the
-    # cache, which is the action's default; a pull request, from a fork as well, only reads it.
-    # Each job saves an entry of its own, since each downloads different dependencies.
+    # Restore Gradle's user home from the Actions cache: the distribution, plugins, dependencies
+    # and compiled build scripts, so that a run asks Maven Central for little, and the build cache,
+    # so that a pull request can reuse main's results. Maven Central limits requests by IP address,
+    # and GitHub's runners share theirs. A run on main saves the cache, which is the action's
+    # default; a pull request, from a fork as well, only reads it. Each job saves an entry of its
+    # own, since each downloads different dependencies and runs different tasks.
     - name: Set up Gradle
       uses: gradle/actions/setup-gradle@v6
 

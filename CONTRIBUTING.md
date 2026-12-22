@@ -128,6 +128,8 @@ CI runs by itself on each pull request against `main`, except for an account tha
 1. On your fork's **Actions** tab, enable workflows. A new fork has them turned off.
 2. Choose **Java CI with Gradle, JaCoCo, and Codecov**, and **Book Checks** as well if you changed the book, then **Run workflow** on your branch.
 
+A run you start this way runs every test and check in the workflow. A pull request's run reuses the results saved on `main` for each task whose inputs are the same, and its log marks those tasks `FROM-CACHE`. On your own machine, add `--rerun-tasks` to a Gradle command to run everything again.
+
 If **Run workflow** is missing, bring your fork's `main` up to date with the **Sync fork** button on its home page. GitHub offers it only for a workflow on the fork's default branch. Then merge `main` into your branch, as [Keeping Your Branch Up to Date](#keeping-your-branch-up-to-date) shows, because the run uses the workflow as your branch has it.
 
 ### The Pre-release Checks
