@@ -66,8 +66,9 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      # Reads the cache that ci.yml saves on main, and saves nothing: the cache has a size limit,
-      # and a second writer would push entries out of it. The step after it downloads Gradle and
+      # Reads the newest cache entry that ci.yml saved on main, whichever of its jobs saved it, and
+      # saves nothing: the cache has a size limit, and more entries would push others out of it.
+      # Gradle downloads any dependency the entry lacks. The step after it downloads Gradle and
       # the build's plugins, and says why if that fails.
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
@@ -122,7 +123,7 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
-      # As in the job above: read the cache ci.yml saves, then resolve the build's plugins.
+      # As in the job above: read a cache entry ci.yml saved, then resolve the build's plugins.
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
         with:

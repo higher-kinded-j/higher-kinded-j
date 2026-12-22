@@ -269,8 +269,8 @@ tasks.register("benchmarkValidation") {
 }
 
 /**
- * British spelling check over the repository's prose, as docs/STYLE-GUIDE.md asks and CI runs
- * before its build. It needs Node.js. To rewrite the spellings it reports, run the script
+ * British spelling check over the repository's prose, as docs/STYLE-GUIDE.md asks. CI
+ * runs it too. It needs Node.js. To rewrite the spellings it reports, run the script
  * itself: node .github/scripts/british-spelling-check.cjs --fix
  *
  * Usage: ./gradlew britishSpellingCheck
@@ -298,8 +298,8 @@ tasks.register<Exec>("britishSpellingCheck") {
  * 6. benchmark tests      — benchmark assertion tests (seconds, requires jmh)
  * 7. pitest (full)        — mutation testing with STRONGER mutators (slowest)
  *
- * Steps 1 and 3 are the checks CI runs before its build, with the same script and task. Step 3
- * refuses to start while a golden file has uncommitted changes, which it would overwrite, and
+ * CI runs steps 1 and 3 too, with the same script and task. Step 3 refuses to start while a
+ * golden file has uncommitted changes, which it would overwrite, and
  * fails on a golden file git does not track. Steps 2 and 4 name every module's task by path.
  * In dependsOn, a bare task name means this root project's own task, which checks nothing;
  * only on the command line does a name select the task in every project. hkj-benchmarks is
