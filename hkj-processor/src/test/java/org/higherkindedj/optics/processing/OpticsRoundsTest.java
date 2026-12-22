@@ -37,7 +37,9 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 /**
  * The optics generators over what another annotation processor writes in the same build: an element
@@ -81,6 +83,21 @@ class OpticsRoundsTest {
   private static final JavaFileObject MARKER =
       JavaFileObjects.forSourceString(
           "com.example.Marker", "package com.example; public interface Marker<T> {}");
+
+  /** A generic Iterable the writer brings, which a fold visits element by element. */
+  private static final Source ROWS =
+      new Source(
+          "com.gen.Rows",
+          """
+          package com.gen;
+
+          public final class Rows<T> implements Iterable<T> {
+            @Override
+            public java.util.Iterator<T> iterator() {
+              return java.util.Collections.emptyIterator();
+            }
+          }
+          """);
 
   /** A subtype written into the elements' own package, which only a sum type there can permit. */
   private static final Source CIRCLE =
@@ -1867,6 +1884,106 @@ class OpticsRoundsTest {
       Assertions.assertThat(fromSource.generated().get("com/example/PersonLenses.java"))
           .contains("Lens<Person, String> name()");
       Assertions.assertThat(recompiled).isEqualTo(fromSource);
+    }
+
+    @ParameterizedTest(name = "a getter of Rows<?>, and a wither taking Rows<{0}>")
+    @CsvSource({
+      "?, true",
+      "? extends Object, true",
+      "? extends Number, false",
+      "? super Integer, false"
+    })
+    @DisplayName("an imported wither over a wildcard of a type javac hides pairs as from source")
+    void anImportedWitherOverAWildcardOfAHiddenTypePairsAsFromSource(
+        String taken, boolean paired, @TempDir Path temp) throws IOException {
+      List<JavaFileObject> sources =
+          List.of(
+              source(
+                  "com.example.Person",
+                  """
+                  package com.example;
+
+                  import com.gen.Rows;
+
+                  public abstract class Person {
+                    public abstract String name();
+                    public abstract Person withName(String name);
+                    public abstract Rows<?> held();
+                    public abstract Person withHeld(Rows<%s> held);
+                  }
+                  """
+                      .formatted(taken)),
+              source(
+                  "com.example.Imports",
+                  """
+                  package com.example;
+
+                  import org.higherkindedj.optics.annotations.ImportOptics;
+
+                  @ImportOptics({Person.class})
+                  public interface Imports {}
+                  """));
+
+      Reprocessing.Run fromSource =
+          Reprocessing.fromSource(
+              temp.resolve("source"),
+              sources,
+              List.of(),
+              () -> List.of(new TypeWriter(List.of(ROWS))));
+      Reprocessing.Run fromClassFiles =
+          Reprocessing.fromClassNames(
+              temp.resolve("class-files"),
+              sources,
+              List.of(),
+              () -> List.of(new TypeWriter(List.of(ROWS))));
+
+      Assertions.assertThat(fromSource.succeeded()).isTrue();
+      Assertions.assertThat(
+              fromSource.generated().get("com/example/PersonLenses.java").contains(" held()"))
+          .isEqualTo(paired);
+      Assertions.assertThat(fromClassFiles).isEqualTo(fromSource);
+    }
+
+    @Test
+    @DisplayName("a fold of a type javac hides that is no Iterable takes it as one value")
+    void aFoldOfAHiddenTypeTakesItAsOneValue(@TempDir Path temp) throws IOException {
+      Reprocessing.Run fromClassFiles =
+          Reprocessing.fromClassNames(
+              temp,
+              List.of(record("Basket", "@GenerateFolds", "Profile owner, String name")),
+              List.of(),
+              () -> List.of(new TypeWriter(WRITTEN)));
+
+      Assertions.assertThat(fromClassFiles.succeeded()).isTrue();
+      Assertions.assertThat(fromClassFiles.generated().get("com/example/BasketFolds.java"))
+          .contains("Fold<Basket, Profile> owner()");
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"Rows", "Rows<String>"})
+    @DisplayName("a fold of a type javac hides that is an Iterable does not compile")
+    void aFoldOfAHiddenIterableDoesNotCompile(String component, @TempDir Path temp)
+        throws IOException {
+      // From source the fold visits each row. javac shows no supertype of the Rows it hides, so
+      // the fold would visit the whole of it once, were the generated class to compile.
+      List<Source> written = Stream.concat(WRITTEN.stream(), Stream.of(ROWS)).toList();
+      List<JavaFileObject> sources =
+          List.of(record("Basket", "@GenerateFolds", "com.gen." + component + " rows"));
+
+      Reprocessing.Run fromSource =
+          Reprocessing.fromSource(
+              temp.resolve("source"), sources, List.of(), () -> List.of(new TypeWriter(written)));
+      Reprocessing.Run fromClassFiles =
+          Reprocessing.fromClassNames(
+              temp.resolve("class-files"),
+              sources,
+              List.of(),
+              () -> List.of(new TypeWriter(written)));
+
+      Assertions.assertThat(fromSource.succeeded()).isTrue();
+      Assertions.assertThat(fromClassFiles.succeeded()).isFalse();
+      Assertions.assertThat(fromClassFiles.diagnostics())
+          .containsExactly("ERROR: 'void' type not allowed here");
     }
 
     @Test

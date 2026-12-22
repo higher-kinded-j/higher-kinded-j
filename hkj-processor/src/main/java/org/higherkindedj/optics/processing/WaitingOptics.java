@@ -336,6 +336,17 @@ final class WaitingOptics {
     }
 
     /**
+     * The type javac hides from the processors though a round brought it, where it hides {@code
+     * type} (see {@link HiddenTypes#hiding}).
+     *
+     * @param type a type a generator reads
+     * @return the outermost type, the one a processor writes, or empty (non-null)
+     */
+    Optional<TypeElement> hiding(TypeMirror type) {
+      return reader.exempt.hiding(type);
+    }
+
+    /**
      * Refuses a type javac hides from the processors though a round brought it, where the generator
      * reads more of it than javac shows, and says whether it refused it. It is named in full, as
      * javac gives it no position. A method of such a type is never met: javac finds no annotation
@@ -637,13 +648,12 @@ final class WaitingOptics {
     }
 
     /**
-     * Whether javac hides a type javac could not resolve, though a round brought it or the type
-     * enclosing it (see {@link HiddenTypes#hiding}). No later round resolves it.
+     * The outermost type where javac hides a type it could not resolve, though a round brought it
+     * or the type enclosing it (see {@link HiddenTypes#hiding}). No later round resolves it.
      */
-    boolean hidden(TypeMirror type) {
+    Optional<TypeElement> hiding(TypeMirror type) {
       return HiddenTypes.hiding(
-              type, outermost -> brought.contains(outermost.getQualifiedName().toString()))
-          .isPresent();
+          type, outermost -> brought.contains(outermost.getQualifiedName().toString()));
     }
   }
 
@@ -836,7 +846,7 @@ final class WaitingOptics {
       if (part.getKind() == TypeKind.ERROR) {
         Element named = ((DeclaredType) part).asElement();
         String name = named.toString();
-        if (exempt.hidden(part)) {
+        if (exempt.hiding(part).isPresent()) {
           // No later round resolves it, but javac shows what a navigator reads of it, which is read
           // as a declaration in source is, so the element waits with it.
           if (carriesOptics(named)) {

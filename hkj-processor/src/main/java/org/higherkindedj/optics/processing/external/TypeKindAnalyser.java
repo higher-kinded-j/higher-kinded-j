@@ -435,8 +435,7 @@ public class TypeKindAnalyser {
           sameType(((ArrayType) read).getComponentType(), ((ArrayType) taken).getComponentType());
       // isSameType holds for no two wildcards.
       case WILDCARD ->
-          sameBound(
-                  ((WildcardType) read).getExtendsBound(), ((WildcardType) taken).getExtendsBound())
+          sameBound(upperBound((WildcardType) read), upperBound((WildcardType) taken))
               && sameBound(
                   ((WildcardType) read).getSuperBound(), ((WildcardType) taken).getSuperBound());
       // The enclosing type of a type nothing encloses.
@@ -509,6 +508,18 @@ public class TypeKindAnalyser {
             .filter(
                 at -> compared.test(readArguments.get(at)) || compared.test(takenArguments.get(at)))
             .allMatch(at -> sameType(readArguments.get(at), takenArguments.get(at)));
+  }
+
+  /**
+   * The upper bound a wildcard writes, or null where it writes none or {@code Object}, as {@code ?}
+   * and {@code ? extends Object} are one type.
+   */
+  private static TypeMirror upperBound(WildcardType wildcard) {
+    TypeMirror bound = wildcard.getExtendsBound();
+    return bound != null
+            && ProcessorUtils.qualifiedTypeName(bound).equals(Object.class.getCanonicalName())
+        ? null
+        : bound;
   }
 
   /** Whether two wildcard bounds are the same, either null where the wildcard has none. */
