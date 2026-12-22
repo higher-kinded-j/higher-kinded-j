@@ -13,6 +13,7 @@ import org.higherkindedj.hkt.Monoid;
 import org.higherkindedj.hkt.TypeArity;
 import org.higherkindedj.hkt.Unit;
 import org.higherkindedj.hkt.WitnessArity;
+import org.higherkindedj.optics.internal.EffectMonoid;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
@@ -111,26 +112,9 @@ public interface Fold<S extends @Nullable Object, A extends @Nullable Object>
   @Override
   default <F extends WitnessArity<TypeArity.Unary>> Kind<F, S> modifyF(
       Function<A, Kind<F, A>> f, S s, Applicative<F> app) {
-    // For Fold, modifyF must traverse and apply effects from f, even though
-    // we don't use the results to modify the structure (it's read-only).
-    // We combine effects using a Monoid that sequences them via the Applicative.
-    // Note: We use Unit.INSTANCE instead of null to avoid issues with Applicatives
-    // where of(null) produces an empty/failure result (e.g., OptionalMonad).
-    Monoid<Kind<F, Unit>> effectMonoid =
-        new Monoid<>() {
-          @Override
-          public Kind<F, Unit> empty() {
-            return app.of(Unit.INSTANCE);
-          }
-
-          @Override
-          public Kind<F, Unit> combine(Kind<F, Unit> a, Kind<F, Unit> b) {
-            return app.map2(a, b, (v1, v2) -> Unit.INSTANCE);
-          }
-        };
-
+    // The structure is read-only, so only the effects matter: join them, and give back the source.
     Kind<F, Unit> effects =
-        foldMap(effectMonoid, a -> app.map(ignored -> Unit.INSTANCE, f.apply(a)), s);
+        foldMap(new EffectMonoid<>(app), a -> app.map(ignored -> Unit.INSTANCE, f.apply(a)), s);
 
     return app.map(ignored -> s, effects);
   }
