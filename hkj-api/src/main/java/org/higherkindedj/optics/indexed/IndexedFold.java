@@ -16,6 +16,7 @@ import org.higherkindedj.hkt.TypeArity;
 import org.higherkindedj.hkt.Unit;
 import org.higherkindedj.hkt.WitnessArity;
 import org.higherkindedj.optics.Fold;
+import org.higherkindedj.optics.internal.EffectMonoid;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
@@ -82,24 +83,12 @@ public interface IndexedFold<I, S extends @Nullable Object, A extends @Nullable 
   @Override
   default <F extends WitnessArity<TypeArity.Unary>> Kind<F, S> imodifyF(
       BiFunction<I, A, Kind<F, A>> f, S source, Applicative<F> app) {
-    // For IndexedFold, we traverse and apply effects but don't modify the structure
-    // Note: We use Unit.INSTANCE instead of null to avoid issues with Applicatives
-    // where of(null) produces an empty/failure result (e.g., OptionalMonad).
-    Monoid<Kind<F, Unit>> effectMonoid =
-        new Monoid<>() {
-          @Override
-          public Kind<F, Unit> empty() {
-            return app.of(Unit.INSTANCE);
-          }
-
-          @Override
-          public Kind<F, Unit> combine(Kind<F, Unit> a, Kind<F, Unit> b) {
-            return app.map2(a, b, (v1, v2) -> Unit.INSTANCE);
-          }
-        };
-
+    // The structure is read-only, so only the effects matter: join them, and give back the source.
     Kind<F, Unit> effects =
-        ifoldMap(effectMonoid, (i, a) -> app.map(ignored -> Unit.INSTANCE, f.apply(i, a)), source);
+        ifoldMap(
+            new EffectMonoid<>(app),
+            (i, a) -> app.map(ignored -> Unit.INSTANCE, f.apply(i, a)),
+            source);
 
     return app.map(ignored -> source, effects);
   }

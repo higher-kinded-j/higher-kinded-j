@@ -4,16 +4,23 @@ package org.higherkindedj.optics.indexed;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.higherkindedj.hkt.instances.Witnesses.*;
+import static org.higherkindedj.hkt.validated.ValidatedKindHelper.VALIDATED;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BiFunction;
+import java.util.stream.IntStream;
 import org.higherkindedj.hkt.Kind;
 import org.higherkindedj.hkt.Monoid;
+import org.higherkindedj.hkt.Semigroup;
 import org.higherkindedj.hkt.instances.Instances;
 import org.higherkindedj.hkt.optional.OptionalKind;
 import org.higherkindedj.hkt.optional.OptionalKindHelper;
+import org.higherkindedj.hkt.validated.Validated;
+import org.higherkindedj.hkt.validated.ValidatedSelective;
 import org.higherkindedj.optics.Fold;
 import org.higherkindedj.optics.util.IndexedTraversals;
 import org.junit.jupiter.api.DisplayName;
@@ -491,8 +498,7 @@ class IndexedFoldTest {
 
     /**
      * Creates a direct IndexedFold implementation to test the default imodifyF() method. This
-     * ensures we test the effectMonoid (IndexedFold$1) created in the default imodifyF
-     * implementation.
+     * ensures we test the effect monoid used by the default imodifyF implementation.
      */
     private <A> IndexedFold<Integer, List<A>, A> directListFold() {
       return new IndexedFold<>() {
@@ -513,8 +519,7 @@ class IndexedFoldTest {
     @Test
     @DisplayName("should use default imodifyF with direct IndexedFold implementation")
     void imodifyFWithDirectImplementation() {
-      // This test specifically exercises the default imodifyF() implementation
-      // which creates the effectMonoid (IndexedFold$1)
+      // This test specifically exercises the default imodifyF() implementation.
       IndexedFold<Integer, List<String>, String> ifold = directListFold();
       List<String> source = List.of("a", "b", "c");
 
@@ -528,6 +533,42 @@ class IndexedFoldTest {
       assertThat(unwrapped).isPresent();
       // For a Fold, imodifyF returns the original source (since folds can't modify)
       assertThat(unwrapped.get()).isEqualTo(source);
+    }
+
+    @Test
+    @DisplayName("imodifyF combines indexed failures in order without quadratic copying")
+    void imodifyFCombinesFailuresInOrder() {
+      int n = 5_000;
+      AtomicLong copied = new AtomicLong();
+      Semigroup<List<Integer>> counting =
+          (a, b) -> {
+            copied.addAndGet(a.size() + b.size());
+            List<Integer> result = new ArrayList<>(a);
+            result.addAll(b);
+            return result;
+          };
+      List<Integer> items = IntStream.range(n, 2 * n).boxed().toList();
+      IndexedFold<Integer, List<Integer>, Integer> fold =
+          new IndexedFold<>() {
+            @Override
+            public <M> M ifoldMap(
+                Monoid<M> monoid,
+                BiFunction<? super Integer, ? super Integer, ? extends M> f,
+                List<Integer> list) {
+              return monoid.combineMapped(
+                  IntStream.range(0, list.size()).boxed().toList(), i -> f.apply(i, list.get(i)));
+            }
+          };
+
+      var result =
+          fold.imodifyF(
+              (i, value) -> VALIDATED.widen(Validated.invalid(List.of(i))),
+              items,
+              ValidatedSelective.instance(counting));
+
+      assertThat(VALIDATED.narrow(result).getError())
+          .isEqualTo(IntStream.range(0, n).boxed().toList());
+      assertThat(copied.get()).isLessThanOrEqualTo(25L * n);
     }
 
     @Test
