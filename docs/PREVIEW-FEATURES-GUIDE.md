@@ -114,7 +114,7 @@ An add-on's own `build.gradle.kts` is the only place a compiler is given the fla
 | The add-on's `build.gradle.kts` | The publishing block, and a coverage rule of 100% for instructions and branches |
 | `hkj-core/build.gradle.kts` | The build property that runs core's tests on the add-on: the module on `testRuntimeOnly`, the flag, and the expected class name |
 | `hkj-benchmarks/build.gradle.kts` | The same property for the benchmarks |
-| `.github/workflows/ci.yml` | A step that runs core's tests with the property |
+| `.github/workflows/ci.yml` | A step in the `extra-checks` job that runs core's tests with the property |
 | `NullMarkedPackageRules` in core's tests, and its input in `hkj-core/build.gradle.kts` | The add-on's source directory, so its packages are checked for `package-info.java` |
 | `.github/workflows/publish.yml` | The artefact, in the list a release prints |
 | `CONTRIBUTING.md` | The module, in the project structure list |

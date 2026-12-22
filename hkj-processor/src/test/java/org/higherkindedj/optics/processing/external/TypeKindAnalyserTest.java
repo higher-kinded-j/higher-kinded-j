@@ -9,15 +9,19 @@ import static org.assertj.core.api.Assertions.tuple;
 
 import com.google.testing.compile.Compilation;
 import com.google.testing.compile.JavaFileObjects;
+import java.io.IOException;
+import java.nio.file.Path;
 import java.util.Set;
 import javax.annotation.processing.AbstractProcessor;
 import javax.annotation.processing.RoundEnvironment;
 import javax.lang.model.SourceVersion;
 import javax.lang.model.element.TypeElement;
 import javax.tools.JavaFileObject;
+import org.higherkindedj.optics.processing.GeneratorTestHelper;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /**
  * Unit tests for {@link TypeKindAnalyser}.
@@ -444,6 +448,144 @@ class TypeKindAnalyserTest {
           .containsExactly("limit", "eMail");
       // The mutable guard counts any void set method, so it errs towards refusing.
       assertThat(analysis.hasMutableFields()).isTrue();
+    }
+
+    @Test
+    @DisplayName("a class file naming a type under too few arguments is left for javac to report")
+    void aTypeUnderTooFewArgumentsIsLeftToJavac(@TempDir Path temp) throws IOException {
+      // Holder's class file was compiled against a Box of one type parameter, and against a Missing
+      // that is no longer there.
+      Compilation earlier =
+          javac()
+              .compile(
+                  JavaFileObjects.forSourceString(
+                      "com.test.Missing", "package com.test; public class Missing {}"),
+                  JavaFileObjects.forSourceString(
+                      "com.test.Box", "package com.test; public class Box<A> {}"),
+                  JavaFileObjects.forSourceString(
+                      "com.test.Holder",
+                      """
+                      package com.test;
+
+                      public abstract class Holder {
+                        public abstract Box<Missing> held();
+                        public abstract Holder withHeld(Box<Missing> held);
+                      }
+                      """));
+      assertThat(earlier).succeeded();
+      Path classes =
+          GeneratorTestHelper.classDirectoryWithout(
+              earlier, temp, "com.test.Missing", "com.test.Box");
+      AnalyserTestProcessor processor = new AnalyserTestProcessor("com.test.Holder");
+
+      Compilation compilation =
+          javac()
+              .withProcessors(processor)
+              .withClasspath(GeneratorTestHelper.classpathWith(classes))
+              .compile(
+                  JavaFileObjects.forSourceString(
+                      "com.test.Box", "package com.test; public class Box<A, B> {}"));
+
+      assertThat(compilation).succeeded();
+      assertThat(processor.getResult().witherMethods())
+          .extracting(WitherInfo::fieldName)
+          .containsExactly("held");
+    }
+
+    @Test
+    @DisplayName("a type javac cannot resolve pairs only with itself, under its own type arguments")
+    void anUnresolvedTypePairsOnlyWithItself() {
+      var source =
+          JavaFileObjects.forSourceString(
+              "com.test.Holder",
+              """
+              package com.test;
+
+              public abstract class Holder {
+                public abstract Missing<String> same();
+                public abstract Holder withSame(Missing<String> same);
+                public abstract Missing<String> other();
+                public abstract Holder withOther(Missing<Integer> other);
+              }
+              """);
+      AnalyserTestProcessor processor = new AnalyserTestProcessor("com.test.Holder");
+
+      Compilation compilation = javac().withProcessors(processor).compile(source);
+
+      assertThat(compilation).hadErrorContaining("cannot find symbol");
+      assertThat(processor.getResult().witherMethods())
+          .extracting(WitherInfo::fieldName)
+          .containsExactly("same");
+    }
+
+    @Test
+    @DisplayName("only the withers whose type variable a missing class bounds are left out")
+    void aTypeVariableBoundedByAMissingClassLeavesOutItsWither(@TempDir Path temp)
+        throws IOException {
+      Compilation earlier =
+          javac()
+              .compile(
+                  JavaFileObjects.forSourceString(
+                      "com.test.Missing", "package com.test; public class Missing {}"),
+                  JavaFileObjects.forSourceString(
+                      "com.test.Holder",
+                      """
+                      package com.test;
+
+                      public abstract class Holder {
+                        public abstract String name();
+                        public abstract Holder withName(String name);
+                        public abstract String held();
+                        public abstract <S extends Missing> S withHeld(String held);
+                        public abstract String kept();
+                        public abstract <R extends Missing, S extends R> S withKept(String kept);
+                      }
+                      """));
+      assertThat(earlier).succeeded();
+      Path classes = GeneratorTestHelper.classDirectoryWithout(earlier, temp, "com.test.Missing");
+      AnalyserTestProcessor processor = new AnalyserTestProcessor("com.test.Holder");
+
+      Compilation compilation =
+          javac()
+              .withProcessors(processor)
+              .withClasspath(GeneratorTestHelper.classpathWith(classes))
+              .compile(
+                  JavaFileObjects.forSourceString(
+                      "com.test.Other", "package com.test; public class Other {}"));
+
+      assertThat(compilation).succeeded();
+      assertThat(processor.getResult().witherMethods())
+          .extracting(WitherInfo::fieldName)
+          .containsExactly("name");
+    }
+
+    @Test
+    @DisplayName("a generic class inside a raw one is compared, though javac refuses it")
+    void aGenericClassInsideARawOneIsLeftToJavac() {
+      var source =
+          JavaFileObjects.forSourceString(
+              "com.test.Holder",
+              """
+              package com.test;
+
+              public abstract class Holder {
+                public static class Outer<T> {
+                  public class Inner<U> {}
+                }
+
+                public abstract Outer.Inner<Missing> held();
+                public abstract Holder withHeld(Outer.Inner<Missing> held);
+              }
+              """);
+      AnalyserTestProcessor processor = new AnalyserTestProcessor("com.test.Holder");
+
+      Compilation compilation = javac().withProcessors(processor).compile(source);
+
+      // An exception out of the analyser would be reported in place of javac's own error.
+      assertThat(compilation).hadErrorContaining("cannot find symbol");
+      assertThat(processor.getResult().witherMethods())
+          .extracting(WitherInfo::fieldName)
+          .containsExactly("held");
     }
 
     @Test

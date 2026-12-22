@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
+import org.higherkindedj.example.book.foundations.CheckoutError;
 import org.higherkindedj.example.book.foundations.InMemoryOrderRepository;
 import org.higherkindedj.example.book.foundations.OrderError;
 import org.higherkindedj.example.book.foundations.OrderRepository;
@@ -402,18 +403,20 @@ public class TutorialCapstone_OneLineSixLayersGrowsUp {
    * <p>{@code recoverWith} gives each error a path of its own. {@code OrderError} is sealed, so a
    * {@code switch} over it covers every kind of error, and the compiler checks that none is left
    * out. A {@code NotFound} becomes a new order with the id that was asked for, built with {@link
-   * Path#right}; any other error goes back on the {@code Left}, with {@link Path#left}.
+   * Path#right}; any other error goes back on the {@code Left}, with {@link Path#left}. A {@link
+   * CheckoutError} is an {@code OrderError} too: it groups the errors that paying for an order
+   * adds.
    *
    * <p>Task: write the recovery once, as a function; the test applies it to a missing order and to
    * a refused save.
    *
    * <pre>
-   *   // Nudge:    One kind of error can be put right; the other cannot.
+   *   // Nudge:    One kind of error can be put right; the others cannot.
    *   // Strategy: a switch with a record pattern for OrderError.NotFound, giving Path.right, and a
-   *   //           case for AlreadyShipped, giving Path.left.
+   *   //           case for AlreadyShipped and CheckoutError, giving Path.left(error).
    *   // Spoiler:  error -&gt; switch (error) {
    *   //             case OrderError.NotFound(UUID id) -&gt; Path.right(order(id, OrderStatus.NEW));
-   *   //             case OrderError.AlreadyShipped shipped -&gt; Path.left(shipped);
+   *   //             case OrderError.AlreadyShipped _, CheckoutError _ -&gt; Path.left(error);
    *   //           }
    * </pre>
    */

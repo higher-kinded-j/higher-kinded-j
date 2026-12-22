@@ -1,0 +1,33 @@
+name: Set up the build
+description: Installs JDK 25, restores Gradle's cache, and resolves the build's plugins. Check out the repository first.
+
+runs:
+  using: composite
+  steps:
+    # Java 25, which the build requires. check-latest takes the newest JDK 25 update, where the
+    # default is whichever one the runner image has cached.
+    - name: Set up JDK 25
+      uses: actions/setup-java@v6
+      with:
+        java-version: '25'
+        distribution: 'temurin'
+        check-latest: true
+
+    - name: Grant execute permission for gradlew
+      shell: bash
+      run: chmod +x gradlew
+
+    # Restore Gradle's user home from the Actions cache: the distribution, plugins, dependencies
+    # and compiled build scripts, so that a run asks Maven Central for little, and the build cache,
+    # so that a pull request can reuse main's results. Maven Central limits requests by IP address,
+    # and GitHub's runners share theirs. A run on main saves the cache, which is the action's
+    # default; a pull request, from a fork as well, only reads it. Each job saves an entry of its
+    # own, since each downloads different dependencies and runs different tasks.
+    - name: Set up Gradle
+      uses: gradle/actions/setup-gradle@v6
+
+    # Download Gradle and the build's plugins, and say why if that fails. A build that cannot be
+    # configured has nothing to report, so the job's Gradle steps run only if this succeeds.
+    - name: Resolve the build's plugins
+      shell: bash
+      run: .github/scripts/resolve-plugins.sh
