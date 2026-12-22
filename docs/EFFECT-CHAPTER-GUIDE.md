@@ -152,8 +152,8 @@ table gives it, when it is next rewritten.
 | find | `jpaOrders.findById(id)` gives an `Optional`, and a missing order becomes `NotFound` | Quickstart, The Railway |
 | validate | the delivery address and each line are checked, and every fault is kept | ValidationPath |
 | price | the rate and the courier's quote are fetched at the same time | VTaskPath |
-| pay | the gateway is charged within a time limit, and is never retried; the step needs the order, its price and its customer | VResultPath, ForPath |
-| save | the service refuses an order whose record has shipped, with `AlreadyShipped`, and stores any other | EitherPath |
+| pay | the gateway is charged, and its refusal becomes the service's error; the charge has a time limit and is never retried; the step needs the order, its price and its customer | EitherPath for the typed errors, VResultPath for the time limit, ForPath for the three values |
+| save | the service refuses an order whose record has shipped, with `AlreadyShipped`, and stores any other | Quickstart |
 | notify | the customer is told, and a failed notice does not fail the order | The Railway |
 
 The roles those steps call live in `org.higherkindedj.example.book.effect`, the parent of the page
