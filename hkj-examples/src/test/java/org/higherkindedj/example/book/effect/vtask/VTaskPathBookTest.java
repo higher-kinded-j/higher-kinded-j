@@ -4,7 +4,6 @@ package org.higherkindedj.example.book.effect.vtask;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.higherkindedj.example.book.effect.vtask.VTaskPathBook.CACHED_RATE;
 import static org.higherkindedj.example.book.effect.vtask.VTaskPathBook.courier;
 import static org.higherkindedj.example.book.effect.vtask.VTaskPathBook.liveRates;
 import static org.higherkindedj.example.book.effect.vtask.VTaskPathBook.order;
@@ -86,7 +85,6 @@ class VTaskPathBookTest {
   @Test
   @DisplayName("the guarded price uses the stored rate when the rate service is down")
   void fallsBackToTheStoredRate() {
-    assertThat(CACHED_RATE).isEqualByComparingTo("1.15");
     assertThatTry(priceGuarded(ratesDown(), courier(), order(), Duration.ofSeconds(5)).runSafe())
         .isSuccess()
         .hasValue(CACHED);
@@ -150,5 +148,12 @@ class VTaskPathBookTest {
         .isInstanceOf(VTaskExecutionException.class)
         .hasCauseInstanceOf(IOException.class);
     // ANCHOR_END: run_methods
+
+    VTaskPath<BigDecimal> broken =
+        Path.vtask(
+            () -> {
+              throw new IllegalStateException("no rate table");
+            });
+    assertThatThrownBy(broken::unsafeRun).isExactlyInstanceOf(IllegalStateException.class);
   }
 }

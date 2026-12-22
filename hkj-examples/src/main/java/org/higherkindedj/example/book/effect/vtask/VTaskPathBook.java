@@ -144,12 +144,15 @@ public final class VTaskPathBook {
     // ANCHOR_END: creation
 
     // ANCHOR: core
-    // map changes the value, and via chains a step that needs it
-    Try<BigDecimal> goods =
-        rate.map(euros -> euros(total(order), euros))
-            .via(inEuros -> wrapped.map(delivery -> inEuros.add(delivery)))
+    // map changes the value
+    Try<BigDecimal> goods = rate.map(euros -> euros(total(order), euros)).runSafe();
+    // Success(46.80)
+
+    // via chains a step that needs it: here the rate, to convert the courier's quote as well
+    Try<BigDecimal> withDelivery =
+        rate.via(euros -> wrapped.map(delivery -> euros(total(order).add(delivery), euros)))
             .runSafe();
-    // Success(50.30)
+    // Success(50.90)
 
     // then runs the next step once this one has finished, and drops its value
     Try<BigDecimal> afterNote = noted.then(() -> stored).runSafe();
@@ -160,6 +163,7 @@ public final class VTaskPathBook {
     // Success(1.15)
     // ANCHOR_END: core
     System.out.println(goods);
+    System.out.println(withDelivery);
     System.out.println(afterNote);
     System.out.println(watched);
 
