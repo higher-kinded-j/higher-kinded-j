@@ -57,6 +57,7 @@
     "effect/quickstart.html#1-handle-absence-with-maybepath": "effect/path_maybe.html",
     "effect/quickstart.html#2-handle-typed-errors-with-eitherpath": "effect/quickstart.html#the-method",
     "effect/quickstart.html#3-compose-multiple-paths-with-forpath": "effect/forpath_comprehension.html",
+    "effect/forpath_comprehension.html#the-problem-bridging-two-worlds": "effect/forpath_comprehension.html#when-to-use-forpath-vs-for",
     "effect/quickstart.html#where-next": "effect/quickstart.html#quickstart",
     "effect/advanced_effects.html#advanced-effects": "effect/advanced_effects.html#reader-state-and-writer-paths",
     "monads/identity.html#idpath": "monads/identity.html#the-monad-that-adds-nothing",

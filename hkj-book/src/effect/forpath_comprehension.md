@@ -1,4 +1,8 @@
+<!-- description: Write Java steps that each need several earlier results as one flat ForPath comprehension, with from, let and yield, on EitherPath and on VResultPath. -->
+
 # ForPath: For-Comprehensions with Effect Paths
+
+_Steps that need more than the one before them, written flat._
 
 > *"Though this be madness, yet there is method in't."*
 >
@@ -8,53 +12,117 @@ And so it is with for-comprehensions: what appears to be arcane syntax hides a
 deeply methodical approach to composing sequential operations.
 
 ~~~admonish info title="What You'll Learn"
-- How ForPath bridges the For comprehension system and the Effect Path API
-- Creating comprehensions directly with Path types (no manual `Kind` extraction)
-- Using generators (`.from()`), bindings (`.let()`), guards (`.when()`), and projections (`.yield()`)
-- Worked examples for each major Path type, independent steps with `par()`, and traversing a list inside a comprehension
-- Choosing between ForPath and the standard For class
+- Write steps that need several earlier results as one flat comprehension
+- Choose `from` for a step that returns a Path, and `let` for a plain value
+- Say what each step's function is given
+- Run the same comprehension on a Path that waits, such as `VResultPath`
+- Run independent steps with `par()`, and an effect over every element of a list
+- Choose between `ForPath` and the standard `For` class
 ~~~
 
-~~~ admonish example title="See Example Code:"
-[ForPathExample.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/effect/ForPathExample.java)
+~~~admonish example title="See Example Code"
+**The first half of this page is [ForPathBook.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/book/effect/forpath/ForPathBook.java) and its [ForPathBookTest.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/test/java/org/higherkindedj/example/book/effect/forpath/ForPathBookTest.java)** - the page includes them directly, so they are compiled and tested with the library. A longer program: [ForPathExample.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/effect/ForPathExample.java).
 ~~~
 
 ---
 
-## The Problem: Bridging Two Worlds
+## In use: paying for an order {#in-use}
 
-The standard [For](../functional/for_comprehension.md) class provides powerful for-comprehension
-syntax, but it operates on raw `Kind<M, A>` values and requires explicit `Monad` instances.
-When working with the Effect Path API, this creates friction:
+The order service's pay step ends by telling the customer what happened. That last line needs three things at once: the order, for the customer's name; the amount; and the gateway's receipt, for its reference.
 
-<!-- verify -->
 ```java
-// Using standard For with Path types requires extraction and rewrapping
-Kind<MaybeKind.Witness, Integer> kindResult = For.from(maybeMonad, MAYBE.widen(path1.run()))
-    .from(a -> MAYBE.widen(path2.run()))
-    .yield((a, b) -> a + b);
-
-MaybePath<Integer> result = Path.maybe(MAYBE.narrow(kindResult));
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/forpath/ForPathBook.java:confirmation}}
 ```
 
-The intent is clear, but the ceremony obscures it. `ForPath` eliminates this friction:
+A chain hands each step only what the step before it returned. To keep the order in scope when the receipt arrives, the last step has to sit inside the one that made the order:
 
-<!-- verify -->
 ```java
-// ForPath works directly with Path types
-MaybePath<Integer> result = ForPath.from(path1)
-    .from(a -> path2)
-    .yield((a, b) -> a + b);
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/forpath/ForPathBook.java:nested}}
 ```
 
-The comprehension accepts Path types and returns Path types. No manual extraction,
-no rewrapping, no boilerplate.
+It is two lambdas deep, and it works the amount out twice, because the first place it is computed has no way to hand it on. Every further value the last line needs adds another level.
+
+A comprehension gives each result a name, and keeps every name in scope for the lines that follow:
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/forpath/ForPathBook.java:pay}}
+```
+
+It reads top to bottom, one binding to a line:
+
+1. `ForPath.from(...)` starts with a Path and binds its value, the order.
+2. `let` binds a plain value worked out from what is bound so far: the amount. Nothing here can fail.
+3. `from` runs a step that returns a Path, and binds its value: the receipt. Its function is given everything bound so far. With two values that is a tuple, read with `_1()` and `_2()`.
+4. `yield` ends the comprehension. It is given each bound value as a parameter of its own, and what it returns is the result.
+
+The steps are ordinary methods that return an `EitherPath`:
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/forpath/ForPathBook.java:steps}}
+```
+
+Here is the step for an order that can be paid, a card the gateway refuses, and an id no order has:
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/forpath/ForPathBook.java:outcomes}}
+```
+
+A comprehension is still a railway. A failed `from` ends it with that error, and the lines after it do not run. `ForPathBookTest` charges nothing for a missing order or a shipped one, and holds that `pay` and `payNested` agree for every order.
+
+### On a Path that waits {#on-a-path-that-waits}
+
+The comprehension takes the timing of the Path it starts from. Started from an `EitherPath`, every line has run by the time `pay` returns. Started from a [`VResultPath`](path_vresult.md), the same lines describe the work and wait:
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/forpath/ForPathBook.java:deferred}}
+```
+
+```java
+{{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/forpath/ForPathBookTest.java:waits}}
+```
+
+[When Does It Run, and Where?](path_types.md#when-does-it-run) has the timing of every Path.
+
+~~~admonish note title="`OrderError` so far"
+`NotFound`, `AlreadyShipped`, and `CheckoutError` with `PaymentDeclined` and `PaymentUnavailable`. This page adds none: a comprehension fails with whatever its steps fail with.
+~~~
+
+~~~admonish tip title="You can ship now"
+`ForPath.from` to start, `from` for each step that returns a Path, `let` for each plain value and `yield` to finish are enough to write a method whose last line needs several earlier results. The rest of the page is reference: each operation, the Path types, `par()` and lists.
+~~~
+
+~~~admonish question title="Checkpoint: what is the third step given?" id="check-forpath-third-step"
+In `pay`, the third line is `.from(found -> charge(gateway, found._1(), found._2()))`. The line before it bound the amount. Is `found` that amount?
+~~~
+
+~~~admonish success title="Answer and why" collapsible=true id="check-forpath-third-step-answer"
+**No: it is a tuple of the order and the amount.** A step in a chain is given the previous result. A step in a comprehension is given every value bound so far, which is the point of writing one. `ForPathBookTest` captures the argument and holds its two parts. Where this lives: [In use](#in-use).
+
+```java
+{{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/forpath/ForPathBookTest.java:third_step}}
+```
+~~~
+
+~~~admonish question title="Checkpoint: a guard on an EitherPath" id="check-forpath-when-on-either"
+A colleague wants `pay` to go no further unless the order is new, and adds `.when(order -> order.status() == OrderStatus.NEW)` after its first line. Does it compile?
+~~~
+
+~~~admonish success title="Answer and why" collapsible=true id="check-forpath-when-on-either-answer"
+**No.** javac reports "cannot find symbol": a comprehension over an `EitherPath` has no `when`. A guard that fails needs somewhere to send the value, and an `EitherPath`'s failure track needs an error that a yes-or-no test cannot supply. `when` exists where the Path has an empty case, such as a `MaybePath`'s `Nothing`. On an `EitherPath`, write the rule as a step that names its error, as `requireNotShipped` does. Where this lives: [Guards](#guards-when).
+
+<!-- verify:rejects "cannot find symbol" -->
+```java
+EitherPath<String, Order> found = Path.right(new Order("o-1", user));
+EitherPath<String, String> id =
+    ForPath.from(found).when(order -> !order.orderId().isEmpty()).yield(Order::orderId);
+```
+~~~
 
 ---
 
-## Entry Points
+## Entry points {#entry-points}
 
-`ForPath` provides entry points for each supported Path type:
+`ForPath.from` accepts each of these Path types, and the comprehension returns the same type:
 
 | Path Type | Entry Point | Supports `when()` |
 |-----------|-------------|-------------------|
@@ -74,74 +142,40 @@ Every path type in the table supports up to **12 chained bindings**. The `when()
 is only available for Path types backed by `MonadZero`, which can represent emptiness
 or failure.
 
+Every Path type in the table supports up to **12 chained bindings**. `when()` is available only where the Path has an empty case to fall to, which is what [`MonadZero`](../functional/monad_zero.md) describes.
+
 ---
 
-## Core Operations
+## Core operations {#core-operations}
 
-### Generators: `.from()`
+Each block here runs on the pay step's values.
 
-The `.from()` operation extracts a value from the current step and chains to a new
-Path-producing computation. This is the monadic bind (`flatMap`) in disguise.
+### Generators: `.from()` {#generators-from}
 
-<!-- verify -->
 ```java
-MaybePath<String> result = ForPath.from(Path.just("Alice"))
-    .from(name -> Path.just(name.length()))         // a = "Alice", b = 5
-    .from(t -> Path.just(t._1() + ":" + t._2()))    // t is Tuple2<String, Integer>
-    .yield((name, len, combined) -> combined);      // "Alice:5"
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/forpath/ForPathBook.java:from}}
 ```
 
-Each `.from()` adds a new value to the accumulating tuple, making all previous
-values available to subsequent steps.
+After one binding the function is given the value itself; after two or more, a tuple of them.
 
-### Value Bindings: `.let()`
+### Value bindings: `.let()` {#value-bindings-let}
 
-The `.let()` operation computes a pure value from accumulated results without
-introducing a new effect. It's equivalent to `map` that carries the value forward.
-
-<!-- verify -->
 ```java
-MaybePath<String> result = ForPath.from(Path.just(10))
-    .let(a -> a * 2)                    // b = 20 (pure calculation)
-    .let(t -> t._1() + t._2())          // c = 30 (can access tuple)
-    .yield((a, b, c) -> "Sum: " + c);   // "Sum: 30"
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/forpath/ForPathBook.java:let}}
 ```
 
-### Guards: `.when()`
+### Guards: `.when()` {#guards-when}
 
-For Path types with [`MonadZero`](../functional/monad_zero.md) (MaybePath, OptionalPath, NonDetPath), the `.when()`
-operation filters results. When the predicate returns false, the computation
-short-circuits to the monad's zero value (Nothing, empty, etc.).
-
-<!-- verify -->
 ```java
-MaybePath<Integer> evenOnly = ForPath.from(Path.just(4))
-    .when(n -> n % 2 == 0)              // passes: 4 is even
-    .yield(n -> n * 10);                // Just(40)
-
-MaybePath<Integer> filtered = ForPath.from(Path.just(3))
-    .when(n -> n % 2 == 0)              // fails: 3 is odd
-    .yield(n -> n * 10);                // Nothing
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/forpath/ForPathBook.java:when}}
 ```
 
-### Projection: `.yield()`
+`MaybePath`, `OptionalPath` and `NonDetPath` have `when`. The others in the table do not, because their failure needs a value that a test cannot give.
 
-Every comprehension ends with `.yield()`, which maps the accumulated values to a
-final result. You can access values individually or as a tuple:
+### Projection: `.yield()` {#projection-yield}
 
-<!-- verify -->
 ```java
-// Individual parameters
-MaybePath<Integer> byParameter = ForPath.from(Path.just(1))
-    .let(a -> a + 1)
-    .let(t -> t._1() + t._2())
-    .yield((a, b, c) -> a + b + c);
-
-// Or as a tuple for many values
-MaybePath<Integer> byTuple = ForPath.from(Path.just(1))
-    .let(a -> a + 1)
-    .let(t -> t._1() + t._2())
-    .yield(t -> t._1() + t._2() + t._3());
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/forpath/ForPathBook.java:yield}}
 ```
 
 ---
@@ -589,6 +623,33 @@ For the type-class-based traverse within `For` comprehensions, see [Traversing i
 ---
 
 ## When to Use ForPath vs For
+
+The standard [For](../functional/for_comprehension.md) class provides powerful for-comprehension
+syntax, but it operates on raw `Kind<M, A>` values and requires explicit `Monad` instances.
+When working with the Effect Path API, this creates friction:
+
+<!-- verify -->
+```java
+// Using standard For with Path types requires extraction and rewrapping
+Kind<MaybeKind.Witness, Integer> kindResult = For.from(maybeMonad, MAYBE.widen(path1.run()))
+    .from(a -> MAYBE.widen(path2.run()))
+    .yield((a, b) -> a + b);
+
+MaybePath<Integer> result = Path.maybe(MAYBE.narrow(kindResult));
+```
+
+The intent is clear, but the ceremony obscures it. `ForPath` eliminates this friction:
+
+<!-- verify -->
+```java
+// ForPath works directly with Path types
+MaybePath<Integer> result = ForPath.from(path1)
+    .from(a -> path2)
+    .yield((a, b) -> a + b);
+```
+
+The comprehension accepts Path types and returns Path types. No manual extraction,
+no rewrapping, no boilerplate.
 
 | Scenario | Use |
 |----------|-----|
