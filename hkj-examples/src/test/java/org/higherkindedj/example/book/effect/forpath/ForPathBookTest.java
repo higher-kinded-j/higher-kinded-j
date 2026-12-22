@@ -7,31 +7,47 @@ import static org.higherkindedj.example.book.effect.forpath.ForPathBook.PLACED;
 import static org.higherkindedj.example.book.effect.forpath.ForPathBook.SHIPPED;
 import static org.higherkindedj.example.book.effect.forpath.ForPathBook.UNKNOWN;
 import static org.higherkindedj.example.book.effect.forpath.ForPathBook.charge;
+import static org.higherkindedj.example.book.effect.forpath.ForPathBook.courier;
+import static org.higherkindedj.example.book.effect.forpath.ForPathBook.liveRates;
 import static org.higherkindedj.example.book.effect.forpath.ForPathBook.open;
 import static org.higherkindedj.example.book.effect.forpath.ForPathBook.orders;
 import static org.higherkindedj.example.book.effect.forpath.ForPathBook.pay;
 import static org.higherkindedj.example.book.effect.forpath.ForPathBook.payNested;
 import static org.higherkindedj.example.book.effect.forpath.ForPathBook.payWhenRun;
+import static org.higherkindedj.example.book.effect.forpath.ForPathBook.quote;
+import static org.higherkindedj.example.book.effect.forpath.ForPathBook.ratesDown;
 import static org.higherkindedj.example.book.effect.forpath.ForPathBook.total;
 import static org.higherkindedj.hkt.assertions.EitherAssert.assertThatEither;
+import static org.higherkindedj.hkt.assertions.TryAssert.assertThatTry;
 
+import java.io.IOException;
 import java.math.BigDecimal;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import org.higherkindedj.example.book.effect.Courier;
 import org.higherkindedj.example.book.effect.JpaOrders;
+import org.higherkindedj.example.book.effect.Rates;
 import org.higherkindedj.example.book.effect.StubGateway;
 import org.higherkindedj.example.book.effect.forpath.ForPathBook.Confirmation;
+import org.higherkindedj.example.book.effect.forpath.ForPathBook.Quote;
 import org.higherkindedj.example.book.foundations.CheckoutError;
 import org.higherkindedj.example.book.foundations.OrderError;
 import org.higherkindedj.example.book.optics.cast.Order;
+import org.higherkindedj.example.book.optics.cast.OrderStatus;
 import org.higherkindedj.hkt.effect.VResultPath;
+import org.higherkindedj.hkt.effect.VTaskPath;
 import org.higherkindedj.hkt.expression.ForPath;
 import org.higherkindedj.hkt.tuple.Tuple2;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 /** Holds the claims the ForPath page makes about the order service's pay step. */
 @DisplayName("ForPath: the pay step, with every earlier value in scope")
+@Timeout(value = 20, unit = TimeUnit.SECONDS)
 class ForPathBookTest {
 
   private static final Confirmation PAID =
@@ -119,5 +135,72 @@ class ForPathBookTest {
     // ANCHOR_END: waits
 
     assertThatEither(later.unsafeRun()).isRight().hasRight(PAID);
+  }
+
+  private static final Quote QUOTED =
+      new Quote(new BigDecimal("1.17"), new BigDecimal("3.50"), new BigDecimal("50.90"));
+
+  @Test
+  @DisplayName("par() asks both services at the same time: each waits for the other to start")
+  void parAsksBothServicesAtTheSameTime() {
+    // ANCHOR: at_once
+    CountDownLatch bothStarted = new CountDownLatch(2);
+    Rates rates =
+        () -> {
+          awaitTheOther(bothStarted);
+          return new BigDecimal("1.17");
+        };
+    Courier courier =
+        order -> {
+          awaitTheOther(bothStarted);
+          return new BigDecimal("3.50");
+        };
+
+    // Run one after the other, the first call would wait for a second that never came
+    assertThatTry(quote(rates, courier, order()).runSafe()).isSuccess().hasValue(QUOTED);
+    // ANCHOR_END: at_once
+  }
+
+  private static void awaitTheOther(CountDownLatch bothStarted) throws IOException {
+    bothStarted.countDown();
+    try {
+      if (!bothStarted.await(10, TimeUnit.SECONDS)) {
+        throw new IOException("the other service was never asked");
+      }
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new IOException(e);
+    }
+  }
+
+  @Test
+  @DisplayName("a par() comprehension asks nothing until it is run, and asks again on each run")
+  void aParComprehensionWaitsToBeRun() {
+    AtomicInteger asked = new AtomicInteger();
+    Rates counting =
+        () -> {
+          asked.incrementAndGet();
+          return new BigDecimal("1.17");
+        };
+
+    VTaskPath<Quote> later = quote(counting, courier(), order());
+    assertThat(asked).hasValue(0);
+
+    assertThatTry(later.runSafe()).isSuccess().hasValue(QUOTED);
+    assertThatTry(later.runSafe()).isSuccess().hasValue(QUOTED);
+    assertThat(asked).hasValue(2);
+  }
+
+  @Test
+  @DisplayName("a rate service that fails fails the quote, with the exception it threw")
+  void aFailedServiceFailsTheQuote() {
+    assertThatTry(quote(ratesDown(), courier(), order()).runSafe())
+        .isFailure()
+        .hasExceptionOfType(IOException.class);
+    assertThatTry(quote(liveRates(), courier(), order()).runSafe()).isSuccess().hasValue(QUOTED);
+  }
+
+  private static Order order() {
+    return ForPathBook.order(PLACED, OrderStatus.NEW);
   }
 }

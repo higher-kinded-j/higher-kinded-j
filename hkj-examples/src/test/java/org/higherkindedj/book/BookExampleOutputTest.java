@@ -159,7 +159,7 @@ class BookExampleOutputTest {
           Map.entry("ForBook", 11),
           Map.entry("ForMtlBook", 5),
           Map.entry("ForOpticsBook", 7),
-          Map.entry("ForPathBook", 9),
+          Map.entry("ForPathBook", 10),
           Map.entry("ForStateBook", 5),
           Map.entry("FoundationsIntroBook", 3),
           Map.entry("FreeApplicativeBook", 8),

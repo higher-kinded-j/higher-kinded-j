@@ -2,15 +2,19 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.example.book.effect.forpath;
 
+import java.io.IOException;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Instant;
 import java.util.Currency;
 import java.util.List;
 import java.util.UUID;
+import org.higherkindedj.example.book.effect.Courier;
 import org.higherkindedj.example.book.effect.InMemoryJpaOrders;
 import org.higherkindedj.example.book.effect.JpaOrders;
 import org.higherkindedj.example.book.effect.PaymentGateway;
 import org.higherkindedj.example.book.effect.PaymentReceipt;
+import org.higherkindedj.example.book.effect.Rates;
 import org.higherkindedj.example.book.effect.StubGateway;
 import org.higherkindedj.example.book.foundations.CheckoutError;
 import org.higherkindedj.example.book.foundations.OrderError;
@@ -23,9 +27,11 @@ import org.higherkindedj.hkt.effect.EitherPath;
 import org.higherkindedj.hkt.effect.MaybePath;
 import org.higherkindedj.hkt.effect.Path;
 import org.higherkindedj.hkt.effect.VResultPath;
+import org.higherkindedj.hkt.effect.VTaskPath;
 import org.higherkindedj.hkt.either.Either;
 import org.higherkindedj.hkt.expression.ForPath;
 import org.higherkindedj.hkt.maybe.Maybe;
+import org.higherkindedj.hkt.trymonad.Try;
 
 /**
  * The code the ForPath page shows: the order service's pay step, whose last line needs the order,
@@ -104,6 +110,39 @@ public final class ForPathBook {
   }
 
   // ANCHOR_END: deferred
+
+  // ANCHOR: quote
+  record Quote(BigDecimal rate, BigDecimal delivery, BigDecimal euros) {}
+
+  // The rate and the courier's quote need nothing from each other, so par() asks for both at once
+  static VTaskPath<Quote> quote(Rates rates, Courier courier, Order order) {
+    return ForPath.par(Path.vtask(rates::toEuros), Path.vtask(() -> courier.quote(order)))
+        .let(bound -> inEuros(total(order).add(bound._2()), bound._1()))
+        .yield((rate, delivery, euros) -> new Quote(rate, delivery, euros));
+  }
+
+  // ANCHOR_END: quote
+
+  static BigDecimal inEuros(BigDecimal pounds, BigDecimal rate) {
+    return pounds.multiply(rate).setScale(2, RoundingMode.HALF_UP);
+  }
+
+  /** A rate service that answers 1.17 euros to the pound. */
+  static Rates liveRates() {
+    return () -> new BigDecimal("1.17");
+  }
+
+  /** A rate service that cannot be reached. */
+  static Rates ratesDown() {
+    return () -> {
+      throw new IOException("rates unreachable");
+    };
+  }
+
+  /** A courier that quotes 3.50 for every order. */
+  static Courier courier() {
+    return order -> new BigDecimal("3.50");
+  }
 
   static EitherPath<OrderError, Order> requireNotShipped(Order order) {
     return order.status() == OrderStatus.SHIPPED
@@ -213,5 +252,12 @@ public final class ForPathBook {
     // ANCHOR_END: yield
     System.out.println(byName);
     System.out.println(byTuple);
+
+    // ANCHOR: quoted
+    // Nothing is asked until the path is run
+    Try<Quote> quoted = quote(liveRates(), courier(), order).runSafe();
+    // Success(Quote[rate=1.17, delivery=3.50, euros=50.90])
+    // ANCHOR_END: quoted
+    System.out.println(quoted);
   }
 }
