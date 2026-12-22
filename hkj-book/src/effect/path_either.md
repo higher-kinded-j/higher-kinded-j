@@ -1,224 +1,200 @@
+<!-- description: Return a typed error from a chain of Java steps with EitherPath: the first error stops the chain, and mapError turns another system's error into your own. -->
+
 # EitherPath
 
-`EitherPath<E, A>` wraps `Either<E, A>` for computations with typed errors.
-The left side carries failure; the right side carries success. (Right is
-right, as the mnemonic goes.)
+_A chain of steps that stops at the first typed error._
+
+~~~admonish abstract title="EitherPath at a glance"
+| | |
+|---|---|
+| **Holds** | an `Either<E, A>`: a `Right` with the value, or a `Left` with an error of type `E` |
+| **Replaces** | a method that throws a checked exception, and the `try`/`catch` its caller writes |
+| **Fails with** | the first error a step gives; the steps after it are skipped |
+| **Runs when** | at once, on the thread that builds the chain: see [When Does It Run, and Where?](path_types.md#when-does-it-run) |
+| **Type page** | [Either](../monads/either_monad.md) |
+| **Choose it when** | a caller must know which error stopped the work. For every error at once, choose [ValidationPath](path_validation.md); [Path Types Overview](path_types.md) compares the rest |
+~~~
 
 ~~~admonish info title="What You'll Learn"
-- Creating EitherPath instances
-- Core operations and error handling
-- Bifunctor operations
-- Extraction patterns
-- Railway-aware resilience with the static step combinators (`withRetry`, `withTimeout`, `withCircuitBreaker`, `withBulkhead`)
-- When to lift an `Either` to an `EitherPath`, and how to take it back
-- When to use (and when not to)
+- Chain steps that can each fail with a typed error
+- Turn another system's error into your own with `mapError`
+- Recover from an error with a value, or with another Path
+- Say when an `EitherPath`'s steps run
+- Wrap an `Either` in an `EitherPath`, and take it back
 ~~~
 
 ~~~admonish example title="See Example Code"
-- [BasicPathExample.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/effect/BasicPathExample.java) - Creating and transforming EitherPath values
-- [ErrorHandlingExample.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/effect/ErrorHandlingExample.java) - Typed-error workflows with `recover` and `mapError`
-- [EitherPathBimapExample.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/effect/EitherPathBimapExample.java) - Bifunctor operations transforming both sides
-- [ServiceLayerExample.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/effect/ServiceLayerExample.java) - Real-world service composition with EitherPath
+**The code on this page is [EitherPathBook.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/book/effect/either/EitherPathBook.java) and its [EitherPathBookTest.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/test/java/org/higherkindedj/example/book/effect/either/EitherPathBookTest.java)** - the page includes them directly, so they are compiled and tested with the library. Longer programs: [ErrorHandlingExample.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/effect/ErrorHandlingExample.java), [EitherPathBimapExample.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/effect/EitherPathBimapExample.java) and [ServiceLayerExample.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/effect/ServiceLayerExample.java).
 ~~~
 
----
+## In use: paying for an order {#in-use}
 
-## Creation
+The order service's pay step finds the order, refuses one that has shipped, and charges the payment gateway. Three things can go wrong, and the caller needs to know which:
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/either/EitherPathBook.java:pay}}
+```
+
+`OrderError` is the service's sealed error type, and every step of `pay` fails with it. The gateway does not know that type. It answers with an `Either<GatewayDeclined, PaymentReceipt>`, so `charge` wraps the answer with `Path.either`, and `mapError` turns the gateway's refusal into the service's `PaymentDeclined`. That is the place for `mapError`: at the edge, where another system's error enters your code.
+
+Here is the step for an order that can be paid, a card the gateway refuses, and an order that has shipped:
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/either/EitherPathBook.java:outcomes}}
+```
+
+A test draws the third run by running `pay`'s three steps on the shipped order. Each line is a step with the track its value left on: a double line for success, a single line for failure.
+
+<pre class="hkj-railway-diagram" role="img" aria-label="The pay step for an order that has shipped. Find leaves the order on the success track as a Right. requireNotShipped moves to the failure track with a Left holding AlreadyShipped. Charge is skipped.">
+{{#include ../../../hkj-examples/src/test/resources/golden/effect-eitherpath-railway.html.golden}}</pre>
+
+In words: the rule refused the order, so the gateway was never asked.
+
+`EitherPath` is an *eager* carrier: by the time you hold one, its steps have run. `run()` hands over the `Either` and runs nothing:
+
+```java
+{{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/either/EitherPathBookTest.java:eager}}
+```
+
+[When Does It Run, and Where?](path_types.md#when-does-it-run) sets this beside the Paths that wait to be run.
+
+~~~admonish tip title="At the Spring boundary"
+With the [Spring Boot starter](../spring/spring_boot_integration.md), a controller method returns the `EitherPath` as it is: a `Right` becomes the response body, and a `Left` becomes an error response with the status its error type maps to.
+~~~
+
+~~~admonish tip title="You can ship now"
+`Path.either` to wrap a result, `via` to chain a step that can fail, and `mapError` at each edge are enough to write a service method whose caller can tell every failure apart. The rest of the page lists the other operations, then the fine print.
+~~~
+
+~~~admonish question title="Checkpoint: when is the card charged?" id="check-eitherpath-charged-when"
+A method builds `Path.either(gateway.charge(order, amount))` and returns the path. Nothing has called `run()` on it yet. Has the card been charged?
+~~~
+
+~~~admonish success title="Answer and why" collapsible=true id="check-eitherpath-charged-when-answer"
+**Yes, once.** An `EitherPath` is eager: it holds a result that already exists, so the charge had to happen to build it. Calling `run()` twice charges nothing more. `EitherPathBookTest` holds this. Where this lives: [In use](#in-use).
+
+```java
+{{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/either/EitherPathBookTest.java:charged_at_once}}
+```
+~~~
+
+~~~admonish question title="Checkpoint: which error, and what ran?" id="check-eitherpath-first-error"
+`pay` is called with an id that no order has. Which error does `run()` give? How many times do `requireNotShipped` and the gateway run?
+~~~
+
+~~~admonish success title="Answer and why" collapsible=true id="check-eitherpath-first-error-answer"
+**`NotFound`, and neither runs.** The first step gave the error, so both `via` steps were skipped: the error is the first one a step gives, never a later one. `EitherPathBookTest` counts no call of the rule and no charge. Where this lives: [In use](#in-use).
+~~~
+
+## The methods {#the-methods}
+
+| Method | What it does | Shown in |
+|---|---|---|
+| `Path.right`, `Path.left`, `Path.either` | make an `EitherPath` from a value, an error or an `Either` | [Creation](#creation) |
+| `map`, `via`, `zipWith` | change the value, chain a step that can fail, join two results | [Core Operations](#core-operations) |
+| `recover`, `recoverWith`, `orElse`, `mapError`, `ensure` | replace an error, change its type, or turn a success into one | [Error Handling](#error-handling) |
+| `bimap` | change both sides in one call | [Bifunctor Operations](#bifunctor-operations) |
+| `run`, `fold`, `getOrElse` | take the result out | [Extraction](#extraction) |
+| `peek`, `peekLeft` | act on a side and hand the path on | [Either or EitherPath](#either-or-eitherpath) |
+
+Each section's code runs in one program, so a value made in one section, such as `found` or `missing`, is used in the next.
+
+### When another Path fits better {#when-to-use}
+
+- To collect *all* the errors, not the first: [ValidationPath](path_validation.md).
+- When absence is not an error: [MaybePath](path_maybe.md).
+- When the steps call other services and should wait to be run: [VResultPath](path_vresult.md), which is this Path's typed error on virtual threads.
+
+## Creation {#creation}
+
+The page's code needs three imports from the library:
 
 <!-- verify -->
 ```java
-// Success
-EitherPath<AppError, Integer> success = Path.right(42);
-
-// Failure
-EitherPath<AppError, Integer> failure = Path.left(new ValidationError("invalid"));
-
-// From existing Either
-EitherPath<AppError, User> user = Path.either(validateUser(input));
+import org.higherkindedj.hkt.effect.EitherPath;
+import org.higherkindedj.hkt.effect.Path;
+import org.higherkindedj.hkt.either.Either;
 ```
 
----
-
-## Core Operations
-
-<!-- verify -->
 ```java
-EitherPath<String, Integer> number = Path.right(42);
-
-// Transform success
-EitherPath<String, String> formatted = number.map(n -> "Value: " + n);
-
-// Chain
-EitherPath<String, Integer> doubled = number.via(n ->
-    n > 0 ? Path.right(n * 2) : Path.left("Must be positive"));
-
-// Combine independent values
-EitherPath<String, String> name = Path.right("Alice");
-EitherPath<String, Integer> age = Path.right(25);
-EitherPath<String, Person> person = name.zipWith(age, Person::new);
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/either/EitherPathBook.java:creation}}
 ```
 
----
+## Core Operations {#core-operations}
 
-## Error Handling
-
-<!-- verify -->
 ```java
-EitherPath<String, Config> loaded = Path.either(loadConfig());
-
-// Provide fallback value
-EitherPath<String, Config> withDefault = loaded.recover(error -> Config.defaults());
-
-// Transform error type. Note this changes E for everything downstream,
-// which is why these are shown one at a time rather than as one chain.
-EitherPath<ConfigError, Config> typed = loaded.mapError(ConfigError::new);
-
-// Recover with another computation
-EitherPath<String, Config> withBackup =
-    loaded.recoverWith(error -> Path.either(loadBackupConfig()));
-
-// Provide alternative path
-EitherPath<String, Config> orDefault = loaded.orElse(() -> Path.right(Config.defaults()));
-
-// Keep a success only if it passes a check, otherwise fail with an error built from it
-EitherPath<String, Config> named =
-    loaded.ensure(config -> !config.name().isBlank(), config -> "config has no name");
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/either/EitherPathBook.java:core}}
 ```
 
----
+`zipWith` keeps one error. To report every invalid field of a request, use [ValidationPath](path_validation.md).
 
-## Bifunctor Operations
+## Error Handling {#error-handling}
 
-Transform both the error and the success values simultaneously with `bimap`:
-
-<!-- verify -->
 ```java
-EitherPath<String, Integer> original = Path.right(42);
-
-EitherPath<Integer, String> transformed = original.bimap(
-    String::length,       // Transform error
-    n -> "Value: " + n    // Transform success
-);
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/either/EitherPathBook.java:errors}}
 ```
 
-`bimap(errorFn, successFn)` is equivalent to `.mapError(errorFn).map(successFn)`
-but expressed in one call. Only the mapper for the side that is present is
-invoked: a `Right` leaves the error mapper untouched, and a `Left` leaves the
-success mapper untouched.
+`mapError` changes `E` for every step after it. So it usually sits on the step whose error it translates, as `charge` does, and not on the whole chain.
 
-Use the single-sided variants when only one side needs changing:
+## Bifunctor Operations {#bifunctor-operations}
 
-<!-- verify -->
+An `EitherPath` has two sides to change, which is what "bifunctor" means. `bimap(errorFn, successFn)` is `mapError(errorFn)` and `map(successFn)` in one call, and only the function for the side that is present runs:
+
 ```java
-// Transform only the error
-EitherPath<DomainError, User> mapped = apiPath.mapError(ApiError::toDomain);
-
-// Transform only the success
-EitherPath<AppError, String> named = path.map(User::name);
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/either/EitherPathBook.java:bimap}}
 ```
 
----
+## Extraction {#extraction}
 
-## Extraction
-
-<!-- verify -->
 ```java
-EitherPath<String, Integer> path = Path.right(42);
-Either<String, Integer> either = path.run();
-
-// Pattern match
-String result = either.fold(
-    error -> "Error: " + error,
-    value -> "Value: " + value
-);
-
-// Direct access (throws if wrong side)
-if (either.isRight()) {
-    Integer value = either.getRight();
-}
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/either/EitherPathBook.java:extraction}}
 ```
 
----
+`describe` is the `fold` in that listing:
 
-## Resilience (Step Combinators)
-
-`EitherPath` is an *eager* carrier: by the time an instance exists, the computation has already run, so an instance-chained retry would have nothing left to protect. Resilience wraps a **computation**, so on `EitherPath` the `with*` vocabulary is static, taking the step as a `Supplier` (the same combinators the lazy paths chain, applied at the point where the computation still exists):
-
-<!-- verify -->
 ```java
-// Railway-aware retry: thrown exceptions retry per the policy; a Left retries
-// only when the predicate selects it. A business Left ("card declined") is a
-// value: returned immediately, never retried. Typed exhaustion returns the
-// last Left, staying on the typed channel.
-EitherPath<OrderError, Reservation> reserved = EitherPath.withRetry(
-    () -> reserveInventory(order),
-    error -> error instanceof OrderError.SystemError,
-    policy);
-
-// Typed time budget: the timeout arrives as Left(onTimeout.get()), not a
-// thrown TimeoutException, once the interrupted step has stopped.
-EitherPath<OrderError, Receipt> charged = EitherPath.withTimeout(
-    () -> chargePayment(order),
-    Duration.ofSeconds(10),
-    () -> OrderError.SystemError.timeout("payment"));
-
-// Circuit breaker and bulkhead, with rejections on the typed channel. A Left
-// never trips the breaker; only thrown exceptions count as failures.
-EitherPath<OrderError, Status> status = EitherPath.withCircuitBreaker(
-    () -> fetchStatus(orderId), breaker, open -> OrderError.unavailable());
-
-EitherPath<OrderError, Result> queried = EitherPath.withBulkhead(
-    () -> runQuery(sql), bulkhead, full -> OrderError.busy());
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/either/EitherPathBook.java:describe}}
 ```
-
-In a pipeline these sit naturally inside `via`:
-
-<!-- verify -->
-```java
-pipeline.via(order ->
-    EitherPath.withRetry(() -> reserveInventory(order), isTransient, policy));
-```
-
-`withRetry(step, policy)` (without the predicate) retries thrown exceptions only: the pure railway default. `withRetry(step, retryOn, delayHint, policy)` waits as long as a selected `Left` asks, up to the policy's `maxDelay`, as [A Wait the Typed Error Carries](../resilience/retry.md#a-wait-the-typed-error-carries) shows. Do not wrap non-idempotent steps (a payment) in retry: the whole supplier is re-invoked. See [Resilience Patterns](../resilience/ch_intro.md) for the full treatment, including the per-carrier availability table.
-
----
 
 ## Either or EitherPath {#either-or-eitherpath}
 
-An `Either` holds a result. Return it from a method, store it, or pass it on. To run steps along it, lift it to an `EitherPath` with `Path.either`, chain the steps, and take the `Either` back with `run()`:
+An `Either` holds a result. Return it from a method, store it, or pass it on. To run steps along it, wrap it in an `EitherPath` with `Path.either`, chain the steps, and take the `Either` back with `run()`:
 
-<!-- verify -->
 ```java
-Either<String, Config> loaded = loadConfig();
-
-Either<String, Config> checked = Path.either(loaded)
-    .peek(config -> System.out.println("loaded " + config.name()))
-    .ensure(config -> !config.name().isBlank(), config -> "config has no name")
-    .peekLeft(error -> System.out.println("no config: " + error))
-    .run();
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/either/EitherPathBook.java:lift}}
 ```
 
 `Either`'s own `ifRight` and `ifLeft` return nothing, so a chain ends at them. `peek` and `peekLeft` run the same action and hand the path on.
 
----
+## The fine print {#the-fine-print}
 
-## When to Use
+### Resilience: the static step combinators {#resilience-step-combinators}
 
-`EitherPath` is right when:
-- Errors carry meaningful, typed information
-- Different errors need different handling
-- You're building validation pipelines (with short-circuit semantics)
-- You want to transform errors as they propagate
+A retry or a time limit has to wrap work that has not run yet, and an `EitherPath` has already run. So on `EitherPath` the `with*` methods are static, and take the step as a `Supplier` that builds the path:
 
-`EitherPath` is wrong when:
-- You need to collect *all* errors → use [ValidationPath](path_validation.md)
-- Absence isn't really an error → use [MaybePath](path_maybe.md)
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/either/EitherPathBook.java:resilience}}
+```
+
+A time limit that runs out gives the error you name, as a `Left`. The gateway was still asked, so the charge may have been taken:
+
+```java
+{{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/either/EitherPathBookTest.java:time_limit}}
+```
+
+`withRetry` tries again after a thrown failure. A `Left` is an answer, not a fault, so it comes back after one attempt:
+
+```java
+{{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/either/EitherPathBookTest.java:left_not_retried}}
+```
+
+That is why the retry here is on the courier's quote and not on the charge: a payment is never retried without a key that makes the second charge safe. `withRetry` also takes a predicate that names which `Left`s to try again, and `withCircuitBreaker` and `withBulkhead` follow the same shape. [Resilience Patterns](../resilience/ch_intro.md) covers all four, and the order to combine them in.
 
 ~~~admonish tip title="See Also"
-- [Either Monad](../monads/either_monad.md) - Underlying type for EitherPath
-- [ValidationPath](path_validation.md) - For accumulating errors
-- [VResultPath](path_vresult.md) - The composition of this path with the async half: `VTask<Either<E, A>>` as one railway
-- [Resilience Patterns](../resilience/ch_intro.md) - Retry, timeout, circuit breaker, and bulkhead across the Path family
+- [Either](../monads/either_monad.md): the type this Path holds
+- [ValidationPath](path_validation.md): every error, where this Path keeps the first
+- [VResultPath](path_vresult.md): the same typed error for work that waits to be run
+- [Resilience Patterns](../resilience/ch_intro.md): retry, timeout, circuit breaker and bulkhead across the Path family
 ~~~
 
 ---
