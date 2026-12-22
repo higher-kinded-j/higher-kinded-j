@@ -12,7 +12,7 @@ _Independent checks that report every fault at once._
 | **Fails with** | all the errors of the checks it joins, in the order the checks were written |
 | **Runs when** | at once, on the thread that builds it: see [When Does It Run, and Where?](path_types.md#when-does-it-run) |
 | **Type page** | [Validated](../monads/validated_monad.md) |
-| **Choose it when** | the checks do not depend on each other, and whoever sent the input should see every fault. When one check needs another's result, choose [EitherPath](path_either.md) |
+| **Choose it when** | the checks do not depend on each other and whoever sent the input should see every fault; when one check needs another's result choose [EitherPath](path_either.md), and [Path Types Overview](path_types.md) compares the rest |
 ~~~
 
 ~~~admonish info title="What You'll Learn"
@@ -34,7 +34,7 @@ Before the order service can find, price or charge anything, it has a request to
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/validation/ValidationPathBook.java:request}}
 ```
 
-A customer who has mistyped an email address and a quantity wants to hear about both, not about one now and the other after the next submit. So the step runs every check, whatever the others found:
+A customer who has mistyped an email address and a quantity wants to hear about both, not about one now and the other after the next submit. So the step runs every check, whatever the others found. Bean Validation reports every fault too, on the object it was given. This step also returns a new type, so code that holds a `NewOrder` knows it was checked:
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/validation/ValidationPathBook.java:validate}}
@@ -48,6 +48,8 @@ A customer who has mistyped an email address and a quantity wants to hear about 
 
 A check does not say which field it is checking. `FieldError.of` makes an error with a message and no location, and `field("email", ...)` adds the label, so the same `email` check can serve any field that holds an address.
 
+The errors travel in a `NonEmptyList`, a list that cannot be empty: a refused request always has a first error. It is the `Nel` in `validNel` and `invalidNel`.
+
 Here is the step for a request with nothing wrong, and for one with a blank name, a mistyped email address and a second line that asks for none of its item:
 
 ```java
@@ -56,15 +58,17 @@ Here is the step for a request with nothing wrong, and for one with a blank name
 
 All three faults came back, each under its field, in the order of the `field` calls. The third is located twice over, in the list and in the line.
 
+The builder is what keeps every error. `via` and `zipWith`, which you know from `EitherPath`, still stop at the first, as [Error accumulation](#error-accumulation-the-point-of-it-all) shows.
+
 ### Locating a line {#locating-a-line}
 
-A list has no label for each element, so `lines` gives each line its position. `PathOps.traverseValidated` runs a check on every element and keeps every error, and `at` puts the position in front of whatever the line's own check reported:
+A list has no label for each element, so `lines` gives each line its position, counting from 0. `PathOps.traverseValidated` runs a check on every element and keeps every error. Its last argument, `NonEmptyList.semigroup()`, is the rule for joining two lists of errors; [Creation](#creation) says why one is needed. Inside it, a one-field assembly puts the position in front of whatever the line's own check reported:
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/validation/ValidationPathBook.java:lines}}
 ```
 
-A line is itself an assembly of two fields, so labels nest: `quantity` inside line `1` inside `lines` reads `lines.1.quantity`. [Accumulating Assembly](../monads/validated_assembly.md) has the rest of the builder, including a record whose constructor can refuse its fields.
+`sku` and `quantity` are checks like `name`. A line is itself an assembly of two fields, so labels nest: `quantity` inside line `1` inside `lines` reads `lines.1.quantity`. [Accumulating Assembly](../monads/validated_assembly.md) has the rest of the builder, including a record whose constructor can refuse its fields.
 
 ### Joining the railway {#joining-the-railway}
 
@@ -78,8 +82,10 @@ The steps after validation each need the one before, so they belong on an `Eithe
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/validation/ValidationPathBook.java:joined}}
 ```
 
+A service usually stops here for a refused request, and sends the list back to whoever made it. For a valid one it goes on with the `NewOrder`, on steps that fail with `OrderError`.
+
 ~~~admonish note title="`OrderError` so far"
-`NotFound`, `AlreadyShipped`, and `CheckoutError` with `PaymentDeclined` and `PaymentUnavailable`. This page adds none: a refused request is a list of `FieldError`s, which says more to whoever sent it than one case of the service's error could.
+`NotFound`, `AlreadyShipped`, and `CheckoutError` with `PaymentDeclined` and `PaymentUnavailable`. This page adds none: a refused request is a list of `FieldError`s, which says more to its sender than one case of the service's error could. To carry both in one chain, `mapError` on the `EitherPath` would turn the list into a case of your own.
 ~~~
 
 ~~~admonish tip title="At the Spring boundary"
@@ -95,11 +101,11 @@ A colleague joins the same three checks with `zipWith3`, which other Paths have 
 
 `name(...).zipWith3(email(...), lines(...), ...)`
 
-The request has the three faults shown above. How many errors does `run()` give?
+The request has a blank name, a mistyped email address and a quantity of zero. How many errors does `run()` give?
 ~~~
 
 ~~~admonish success title="Answer and why" collapsible=true id="check-validationpath-zipwith3-answer"
-**One: the name's, with no label.** `zipWith3` is the joining step every Path has, and on every Path it stops at the first failure. Only the methods that say so keep every error: `zipWithAccum`, `zipWith3Accum`, `andAlso`, and the `fields()` and `accumulate()` builders, which use them. The label is gone as well, because `field` added it. `ValidationPathBookTest` holds this. Where this lives: [Error accumulation](#error-accumulation-the-point-of-it-all).
+**One: the name's, with no label.** `zipWith3` stops at the first failure here as it does on an `EitherPath`; the builder is what kept all three. The label is gone as well, because `field` added it. `ValidationPathBookTest` holds this. Where this lives: [Error accumulation](#error-accumulation-the-point-of-it-all).
 
 ```java
 {{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/validation/ValidationPathBookTest.java:zip_first}}
@@ -107,11 +113,11 @@ The request has the three faults shown above. How many errors does `run()` give?
 ~~~
 
 ~~~admonish question title="Checkpoint: which error comes first?" id="check-validationpath-field-order"
-A request arrives with a blank SKU in its last line, an email address with no `@`, and no name. `validate` runs. In what order do the three errors come back?
+A request arrives with a blank SKU in the second of its two lines, an email address with no `@`, and no name. `validate` runs. In what order do the three errors come back?
 ~~~
 
 ~~~admonish success title="Answer and why" collapsible=true id="check-validationpath-field-order-answer"
-**`name`, `email`, then `lines.1.sku`.** The errors come back in the order of the `field` calls, whatever order the faults have in the request and whichever check ran first. A reply built from them lists the same fields in the same order every time. `ValidationPathBookTest` holds this. Where this lives: [In use](#in-use).
+**`name`, `email`, then `lines.1.sku`.** The errors come back in the order of the `field` calls. A reply built from them lists the same fields in the same order every time. `ValidationPathBookTest` holds this. Where this lives: [In use](#in-use).
 ~~~
 
 ## The methods {#the-methods}
@@ -122,10 +128,12 @@ A request arrives with a blank SKU in its last line, an email address with no `@
 | `map`, `via` | change the value, chain a step that needs it | [Core operations](#core-operations) |
 | `zipWithAccum`, `zipWith3Accum`, `zipWith`, `zipWith3` | join independent checks, keeping every error or the first | [Error accumulation](#error-accumulation-the-point-of-it-all) |
 | `Path.fields()`, `Path.accumulate()` | join any number of checks, keeping every error | [Open-arity assembly](#open-arity-assembly-fields-and-accumulate) |
-| `andAlso` | run a second check on the same value | [Combining validations](#combining-validations) |
+| `PathOps.traverseValidated` | run one check on every element of a list, keeping every error | [Locating a line](#locating-a-line) |
+| `andAlso` | run a second rule on the same value | [Combining validations](#combining-validations) |
 | `run`, `fold`, `toEitherPath` | take the result out, or move it to another railway | [Extraction](#extraction) |
+| `mapErrorWith` | change the error type | [The fine print](#maperror-needs-a-semigroup) |
 
-Each section's code runs in one program, so a value made in one section, such as `named` or `none`, is used in the next.
+Each section's code runs in one program, so a value made in one section, such as `named` or `unnamed`, is used in the next.
 
 ### When another Path fits better {#when-to-use}
 
@@ -138,7 +146,7 @@ Each section's code runs in one program, so a value made in one section, such as
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/validation/ValidationPathBook.java:creation}}
 ```
 
-A `ValidationPath` has to join two errors into one whenever two checks fail, and a `Semigroup<E>` says how. `validNel` and `invalidNel` need none, because their errors are a [`NonEmptyList`](../monads/nonemptylist_monad.md), which joins by appending. That list also cannot be empty, which suits an `Invalid`: there is always a first error to read. Prefer it unless an API already hands you another error type.
+A `ValidationPath` has to join two errors into one whenever two checks fail, and a `Semigroup<E>` says how. `validNel` and `invalidNel` need none, because their errors are a [`NonEmptyList`](../monads/nonemptylist_monad.md), which joins by appending. That list also cannot be empty, which suits an `Invalid`: there is always a first error to read. Prefer it unless an API already hands you another error type; for those, `Semigroups.list()` appends lists and `Semigroups.string("; ")` joins text.
 
 ## Core operations {#core-operations}
 
@@ -146,17 +154,17 @@ A `ValidationPath` has to join two errors into one whenever two checks fail, and
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/validation/ValidationPathBook.java:core}}
 ```
 
-`via` is for a check that needs an earlier value, such as looking up a SKU that has first to be well formed. It cannot keep both errors, because the second check never ran.
+`via` is for a check that needs an earlier value, such as looking up a SKU that must first be well formed. It cannot keep both errors, because the second check never ran.
 
 ## Error accumulation {#error-accumulation-the-point-of-it-all}
 
-`zipWithAccum` and `zipWith3Accum` join independent checks and keep every error. `zipWith` and `zipWith3`, which every Path has, stop at the first:
+`zipWithAccum` and `zipWith3Accum` join independent checks and keep every error, as do `andAlso`, `andThen`, the two builders and `PathOps.traverseValidated`. `zipWith` and `zipWith3`, which most Paths have, stop at the first:
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/validation/ValidationPathBook.java:accumulation}}
 ```
 
-Neither adds a label, so the errors carry only what the checks gave them: the line's position, and no field name.
+Neither adds a label, so the errors carry only what the checks gave them. The line's own `1.quantity` is there, and the outer `name`, `email` and `lines` are not.
 
 ## Open-arity assembly: `fields()` and `accumulate()` {#open-arity-assembly-fields-and-accumulate}
 
@@ -165,6 +173,12 @@ Neither adds a label, so the errors carry only what the checks gave them: the li
 [Accumulating Assembly](../monads/validated_assembly.md) covers both builders in full.
 
 ## Combining validations {#combining-validations}
+
+One field often has more than one rule. `andAlso` runs a second rule on the same text and keeps both errors:
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/validation/ValidationPathBook.java:rules}}
+```
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/validation/ValidationPathBook.java:combining}}

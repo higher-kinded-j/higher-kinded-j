@@ -3,6 +3,7 @@
 package org.higherkindedj.example.book.effect.validation;
 
 import java.util.List;
+import java.util.Locale;
 import java.util.stream.IntStream;
 import org.higherkindedj.example.book.optics.cast.Customer;
 import org.higherkindedj.example.book.optics.cast.EmailAddress;
@@ -70,7 +71,7 @@ public final class ValidationPathBook {
     }
     return PathOps.traverseValidated(
         IntStream.range(0, lines.size()).boxed().toList(),
-        index -> at(index, line(lines.get(index))),
+        index -> Path.fields().field("" + index, line(lines.get(index))).apply(line -> line),
         NonEmptyList.semigroup());
   }
 
@@ -81,17 +82,26 @@ public final class ValidationPathBook {
         .apply(LineRequest::new);
   }
 
-  static <A> ValidationPath<NonEmptyList<FieldError>, A> at(
-      int index, ValidationPath<NonEmptyList<FieldError>, A> checked) {
-    return checked.mapErrorWith(
-        errors -> errors.map(error -> error.at(String.valueOf(index))), NonEmptyList.semigroup());
-  }
-
   // ANCHOR_END: lines
 
   static ValidationPath<NonEmptyList<FieldError>, String> sku(String raw) {
     return raw.isBlank() ? Path.invalidNel(FieldError.of("is required")) : Path.validNel(raw);
   }
+
+  // ANCHOR: rules
+  static ValidationPath<NonEmptyList<FieldError>, String> upperCase(String raw) {
+    return raw.equals(raw.toUpperCase(Locale.ROOT))
+        ? Path.validNel(raw)
+        : Path.invalidNel(FieldError.of("must be upper case"));
+  }
+
+  static ValidationPath<NonEmptyList<FieldError>, String> noSpaces(String raw) {
+    return raw.contains(" ")
+        ? Path.invalidNel(FieldError.of("must not contain spaces"))
+        : Path.validNel(raw);
+  }
+
+  // ANCHOR_END: rules
 
   static ValidationPath<NonEmptyList<FieldError>, Integer> quantity(int raw) {
     return raw < 1 ? Path.invalidNel(FieldError.of("must be at least 1")) : Path.validNel(raw);
@@ -159,7 +169,7 @@ public final class ValidationPathBook {
 
     // via runs a step that needs the value, so it cannot run after a failure: the first error stays
     Validated<NonEmptyList<FieldError>, EmailAddress> chained =
-        unnamed.via(name -> email("not an address")).run();
+        unnamed.via(given -> email(given)).run();
     // Invalid(NonEmptyList[is required])
     // ANCHOR_END: core
     System.out.println(length);
@@ -188,21 +198,24 @@ public final class ValidationPathBook {
     System.out.println(first);
 
     // ANCHOR: combining
-    // andAlso runs a second check on the same value, keeps both errors, and keeps the first value
-    Validated<List<String>, Integer> both =
-        none.andAlso(Path.invalid(List.of("must be a whole box"), Semigroups.list())).run();
-    // Invalid([must be at least 1, must be a whole box])
-    Validated<List<String>, Integer> kept = one.andAlso(two).run();
-    // Valid(1)
+    // andAlso runs a second rule on the same text, keeps both errors, and keeps the first value
+    Validated<NonEmptyList<FieldError>, String> twoFaults =
+        upperCase("lamp 1").andAlso(noSpaces("lamp 1")).run();
+    // Invalid(NonEmptyList[must be upper case, must not contain spaces])
+    Validated<NonEmptyList<FieldError>, String> passed =
+        upperCase("LAMP").andAlso(noSpaces("LAMP")).run();
+    // Valid(LAMP)
     // ANCHOR_END: combining
-    System.out.println(both);
-    System.out.println(kept);
+    System.out.println(twoFaults);
+    System.out.println(passed);
 
     // ANCHOR: extraction
     ValidationPath<NonEmptyList<FieldError>, NewOrder> result = validate(bad);
 
     // run() gives the Validated itself, to return or to switch over
     Validated<NonEmptyList<FieldError>, NewOrder> validated = result.run();
+    // Invalid(NonEmptyList[name: is required, email: is not an email address,
+    //   lines.1.quantity: must be at least 1])
 
     // fold gives one value, from the errors or from the valid value, errors first
     String reply =
@@ -211,10 +224,7 @@ public final class ValidationPathBook {
             order -> "placed for " + order.customer().name());
     // 3 faults, the first in name
     // ANCHOR_END: extraction
+    System.out.println(validated);
     System.out.println(reply);
-
-    if (validated.isInvalid()) {
-      System.out.println("refused");
-    }
   }
 }

@@ -102,7 +102,7 @@ class ValidationPathBookTest {
   @Test
   @DisplayName("checkpoint: errors come out in the order of the field calls")
   void errorsComeOutInFieldOrder() {
-    // The faults sit in the request's last line, its email and its name
+    // The faults sit in the second of the request's two lines, its email address and its name
     OrderRequest request =
         new OrderRequest("", "nobody", List.of(new LineRequest("LAMP", 1), new LineRequest("", 1)));
 
