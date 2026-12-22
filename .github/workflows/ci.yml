@@ -59,11 +59,14 @@ jobs:
 
       # Upload the JaCoCo XML reports to Codecov, whenever the build passed, even if the spelling
       # check failed. The processor job uploads hkj-processor's, and codecov.yml makes Codecov
-      # wait for both uploads. A run hosted in a contributor's fork has no Codecov token, so it
+      # wait for both uploads. A failed upload fails its job, so that re-running the failed jobs
+      # sends the report Codecov is waiting for. A run hosted in a contributor's fork has no Codecov token, so it
       # skips the upload; a pull request from a fork runs here, and uploads.
       - name: Upload coverage reports to Codecov
         if: ${{ !cancelled() && steps.build.outcome == 'success' && github.repository == 'higher-kinded-j/higher-kinded-j' }}
         uses: codecov/codecov-action@v7
+        with:
+          fail_ci_if_error: true
         env:
           CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
@@ -87,6 +90,8 @@ jobs:
       - name: Upload coverage reports to Codecov
         if: ${{ github.repository == 'higher-kinded-j/higher-kinded-j' }}
         uses: codecov/codecov-action@v7
+        with:
+          fail_ci_if_error: true
         env:
           CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
