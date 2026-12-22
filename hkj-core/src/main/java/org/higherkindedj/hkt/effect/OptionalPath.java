@@ -92,10 +92,17 @@ public final class OptionalPath<A> implements Chainable<OptionalPath<?>, A> {
   /**
    * Returns the contained value if present, otherwise returns the default.
    *
-   * @param defaultValue the value to return if empty
-   * @return the contained value or the default
+   * <p>A {@code null} is not a default: {@code getOrElse(null)} throws. To leave the path for code
+   * that takes {@code null}, use {@link #fold(Supplier, Function)}, as in {@code path.<@Nullable
+   * String>fold(() -> null, value -> value)}.
+   *
+   * @param defaultValue the non-null value to return if empty. Checked even when the path holds a
+   *     value.
+   * @return the contained value or the default. Never null.
+   * @throws NullPointerException if {@code defaultValue} is null.
    */
   public A getOrElse(A defaultValue) {
+    Objects.requireNonNull(defaultValue, "defaultValue must not be null");
     return value.orElse(defaultValue);
   }
 
