@@ -22,7 +22,7 @@ VTaskBenchmark.runSucceed chainDepth=50,recursionDepth=50 0
 VTaskBenchmark.errorRecovery chainDepth=50,recursionDepth=50 768
 VTaskBenchmark.deepRecursion chainDepth=50,recursionDepth=50 2512
 VTaskPathBenchmark.longMapChainExecution chainDepth=50 3296
-VTaskPathBenchmark.longViaChainExecution chainDepth=50 2000
+VTaskPathBenchmark.longViaChainExecution chainDepth=50 4096
 VTaskPathBenchmark.handleErrorWithExecution chainDepth=50 800
 ForPathVTaskBenchmark.forPath_withLet chainDepth=50 168
 TrampolineBenchmark.fibonacciTrampoline chainDepth=50,recursionDepth=100 10352

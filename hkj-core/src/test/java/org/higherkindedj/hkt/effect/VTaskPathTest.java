@@ -452,6 +452,36 @@ class VTaskPathTest {
   }
 
   @Nested
+  @DisplayName("Stack Safety (via, then)")
+  class StackSafetyTests {
+
+    private static final int STEPS = 100_000;
+
+    @Test
+    @DisplayName("a long chain of via() runs without overflowing the stack")
+    void longViaChainRuns() {
+      VTaskPath<Integer> path = Path.vtaskPure(0);
+      for (int i = 0; i < STEPS; i++) {
+        path = path.via(n -> Path.vtaskPure(n + 1));
+      }
+
+      assertThat(path.unsafeRun()).isEqualTo(STEPS);
+    }
+
+    @Test
+    @DisplayName("a long chain of then() runs without overflowing the stack")
+    void longThenChainRuns() {
+      AtomicInteger runs = new AtomicInteger();
+      VTaskPath<Integer> path = Path.vtaskPure(0);
+      for (int i = 0; i < STEPS; i++) {
+        path = path.then(() -> Path.vtask(runs::incrementAndGet));
+      }
+
+      assertThat(path.unsafeRun()).isEqualTo(STEPS);
+    }
+  }
+
+  @Nested
   @DisplayName("Combinable Operations (zipWith)")
   class CombinableOperationsTests {
 
@@ -745,8 +775,8 @@ class VTaskPathTest {
               interrupted.guarantee(() -> {}));
       try {
         for (VTaskPath<String> step : steps) {
-          assertThat(catchThrowable(() -> step.handleError(error -> "recovered").run().execute()))
-              .isSameAs(stopped);
+          assertThat(step.handleError(error -> "recovered").runSafe())
+              .isEqualTo(Try.failure(stopped));
           assertThat(Thread.interrupted()).isTrue();
         }
       } finally {
