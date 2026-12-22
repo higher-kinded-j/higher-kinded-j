@@ -117,6 +117,17 @@ class OptionalPathTest {
     }
 
     @Test
+    @DisplayName("getOrElse() rejects a null default for present and for absent")
+    void getOrElseRejectsNullDefault() {
+      assertThatNullPointerException()
+          .isThrownBy(() -> Path.present(TEST_VALUE).getOrElse(null))
+          .withMessage("defaultValue must not be null");
+      assertThatNullPointerException()
+          .isThrownBy(() -> Path.<String>absent().getOrElse(null))
+          .withMessage("defaultValue must not be null");
+    }
+
+    @Test
     @DisplayName("getOrElseGet() returns value for present without calling supplier")
     void getOrElseGetReturnsValueForPresentWithoutCallingSupplier() {
       OptionalPath<String> path = Path.present(TEST_VALUE);

@@ -3,6 +3,7 @@
 package org.higherkindedj.hkt.effect;
 
 import static org.assertj.core.api.Assertions.*;
+import static org.higherkindedj.hkt.assertions.TryAssert.assertThatTry;
 
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -37,7 +38,7 @@ class TryPathTest {
       TryPath<Integer> path = Path.success(TEST_INT);
 
       assertThat(path.run().isSuccess()).isTrue();
-      assertThat(path.getOrElse(null)).isEqualTo(TEST_INT);
+      assertThatTry(path.run()).hasValue(TEST_INT);
     }
 
     @Test
@@ -54,7 +55,7 @@ class TryPathTest {
       TryPath<Integer> path = Path.tryOf(() -> 10 + 32);
 
       assertThat(path.run().isSuccess()).isTrue();
-      assertThat(path.getOrElse(null)).isEqualTo(42);
+      assertThatTry(path.run()).hasValue(42);
     }
 
     @Test
@@ -79,7 +80,7 @@ class TryPathTest {
       TryPath<Integer> failurePath = Path.tryPath(failure);
 
       assertThat(successPath.run().isSuccess()).isTrue();
-      assertThat(successPath.getOrElse(null)).isEqualTo(TEST_INT);
+      assertThatTry(successPath.run()).hasValue(TEST_INT);
       assertThat(failurePath.run().isFailure()).isTrue();
     }
 
@@ -111,7 +112,7 @@ class TryPathTest {
       TryPath<Integer> failurePath = Path.failure(TEST_EXCEPTION);
 
       assertThat(successPath.run()).isInstanceOf(Try.class);
-      assertThat(successPath.getOrElse(null)).isEqualTo(TEST_INT);
+      assertThatTry(successPath.run()).hasValue(TEST_INT);
       assertThat(failurePath.run().isFailure()).isTrue();
     }
 
@@ -129,6 +130,17 @@ class TryPathTest {
       TryPath<Integer> path = Path.failure(TEST_EXCEPTION);
 
       assertThat(path.getOrElse(0)).isEqualTo(0);
+    }
+
+    @Test
+    @DisplayName("getOrElse() rejects a null default for Success and for Failure")
+    void getOrElseRejectsNullDefault() {
+      assertThatNullPointerException()
+          .isThrownBy(() -> Path.success(TEST_INT).getOrElse(null))
+          .withMessage("defaultValue must not be null");
+      assertThatNullPointerException()
+          .isThrownBy(() -> Path.<Integer>failure(TEST_EXCEPTION).getOrElse(null))
+          .withMessage("defaultValue must not be null");
     }
 
     @Test
@@ -222,7 +234,7 @@ class TryPathTest {
       TryPath<Integer> result = path.map(String::length);
 
       assertThat(result.run().isSuccess()).isTrue();
-      assertThat(result.getOrElse(null)).isEqualTo(TEST_VALUE.length());
+      assertThatTry(result.run()).hasValue(TEST_VALUE.length());
     }
 
     @Test
@@ -253,7 +265,7 @@ class TryPathTest {
       TryPath<String> result =
           path.map(String::toUpperCase).map(s -> s + "!").map(s -> s.repeat(2));
 
-      assertThat(result.getOrElse(null)).isEqualTo("HELLO!HELLO!");
+      assertThatTry(result.run()).hasValue("HELLO!HELLO!");
     }
 
     @Test
@@ -264,7 +276,7 @@ class TryPathTest {
 
       TryPath<String> result = path.peek(v -> called.set(true));
 
-      assertThat(result.getOrElse(null)).isEqualTo(TEST_VALUE);
+      assertThatTry(result.run()).hasValue(TEST_VALUE);
       assertThat(called).isTrue();
     }
 
@@ -315,7 +327,7 @@ class TryPathTest {
 
       // Path should remain unchanged even if consumer throws
       assertThat(result.run().isSuccess()).isTrue();
-      assertThat(result.getOrElse(null)).isEqualTo(TEST_VALUE);
+      assertThatTry(result.run()).hasValue(TEST_VALUE);
     }
   }
 
@@ -330,7 +342,7 @@ class TryPathTest {
 
       TryPath<Integer> result = path.via(s -> Path.success(s.length()));
 
-      assertThat(result.getOrElse(null)).isEqualTo(5);
+      assertThatTry(result.run()).hasValue(5);
     }
 
     @Test
@@ -412,7 +424,7 @@ class TryPathTest {
       TryPath<Integer> result =
           path.peek(v -> firstExecuted.set(true)).then(() -> Path.success(42));
 
-      assertThat(result.getOrElse(null)).isEqualTo(42);
+      assertThatTry(result.run()).hasValue(42);
       assertThat(firstExecuted).isTrue();
     }
 
@@ -477,7 +489,7 @@ class TryPathTest {
 
       TryPath<String> result = first.zipWith(second, (s, n) -> s.repeat(n));
 
-      assertThat(result.getOrElse(null)).isEqualTo("hellohellohello");
+      assertThatTry(result.run()).hasValue("hellohellohello");
     }
 
     @Test
@@ -542,7 +554,7 @@ class TryPathTest {
 
       TryPath<String> result = first.zipWith3(second, third, (a, b, c) -> a + b + c);
 
-      assertThat(result.getOrElse(null)).isEqualTo("hello world");
+      assertThatTry(result.run()).hasValue("hello world");
     }
 
     @Test
@@ -608,7 +620,7 @@ class TryPathTest {
       TryPath<String> result = path.recover(ex -> "recovered: " + ex.getMessage());
 
       assertThat(result.run().isSuccess()).isTrue();
-      assertThat(result.getOrElse(null)).isEqualTo("recovered: test error");
+      assertThatTry(result.run()).hasValue("recovered: test error");
     }
 
     @Test
@@ -618,7 +630,7 @@ class TryPathTest {
 
       TryPath<String> result = path.recover(ex -> "recovered");
 
-      assertThat(result.getOrElse(null)).isEqualTo(TEST_VALUE);
+      assertThatTry(result.run()).hasValue(TEST_VALUE);
     }
 
     @Test
@@ -629,7 +641,7 @@ class TryPathTest {
       TryPath<String> result = path.recoverWith(ex -> Path.success("fallback"));
 
       assertThat(result.run().isSuccess()).isTrue();
-      assertThat(result.getOrElse(null)).isEqualTo("fallback");
+      assertThatTry(result.run()).hasValue("fallback");
     }
 
     @Test
@@ -639,7 +651,7 @@ class TryPathTest {
 
       TryPath<String> result = path.recoverWith(ex -> Path.success("fallback"));
 
-      assertThat(result.getOrElse(null)).isEqualTo(TEST_VALUE);
+      assertThatTry(result.run()).hasValue(TEST_VALUE);
     }
 
     @Test
@@ -649,7 +661,7 @@ class TryPathTest {
 
       TryPath<String> result = path.orElse(() -> Path.success("alternative"));
 
-      assertThat(result.getOrElse(null)).isEqualTo("alternative");
+      assertThatTry(result.run()).hasValue("alternative");
     }
 
     @Test
@@ -665,7 +677,7 @@ class TryPathTest {
                 return Path.success("alternative");
               });
 
-      assertThat(result.getOrElse(null)).isEqualTo(TEST_VALUE);
+      assertThatTry(result.run()).hasValue(TEST_VALUE);
       assertThat(called).isFalse();
     }
 
@@ -697,7 +709,7 @@ class TryPathTest {
       TryPath<String> result = path.mapException(ex -> new IllegalStateException("wrapped"));
 
       assertThat(result.run().isSuccess()).isTrue();
-      assertThat(result.getOrElse(null)).isEqualTo(TEST_VALUE);
+      assertThatTry(result.run()).hasValue(TEST_VALUE);
     }
 
     @Test
@@ -910,7 +922,7 @@ class TryPathTest {
 
       TryPath<Double> success = Path.success("10").via(parseInteger).via(divide);
 
-      assertThat(success.getOrElse(null)).isEqualTo(10.0);
+      assertThatTry(success.run()).hasValue(10.0);
 
       TryPath<Double> parseFailure = Path.success("not-a-number").via(parseInteger).via(divide);
 
@@ -932,7 +944,7 @@ class TryPathTest {
           firstName.zipWith3(
               lastName, age, (first, last, a) -> String.format("%s %s, age %d", first, last, a));
 
-      assertThat(fullRecord.getOrElse(null)).isEqualTo("John Doe, age 30");
+      assertThatTry(fullRecord.run()).hasValue("John Doe, age 30");
     }
 
     @Test
@@ -944,7 +956,7 @@ class TryPathTest {
 
       TryPath<String> result = primary.orElse(() -> secondary).orElse(() -> tertiary);
 
-      assertThat(result.getOrElse(null)).isEqualTo("fallback");
+      assertThatTry(result.run()).hasValue("fallback");
     }
 
     @Test

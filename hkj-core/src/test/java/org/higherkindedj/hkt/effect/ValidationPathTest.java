@@ -3,6 +3,7 @@
 package org.higherkindedj.hkt.effect;
 
 import static org.assertj.core.api.Assertions.*;
+import static org.higherkindedj.hkt.assertions.TryAssert.assertThatTry;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -186,6 +187,19 @@ class ValidationPathTest {
       ValidationPath<String, String> path = Path.invalid(TEST_ERROR, STRING_SEMIGROUP);
 
       assertThat(path.getOrElse("default")).isEqualTo("default");
+    }
+
+    @Test
+    @DisplayName("getOrElse() rejects a null default for Valid and for Invalid")
+    void getOrElseRejectsNullDefault() {
+      assertThatNullPointerException()
+          .isThrownBy(
+              () -> Path.<String, String>valid(TEST_VALUE, STRING_SEMIGROUP).getOrElse(null))
+          .withMessage("defaultValue must not be null");
+      assertThatNullPointerException()
+          .isThrownBy(
+              () -> Path.<String, String>invalid(TEST_ERROR, STRING_SEMIGROUP).getOrElse(null))
+          .withMessage("defaultValue must not be null");
     }
 
     @Test
@@ -1004,7 +1018,7 @@ class ValidationPathTest {
       TryPath<String> result = path.toTryPath(RuntimeException::new);
 
       assertThat(result.run().isSuccess()).isTrue();
-      assertThat(result.getOrElse(null)).isEqualTo(TEST_VALUE);
+      assertThatTry(result.run()).hasValue(TEST_VALUE);
     }
 
     @Test

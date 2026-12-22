@@ -3,6 +3,7 @@
 package org.higherkindedj.hkt.effect;
 
 import static org.assertj.core.api.Assertions.*;
+import static org.higherkindedj.hkt.assertions.TryAssert.assertThatTry;
 
 import java.io.Closeable;
 import java.io.IOException;
@@ -674,7 +675,7 @@ class IOPathTest {
       TryPath<Integer> failureResult = failurePath.toTryPath();
 
       assertThat(successResult.run().isSuccess()).isTrue();
-      assertThat(successResult.getOrElse(null)).isEqualTo(TEST_INT);
+      assertThatTry(successResult.run()).hasValue(TEST_INT);
       assertThat(failureResult.run().isFailure()).isTrue();
     }
   }
