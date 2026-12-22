@@ -110,6 +110,10 @@ The Path in use comes next, then Creation and the methods table. `## The fine pr
   what an interrupt or a timeout does, or what crosses to another thread, a test proves it, and the
   page includes the region beside the sentence. The snippet gate proves that code compiles, which
   says nothing of when it runs.
+- **When a Path runs has one home.** The "When Does It Run, and Where?" table on Path Types Overview
+  (`path_types.md#when-does-it-run`) says it for the everyday Paths, and `EffectBehaviourClaims`
+  holds each row. A Path card's "Runs when" row links that section when the card is written, and a
+  page that says more adds its own test.
 - **A copyable chain is a recommendation.** A resilience chain follows the Style Guide's
   [Resilience Chains](STYLE-GUIDE.md#resilience-chains) order, which `BookResilienceOrderTest`
   checks. A page that warns against a practice shows no unmarked example of it: the refused shape
