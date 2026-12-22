@@ -4,8 +4,9 @@ package org.higherkindedj.example.book.effect;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.Phaser;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.higherkindedj.hkt.Semigroups;
@@ -20,6 +21,7 @@ import org.higherkindedj.hkt.effect.ValidationPath;
 import org.higherkindedj.hkt.either.Either;
 import org.higherkindedj.hkt.io.IO;
 import org.higherkindedj.hkt.maybe.Maybe;
+import org.higherkindedj.hkt.trymonad.Try;
 import org.higherkindedj.hkt.vtask.VTask;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -29,6 +31,9 @@ import org.junit.jupiter.api.Timeout;
  * Holds what the Effect chapter says about when a Path's steps run, and on which thread. Each test
  * is one row of the "When Does It Run, and Where?" table on the Path Types Overview page, which
  * includes the regions here beside the sentences they prove.
+ *
+ * <p>A test whose paths wait for each other has its timeout on a separate thread, as a {@link
+ * Phaser} does not stop waiting when interrupted.
  */
 @DisplayName("When a Path's steps run, and on which thread")
 class EffectBehaviourClaims {
@@ -100,8 +105,30 @@ class EffectBehaviourClaims {
     charge.runSafe();
     assertThat(ranOn).hasValue(caller);
     assertThat(charges).hasValue(2);
+
+    // toTryPath() runs it too, at once, and holds what it gave
+    ranOn.set(null);
+    TryPath<Integer> held = charge.toTryPath();
+    assertThat(charges).hasValue(3);
+    assertThat(ranOn).hasValue(caller);
     // ANCHOR_END: io
-    assertThat(unwrapped.unsafeRunSync()).isEqualTo(3);
+    assertThat(held.run()).isEqualTo(Try.success(3));
+    assertThat(unwrapped.unsafeRunSync()).isEqualTo(4);
+  }
+
+  @Test
+  @DisplayName("a step after a value on the other track never runs")
+  void aStepOnTheOtherTrackNeverRuns() {
+    AtomicInteger charges = new AtomicInteger();
+
+    Path.<String, String>left("no order").map(order -> charges.incrementAndGet());
+    Path.<String>nothing().map(order -> charges.incrementAndGet());
+    Path.<String>failure(new IllegalStateException("no order"))
+        .map(order -> charges.incrementAndGet());
+    Path.<String, String>invalid("no order", Semigroups.string())
+        .map(order -> charges.incrementAndGet());
+
+    assertThat(charges).hasValue(0);
   }
 
   @Test
@@ -177,11 +204,11 @@ class EffectBehaviourClaims {
   }
 
   @Test
-  @Timeout(value = 5, unit = TimeUnit.SECONDS)
-  @DisplayName("parZipWith runs its two paths at the same time, each on a virtual thread")
-  void parZipWithRunsBothAtOnce() {
+  @Timeout(value = 5, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+  @DisplayName("a VTaskPath's zipWith and parZipWith run both paths at once, on virtual threads")
+  void vtaskPathZipsRunBothAtOnce() {
     // ANCHOR: par
-    CountDownLatch bothStarted = new CountDownLatch(2);
+    Phaser bothStarted = new Phaser(2);
     AtomicReference<Thread> rateThread = new AtomicReference<>();
     AtomicReference<Thread> quoteThread = new AtomicReference<>();
 
@@ -189,44 +216,86 @@ class EffectBehaviourClaims {
         Path.vtask(
             () -> {
               rateThread.set(Thread.currentThread());
-              bothStarted.countDown();
-              bothStarted.await(); // returns only once the other path has started too
+              bothStarted.arriveAndAwaitAdvance(); // returns once the other path has started too
               return 2;
             });
     VTaskPath<Integer> quote =
         Path.vtask(
             () -> {
               quoteThread.set(Thread.currentThread());
-              bothStarted.countDown();
-              bothStarted.await();
+              bothStarted.arriveAndAwaitAdvance();
               return 20;
             });
 
-    int price = rate.parZipWith(quote, (r, q) -> r * q).unsafeRun();
-
-    assertThat(price).isEqualTo(40);
+    assertThat(rate.parZipWith(quote, (r, q) -> r * q).unsafeRun()).isEqualTo(40);
     assertThat(rateThread.get().isVirtual()).isTrue();
     assertThat(quoteThread.get().isVirtual()).isTrue();
     assertThat(rateThread.get()).isNotEqualTo(quoteThread.get());
-    // ANCHOR_END: par
 
-    // zipWith on a VTaskPath forks in the same way
-    AtomicReference<Thread> left = new AtomicReference<>();
-    AtomicReference<Thread> right = new AtomicReference<>();
-    Path.vtask(
+    // zipWith forks in the same way
+    assertThat(rate.zipWith(quote, (r, q) -> r * q).unsafeRun()).isEqualTo(40);
+    // ANCHOR_END: par
+    assertThat(rateThread.get().isVirtual()).isTrue();
+    assertThat(quoteThread.get().isVirtual()).isTrue();
+    assertThat(rateThread.get()).isNotEqualTo(quoteThread.get());
+  }
+
+  @Test
+  @DisplayName("an IOPath's zipWith runs one path after the other, on the caller's thread")
+  void ioPathZipWithRunsInOrder() {
+    // ANCHOR: io_zip
+    Thread caller = Thread.currentThread();
+    List<String> events = new ArrayList<>();
+
+    IOPath<Integer> rate =
+        Path.io(
             () -> {
-              left.set(Thread.currentThread());
-              return 1;
-            })
-        .zipWith(
-            Path.vtask(
-                () -> {
-                  right.set(Thread.currentThread());
-                  return 2;
-                }),
-            Integer::sum)
-        .unsafeRun();
-    assertThat(left.get().isVirtual()).isTrue();
-    assertThat(right.get().isVirtual()).isTrue();
+              events.add("rate starts");
+              assertThat(Thread.currentThread()).isEqualTo(caller);
+              events.add("rate ends");
+              return 2;
+            });
+    IOPath<Integer> quote =
+        Path.io(
+            () -> {
+              events.add("quote starts");
+              assertThat(Thread.currentThread()).isEqualTo(caller);
+              return 20;
+            });
+
+    assertThat(rate.zipWith(quote, (r, q) -> r * q).unsafeRun()).isEqualTo(40);
+    assertThat(events).containsExactly("rate starts", "rate ends", "quote starts");
+    // ANCHOR_END: io_zip
+  }
+
+  @Test
+  @Timeout(value = 5, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+  @DisplayName("an IOPath's parZipWith runs both paths at once, each on a virtual thread")
+  void ioPathParZipWithRunsBothAtOnce() {
+    // ANCHOR: io_par
+    Phaser bothStarted = new Phaser(2);
+    AtomicReference<Thread> rateThread = new AtomicReference<>();
+    AtomicReference<Thread> quoteThread = new AtomicReference<>();
+
+    IOPath<Integer> rate =
+        Path.io(
+            () -> {
+              rateThread.set(Thread.currentThread());
+              bothStarted.arriveAndAwaitAdvance(); // returns once the other path has started too
+              return 2;
+            });
+    IOPath<Integer> quote =
+        Path.io(
+            () -> {
+              quoteThread.set(Thread.currentThread());
+              bothStarted.arriveAndAwaitAdvance();
+              return 20;
+            });
+
+    assertThat(rate.parZipWith(quote, (r, q) -> r * q).unsafeRun()).isEqualTo(40);
+    assertThat(rateThread.get().isVirtual()).isTrue();
+    assertThat(quoteThread.get().isVirtual()).isTrue();
+    // ANCHOR_END: io_par
+    assertThat(rateThread.get()).isNotEqualTo(quoteThread.get());
   }
 }

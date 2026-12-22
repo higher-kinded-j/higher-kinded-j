@@ -164,7 +164,7 @@ The [Quick Reference](#quick-reference) table's Evaluation column says when ever
 {{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/EffectBehaviourClaims.java:at_once}}
 ```
 
-**An `IOPath` waits, and runs again on every call.** Build it where you like; nothing happens until `unsafeRun()` or `runSafe()`:
+**An `IOPath` waits, and runs again on every call.** Build it where you like; nothing happens until `unsafeRun()`, `runSafe()` or `toTryPath()`:
 
 ```java
 {{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/EffectBehaviourClaims.java:io}}
@@ -182,10 +182,22 @@ The [Quick Reference](#quick-reference) table's Evaluation column says when ever
 {{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/EffectBehaviourClaims.java:vresult}}
 ```
 
-**On a `VTaskPath`, `zipWith` and `parZipWith` each start a virtual thread for both paths**, and run them at the same time. An `IOPath`'s `zipWith` runs one after the other, and its `parZipWith` forks. Each path here waits until the other has started, so the call returns only because both ran at once:
+**On a `VTaskPath`, `zipWith` and `parZipWith` each start a virtual thread for both paths**, and run them at the same time. Each path here waits until the other has started, so the call returns only because both ran at once:
 
 ```java
 {{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/EffectBehaviourClaims.java:par}}
+```
+
+**An `IOPath`'s `zipWith` runs one path after the other**, on the thread that calls it:
+
+```java
+{{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/EffectBehaviourClaims.java:io_zip}}
+```
+
+**Its `parZipWith` starts a virtual thread for each**, and runs them at the same time:
+
+```java
+{{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/EffectBehaviourClaims.java:io_par}}
 ```
 
 A thread that a step starts does not always see what the first thread carried, such as a trace id or the signed-in user. A `parZipWith` fork keeps the request data that is registered, and `runAsync()` keeps none. [Integration with VTask and Scope](context_request.md#integration-with-vtask-and-scope) lists every operator that starts a thread and what it sees there.
