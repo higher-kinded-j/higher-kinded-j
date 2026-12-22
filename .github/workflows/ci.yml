@@ -19,6 +19,14 @@ concurrency:
   group: ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
+# Every job uses Gradle's build cache, which stores each task's result under a key made from the
+# task's inputs. A pull request reuses a result saved on main when the task's inputs are the same,
+# and the log marks that task FROM-CACHE. The book, golden file and allocation checks always run. A
+# run on main, or a manual one, reuses nothing (--rerun-tasks), so every merge is tested in full,
+# and a run on main saves its results. To test a branch in full, run this workflow on it by hand.
+env:
+  BUILD_CACHE: ${{ github.event_name == 'pull_request' && '--build-cache' || '--build-cache --rerun-tasks' }}
+
 # Four jobs that run side by side, each on a runner of its own, so a run takes as long as its
 # slowest job. Between them they run `./gradlew build javadoc`, except the benchmark assertion
 # tests, which read the results of a benchmark run, and the checks that command leaves out:
@@ -58,7 +66,7 @@ jobs:
         id: build
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: >-
-          ./gradlew build javadoc --continue
+          ./gradlew build javadoc --continue $BUILD_CACHE
           -x :hkj-benchmarks:test
           -x :hkj-processor:check
           -x :hkj-examples:bookVerify
@@ -90,7 +98,7 @@ jobs:
       # Every check of the module: its tests, the plugin guide's example, the nullness suite, the
       # coverage minimums and the formatting.
       - name: Check hkj-processor & Generate JaCoCo Report
-        run: ./gradlew :hkj-processor:check --continue
+        run: ./gradlew :hkj-processor:check --continue $BUILD_CACHE
 
       # The other half of the coverage: see the build job's upload.
       - name: Upload coverage reports to Codecov
@@ -116,7 +124,7 @@ jobs:
       # includes, generated tables and exercise counts, and the checker's links into the book. The
       # estate example's tests run first. The Book Checks workflow covers what needs no build.
       - name: Verify the book's snippets
-        run: ./gradlew :hkj-examples:bookVerify --continue
+        run: ./gradlew :hkj-examples:bookVerify --continue $BUILD_CACHE
 
   extra-checks:
     name: Golden files, structured engine and allocation
@@ -137,7 +145,7 @@ jobs:
       # files stay in this job's working tree, where nothing after this step reads them.
       - name: Verify golden files are up to date
         run: |
-          if ! ./gradlew :hkj-processor:verifyGoldenFiles; then
+          if ! ./gradlew :hkj-processor:verifyGoldenFiles $BUILD_CACHE; then
             echo "::error::Golden file check failed (see the log). If the golden files are out of date, run ./gradlew :hkj-processor:updateGoldenFiles and commit them."
             exit 1
           fi
@@ -147,11 +155,11 @@ jobs:
       # must pass, since one SPI serves both.
       - name: Test hkj-core on the StructuredTaskScope engine
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: ./gradlew :hkj-core:test -PscopeEngine=structured -x jacocoTestReport
+        run: ./gradlew :hkj-core:test -PscopeEngine=structured -x jacocoTestReport $BUILD_CACHE
 
       # Check that the benchmarks in hkj-benchmarks/allocation-baseline.txt allocate the bytes per
       # operation it records. Those figures are the same from one machine to the next, so a change
       # that allocates more or less shows in its pull request.
       - name: Check allocation against the baseline
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
-        run: ./gradlew :hkj-benchmarks:allocationCheck
+        run: ./gradlew :hkj-benchmarks:allocationCheck $BUILD_CACHE

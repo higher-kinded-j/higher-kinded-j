@@ -167,6 +167,10 @@ val bookVerify = tasks.register<Test>("bookVerify") {
     classpath = sourceSets["test"].runtimeClasspath
     include("org/higherkindedj/book/**")
 
+    // A page can include a file from any module, and only some of those files are inputs below, so a
+    // result from the build cache could miss a change to one that is not.
+    outputs.doNotCacheIf("the book includes files that are not declared as inputs") { true }
+
     val bookDir = rootProject.layout.projectDirectory.dir("hkj-book/src")
     inputs.dir(bookDir).withPropertyName("bookSources").withPathSensitivity(PathSensitivity.RELATIVE)
     systemProperty("hkj.book.dir", bookDir.asFile.absolutePath)
