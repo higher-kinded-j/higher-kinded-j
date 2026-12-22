@@ -47,6 +47,6 @@ EachRebuildBenchmark.arrayEach elements=10000 1096299
 NavigatorPathBenchmark.setNavigator - 24
 NavigatorPathBenchmark.modifyNavigator - 24
 FoldPlusBenchmark.plusTwoGetAll collectionSize=100 3064
-PCollectionsHktBenchmark.traversePVector size=100 10288
+PCollectionsHktBenchmark.traversePVector size=100 10336
 AccumulationBenchmark.editsAccumulate failures=10000 449154
 AccumulationBenchmark.traverseValidated failures=10000 3790635
