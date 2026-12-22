@@ -38,6 +38,7 @@ The code on this page uses these imports. `Order` is one of the order records th
 ```java
 import java.util.Map;
 import java.util.UUID;
+import org.higherkindedj.example.book.foundations.CheckoutError;
 import org.higherkindedj.example.book.foundations.OrderError;
 import org.higherkindedj.example.book.optics.cast.Order;
 import org.higherkindedj.example.book.optics.cast.OrderFocus;

@@ -65,3 +65,11 @@ the claim, since the library can change under it.
   accessible `<pre>`.** Draw to the Style Guide's Diagram Law regardless: a railway goes in
   `<pre class="hkj-railway-diagram" role="img" aria-label="...">`, with its tracks coloured by the
   `hkj-rail-*` classes.
+- **`OrderError` is shared with Foundations, and its switches are exhaustive.** A new case fails to
+  compile in `EitherBook`, `BifunctorBook` and the Core Types capstone tutorial until each handles
+  it, and two Foundations pages include those switches. A case that only this chapter's steps
+  report goes in `CheckoutError`, which those switches handle in one arm, and only when a step
+  needs it.
+- **Draw one run's railway with `RailTrace`**, from `org.higherkindedj.example.book.effect`. It
+  follows an `EitherPath` and a `VResultPath`, and sees only the path it is handed: observe the
+  path `withTimeout` returns to draw a time limit's `Left`. Start a new trace for a second run.
