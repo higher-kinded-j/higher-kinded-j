@@ -109,7 +109,7 @@ Two effects at once, such as typed errors over `IO`, may need no raw stack: see 
 
 If a Path type covers your case, leave this chapter and go to:
 
-- [Effect Path API Quickstart](../effect/quickstart.md), three runnable examples in 150 lines
+- [Effect Path API Quickstart](../effect/quickstart.md), one service method with a typed error
 - [Path Types Overview](../effect/path_types.md), the reference for every Path
 - [ForPath Comprehension](../effect/forpath_comprehension.md), composition syntax for Paths
 
