@@ -941,6 +941,8 @@ record Backlog(Deque<String> queue) {}
 | The method `childrenNested()` is already generated. | Call `TreeTraversals.nested` with a lens for `children`. |
 | `TreeTraversals` is missing from the compilation classpath. | Use a version of `hkj-core` that includes `TreeTraversals`. Put it on the classpath of the code you compile. |
 
+Where the list may be null, `children()` finds no elements in a null list only if the annotation is one of the [six the processor recognises](focus_navigation.md#nullable-handle-null-values). With any other `@Nullable`, such as Spring's, `children()` throws a `NullPointerException` on a null list.
+
 ~~~admonish note title="Why" collapsible=true
 At every node the walk needs a list that is never null and holds no null node. The processor keeps existing factory names and only emits a call to `TreeTraversals` if the compiler can see it.
 ~~~
