@@ -560,7 +560,7 @@ public final class TryPath<A> implements Recoverable<TryPath<?>, Throwable, A> {
   // ===== Object methods =====
 
   @Override
-  public boolean equals(Object obj) {
+  public boolean equals(@Nullable Object obj) {
     if (this == obj) return true;
     if (!(obj instanceof TryPath<?> other)) return false;
     return value.equals(other.value);

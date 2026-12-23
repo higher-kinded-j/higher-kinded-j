@@ -406,7 +406,7 @@ final class DefaultVTaskPath<A> implements VTaskPath<A> {
   // ===== Object methods =====
 
   @Override
-  public boolean equals(Object obj) {
+  public boolean equals(@Nullable Object obj) {
     // VTask equality is based on reference since VTask represents a computation
     return this == obj;
   }
