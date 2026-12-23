@@ -17,6 +17,7 @@ import org.higherkindedj.hkt.lazy.ThrowableSupplier;
 import org.higherkindedj.hkt.maybe.Maybe;
 import org.higherkindedj.hkt.trymonad.Try;
 import org.higherkindedj.hkt.vtask.VTaskExecutionException;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A fluent path wrapper for {@link Lazy} computations.
@@ -386,7 +387,7 @@ public final class LazyPath<A> implements Chainable<LazyPath<?>, A>, Deferred<A>
   // ===== Object methods =====
 
   @Override
-  public boolean equals(Object obj) {
+  public boolean equals(@Nullable Object obj) {
     if (this == obj) return true;
     if (!(obj instanceof LazyPath<?> other)) return false;
     return lazy.equals(other.lazy);

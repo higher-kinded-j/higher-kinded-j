@@ -1057,7 +1057,7 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
   // ===== Object methods =====
 
   @Override
-  public boolean equals(Object obj) {
+  public boolean equals(@Nullable Object obj) {
     // IO equality is based on reference since IO represents a computation
     return this == obj;
   }

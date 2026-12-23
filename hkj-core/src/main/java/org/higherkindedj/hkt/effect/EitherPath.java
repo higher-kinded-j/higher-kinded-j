@@ -958,7 +958,7 @@ public final class EitherPath<E, A> implements Recoverable<EitherPath<? extends 
   // ===== Object methods =====
 
   @Override
-  public boolean equals(Object obj) {
+  public boolean equals(@Nullable Object obj) {
     if (this == obj) return true;
     if (!(obj instanceof EitherPath<?, ?> other)) return false;
     return value.equals(other.value);

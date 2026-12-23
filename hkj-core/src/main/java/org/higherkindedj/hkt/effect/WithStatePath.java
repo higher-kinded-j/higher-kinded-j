@@ -17,6 +17,7 @@ import org.higherkindedj.hkt.id.Id;
 import org.higherkindedj.hkt.maybe.Maybe;
 import org.higherkindedj.hkt.state.State;
 import org.higherkindedj.hkt.state.StateTuple;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A fluent path wrapper for {@link State} computations.
@@ -369,7 +370,7 @@ public final class WithStatePath<S, A> implements Chainable<WithStatePath<S, ?>,
   // ===== Object methods =====
 
   @Override
-  public boolean equals(Object obj) {
+  public boolean equals(@Nullable Object obj) {
     if (this == obj) return true;
     if (!(obj instanceof WithStatePath<?, ?> other)) return false;
     return state.equals(other.state);
