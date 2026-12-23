@@ -245,6 +245,7 @@ final class VirtualThreadGroup<T extends @Nullable Object, R extends @Nullable O
 
     // Set by the owner, holding the forks' monitor, before the fork joins the list. A fork that
     // never starts has none, and nothing reads it.
+    @SuppressWarnings("NullAway.Init") // set after construction, before any read
     private Thread thread;
 
     private volatile Status status = Status.UNAVAILABLE;

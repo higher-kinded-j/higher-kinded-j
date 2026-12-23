@@ -171,7 +171,8 @@ To set up your own machine instead:
 * This project uses Gradle. You can use the included Gradle Wrapper (`gradlew`) to build and test.
     * Build the project: `./gradlew build`
     * Run tests: `./gradlew test`
-    * Check optic signatures under a nullness checker: `./gradlew :hkj-processor:nullnessTest` (part of `build`, not of `test`)
+    * Check `hkj-core`'s code against its nullness annotations: `./gradlew :hkj-core:nullnessCheck` (part of `check` and `build`, not of `test`)
+    * Check optic signatures under a nullness checker: `./gradlew :hkj-processor:nullnessTest` (part of `check` and `build`, not of `test`)
     * Run the tests on a later JDK: `./gradlew test -PtestJdk=<n>`, and `./gradlew :hkj-examples:consumerSmoke -PtestJdk=<n>` for a small program run from the jars. The classes are still compiled for Java 25; only the JVM changes. Gradle downloads that JDK if you have none, and skips the three modules [The Pre-release Checks](#the-pre-release-checks) names.
     * Generate JaCoCo coverage reports: `./gradlew test jacocoTestReport` (HTML report at `build/reports/jacoco/test/html/index.html`)
 

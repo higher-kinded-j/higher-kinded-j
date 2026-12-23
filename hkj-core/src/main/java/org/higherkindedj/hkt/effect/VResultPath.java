@@ -789,15 +789,10 @@ public final class VResultPath<E, A>
                   List<E> errors = new ArrayList<>();
                   List<A> values = new ArrayList<>();
                   for (Either<E, A> outcome : outcomes) {
-                    outcome.fold(
-                        error -> {
-                          errors.add(error);
-                          return null;
-                        },
-                        value -> {
-                          values.add(value);
-                          return null;
-                        });
+                    switch (outcome) {
+                      case Either.Left<E, A>(var error) -> errors.add(error);
+                      case Either.Right<E, A>(var value) -> values.add(value);
+                    }
                   }
                   return errors.isEmpty()
                       ? Either.<NonEmptyList<E>, List<A>>right(List.copyOf(values))

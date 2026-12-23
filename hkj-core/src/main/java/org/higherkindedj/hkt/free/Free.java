@@ -191,7 +191,8 @@ public sealed interface Free<F extends WitnessArity<TypeArity.Unary>, A> extends
   /**
    * Sequences this Free monad with a function that produces another Free monad.
    *
-   * @param f The function to sequence with
+   * @param f The function to sequence with. Must not return null; a null result fails the program
+   *     with a NullPointerException when it is interpreted.
    * @param <B> The result type
    * @return A new Free monad representing the sequence
    */
@@ -205,7 +206,8 @@ public sealed interface Free<F extends WitnessArity<TypeArity.Unary>, A> extends
    * the target monad is not a {@code MonadError}, the handler is silently ignored.
    *
    * @param errorType The class of errors to catch
-   * @param handler The recovery function
+   * @param handler The recovery function. Must not return null; a null result fails the program
+   *     with a NullPointerException when it is interpreted.
    * @param <E> The error type
    * @return A new Free program with error recovery
    */

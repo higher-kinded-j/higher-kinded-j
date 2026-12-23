@@ -196,7 +196,7 @@ public final class IndexedTraversals {
    * @param <A> The element type
    * @return A new, updated source structure
    */
-  public static <I, S extends @Nullable Object, A extends @Nullable Object> @Nullable S imodify(
+  public static <I, S extends @Nullable Object, A extends @Nullable Object> S imodify(
       final IndexedTraversal<I, S, A> traversal, final BiFunction<I, A, A> f, final S source) {
     BiFunction<I, A, Kind<IdKind.Witness, A>> fId = (i, a) -> Id.of(f.apply(i, a));
     Kind<IdKind.Witness, S> resultInId = traversal.imodifyF(fId, source, IdMonad.instance());

@@ -92,7 +92,10 @@ public final class TryPath<A> implements Recoverable<TryPath<?>, Throwable, A> {
    */
   public A getOrElse(A defaultValue) {
     Objects.requireNonNull(defaultValue, "defaultValue must not be null");
-    return value.orElse(defaultValue);
+    return switch (value) {
+      case Try.Success<A>(var success) -> success;
+      case Try.Failure<A> _ -> defaultValue;
+    };
   }
 
   /**

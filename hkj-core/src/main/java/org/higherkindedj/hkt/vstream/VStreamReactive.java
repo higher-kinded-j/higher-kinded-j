@@ -237,7 +237,7 @@ public final class VStreamReactive {
 
   /** A bounded signal queue whose first end also survives outside its element slots. */
   private static final class Signals<A> extends LinkedBlockingQueue<Signal<A>> {
-    private final AtomicReference<Signal<A>> terminal = new AtomicReference<>();
+    private final AtomicReference<@Nullable Signal<A>> terminal = new AtomicReference<>();
 
     Signals(int capacity) {
       super(capacity);

@@ -157,7 +157,7 @@ So generic code never hands `null` to `of`: what comes back depends on `F`. A `f
 
 ### What a nullness checker sees {#what-a-nullness-checker-sees}
 
-Every `hkj-core` package is `@NullMarked`, so a JSpecify nullness checker such as NullAway checks each call against the types the library declares. It flags a nullable value passed to `Either.right` or `VTask.succeed`, and a `map` function or a `VTask` written as a lambda that returns one.
+Every `hkj-core` package is `@NullMarked`, so a JSpecify nullness checker such as NullAway checks each call against the types the library declares. It flags a nullable value passed to `Either.right` or `VTask.succeed`, and a `map` function or a `VTask` written as a lambda that returns one. The library's build checks its code too.
 
 In JSpecify mode alone, NullAway checks what a lambda returns against `Function` and the interfaces that extend it, such as `UnaryOperator`, and against no other functional interface from the JDK. So it never checks a lambda or method reference passed as a `Supplier`, a `Callable` or a `BiFunction`. A lambda that returns a `@Nullable` field compiles when passed to `VTask.of`, and the task fails only when it runs, with `callable must not return null`. `Try.of` gives a `Failure` holding a `NullPointerException`, `supplier must not return null`, and an `IO` built by `IO.delay` fails when it runs with `thunk must not return null`.
 

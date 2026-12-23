@@ -474,6 +474,16 @@ class OptionalPathTest {
 
       assertThat(result.run().get()).isEqualTo("hello world");
     }
+
+    @Test
+    @DisplayName("zipWith() and zipWith3() give an empty path when the combiner returns null")
+    void zipWithGivesAnEmptyPathForANullResult() {
+      OptionalPath<String> path = Path.present("a");
+
+      assertThat(path.map(a -> null).run()).isEmpty();
+      assertThat(path.zipWith(path, (a, b) -> null).run()).isEmpty();
+      assertThat(path.zipWith3(path, path, (a, b, c) -> null).run()).isEmpty();
+    }
   }
 
   @Nested

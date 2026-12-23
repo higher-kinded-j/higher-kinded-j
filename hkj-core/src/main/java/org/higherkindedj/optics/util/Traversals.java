@@ -68,7 +68,7 @@ public final class Traversals {
    * @param <A> The type of the focused parts.
    * @return A new, updated source structure.
    */
-  public static <S extends @Nullable Object, A extends @Nullable Object> @Nullable S modify(
+  public static <S extends @Nullable Object, A extends @Nullable Object> S modify(
       final Traversal<S, A> traversal, final Function<A, A> f, S source) {
     Function<A, Kind<IdKind.Witness, A>> fId = a -> Id.of(f.apply(a));
     Kind<IdKind.Witness, S> resultInId = traversal.modifyF(fId, source, IdMonad.instance());
@@ -1263,7 +1263,7 @@ public final class Traversals {
    * @param <A> The type of the focused elements (must be Comparable)
    * @return A new structure with focused elements sorted
    */
-  public static <S extends @Nullable Object, A extends Comparable<? super A>> @Nullable S sorted(
+  public static <S extends @Nullable Object, A extends Comparable<? super A>> S sorted(
       final Traversal<S, A> traversal, final S source) {
     final Lens<S, List<A>> partsLens = partsOf(traversal);
     final List<A> parts = new ArrayList<>(partsLens.get(source));
@@ -1301,7 +1301,7 @@ public final class Traversals {
    * @param <A> The type of the focused elements
    * @return A new structure with focused elements sorted
    */
-  public static <S extends @Nullable Object, A extends @Nullable Object> @Nullable S sorted(
+  public static <S extends @Nullable Object, A extends @Nullable Object> S sorted(
       final Traversal<S, A> traversal, final Comparator<? super A> comparator, final S source) {
     final Lens<S, List<A>> partsLens = partsOf(traversal);
     final List<A> parts = new ArrayList<>(partsLens.get(source));
@@ -1338,7 +1338,7 @@ public final class Traversals {
    * @param <A> The type of the focused elements
    * @return A new structure with focused elements reversed
    */
-  public static <S extends @Nullable Object, A extends @Nullable Object> @Nullable S reversed(
+  public static <S extends @Nullable Object, A extends @Nullable Object> S reversed(
       final Traversal<S, A> traversal, final S source) {
     final Lens<S, List<A>> partsLens = partsOf(traversal);
     final List<A> parts = new ArrayList<>(partsLens.get(source));
@@ -1378,7 +1378,7 @@ public final class Traversals {
    * @param <A> The type of the focused elements
    * @return A new structure with duplicate focused elements removed
    */
-  public static <S extends @Nullable Object, A extends @Nullable Object> @Nullable S distinct(
+  public static <S extends @Nullable Object, A extends @Nullable Object> S distinct(
       final Traversal<S, A> traversal, final S source) {
     final Lens<S, List<A>> partsLens = partsOf(traversal);
     final List<A> parts = partsLens.get(source);

@@ -14,6 +14,7 @@ import org.higherkindedj.hkt.id.IdKind;
 import org.higherkindedj.hkt.instances.Instances;
 import org.higherkindedj.hkt.state.StateTuple;
 import org.higherkindedj.hkt.state_t.StateTKind;
+import org.jspecify.annotations.Nullable;
 
 /** see {<a href="https://higher-kinded-j.github.io/identity.html">Identity Monad</a>} */
 public class IdExample {
@@ -28,12 +29,12 @@ public class IdExample {
     // Direct creation
     Id<String> idString = Id.of("Hello, Identity!");
     Id<Integer> idInt = Id.of(123);
-    Id<String> idNull = Id.of(null); // Id can wrap null
+    Id<@Nullable String> idNull = Id.of(null); // an Id of a nullable type can wrap null
 
     // Accessing the value
     String value = idString.value(); // "Hello, Identity!"
     Integer intValue = idInt.value(); // 123
-    String nullValue = idNull.value(); // null
+    @Nullable String nullValue = idNull.value(); // null
   }
 
   public void monadExample() {

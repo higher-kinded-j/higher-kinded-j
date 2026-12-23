@@ -530,6 +530,17 @@ class MaybePathTest {
     }
 
     @Test
+    @DisplayName(
+        "zipWith() and zipWith3() give Nothing when the combiner returns null, as map() does")
+    void zipWithGivesNothingForANullResult() {
+      MaybePath<String> path = Path.just("a");
+
+      assertThat(path.map(a -> null).run().isNothing()).isTrue();
+      assertThat(path.zipWith(path, (a, b) -> null).run().isNothing()).isTrue();
+      assertThat(path.zipWith3(path, path, (a, b, c) -> null).run().isNothing()).isTrue();
+    }
+
+    @Test
     @DisplayName("zipWith() throws when given non-MaybePath")
     @SuppressWarnings("path-type-mismatch") // the mismatch is the behaviour under test
     void zipWithThrowsWhenGivenNonMaybePath() {

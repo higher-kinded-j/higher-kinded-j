@@ -1284,13 +1284,21 @@ apiProject.sourceSets.main.get().output.classesDirs.map { dir ->
 
 Coverage reports: `build/reports/jacoco/test/html/index.html`
 
+### Run the Nullness Checker Over hkj-core
+
+```bash
+./gradlew :hkj-core:nullnessCheck
+```
+
+This compiles `hkj-core`'s sources, and the sources its annotation processor generates, with NullAway in JSpecify mode, and fails on any finding. It checks the library's code against the nullness annotations it declares, so run it after changing a signature's nullness or code that hands on a `null`. Where a `null` is deliberate, such as the one `IdMonad.of` hands to `Id`, put `@SuppressWarnings("NullAway")` on the narrowest declaration with its reason in a trailing comment. The task counts IntelliJ's `"NullableProblems"` as the same suppression, wherever it is: the `of` and `recover` overrides that refuse `null` carry it, so add it elsewhere only where a `null` is meant. `./gradlew check` and `build` run it.
+
 ### Run the Nullness Checker Over Optic Signatures
 
 ```bash
 ./gradlew :hkj-processor:nullnessTest
 ```
 
-No nullness checker runs over the library's own sources. This suite compiles fixtures with NullAway in JSpecify mode, as a consumer would, over hand-written optics and the code the processors generate. It is the only check that catches an optic or Focus path signature rejecting a nullable type argument, so run it after changing one in `hkj-api` or `hkj-core`. Every fixture runs twice, in JSpecify mode alone and with the two options the book's "What a nullness checker sees" section in [Core Concepts](../hkj-book/src/hkts/core-concepts.md) tells a consumer to add. `JdkFunctionalInterfaceNullnessTest` pins which nulls NullAway reports through a factory taking a JDK `Supplier`, `Callable` or `BiFunction`, so run the suite after changing such a parameter's type. When a NullAway upgrade fails it, the book's table and its version line change too. `./gradlew build` runs it; `./gradlew test` does not.
+The task above reads the library's own code. This suite compiles fixtures with NullAway in JSpecify mode, as a consumer would, over hand-written optics and the code the processors generate. It is the only check that catches an optic or Focus path signature rejecting a nullable type argument, so run it after changing one in `hkj-api` or `hkj-core`. Every fixture runs twice, in JSpecify mode alone and with the two options the book's "What a nullness checker sees" section in [Core Concepts](../hkj-book/src/hkts/core-concepts.md) tells a consumer to add. `JdkFunctionalInterfaceNullnessTest` pins which nulls NullAway reports through a factory taking a JDK `Supplier`, `Callable` or `BiFunction`, so run the suite after changing such a parameter's type. When a NullAway upgrade fails it, the book's table and its version line change too. `./gradlew build` runs it; `./gradlew test` does not.
 
 ### Run Benchmarks
 

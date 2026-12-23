@@ -291,6 +291,11 @@ public final class OptionalPath<A> implements Chainable<OptionalPath<?>, A> {
 
   // ===== Composable implementation =====
 
+  /**
+   * {@inheritDoc}
+   *
+   * <p>A mapper that returns {@code null} gives an empty path.
+   */
   @Override
   public <B> OptionalPath<B> map(Function<? super A, ? extends B> mapper) {
     Objects.requireNonNull(mapper, "mapper must not be null");
@@ -306,6 +311,11 @@ public final class OptionalPath<A> implements Chainable<OptionalPath<?>, A> {
 
   // ===== Combinable implementation =====
 
+  /**
+   * {@inheritDoc}
+   *
+   * <p>A combiner that returns {@code null} gives an empty path, as {@link #map(Function)} does.
+   */
   @Override
   public <B, C> OptionalPath<C> zipWith(
       Combinable<? extends OptionalPath<?>, B> other,
@@ -325,11 +335,13 @@ public final class OptionalPath<A> implements Chainable<OptionalPath<?>, A> {
     }
 
     return new OptionalPath<>(
-        Optional.of(combiner.apply(this.value.get(), typedOther.value.get())));
+        Optional.ofNullable(combiner.apply(this.value.get(), typedOther.value.get())));
   }
 
   /**
    * Combines this path with two others using a ternary function.
+   *
+   * <p>A combiner that returns {@code null} gives an empty path, as {@link #map(Function)} does.
    *
    * @param second the second path; must not be null
    * @param third the third path; must not be null
@@ -352,7 +364,8 @@ public final class OptionalPath<A> implements Chainable<OptionalPath<?>, A> {
     }
 
     return new OptionalPath<>(
-        Optional.of(combiner.apply(this.value.get(), second.value.get(), third.value.get())));
+        Optional.ofNullable(
+            combiner.apply(this.value.get(), second.value.get(), third.value.get())));
   }
 
   // ===== Chainable implementation =====

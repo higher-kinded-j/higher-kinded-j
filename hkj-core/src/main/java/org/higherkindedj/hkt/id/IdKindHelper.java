@@ -31,7 +31,7 @@ public enum IdKindHelper implements IdConverterOps {
    * @throws NullPointerException if id is null.
    */
   @Override
-  public <A> Kind<IdKind.Witness, A> widen(Id<A> id) {
+  public <A extends @Nullable Object> Kind<IdKind.Witness, A> widen(Id<A> id) {
     Validation.kind().requireForWiden(id, ID_CLASS);
     return id;
   }
@@ -47,7 +47,7 @@ public enum IdKindHelper implements IdConverterOps {
    */
   @Override
   @SuppressWarnings("unchecked") // raw Class token; runtime-checked via Class.isInstance
-  public <A> Id<A> narrow(@Nullable Kind<IdKind.Witness, A> kind) {
+  public <A extends @Nullable Object> Id<A> narrow(@Nullable Kind<IdKind.Witness, A> kind) {
     return Validation.kind().narrowWithTypeCheck(kind, ID_CLASS);
   }
 
@@ -57,11 +57,12 @@ public enum IdKindHelper implements IdConverterOps {
    *
    * @param kind The {@link Kind} to unwrap. Must not be null.
    * @param <A> The type of the value.
-   * @return The underlying value. Can be null if the {@link Id} wrapped a null.
+   * @return The underlying value, which may be null where {@code A} permits it, or where {@link
+   *     IdMonad#of} was handed a null.
    * @throws org.higherkindedj.hkt.exception.KindUnwrapException if kind is null or not an Id
    *     instance.
    */
-  public <A> @Nullable A unwrap(Kind<IdKind.Witness, A> kind) {
+  public <A extends @Nullable Object> A unwrap(Kind<IdKind.Witness, A> kind) {
     return this.narrow(kind).value();
   }
 }

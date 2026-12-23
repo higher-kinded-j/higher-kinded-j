@@ -3,6 +3,7 @@
 package org.higherkindedj.hkt.id;
 
 import org.higherkindedj.hkt.Kind;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Defines conversion operations (widen and narrow) specific to Id types and their Kind
@@ -20,7 +21,7 @@ public interface IdConverterOps {
    * @param <A> The type of the value.
    * @return The {@link Kind} representation.
    */
-  <A> Kind<IdKind.Witness, A> widen(Id<A> id);
+  <A extends @Nullable Object> Kind<IdKind.Witness, A> widen(Id<A> id);
 
   /**
    * Narrows a {@link Kind} representation to an {@link Id}.
@@ -30,5 +31,5 @@ public interface IdConverterOps {
    * @return The {@link Id} instance.
    * @throws ClassCastException if the kind is not an Id instance of the expected type.
    */
-  <A> Id<A> narrow(Kind<IdKind.Witness, A> kind);
+  <A extends @Nullable Object> Id<A> narrow(Kind<IdKind.Witness, A> kind);
 }

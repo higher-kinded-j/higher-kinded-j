@@ -80,6 +80,7 @@ public class ValidatedMonad<E> implements MonadError<ValidatedKind.Witness<E>, E
    * @throws NullPointerException if value is null.
    */
   @Override
+  @SuppressWarnings("NullableProblems") // Validated.Valid forbids null
   public <A> Kind<ValidatedKind.Witness<E>, A> of(A value) {
     // Valid requires non-null value, so validate here
     Validation.coreType().requireValue(value, VALIDATED_MONAD_CLASS, OF);

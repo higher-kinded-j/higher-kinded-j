@@ -4,12 +4,13 @@ package org.higherkindedj.hkt.util.validation;
 
 import java.util.Locale;
 import java.util.Objects;
+import org.jspecify.annotations.Nullable;
 
 public enum CoreTypeValidator {
   CORE_TYPE_VALIDATOR;
 
   /** Validates a value for core type constructors (Either, Validated, etc.) */
-  public <T> T requireValue(T value, Class<?> typeClass, Operation operation) {
+  public <T> T requireValue(@Nullable T value, Class<?> typeClass, Operation operation) {
     Objects.requireNonNull(typeClass, "typeClass cannot be null");
     Objects.requireNonNull(operation, "operation cannot be null");
 
@@ -19,7 +20,8 @@ public enum CoreTypeValidator {
     return value;
   }
 
-  public <T> T requireValue(T value, String valueName, Class<?> typeClass, Operation operation) {
+  public <T> T requireValue(
+      @Nullable T value, String valueName, Class<?> typeClass, Operation operation) {
     Objects.requireNonNull(valueName, "valueName cannot be null");
     Objects.requireNonNull(typeClass, "typeClass cannot be null");
     Objects.requireNonNull(operation, "operation cannot be null");
@@ -33,7 +35,7 @@ public enum CoreTypeValidator {
   }
 
   /** Validates an error value for error types */
-  public <E> E requireError(E error, Class<?> typeClass, Operation operation) {
+  public <E> E requireError(@Nullable E error, Class<?> typeClass, Operation operation) {
     Objects.requireNonNull(typeClass, "typeClass cannot be null");
     Objects.requireNonNull(operation, "operation cannot be null");
 

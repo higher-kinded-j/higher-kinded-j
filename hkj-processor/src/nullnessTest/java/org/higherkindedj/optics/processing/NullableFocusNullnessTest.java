@@ -1971,7 +1971,7 @@ class NullableFocusNullnessTest {
                       assertThatIO(io).isNull();
                       assertThatVTask(task).isNull();
                       assertThatEither(Either.<String, Integer>right(1)).isRight().hasRight(1);
-                      assertThatId(Id.of((String) null)).hasValue(null);
+                      assertThatId(Id.<@Nullable String>of(null)).hasValue(null);
                     }
 
                     static @Nullable Throwable thrown(org.higherkindedj.hkt.assertions.IOAssert<Integer> assertion) {

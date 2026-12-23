@@ -34,6 +34,7 @@ public final class FetchApplicative<K, V> implements Applicative<FetchKind.Witne
   }
 
   @Override
+  @SuppressWarnings("NullAway") // of admits null, and a Fetch holds it
   public <A> Kind<FetchKind.Witness<K, V>, A> of(@Nullable A value) {
     return FETCH.widen(Fetch.done(value));
   }
