@@ -88,6 +88,7 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 - **A Focus path's `modify` runs its lens's own `modify`** ([#1972](https://github.com/higher-kinded-j/higher-kinded-j/issues/1972)). It used to read and then set through the path, so a lens that defines its own `modify` was passed over. A path now runs it.
 - **An `@ImportOptics` spec finds a getter spelt `geteMail()`** ([#1291](https://github.com/higher-kinded-j/higher-kinded-j/issues/1291)). Lombok writes this JavaBeans spelling under `beanspec`, and it now comes after every spelling found before. `@ViaConstructor` matches a parameter `eMail` to it, and a refusal offers it. A written `parameterOrder` is held to that parameter too: leaving it out warns, and passing it another value is refused.
 - **`Fold.modifyF` over a long list no longer copies every earlier error at each failure** ([#2001](https://github.com/higher-kinded-j/higher-kinded-j/issues/2001)). Under a `Validated` applicative, a `Fold.of` with 100,000 failures took about two seconds, and now takes about 40 ms, with the same errors in the same order.
+- **A package-private record can have an empty companion in another package** ([#2031](https://github.com/higher-kinded-j/higher-kinded-j/issues/2031)). With a `targetPackage`, a companion with nothing to generate, such as `@GenerateTraversals` on a record with no container, imported the record for a link in its Javadoc, and did not compile. It now names a record that package cannot see without importing it.
 
 ---
 
