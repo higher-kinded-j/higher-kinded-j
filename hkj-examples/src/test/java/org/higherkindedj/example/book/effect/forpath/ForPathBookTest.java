@@ -3,19 +3,19 @@
 package org.higherkindedj.example.book.effect.forpath;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.higherkindedj.example.book.effect.StubServices.courier;
+import static org.higherkindedj.example.book.effect.StubServices.liveRates;
+import static org.higherkindedj.example.book.effect.StubServices.ratesDown;
 import static org.higherkindedj.example.book.effect.forpath.ForPathBook.PLACED;
 import static org.higherkindedj.example.book.effect.forpath.ForPathBook.SHIPPED;
 import static org.higherkindedj.example.book.effect.forpath.ForPathBook.UNKNOWN;
 import static org.higherkindedj.example.book.effect.forpath.ForPathBook.charge;
-import static org.higherkindedj.example.book.effect.forpath.ForPathBook.courier;
-import static org.higherkindedj.example.book.effect.forpath.ForPathBook.liveRates;
 import static org.higherkindedj.example.book.effect.forpath.ForPathBook.open;
 import static org.higherkindedj.example.book.effect.forpath.ForPathBook.orders;
 import static org.higherkindedj.example.book.effect.forpath.ForPathBook.pay;
 import static org.higherkindedj.example.book.effect.forpath.ForPathBook.payNested;
 import static org.higherkindedj.example.book.effect.forpath.ForPathBook.payWhenRun;
 import static org.higherkindedj.example.book.effect.forpath.ForPathBook.quote;
-import static org.higherkindedj.example.book.effect.forpath.ForPathBook.ratesDown;
 import static org.higherkindedj.example.book.effect.forpath.ForPathBook.total;
 import static org.higherkindedj.hkt.assertions.EitherAssert.assertThatEither;
 import static org.higherkindedj.hkt.assertions.TryAssert.assertThatTry;

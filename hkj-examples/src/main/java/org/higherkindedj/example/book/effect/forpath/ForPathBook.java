@@ -2,7 +2,9 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.example.book.effect.forpath;
 
-import java.io.IOException;
+import static org.higherkindedj.example.book.effect.StubServices.courier;
+import static org.higherkindedj.example.book.effect.StubServices.liveRates;
+
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
@@ -126,23 +128,6 @@ public final class ForPathBook {
 
   static BigDecimal inEuros(BigDecimal pounds, BigDecimal rate) {
     return pounds.multiply(rate).setScale(2, RoundingMode.HALF_UP);
-  }
-
-  /** A rate service that answers 1.17 euros to the pound. */
-  static Rates liveRates() {
-    return () -> new BigDecimal("1.17");
-  }
-
-  /** A rate service that cannot be reached. */
-  static Rates ratesDown() {
-    return () -> {
-      throw new IOException("rates unreachable");
-    };
-  }
-
-  /** A courier that quotes 3.50 for every order. */
-  static Courier courier() {
-    return order -> new BigDecimal("3.50");
   }
 
   static EitherPath<OrderError, Order> requireNotShipped(Order order) {

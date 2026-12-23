@@ -156,7 +156,7 @@ table gives it, when it is next rewritten.
 | price | the rate and the courier's quote are fetched at the same time; a courier that cannot be reached leaves the standard delivery charge | VTaskPath; ForPath, for `par()` over the same two calls; The Railway, for the courier's quote alone and its fallback |
 | pay | the gateway is charged, and its refusal becomes the service's error; the charge has a time limit and is never retried; the step needs the order, its price and its customer | EitherPath for the typed errors, VResultPath for the time limit, ForPath for the three values |
 | save | the service refuses an order whose record has shipped, with `AlreadyShipped`, and stores any other | Quickstart |
-| notify | the customer is told, and a failed notice does not fail the order | no page yet |
+| notify | the customer is told, and a failed notice does not fail the order | the capstone |
 
 The roles those steps call live in `org.higherkindedj.example.book.effect`, the parent of the page
 packages, so every page shares them:
@@ -165,14 +165,18 @@ packages, so every page shares them:
   an `Optional` and whose save refuses nothing. Foundations' `OrderRepository` fills the same role
   with Paths for return types, which is what a reader has once this chapter is read, not before.
 - `Rates` and `Courier`: two remote services whose calls block and may throw an `IOException`. They
-  have the shape the Foundations VTask page declares for the same roles.
+  have the shape the Foundations VTask page declares for the same roles. `StubServices` has the
+  ones every page's example and test call.
+- `Notifier`, with `StubNotifier`: the service that tells a customer their order is paid for. Its
+  call blocks and may throw, and the stub counts what it was asked to send.
 - `PaymentGateway`, with `PaymentReceipt` and `GatewayDeclined`: a charge that answers with a
   receipt or the gateway's own refusal. `StubGateway` stands in for it and counts its charges, so a
   test can say when a card was charged and how many times.
 - `OrderError`, in `org.higherkindedj.example.book.foundations`: the service's errors, which the
   Foundations chapter shares. `CheckoutError`, beside it, is an `OrderError` that groups the cases
-  paying adds, `PaymentDeclined` and `PaymentUnavailable`, so a Foundations switch handles them in
-  one arm. The Mapping chapter's Merge and Envelopes page keeps an `OrderError` of its own, shaped
+  checking out adds, so a Foundations switch handles them in one arm: `PaymentDeclined` and
+  `PaymentUnavailable` from paying, and `Rejected` and `AlreadyPaid`, which the capstone adds for a
+  refused request and for an order that has been paid for. The Mapping chapter's Merge and Envelopes page keeps an `OrderError` of its own, shaped
   for its envelope.
 
 **A railway that shows one run is drawn by the run.** `RailTrace` names each step as a chain is

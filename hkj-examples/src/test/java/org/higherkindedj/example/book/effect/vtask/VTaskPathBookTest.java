@@ -4,12 +4,12 @@ package org.higherkindedj.example.book.effect.vtask;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.higherkindedj.example.book.effect.vtask.VTaskPathBook.courier;
-import static org.higherkindedj.example.book.effect.vtask.VTaskPathBook.liveRates;
+import static org.higherkindedj.example.book.effect.StubServices.courier;
+import static org.higherkindedj.example.book.effect.StubServices.liveRates;
+import static org.higherkindedj.example.book.effect.StubServices.ratesDown;
 import static org.higherkindedj.example.book.effect.vtask.VTaskPathBook.order;
 import static org.higherkindedj.example.book.effect.vtask.VTaskPathBook.price;
 import static org.higherkindedj.example.book.effect.vtask.VTaskPathBook.priceGuarded;
-import static org.higherkindedj.example.book.effect.vtask.VTaskPathBook.ratesDown;
 import static org.higherkindedj.hkt.assertions.TryAssert.assertThatTry;
 
 import java.io.IOException;

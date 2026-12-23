@@ -2,6 +2,10 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.example.book.effect.vtask;
 
+import static org.higherkindedj.example.book.effect.StubServices.courier;
+import static org.higherkindedj.example.book.effect.StubServices.liveRates;
+import static org.higherkindedj.example.book.effect.StubServices.ratesDown;
+
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -90,23 +94,6 @@ public final class VTaskPathBook {
         Instant.parse("2026-10-01T09:00:00Z"),
         Currency.getInstance("GBP"),
         OrderStatus.NEW);
-  }
-
-  /** A rate service that answers 1.17. */
-  static Rates liveRates() {
-    return () -> new BigDecimal("1.17");
-  }
-
-  /** A rate service that cannot be reached. */
-  static Rates ratesDown() {
-    return () -> {
-      throw new IOException("rates unreachable");
-    };
-  }
-
-  /** A courier that quotes 3.50 for every order. */
-  static Courier courier() {
-    return order -> new BigDecimal("3.50");
   }
 
   public static void main(String[] args) throws Exception {
