@@ -625,7 +625,8 @@ public final class CompletableFuturePath<A>
    * }</pre>
    *
    * @param supplier the supplier for the value; called on each retry attempt; must not be null, and
-   *     must not return null
+   *     must not return null: a null result fails that attempt, and the policy retries it as any
+   *     other failure
    * @param policy the retry policy; must not be null
    * @param <A> the value type
    * @return a CompletableFuturePath that retries the supplier on failure
