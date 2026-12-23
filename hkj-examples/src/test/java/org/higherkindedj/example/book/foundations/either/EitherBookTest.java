@@ -89,7 +89,7 @@ class EitherBookTest {
           .isEqualTo("order " + SHIPPED.id() + " has shipped");
       assertThat(
               describe(Either.left(CheckoutError.paymentDeclined(UNKNOWN, "insufficient_funds"))))
-          .isEqualTo("order " + UNKNOWN + " is not paid for");
+          .isEqualTo("order " + UNKNOWN + " was not checked out");
     }
 
     @Test

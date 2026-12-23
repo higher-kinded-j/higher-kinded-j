@@ -4,12 +4,9 @@ package org.higherkindedj.example.book.effect.vtask;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
-import static org.higherkindedj.example.book.effect.vtask.VTaskPathBook.courier;
-import static org.higherkindedj.example.book.effect.vtask.VTaskPathBook.liveRates;
 import static org.higherkindedj.example.book.effect.vtask.VTaskPathBook.order;
 import static org.higherkindedj.example.book.effect.vtask.VTaskPathBook.price;
 import static org.higherkindedj.example.book.effect.vtask.VTaskPathBook.priceGuarded;
-import static org.higherkindedj.example.book.effect.vtask.VTaskPathBook.ratesDown;
 import static org.higherkindedj.hkt.assertions.TryAssert.assertThatTry;
 
 import java.io.IOException;
@@ -21,6 +18,8 @@ import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.higherkindedj.example.book.effect.Courier;
 import org.higherkindedj.example.book.effect.Rates;
+import org.higherkindedj.example.book.effect.StubCourier;
+import org.higherkindedj.example.book.effect.StubRates;
 import org.higherkindedj.example.book.effect.vtask.VTaskPathBook.Price;
 import org.higherkindedj.hkt.effect.Path;
 import org.higherkindedj.hkt.effect.VTaskPath;
@@ -40,7 +39,9 @@ class VTaskPathBookTest {
   @Test
   @DisplayName("the price is the goods and the delivery, both at the live rate")
   void pricesAnOrder() {
-    assertThatTry(price(liveRates(), courier(), order()).runSafe()).isSuccess().hasValue(LIVE);
+    assertThatTry(price(StubRates.live(), StubCourier.quoting(), order()).runSafe())
+        .isSuccess()
+        .hasValue(LIVE);
   }
 
   @Test
@@ -77,7 +78,7 @@ class VTaskPathBookTest {
   @Test
   @DisplayName("a failed rate service fails the price, with the exception it threw")
   void aFailedServiceFailsThePrice() {
-    assertThatTry(price(ratesDown(), courier(), order()).runSafe())
+    assertThatTry(price(StubRates.down(), StubCourier.quoting(), order()).runSafe())
         .isFailure()
         .hasExceptionOfType(IOException.class);
   }
@@ -85,7 +86,9 @@ class VTaskPathBookTest {
   @Test
   @DisplayName("the guarded price uses the stored rate when the rate service is down")
   void fallsBackToTheStoredRate() {
-    assertThatTry(priceGuarded(ratesDown(), courier(), order(), Duration.ofSeconds(5)).runSafe())
+    assertThatTry(
+            priceGuarded(StubRates.down(), StubCourier.quoting(), order(), Duration.ofSeconds(5))
+                .runSafe())
         .isSuccess()
         .hasValue(CACHED);
   }
@@ -106,7 +109,7 @@ class VTaskPathBookTest {
         };
 
     // ANCHOR: time_limit
-    VTaskPath<Price> slow = priceGuarded(liveRates(), stalled, order(), Duration.ofMillis(50));
+    VTaskPath<Price> slow = priceGuarded(StubRates.live(), stalled, order(), Duration.ofMillis(50));
 
     assertThatTry(slow.runSafe()).isFailure().hasExceptionOfType(TimeoutException.class);
     // ANCHOR_END: time_limit
@@ -123,8 +126,8 @@ class VTaskPathBookTest {
         };
 
     // ANCHOR: built_twice
-    VTaskPath<Price> first = price(liveRates(), counting, order());
-    VTaskPath<Price> second = price(liveRates(), counting, order());
+    VTaskPath<Price> first = price(StubRates.live(), counting, order());
+    VTaskPath<Price> second = price(StubRates.live(), counting, order());
     assertThat(quotes).hasValue(0);
 
     first.runSafe();
@@ -140,7 +143,7 @@ class VTaskPathBookTest {
   @DisplayName("checkpoint: runSafe holds the IOException, and unsafeRun throws it wrapped")
   void unsafeRunWrapsACheckedException() {
     // ANCHOR: run_methods
-    VTaskPath<BigDecimal> rate = Path.vtask(ratesDown()::toEuros);
+    VTaskPath<BigDecimal> rate = Path.vtask(StubRates.down()::toEuros);
 
     assertThatTry(rate.runSafe()).isFailure().hasExceptionOfType(IOException.class);
 

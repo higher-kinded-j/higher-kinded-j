@@ -59,7 +59,7 @@ public final class BifunctorBook {
     return switch (error) {
       case OrderError.NotFound _ -> "no such order";
       case OrderError.AlreadyShipped _ -> "the order has shipped";
-      case CheckoutError _ -> "the order could not be paid for";
+      case CheckoutError _ -> "the order could not be checked out";
     };
   }
 
