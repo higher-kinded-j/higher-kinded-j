@@ -638,14 +638,16 @@ class SparseUpdateAppliedTwiceTest {
                 "codes", false,
                 // The leaf's own value.
                 "codes element", true));
+    // map names its result type, which NullAway's inference throws on rather than infer.
     Assertions.assertThat(generated("FixturesWildPatchMappingImpl"))
-        .contains("(c, v) -> new Components(v.map((String[] e) -> e.clone()), c.grid(),")
+        .contains("(c, v) -> new Components(v.<String[]>map((String[] e) -> e.clone()), c.grid(),")
         .contains(
-            "v.map((String[][] e) -> hkj$copyOf(e, e2 -> hkj$copyOrNull(e2, e3 -> e3.clone())))")
+            "v.<String[][]>map((String[][] e) -> hkj$copyOf(e, e2 -> hkj$copyOrNull(e2, e3 ->"
+                + " e3.clone())))")
         .contains(
-            "v.map((Map<String, String> e) -> (e instanceof IdentityHashMap<?, ?> ? hkj$copyOf(e) :"
-                + " e))")
-        .contains("c.byKey(), v.map((Fixtures.Code[] e) -> e.clone())))");
+            "v.<Map<String, String>>map((Map<String, String> e) -> (e instanceof IdentityHashMap<?,"
+                + " ?> ? hkj$copyOf(e) : e))")
+        .contains("c.byKey(), v.<Fixtures.Code[]>map((Fixtures.Code[] e) -> e.clone())))");
   }
 
   @Test

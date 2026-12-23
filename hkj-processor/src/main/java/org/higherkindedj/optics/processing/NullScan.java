@@ -19,6 +19,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.stream.Collectors;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.Modifier;
@@ -107,6 +108,10 @@ record NullScan(
   /** The type a collection's element can be named through by a bound that is no collection. */
   private static final String ITERABLE = "java.lang.Iterable";
 
+  /** The containers a scan checks each element, key or value of, named outright. */
+  private static final Set<String> SCANNED_CONTAINERS =
+      Set.of("java.util.List", "java.util.Set", "java.util.Collection", "java.util.Map");
+
   /** Where {@code Map<K, V>} takes its key among its type arguments. */
   private static final int MAP_KEY = 0;
 
@@ -146,6 +151,67 @@ record NullScan(
 
   /** The declared containers, in the order a type is tried against them. */
   private static final List<Shape> DECLARED = List.of(Shape.COLLECTION, Shape.MAP, Shape.OPTIONAL);
+
+  /**
+   * Whether {@code to}, a domain's declaration of a map's key, narrows {@code from}, the wire's
+   * declaration of the same key, only where the key's scan checks for a {@code null}, and nowhere
+   * widens it: at some position inside the two declared nullable in {@code from} and not in {@code
+   * to}, each such position the element of a {@code List}, {@code Set} or {@code Collection}, an
+   * array's component, or a {@code Map}'s key or value, reached from the key through those levels
+   * alone. Inside any other type, an {@code Optional}, a record or an enclosing type's arguments
+   * included, the two must agree, since no scan reads there. A cast to the narrower key is then
+   * sound once the scan has run.
+   *
+   * @param from the wire's declaration of the key
+   * @param to the domain's declaration of the key
+   * @return whether {@code to} narrows {@code from} only where the scan checks
+   */
+  static boolean narrowsOnlyWhereScanned(TypeMirror from, TypeMirror to) {
+    List<Boolean> differences = differences(from, to, true).toList();
+    return !differences.isEmpty() && !differences.contains(false);
+  }
+
+  /**
+   * Each position inside the two types declared nullable on one side only, paired by index: true
+   * where {@code to} narrows it at a position the scan checks, which {@code scanned} says of the
+   * level holding the two. An enclosing type's arguments, as in {@code Outer<String>.Inner}, are
+   * positions no scan checks.
+   */
+  private static Stream<Boolean> differences(TypeMirror from, TypeMirror to, boolean scanned) {
+    List<? extends TypeMirror> froms = NullableAnnotations.inside(from).toList();
+    List<? extends TypeMirror> tos = NullableAnnotations.inside(to).toList();
+    boolean checked = scanned && scannedLevel(from);
+    Stream<Boolean> enclosing =
+        from.getKind() == TypeKind.DECLARED
+            ? differences(
+                ((DeclaredType) from).getEnclosingType(),
+                ((DeclaredType) to).getEnclosingType(),
+                false)
+            : Stream.empty();
+    Stream<Boolean> arguments =
+        IntStream.range(0, Math.min(froms.size(), tos.size()))
+            .boxed()
+            .flatMap(
+                i -> {
+                  boolean wide = NullableAnnotations.nullableHere(froms.get(i));
+                  Stream<Boolean> here =
+                      wide == NullableAnnotations.nullableHere(tos.get(i))
+                          ? Stream.empty()
+                          : Stream.of(wide && checked);
+                  return Stream.concat(here, differences(froms.get(i), tos.get(i), checked));
+                });
+    return Stream.concat(arguments, enclosing);
+  }
+
+  /**
+   * Whether a scan checks each value directly inside {@code type}: an array, or a plain container.
+   */
+  private static boolean scannedLevel(TypeMirror type) {
+    return type.getKind() == TypeKind.ARRAY
+        || (type.getKind() == TypeKind.DECLARED
+            && SCANNED_CONTAINERS.contains(
+                ((TypeElement) ((DeclaredType) type).asElement()).getQualifiedName().toString()));
+  }
 
   /**
    * The scan a value of this type carries, or null when there is nothing inside it to scan.

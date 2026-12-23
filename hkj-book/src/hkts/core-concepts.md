@@ -172,7 +172,9 @@ NullAway checks a lambda or method reference given to `Try.attempt` or `Lazy.def
 
 So pass a supplier variable itself, never as `s::get`.
 
-Set `-XepOpt:NullAway:JSpecifyJDKModels=true` and `-XepOpt:NullAway:HandleWildcardGenerics=true` beside your build's other NullAway options. Both need JSpecify mode, `-XepOpt:NullAway:JSpecifyMode=true`. `JSpecifyJDKModels` arrived in NullAway 0.14.0, and the library checks both options with 0.14.2 today. The `net.ltgt.errorprone` Gradle plugin takes each as an `option`, as in `option("NullAway:JSpecifyJDKModels", "true")`. The models annotate much of the JDK, so your own code is held to them too: a dereferenced `System.getProperty` result is flagged.
+Set `-XepOpt:NullAway:JSpecifyJDKModels=true` and `-XepOpt:NullAway:HandleWildcardGenerics=true` beside your build's other NullAway options. Both need JSpecify mode, `-XepOpt:NullAway:JSpecifyMode=true`. `JSpecifyJDKModels` arrived in NullAway 0.14.0, and the library checks both options with 0.14.4 today. The `net.ltgt.errorprone` Gradle plugin takes each as an `option`, as in `option("NullAway:JSpecifyJDKModels", "true")`. The models annotate much of the JDK, so your own code is held to them too: a dereferenced `System.getProperty` result is flagged.
+
+Helpers such as `LensExtensions.modifyMaybe` hand your function the value an [optic](../optics/ch_intro.md) focuses on, its focus, which may be `null`. Over a `Lens<Config, @Nullable String>`, where that function is a lambda returning a generic call, as `k -> Maybe.just(k == null ? "x" : k)` is, NullAway 0.14.4 takes the focus's type from the call and reads it as non-null. It then reports the optic: `incompatible types: Lens<Config, @Nullable String> cannot be converted to Lens<Config, String>`. Keep the optic's `@Nullable`. Declare the lambda's parameter, `(@Nullable String k) -> ...`, or name the call's type argument, `Maybe.<String>just(...)`.
 
 ### When `narrow` throws {#when-narrow-throws}
 

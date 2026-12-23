@@ -18,6 +18,7 @@ import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import javax.tools.JavaFileObject;
@@ -446,6 +447,103 @@ class NullableTypeArgumentTest {
                     default ValidatedPrism<String, Code> byPath() { return code(); }
                   }
 
+                  // The domain narrows a map's key inside the key, which the scan checks, and keeps
+                  // its values nullable, on a view that only parses.
+                  public record Partly(Map<List<Map<String, @Nullable String>>, Code> byPath) {}
+
+                  public record PartlyDto(
+                      @Nullable Map<List<Map<@Nullable String, @Nullable String>>, String> byPath) {}
+
+                  @GenerateMapping
+                  public interface PartlyMapping extends MappingSpec<Partly, PartlyDto> {
+                    default ValidatedPrism<String, Code> byPath() { return code(); }
+                  }
+
+                  // The domain narrows inside a record in the key, which no scan reads.
+                  public record Inside(Map<List<Tag<String>>, Code> byTag) {}
+
+                  public record InsideDto(@Nullable Map<List<Tag<@Nullable String>>, String> byTag) {}
+
+                  @GenerateMapping
+                  public interface InsideMapping extends MappingSpec<Inside, InsideDto> {
+                    default ValidatedPrism<String, Code> byTag() { return code(); }
+                  }
+
+                  // The domain narrows a map's key inside the key, and an enclosing type's argument,
+                  // which no scan reads, so the key is left uncast.
+                  public static final class Outer<T extends @Nullable Object> {
+                    public final class Inner {}
+                  }
+
+                  public record Enclosed(Map<Map<String, Outer<String>.Inner>, Code> byPath) {}
+
+                  public record EnclosedDto(
+                      @Nullable Map<Map<@Nullable String, Outer<@Nullable String>.Inner>, String>
+                          byPath) {}
+
+                  @GenerateMapping
+                  public interface EnclosedMapping extends MappingSpec<Enclosed, EnclosedDto> {
+                    default ValidatedPrism<String, Code> byPath() { return code(); }
+                  }
+
+                  // The domain narrows the key at one position and widens it at another.
+                  public record Mixed(Map<Map<String, @Nullable String>, Code> byPath) {}
+
+                  public record MixedDto(@Nullable Map<Map<@Nullable String, String>, String> byPath) {}
+
+                  @GenerateMapping
+                  public interface MixedMapping extends MappingSpec<Mixed, MixedDto> {
+                    default ValidatedPrism<String, Code> byPath() { return code(); }
+                  }
+
+                  // The domain narrows the key of a map it bridges into an Optional.
+                  public record BridgedNarrow(Optional<Map<List<String>, Code>> byPath) {}
+
+                  public record BridgedNarrowDto(@Nullable Map<List<@Nullable String>, String> byPath) {}
+
+                  @GenerateMapping
+                  public interface BridgedNarrowMapping
+                      extends MappingSpec<BridgedNarrow, BridgedNarrowDto> {
+                    @OptionalBridge
+                    default ValidatedPrism<String, Code> byPath() { return code(); }
+                  }
+
+                  // The domain narrows an array key's component, which the scan checks.
+                  public record Rowed(Map<String[], Code> byRow) {}
+
+                  public record RowedDto(Map<@Nullable String[], String> byRow) {}
+
+                  @GenerateMapping
+                  public interface RowedMapping extends MappingSpec<Rowed, RowedDto> {
+                    default ValidatedPrism<String, Code> byRow() { return code(); }
+                  }
+
+                  // The domain narrows a wildcard's bound inside the key, which is left uncast.
+                  public record Bounded(Map<List<? extends String>, Code> byPath) {}
+
+                  public record BoundedDto(Map<List<? extends @Nullable String>, String> byPath) {}
+
+                  @GenerateMapping
+                  public interface BoundedMapping extends MappingSpec<Bounded, BoundedDto> {
+                    default ValidatedPrism<String, Code> byPath() { return code(); }
+                  }
+
+                  // The domain narrows the key, and a generic spec converts the values.
+                  public record Box<T>(T value) {}
+
+                  public record BoxDto<T>(T value) {}
+
+                  @GenerateMapping
+                  public interface BoxMapping<T> extends MappingSpec<Box<T>, BoxDto<T>> {}
+
+                  public record BoxedShelf<T>(Map<List<String>, Box<T>> byPath) {}
+
+                  public record BoxedShelfDto<T>(Map<List<@Nullable String>, BoxDto<T>> byPath) {}
+
+                  @GenerateMapping
+                  public interface BoxedShelfMapping<T>
+                      extends MappingSpec<BoxedShelf<T>, BoxedShelfDto<T>> {}
+
                   // A generic spec, whose key holds a nullable type argument beside its type
                   // variable, bridged, so its parseValues is called outright.
                   public record Pair<A extends @Nullable Object, B extends @Nullable Object>(
@@ -480,8 +578,12 @@ class NullableTypeArgumentTest {
         .contains(
             ".apply((Map<Keyed.Tag<@Nullable String>, Keyed.Code> byTag,"
                 + " Optional<Map<Keyed.Tag<@Nullable String>, Keyed.Code>> bridged) ->");
+    // Where the domain narrows the key, the scanned parse is cast to the domain's map.
     Assertions.assertThat(generated(result.compilation(), "KeyedNarrowedMappingImpl"))
-        .contains("byPath().<List<@Nullable String>>parseValues(v)")
+        .contains(
+            "v -> ((Validated<NonEmptyList<FieldError>, Map<@NonNull List<String>, Keyed.Code>>)"
+                + " hkj$keysScanned(byPath().<List<@Nullable String>>parseValues(v), v, e ->"
+                + " hkj$allPresent(e)))")
         .contains(".apply((byPath) ->");
     Assertions.assertThat(generated(result.compilation(), "KeyedValuedMappingImpl"))
         .contains(".apply((byPath) ->");
@@ -498,7 +600,50 @@ class NullableTypeArgumentTest {
     Assertions.assertThat(generated(result.compilation(), "KeyedWidenedMappingImpl"))
         .contains(".apply((byPath) ->");
     Assertions.assertThat(generated(result.compilation(), "KeyedBesideMappingImpl"))
+        .contains(
+            "v -> ((Validated<NonEmptyList<FieldError>, Map<@NonNull List<String>, Keyed.Code>>)"
+                + " hkj$keysScanned(")
         .contains(".apply((Map<List<String>, Keyed.Code> byPath, List<@Nullable String> notes) ->");
+    // A bridge maps the cast result on, so the cast is bracketed.
+    Assertions.assertThat(generated(result.compilation(), "KeyedBridgedNarrowMappingImpl"))
+        .contains(
+            "v -> ((Validated<NonEmptyList<FieldError>, Map<@NonNull List<String>, Keyed.Code>>)"
+                + " hkj$keysScanned(byPath().<List<@Nullable String>>parseValues(v), v, e ->"
+                + " hkj$allPresent(e))).map(Optional::of)");
+    // Keys both sides declare alike, or that the domain widens, are not cast.
+    Assertions.assertThat(generated(result.compilation(), "KeyedHoledMappingImpl"))
+        .doesNotContain("(Validated<");
+    Assertions.assertThat(generated(result.compilation(), "KeyedOpenedMappingImpl"))
+        .doesNotContain("(Validated<");
+    Assertions.assertThat(generated(result.compilation(), "KeyedWidenedMappingImpl"))
+        .doesNotContain("(Validated<");
+    // A key the domain narrows where the scan checks is cast beside a nullable position it keeps,
+    // and the terminal then declares its type; one narrowed inside a record is not cast.
+    Assertions.assertThat(generated(result.compilation(), "KeyedPartlyMappingImpl"))
+        .contains(
+            "(Validated<NonEmptyList<FieldError>, Map<@NonNull List<Map<String, @Nullable String>>,"
+                + " Keyed.Code>>) hkj$keysScanned(")
+        .contains(".apply((Map<List<Map<String, @Nullable String>>, Keyed.Code> byPath) ->");
+    Assertions.assertThat(generated(result.compilation(), "KeyedRowedMappingImpl"))
+        .contains(
+            "v -> ((Validated<NonEmptyList<FieldError>, Map<String @NonNull [], Keyed.Code>>)"
+                + " hkj$keysScanned(byRow().<@Nullable String[]>parseValues(v), v, e ->"
+                + " hkj$allPresent(e)))");
+    Assertions.assertThat(generated(result.compilation(), "KeyedBoundedMappingImpl"))
+        .doesNotContain("(Validated<");
+    Assertions.assertThat(generated(result.compilation(), "KeyedMixedMappingImpl"))
+        .contains("parseValues(v)")
+        .doesNotContain("(Validated<");
+    Assertions.assertThat(generated(result.compilation(), "KeyedEnclosedMappingImpl"))
+        .contains("parseValues(v)")
+        .doesNotContain("(Validated<");
+    Assertions.assertThat(generated(result.compilation(), "KeyedInsideMappingImpl"))
+        .contains("<List<Keyed.Tag<@Nullable String>>>parseValues(v)")
+        .doesNotContain("(Validated<");
+    // Nor are values a generic spec converts to a type variable, which the class may not name.
+    Assertions.assertThat(generated(result.compilation(), "KeyedBoxedShelfMappingImpl"))
+        .contains("<List<@Nullable String>>parseValues(v)")
+        .doesNotContain("(Validated<");
     // A key naming a type variable is left to inference, the generated class having its own.
     Assertions.assertThat(generated(result.compilation(), "KeyedPairedMappingImpl"))
         .contains("v -> byPair().parseValues(v).map(Optional::of)");
@@ -512,6 +657,28 @@ class NullableTypeArgumentTest {
     holes.put(Arrays.asList("a", null), "x");
     assertThatValidated(parse(holed, record(result, "Keyed$HoledDto", holes, null)))
         .hasFieldErrors("byPath.[a, null].1: must not be null");
+    // A narrowed key's cast leaves what parse reports as it was, a bridged key's too.
+    assertThatValidated(
+            parse(
+                result.instance("com.example.KeyedNarrowedMappingImpl"),
+                record(result, "Keyed$NarrowedDto", holes)))
+        .hasFieldErrors("byPath.[a, null].1: must not be null");
+    assertThatValidated(
+            parse(
+                result.instance("com.example.KeyedBridgedNarrowMappingImpl"),
+                record(result, "Keyed$BridgedNarrowDto", holes)))
+        .hasFieldErrors("byPath.[a, null].1: must not be null");
+    // A clean bridged key parses to an Optional of the map the bulk form built, not the wire's.
+    Object bridged =
+        validated(
+                parse(
+                    result.instance("com.example.KeyedBridgedNarrowMappingImpl"),
+                    record(result, "Keyed$BridgedNarrowDto", clean)))
+            .get();
+    Assertions.assertThat((Optional<?>) invoke(bridged, "byPath"))
+        .get()
+        .isNotSameAs(clean)
+        .isEqualTo(Map.of(List.of("a", "b"), record(result, "Keyed$Code", "x")));
   }
 
   @Test
@@ -1280,6 +1447,207 @@ class NullableTypeArgumentTest {
     Assertions.assertThat(generated(result.compilation(), "UnliftedBoundMappingImpl"))
         .contains("hkj$copyOf(domain.tags().orElse(null))")
         .doesNotContain("(@Nullable List");
+  }
+
+  @Test
+  @DisplayName(
+      "a key the domain narrows is left uncast where its class cannot read JSpecify, so cannot write"
+          + " the mark that keeps the cast from being redundant")
+  void aNarrowedKeyIsLeftUncastWithoutJSpecify() {
+    Compilation compilation =
+        javac()
+            .withProcessors(new MappingProcessor())
+            .withClasspath(GeneratorTestHelper.classpathWithoutJSpecify())
+            .compile(
+                JavaFileObjects.forSourceString(
+                    "com.example.Nullable",
+                    """
+                    package com.example;
+
+                    import java.lang.annotation.ElementType;
+                    import java.lang.annotation.Target;
+
+                    // Named as a nullness checker reads it, from a module that cannot read JSpecify.
+                    @Target(ElementType.TYPE_USE)
+                    public @interface Nullable {}
+                    """),
+                JavaFileObjects.forSourceString(
+                    "com.example.Unmarked",
+                    """
+                    package com.example;
+
+                    import java.util.List;
+                    import java.util.Map;
+                    import org.higherkindedj.hkt.validated.Validated;
+                    import org.higherkindedj.optics.annotations.GenerateMapping;
+                    import org.higherkindedj.optics.annotations.MappingSpec;
+                    import org.higherkindedj.optics.validated.ValidatedPrism;
+
+                    public final class Unmarked {
+                      private Unmarked() {}
+
+                      public record Code(String value) {}
+
+                      public record Shelf(Map<List<String>, Code> byPath) {}
+
+                      public record ShelfDto(Map<List<@Nullable String>, String> byPath) {}
+
+                      @GenerateMapping
+                      public interface ShelfMapping extends MappingSpec<Shelf, ShelfDto> {
+                        default ValidatedPrism<String, Code> byPath() {
+                          return ValidatedPrism.of(raw -> Validated.validNel(new Code(raw)), Code::value);
+                        }
+                      }
+                    }
+                    """));
+
+    assertThat(compilation).succeeded();
+    Assertions.assertThat(generated(compilation, "UnmarkedShelfMappingImpl"))
+        .contains("byPath().<List<@Nullable String>>parseValues(v)")
+        .doesNotContain("(Validated<");
+  }
+
+  @Test
+  @DisplayName(
+      "a first copy of an array of arrays declares each row's lambda parameter where a row may be"
+          + " null or hold a null, at any depth and inside a list, on either side, and leaves it"
+          + " implicit elsewhere")
+  void aFirstCopyDeclaresEachRowThatMayHoldANull() throws ReflectiveOperationException {
+    var result =
+        compileClean(
+            source(
+                "Rows",
+                """
+                public final class Rows {
+                  private Rows() {}
+
+                  public record Board(
+                      String[] @Nullable [] rows,
+                      @Nullable String[][] leaves,
+                      String[][] plain,
+                      String[] @Nullable [] @Nullable [] cube,
+                      List<String[] @Nullable []> pages) {}
+
+                  public record BoardDto(
+                      String[] @Nullable [] rows,
+                      @Nullable String[][] leaves,
+                      String[][] plain,
+                      String[] @Nullable [] @Nullable [] cube,
+                      List<String[] @Nullable []> pages) {}
+
+                  @GenerateMapping
+                  public interface BoardMapping extends MappingSpec<Board, BoardDto> {}
+
+                  // A row naming a type variable, which the generated class may not have in scope.
+                  public record Held<T>(T[] @Nullable [] rows) {}
+
+                  public record HeldDto<T>(T[] @Nullable [] rows) {}
+
+                  @GenerateMapping
+                  public interface HeldMapping<T> extends MappingSpec<Held<T>, HeldDto<T>> {}
+
+                  // A generic record's component, read as declared, List<T>, while its copy is made
+                  // for the type the spec gives it: the rows are not followed.
+                  public record Listed<T>(List<T> pages) {}
+
+                  public record ListedDto<T>(List<T> pages) {}
+
+                  @GenerateMapping
+                  public interface ListedMapping
+                      extends MappingSpec<Listed<String[][]>, ListedDto<String[][]>> {}
+                }
+                """));
+
+    Assertions.assertThat(generated(result.compilation(), "RowsBoardMappingImpl"))
+        .contains(
+            "hkj$copyOrNull(domain.rows(), e -> hkj$copyOf(e, (String @Nullable [] e2) ->"
+                + " hkj$copyOrNull(e2, e3 -> e3.clone())))")
+        .contains(
+            "var hkj$rows = hkj$copyOrNull(wire.rows(), e -> hkj$copyOf(e, (String @Nullable []"
+                + " e2) -> hkj$copyOrNull(e2, e3 -> e3.clone())));")
+        .contains(
+            "var hkj$leaves = hkj$copyOrNull(wire.leaves(), e -> hkj$copyOf(e, (@Nullable String[]"
+                + " e2) -> hkj$copyOrNull(e2, e3 -> e3.clone())));")
+        .contains(
+            "var hkj$plain = hkj$copyOrNull(wire.plain(), e -> hkj$copyOf(e, e2 -> hkj$copyOrNull(e2,"
+                + " e3 -> e3.clone())));")
+        .contains(
+            "var hkj$cube = hkj$copyOrNull(wire.cube(), e -> hkj$copyOf(e, (String @Nullable []"
+                + " @Nullable [] e2) -> hkj$copyOrNull(e2, e3 -> hkj$copyOf(e3, (String @Nullable []"
+                + " e4) -> hkj$copyOrNull(e4, e5 -> e5.clone())))));")
+        .contains(
+            "var hkj$pages = hkj$copyOf(wire.pages(), e -> hkj$copyOrNull(e, e2 -> hkj$copyOf(e2,"
+                + " (String @Nullable [] e3) -> hkj$copyOrNull(e3, e4 -> e4.clone()))));");
+    Assertions.assertThat(generated(result.compilation(), "RowsHeldMappingImpl"))
+        .contains("hkj$copyOf(e, e2 -> hkj$copyOrNull(e2, e3 -> e3.clone()))");
+    Assertions.assertThat(generated(result.compilation(), "RowsListedMappingImpl"))
+        .contains("hkj$copyOf(e2, e3 -> hkj$copyOrNull(e3, e4 -> e4.clone()))");
+
+    // The declared parameter changes no copy: each row is its own, and a null row stays null.
+    String[][] rows = {{"a"}, null};
+    Object board =
+        record(
+            result,
+            "Rows$Board",
+            rows,
+            new String[0][],
+            new String[0][],
+            new String[0][][],
+            List.of());
+    String[][] built =
+        (String[][])
+            invoke(
+                invoke(result.instance("com.example.RowsBoardMappingImpl"), "build", board),
+                "rows");
+    Assertions.assertThat(built).isNotSameAs(rows);
+    Assertions.assertThat(built[0]).isNotSameAs(rows[0]).containsExactly("a");
+    Assertions.assertThat(built[1]).isNull();
+  }
+
+  @Test
+  @DisplayName(
+      "a first copy of an array of arrays leaves a row's lambda parameter implicit where its class"
+          + " cannot write the row's nullable annotation")
+  void aFirstCopyLeavesAnUnwritableRowImplicit() {
+    var result =
+        compileClean(
+            JavaFileObjects.forSourceString(
+                "com.example.wire.Nullable",
+                """
+                package com.example.wire;
+
+                import java.lang.annotation.ElementType;
+                import java.lang.annotation.Target;
+
+                // Named as a nullness checker reads it, and not writable from com.example.
+                @Target(ElementType.TYPE_USE)
+                @interface Nullable {}
+                """),
+            JavaFileObjects.forSourceString(
+                "com.example.wire.Grid",
+                """
+                package com.example.wire;
+
+                public record Grid(String[] @Nullable [] rows) {}
+                """),
+            JavaFileObjects.forSourceString(
+                "com.example.wire.GridDto",
+                """
+                package com.example.wire;
+
+                public record GridDto(String[] @Nullable [] rows) {}
+                """),
+            source(
+                "GridMapping",
+                """
+                @GenerateMapping
+                public interface GridMapping
+                    extends MappingSpec<com.example.wire.Grid, com.example.wire.GridDto> {}
+                """));
+
+    Assertions.assertThat(generated(result.compilation(), "GridMappingImpl"))
+        .contains("hkj$copyOf(e, e2 -> hkj$copyOrNull(e2, e3 -> e3.clone()))")
+        .doesNotContain("[] e2)");
   }
 
   @Test

@@ -339,7 +339,6 @@ public final class Par {
    * @return A {@code VTask} that produces an unmodifiable list of all results. Never null.
    * @throws NullPointerException if any argument is null.
    */
-  @SuppressWarnings("NullAway") // NullAway 0.14.2 misreads a for-each variable of a nullable A
   public static <A extends @Nullable Object, B> VTask<List<B>> traverse(
       List<A> items, Function<A, VTask<B>> f) {
     Objects.requireNonNull(items, "items cannot be null");

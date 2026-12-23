@@ -224,16 +224,18 @@ final class GuardedConstruction {
      * A leg holding a map whose values a leaf or a nested spec converts and whose keys it hands on
      * as the wire holds them: truthful wherever {@link #converted} finds it so, and besides where
      * the values carry no nullable type argument and the keys, which no conversion touches, declare
-     * the wire's nullness at every position inside them. A key declared nullable itself is not,
-     * since the bulk form hands on no {@code null} key, so a checker reads the map's as non-null.
+     * the wire's nullness at every position inside them, or are cast to the domain's once their
+     * scan has run, which {@code narrowed} says. A key declared nullable itself is not, since the
+     * bulk form hands on no {@code null} key, so a checker reads the map's as non-null.
      *
      * @param type the component's type: the map, or a bridge's {@code Optional} of it
      * @param wireMap the map the wire holds
      * @param domainMap the map the domain holds
+     * @param narrowed whether the leg casts its scanned keys to the domain's
      * @return the leg's type
      */
     static LegType keysPassedThrough(
-        TypeMirror type, DeclaredType wireMap, DeclaredType domainMap) {
+        TypeMirror type, DeclaredType wireMap, DeclaredType domainMap, boolean narrowed) {
       TypeMirror key = domainMap.getTypeArguments().getFirst();
       TypeMirror value = domainMap.getTypeArguments().get(1);
       TypeMirror wireKey = wireMap.getTypeArguments().getFirst();
@@ -243,7 +245,9 @@ final class GuardedConstruction {
               || (!NullableAnnotations.nullableHere(value)
                   && !NullableAnnotations.hasNullableTypeArgument(value)
                   && !NullableAnnotations.nullableHere(key)
-                  && ContainerCopy.retyping(null, wireKey, key) == ContainerCopy.Retyping.AS_IS));
+                  && (narrowed
+                      || ContainerCopy.retyping(null, wireKey, key)
+                          == ContainerCopy.Retyping.AS_IS)));
     }
   }
 

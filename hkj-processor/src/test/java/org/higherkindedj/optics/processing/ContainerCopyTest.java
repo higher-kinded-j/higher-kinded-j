@@ -9,7 +9,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import com.google.testing.compile.Compilation;
 import com.google.testing.compile.JavaFileObjects;
-import java.io.File;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.Arrays;
@@ -1212,14 +1211,9 @@ class ContainerCopyTest {
       "where the code cannot read JSpecify, every helper is written without its nullness"
           + " annotations, and compiles clean")
   void withoutJSpecifyTheHelpersCarryNoAnnotation() throws IOException {
-    List<File> classpath =
-        Arrays.stream(System.getProperty("java.class.path").split(File.pathSeparator))
-            .filter(entry -> !entry.contains("jspecify"))
-            .map(File::new)
-            .toList();
     Compilation compilation =
         javac()
-            .withClasspath(classpath)
+            .withClasspath(GeneratorTestHelper.classpathWithoutJSpecify())
             .withProcessors(new MappingProcessor(), new CompanionAnnotationProcessor())
             .withOptions("-Xlint:all", "-Werror")
             .compile(

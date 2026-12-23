@@ -126,7 +126,6 @@ public final class PathOps {
    * @return a MaybePath containing a list, or Nothing if any application fails
    * @throws NullPointerException if items or f is null
    */
-  @SuppressWarnings("NullAway") // NullAway 0.14.2 misreads a for-each variable of a nullable A
   public static <A extends @Nullable Object, B> MaybePath<List<B>> traverseMaybe(
       List<A> items, Function<A, MaybePath<B>> f) {
     Objects.requireNonNull(items, "items must not be null");
@@ -183,7 +182,6 @@ public final class PathOps {
    * @return an EitherPath containing a list, or the first error
    * @throws NullPointerException if items or f is null
    */
-  @SuppressWarnings("NullAway") // NullAway 0.14.2 misreads a for-each variable of a nullable A
   public static <E, A extends @Nullable Object, B> EitherPath<E, List<B>> traverseEither(
       List<A> items, Function<A, EitherPath<E, B>> f) {
     Objects.requireNonNull(items, "items must not be null");
@@ -255,7 +253,6 @@ public final class PathOps {
    * @return a ValidationPath containing a list, or all accumulated errors
    * @throws NullPointerException if any argument is null
    */
-  @SuppressWarnings("NullAway") // NullAway 0.14.2 misreads a for-each variable of a nullable A
   public static <E, A extends @Nullable Object, B> ValidationPath<E, List<B>> traverseValidated(
       List<A> items, Function<A, ValidationPath<E, B>> f, Semigroup<E> semigroup) {
     Objects.requireNonNull(items, "items must not be null");
@@ -340,7 +337,6 @@ public final class PathOps {
    * @return a TryPath containing a list, or the first failure
    * @throws NullPointerException if items or f is null
    */
-  @SuppressWarnings("NullAway") // NullAway 0.14.2 misreads a for-each variable of a nullable A
   public static <A extends @Nullable Object, B> TryPath<List<B>> traverseTry(
       List<A> items, Function<A, TryPath<B>> f) {
     Objects.requireNonNull(items, "items must not be null");
@@ -465,7 +461,6 @@ public final class PathOps {
    * @return a VTaskPath containing a list, or the first failure
    * @throws NullPointerException if items or f is null
    */
-  @SuppressWarnings("NullAway") // NullAway 0.14.2 misreads a for-each variable of a nullable A
   public static <A extends @Nullable Object, B> VTaskPath<List<B>> traverseVTask(
       List<A> items, Function<A, VTaskPath<B>> f) {
     Objects.requireNonNull(items, "items must not be null");
@@ -700,7 +695,6 @@ public final class PathOps {
    * @return an OptionalPath containing a list, or empty if any application returns empty
    * @throws NullPointerException if items or f is null
    */
-  @SuppressWarnings("NullAway") // NullAway 0.14.2 misreads a for-each variable of a nullable A
   public static <A extends @Nullable Object, B> OptionalPath<List<B>> traverseOptional(
       List<A> items, Function<A, OptionalPath<B>> f) {
     Objects.requireNonNull(items, "items must not be null");
@@ -777,7 +771,6 @@ public final class PathOps {
    * @return a NonDetPath containing all combinations
    * @throws NullPointerException if items or f is null
    */
-  @SuppressWarnings("NullAway") // NullAway 0.14.2 misreads a for-each variable of a nullable A
   public static <A extends @Nullable Object, B> NonDetPath<List<B>> traverseNonDet(
       List<A> items, Function<A, NonDetPath<B>> f) {
     Objects.requireNonNull(items, "items must not be null");

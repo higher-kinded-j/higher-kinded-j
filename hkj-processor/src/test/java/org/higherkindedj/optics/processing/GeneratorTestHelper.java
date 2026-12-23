@@ -105,6 +105,19 @@ public final class GeneratorTestHelper {
   }
 
   /**
+   * The test classpath without JSpecify, for compiling code that cannot read its annotations, as a
+   * module that does not read {@code org.jspecify} cannot.
+   *
+   * @return the classpath to hand to {@code Compiler.withClasspath}
+   */
+  public static List<File> classpathWithoutJSpecify() {
+    return Arrays.stream(System.getProperty("java.class.path").split(File.pathSeparator))
+        .filter(entry -> !entry.contains("jspecify"))
+        .map(File::new)
+        .toList();
+  }
+
+  /**
    * The test classpath plus the given class directories, for compiling against a laid-out module.
    *
    * @param classDirs directories holding a module's class files
