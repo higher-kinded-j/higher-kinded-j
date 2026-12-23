@@ -115,10 +115,17 @@ public final class EitherPath<E, A> implements Recoverable<EitherPath<? extends 
   /**
    * Returns the success value if present, otherwise returns the provided default.
    *
-   * @param defaultValue the value to return if this path contains an error
-   * @return the success value or the default
+   * <p>A {@code null} is not a default: {@code getOrElse(null)} throws. To leave the path for code
+   * that takes {@code null}, use {@link #fold(Function, Function)}, as in {@code path.<@Nullable
+   * String>fold(_ -> null, value -> value)}.
+   *
+   * @param defaultValue the non-null value to return if this path contains an error. Checked even
+   *     when the path holds a success value.
+   * @return the success value or the default. Never null.
+   * @throws NullPointerException if {@code defaultValue} is null.
    */
   public A getOrElse(A defaultValue) {
+    Objects.requireNonNull(defaultValue, "defaultValue must not be null");
     return value.fold(e -> defaultValue, a -> a);
   }
 

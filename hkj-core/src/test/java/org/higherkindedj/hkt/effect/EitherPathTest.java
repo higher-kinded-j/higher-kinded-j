@@ -130,6 +130,17 @@ class EitherPathTest {
     }
 
     @Test
+    @DisplayName("getOrElse() rejects a null default for Right and for Left")
+    void getOrElseRejectsNullDefault() {
+      assertThatNullPointerException()
+          .isThrownBy(() -> Path.<String, Integer>right(TEST_INT).getOrElse(null))
+          .withMessage("defaultValue must not be null");
+      assertThatNullPointerException()
+          .isThrownBy(() -> Path.<String, Integer>left(TEST_ERROR).getOrElse(null))
+          .withMessage("defaultValue must not be null");
+    }
+
+    @Test
     @DisplayName("getOrElseGet() returns value for Right without calling supplier")
     void getOrElseGetReturnsValueForRightWithoutCallingSupplier() {
       EitherPath<String, Integer> path = Path.right(TEST_INT);

@@ -280,12 +280,20 @@ public final class VResultPath<E, A>
   /**
    * Produces the success value, or the provided default if this path produces an error.
    *
-   * <p>The returned VTask is lazy; nothing executes until it is run.
+   * <p>The returned VTask is lazy; nothing executes until it is run. The default is checked before
+   * that, when this method is called.
    *
-   * @param defaultValue the value to produce if this path produces an error
-   * @return a VTask producing the success value or the default
+   * <p>A {@code null} is not a default: {@code getOrElse(null)} throws. To leave the path for code
+   * that takes {@code null}, run it and fold the {@link Either}, as in {@code
+   * path.unsafeRun().<@Nullable String>fold(_ -> null, value -> value)}.
+   *
+   * @param defaultValue the non-null value to produce if this path produces an error. Checked even
+   *     when the path would produce a success value.
+   * @return a VTask producing the success value or the default, never null.
+   * @throws NullPointerException if {@code defaultValue} is null.
    */
   public VTask<A> getOrElse(A defaultValue) {
+    Objects.requireNonNull(defaultValue, "defaultValue must not be null");
     return task.map(either -> either.fold(_ -> defaultValue, a -> a));
   }
 

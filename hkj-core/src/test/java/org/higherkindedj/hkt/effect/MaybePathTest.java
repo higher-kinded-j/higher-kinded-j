@@ -3,6 +3,7 @@
 package org.higherkindedj.hkt.effect;
 
 import static org.assertj.core.api.Assertions.*;
+import static org.higherkindedj.hkt.assertions.TryAssert.assertThatTry;
 
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -798,7 +799,7 @@ class MaybePathTest {
       TryPath<String> result = path.toTryPath(() -> new RuntimeException("error"));
 
       assertThat(result.run().isSuccess()).isTrue();
-      assertThat(result.getOrElse(null)).isEqualTo(TEST_VALUE);
+      assertThatTry(result.run()).hasValue(TEST_VALUE);
     }
 
     @Test
