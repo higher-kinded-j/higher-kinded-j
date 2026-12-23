@@ -13,7 +13,7 @@ whose reader needs it.
 
 | Lane | Pages | Reader and job |
 |---|---|---|
-| Ship | `ch_intro`, `quickstart`, `effect_path_overview`, `path_either`, `path_validation`, `forpath_comprehension`, `path_vtask`, `path_vresult`, `capstone` | Reads in order, then stops and writes a service method with typed errors. |
+| Ship | `ch_intro`, `quickstart`, `effect_path_overview`, `path_either`, `path_validation`, `forpath_comprehension`, `path_vtask`, `path_vresult`, `capstone`, `self_check` | Reads in order, then stops and writes a service method with typed errors. |
 | On demand | Four groups, each under its first page: the other Path types (`path_types`), composition (`composition`, with `migration_cookbook` and `patterns`), Effects with Optics (`focus_integration`), and Advanced Paths (`advanced_topics`, with `advanced_effects` and the three request-context pages under it, the effect handlers and `resilience/`) | Reads one page when a task needs it. |
 | Look it up | Look It Up (`look_it_up`) and its pages: `capabilities`, `conversions`, `compiler_errors`, `production_readiness` | Arrives holding a question or a compiler message. |
 
@@ -178,6 +178,11 @@ packages, so every page shares them:
   `PaymentUnavailable` from paying, and `Rejected` and `AlreadyPaid`, which the capstone adds for a
   refused request and for an order that has been paid for. The Mapping chapter's Merge and Envelopes page keeps an `OrderError` of its own, shaped
   for its envelope.
+
+**The lane closes with a self-check.** `self_check.md` is all checkpoints, as the Style Guide's
+Checkpoints section describes, and is the one Ship page with no Path card and no railway. Its code is
+`SelfCheckBook` and `SelfCheckBookTest` in `org.higherkindedj.example.book.effect.selfcheck`. A
+question there asks about a Ship page only, so a page that leaves the lane takes its question with it.
 
 **The chapter has one Spring endpoint.** `OrderController` sits with the capstone's tests in
 `org.higherkindedj.example.book.effect.capstone`, in test scope, so the examples' own artifact stays

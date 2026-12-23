@@ -268,4 +268,4 @@ Build chains like these yourself in the [Effect API journey](../tutorials/effect
 ---
 
 **Previous:** [VResultPath](path_vresult.md)
-**Next:** [Path Types Overview](path_types.md)
+**Next:** [Check Your Understanding](self_check.md)
