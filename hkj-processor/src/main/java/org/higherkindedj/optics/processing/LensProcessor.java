@@ -96,7 +96,9 @@ public class LensProcessor extends AbstractProcessor {
             .addOriginatingElement(recordElement)
             .addAnnotation(generatedAnnotation)
             .addJavadoc(
-                "Generated optics for {@link $T}. Do not edit.", ClassName.get(recordElement))
+                "Generated optics for $L. Do not edit.",
+                Reachability.javadocName(
+                    processingEnv.getElementUtils(), recordElement, packageName))
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
             .addMethod(MethodSpec.constructorBuilder().addModifiers(Modifier.PRIVATE).build());
 
