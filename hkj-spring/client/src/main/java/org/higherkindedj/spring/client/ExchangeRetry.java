@@ -78,7 +78,8 @@ public final class ExchangeRetry {
    * The exchange, repeated as this retry says. The retry a client starts with gives it back as it
    * is.
    *
-   * @param exchange makes the HTTP call; must not be null
+   * @param exchange makes the HTTP call; must not be null, and must not return null: a null result
+   *     fails that attempt, so the call is made again as for any other failure the policy retries
    * @param <T> what the exchange returns
    * @return an exchange that repeats {@code exchange} as this retry says
    * @throws NullPointerException if exchange is null
