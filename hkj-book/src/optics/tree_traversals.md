@@ -110,7 +110,8 @@ You can list or rewrite every node of a nested record, list table rows depth-fir
 - **To see the rewritten children, use `TreeTraversals.transform(children, f, root)`.** It is a function beside the optics, not an optic: it calls `f` on each node after all its descendants.
 - **The function's answer supplies the node's own data.** The rebuilt node's children are always the traversed originals, so children the function adds or removes are replaced.
 - **The laws hold for functions that leave a node's children alone.** That means a function that neither changes the children nor reads them to decide another component. `nested(children).andThen(lens)` onto another component is lawful for every function.
-- **The nodes must form a tree, with no null among them.** `nested` has no guard against children that lead back to an ancestor, and on such input it does not finish. A record whose children list can still change can be added to that list; one that copies the list with `List.copyOf` cannot. A null child throws a `NullPointerException`, and `List.copyOf` refuses one when the record is built.
+- **The nodes must form a tree.** `nested` has no guard against children that lead back to an ancestor, and on such input it does not finish. A record whose children list can still change can be added to that list; one that copies the list with `List.copyOf` cannot.
+- **No node may be null.** A null child throws a `NullPointerException`, and `List.copyOf` refuses one when the record is built.
 
 ### What does `rows` do with a cycle or a shared key? {#rows-irregular-input}
 
@@ -119,11 +120,12 @@ You can list or rewrite every node of a nested record, list table rows depth-fir
 | Rows no root reaches, as when parent keys form a cycle | Visits them after the trees, in list order, each followed by its unvisited descendants, so a row can come before its parent |
 | A row that names itself as its parent | Visits it once, as the cycle of one that it is |
 | Two rows with the same key | Puts the rows naming that key as parent under the first of the two it visits |
+| A null row | Throws a `NullPointerException` before any row is focused |
 | Keys and parent keys that are never equal | Treats every row as a root, so the walk is in list order |
 
 The last case is the one the compiler can miss. It refuses a `Long` key beside an `Optional<Integer>` parent key from two method references. It accepts them from a lambda whose body is a generic call, such as `Optional.ofNullable(...)`, by widening the key type. Writing the types, as in `TreeTraversals.<String, CategoryRow>rows(...)`, holds a lambda to them too.
 
-Every row is focused exactly once, whatever keys and parent keys the rows hold. A null row throws a `NullPointerException` before any row is focused. `rows` does not report a cycle. Where a cycle is an error, check for it before the walk.
+Every row is focused exactly once, whatever keys and parent keys the rows hold. `rows` does not report a cycle. Where a cycle is an error, check for it before the walk.
 
 `rows` works the order out from the rows as it reads them. A function that changes a row's key or its parent's therefore changes the order of the next walk, and the traversal laws hold for functions that leave both alone. `rows(key, parentKey).andThen(lens)` onto another component is lawful for every function.
 
