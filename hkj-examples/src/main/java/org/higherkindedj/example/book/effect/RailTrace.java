@@ -3,6 +3,7 @@
 package org.higherkindedj.example.book.effect;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -70,12 +71,26 @@ public final class RailTrace {
   private static final Mark SKIPPED = new Mark(Track.SKIPPED, SKIPPED_TRACK + " skipped");
 
   private final Map<String, Mark> marks = new LinkedHashMap<>();
+  private final Set<String> expected = new HashSet<>();
 
   private RailTrace() {}
 
   /** A trace with no steps yet. */
   public static RailTrace start() {
     return new RailTrace();
+  }
+
+  /**
+   * Names, in order, the steps a chain may take. A chain that names its own steps as it is built
+   * needs no such list. One whose later steps are reached only when it runs does, since a step the
+   * run never reaches would otherwise go unnamed, and so undrawn.
+   */
+  public synchronized RailTrace expecting(String... steps) {
+    for (String step : steps) {
+      name(step);
+      expected.add(step);
+    }
+    return this;
   }
 
   /** Names a path in the chain, and marks the track it is on. */
@@ -193,6 +208,9 @@ public final class RailTrace {
     }
     if (LINE_BREAK.matcher(step).find()) {
       throw new IllegalArgumentException("a step's name is one line, as its drawing is");
+    }
+    if (expected.remove(step)) {
+      return;
     }
     if (marks.putIfAbsent(step, SKIPPED) != null) {
       throw new IllegalArgumentException("the trace already has a step named " + step);

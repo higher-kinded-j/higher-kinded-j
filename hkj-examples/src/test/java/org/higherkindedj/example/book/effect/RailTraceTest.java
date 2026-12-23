@@ -92,6 +92,36 @@ class RailTraceTest {
   }
 
   @Test
+  @DisplayName("a step named ahead is drawn as skipped when the run never reaches it")
+  void drawsAnExpectedStepTheRunNeverReaches() {
+    RailTrace trace = RailTrace.start().expecting("find", "charge", "notify");
+
+    trace
+        .observe("find", find())
+        .via(order -> trace.observe("charge", RailTraceTest.declined(order)))
+        .via(receipt -> trace.observe("notify", Path.<OrderError, PaymentReceipt>right(receipt)));
+
+    assertThat(trace.text())
+        .isEqualTo(
+            """
+            find    ══● Right(Order)
+            charge  ──● Left(PaymentDeclined)
+            notify  ──  skipped
+            """);
+  }
+
+  @Test
+  @DisplayName("a step named ahead is still named only once")
+  void refusesAStepExpectedAndThenNamedTwice() {
+    RailTrace trace = RailTrace.start().expecting("find");
+    trace.observe("find", find());
+
+    assertThatThrownBy(() -> trace.observe("find", find()))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("already has a step named find");
+  }
+
+  @Test
   @DisplayName("a path observed after a recovery is drawn back on the success track")
   void drawsARecovery() {
     RailTrace trace = RailTrace.start();

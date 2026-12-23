@@ -32,7 +32,7 @@ A dot is a step. A step that fails moves the value to the Failure track, and the
 
 ## How to Read This Chapter
 
-The chapter has three lanes. Read the first in order, from the Quickstart to VResultPath, then stop: it is enough to write a service method with typed errors. Open a page from the other two lanes when a task sends you there.
+The chapter has three lanes. Read the first in order, from the Quickstart to the capstone, then stop: it is enough to write a service method with typed errors. Open a page from the other two lanes when a task sends you there.
 
 | You want to | Go to |
 |---|---|
@@ -103,6 +103,7 @@ For a guided, exercise-driven walkthrough of the Effect Path API, see the [Effec
 5. [ForPath Comprehension](forpath_comprehension.md): Several steps, every earlier value in scope
 6. [VTaskPath](path_vtask.md): Work on virtual threads
 7. [VResultPath](path_vresult.md): Virtual threads with a typed error
+8. [Capstone: Placing an Order](capstone.md): All six steps of the order service in one method
 
 **On demand**, when a task calls for it:
 

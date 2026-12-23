@@ -35,7 +35,7 @@ import org.higherkindedj.hkt.resilience.CircuitBreaker;
  * every step the chapter's pages taught, with one step to a line. {@code OrderServiceTest} holds
  * what each outcome is and what each one has and has not done.
  */
-public final class OrderService {
+public class OrderService {
 
   /** The rate used when the rate service cannot be reached. */
   static final BigDecimal CACHED_RATE = new BigDecimal("1.15");

@@ -13,7 +13,10 @@ import static org.higherkindedj.example.book.effect.capstone.PlacingAnOrderBook.
 import static org.higherkindedj.hkt.assertions.EitherAssert.assertThatEither;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
@@ -27,14 +30,18 @@ import org.higherkindedj.example.book.effect.JpaOrders;
 import org.higherkindedj.example.book.effect.Notifier;
 import org.higherkindedj.example.book.effect.PaymentGateway;
 import org.higherkindedj.example.book.effect.PaymentReceipt;
+import org.higherkindedj.example.book.effect.RailTrace;
 import org.higherkindedj.example.book.effect.Rates;
 import org.higherkindedj.example.book.effect.StubCourier;
 import org.higherkindedj.example.book.effect.StubGateway;
 import org.higherkindedj.example.book.effect.StubNotifier;
 import org.higherkindedj.example.book.effect.StubRates;
 import org.higherkindedj.example.book.effect.capstone.OrderService.Placed;
+import org.higherkindedj.example.book.effect.capstone.OrderService.Priced;
+import org.higherkindedj.example.book.effect.validation.ValidationPathBook.OrderRequest;
 import org.higherkindedj.example.book.foundations.CheckoutError;
 import org.higherkindedj.example.book.foundations.OrderError;
+import org.higherkindedj.example.book.optics.cast.Customer;
 import org.higherkindedj.example.book.optics.cast.EmailAddress;
 import org.higherkindedj.example.book.optics.cast.Order;
 import org.higherkindedj.example.book.optics.cast.OrderStatus;
@@ -66,6 +73,10 @@ class OrderServiceTest {
     OrderService service() {
       return new OrderService(
           orders, rates, courier, gateway, notifier, CircuitBreaker.withDefaults(), limit);
+    }
+
+    OrderService traced(RailTrace trace) {
+      return new TracedOrderService(this, trace);
     }
 
     OrderStatus statusOf(UUID id) {
@@ -100,6 +111,56 @@ class OrderServiceTest {
 
   /** What a notifier was asked to send. */
   private record Notice(EmailAddress to, PaymentReceipt receipt) {}
+
+  /**
+   * The service itself, with each step's path named on a trace as the step is reached. {@code
+   * place} is not overridden, so the railway a test draws is the one the real method runs.
+   */
+  private static final class TracedOrderService extends OrderService {
+    private final RailTrace trace;
+
+    TracedOrderService(Desk desk, RailTrace trace) {
+      super(
+          desk.orders,
+          desk.rates,
+          desk.courier,
+          desk.gateway,
+          desk.notifier,
+          CircuitBreaker.withDefaults(),
+          desk.limit);
+      this.trace = trace.expecting("validate", "find", "price", "pay", "save", "notify");
+    }
+
+    @Override
+    VResultPath<OrderError, Customer> accepted(UUID id, OrderRequest request) {
+      return trace.observe("validate", super.accepted(id, request));
+    }
+
+    @Override
+    VResultPath<OrderError, Order> payable(UUID id) {
+      return trace.observe("find", super.payable(id));
+    }
+
+    @Override
+    VResultPath<OrderError, Priced> priced(Order order) {
+      return trace.observe("price", super.priced(order));
+    }
+
+    @Override
+    VResultPath<OrderError, PaymentReceipt> charged(Order order, Priced price) {
+      return trace.observe("pay", super.charged(order, price));
+    }
+
+    @Override
+    VResultPath<OrderError, Order> saved(Order order) {
+      return trace.observe("save", super.saved(order));
+    }
+
+    @Override
+    VResultPath<OrderError, Boolean> notified(Customer customer, PaymentReceipt receipt) {
+      return trace.observe("notify", super.notified(customer, receipt));
+    }
+  }
 
   @Test
   @DisplayName(
@@ -163,11 +224,13 @@ class OrderServiceTest {
   }
 
   @Test
-  @DisplayName("an unknown, a shipped and a paid order are each refused before any charge")
+  @DisplayName("an unknown, a shipped and a paid order are each refused: no charge, save or notice")
   void refusesAnOrderThatCannotBePaidFor() {
     Desk desk = new Desk();
     StubGateway gateway = StubGateway.accepting();
+    StubNotifier notifier = StubNotifier.sending();
     desk.gateway = gateway;
+    desk.notifier = notifier;
     OrderService service = desk.service();
 
     assertThatEither(service.place(UNKNOWN, good()).unsafeRun())
@@ -179,8 +242,10 @@ class OrderServiceTest {
     assertThatEither(service.place(PAID, good()).unsafeRun())
         .isLeft()
         .hasLeft(CheckoutError.alreadyPaid(PAID));
+    assertThat(desk.orders.searches).hasValue(3);
     assertThat(gateway.charges()).isZero();
     assertThat(desk.orders.saves).hasValue(0);
+    assertThat(notifier.asked()).isZero();
   }
 
   @Test
@@ -222,7 +287,9 @@ class OrderServiceTest {
       // ANCHOR: stalled
       Desk desk = new Desk();
       StubGateway stalled = StubGateway.stalled(never);
+      StubNotifier notifier = StubNotifier.sending();
       desk.gateway = stalled;
+      desk.notifier = notifier;
       desk.limit = Duration.ofMillis(50);
 
       Either<OrderError, Placed> outcome = desk.service().place(PLACED, good()).unsafeRun();
@@ -231,6 +298,7 @@ class OrderServiceTest {
       // The gateway was asked once, and may have taken the money: the order is not saved as paid
       assertThat(stalled.charges()).isEqualTo(1);
       assertThat(desk.statusOf(PLACED)).isEqualTo(OrderStatus.NEW);
+      assertThat(notifier.asked()).isZero();
       // ANCHOR_END: stalled
     } finally {
       never.countDown();
@@ -415,6 +483,49 @@ class OrderServiceTest {
     assertThatEither(desk.service().place(PLACED, good()).unsafeRun())
         .isRight()
         .hasRight(PLACED_ORDER);
+  }
+
+  @Test
+  @DisplayName("the page's first railway is the one a placed order draws through all six steps")
+  void drawsAPlacedOrder() {
+    RailTrace trace = RailTrace.start();
+
+    new Desk().traced(trace).place(PLACED, good()).unsafeRun();
+
+    assertThat(trace.html())
+        .as(replaceWith("effect-capstone-placed.html.golden"), trace.html())
+        .isEqualTo(golden("effect-capstone-placed.html.golden"));
+  }
+
+  @Test
+  @DisplayName(
+      "the page's second railway is the one a declined card draws: save and notify skipped")
+  void drawsADeclinedCard() {
+    RailTrace trace = RailTrace.start();
+    Desk desk = new Desk();
+    desk.gateway = StubGateway.declining("insufficient_funds");
+
+    desk.traced(trace).place(PLACED, good()).unsafeRun();
+
+    assertThat(trace.html())
+        .as(replaceWith("effect-capstone-declined.html.golden"), trace.html())
+        .isEqualTo(golden("effect-capstone-declined.html.golden"));
+  }
+
+  private static String replaceWith(String name) {
+    return "the railway the capstone page includes; if the change is intended, replace"
+        + " hkj-examples/src/test/resources/golden/"
+        + name
+        + " with:%n%s";
+  }
+
+  private static String golden(String name) {
+    try (InputStream in = OrderServiceTest.class.getResourceAsStream("/golden/" + name)) {
+      assertThat(in).as("golden file " + name).isNotNull();
+      return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
+    }
   }
 
   private static void awaitTheOther(CountDownLatch bothStarted) throws IOException {
