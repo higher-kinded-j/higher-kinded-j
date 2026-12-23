@@ -209,7 +209,7 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 - **`ConsoleProgram` in the examples gives each instruction a continuation** ([#1295](https://github.com/higher-kinded-j/higher-kinded-j/issues/1295)). Its functor's `map` ignored its function and returned the instruction unchanged, so its interpreters wrapped each result in `Free.pure` to make up for it. Now `map` composes onto the continuation, and the interpreters hand it their result, as for an `@EffectAlgebra` instruction set.
 - **The mocking interpreter in `OpticInterpretersExample` uses its stub** ([#1296](https://github.com/higher-kinded-j/higher-kinded-j/issues/1296)). Part 5 printed real balances as mocked, because the program never read through a getter and the stub was keyed by a lens no operation carried. The program now reads the balance first, and a stubbed balance sends it down the branch where the transfer fails.
 - **The skills page gives lines for `AGENTS.md`** ([#1868](https://github.com/higher-kinded-j/higher-kinded-j/issues/1868)). Codex, Copilot, Cursor and Antigravity read the file. The lines tell an agent to write for the release in the build file, and where its documentation is. See [Telling an Agent Which Release to Write For](../tooling/claude_code_skills.md#agents-md).
-
+- **The glossary gains a VTask entry** ([#1240](https://github.com/higher-kinded-j/higher-kinded-j/issues/1240)). It says what a `VTask` is, how it differs from `IO`, and when to reach for it. See [VTask](../glossary/data-effects.md#vtask).
 ---
 
 ## Upgrading from 0.6.0 {#upgrading}
