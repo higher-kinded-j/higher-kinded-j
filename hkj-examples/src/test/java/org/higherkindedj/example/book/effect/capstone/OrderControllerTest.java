@@ -213,7 +213,7 @@ class OrderControllerTest {
   }
 
   @Test
-  @DisplayName("the page's transcript is what three requests are answered, the third a repeat")
+  @DisplayName("three requests, the third a repeat, are answered as the page's transcript shows")
   void answersTheTranscriptThePageShows() throws Exception {
     String transcript =
         exchange(PLACED, BAD) + "\n" + exchange(PLACED, GOOD) + "\n" + exchange(PLACED, GOOD);
@@ -235,6 +235,8 @@ class OrderControllerTest {
         JsonMapper.builder().enable(DeserializationFeature.USE_BIG_DECIMAL_FOR_FLOATS).build();
     JsonNode tree = mapper.readTree(answer);
     if (tree.has("success")) {
+      // Only these two, so a field that named the case would not pass unseen
+      assertThat(tree.propertyNames()).containsExactlyInAnyOrder("success", "error");
       // The starter writes an error's two fields in an order that differs from one JVM to the next
       ObjectNode ordered = mapper.createObjectNode();
       ordered.set("success", tree.get("success"));
