@@ -22,6 +22,38 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 
 </div>
 <div class="hkj-spotlight-card">
+<span class="hkj-spotlight-chip">Java 25+</span>
+
+**[`Par` and `Scope` need no preview flag](../monads/vtask_scope.md)**
+
+`hkj-core` runs on Java 25 and later with no `--enable-preview`, where 0.6.0 ran on Java 25 alone.
+
+</div>
+<div class="hkj-spotlight-card">
+<span class="hkj-spotlight-chip">Resilience</span>
+
+**[A retry waits as long as the server asks](../resilience/retry.md#letting-the-failure-choose-the-delay)**
+
+`RetryPolicy.delayFrom(RetryAfterHint::read)` follows a `Retry-After`, or an open circuit's time left, instead of the backoff, up to `maxDelay`.
+
+</div>
+<div class="hkj-spotlight-card">
+<span class="hkj-spotlight-chip">Trees</span>
+
+**[`TreeTraversals` reaches every node of a tree](../optics/tree_traversals.md)**
+
+Traversals cover a tree nested in a record or flat in a table's rows, and a fold covers one behind a lookup. A deep tree does not overflow the stack.
+
+</div>
+<div class="hkj-spotlight-card">
+<span class="hkj-spotlight-chip">Concurrency</span>
+
+**[Calls with typed errors run at once](../effect/forpath_comprehension.md#vresultpath-typed-errors-run-at-once)**
+
+`ForPath.par(a, b)` runs two `VResultPath` calls on virtual threads, and the first `Left` cancels the other.
+
+</div>
+<div class="hkj-spotlight-card">
 <span class="hkj-spotlight-chip">Thymeleaf</span>
 
 **[A Thymeleaf template reads a `Maybe` with `#maybe`](../spring/thymeleaf_and_htmx.md)**
