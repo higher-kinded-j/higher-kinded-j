@@ -142,12 +142,17 @@ public final class OrderService {
 
   // ANCHOR: price
   // Two services asked at once, each with a time limit and a fallback, so this step neither
-  // fails the order nor holds it up
+  // fails the order nor holds it up. Each call is detached before its limit, so one that ignores
+  // the interrupt is left behind at the limit, not waited for
   VResultPath<OrderError, Priced> priced(Order order) {
     VTaskPath<BigDecimal> rate =
-        Path.vtask(rates::toEuros).withTimeout(limit).handleError(thrown -> CACHED_RATE);
+        Path.vtask(rates::toEuros)
+            .detachOnCancel()
+            .withTimeout(limit)
+            .handleError(thrown -> CACHED_RATE);
     VTaskPath<BigDecimal> delivery =
         Path.vtask(() -> courier.quote(order))
+            .detachOnCancel()
             .withTimeout(limit)
             .handleError(thrown -> STANDARD_DELIVERY);
 
@@ -157,7 +162,8 @@ public final class OrderService {
   // ANCHOR_END: price
 
   // ANCHOR: pay
-  // One attempt, inside a time limit: a charge is never retried
+  // One attempt, inside a time limit: a charge is never retried, nor detached, so the step does
+  // not answer while its call is still running
   VResultPath<OrderError, PaymentReceipt> charged(Order order, Priced price) {
     return Path.<GatewayDeclined, PaymentReceipt>vresultDefer(
             () -> gateway.charge(order, price.amount()))
@@ -169,8 +175,9 @@ public final class OrderService {
   // ANCHOR_END: pay
 
   // ANCHOR: save
-  // The card has been charged by now. A save that throws leaves the order unpaid on record, and
-  // the run throws: the receipt's reference is what reconciles the two
+  // The card has been charged by now. A save that throws before it writes leaves the order unpaid
+  // on record, and the run throws without the receipt: matching the charge to the order then
+  // takes the gateway's own record of its charges, which PaymentGateway does not offer
   VResultPath<OrderError, Order> saved(Order order) {
     return Path.vresultDefer(() -> Either.right(orders.save(paid(order))));
   }
@@ -179,7 +186,8 @@ public final class OrderService {
 
   // ANCHOR: notify
   // A notice that cannot be sent, or is not sent in time, is reported as notified=false, and
-  // does not fail an order that has been paid for
+  // does not fail an order that has been paid for. Like the price step's calls it is detached, so
+  // a notice past its limit may still arrive: false means it is not known to have been sent
   VResultPath<OrderError, Boolean> notified(Customer customer, PaymentReceipt receipt) {
     VTaskPath<Boolean> told =
         Path.vtask(
@@ -187,6 +195,7 @@ public final class OrderService {
                   notifier.confirm(customer.email(), receipt);
                   return true;
                 })
+            .detachOnCancel()
             .withTimeout(limit)
             .handleError(thrown -> false);
 

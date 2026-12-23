@@ -15,8 +15,10 @@ import static org.higherkindedj.hkt.assertions.EitherAssert.assertThatEither;
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -24,6 +26,7 @@ import org.higherkindedj.example.book.effect.Courier;
 import org.higherkindedj.example.book.effect.JpaOrders;
 import org.higherkindedj.example.book.effect.Notifier;
 import org.higherkindedj.example.book.effect.PaymentGateway;
+import org.higherkindedj.example.book.effect.PaymentReceipt;
 import org.higherkindedj.example.book.effect.Rates;
 import org.higherkindedj.example.book.effect.StubCourier;
 import org.higherkindedj.example.book.effect.StubGateway;
@@ -32,6 +35,7 @@ import org.higherkindedj.example.book.effect.StubRates;
 import org.higherkindedj.example.book.effect.capstone.OrderService.Placed;
 import org.higherkindedj.example.book.foundations.CheckoutError;
 import org.higherkindedj.example.book.foundations.OrderError;
+import org.higherkindedj.example.book.optics.cast.EmailAddress;
 import org.higherkindedj.example.book.optics.cast.Order;
 import org.higherkindedj.example.book.optics.cast.OrderStatus;
 import org.higherkindedj.hkt.effect.VResultPath;
@@ -91,22 +95,38 @@ class OrderServiceTest {
     }
   }
 
+  /** What a gateway was asked to take. */
+  private record Charge(UUID orderId, BigDecimal amount) {}
+
+  /** What a notifier was asked to send. */
+  private record Notice(EmailAddress to, PaymentReceipt receipt) {}
+
   @Test
   @DisplayName(
       "a good request for a new order is charged once, saved as paid, and its customer told")
   void placesAnOrder() {
     Desk desk = new Desk();
-    StubGateway gateway = StubGateway.accepting();
-    StubNotifier notifier = StubNotifier.sending();
-    desk.gateway = gateway;
-    desk.notifier = notifier;
+    List<Charge> charges = new CopyOnWriteArrayList<>();
+    List<Notice> notices = new CopyOnWriteArrayList<>();
+    desk.gateway =
+        (order, amount) -> {
+          charges.add(new Charge(order.id(), amount));
+          return StubGateway.accepting().charge(order, amount);
+        };
+    desk.notifier = (to, receipt) -> notices.add(new Notice(to, receipt));
 
     assertThatEither(desk.service().place(PLACED, good()).unsafeRun())
         .isRight()
         .hasRight(PLACED_ORDER);
-    assertThat(gateway.charges()).isEqualTo(1);
+    // The gateway took the price, goods and delivery, and the customer was sent its receipt
+    BigDecimal price = new BigDecimal("43.50");
+    assertThat(charges).containsExactly(new Charge(PLACED, price));
     assertThat(desk.statusOf(PLACED)).isEqualTo(OrderStatus.PAID);
-    assertThat(notifier.asked()).isEqualTo(1);
+    assertThat(notices)
+        .containsExactly(
+            new Notice(
+                new EmailAddress("ada@example.com"),
+                new PaymentReceipt(PLACED, price, "ch_00000000")));
   }
 
   @Test
@@ -218,7 +238,9 @@ class OrderServiceTest {
   }
 
   @Test
-  @DisplayName("a save that throws after the charge throws from the run, and leaves the order new")
+  @DisplayName(
+      "a save that throws before it writes, after the charge, throws from the run and leaves the"
+          + " order new")
   void aSaveThatThrowsLeavesAChargedOrderUnpaid() {
     Desk desk = new Desk();
     StubGateway gateway = StubGateway.accepting();
@@ -269,21 +291,15 @@ class OrderServiceTest {
   }
 
   @Test
-  @DisplayName("a notifier that does not answer in time is notified=false, on a paid order")
+  @DisplayName(
+      "a notifier that does not answer in time is notified=false, on a paid order, even one that"
+          + " ignores the interrupt")
   void aStalledNoticeDoesNotHoldTheOrder() {
     CountDownLatch never = new CountDownLatch(1);
     try {
       Desk desk = new Desk();
       desk.limit = Duration.ofMillis(200);
-      desk.notifier =
-          (to, receipt) -> {
-            try {
-              never.await();
-            } catch (InterruptedException e) {
-              Thread.currentThread().interrupt();
-              throw new IOException(e);
-            }
-          };
+      desk.notifier = (to, receipt) -> awaitIgnoringInterrupts(never);
 
       Either<OrderError, Placed> outcome = desk.service().place(PLACED, good()).unsafeRun();
 
@@ -291,6 +307,51 @@ class OrderServiceTest {
       assertThat(desk.statusOf(PLACED)).isEqualTo(OrderStatus.PAID);
     } finally {
       never.countDown();
+    }
+  }
+
+  @Test
+  @DisplayName(
+      "a rate service and a courier that ignore the interrupt are left behind at the limit, with"
+          + " their fallbacks")
+  void callsThatIgnoreTheInterruptDoNotHoldThePrice() {
+    CountDownLatch never = new CountDownLatch(1);
+    try {
+      Desk desk = new Desk();
+      desk.limit = Duration.ofMillis(50);
+      desk.rates =
+          () -> {
+            awaitIgnoringInterrupts(never);
+            return new BigDecimal("1.17");
+          };
+      desk.courier =
+          order -> {
+            awaitIgnoringInterrupts(never);
+            return new BigDecimal("3.50");
+          };
+
+      Either<OrderError, Placed> outcome = desk.service().place(PLACED, good()).unsafeRun();
+
+      // 40.00 of goods and the standard 4.99 delivery, at the stored rate of 1.15
+      assertThat(outcome.getRight().amount()).isEqualTo(new BigDecimal("44.99"));
+      assertThat(outcome.getRight().euros()).isEqualTo(new BigDecimal("51.74"));
+    } finally {
+      never.countDown();
+    }
+  }
+
+  /** Waits as a call an interrupt cannot reach does: only the latch ends the wait. */
+  private static void awaitIgnoringInterrupts(CountDownLatch latch) {
+    boolean interrupted = false;
+    while (latch.getCount() > 0) {
+      try {
+        latch.await();
+      } catch (InterruptedException e) {
+        interrupted = true;
+      }
+    }
+    if (interrupted) {
+      Thread.currentThread().interrupt();
     }
   }
 
