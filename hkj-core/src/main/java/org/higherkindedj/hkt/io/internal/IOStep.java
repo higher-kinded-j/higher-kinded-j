@@ -33,8 +33,8 @@ public final class IOStep<A> implements IO<A>, Step<IO<?>> {
    * Runs {@code source}, then the {@code IO} that {@code f} gives for its value.
    *
    * @param source The {@code IO} to run first
-   * @param f The function that gives the next {@code IO} for the source's value. It must not
-   *     return null.
+   * @param f The function that gives the next {@code IO} for the source's value. It must not return
+   *     null.
    * @param <A> The type of the source's value
    * @param <B> The type of the value the next {@code IO} gives
    * @return An {@code IO} that runs {@code source}, then the {@code IO} that {@code f} gives
@@ -59,8 +59,8 @@ public final class IOStep<A> implements IO<A>, Step<IO<?>> {
    * Runs {@code source}, and if it fails, runs the {@code IO} that {@code f} gives for it.
    *
    * @param source The {@code IO} to run
-   * @param f The function that gives an {@code IO} to run in place of the source's failure. It
-   *     must not return null.
+   * @param f The function that gives an {@code IO} to run in place of the source's failure. It must
+   *     not return null.
    * @param <A> The type of the value
    * @return An {@code IO} that gives the source's value, or the value of {@code f}'s {@code IO} if
    *     the source fails
