@@ -42,7 +42,7 @@ Compared to a hand-written `with*` cascade for the same nested update, generated
 
 For a single update on a small record, the cost is unlikely to matter. For tight inner loops, see [Caching optics](#caching-optics).
 
-These are engineering estimates from the shape of the generated code, not benchmark output. The [JMH suite](../benchmarks.md) covers `Fold.plus`, and how a list traversal's time grows with the list, but not lens or traversal allocation.
+`FocusPathCostBenchmark` in the [JMH suite](../benchmarks.md) measures this: a stored path's `set` through three records allocates the three records a hand-written update does, and nothing more. It also measures a path built where it is used, and what `getAll` and `modifyAll` cost for each element.
 
 ### `modifyF` and effect handlers
 
