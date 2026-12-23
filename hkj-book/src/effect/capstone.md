@@ -195,6 +195,8 @@ The method returns a path, and a controller is where the path runs. When a contr
 
 `toEitherPath()` runs the path on the request's thread and keeps the typed `Left`, so that thread waits for the run. `toVTaskPath(...)` would free it, but turns the `Left` into an exception, and the status of each case goes with it.
 
+The controller does not check who is asking. That is the check [What the method leaves to you](#what-it-leaves) puts at the boundary: whatever secures the endpoint confirms that the caller may act on the order before `place` runs.
+
 The starter writes a `Right` as its value with status 200, and a `Left` as an error body with a status chosen for the error's type.
 
 `OrderError` knows nothing of HTTP, so each case's status is set in the application's configuration. These lines go in `application.properties`:
