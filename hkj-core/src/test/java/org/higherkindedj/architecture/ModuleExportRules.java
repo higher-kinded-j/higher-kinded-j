@@ -39,7 +39,10 @@ class ModuleExportRules {
 
   /** The packages hkj-core keeps to itself. */
   private static final Set<String> INTERNAL =
-      Set.of("org.higherkindedj.hkt.util", "org.higherkindedj.hkt.vtask.internal");
+      Set.of(
+          "org.higherkindedj.hkt.io.internal",
+          "org.higherkindedj.hkt.util",
+          "org.higherkindedj.hkt.vtask.internal");
 
   private static JavaClasses classes;
 

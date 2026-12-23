@@ -6,8 +6,8 @@ import java.util.UUID;
 
 // ANCHOR: order_error
 /**
- * Why the order service refused a request. {@link CheckoutError} groups the errors that paying for
- * an order adds.
+ * Why the order service refused a request. {@link CheckoutError} groups the errors that checking
+ * out an order adds.
  */
 public sealed interface OrderError
     permits OrderError.NotFound, OrderError.AlreadyShipped, CheckoutError {

@@ -185,6 +185,7 @@ class BookExampleOutputTest {
           Map.entry("OrderErrorBook", 1),
           Map.entry("OwnTypeBook", 4),
           Map.entry("PathSourceBook", 6),
+          Map.entry("PlacingAnOrderBook", 5),
           Map.entry("ProfunctorBook", 4),
           Map.entry("QuickstartBook", 3),
           Map.entry("RailwayBook", 15),
@@ -321,7 +322,7 @@ class BookExampleOutputTest {
    * The number of runnable examples must never fall below this. Deleting a {@code main}, or moving
    * an example out of the book package, would otherwise quietly shrink what this gate covers.
    */
-  private static final int MINIMUM_RUNNABLE_EXAMPLES = 88;
+  private static final int MINIMUM_RUNNABLE_EXAMPLES = 89;
 
   private static Example exampleOf(Path source) {
     String text = read(source);

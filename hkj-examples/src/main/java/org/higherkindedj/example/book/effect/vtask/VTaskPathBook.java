@@ -14,6 +14,8 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import org.higherkindedj.example.book.effect.Courier;
 import org.higherkindedj.example.book.effect.Rates;
+import org.higherkindedj.example.book.effect.StubCourier;
+import org.higherkindedj.example.book.effect.StubRates;
 import org.higherkindedj.example.book.optics.cast.Customer;
 import org.higherkindedj.example.book.optics.cast.EmailAddress;
 import org.higherkindedj.example.book.optics.cast.LineItem;
@@ -92,28 +94,11 @@ public final class VTaskPathBook {
         OrderStatus.NEW);
   }
 
-  /** A rate service that answers 1.17. */
-  static Rates liveRates() {
-    return () -> new BigDecimal("1.17");
-  }
-
-  /** A rate service that cannot be reached. */
-  static Rates ratesDown() {
-    return () -> {
-      throw new IOException("rates unreachable");
-    };
-  }
-
-  /** A courier that quotes 3.50 for every order. */
-  static Courier courier() {
-    return order -> new BigDecimal("3.50");
-  }
-
   public static void main(String[] args) throws Exception {
     Order order = order();
-    Rates rates = liveRates();
-    Rates down = ratesDown();
-    Courier courier = courier();
+    Rates rates = StubRates.live();
+    Rates down = StubRates.down();
+    Courier courier = StubCourier.quoting();
 
     // ANCHOR: outcomes
     Try<Price> priced = price(rates, courier, order).runSafe();

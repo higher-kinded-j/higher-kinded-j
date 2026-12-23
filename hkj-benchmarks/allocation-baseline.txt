@@ -13,10 +13,10 @@ EitherBenchmark.leftLongChain chainDepth=50 0
 EitherBenchmark.realWorldPattern chainDepth=50 80
 MaybeBenchmark.justLongChain chainDepth=50 800
 MaybeBenchmark.nothingLongChain chainDepth=50 0
-IOBenchmark.longChainExecution chainDepth=50 3384
-IOBenchmark.deepRecursion chainDepth=50 3400
-IOPathBenchmark.longViaChainExecution chainDepth=50 4984
-IOPathBenchmark.handleErrorWithExecution chainDepth=50 768
+IOBenchmark.longChainExecution chainDepth=50 3296
+IOBenchmark.deepRecursion chainDepth=50 3312
+IOPathBenchmark.longViaChainExecution chainDepth=50 4896
+IOPathBenchmark.handleErrorWithExecution chainDepth=50 800
 VTaskBenchmark.longChainExecution chainDepth=50,recursionDepth=50 1696
 VTaskBenchmark.runSucceed chainDepth=50,recursionDepth=50 0
 VTaskBenchmark.errorRecovery chainDepth=50,recursionDepth=50 768

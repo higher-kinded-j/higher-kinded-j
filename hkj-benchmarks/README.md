@@ -44,6 +44,7 @@ Unlike unit tests which verify correctness, these benchmarks:
 | `AbstractionOverheadBenchmark` | VTask, IO vs raw Java | Abstraction cost measurement |
 | `AccumulationBenchmark` | `Validated`, `Edits` | Failure accumulation grows linearly with the failures |
 | `EachRebuildBenchmark` | Focus `.each(listEach())`, `arrayEach()` | List and array rebuilds grow linearly with the elements |
+| `FocusPathCostBenchmark` | Focus paths, navigators | A path's get, set and modify, stored and built where it is used, and `getAll` and `modifyAll` over 1,000 elements, against the same code written by hand |
 | `NavigatorPathBenchmark` | Navigator paths, `LensFocusPath` | A navigator's get, set and modify against the lens path it wraps, directly and at a shared call site |
 | `FoldPlusBenchmark` | `Fold` | `plus` and `sum` combinations against `Stream.concat` |
 | `PCollectionsHktBenchmark` | `ListKind` | PCollections `PVector` against `ArrayList` through `ListMonad` and `ListTraverse` |

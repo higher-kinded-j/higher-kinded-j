@@ -24,6 +24,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.core.MethodParameter;
@@ -140,6 +141,21 @@ class EitherOrBothPathReturnValueHandlerTest {
       verify(response).setHeader(WARN, "\"deprecated-key\"");
       // The body is the bare value, exactly as for Right.
       assertThat(body()).contains("\"id\":\"1\"").doesNotContain("deprecated-key");
+    }
+
+    @Test
+    @DisplayName("a warning outside ASCII is escaped in the header, and reads back as it was")
+    void warningOutsideAsciiIsEscaped() {
+      String warning = "caf\u00e9 \u20ac5 \u6f22 \ud83d\ude00";
+      handler.handleReturnValue(
+          Path.both(warning, new User("1", "\u20ac"), SG), returnType, mavContainer, webRequest);
+
+      ArgumentCaptor<String> header = ArgumentCaptor.forClass(String.class);
+      verify(response).setHeader(eq(WARN), header.capture());
+      assertThat(header.getValue()).isASCII();
+      assertThat(jsonMapper.readValue(header.getValue(), String.class)).isEqualTo(warning);
+      // The body is UTF-8, so it keeps the character.
+      assertThat(body()).contains("\u20ac");
     }
 
     @Test

@@ -29,17 +29,17 @@ public final class ValidationPathBook {
 
   // ANCHOR: request
   /** What a customer sends to place an order: text and numbers, none of it checked. */
-  record OrderRequest(String name, String email, List<LineRequest> lines) {}
+  public record OrderRequest(String name, String email, List<LineRequest> lines) {}
 
-  record LineRequest(String sku, int quantity) {}
+  public record LineRequest(String sku, int quantity) {}
 
   /** The same request once every part of it has passed its check. */
-  record NewOrder(Customer customer, List<LineRequest> lines) {}
+  public record NewOrder(Customer customer, List<LineRequest> lines) {}
 
   // ANCHOR_END: request
 
   // ANCHOR: validate
-  static ValidationPath<NonEmptyList<FieldError>, NewOrder> validate(OrderRequest request) {
+  public static ValidationPath<NonEmptyList<FieldError>, NewOrder> validate(OrderRequest request) {
     return Path.fields()
         .field("name", name(request.name()))
         .field("email", email(request.email()))
