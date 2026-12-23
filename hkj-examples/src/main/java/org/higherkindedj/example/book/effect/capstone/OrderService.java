@@ -69,9 +69,7 @@ public final class OrderService {
   }
 
   // ANCHOR: records
-  /**
-   * What the order costs: the amount charged, in pounds, and the same in euros for the customer.
-   */
+  /** What the order costs: the amount charged, and the same in euros for the customer. */
   public record Priced(BigDecimal amount, BigDecimal euros) {}
 
   /** A paid order, and whether its customer has been told. */
@@ -107,7 +105,8 @@ public final class OrderService {
   // ANCHOR_END: place
 
   // ANCHOR: validate
-  // Every fault in the request, as one case of the service's error; nothing has been called yet
+  // Checked when place is called, since checking calls no service: every fault in the request,
+  // as one case of the service's error
   VResultPath<OrderError, Customer> accepted(UUID id, OrderRequest request) {
     EitherPath<OrderError, Customer> checked =
         validate(request)
@@ -120,7 +119,8 @@ public final class OrderService {
   // ANCHOR_END: validate
 
   // ANCHOR: find
-  // An order that exists, and is still waiting to be paid for
+  // An order that exists, and is still waiting to be paid for. The check is not a lock: two calls
+  // at the same moment both pass it, which an idempotency key on the charge would catch
   VResultPath<OrderError, Order> payable(UUID id) {
     return Path.vresultDefer(
         () ->
@@ -141,15 +141,17 @@ public final class OrderService {
   // ANCHOR_END: find
 
   // ANCHOR: price
-  // Two services asked at once; each has a fallback, so this step cannot fail the order
+  // Two services asked at once, each with a time limit and a fallback, so this step neither
+  // fails the order nor holds it up
   VResultPath<OrderError, Priced> priced(Order order) {
-    VTaskPath<BigDecimal> rate = Path.vtask(rates::toEuros).handleError(thrown -> CACHED_RATE);
+    VTaskPath<BigDecimal> rate =
+        Path.vtask(rates::toEuros).withTimeout(limit).handleError(thrown -> CACHED_RATE);
     VTaskPath<BigDecimal> delivery =
         Path.vtask(() -> courier.quote(order))
             .withTimeout(limit)
             .handleError(thrown -> STANDARD_DELIVERY);
 
-    return unfailing(rate.parZipWith(delivery, (euros, quote) -> price(order, euros, quote)));
+    return handled(rate.parZipWith(delivery, (euros, quote) -> price(order, euros, quote)));
   }
 
   // ANCHOR_END: price
@@ -167,6 +169,8 @@ public final class OrderService {
   // ANCHOR_END: pay
 
   // ANCHOR: save
+  // The card has been charged by now. A save that throws leaves the order unpaid on record, and
+  // the run throws: the receipt's reference is what reconciles the two
   VResultPath<OrderError, Order> saved(Order order) {
     return Path.vresultDefer(() -> Either.right(orders.save(paid(order))));
   }
@@ -174,7 +178,8 @@ public final class OrderService {
   // ANCHOR_END: save
 
   // ANCHOR: notify
-  // A notice that cannot be sent is recorded, and does not fail an order that has been paid for
+  // A notice that cannot be sent, or is not sent in time, is reported as notified=false, and
+  // does not fail an order that has been paid for
   VResultPath<OrderError, Boolean> notified(Customer customer, PaymentReceipt receipt) {
     VTaskPath<Boolean> told =
         Path.vtask(
@@ -182,20 +187,22 @@ public final class OrderService {
                   notifier.confirm(customer.email(), receipt);
                   return true;
                 })
+            .withTimeout(limit)
             .handleError(thrown -> false);
 
-    return unfailing(told);
+    return handled(told);
   }
 
   // ANCHOR_END: notify
 
-  // ANCHOR: unfailing
-  // A VTaskPath whose failures have all been handled joins the typed railway on its success track
-  static <A> VResultPath<OrderError, A> unfailing(VTaskPath<A> path) {
+  // ANCHOR: handled
+  // A VTaskPath whose failures have been handled joins the typed railway on its success track.
+  // One that still failed would throw when the path is run, as any exception does
+  static <A> VResultPath<OrderError, A> handled(VTaskPath<A> path) {
     return Path.vresult(path.run().map(value -> Either.<OrderError, A>right(value)));
   }
 
-  // ANCHOR_END: unfailing
+  // ANCHOR_END: handled
 
   static Priced price(Order order, BigDecimal euros, BigDecimal delivery) {
     BigDecimal amount = goods(order).add(delivery);

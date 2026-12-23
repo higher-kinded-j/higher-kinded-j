@@ -3,10 +3,7 @@
 package org.higherkindedj.example.book.effect.capstone;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.higherkindedj.example.book.effect.StubServices.courier;
-import static org.higherkindedj.example.book.effect.StubServices.courierDown;
-import static org.higherkindedj.example.book.effect.StubServices.liveRates;
-import static org.higherkindedj.example.book.effect.StubServices.ratesDown;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.higherkindedj.example.book.effect.capstone.PlacingAnOrderBook.PAID;
 import static org.higherkindedj.example.book.effect.capstone.PlacingAnOrderBook.PLACED;
 import static org.higherkindedj.example.book.effect.capstone.PlacingAnOrderBook.SHIPPED;
@@ -28,8 +25,10 @@ import org.higherkindedj.example.book.effect.JpaOrders;
 import org.higherkindedj.example.book.effect.Notifier;
 import org.higherkindedj.example.book.effect.PaymentGateway;
 import org.higherkindedj.example.book.effect.Rates;
+import org.higherkindedj.example.book.effect.StubCourier;
 import org.higherkindedj.example.book.effect.StubGateway;
 import org.higherkindedj.example.book.effect.StubNotifier;
+import org.higherkindedj.example.book.effect.StubRates;
 import org.higherkindedj.example.book.effect.capstone.OrderService.Placed;
 import org.higherkindedj.example.book.foundations.CheckoutError;
 import org.higherkindedj.example.book.foundations.OrderError;
@@ -54,8 +53,8 @@ class OrderServiceTest {
   /** The roles one test's service calls, each counting what it was asked. */
   private static final class Desk {
     final CountingOrders orders = new CountingOrders(PlacingAnOrderBook.orders());
-    Rates rates = liveRates();
-    Courier courier = courier();
+    Rates rates = StubRates.live();
+    Courier courier = StubCourier.quoting();
     PaymentGateway gateway = StubGateway.accepting();
     Notifier notifier = StubNotifier.sending();
     Duration limit = Duration.ofSeconds(5);
@@ -165,7 +164,7 @@ class OrderServiceTest {
   }
 
   @Test
-  @DisplayName("placing the same order twice charges once: the second is AlreadyPaid")
+  @DisplayName("placing an order that was saved as paid charges nothing: it is AlreadyPaid")
   void aSecondPlacingIsNotChargedAgain() {
     Desk desk = new Desk();
     StubGateway gateway = StubGateway.accepting();
@@ -219,6 +218,83 @@ class OrderServiceTest {
   }
 
   @Test
+  @DisplayName("a save that throws after the charge throws from the run, and leaves the order new")
+  void aSaveThatThrowsLeavesAChargedOrderUnpaid() {
+    Desk desk = new Desk();
+    StubGateway gateway = StubGateway.accepting();
+    StubNotifier notifier = StubNotifier.sending();
+    JpaOrders failing =
+        new JpaOrders() {
+          @Override
+          public Optional<Order> findById(UUID id) {
+            return desk.orders.findById(id);
+          }
+
+          @Override
+          public Order save(Order order) {
+            throw new IllegalStateException("database unreachable");
+          }
+        };
+    OrderService service =
+        new OrderService(
+            failing,
+            desk.rates,
+            desk.courier,
+            gateway,
+            notifier,
+            CircuitBreaker.withDefaults(),
+            desk.limit);
+
+    assertThatThrownBy(() -> service.place(PLACED, good()).unsafeRun())
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("database unreachable");
+    assertThat(gateway.charges()).isEqualTo(1);
+    assertThat(desk.statusOf(PLACED)).isEqualTo(OrderStatus.NEW);
+    assertThat(notifier.asked()).isZero();
+  }
+
+  @Test
+  @DisplayName("a gateway that throws is not a typed refusal: the run throws, and nothing is saved")
+  void aGatewayThatThrowsThrowsFromTheRun() {
+    Desk desk = new Desk();
+    desk.gateway =
+        (order, amount) -> {
+          throw new IllegalStateException("connection refused");
+        };
+
+    assertThatThrownBy(() -> desk.service().place(PLACED, good()).unsafeRun())
+        .isInstanceOf(IllegalStateException.class)
+        .hasMessage("connection refused");
+    assertThat(desk.orders.saves).hasValue(0);
+  }
+
+  @Test
+  @DisplayName("a notifier that does not answer in time is notified=false, on a paid order")
+  void aStalledNoticeDoesNotHoldTheOrder() {
+    CountDownLatch never = new CountDownLatch(1);
+    try {
+      Desk desk = new Desk();
+      desk.limit = Duration.ofMillis(200);
+      desk.notifier =
+          (to, receipt) -> {
+            try {
+              never.await();
+            } catch (InterruptedException e) {
+              Thread.currentThread().interrupt();
+              throw new IOException(e);
+            }
+          };
+
+      Either<OrderError, Placed> outcome = desk.service().place(PLACED, good()).unsafeRun();
+
+      assertThat(outcome.getRight().notified()).isFalse();
+      assertThat(desk.statusOf(PLACED)).isEqualTo(OrderStatus.PAID);
+    } finally {
+      never.countDown();
+    }
+  }
+
+  @Test
   @DisplayName("a notice that cannot be sent does not fail a paid order")
   void aFailedNoticeDoesNotFailTheOrder() {
     // ANCHOR: notice
@@ -238,7 +314,7 @@ class OrderServiceTest {
   @DisplayName("a courier that cannot be reached leaves the standard delivery charge")
   void aCourierDownLeavesTheStandardCharge() {
     Desk desk = new Desk();
-    desk.courier = courierDown();
+    desk.courier = StubCourier.down();
 
     Either<OrderError, Placed> outcome = desk.service().place(PLACED, good()).unsafeRun();
 
@@ -250,7 +326,7 @@ class OrderServiceTest {
   @DisplayName("a rate service that cannot be reached leaves the stored rate")
   void ratesDownLeavesTheStoredRate() {
     Desk desk = new Desk();
-    desk.rates = ratesDown();
+    desk.rates = StubRates.down();
 
     Either<OrderError, Placed> outcome = desk.service().place(PLACED, good()).unsafeRun();
 
@@ -274,7 +350,7 @@ class OrderServiceTest {
           return new BigDecimal("3.50");
         };
 
-    // Asked one after the other, each would fall back, and the amounts would differ
+    // Asked one after the other, the first would fall back, and the euros would differ
     assertThatEither(desk.service().place(PLACED, good()).unsafeRun())
         .isRight()
         .hasRight(PLACED_ORDER);

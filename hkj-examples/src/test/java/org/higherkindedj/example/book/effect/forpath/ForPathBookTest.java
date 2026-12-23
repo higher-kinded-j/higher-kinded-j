@@ -3,9 +3,6 @@
 package org.higherkindedj.example.book.effect.forpath;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.higherkindedj.example.book.effect.StubServices.courier;
-import static org.higherkindedj.example.book.effect.StubServices.liveRates;
-import static org.higherkindedj.example.book.effect.StubServices.ratesDown;
 import static org.higherkindedj.example.book.effect.forpath.ForPathBook.PLACED;
 import static org.higherkindedj.example.book.effect.forpath.ForPathBook.SHIPPED;
 import static org.higherkindedj.example.book.effect.forpath.ForPathBook.UNKNOWN;
@@ -33,7 +30,9 @@ import java.util.concurrent.atomic.AtomicReference;
 import org.higherkindedj.example.book.effect.Courier;
 import org.higherkindedj.example.book.effect.JpaOrders;
 import org.higherkindedj.example.book.effect.Rates;
+import org.higherkindedj.example.book.effect.StubCourier;
 import org.higherkindedj.example.book.effect.StubGateway;
+import org.higherkindedj.example.book.effect.StubRates;
 import org.higherkindedj.example.book.effect.forpath.ForPathBook.Confirmation;
 import org.higherkindedj.example.book.effect.forpath.ForPathBook.Quote;
 import org.higherkindedj.example.book.foundations.CheckoutError;
@@ -220,7 +219,7 @@ class ForPathBookTest {
           return new BigDecimal("1.17");
         };
 
-    VTaskPath<Quote> later = quote(counting, courier(), order());
+    VTaskPath<Quote> later = quote(counting, StubCourier.quoting(), order());
     assertThat(asked).hasValue(0);
 
     assertThatTry(later.runSafe()).isSuccess().hasValue(QUOTED);
@@ -231,10 +230,12 @@ class ForPathBookTest {
   @Test
   @DisplayName("a rate service that fails fails the quote, with the exception it threw")
   void aFailedServiceFailsTheQuote() {
-    assertThatTry(quote(ratesDown(), courier(), order()).runSafe())
+    assertThatTry(quote(StubRates.down(), StubCourier.quoting(), order()).runSafe())
         .isFailure()
         .hasExceptionOfType(IOException.class);
-    assertThatTry(quote(liveRates(), courier(), order()).runSafe()).isSuccess().hasValue(QUOTED);
+    assertThatTry(quote(StubRates.live(), StubCourier.quoting(), order()).runSafe())
+        .isSuccess()
+        .hasValue(QUOTED);
   }
 
   private static Order order() {

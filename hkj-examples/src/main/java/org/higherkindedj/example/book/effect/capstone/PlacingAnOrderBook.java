@@ -2,9 +2,6 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.example.book.effect.capstone;
 
-import static org.higherkindedj.example.book.effect.StubServices.courier;
-import static org.higherkindedj.example.book.effect.StubServices.liveRates;
-
 import java.math.BigDecimal;
 import java.time.Duration;
 import java.time.Instant;
@@ -14,8 +11,10 @@ import java.util.UUID;
 import org.higherkindedj.example.book.effect.InMemoryJpaOrders;
 import org.higherkindedj.example.book.effect.JpaOrders;
 import org.higherkindedj.example.book.effect.PaymentGateway;
+import org.higherkindedj.example.book.effect.StubCourier;
 import org.higherkindedj.example.book.effect.StubGateway;
 import org.higherkindedj.example.book.effect.StubNotifier;
+import org.higherkindedj.example.book.effect.StubRates;
 import org.higherkindedj.example.book.effect.capstone.OrderService.Placed;
 import org.higherkindedj.example.book.effect.validation.ValidationPathBook.LineRequest;
 import org.higherkindedj.example.book.effect.validation.ValidationPathBook.OrderRequest;
@@ -73,8 +72,8 @@ public final class PlacingAnOrderBook {
   static OrderService service(PaymentGateway gateway) {
     return new OrderService(
         orders(),
-        liveRates(),
-        courier(),
+        StubRates.live(),
+        StubCourier.quoting(),
         gateway,
         StubNotifier.sending(),
         CircuitBreaker.withDefaults(),

@@ -2,10 +2,6 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.example.book.effect.vtask;
 
-import static org.higherkindedj.example.book.effect.StubServices.courier;
-import static org.higherkindedj.example.book.effect.StubServices.liveRates;
-import static org.higherkindedj.example.book.effect.StubServices.ratesDown;
-
 import java.io.IOException;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -18,6 +14,8 @@ import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import org.higherkindedj.example.book.effect.Courier;
 import org.higherkindedj.example.book.effect.Rates;
+import org.higherkindedj.example.book.effect.StubCourier;
+import org.higherkindedj.example.book.effect.StubRates;
 import org.higherkindedj.example.book.optics.cast.Customer;
 import org.higherkindedj.example.book.optics.cast.EmailAddress;
 import org.higherkindedj.example.book.optics.cast.LineItem;
@@ -98,9 +96,9 @@ public final class VTaskPathBook {
 
   public static void main(String[] args) throws Exception {
     Order order = order();
-    Rates rates = liveRates();
-    Rates down = ratesDown();
-    Courier courier = courier();
+    Rates rates = StubRates.live();
+    Rates down = StubRates.down();
+    Courier courier = StubCourier.quoting();
 
     // ANCHOR: outcomes
     Try<Price> priced = price(rates, courier, order).runSafe();

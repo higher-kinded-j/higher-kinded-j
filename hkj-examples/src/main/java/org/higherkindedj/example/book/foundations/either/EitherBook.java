@@ -81,7 +81,8 @@ public final class EitherBook {
       case Either.Right(Order order) -> "order is " + order.status();
       case Either.Left(OrderError.NotFound(UUID id)) -> "no order " + id;
       case Either.Left(OrderError.AlreadyShipped(UUID id)) -> "order " + id + " has shipped";
-      case Either.Left(CheckoutError unpaid) -> "order " + unpaid.orderId() + " is not paid for";
+      case Either.Left(CheckoutError unpaid) ->
+          "order " + unpaid.orderId() + " was not checked out";
     };
   }
 

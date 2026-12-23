@@ -146,16 +146,16 @@ The Path in use comes next, then Creation and the methods table. `## The fine pr
 
 ### The Cast Sheet
 
-The order service takes an order through six steps. A Ship page teaches its Path on the step this
+The order service takes an order through six steps, in the order the capstone runs them. A Ship page teaches its Path on the step this
 table gives it, when it is next rewritten.
 
 | Step | What happens | The page that teaches on it |
 |---|---|---|
-| find | `jpaOrders.findById(id)` gives an `Optional`, and a missing order becomes `NotFound` | Quickstart, The Railway |
 | validate | the request's name, email address and each line are checked, and every fault is kept under its field | ValidationPath |
+| find | `jpaOrders.findById(id)` gives an `Optional`, and a missing order becomes `NotFound`; the capstone also refuses one that has shipped or been paid for | Quickstart, The Railway |
 | price | the rate and the courier's quote are fetched at the same time; a courier that cannot be reached leaves the standard delivery charge | VTaskPath; ForPath, for `par()` over the same two calls; The Railway, for the courier's quote alone and its fallback |
-| pay | the gateway is charged, and its refusal becomes the service's error; the charge has a time limit and is never retried; the step needs the order, its price and its customer | EitherPath for the typed errors, VResultPath for the time limit, ForPath for the three values |
-| save | the service refuses an order whose record has shipped, with `AlreadyShipped`, and stores any other | Quickstart |
+| pay | the gateway is charged, and its refusal becomes the service's error; the charge has a time limit and is never retried; the ForPath page's version needs the order, its total and the receipt together | EitherPath for the typed errors, VResultPath for the time limit, ForPath for the three values |
+| save | the Quickstart's save refuses an order whose record has shipped, with `AlreadyShipped`; the capstone's stores the order as paid, having refused earlier | Quickstart |
 | notify | the customer is told, and a failed notice does not fail the order | the capstone |
 
 The roles those steps call live in `org.higherkindedj.example.book.effect`, the parent of the page
@@ -165,8 +165,8 @@ packages, so every page shares them:
   an `Optional` and whose save refuses nothing. Foundations' `OrderRepository` fills the same role
   with Paths for return types, which is what a reader has once this chapter is read, not before.
 - `Rates` and `Courier`: two remote services whose calls block and may throw an `IOException`. They
-  have the shape the Foundations VTask page declares for the same roles. `StubServices` has the
-  ones every page's example and test call.
+  have the shape the Foundations VTask page declares for the same roles. `StubRates`
+  and `StubCourier` have the ones the ForPath and VTaskPath pages and the capstone call.
 - `Notifier`, with `StubNotifier`: the service that tells a customer their order is paid for. Its
   call blocks and may throw, and the stub counts what it was asked to send.
 - `PaymentGateway`, with `PaymentReceipt` and `GatewayDeclined`: a charge that answers with a

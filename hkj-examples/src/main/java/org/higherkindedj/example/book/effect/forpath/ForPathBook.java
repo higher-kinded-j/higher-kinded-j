@@ -2,9 +2,6 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.example.book.effect.forpath;
 
-import static org.higherkindedj.example.book.effect.StubServices.courier;
-import static org.higherkindedj.example.book.effect.StubServices.liveRates;
-
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
@@ -17,7 +14,9 @@ import org.higherkindedj.example.book.effect.JpaOrders;
 import org.higherkindedj.example.book.effect.PaymentGateway;
 import org.higherkindedj.example.book.effect.PaymentReceipt;
 import org.higherkindedj.example.book.effect.Rates;
+import org.higherkindedj.example.book.effect.StubCourier;
 import org.higherkindedj.example.book.effect.StubGateway;
+import org.higherkindedj.example.book.effect.StubRates;
 import org.higherkindedj.example.book.foundations.CheckoutError;
 import org.higherkindedj.example.book.foundations.OrderError;
 import org.higherkindedj.example.book.optics.cast.Customer;
@@ -241,7 +240,7 @@ public final class ForPathBook {
 
     // ANCHOR: quoted
     // Nothing is asked until the path is run
-    Try<Quote> quoted = quote(liveRates(), courier(), order).runSafe();
+    Try<Quote> quoted = quote(StubRates.live(), StubCourier.quoting(), order).runSafe();
     // Success(Quote[rate=1.17, delivery=3.50, euros=50.90])
     // ANCHOR_END: quoted
     System.out.println(quoted);

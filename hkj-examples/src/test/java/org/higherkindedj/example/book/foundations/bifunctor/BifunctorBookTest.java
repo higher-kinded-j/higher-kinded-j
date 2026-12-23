@@ -69,7 +69,7 @@ class BifunctorBookTest {
                     EITHER.widen2(
                         Either.<OrderError, Order>left(
                             CheckoutError.paymentUnavailable(ORDER.id()))))))
-        .isEqualTo(Either.left("the order could not be paid for"));
+        .isEqualTo(Either.left("the order could not be checked out"));
   }
 
   @Test
