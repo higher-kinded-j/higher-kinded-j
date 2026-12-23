@@ -5,6 +5,7 @@ package org.higherkindedj.spring.web.returnvalue;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.PrintWriter;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
@@ -445,13 +446,16 @@ public class VStreamPathReturnValueHandler
 
   /**
    * Returns the failure whose declaration is honoured: a checked failure arrives wrapped, as a
-   * failed VTask's does, so its declaration is read off the cause.
+   * failed VTask's does, so its declaration is read off the cause. A subclass of the wrapper whose
+   * {@code getCause()} gives none declares for itself.
    *
    * @param e the failure the stream ended with
    * @return the failure to read a declared header or status from
    */
   private static Throwable declaringOf(Throwable e) {
-    return e instanceof VTaskExecutionException wrapped ? wrapped.getCause() : e;
+    return e instanceof VTaskExecutionException wrapped
+        ? Objects.requireNonNullElse(wrapped.getCause(), wrapped)
+        : e;
   }
 
   /**

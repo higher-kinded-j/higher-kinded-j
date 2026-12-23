@@ -67,7 +67,8 @@ public class VTaskAssert<T> extends AbstractAssert<VTaskAssert<T>, VTask<T>> {
         executedException = null;
       } catch (VTaskExecutionException e) {
         executedValue = null;
-        executedException = e.getCause();
+        // A subclass that overrides getCause() to give none is the failure itself
+        executedException = Objects.requireNonNullElse(e.getCause(), e);
       } catch (Throwable t) {
         executedValue = null;
         executedException = t;

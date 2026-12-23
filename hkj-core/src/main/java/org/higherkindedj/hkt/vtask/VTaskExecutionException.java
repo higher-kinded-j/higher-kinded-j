@@ -65,7 +65,8 @@ public class VTaskExecutionException extends RuntimeException {
   }
 
   /**
-   * Returns the exception the task threw, which this exception always holds.
+   * Returns the exception the task threw, which this exception always holds. An override must keep
+   * that promise.
    *
    * @return the wrapped exception; never null
    */

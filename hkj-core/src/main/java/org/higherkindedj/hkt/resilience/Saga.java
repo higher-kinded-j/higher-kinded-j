@@ -304,9 +304,14 @@ public final class Saga<A> {
     }
   }
 
-  /** Unwraps a {@link VTaskExecutionException} to expose the original checked exception. */
+  /**
+   * Unwraps a {@link VTaskExecutionException} to expose the original checked exception. A subclass
+   * whose {@code getCause()} gives none is the failure itself.
+   */
   private static Throwable unwrap(Throwable e) {
-    return (e instanceof VTaskExecutionException vte) ? vte.getCause() : e;
+    return (e instanceof VTaskExecutionException vte)
+        ? Objects.requireNonNullElse(vte.getCause(), vte)
+        : e;
   }
 
   /**
