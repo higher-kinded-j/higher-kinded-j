@@ -529,6 +529,7 @@ Validated<String, Integer> validated =
 **Related:** [Validated Documentation](../monads/validated_monad.md), [ValidationPath](../effect/path_validation.md), [NonEmptyList](#nonemptylist), [Validated Assembly](optics.md#validated-assembly), [FieldError](optics.md#fielderror)
 
 ---
+
 ## VTask
 
 **Definition:** A description of work that may block or throw a checked exception, held as a `Callable` that nothing has run yet. You compose tasks first and choose afterwards how to run them: on the calling thread, on a virtual thread of its own, or at the same time as other tasks.
@@ -549,7 +550,7 @@ Try<Integer> safe = task.runSafe();
 ```
 
 **When To Use:**
-- Work that blocks or throws a checked exception, which the `Supplier` behind an `IO` cannot
+- Work that blocks, or that throws a checked exception
 - Running tasks at the same time, each on a virtual thread, with `Par`
 - Replacing a `Callable` submitted to an `ExecutorService`
 
@@ -558,6 +559,7 @@ Try<Integer> safe = task.runSafe();
 **Related:** [IO](#io), [VTask Documentation](../monads/vtask_monad.md), [VTaskPath](../effect/path_vtask.md), [Virtual Thread](concurrency.md#virtual-thread)
 
 ---
+
 ## Writer {#writer}
 
 **Definition:** `Writer<W, A>` is a record pairing a computed value of type `A` with an accumulated log of type `W`. `flatMap` combines step logs through a `Monoid<W>`, so each step can add output without a mutable logger. `run()` returns the value; `exec()` returns the log.

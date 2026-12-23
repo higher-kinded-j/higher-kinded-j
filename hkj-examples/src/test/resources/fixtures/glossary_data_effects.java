@@ -48,15 +48,19 @@ import org.higherkindedj.hkt.tuple.Tuple3;
 import org.higherkindedj.hkt.validated.Validated;
 import org.higherkindedj.hkt.validated.ValidatedKind;
 import org.higherkindedj.hkt.validated.ValidatedMonad;
+import org.higherkindedj.hkt.vtask.VTask;
 import org.higherkindedj.optics.Prism;
 import org.higherkindedj.optics.util.ListPrisms;
 import org.higherkindedj.optics.indexed.Pair;
 
-record User(String name, Integer age, String email) {}
+record User(String name, Integer age, String email) {
+}
 
-record Order(String id) {}
+record Order(String id) {
+}
 
-record Reservation(String orderId, Instant until) {}
+record Reservation(String orderId, Instant until) {
+}
 
 class Fixture {
 
