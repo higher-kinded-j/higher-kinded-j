@@ -8,6 +8,7 @@ import static com.google.testing.compile.Compiler.javac;
 import com.google.testing.compile.Compilation;
 import com.google.testing.compile.JavaFileObjects;
 import java.util.List;
+import java.util.Map;
 import javax.annotation.processing.Processor;
 import javax.tools.Diagnostic;
 import javax.tools.JavaFileObject;
@@ -661,6 +662,47 @@ class CompanionReachabilityTest {
                   }
                   """));
       assertThat(compilation).succeededWithoutWarnings();
+    }
+
+    @Test
+    @DisplayName("a record only the companion's Javadoc names, from a package that cannot see it")
+    void namedOnlyInTheJavadoc() {
+      Compilation compilation =
+          compile(
+              List.of("-Xlint:all,-processing", "-Werror"),
+              holder(
+                  "Hidden",
+                  """
+                  @GenerateLenses(targetPackage = "com.other")
+                  @GenerateGetters(targetPackage = "com.other")
+                  @GenerateSetters(targetPackage = "com.other")
+                  @GenerateFolds(targetPackage = "com.other")
+                  @GenerateTraversals(targetPackage = "com.other")
+                  @GenerateFocus(targetPackage = "com.other")
+                  record Empty() {}
+                  @GenerateTraversals(targetPackage = "com.other")
+                  record Money(String amount) {}
+                  record Imported() {}
+                  @ImportOptics(value = Imported.class, targetPackage = "com.other")
+                  interface Imports {}
+                  """));
+
+      assertThat(compilation).succeededWithoutWarnings();
+      Map.of(
+              "EmptyLenses", "Empty",
+              "EmptyGetters", "Empty",
+              "EmptySetters", "Empty",
+              "EmptyFolds", "Empty",
+              "EmptyTraversals", "Empty",
+              "EmptyFocus", "Empty",
+              "MoneyTraversals", "Money",
+              "ImportedLenses", "Imported")
+          .forEach(
+              (companion, record) ->
+                  assertThat(compilation)
+                      .generatedSourceFile("com.other." + companion)
+                      .contentsAsUtf8String()
+                      .contains(" for {@code Hidden." + record + "}."));
     }
 
     @Test
