@@ -651,7 +651,9 @@ public final class CompletableFuturePath<A>
    *     CompletableFuturePath.supplyAsyncWithRetry(() -> httpClient.get(url), 3, Duration.ofMillis(100));
    * }</pre>
    *
-   * @param supplier the supplier for the value; called on each retry attempt; must not be null
+   * @param supplier the supplier for the value; called on each retry attempt; must not be null, and
+   *     must not return null: a null result fails that attempt, and the policy retries it as any
+   *     other failure
    * @param maxAttempts maximum number of attempts (must be at least 1)
    * @param initialDelay initial delay between attempts; must not be null
    * @param <A> the value type

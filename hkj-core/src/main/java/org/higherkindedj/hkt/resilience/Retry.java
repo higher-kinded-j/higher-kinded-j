@@ -82,12 +82,15 @@ public final class Retry {
    * appropriate delay.
    *
    * @param policy the retry policy; must not be null
-   * @param supplier the operation to execute; must not be null
+   * @param supplier the operation to execute; must not be null, and must not return null: a null
+   *     result fails that attempt with a {@link NullPointerException}, and the policy retries it as
+   *     any other failure
    * @param <A> the result type
-   * @return the result of the operation
+   * @return the result of the operation; never null
    * @throws RetryExhaustedException if all attempts fail, or an interrupt stops the retry
    * @throws CircuitOpenException if an open circuit stops the retry
-   * @throws NullPointerException if policy or supplier is null
+   * @throws NullPointerException if policy or supplier is null, or the supplier returns null under
+   *     a policy that does not retry that
    */
   public static <A> A execute(RetryPolicy policy, Supplier<A> supplier) {
     Objects.requireNonNull(policy, "policy must not be null");
@@ -134,7 +137,8 @@ public final class Retry {
    *
    * @param maxAttempts maximum number of attempts
    * @param initialDelay initial delay between attempts
-   * @param supplier the operation to execute; must not be null
+   * @param supplier the operation to execute; must not be null, and must not return null (see
+   *     {@link #execute(RetryPolicy, Supplier)})
    * @param <A> the result type
    * @return the result of the operation
    * @throws RetryExhaustedException if all attempts fail, or an interrupt stops the retry
@@ -154,7 +158,8 @@ public final class Retry {
    *
    * @param maxAttempts maximum number of attempts
    * @param delay delay between attempts
-   * @param supplier the operation to execute; must not be null
+   * @param supplier the operation to execute; must not be null, and must not return null (see
+   *     {@link #execute(RetryPolicy, Supplier)})
    * @param <A> the result type
    * @return the result of the operation
    * @throws RetryExhaustedException if all attempts fail, or an interrupt stops the retry

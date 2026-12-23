@@ -1267,7 +1267,8 @@ class CompletableFuturePathTest {
 
       assertThatThrownBy(result::join)
           .isInstanceOf(CompletionException.class)
-          .hasCauseInstanceOf(RetryExhaustedException.class);
+          .hasCauseInstanceOf(RetryExhaustedException.class)
+          .hasRootCauseMessage("supplier must not return null");
       assertThat(attempts.get()).isEqualTo(3);
     }
 
