@@ -21,6 +21,7 @@ import org.higherkindedj.hkt.effect.capability.Effectful;
 import org.higherkindedj.hkt.either.Either;
 import org.higherkindedj.hkt.function.Function3;
 import org.higherkindedj.hkt.io.IO;
+import org.higherkindedj.hkt.io.internal.IOStep;
 import org.higherkindedj.hkt.maybe.Maybe;
 import org.higherkindedj.hkt.resilience.Bulkhead;
 import org.higherkindedj.hkt.resilience.BulkheadFullException;
@@ -316,15 +317,13 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
   @Override
   public IOPath<A> handleError(Function<? super Throwable, ? extends A> recovery) {
     Objects.requireNonNull(recovery, "recovery must not be null");
+    // A step the run loop reads, so a long chain of handlers runs in it
     return new IOPath<>(
-        IO.delay(
-            () -> {
-              try {
-                return this.unsafeRun();
-              } catch (Throwable t) {
-                Interrupts.throwIfInterruptUnchecked(t);
-                return Objects.requireNonNull(recovery.apply(t), "recovery must not return null");
-              }
+        IOStep.recover(
+            value,
+            t -> {
+              Interrupts.throwIfInterruptUnchecked(t);
+              return Objects.requireNonNull(recovery.apply(t), "recovery must not return null");
             }));
   }
 
@@ -346,17 +345,21 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
   public IOPath<A> handleErrorWith(
       Function<? super Throwable, ? extends Effectful<?, A>> recovery) {
     Objects.requireNonNull(recovery, "recovery must not be null");
+    // A step the run loop reads, so a long chain of handlers runs in it
     return new IOPath<>(
-        IO.delay(
-            () -> {
-              try {
-                return this.unsafeRun();
-              } catch (Throwable t) {
-                Interrupts.throwIfInterruptUnchecked(t);
-                Effectful<?, A> fallback = recovery.apply(t);
-                Objects.requireNonNull(fallback, "recovery must not return null");
-                return fallback.unsafeRun();
+        IOStep.recoverWith(
+            value,
+            t -> {
+              Interrupts.throwIfInterruptUnchecked(t);
+              Effectful<?, A> fallback = recovery.apply(t);
+              Objects.requireNonNull(fallback, "recovery must not return null");
+              // An IOPath's own IO joins the loop; any other effect runs as one step of it
+              if (fallback instanceof IOPath<?> ioFallback) {
+                @SuppressWarnings("unchecked") // its value type is A
+                IOPath<A> same = (IOPath<A>) ioFallback;
+                return same.value;
               }
+              return IO.delay(fallback::unsafeRun);
             }));
   }
 
