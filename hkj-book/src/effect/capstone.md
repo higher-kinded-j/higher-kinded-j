@@ -15,7 +15,7 @@ _One service method that takes an order through six steps, each in the shape its
 **The code on this page is [OrderService.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/book/effect/capstone/OrderService.java) and its [OrderServiceTest.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/test/java/org/higherkindedj/example/book/effect/capstone/OrderServiceTest.java)**: the page includes them, so the build compiles and runs them. [PlacingAnOrderBook.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/book/effect/capstone/PlacingAnOrderBook.java) prints the outcomes.
 ~~~
 
-Each page before this one took one step of the order service. This page puts the steps in one method. A customer's request arrives for an order the service holds. The method checks the request, finds the order, prices it, charges the card, stores the order as paid and tells the customer.
+Each page before this one took one step of the order service. This page puts the steps in one method. A customer's request arrives to pay for an order the service already holds, giving their name, their email address and the lines they expect to be charged for. The method checks the request, finds the order, prices it, charges the card, stores the order as paid and tells the customer.
 
 ---
 
@@ -31,7 +31,11 @@ Each page before this one took one step of the order service. This page puts the
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/capstone/OrderService.java:records}}
 ```
 
-The request is checked when `place` is called, since checking calls no service. Every other step waits until the path is run, and a `Left` from any of them ends the run there.
+The request is checked when `place` is called, since checking calls no service. Every other step waits until the path is run, and a `Left` from any of them ends the run there. `OrderServiceTest` builds the path and finds nothing searched or charged. Its `Desk` holds the test's stand-ins, each counting what it was asked:
+
+```java
+{{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/capstone/OrderServiceTest.java:waits}}
+```
 
 ---
 
@@ -42,7 +46,7 @@ A test runs `place` with a good request for a new order, and draws each step wit
 <pre class="hkj-railway-diagram" role="img" aria-label="Placing an order with a good request. All six steps, validate, find, price, pay, save and notify, leave their value on the success track as a Right.">
 {{#include ../../../hkj-examples/src/test/resources/golden/effect-capstone-placed.html.golden}}</pre>
 
-The same test with a card the gateway declines:
+The same run with a card the gateway declines:
 
 <pre class="hkj-railway-diagram" role="img" aria-label="Placing an order with a card the gateway declines. Validate, find and price leave a Right on the success track. Pay moves to the failure track with a Left holding PaymentDeclined. Save and notify are skipped.">
 {{#include ../../../hkj-examples/src/test/resources/golden/effect-capstone-declined.html.golden}}</pre>
@@ -56,13 +60,13 @@ In words: the charge was refused, so nothing was saved and no one was told. The 
 | Line | Step | Where its shape was taught |
 |---|---|---|
 | `accepted` | validate | [ValidationPath](path_validation.md#joining-the-railway) |
-| `payable` | find | [Quickstart](quickstart.md#the-method) and [The Railway](effect_path_overview.md#via) |
-| `priced` | price | [VTaskPath](path_vtask.md#in-use) |
+| `payable` | find | [Quickstart](quickstart.md#the-method) for the chain, [VResultPath](path_vresult.md#in-use) for making it wait |
+| `priced` | price | [VTaskPath](path_vtask.md#in-use), and [The Railway](effect_path_overview.md#recover) for the courier's fallback |
 | `charged` | pay | [EitherPath](path_either.md#in-use) for the typed errors, [VResultPath](path_vresult.md#in-use) for the time limit |
 | `saved` | save | [Quickstart](quickstart.md#the-method) |
 | `notified` | notify | [this page](#notify) |
 
-Each of the first five is a shape from its page, brought onto a `VResultPath`. How each one is brought across is what this section adds.
+Each of the first five is a shape from its page. Find and pay were on a `VResultPath` already. Validate, price and save were not, and how each is brought across is what this section adds.
 
 ### validate {#validate}
 
@@ -72,13 +76,15 @@ Each of the first five is a shape from its page, brought onto a `VResultPath`. H
 
 `validate` is the ValidationPath page's method, unchanged, and it keeps every fault. `toEitherPath()` moves the list to a `Left`, and `mapError` wraps it in `Rejected`, one case of the service's own error. `Path.vresultEither` takes the `Either` that results, and puts it on a `VResultPath`.
 
+`map(NewOrder::customer)` keeps the checked customer and lets the lines go. The order on record already has its lines, and those are the ones priced. The request's lines are checked so that a customer who asks for something malformed is told, before anything is charged.
+
 ### find {#find}
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/capstone/OrderService.java:find}}
 ```
 
-The inside is the Quickstart's chain: `Path.maybe` for the repository's `Optional`, `toEitherPath` to name the missing order, and `via` for a rule. `Path.vresultDefer` wraps it, so the repository is not asked until the path is run. The rule refuses an order that has shipped, and one that has been paid for.
+The inside is the Quickstart's chain: `Path.maybe` for the repository's `Optional`, `toEitherPath` to name the missing order, and `via` for a rule. `Path.vresultDefer` wraps it, so the repository is not asked until the path is run. The rule is new: it refuses an order that has shipped, as the Quickstart's did, and also one that has been paid for.
 
 ### price {#price}
 
@@ -86,7 +92,7 @@ The inside is the Quickstart's chain: `Path.maybe` for the repository's `Optiona
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/capstone/OrderService.java:price}}
 ```
 
-This is the VTaskPath page's step. The rate service and the courier are asked at the same time, each with a time limit and a fallback. A `VTaskPath` has no typed error, so one more method brings it across:
+This is the VTaskPath page's step with both guards on both calls. There the rate had a fallback and the courier a time limit. Here each has both, and the courier's fallback is The Railway's standard charge. The two are still asked at the same time. A `VTaskPath` has no typed error, so one more method brings it across:
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/capstone/OrderService.java:handled}}
@@ -100,7 +106,7 @@ The price here is the goods plus the courier's quote. The earlier pages charged 
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/capstone/OrderService.java:pay}}
 ```
 
-This is the VResultPath page's `charge` as it stood: one attempt, a circuit breaker, and a time limit that lands as `PaymentUnavailable`.
+This is the VResultPath page's `charge`: one attempt, a circuit breaker, and a time limit that lands as `PaymentUnavailable`. One thing differs. That page charged the order's total, and this one charges the price the step before worked out, which is why `place` hands it `bound._3()`.
 
 ### save {#save}
 
@@ -108,7 +114,7 @@ This is the VResultPath page's `charge` as it stood: one attempt, a circuit brea
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/capstone/OrderService.java:save}}
 ```
 
-The repository's `save` returns the stored order, so `Either.right` is all the step needs. By this line the card has been charged. [What the method leaves to you](#what-it-leaves) says what that means for a save that fails.
+`paid` copies the order with the status `PAID`, as the Quickstart's did. The repository's `save` returns the stored order, so `Either.right` is all the step needs. By this line the card has been charged. [What the method leaves to you](#what-it-leaves) says what that means for a save that fails.
 
 ---
 
@@ -122,7 +128,7 @@ No earlier page taught notify, because its rule is new. The customer has paid by
 
 The call may throw and may hang, so it takes `withTimeout`, and then `handleError` gives `false` in place of either failure. The step always succeeds. What it carries is whether the customer was told, and `Placed` reports it as `notified`. A caller can send the notice again later without asking what went wrong.
 
-The notice goes to the address in the request, which is the one validate checked.
+The notice goes to the address in the request, which is the one validate checked, and `OrderServiceTest` holds that with a request whose address differs from the stored order's.
 
 `OrderServiceTest` takes the notifier down, and finds the order paid, stored and reported as not notified:
 
@@ -148,7 +154,34 @@ An `Either` says how the run ended. A caller also needs to know what the run did
 | `Left(Rejected)` | no | no | no | no |
 | `Left(NotFound)`, `Left(AlreadyShipped)`, `Left(AlreadyPaid)` | yes | no | no | no |
 | `Left(PaymentDeclined)` | yes | asked once, refused | no | no |
-| `Left(PaymentUnavailable)` | yes | asked once, answer unknown | no | no |
+| `Left(PaymentUnavailable)`, from the time limit | yes | asked once, answer unknown | no | no |
+| `Left(PaymentUnavailable)`, from an open circuit | yes | not asked | no | no |
+
+`PaymentUnavailable` has two sources, and the error does not say which. After a time limit the gateway may have taken the money. After an open circuit it was never asked:
+
+```java
+{{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/capstone/OrderServiceTest.java:open}}
+```
+
+A run can also throw. A gateway that throws, where it should have answered, is a fault and not a refusal: the run throws, and nothing is saved. `OrderServiceTest` holds that too.
+
+~~~admonish note title="`OrderError` so far"
+`NotFound`, `AlreadyShipped`, and `CheckoutError` with `PaymentDeclined` and `PaymentUnavailable`. This page adds two more cases to `CheckoutError`: `Rejected`, which carries a refused request's faults, and `AlreadyPaid`.
+~~~
+
+---
+
+## What the method leaves to you {#what-it-leaves}
+
+The method is short because it does not do three things, and a real service needs each of them:
+
+- **The check in find is not a lock.** Two calls for one order at the same moment can both find it `NEW`, and then both charge. An idempotency key sent with the charge is the usual remedy, since a gateway that takes one charges once for a key however often it is asked.
+- **No transaction spans the charge.** Find and save are two calls to the repository, with a call to another company between them. A save that throws leaves a charged card and an order that says `NEW`, and the run throws. `OrderServiceTest` holds that. The receipt's reference is what a reconciliation job would match on.
+- **One time limit serves four calls.** The rate service, the courier, the gateway and the notifier all take the same `limit`. A real service gives each its own.
+
+~~~admonish tip title="You can ship now"
+You have a whole service method on one typed railway, with a test for what each outcome has charged, saved and sent. Every line of it came from a page you have read. The rest of the chapter is for when a task sends you there.
+~~~
 
 ~~~admonish question title="Checkpoint: a request with three faults" id="check-capstone-refused"
 A request arrives with a blank name, an email address with no `@`, and a second line asking for none of an item. The order it names is new. Before you read on: how many faults does the caller get, and how many times is the repository searched?
@@ -167,25 +200,11 @@ The request is good and the order is new, but the gateway does not answer within
 ~~~
 
 ~~~admonish success title="Answer and why" collapsible=true id="check-capstone-stalled-answer"
-**A `Left` holding `PaymentUnavailable`, one charge, and an order still `NEW`.** The time limit puts its error on the typed track, so nothing is thrown, and save never runs. The gateway was asked once and may have taken the money. `PaymentUnavailable` therefore means "find out", not "nothing happened". Where this lives: [pay](#pay).
+**A `Left` holding `PaymentUnavailable`, one charge, and an order still `NEW`.** The time limit puts its error on the typed track, so nothing is thrown, and save never runs. The gateway was asked once and may have taken the money. A caller cannot tell this from an open circuit by the error alone, so it treats `PaymentUnavailable` as "find out", not as "nothing happened". Where this lives: [pay](#pay) and [What each outcome has done](#outcomes).
 
 ```java
 {{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/capstone/OrderServiceTest.java:stalled}}
 ```
-~~~
-
----
-
-## What the method leaves to you {#what-it-leaves}
-
-The method is short because it does not do three things, and a real service needs each of them:
-
-- **The check in find is not a lock.** Two calls for one order at the same moment both find it `NEW`, and both charge. An idempotency key sent with the charge is the usual remedy, since a gateway that takes one charges once for a key however often it is asked.
-- **No transaction spans the charge.** Find and save are two calls to the repository, with a call to another company between them. A save that throws leaves a charged card and an order that says `NEW`, and the run throws. `OrderServiceTest` holds that. The receipt's reference is what a reconciliation job would match on.
-- **One time limit serves four calls.** The rate service, the courier, the gateway and the notifier all take the same `limit`. A real service gives each its own.
-
-~~~admonish tip title="You can ship now"
-You have a whole service method on one typed railway, with a test for what each outcome has charged, saved and sent. Every line of it came from a page you have read. The rest of the chapter is for when a task sends you there.
 ~~~
 
 ~~~admonish info title="Hands-On Learning"

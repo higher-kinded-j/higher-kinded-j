@@ -111,6 +111,20 @@ class RailTraceTest {
   }
 
   @Test
+  @DisplayName("a step is expected only once")
+  void refusesAStepExpectedTwice() {
+    assertThatThrownBy(() -> RailTrace.start().expecting("find", "find"))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("already expects a step named find");
+
+    RailTrace trace = RailTrace.start().expecting("find");
+
+    assertThatThrownBy(() -> trace.expecting("find"))
+        .isInstanceOf(IllegalArgumentException.class)
+        .hasMessageContaining("already expects a step named find");
+  }
+
+  @Test
   @DisplayName("a step named ahead is still named only once")
   void refusesAStepExpectedAndThenNamedTwice() {
     RailTrace trace = RailTrace.start().expecting("find");

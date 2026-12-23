@@ -18,6 +18,7 @@ import java.io.UncheckedIOException;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.AbstractList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -25,6 +26,7 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.higherkindedj.example.book.effect.Courier;
 import org.higherkindedj.example.book.effect.JpaOrders;
 import org.higherkindedj.example.book.effect.Notifier;
@@ -38,6 +40,7 @@ import org.higherkindedj.example.book.effect.StubNotifier;
 import org.higherkindedj.example.book.effect.StubRates;
 import org.higherkindedj.example.book.effect.capstone.OrderService.Placed;
 import org.higherkindedj.example.book.effect.capstone.OrderService.Priced;
+import org.higherkindedj.example.book.effect.validation.ValidationPathBook.LineRequest;
 import org.higherkindedj.example.book.effect.validation.ValidationPathBook.OrderRequest;
 import org.higherkindedj.example.book.foundations.CheckoutError;
 import org.higherkindedj.example.book.foundations.OrderError;
@@ -68,11 +71,11 @@ class OrderServiceTest {
     Courier courier = StubCourier.quoting();
     PaymentGateway gateway = StubGateway.accepting();
     Notifier notifier = StubNotifier.sending();
+    CircuitBreaker breaker = CircuitBreaker.withDefaults();
     Duration limit = Duration.ofSeconds(5);
 
     OrderService service() {
-      return new OrderService(
-          orders, rates, courier, gateway, notifier, CircuitBreaker.withDefaults(), limit);
+      return new OrderService(orders, rates, courier, gateway, notifier, breaker, limit);
     }
 
     OrderService traced(RailTrace trace) {
@@ -126,7 +129,7 @@ class OrderServiceTest {
           desk.courier,
           desk.gateway,
           desk.notifier,
-          CircuitBreaker.withDefaults(),
+          desk.breaker,
           desk.limit);
       this.trace = trace.expecting("validate", "find", "price", "pay", "save", "notify");
     }
@@ -179,6 +182,7 @@ class OrderServiceTest {
     assertThatEither(desk.service().place(PLACED, good()).unsafeRun())
         .isRight()
         .hasRight(PLACED_ORDER);
+    assertThat(desk.orders.searches).hasValue(1);
     // The gateway took the price, goods and delivery, and the customer was sent its receipt
     BigDecimal price = new BigDecimal("43.50");
     assertThat(charges).containsExactly(new Charge(PLACED, price));
@@ -193,6 +197,7 @@ class OrderServiceTest {
   @Test
   @DisplayName("nothing is done until the path is run")
   void nothingHappensUntilRun() {
+    // ANCHOR: waits
     Desk desk = new Desk();
     StubGateway gateway = StubGateway.accepting();
     desk.gateway = gateway;
@@ -201,6 +206,33 @@ class OrderServiceTest {
 
     assertThat(desk.orders.searches).hasValue(0);
     assertThat(gateway.charges()).isZero();
+    // ANCHOR_END: waits
+  }
+
+  @Test
+  @DisplayName("the request has been checked by the time place returns")
+  void theRequestIsCheckedWhenPlaceIsCalled() {
+    AtomicInteger reads = new AtomicInteger();
+    List<LineRequest> counted =
+        new AbstractList<>() {
+          @Override
+          public LineRequest get(int index) {
+            reads.incrementAndGet();
+            return new LineRequest("LAMP", 1);
+          }
+
+          @Override
+          public int size() {
+            return 1;
+          }
+        };
+
+    VResultPath<OrderError, Placed> later =
+        new Desk().service().place(PLACED, new OrderRequest("Ada", "ada@example.com", counted));
+
+    // Read before any run method is called
+    assertThat(reads).hasPositiveValue();
+    assertThatEither(later.unsafeRun()).isRight();
   }
 
   @Test
@@ -219,6 +251,7 @@ class OrderServiceTest {
     assertThat(((CheckoutError.Rejected) refused.getLeft()).faults().toJavaList()).hasSize(3);
     assertThat(desk.orders.searches).hasValue(0);
     assertThat(gateway.charges()).isZero();
+    assertThat(desk.orders.saves).hasValue(0);
     assertThat(notifier.asked()).isZero();
     // ANCHOR_END: refused
   }
@@ -264,16 +297,19 @@ class OrderServiceTest {
   }
 
   @Test
-  @DisplayName("a declined charge leaves the order new, and tells no one")
+  @DisplayName("a declined charge was asked for once, leaves the order new, and tells no one")
   void aDeclinedChargeSavesNothing() {
     Desk desk = new Desk();
+    StubGateway declining = StubGateway.declining("insufficient_funds");
     StubNotifier notifier = StubNotifier.sending();
-    desk.gateway = StubGateway.declining("insufficient_funds");
+    desk.gateway = declining;
     desk.notifier = notifier;
 
     assertThatEither(desk.service().place(PLACED, good()).unsafeRun())
         .isLeft()
         .hasLeft(CheckoutError.paymentDeclined(PLACED, "insufficient_funds"));
+    assertThat(desk.orders.searches).hasValue(1);
+    assertThat(declining.charges()).isEqualTo(1);
     assertThat(desk.statusOf(PLACED)).isEqualTo(OrderStatus.NEW);
     assertThat(desk.orders.saves).hasValue(0);
     assertThat(notifier.asked()).isZero();
@@ -296,6 +332,7 @@ class OrderServiceTest {
 
       assertThatEither(outcome).isLeft().hasLeft(CheckoutError.paymentUnavailable(PLACED));
       // The gateway was asked once, and may have taken the money: the order is not saved as paid
+      assertThat(desk.orders.searches).hasValue(1);
       assertThat(stalled.charges()).isEqualTo(1);
       assertThat(desk.statusOf(PLACED)).isEqualTo(OrderStatus.NEW);
       assertThat(notifier.asked()).isZero();
@@ -437,6 +474,91 @@ class OrderServiceTest {
     assertThat(down.asked()).isEqualTo(1);
     assertThat(desk.statusOf(PLACED)).isEqualTo(OrderStatus.PAID);
     // ANCHOR_END: notice
+  }
+
+  @Test
+  @DisplayName("an open circuit is PaymentUnavailable too, and the gateway is not asked at all")
+  void anOpenCircuitChargesNothing() {
+    // ANCHOR: open
+    Desk desk = new Desk();
+    StubGateway gateway = StubGateway.accepting();
+    StubNotifier notifier = StubNotifier.sending();
+    desk.gateway = gateway;
+    desk.notifier = notifier;
+    desk.breaker.tripOpen();
+
+    Either<OrderError, Placed> outcome = desk.service().place(PLACED, good()).unsafeRun();
+
+    assertThatEither(outcome).isLeft().hasLeft(CheckoutError.paymentUnavailable(PLACED));
+    assertThat(gateway.charges()).isZero();
+    assertThat(desk.statusOf(PLACED)).isEqualTo(OrderStatus.NEW);
+    assertThat(notifier.asked()).isZero();
+    // ANCHOR_END: open
+  }
+
+  @Test
+  @DisplayName("the notice goes to the address in the request, not the one on the stored order")
+  void theNoticeGoesToTheRequestsAddress() {
+    Desk desk = new Desk();
+    AtomicReference<EmailAddress> told = new AtomicReference<>();
+    desk.notifier = (to, receipt) -> told.set(to);
+    OrderRequest request =
+        new OrderRequest("Ada", "ada.lovelace@example.org", List.of(new LineRequest("LAMP", 1)));
+
+    assertThatEither(desk.service().place(PLACED, request).unsafeRun()).isRight();
+
+    assertThat(told).hasValue(new EmailAddress("ada.lovelace@example.org"));
+  }
+
+  @Test
+  @DisplayName("a courier that does not answer in time leaves the standard delivery charge")
+  void aStalledCourierLeavesTheStandardCharge() {
+    CountDownLatch never = new CountDownLatch(1);
+    try {
+      Desk desk = new Desk();
+      desk.courier =
+          order -> {
+            awaitQuietly(never);
+            return new BigDecimal("3.50");
+          };
+      desk.limit = Duration.ofMillis(50);
+
+      Either<OrderError, Placed> outcome = desk.service().place(PLACED, good()).unsafeRun();
+
+      assertThat(outcome.getRight().amount()).isEqualTo(new BigDecimal("44.99"));
+    } finally {
+      never.countDown();
+    }
+  }
+
+  @Test
+  @DisplayName("a rate service that does not answer in time leaves the stored rate")
+  void aStalledRateServiceLeavesTheStoredRate() {
+    CountDownLatch never = new CountDownLatch(1);
+    try {
+      Desk desk = new Desk();
+      desk.rates =
+          () -> {
+            awaitQuietly(never);
+            return new BigDecimal("1.17");
+          };
+      desk.limit = Duration.ofMillis(50);
+
+      Either<OrderError, Placed> outcome = desk.service().place(PLACED, good()).unsafeRun();
+
+      assertThat(outcome.getRight().euros()).isEqualTo(new BigDecimal("50.03"));
+    } finally {
+      never.countDown();
+    }
+  }
+
+  private static void awaitQuietly(CountDownLatch latch) throws IOException {
+    try {
+      latch.await();
+    } catch (InterruptedException e) {
+      Thread.currentThread().interrupt();
+      throw new IOException("interrupted", e);
+    }
   }
 
   @Test
