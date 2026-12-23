@@ -1,6 +1,8 @@
-# The Railway
+<!-- description: The railway model behind every Effect Path: a value on a success track or a failure track, and the steps map, via and recover that keep it there or switch it. -->
 
-## _Effect Path Overview_
+# The Railway {#the-railway}
+
+_Effect Path Overview: one model for every Path, with a success track and a failure track._
 
 > *"There is no real direction here, neither lines of power nor cooperation.
 > Decisions are never really made; at best they manage to emerge, from a chaos
@@ -12,604 +14,263 @@ Pynchon was describing wartime bureaucracy, but he might as well have been
 code reviewing a poorly implemented service layer.
 
 ~~~admonish info title="What You'll Learn"
-- Why traditional Java error handling creates pyramids of nested chaos
-- The railway model: effects as tracks, errors as switching points
-- Creating Path types with factory methods
-- Transforming values with `map`, chaining with `via`, extracting with `run`
-- Debugging pipelines with `peek`
+- Read a chain of Path steps as a value travelling on one of two tracks
+- Say which steps run after a failure, and which are skipped
+- Choose `map`, `via` or `recover` for a step
+- Leave the railway with `run`, `fold` or `getOrElse`
 ~~~
 
 ~~~admonish tip title="Coming from imperative Java?"
 Start with [Coming from try/catch, Optional and CompletableFuture](migration_cookbook.md): side-by-side translations of `try/catch`, nullable lookups, `CompletableFuture`, and validation patterns you already know.
 ~~~
 
----
-
-## The Pyramid of Doom
-
-You've seen this shape before. You may have even written it, promising yourself to refactor it later:
-
-<!-- verify -->
-```java
-public class OrderService {
-    private final UserLookup userRepository = new UserLookup();
-    private final RequestValidator validator = new RequestValidator();
-    private final StockCheck inventoryService = new StockCheck();
-    private final CardPayments paymentService = new CardPayments();
-
-    public OrderResult processOrder(String userId, OrderRequest request) {
-        User user = userRepository.findById(userId);
-    if (user == null) {
-        return OrderResult.error("User not found");
-    }
-
-    try {
-        ValidationResult validation = validator.validate(request);
-        if (!validation.isValid()) {
-            return OrderResult.error(validation.getErrors().get(0));
-        }
-
-        InventoryCheck inventory = inventoryService.check(request.getItems());
-        if (!inventory.isAvailable()) {
-            return OrderResult.error("Items unavailable");
-        }
-
-        try {
-            PaymentResult payment = paymentService.charge(user, inventory.getTotal());
-            if (payment.isFailed()) {
-                return OrderResult.error(payment.getFailureReason());
-            }
-
-            return OrderResult.success(createOrder(user, request, payment));
-        } catch (PaymentException e) {
-            return OrderResult.error("Payment failed: " + e.getMessage());
-        }
-        } catch (ValidationException e) {
-            return OrderResult.error("Validation error: " + e.getMessage());
-        }
-    }
-
-    private Order createOrder(User user, OrderRequest request, PaymentResult payment) {
-        return new Order(payment.reference());
-    }
-}
-```
-
-Five levels of nesting. Three different error-handling idioms. The actual
-business logic, *create an order*, buried at the bottom like a punchline
-nobody can find. And this is a simple example. I've witnessed far worse in Production.
-
-The problem isn't any single technique. Null checks are sometimes appropriate.
-Exceptions have their place. The problem is that they don't *compose*. Each
-approach speaks its own dialect, demands its own syntax, follows its own rules
-for propagating failure. String enough of them together, and you get Pynchon's
-chaos: decisions that don't so much get made as reluctantly emerge.
-
----
-
-## The Railway Model
-
-<img src="../images/railway_junction.jpg" alt="A railway junction in Newcastle showing different paths" style="width: 100%;" />
-
-Functional programmers solved this problem decades ago with a simple model:
-the **railway**.
-
-<pre class="hkj-railway-diagram">
-                         <b>THE EFFECT RAILWAY</b>
-
-    <span class="hkj-rail-ok"><b>Success</b> ═══●═══●═══●═══●═══●═══════════════════▶  Result</span>
-    <span class="hkj-rail-ok">           │   │   │   │   │</span>
-    <span class="hkj-rail-ok">          map via map via run</span>
-                   │       │
-                   ╳       │         error occurs, switch tracks
-                   │       │
-    <span class="hkj-rail-err"><b>Failure</b>  ──────●───────┼───────────────────────▶  Error</span>
-    <span class="hkj-rail-err">               │       │</span>
-    <span class="hkj-rail-err">           mapError</span> <span class="hkj-rail-ok">recover</span>
-                           │
-                           ╳                         recovery, switch back
-</pre>
-
-Your data travels along the **success track**. Operations like `map` and `via`
-transform it as it goes. If something fails, the data switches to the
-**failure track** and subsequent operations are skipped, no explicit checks
-required, no nested conditionals. Recovery operations (`recover`, `recoverWith`)
-can switch the data back to the success track if you have a sensible fallback.
-
-This is what Path types implement. The railway is the model; Paths are the
-rolling stock.
-
-### Operators as Railway Switches
-
-Each Path operator has a specific role on the railway:
-
-| Operator | Railway Role | What Happens |
-|----------|-------------|-------------|
-| `map(fn)` | <span class="hkj-rail-ok">**Green track**</span> transform | Transforms data on the success track; failures pass through |
-| `mapError(fn)` | <span class="hkj-rail-err">**Red track**</span> transform | Transforms data on the error track; successes pass through |
-| `via(fn)` / `flatMap(fn)` | <span class="hkj-rail-ok">**Green**</span> → <span class="hkj-rail-err">**Red**</span> switch | Chains an operation that may divert success to failure |
-| `recover(fn)` | <span class="hkj-rail-err">**Red**</span> → <span class="hkj-rail-ok">**Green**</span> switch | Converts a failure back into a success value |
-| `recoverWith(fn)` | <span class="hkj-rail-err">**Red**</span> → <span class="hkj-rail-ok">**Green**</span> switch | Converts a failure into a new Path (which itself may fail) |
-| `orElse(supplier)` | Fallback junction | Tries an alternative path if the first failed |
-| `peek(fn)` | <span class="hkj-rail-ok">**Green track**</span> siding | Observes the success value without changing tracks |
-| `focus(lens)` | <span class="hkj-rail-ok">**Green track**</span> wormhole | Navigates into nested data without leaving the track |
-
-### Visualising Each Operator
-
-The table above gives you the vocabulary; these diagrams show you the geometry.
-Each one illustrates what happens to data on the success and failure tracks when
-the operator executes.
-
-#### map(fn)
-
-Transforms the value on the success track. Failures pass through untouched.
-
-<pre class="hkj-railway-diagram">
-    <span class="hkj-rail-ok"><b>Success</b> ═══●═══ map(fn) ═══●═══▶  transformed value</span>
-    <span class="hkj-rail-ok">           A              f(A)</span>
-
-    <span class="hkj-rail-err"><b>Failure</b> ═══●═══════════════●═══▶  unchanged error</span>
-    <span class="hkj-rail-err">           E               E          (skipped)</span>
-</pre>
-
-#### mapError(fn)
-
-The mirror of `map`: transforms the value on the failure track. Successes pass through untouched.
-
-<pre class="hkj-railway-diagram">
-    <span class="hkj-rail-ok"><b>Success</b> ═══●════════════════════●═══▶  unchanged value</span>
-    <span class="hkj-rail-ok">           A                    A          (skipped)</span>
-
-    <span class="hkj-rail-err"><b>Failure</b> ═══●═══ mapError(fn) ═══●═══▶  transformed error</span>
-    <span class="hkj-rail-err">           E                  f(E)</span>
-</pre>
-
-#### via(fn) / flatMap(fn)
-
-Chains an operation that may itself fail. The function receives the success value and returns
-a new Path; if that Path fails, the data switches to the failure track.
-
-<pre class="hkj-railway-diagram">
-    <span class="hkj-rail-ok"><b>Success</b> ═══●═══ via(fn) ═══●═══▶  continues on success</span>
-    <span class="hkj-rail-ok">           A           fn(A)</span>  ╲
-                                   ╲
-                                    <span class="hkj-rail-err">╲═══▶  diverts to failure (fn returned Left/Nothing)</span>
-
-    <span class="hkj-rail-err"><b>Failure</b> ═══●═══════════════●═══▶  unchanged error (skipped)</span>
-</pre>
-
-#### recover(fn)
-
-Switches from the failure track back to the success track by converting the error into a value.
-
-<pre class="hkj-railway-diagram">
-    <span class="hkj-rail-ok"><b>Success</b> ═══●═══════════════════●═══▶  unchanged value (skipped)</span>
-
-    <span class="hkj-rail-err"><b>Failure</b> ═══●═══ recover(fn) </span><span class="hkj-rail-ok">═══●═══▶  recovered value</span>
-    <span class="hkj-rail-err">           E             </span><span class="hkj-rail-ok">   fn(E)</span>
-</pre>
-
-#### recoverWith(fn)
-
-Like `recover`, but the function returns a new Path rather than a raw value. The recovery
-itself may fail, keeping the data on the failure track.
-
-<pre class="hkj-railway-diagram">
-    <span class="hkj-rail-ok"><b>Success</b> ═══●═══════════════════════●═══▶  unchanged value (skipped)</span>
-
-    <span class="hkj-rail-err"><b>Failure</b> ═══●═══ recoverWith(fn) </span><span class="hkj-rail-ok">═══●═══▶  recovered value</span>
-    <span class="hkj-rail-err">           E                fn(E)</span>  ╲
-                                        ╲
-                                         <span class="hkj-rail-err">╲═══▶  still failed (fn returned Left/Nothing)</span>
-</pre>
-
-#### orElse(supplier)
-
-A fallback junction: if the first path failed, try a completely different path.
-
-<pre class="hkj-railway-diagram">
-    <span class="hkj-rail-ok"><b>Success</b> ═══●══════════════════════════▶  original value</span>
-
-    <span class="hkj-rail-err"><b>Failure</b> ═══●═══ orElse(supplier)</span>
-    <span class="hkj-rail-err">           E         │</span>
-                         ▼
-              <span class="hkj-rail-ok">supplier.get() ═══●═══▶  alternative value</span>
-                                    ╲
-                                     <span class="hkj-rail-err">╲═══▶  alternative also failed</span>
-</pre>
-
-#### peek(fn)
-
-A siding: the function observes the success value but does not change it or the track.
-Commonly used for logging and debugging.
-
-<pre class="hkj-railway-diagram">
-    <span class="hkj-rail-ok"><b>Success</b> ═══●═══ peek(fn) ═══●═══▶  same value, same track</span>
-    <span class="hkj-rail-ok">           A      │         A</span>
-                      ▼
-                 <i>side effect</i>    (e.g. log, metric, debug)
-
-    <span class="hkj-rail-err"><b>Failure</b> ═══●════════════════●═══▶  unchanged error (skipped)</span>
-</pre>
-
-#### focus(lens)
-
-A wormhole into nested structure: the lens extracts a field from the success value,
-and the result stays on the same track. If the optic is an `AffinePath` and the
-field is absent, the data switches to the failure track.
-
-<pre class="hkj-railway-diagram">
-    <span class="hkj-rail-ok"><b>Success</b> ═══●═══ focus(lens) ═══●═══▶  focused field</span>
-    <span class="hkj-rail-ok">        Order              Address       (lens extracted nested value)</span>
-
-    <span class="hkj-rail-err"><b>Failure</b> ═══●═══════════════════●═══▶  unchanged error (skipped)</span>
-
-    <i>With AffinePath (optional field):</i>
-    <span class="hkj-rail-ok"><b>Success</b> ═══●═══ focus(affine) </span>
-    <span class="hkj-rail-ok">        Order</span>         ╲
-                           ╲  field absent
-                            <span class="hkj-rail-err">╲═══▶  Left(providedError) / Nothing</span>
-</pre>
-
----
-
-## The Same Logic, Flattened
-
-Here's that order processing code rewritten with Effect Paths:
-
-<!-- verify -->
-```java
-public EitherPath<OrderError, Order> processOrder(String userId, OrderRequest request) {
-    return Path.maybe(userRepository.findById(userId))
-        .<OrderError>toEitherPath(new OrderError.UserNotFound(userId))
-        .via(user -> Path.either(validator.validate(request))
-            .<OrderError>mapError(OrderError.ValidationFailed::new)
-            .via(validated -> Path.either(inventoryService.check(request.getItems()))
-                .mapError(OrderError.InventoryError::new))
-            .via(inventory -> Path.tryOf(() -> paymentService.charge(user, inventory.getTotal()))
-                .toEitherPath(OrderError.PaymentFailed::new))
-            .via(payment -> Path.right(createOrder(user, request, payment))));
-}
-```
-
-The pyramid has gone. Each step follows the same pattern: transform or chain,
-handle errors consistently, let failures propagate automatically. The business
-logic reads top-to-bottom instead of outside-in. The later steps sit one level in,
-inside the lookup's `via`, so `user` is in scope for the payment and the order. The
-`.<OrderError>` before `mapError` types that inner chain on `OrderError`, so a later
-step can fail with another variant; see
-[A chain typed on one variant](compiler_errors.md#a-chain-typed-on-one-variant).
-
-For longer pipelines where later steps need results from earlier ones (not just
-the immediately preceding step), [`ForPath`](forpath_comprehension.md)
-comprehensions provide an even flatter syntax with all intermediate values
-accessible by position.
-
-This isn't magic. The underlying complexity hasn't vanished; you still need
-to handle the same failure cases. But the *accidental* complexity (the
-pyramids, the repeated null checks, the catch blocks that just wrap and
-rethrow) are gone. What remains is the essential shape of your logic.
-
----
-
-## Path Types at a Glance
-
-The seven **core path types**: the everyday API for almost every workflow:
-
-| Path Type | Underlying Effect | When to Reach for It |
-|-----------|-------------------|----------------------|
-| `MaybePath<A>` | `Maybe<A>` | Absence is normal, not an error |
-| `EitherPath<E, A>` | `Either<E, A>` | Errors carry typed information |
-| `TryPath<A>` | `Try<A>` | Wrapping code that throws exceptions |
-| `ValidationPath<E, A>` | `Validated<E, A>` | Collecting *all* errors, not just the first |
-| `IOPath<A>` | `IO<A>` | Side effects you want to defer |
-| `VTaskPath<A>` | `VTask<A>` | Virtual-thread concurrency for I/O-bound work |
-| [`VResultPath<E, A>`](path_vresult.md) | `VTask<Either<E, A>>` | Async work with a typed domain error |
-
-Seven additional path types (`IdPath`, `OptionalPath`, `GenericPath`,
-`TrampolinePath`, `FreePath`, `FreeApPath`, `VStreamPath`) cover stack-safe
-recursion, free-monad DSLs, and lazy streaming. `FreePath`, `FreeApPath` and
-`VStreamPath` have pages of their own; `OptionalPath` is with MaybePath,
-`GenericPath` with `@PathSource`, and `IdPath` and `TrampolinePath` are on their
-Foundations pages. See [Path Types Overview](path_types.md) for the
-full decision tree.
-
-Each Path type wraps its underlying effect and provides:
-- `map(f)` - Transform the success value
-- `via(f)` - Chain to another Path (monadic bind)
-- `run()` - Extract the underlying effect
-- Type-specific operations for recovery, error transformation, and more
-
----
-
-## Creating Paths
-
-The `Path` class provides factory methods for all Path types. A small sampler:
-
-<!-- verify -->
-```java
-// MaybePath: optional values
-MaybePath<String> greeting = Path.just("Hello");
-MaybePath<String> empty = Path.nothing();
-MaybePath<User> user = Path.maybe(repository.findById(id));
-
-// EitherPath: typed errors
-EitherPath<String, Integer> success = Path.right(42);
-EitherPath<String, Integer> failure = Path.left("Something went wrong");
-
-// TryPath: exception handling
-TryPath<Config> config = Path.tryOf(() -> loadConfig());
-
-// IOPath: deferred side effects
-IOPath<Instant> timestamp = Path.io(Instant::now);
-```
-
-For a checked exception, use [`Path.ioCallable`](path_io.md#creation). A call such as `Files.readString` stays deferred. `Path.vtask` also accepts a `Callable`. Use `Try.attempt` when you want to run the call immediately.
-
----
-
-## Transforming with `map`
-
-All Path types support `map` for transforming the success value:
-
-<!-- verify -->
-```java
-MaybePath<String> greeting = Path.just("hello");
-MaybePath<String> upper = greeting.map(String::toUpperCase);
-// → Just("HELLO")
-
-MaybePath<String> empty = Path.nothing();
-MaybePath<String> stillEmpty = empty.map(String::toUpperCase);
-// → Nothing (map doesn't run on empty paths)
-```
-
-The function inside `map` only executes if the Path is on the success track.
-Failures pass through unchanged. No defensive checks required.
-
----
-
-## Chaining with `via`
-
-The `via` method chains computations where each step depends on the previous
-result:
-
-<!-- verify -->
-```java
-EitherPath<AppError, Invoice> invoice =
-    Path.either(findUser(userId))
-        .via(user -> Path.either(getCart(user)))
-        .via(cart -> Path.either(calculateTotal(cart)))
-        .via(total -> Path.either(createInvoice(total)));
-```
-
-Each `via` receives the success value and returns a new Path. If any step
-fails, subsequent steps are skipped; the failure propagates to the end.
-
-The name `via` mirrors the Focus DSL from the optics chapters. Where FocusPath
-uses `via` to navigate through lenses, EffectPath uses `via` to navigate through
-effects. Different territory, same verb.
-
----
-
-## Extracting Results
-
-Eventually you need to leave the railway and extract a result:
-
-<!-- verify -->
-```java
-// MaybePath
-Maybe<String> maybe = maybePathOfString.run();
-String value = maybePathOfString.getOrElse("default");
-String computed = maybePathOfString.getOrElseGet(() -> expensiveDefault());
-
-// EitherPath
-Either<AppError, User> either = eitherPath.run();
-String result = either.fold(
-    error -> "Failed: " + error,
-    user -> "Found: " + user.name()
-);
-
-// IOPath: actually runs the effect
-String content = ioPath.unsafeRun();      // may throw
-Try<String> safe = ioPath.runSafe();      // captures exceptions
-```
-
----
-
-## Debugging with `peek`
-
-When a pipeline misbehaves, `peek` lets you observe values mid-flow without
-disrupting the computation:
-
-<!-- verify -->
-```java
-EitherPath<AppError, User> result =
-    Path.either(validateInput(input))
-        .peek(valid -> log.debug("Input validated: {}", valid))
-        .via(valid -> Path.either(createUser(valid)))
-        .peek(user -> log.info("User created: {}", user.getId()));
-```
-
-For failure paths, `peek` only executes on success. Failures pass through
-silently, which is usually what you want when debugging the happy path.
-
----
-
-## Structural Navigation with `focus`
-
-Effect paths integrate with the Focus DSL, enabling structural navigation within effect contexts.
-Where `map` transforms values and `via` chains effects, `focus` drills into nested structures
-using optics.
-
-```
-                         FOCUS WITHIN EFFECTS
-
-    EitherPath<Error, User>
-            │
-            │  focus(namePath)         ← optic navigation
-            ▼
-    EitherPath<Error, String>
-            │
-            │  map(String::toUpperCase)  ← value transformation
-            ▼
-    EitherPath<Error, String>
-            │
-            │  via(validateName)         ← effect chaining
-            ▼
-    EitherPath<Error, ValidName>
-```
-
-### Basic Usage
-
-<!-- verify -->
-```java
-// Given a FocusPath from the optics domain
-FocusPath<User, String> namePath = UserFocus.name();
-
-// Apply within an effect
-EitherPath<AppError, User> userResult = fetchUser(userId);
-EitherPath<AppError, String> nameResult = userResult.focus(namePath);
-```
-
-The focus preserves the effect's semantics: if `userResult` is `Left`, `nameResult` is also `Left`.
-Only `Right` values are navigated.
-
-### Handling Optional Focus
-
-When using `AffinePath` (for optional fields), provide an error for the absent case:
-
-<!-- verify -->
-```java
-// AffinePath for Optional<String> email
-AffinePath<User, String> emailPath = UserFocus.email();
-EitherPath<AppError, User> userResult = fetchUser(userId);
-
-// Must provide error if email is absent
-EitherPath<AppError, String> emailResult =
-    userResult.focus(emailPath, new AppError("Email not configured"));
-```
-
-| FocusPath | AffinePath |
-|-----------|------------|
-| Always succeeds (value guaranteed) | May fail (value optional) |
-| `focus(path)` | `focus(path, errorIfAbsent)` |
-
-### Effect-Specific Behaviour
-
-Each effect type handles absent focuses differently:
-
-| Effect | FocusPath Result | AffinePath Absent Result |
-|--------|------------------|--------------------------|
-| `MaybePath` | `Just(focused)` | `Nothing` |
-| `EitherPath` | `Right(focused)` | `Left(providedError)` |
-| `TryPath` | `Success(focused)` | `Failure(providedException)` |
-| `IOPath` | `IO(focused)` | `IO(throw exception)` |
-| `ValidationPath` | `Valid(focused)` | `Invalid(providedError)` |
-
-### Chaining Focus with Effects
-
-Focus composes naturally with other path operations:
-
-<!-- verify -->
-```java
-// Complex pipeline: fetch → navigate → validate → transform
-EitherPath<AppError, String> result =
-    fetchUser(userId)                              // → EitherPath<AppError, User>
-        .focus(UserFocus.address())                // → EitherPath<AppError, Address>
-        .focus(AddressFocus.postcode())            // → EitherPath<AppError, String>
-        .via(code -> validatePostcode(code))       // → EitherPath<AppError, ValidPostcode>
-        .map(ValidPostcode::formatted);            // → EitherPath<AppError, String>
-```
-
-### When to Use focus vs via
-
-| Operation | Use When |
-|-----------|----------|
-| `focus(path)` | Extracting nested fields with optics |
-| `via(f)` | Chaining to another effect computation |
-| `map(f)` | Transforming the value without changing effect type |
-
-<!-- verify -->
-```java
-// focus: structural navigation (optics)
-EitherPath<AppError, String> name = userPath.focus(UserFocus.name());
-
-// via: effect sequencing (monadic bind)
-EitherPath<AppError, User> validated = userPath.via(user -> Path.either(findUser(user.name())));
-
-// map: value transformation (functor)
-EitherPath<AppError, String> shouted = name.map(value -> value.toUpperCase());
-```
-
-~~~admonish tip title="See Also"
-- [Focus DSL](../optics/focus_dsl.md) - Complete guide to Focus paths and navigation
-- [Effects with Optics](focus_integration.md) - Complete bridging guide
-- [Capability Interfaces](capabilities.md) - Type class foundations
+~~~admonish example title="See Example Code"
+**The code on this page is [RailwayBook.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/book/effect/railway/RailwayBook.java) and its [RailwayBookTest.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/test/java/org/higherkindedj/example/book/effect/railway/RailwayBookTest.java)** - the page includes them directly, so they are compiled and tested with the library.
 ~~~
 
 ---
 
-## Getting Back to Standard Java
+## The pyramid of doom {#the-pyramid-of-doom}
 
-You are never locked in. Most Paths unwrap with `.run()` to the type they wrap. On a Path that already holds its value, such as `MaybePath`, `EitherPath` or `TryPath`, that type holds the result, and `.fold()` gives you full control over both tracks, with the failure function first:
+You have seen this shape before. An order service works out a `Bill` for an order: what its goods cost, and the courier's charge for delivering them. The order may not exist, an order that has shipped has no bill left to make, and the courier may not answer:
 
-<!-- verify -->
 ```java
-// Extract the underlying type
-Maybe<User> maybe = maybePath.run();
-Either<AppError, User> either = eitherPath.run();
-Try<Config> tried = tryPath.run();
-
-// Convert to java.util.Optional
-Optional<User> opt = maybePath.run().toOptional();
-
-// Extract with a default
-User user = eitherPath.getOrElse(User.anonymous());
-
-// Handle both tracks explicitly
-String message = eitherPath.run().fold(
-    error -> "Failed: " + error.message(),
-    found -> "Found: " + found.name()
-);
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/railway/RailwayBook.java:before}}
 ```
 
-On a deferred Path, such as `IOPath` or `VTaskPath`, `.run()` returns the `IO` or `VTask` without running it. `.unsafeRun()` executes it, and `.runSafe()` captures exceptions as `Try`:
+It is three levels deep, and it deals with a failure in three ways. A missing order is a `null`, a shipped one is an exception, and a silent courier is a catch block that carries on with a standard charge. Guard clauses would flatten the nesting, but the signature would still mention neither the `null` nor the exception, so a caller learns them by reading the body.
 
-<!-- verify -->
-```java
-String content = ioPath.unsafeRun();    // execute, may throw
-Try<String> safe = ioPath.runSafe();    // execute, exceptions captured
-```
+No one technique is the problem. A null check is sometimes right, and exceptions have their place. The problem is that they do not *compose*. Each has its own syntax and its own rule for passing a failure on, and every caller has to deal with the `null` and the exception again.
 
 ---
 
-## Summary
+## The same logic, flattened {#the-same-logic-flattened}
 
-| Operation | What It Does | Railway Metaphor |
-|-----------|--------------|------------------|
-| `Path.just(x)`, `Path.right(x)`, etc. | Create a Path on the success track | Board the train |
-| `map(f)` | Transform the value, stay on same track | Redecorate your carriage |
-| `via(f)` | Chain to a new Path | Transfer to connecting service |
-| `recover(f)` | Switch from failure to success track | Emergency rescue |
-| `mapError(f)` | Transform the error, stay on failure track | Relabel the delay announcement |
-| `run()`, `unsafeRun()` | Exit the railway: `run()` unwraps the result, `unsafeRun()` runs a deferred Path | Arrive at destination |
+Here is the same bill as one chain. The rest of the page says how to read it:
 
-Continue to [Coming from try/catch, Optional and CompletableFuture](migration_cookbook.md) for side-by-side
-translations from imperative Java to Effect Path. The capability hierarchy
-that powers `via`, `recover`, `mapError` and the rest is documented in
-[Capability Interfaces](capabilities.md), the first page of [Look It Up](look_it_up.md).
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/railway/RailwayBook.java:after}}
+```
+
+The pyramid has gone, and so have the three ways of failing. The signature now says what a caller can get: a `Bill`, or an `OrderError`. The steps read top to bottom, and none of them checks the one before it.
+
+Each step is an ordinary method that returns a Path or a plain value:
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/railway/RailwayBook.java:steps}}
+```
+
+- `find` is the Quickstart's first two lines: the repository's `Optional` becomes an `EitherPath`, with `NotFound` as the error for an empty search.
+- `requireNotShipped` is the Quickstart's rule.
+- `quote` asks the courier, whose call throws an `IOException` when it cannot be reached. `Try.attempt` holds whatever the call throws, so the answer is a `TryPath`: a charge, or the exception.
+- `delivery` takes the charge out of that `TryPath` with `getOrElse`, with the standard charge standing in for a failed quote. It returns a plain number, which is why the chain's last step is a `map`: that step has no error of its own to report.
+
+Four runs show both tracks, where `courier` quotes 3.50 and `down` is a courier that cannot be reached:
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/railway/RailwayBook.java:outcomes}}
+```
+
+A test draws the steps of the third run, each with the track its value left on:
+
+<pre class="hkj-railway-diagram" role="img" aria-label="The bill for an id that no order has. Find moves to the failure track with a Left holding NotFound. requireNotShipped is skipped, and so is the bill step.">
+{{#include ../../../hkj-examples/src/test/resources/golden/effect-railway-missing.html.golden}}</pre>
+
+In words: the search found nothing, so neither the rule nor the courier was asked anything. A test counts the courier's calls for a missing order and for a shipped one:
+
+```java
+{{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/railway/RailwayBookTest.java:skipped}}
+```
+
+Each step in this chain is handed only what the step before it returned. That is enough here, because the last step needs the order and nothing else. When a step needs the results of two or three earlier steps, a chain has to nest one `via` inside another to keep them in scope. [ForPath](forpath_comprehension.md) gives each result a name, so the steps stay flat.
+
+---
+
+## The railway model {#the-railway-model}
+
+<img src="../images/railway_junction.jpg" alt="A railway junction in Newcastle showing different paths" style="width: 100%;" />
+
+The chain works because of one model, the **railway**:
+
+<pre class="hkj-railway-diagram" role="img" aria-label="Two parallel tracks. A value travels the success track through map, via and map to leave as a value. At via a branch drops to the failure track, where an error travels on past the later steps. At recover a branch climbs from the failure track back to the success track; an error that meets no recover leaves as an error.">
+<span class="hkj-rail-ok"><b>Success</b> ═●═════●═════●═══════●═▶ value</span>
+<span class="hkj-rail-ok">        map   via   map</span>     ╱
+                ╲          ╱ <span class="hkj-rail-ok">recover</span>
+<span class="hkj-rail-err"><b>Failure</b> ─────────●────────●────▶ error</span>
+</pre>
+
+A value travels along the **success track**, and each step changes it as it passes. When a step fails, the value's place is taken by an error on the **failure track**, and the steps after it are skipped, with no check written anywhere. A recovery step can put a value back on the success track.
+
+The Paths that hold a finished result name the two tracks in their own way:
+
+| Path | Success track | Failure track |
+|---|---|---|
+| `MaybePath<A>` | `Just(a)` | `Nothing` |
+| `EitherPath<E, A>` | `Right(a)` | `Left(e)`, your own error type |
+| `TryPath<A>` | `Success(a)` | `Failure(thrown)` |
+
+The other Paths follow the same model, and each one's page says what it adds.
+
+---
+
+## The three moves {#visualising-each-operator}
+
+Three operators do most of the work on a railway. Each is drawn here, beside the bill's own steps.
+
+### map: stay on the track {#map}
+
+`map` changes the value on the success track. On the failure track there is no value to change, so the function is not called and the error passes through.
+
+<pre class="hkj-railway-diagram" role="img" aria-label="map on both tracks. On the success track the value A passes through map and leaves as f of A. On the failure track the error E passes map unchanged, and the function is not called.">
+<span class="hkj-rail-ok"><b>Success</b> ═●═══ map(f) ═══●═▶ changed</span>
+<span class="hkj-rail-ok">         A              f(A)</span>
+
+<span class="hkj-rail-err"><b>Failure</b> ─●──────────────●─▶ skipped</span>
+<span class="hkj-rail-err">         E              E</span>
+</pre>
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/railway/RailwayBook.java:map}}
+```
+
+### via: a step that may switch {#via}
+
+`via` is for a step that can fail by itself. Its function is given the success value and returns a new Path. If that Path is a failure, the value leaves the success track here. On the failure track, `via` is skipped as `map` is.
+
+<pre class="hkj-railway-diagram" role="img" aria-label="via on both tracks. On the success track the value A enters via, and the step either keeps it on the success track or drops it to the failure track with the step's own error. On the failure track an earlier error E passes via unchanged, and the step is not called.">
+<span class="hkj-rail-ok"><b>Success</b> ═●══ via(f) ══●═▶ f gave a success</span>
+<span class="hkj-rail-ok">         A</span>       ╲
+                  <span class="hkj-rail-err">╲─────▶ f gave a failure</span>
+
+<span class="hkj-rail-err"><b>Failure</b> ─●────────────●─▶ skipped</span>
+<span class="hkj-rail-err">         E            E</span>
+</pre>
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/railway/RailwayBook.java:via}}
+```
+
+Use `map` when the function returns a plain value, and `via` when it returns a Path.
+
+### recover: back to the success track {#recover}
+
+`recover` is the switch the other way. Its function is given the error and returns a value, which goes on the success track. A success passes through, and the function is not called.
+
+<pre class="hkj-railway-diagram" role="img" aria-label="recover on both tracks. On the success track the value A passes recover unchanged, and the function is not called. On the failure track the error E enters recover and leaves on the success track as f of E.">
+<span class="hkj-rail-ok"><b>Success</b> ═●═══════════════●═▶ skipped</span>
+<span class="hkj-rail-ok">         A               A</span>
+
+<span class="hkj-rail-err"><b>Failure</b> ─●── recover(f) </span><span class="hkj-rail-ok">═●═▶ recovered</span>
+<span class="hkj-rail-err">         E</span>               <span class="hkj-rail-ok">f(E)</span>
+</pre>
+
+The courier's quote shows it: when the courier cannot be reached, there is still a delivery charge. Here `order` is an order that can be billed, `courier` quotes 3.50 and `down` cannot be reached:
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/railway/RailwayBook.java:recover}}
+```
+
+`recoverWith` and `orElse` make the same switch with another Path in place of the value, so the second attempt may fail too. [EitherPath](path_either.md#error-handling) shows all three side by side.
+
+### Operators as railway switches {#operators-as-railway-switches}
+
+Those three and their neighbours, each with its one job:
+
+| Operator | Railway role | What happens |
+|----------|-------------|-------------|
+| `map(fn)` | <span class="hkj-rail-ok">**Success track**</span> change | Changes the value on the success track; a failure passes through |
+| `mapError(fn)` | <span class="hkj-rail-err">**Failure track**</span> change | Changes the error on the failure track; a success passes through |
+| `via(fn)` / `flatMap(fn)` | <span class="hkj-rail-ok">**Success**</span> → <span class="hkj-rail-err">**Failure**</span> switch | Runs a step that may itself fail |
+| `recover(fn)` | <span class="hkj-rail-err">**Failure**</span> → <span class="hkj-rail-ok">**Success**</span> switch | Puts a value in place of the error |
+| `recoverWith(fn)` | <span class="hkj-rail-err">**Failure**</span> → <span class="hkj-rail-ok">**Success**</span> switch | Puts another Path in place of the error, which may fail in its turn |
+| `orElse(supplier)` | Second line | Tries another Path when the first failed, without reading the error |
+| `peek(fn)` | <span class="hkj-rail-ok">**Success track**</span> siding | Looks at the value and changes nothing |
+
+`MaybePath`, `EitherPath` and `TryPath` have every row. A Path that waits to be run names the recovery switches differently: on `IOPath` and `VTaskPath` they are `handleError` and `handleErrorWith`. [Capability Interfaces](capabilities.md) says which Path has which.
+
+One more operator, `focus`, steps into a field of the value with an optic; [Effects with Optics](focus_integration.md#direction-2-effects--optics) covers it.
+
+---
+
+## Watching a value pass {#debugging-with-peek}
+
+`peek` runs a function on the success value and passes the value on unchanged, which makes it the place for a log line while a chain is being debugged:
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/railway/RailwayBook.java:peek}}
+```
+
+`peek` is not called on the failure track. `EitherPath` has `peekLeft` for the error.
+
+---
+
+## Leaving the railway {#leaving-the-railway}
+
+You are never locked in. `MaybePath`, `EitherPath` and `TryPath` each hand back a plain Java value:
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/railway/RailwayBook.java:leaving}}
+```
+
+`recover` and `getOrElse` both supply a fallback, and differ in what they return. `recover` gives a Path, for a method that goes on chaining or returns the Path to its caller. `getOrElse` gives the value, and the railway ends there.
+
+Those three Paths run each step as its line is reached, so the result is ready when you ask. `IOPath`, `VTaskPath` and `VResultPath` only describe their steps, and wait to be run. On `IOPath` and `VTaskPath`, `run()` hands back the `IO` or `VTask` without running it; `unsafeRun()` runs it and may throw; `runSafe()` runs it and holds a throw as a `Failure`:
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/railway/RailwayBook.java:deferred}}
+```
+
+The courier is asked once for each call of a run method:
+
+```java
+{{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/railway/RailwayBookTest.java:waits}}
+```
+
+[When Does It Run, and Where?](path_types.md#when-does-it-run) has the table for every Path, with a test for each row.
+
+~~~admonish tip title="You can ship now"
+This is the whole model: a value on one of two tracks, `map` and `via` to move it along, `recover` to bring it back, and `run`, `fold` or `getOrElse` to leave. Every Path in this chapter is read this way. The pages that follow say what each one adds, and where one names a switch differently.
+~~~
+
+~~~admonish question title="Checkpoint: handling before recover" id="check-railway-recover-order"
+The courier cannot be reached. A colleague adds a handling charge of 2.00 to the quote, and then recovers with the standard charge of 4.99:
+
+`quote(down, order).map(charge -> charge.add(HANDLING)).recover(thrown -> STANDARD_DELIVERY)`
+
+What does `run()` give?
+~~~
+
+~~~admonish success title="Answer and why" collapsible=true id="check-railway-recover-order-answer"
+**`Success(4.99)`, with no handling charge.** The quote failed, so the value was on the failure track when it reached `map`, and `map` was skipped. `recover` then put 4.99 on the success track, and nothing after it adds to it. A step acts only on what reaches it: put `map` after `recover` and the result is 6.99. `RailwayBookTest` holds both. Where this lives: [recover](#recover).
+~~~
+
+~~~admonish question title="Checkpoint: recover or getOrElse?" id="check-railway-recover-or-getorelse"
+A colleague wants the delivery charge as a number, and writes:
+
+`BigDecimal delivery = quote(courier, order).recover(thrown -> STANDARD_DELIVERY);`
+
+Does it compile?
+~~~
+
+~~~admonish success title="Answer and why" collapsible=true id="check-railway-recover-or-getorelse-answer"
+**No.** `recover` stays on the railway: it gives a `TryPath<BigDecimal>` that is always a success, and javac reports "incompatible types" where a `BigDecimal` is wanted. `getOrElse(STANDARD_DELIVERY)` is the step that leaves with the value. Where this lives: [Leaving the railway](#leaving-the-railway).
+
+<!-- verify:rejects "incompatible types" -->
+```java
+BigDecimal delivery = quote(courier, order).recover(thrown -> STANDARD_DELIVERY);
+```
+~~~
 
 ~~~admonish tip title="See Also"
-- [Applicative, Selective or Monad?](../functional/abstraction_levels.md) - When to use Applicative vs Selective vs Monad
-- [Monad](../functional/monad.md) - The type class powering `via` and `flatMap`
-- [Functor](../functional/functor.md) - The type class powering `map`
-- [IO Monad](../monads/io_monad.md) - The underlying type for `IOPath`
-- [Free Applicative](../monads/free_applicative.md) - Building analysable programs
+- [EitherPath](path_either.md): the Path the bill returns, in full
+- [Path Types Overview](path_types.md#creating-paths): the factory methods for each Path, and which Path fits a problem
+- [ForPath](forpath_comprehension.md): the flat form for steps that need more than one earlier result
+- [Capability Interfaces](capabilities.md): which Paths have `via`, `recover` and `mapError`, and why
 ~~~
 
 ~~~admonish tip title="Further Reading"
 - **Scott Wlaschin**: [Railway Oriented Programming: error handling in functional languages](https://vimeo.com/97344498) - video
-- **Scott Wlaschin**: [Railway Oriented Programming: error handling in functional languages](https://www.slideshare.net/slideshow/railway-oriented-programming/32242318#1) - slides)
+- **Scott Wlaschin**: [Railway Oriented Programming: error handling in functional languages](https://www.slideshare.net/slideshow/railway-oriented-programming/32242318#1) - slides
 ~~~
 
 ---
