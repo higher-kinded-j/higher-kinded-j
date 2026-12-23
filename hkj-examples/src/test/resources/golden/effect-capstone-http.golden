@@ -1,0 +1,47 @@
+POST /orders/00000000-0000-0000-0000-000000000001/placement
+{"name":" ","email":"ada.example.com",
+ "lines":[{"sku":"LAMP","quantity":1},{"sku":"DESK","quantity":0}]}
+
+HTTP 422
+{
+  "success" : false,
+  "error" : {
+    "orderId" : "00000000-0000-0000-0000-000000000001",
+    "faults" : [ {
+      "path" : [ "name" ],
+      "message" : "is required"
+    }, {
+      "path" : [ "email" ],
+      "message" : "is not an email address"
+    }, {
+      "path" : [ "lines", "1", "quantity" ],
+      "message" : "must be at least 1"
+    } ]
+  }
+}
+
+POST /orders/00000000-0000-0000-0000-000000000001/placement
+{"name":"Ada","email":"ada@example.com",
+ "lines":[{"sku":"LAMP","quantity":1}]}
+
+HTTP 200
+{
+  "orderId" : "00000000-0000-0000-0000-000000000001",
+  "customer" : "Ada",
+  "amount" : 43.50,
+  "euros" : 50.90,
+  "reference" : "ch_00000000",
+  "notified" : true
+}
+
+POST /orders/00000000-0000-0000-0000-000000000001/placement
+{"name":"Ada","email":"ada@example.com",
+ "lines":[{"sku":"LAMP","quantity":1}]}
+
+HTTP 409
+{
+  "success" : false,
+  "error" : {
+    "orderId" : "00000000-0000-0000-0000-000000000001"
+  }
+}
