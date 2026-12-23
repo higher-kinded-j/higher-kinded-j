@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import javax.annotation.processing.AbstractProcessor;
 import javax.annotation.processing.ProcessingEnvironment;
 import javax.annotation.processing.Processor;
@@ -205,7 +206,7 @@ public class TraversalProcessor extends AbstractProcessor {
               + "."
               + field
               + "'";
-      if (NullableAnnotations.hasNullableAnnotation(edge)) {
+      if (declaresNullableList(edge)) {
         Diagnostics.note(
             processingEnv.getMessager(),
             edge,
@@ -213,6 +214,14 @@ public class TraversalProcessor extends AbstractProcessor {
             what,
             "The list may be null",
             "Use a non-null List and represent leaves with an empty list");
+      } else if (declaresNullableNodes(edge)) {
+        Diagnostics.note(
+            processingEnv.getMessager(),
+            edge,
+            TAG,
+            what,
+            "The list may hold a null node",
+            "Use a List of non-null nodes");
       } else if (!available) {
         Diagnostics.note(
             processingEnv.getMessager(),
@@ -248,6 +257,27 @@ public class TraversalProcessor extends AbstractProcessor {
         && held.getTypeArguments().stream()
             .anyMatch(argument -> record.equals(types.asElement(argument)))
         && types.isSameType(held, types.getDeclaredType(list, record.asType()));
+  }
+
+  /**
+   * Whether a component declares the list itself nullable, on the component or on its accessor, by
+   * any annotation that reads so: a check that withholds a factory gives the benefit of the doubt.
+   */
+  private static boolean declaresNullableList(RecordComponentElement component) {
+    return NullableAnnotations.declaresNullable(component)
+        || NullableAnnotations.declaresNullable(component.getAccessor());
+  }
+
+  /**
+   * Whether a {@code List} component declares its nodes nullable, which no tree walk takes, on the
+   * component or on its accessor. The accessor may return another type, with no nodes to read:
+   * javac checks an explicit one after processing, and a class file can name a bridge method in its
+   * place, which hides the nodes an explicit accessor declares.
+   */
+  private static boolean declaresNullableNodes(RecordComponentElement component) {
+    return Stream.of(component.asType(), component.getAccessor().getReturnType())
+        .flatMap(NullableAnnotations::inside)
+        .anyMatch(NullableAnnotations::declaresNullable);
   }
 
   private MethodSpec treeTraversal(
