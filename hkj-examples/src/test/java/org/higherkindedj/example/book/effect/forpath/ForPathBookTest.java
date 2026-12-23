@@ -184,11 +184,11 @@ class ForPathBookTest {
   @DisplayName("a rate service that fails cancels the courier's call, and the quote fails with it")
   void aFailedPathCancelsTheOther() {
     // ANCHOR: cancels
-    CountDownLatch courierAsked = new CountDownLatch(1);
+    CountDownLatch bothAsked = new CountDownLatch(2);
     AtomicBoolean courierInterrupted = new AtomicBoolean();
     Courier stalled =
         order -> {
-          courierAsked.countDown();
+          bothAsked.countDown();
           try {
             new CountDownLatch(1).await(); // an answer that never comes
           } catch (InterruptedException e) {
@@ -199,7 +199,7 @@ class ForPathBookTest {
         };
     Rates failing =
         () -> {
-          awaitTheOther(courierAsked);
+          awaitTheOther(bothAsked);
           throw new IOException("rates unreachable");
         };
 
