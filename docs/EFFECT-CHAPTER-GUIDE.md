@@ -180,7 +180,7 @@ packages, so every page shares them:
   for its envelope.
 
 **The lane closes with a self-check.** `self_check.md` is all checkpoints, as the Style Guide's
-Checkpoints section describes, and is the one Ship page with no Path card and no railway. Its code is
+Checkpoints section describes, and is the one Ship page with no "What You'll Learn", no Path card and no railway. Its code is
 `SelfCheckBook` and `SelfCheckBookTest` in `org.higherkindedj.example.book.effect.selfcheck`. A
 question there asks about a Ship page only, so a page that leaves the lane takes its question with it.
 

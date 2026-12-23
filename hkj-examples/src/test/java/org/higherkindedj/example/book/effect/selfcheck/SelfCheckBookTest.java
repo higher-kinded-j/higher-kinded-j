@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.example.book.effect.selfcheck;
 
+import static java.math.RoundingMode.HALF_UP;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.higherkindedj.example.book.effect.selfcheck.SelfCheckBook.assembled;
@@ -25,6 +26,7 @@ import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.higherkindedj.example.book.effect.Courier;
 import org.higherkindedj.example.book.effect.GatewayDeclined;
 import org.higherkindedj.example.book.effect.InMemoryJpaOrders;
@@ -50,8 +52,12 @@ import org.higherkindedj.hkt.effect.EitherPath;
 import org.higherkindedj.hkt.effect.MaybePath;
 import org.higherkindedj.hkt.effect.Path;
 import org.higherkindedj.hkt.effect.VResultPath;
+import org.higherkindedj.hkt.effect.VTaskPath;
+import org.higherkindedj.hkt.either.Either;
+import org.higherkindedj.hkt.expression.ForPath;
 import org.higherkindedj.hkt.resilience.CircuitBreaker;
 import org.higherkindedj.hkt.resilience.CircuitBreakerConfig;
+import org.higherkindedj.hkt.resilience.RetryExhaustedException;
 import org.higherkindedj.hkt.validated.FieldError;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -102,14 +108,14 @@ class SelfCheckBookTest {
   }
 
   @Test
-  @DisplayName(
-      "checkpoint 3: an EitherPath has charged when it is built, a deferred path on each run")
+  @DisplayName("checkpoint 3: a VResultPath holds back only the work it was given as a supplier")
   void chargedWhenBuiltOrWhenRun() {
     Order order = order(PLACED, OrderStatus.NEW);
 
     // ANCHOR: charged_when
     StubGateway first = StubGateway.accepting();
-    EitherPath<GatewayDeclined, PaymentReceipt> built = Path.either(first.charge(order, AMOUNT));
+    VResultPath<GatewayDeclined, PaymentReceipt> built =
+        Path.vresultEither(first.charge(order, AMOUNT));
     assertThat(first.charges()).isEqualTo(1);
 
     StubGateway second = StubGateway.accepting();
@@ -117,13 +123,14 @@ class SelfCheckBookTest {
         Path.vresultDefer(() -> second.charge(order, AMOUNT));
     assertThat(second.charges()).isZero();
 
+    built.unsafeRun();
+    built.unsafeRun();
+    assertThat(first.charges()).isEqualTo(1);
+
     described.unsafeRun();
     described.unsafeRun();
     assertThat(second.charges()).isEqualTo(2);
     // ANCHOR_END: charged_when
-
-    assertThatEither(built.run()).isRight();
-    assertThat(first.charges()).isEqualTo(1);
   }
 
   @Test
@@ -152,6 +159,32 @@ class SelfCheckBookTest {
     assertThat(assembled(line).run().getError().toJavaList())
         .extracting(FieldError::toString)
         .containsExactly("sku: is required", "quantity: must be at least 1");
+  }
+
+  @Test
+  @DisplayName("checkpoint 6: the pay line is given the price, and asks the gateway for it")
+  void thePayLineChargesThePrice() {
+    AtomicReference<BigDecimal> asked = new AtomicReference<>();
+    PaymentGateway recording =
+        (order, amount) -> {
+          asked.set(amount);
+          return Either.right(new PaymentReceipt(order.id(), amount, "ch_recorded"));
+        };
+    OrderService service =
+        new OrderService(
+            orders(),
+            StubRates.live(),
+            StubCourier.quoting(),
+            recording,
+            StubNotifier.sending(),
+            CircuitBreaker.withDefaults(),
+            Duration.ofSeconds(5));
+    OrderRequest request =
+        new OrderRequest("Ada", "ada@example.com", List.of(new LineRequest("LAMP", 1)));
+
+    assertThatEither(service.place(PLACED, request).unsafeRun()).isRight();
+    // The goods come to 40.00, and the price the step before worked out adds the courier's 3.50
+    assertThat(asked).hasValue(new BigDecimal("43.50"));
   }
 
   @Test
@@ -196,7 +229,7 @@ class SelfCheckBookTest {
     VResultPath<OrderError, PaymentReceipt> charge =
         chargeWithRetry(dropping, order(PLACED, OrderStatus.NEW), AMOUNT);
 
-    assertThatThrownBy(charge::unsafeRun).isInstanceOf(RuntimeException.class);
+    assertThatThrownBy(charge::unsafeRun).isInstanceOf(RetryExhaustedException.class);
     assertThat(charges).hasValue(2);
     // ANCHOR_END: charged_twice
   }
@@ -285,6 +318,35 @@ class SelfCheckBookTest {
     assertThatTry(deliveryInEuros(rates, courier, order(PLACED, OrderStatus.NEW)).runSafe())
         .isSuccess()
         .hasValue(new BigDecimal("4.10"));
+  }
+
+  @Test
+  @DisplayName("checkpoint 11: ForPath.par is the same join")
+  void aComprehensionIsTheSameJoin() {
+    Order order = order(PLACED, OrderStatus.NEW);
+    VTaskPath<BigDecimal> rate = Path.vtask(StubRates.live()::toEuros);
+    VTaskPath<BigDecimal> quote = Path.vtask(() -> StubCourier.quoting().quote(order));
+
+    assertThatTry(
+            ForPath.par(rate, quote)
+                .yield((euros, delivery) -> delivery.multiply(euros).setScale(2, HALF_UP))
+                .runSafe())
+        .isEqualTo(deliveryInEuros(StubRates.live(), StubCourier.quoting(), order).runSafe());
+  }
+
+  @Test
+  @DisplayName("checkpoint 11: handleError after the join would hide the courier's failure too")
+  void aFallbackAfterTheJoinHidesTheCourier() {
+    Order order = order(PLACED, OrderStatus.NEW);
+    VTaskPath<BigDecimal> rate = Path.vtask(StubRates.live()::toEuros);
+    VTaskPath<BigDecimal> quote = Path.vtask(() -> StubCourier.down().quote(order));
+
+    assertThatTry(
+            rate.parZipWith(quote, BigDecimal::multiply)
+                .handleError(thrown -> SelfCheckBook.STORED_RATE)
+                .runSafe())
+        .isSuccess()
+        .hasValue(SelfCheckBook.STORED_RATE);
   }
 
   @Test

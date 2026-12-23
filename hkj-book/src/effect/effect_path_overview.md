@@ -150,7 +150,7 @@ Three operators do most of the work on a railway. Each is drawn here, beside the
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/railway/RailwayBook.java:via}}
 ```
 
-Use `map` when the function returns a plain value, and `via` when it returns a Path.
+Use `map` when the function returns a plain value, and `via` when it returns a Path. Give `map` a function that returns a Path and the result is a Path inside a Path. With the build plugin, the HKJ checker warns `map() here nests the effect`, as [Common Compiler Errors](compiler_errors.md#map-nests-effect) shows.
 
 ### recover: back to the success track {#recover}
 

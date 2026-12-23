@@ -25,29 +25,29 @@ Where this lives: [The method](quickstart.md#the-method), [checking a request](p
 ~~~
 
 ~~~admonish success title="Answer and why" collapsible=true id="check-self-empty-search-answer"
-**Nothing at all, and then a `Left` holding `NotFound`.** `Path.maybe` unwraps an `Optional`. A value inside becomes the path's value, and an empty one becomes `Nothing`, so the type is `MaybePath<Order>` with no `Optional` left in it. `toEitherPath` then names the error for the empty case:
+**Nothing at all, and then a `Left` holding `NotFound`.** `Path.maybe` takes the value out of the `Optional`. A value inside becomes the path's value, and an empty one becomes `Nothing`, so the type is `MaybePath<Order>` with no `Optional` left in it. `toEitherPath` then names the error for the empty case:
 
 ```java
 {{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/selfcheck/SelfCheckBookTest.java:empty_search}}
 ```
 
-Where this lives: [The method](quickstart.md#the-method).
+Where this lives: [The method](quickstart.md#the-method) and [The railway model](effect_path_overview.md#the-railway-model).
 ~~~
 
 ~~~admonish question title="Checkpoint 3: who has charged?" id="check-self-charged-when"
-Two methods each build a path round one call to the gateway, and return it. The first writes `Path.either(gateway.charge(order, amount))`. The second writes `Path.vresultDefer(() -> gateway.charge(order, amount))`. Neither caller has run its path. How many charges has each gateway seen?
+Two methods each return a `VResultPath` built round one call to the gateway. The first writes `Path.vresultEither(gateway.charge(order, amount))`. The second writes `Path.vresultDefer(() -> gateway.charge(order, amount))`. Neither caller has run its path. How many charges has each gateway seen?
 
-The second caller then calls `unsafeRun()` twice. How many has its gateway seen now?
+Each caller then calls `unsafeRun()` twice. How many has each gateway seen now?
 ~~~
 
 ~~~admonish success title="Answer and why" collapsible=true id="check-self-charged-when-answer"
-**One and none; then two.** `Path.either` is given a result, so the charge was made in order to build it. `Path.vresultDefer` is given a supplier, and does not call it until the path is run. Each run calls it again:
+**One and none; then one and two.** A `VResultPath` waits to be run, but it can only hold back the work it was given as a supplier. `Path.vresultEither` is given a result, so the charge was made in order to build the path, and no run makes another. `Path.vresultDefer` is given a supplier, which each run calls again:
 
 ```java
 {{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/selfcheck/SelfCheckBookTest.java:charged_when}}
 ```
 
-Where this lives: [EitherPath in use](path_either.md#in-use) and [On a Path that waits](forpath_comprehension.md#on-a-path-that-waits).
+Where this lives: [On a Path that waits](forpath_comprehension.md#on-a-path-that-waits) and [The method](capstone.md#the-method), whose request is checked when `place` is called.
 ~~~
 
 ~~~admonish question title="Checkpoint 4: a rule called with map" id="check-self-mapped-rule"
@@ -71,9 +71,9 @@ javac accepts it. The order has shipped. Is `checked.run()` a `Left` or a `Right
 {{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/selfcheck/SelfCheckBookTest.java:hidden_refusal}}
 ```
 
-The Quickstart's version failed to compile only because it declared the type. With the build plugin, the HKJ checker warns on this line with `map() here nests the effect`, and names `via` as the fix.
+The Quickstart's version failed to compile only because it declared the type. With the build plugin, the HKJ checker warns on this line with `map() here nests the effect`.
 
-Where this lives: [The method](quickstart.md#the-method) and [A `map` whose function returns a Path](compiler_errors.md#map-nests-effect).
+Where this lives: [The method](quickstart.md#the-method) and [via: a step that may switch](effect_path_overview.md#via).
 ~~~
 
 ~~~admonish question title="Checkpoint 5: two faults in one line" id="check-self-chained-checks"
@@ -95,7 +95,7 @@ A line arrives with a blank SKU and a quantity of 0. How many errors does `chain
 
 `SelfCheckBookTest` finds `is required` from the chain. From the builder it finds `sku: is required` and `quantity: must be at least 1`.
 
-Where this lives: [Error accumulation](path_validation.md#error-accumulation-the-point-of-it-all).
+Where this lives: [checking a request](path_validation.md#in-use) and [Error accumulation](path_validation.md#error-accumulation-the-point-of-it-all).
 ~~~
 
 ~~~admonish question title="Checkpoint 6: what a step is given" id="check-self-bound"
@@ -109,7 +109,7 @@ On the line marked `// pay`, what are `bound._1()`, `bound._2()` and `bound._3()
 ~~~
 
 ~~~admonish success title="Answer and why" collapsible=true id="check-self-bound-answer"
-**The customer, the order and the price; and no, `yield` is given six parameters of its own.** A step in a comprehension is given every value bound so far, as a tuple numbered in the order the values were bound. Validate bound the customer, find the order, and price the price. The receipt is what the pay line itself binds, so it is not in the tuple yet. `OrderServiceTest` holds a charge of 43.50, which is the price, where the order's goods alone come to 40.00.
+**The customer, the order and the price; and no, `yield` is given six parameters of its own.** A step in a comprehension is given every value bound so far, as a tuple numbered in the order the values were bound. Validate bound the customer, find the order, and price the price. The receipt is what the pay line itself binds, so it is not in the tuple yet. `SelfCheckBookTest` finds the gateway asked for 43.50, which is the price, where the order's goods alone come to 40.00.
 
 Where this lives: [ForPath in use](forpath_comprehension.md#in-use) and [The method](capstone.md#the-method).
 ~~~
@@ -141,13 +141,13 @@ Would you approve it?
 {{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/selfcheck/SelfCheckBookTest.java:charged_twice}}
 ```
 
-A declined card is not the danger, since a `Left` is an answer and is not retried. Leave the retry off a charge, or send an idempotency key with it.
+A declined card is not the danger, since a `Left` is an answer and is not retried, as VResultPath's own checkpoint showed. Leave the retry off a charge, or send an idempotency key with it.
 
 Where this lives: [VResultPath in use](path_vresult.md#in-use) and [What the method leaves to you](capstone.md#what-it-leaves).
 ~~~
 
 ~~~admonish question title="Checkpoint 9: two searches at once" id="check-self-both-orders"
-A customer asks to merge two orders. Both must be found, either may be missing, and neither search should wait for the other. Which Path does each search return? Which joins the two: `zipWith` or `ForPath.par`?
+A customer asks to merge two orders. Both must be found, the caller must be told which one is missing, and neither search should wait for the other. Which Path does each search return? Which joins the two: `zipWith` or `ForPath.par`?
 ~~~
 
 ~~~admonish success title="Answer and why" collapsible=true id="check-self-both-orders-answer"
