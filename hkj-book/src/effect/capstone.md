@@ -92,7 +92,7 @@ The inside is the Quickstart's chain: `Path.maybe` for the repository's `Optiona
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/capstone/OrderService.java:price}}
 ```
 
-This is the VTaskPath page's step with both guards on both calls. There the rate had a fallback and the courier a time limit. Here each has both, and the courier's fallback is The Railway's standard charge. The two are still asked at the same time. A `VTaskPath` has no typed error, so one more method brings it across:
+This is the VTaskPath page's step with both guards on both calls. There the rate had a fallback and the courier a time limit. Here each has both, and the courier's fallback is The Railway's standard charge. Each call is also detached before its limit, as the VTaskPath page's [Timeouts](path_vtask.md#timeouts) shows, so a call that ignores the interrupt is left behind at the limit, not waited for. The two are still asked at the same time. A `VTaskPath` has no typed error, so one more method brings it across:
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/capstone/OrderService.java:handled}}
@@ -107,6 +107,8 @@ The price here is the goods plus the courier's quote. The earlier pages charged 
 ```
 
 This is the VResultPath page's `charge`: one attempt, a circuit breaker, and a time limit that lands as `PaymentUnavailable`. One thing differs. That page charged the order's total, and this one charges the price the step before worked out, which is why `place` hands it `bound._3()`.
+
+The charge is not detached, unlike the calls either side of it. A detached charge could still be running, and take the money, after the caller had been told `PaymentUnavailable`. So the step waits for the call to stop, and a gateway client that ignores the interrupt holds the order past the limit: give that client a read timeout of its own.
 
 ### save {#save}
 
@@ -126,9 +128,9 @@ No earlier page taught notify, because its rule is new. The customer has paid by
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/capstone/OrderService.java:notify}}
 ```
 
-The call may throw and may hang, so it takes `withTimeout`, and then `handleError` gives `false` in place of either failure. The step always succeeds. What it carries is whether the customer was told, and `Placed` reports it as `notified`. A caller can send the notice again later without asking what went wrong.
+The call may throw and may hang, so it is detached and takes `withTimeout`, and then `handleError` gives `false` in place of either failure. The step always succeeds. What it carries is whether the customer is known to have been told, and `Placed` reports it as `notified`. A caller can send the notice again later without asking what went wrong, though a notice the limit left behind may still arrive, so the customer may get two.
 
-The notice goes to the address in the request, which is the one validate checked, and `OrderServiceTest` holds that with a request whose address differs from the stored order's.
+The notice goes to the address in the request, which is the one validate checked, and `OrderServiceTest` holds that with a request whose address differs from the stored order's. Nothing here checks that the caller may act on the order: [What the method leaves to you](#what-it-leaves) says where that belongs.
 
 `OrderServiceTest` takes the notifier down, and finds the order paid, stored and reported as not notified:
 
@@ -173,10 +175,11 @@ A run can also throw. A gateway that throws, where it should have answered, is a
 
 ## What the method leaves to you {#what-it-leaves}
 
-The method is short because it does not do three things, and a real service needs each of them:
+The method is short because it does not do four things, and a real service needs each of them:
 
 - **The check in find is not a lock.** Two calls for one order at the same moment can both find it `NEW`, and then both charge. An idempotency key sent with the charge is the usual remedy, since a gateway that takes one charges once for a key however often it is asked.
-- **No transaction spans the charge.** Find and save are two calls to the repository, with a call to another company between them. A save that throws leaves a charged card and an order that says `NEW`, and the run throws. `OrderServiceTest` holds that. The receipt's reference is what a reconciliation job would match on.
+- **No transaction spans the charge.** Find and save are two repository calls, with another company's call between them. A save that throws before it writes leaves a charged card, an order that says `NEW`, and a run that throws without the receipt, as `OrderServiceTest` holds. Matching the two needs the gateway's record of its charges, which `PaymentGateway` lacks.
+- **Nothing checks who is asking.** Any caller with an order's id can place it, and have the receipt sent to their own address. That check is authorisation, and belongs at the boundary, before `place` is called.
 - **One time limit serves four calls.** The rate service, the courier, the gateway and the notifier all take the same `limit`. A real service gives each its own.
 
 ~~~admonish tip title="You can ship now"
