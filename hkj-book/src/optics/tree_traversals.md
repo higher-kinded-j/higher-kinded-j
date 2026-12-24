@@ -96,8 +96,28 @@ It is a `Fold` because a lookup can read a node's children and has nowhere to wr
 
 The lookup can lead anywhere, not only down: one that returns a type's supertype walks an inheritance chain upwards.
 
+---
+
+## Where a node sits: its depth and ancestors {#indexed-walks}
+
+A plain walk hands your function the node alone. Each factory has an indexed form that hands it the node's `Trail` as well:
+
+| Plain | Indexed | You get |
+|---|---|---|
+| `nested` | `nestedIndexed` | An `IndexedTraversal` over every node |
+| `rows` | `rowsIndexed` | An `IndexedTraversal` over every row |
+| `reachable` | `reachableIndexed` | A read-only `IndexedFold` over every node reached |
+
+`trail.depth()` is the number of steps from the root, and `trail.ancestors()` lists the nodes on the way down, root first. The root has depth zero and no ancestors. The depth is all an indented listing needs:
+
+``` java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/optics/trees/TreesBook.java:indented}}
+```
+
+An indexed form takes the same arguments as its plain one and visits the same nodes in the same order. The trail is an index like a list's position, so `imodify`, `filterIndex` and `findWithIndex` work as [Indexed Optics](indexed_optics.md) shows. For example, `everyNode.filterIndex(trail -> trail.depth() == 1)` focuses the root's children.
+
 ~~~admonish tip title="You can ship now"
-You can list or rewrite every node of a nested record, list table rows depth-first and rewrite a loaded subtree, and walk a lookup without fear of a loop. The rest of this page is for when you need the precise contracts.
+You can list or rewrite every node of a nested record, indent a listing by depth, list table rows depth-first and rewrite a loaded subtree, and walk a lookup without fear of a loop. The rest of this page is for when you need the precise contracts.
 ~~~
 
 ---
@@ -147,7 +167,15 @@ All three walks keep their own stack, so the depth of a tree is bounded by memor
 
 ### Does my function see a node's depth? {#tree-node-depth}
 
-No. No walk passes a node's depth to your function. A row that lists its ancestors, as `CategoryRow` does, has its depth as their count.
+Yes, through [the indexed form](#indexed-walks) of the walk, which passes a `Trail` beside each node. The plain forms pass the node alone, and build no trail.
+
+| You ask | The answer |
+|---|---|
+| Which version of the ancestors does it hold? | The nodes as they were before the modify, never ones your function has rewritten |
+| What does a trail cost to read? | `depth()` reads a field. `ancestors()` builds its list on each call, so calling it for every node of a deep chain takes time quadratic in the chain's length |
+| Where does `rowsIndexed` count from? | Every row a walk starts from has depth zero and no ancestors. A root is one. So is the row where the walk enters a cycle that no root reaches, although its parent is in the list |
+| Which path does `reachableIndexed` follow? | The one the walk takes, as [How is depth counted](#reachable-depth) describes |
+| When are two trails equal? | Only when they are the same object. To compare two, compare their `depth()` and `ancestors()` |
 
 ### Which lists come back? {#tree-lists}
 
@@ -164,12 +192,14 @@ Unmodifiable ones, as from `Traversals.forList()`:
 * **The shape of the tree picks the factory**: `nested` for a record, `rows` for a flat list, `reachable` for a lookup
 * **`nested` and `rows` write as well as read**: a write keeps the tree's shape and the list's order
 * **`reachable` only reads**: a lookup has nowhere to write children back, so its type is `Fold`
+* **The indexed forms add a `Trail`**: each node's depth, and its ancestors from the root down
 * **No depth overflows a walk, and neither `rows` nor `reachable` loops**: `rows` focuses each row once, `reachable` visits each key once, and all three keep their own stack
 ~~~
 
 ~~~admonish tip title="See Also"
 - [Traversals](traversals.md): the optic `nested` and `rows` return, and what its laws ask
 - [Folds](folds.md): the queries and aggregates a `reachable` fold supports
+- [Indexed Optics](indexed_optics.md): what else an `IndexedTraversal` and an `IndexedFold` can do
 - [Common Data Structures](common_data_structure_traversals.md): `forList` and the other ready-made traversals
 ~~~
 

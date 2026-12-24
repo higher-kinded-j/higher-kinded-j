@@ -22,6 +22,38 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 
 </div>
 <div class="hkj-spotlight-card">
+<span class="hkj-spotlight-chip">Java 25+</span>
+
+**[`Par` and `Scope` need no preview flag](../monads/vtask_scope.md)**
+
+`hkj-core` runs on Java 25 and later with no `--enable-preview`, where 0.6.0 ran on Java 25 alone.
+
+</div>
+<div class="hkj-spotlight-card">
+<span class="hkj-spotlight-chip">Resilience</span>
+
+**[A retry waits as long as the server asks](../resilience/retry.md#letting-the-failure-choose-the-delay)**
+
+`RetryPolicy.delayFrom(RetryAfterHint::read)` follows a `Retry-After`, or an open circuit's time left, instead of the backoff, up to `maxDelay`.
+
+</div>
+<div class="hkj-spotlight-card">
+<span class="hkj-spotlight-chip">Trees</span>
+
+**[`TreeTraversals` reaches every node of a tree](../optics/tree_traversals.md)**
+
+Traversals cover a tree nested in a record or flat in a table's rows, and a fold covers one behind a lookup. A deep tree does not overflow the stack.
+
+</div>
+<div class="hkj-spotlight-card">
+<span class="hkj-spotlight-chip">Concurrency</span>
+
+**[Calls with typed errors run at once](../effect/forpath_comprehension.md#vresultpath-typed-errors-run-at-once)**
+
+`ForPath.par(a, b)` runs two `VResultPath` calls on virtual threads, and the first `Left` cancels the other.
+
+</div>
+<div class="hkj-spotlight-card">
 <span class="hkj-spotlight-chip">Thymeleaf</span>
 
 **[A Thymeleaf template reads a `Maybe` with `#maybe`](../spring/thymeleaf_and_htmx.md)**
@@ -76,6 +108,7 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 - **`Edits.diff` compares two full values into edits that say what changed** ([#815](https://github.com/higher-kinded-j/higher-kinded-j/issues/815)). Each field that differs becomes a `Change`: a pure `Edit` that also records its path and both values. A merge after a re-read can then share a sparse PATCH's write-back, and the changes are the audit history. See [From two full values](../optics/multi_edit.md#from-two-full-values-editsdiff).
 - **`TreeTraversals` reaches every node of a tree** ([#811](https://github.com/higher-kinded-j/higher-kinded-j/issues/811), [#1849](https://github.com/higher-kinded-j/higher-kinded-j/issues/1849)). `nested` traverses a record that holds a list of its own type, `rows` a flat list of rows that name their parent, and `reachable` folds over the nodes a lookup reaches. None overflows the stack on a deep tree, and no cycle makes `rows` or `reachable` loop. See [Tree Traversals](../optics/tree_traversals.md).
 - **`TreeTraversals.transform` rewrites a nested tree from the leaves up** ([#1861](https://github.com/higher-kinded-j/higher-kinded-j/issues/1861)). The function sees each node holding its rewritten children, which `nested` cannot give it. It is a function beside the optics, not an optic.
+- **A tree walk can tell your function where each node sits** ([#1850](https://github.com/higher-kinded-j/higher-kinded-j/issues/1850)). `TreeTraversals.nestedIndexed`, `rowsIndexed` and `reachableIndexed` walk as the plain forms do, and pass a `Trail` beside each node. It gives the node's `depth()` and its `ancestors()`, root first, so an indented listing needs no recursion of your own. See [Where a node sits](../optics/tree_traversals.md#indexed-walks).
 - **`Traversals.modify` returns a non-null structure for a non-null one** ([#1095](https://github.com/higher-kinded-j/higher-kinded-j/issues/1095)), as do `sorted`, `reversed`, `distinct` and `IndexedTraversals.imodify`, so a nullness checker no longer flags reading the result.
 - **Generated optics leave off type-use annotations the classpath's version cannot take** ([#1749](https://github.com/higher-kinded-j/higher-kinded-j/issues/1749)). One leaving a member of a missing type to its default used to fail the generated file, as did one whose `@Target` leaves out `TYPE_USE` or names an `ElementType` constant this JDK lacks. Each is now left off. See [Production Readiness](../optics/production_readiness.md#build-time-impact).
 - **Generated optics leave off a type-use annotation whose class value its member no longer takes** ([#1585](https://github.com/higher-kinded-j/higher-kinded-j/issues/1585)). A record compiled against another version of the annotation, whose `Class` member now has a narrower bound, gave optics that did not compile. The annotation is now left off. A generator plugin gets the same through `GenerationContext`. See [Build-time impact](../optics/production_readiness.md#build-time-impact).
@@ -192,7 +225,7 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 - **A build that already sets `preview = true` keeps the `StructuredTaskScope` engine** ([#1881](https://github.com/higher-kinded-j/higher-kinded-j/issues/1881)), through that module. Remove the setting to take the default engine.
 - **`hkj-structured-jdk25` runs the same operations on the JDK's `StructuredTaskScope`** ([#1880](https://github.com/higher-kinded-j/higher-kinded-j/issues/1880)). Add `io.github.higher-kinded-j:hkj-structured-jdk25`, which the BOM lists, on JDK 25 with `--enable-preview`. `Par` and `Scope` then use it with no change to your code, and a fork keeps every `ScopedValue` binding. Its Java module is `org.higherkindedj.structured`.
 - **That module fails loudly where it cannot load** ([#1880](https://github.com/higher-kinded-j/higher-kinded-j/issues/1880)). On another JDK, or without the flag, each parallel operation fails with an `IllegalStateException` that says so. `-Dhkj.scope.engine=virtual` runs the default engine with the module still present.
-- **`hkj-core`'s own code is checked against its nullness annotations** ([#1095](https://github.com/higher-kinded-j/higher-kinded-j/issues/1095)). NullAway runs in JSpecify mode over the library's sources, and the code its processor generates, on every build, so a signature that promises more than its code keeps fails the library's own build.
+- **`hkj-api`'s and `hkj-core`'s own code is checked against their nullness annotations** ([#1095](https://github.com/higher-kinded-j/higher-kinded-j/issues/1095), [#2038](https://github.com/higher-kinded-j/higher-kinded-j/issues/2038)). NullAway runs in JSpecify mode over their sources, and the code `hkj-core`'s processor generates, on every build, so a signature that promises more than its code keeps fails the library's own build.
 - **`Function3` to `Function16` return their `R`** ([#1095](https://github.com/higher-kinded-j/higher-kinded-j/issues/1095)), so a result is nullable only when `R` is. A nullness checker now flags a `zipWith3` or `map3` lambda that returns `null`, which used to fail when run.
 - **An `Id` carries its value's nullness in its type** ([#1095](https://github.com/higher-kinded-j/higher-kinded-j/issues/1095)). An `Id<@Nullable String>` may hold `null`, and an `Id<String>` holds none unless `IdMonad.of` was handed one, which a checker does not see. See [`Id` holds a null](../monads/identity.md#id-holds-a-null).
 - **The checks in `org.higherkindedj.hkt.util.validation` take a nullable value** ([#1095](https://github.com/higher-kinded-j/higher-kinded-j/issues/1095)), since refusing one is their job, so a nullness checker accepts a value that may be null there.
@@ -200,6 +233,7 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 - **The checker's `discarded-effect` check now flags a dropped `FreeApPath`** ([#1856](https://github.com/higher-kinded-j/higher-kinded-j/issues/1856)). `FreeApPath` now implements `Deferred`, so a bare statement that builds and drops one fails compilation. Interpret it with `foldMap` or `foldMapKind`, return it, or pass it on. See [A deferred Path built and dropped](../effect/capabilities.md#discarded-effect).
 - **The checker's `discarded-effect` check catches a task that a lambda or method reference drops** ([#1687](https://github.com/higher-kinded-j/higher-kinded-j/issues/1687)). `ids.forEach(ref::set)` builds a task per id and runs none, and now [stops the build](#build-changes). A heuristic skips calls returning an enclosing type parameter, such as `VTask.execute()`, `Supplier.get()` or `Function.apply()`; `VTaskPath.run()` stays checked. An anonymous `VTask` names its type. See [Compile-Time Checks](../tooling/compile_checks.md).
 - **The build plugins install the skills where other coding agents read them** ([#1868](https://github.com/higher-kinded-j/higher-kinded-j/issues/1868)). `skillsDirs` in Gradle's `hkj` block, or `<skillsDirs>` in the Maven plugin's configuration, names the folders, each with its own stamp and stale-copy report. Name `.agents/skills` beside the default `.claude/skills` for Codex, Gemini CLI and Antigravity, as [Skills for Other Coding Agents](../tooling/claude_code_skills.md#other-agents) says.
+- **The Gradle plugin's listing on the Plugin Portal says it supports the configuration cache** ([#1178](https://github.com/higher-kinded-j/higher-kinded-j/issues/1178)). [The plugin](../tooling/gradle_plugin.md#with-the-plugin) has worked with the cache since 0.6.0.
 
 ---
 

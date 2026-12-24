@@ -1702,6 +1702,7 @@ Yes. With Bean Validation on the classpath, a failed `@Valid` request gets the s
 - [Either Monad](../monads/either_monad.md) - Comprehensive Either usage
 - [Validated Monad](../monads/validated_monad.md) - Validation patterns
 - [Effect Path API](../effect/path_types.md) - Path types and async composition
+- [Capstone: Placing an Order](../effect/capstone.md#spring-boundary) - One service method behind one endpoint, with a status for each of its errors
 - [Migration Guide](./migrating_to_functional_errors.md) - Step-by-step migration
 - [Bean Validation and Views](bean_validation_and_views.md) - `@Valid` requests and view-returning controllers
 - [Configuration Guide](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-spring/CONFIGURATION.md) - Complete configuration options

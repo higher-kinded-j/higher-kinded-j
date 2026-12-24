@@ -12,7 +12,8 @@ import org.junit.jupiter.api.Test;
 
 /**
  * Holds the claims the Tree Traversals page makes: the order each walk visits in, what a write
- * keeps, and where a lookup that loops or a depth limit ends a walk.
+ * keeps, the depth each node is found at, and where a lookup that loops or a depth limit ends a
+ * walk.
  */
 @DisplayName("the Tree Traversals page: each shape of tree, read and written")
 class TreesBookTest {
@@ -88,5 +89,12 @@ class TreesBookTest {
 
     assertThat(reached.everything()).containsExactly("all", "garden", "tools", "seeds", "home");
     assertThat(reached.oneStep()).containsExactly("all", "garden", "home");
+  }
+
+  @Test
+  @DisplayName("nestedIndexed gives each node's depth, which indents a listing")
+  void indented() {
+    assertThat(TreesBook.indented(TreesBook.nested().source()))
+        .containsExactly("all", "  garden", "    tools", "    seeds", "  home", "    lighting");
   }
 }

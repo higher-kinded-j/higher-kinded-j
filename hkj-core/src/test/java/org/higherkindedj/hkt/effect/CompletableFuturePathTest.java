@@ -7,10 +7,13 @@ import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import java.time.Duration;
 import java.time.temporal.ChronoUnit;
+import java.util.concurrent.BrokenBarrierException;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -1100,39 +1103,29 @@ class CompletableFuturePathTest {
     @Test
     @DisplayName("parZipWith() runs truly in parallel")
     void parZipWithRunsInParallel() {
-      AtomicInteger startCount = new AtomicInteger(0);
+      CyclicBarrier bothRunning = new CyclicBarrier(2);
 
-      CompletableFuturePath<Integer> first =
-          CompletableFuturePath.supplyAsync(
-              () -> {
-                startCount.incrementAndGet();
-                try {
-                  Thread.sleep(50);
-                } catch (InterruptedException e) {
-                  Thread.currentThread().interrupt();
-                }
-                return 1;
-              });
+      // Not the default pool: on two processors it has one thread, so they could never meet
+      try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+        CompletableFuturePath<Integer> first =
+            CompletableFuturePath.supplyAsync(() -> meet(bothRunning, 1), executor);
+        CompletableFuturePath<Integer> second =
+            CompletableFuturePath.supplyAsync(() -> meet(bothRunning, 2), executor);
 
-      CompletableFuturePath<Integer> second =
-          CompletableFuturePath.supplyAsync(
-              () -> {
-                startCount.incrementAndGet();
-                try {
-                  Thread.sleep(50);
-                } catch (InterruptedException e) {
-                  Thread.currentThread().interrupt();
-                }
-                return 2;
-              });
+        assertThat(first.parZipWith(second, Integer::sum).join()).isEqualTo(3);
+      }
+    }
 
-      long startTime = System.currentTimeMillis();
-      Integer result = first.parZipWith(second, Integer::sum).join();
-      long duration = System.currentTimeMillis() - startTime;
-
-      assertThat(result).isEqualTo(3);
-      // Both should have started, and total time should be ~50ms (parallel) not ~100ms (sequential)
-      assertThat(duration).isLessThan(150);
+    private static int meet(CyclicBarrier barrier, int value) {
+      try {
+        barrier.await(5, TimeUnit.SECONDS);
+        return value;
+      } catch (InterruptedException e) {
+        Thread.currentThread().interrupt();
+        throw new IllegalStateException("Interrupted while waiting for parallel task", e);
+      } catch (BrokenBarrierException | TimeoutException e) {
+        throw new IllegalStateException("Tasks did not run in parallel before timeout", e);
+      }
     }
 
     @Test

@@ -32,7 +32,7 @@ A dot is a step. A step that fails moves the value to the Failure track, and the
 
 ## How to Read This Chapter
 
-The chapter has three lanes. Read the first in order, from the Quickstart to VResultPath, then stop: it is enough to write a service method with typed errors. Open a page from the other two lanes when a task sends you there.
+The chapter has three lanes. Read the first in order, from the Quickstart to the capstone and its self-check, then stop: it is enough to write a service method with typed errors. Open a page from the other two lanes when a task sends you there.
 
 | You want to | Go to |
 |---|---|
@@ -43,6 +43,7 @@ The chapter has three lanes. Read the first in order, from the Quickstart to VRe
 | Report every invalid field of a request at once | [ValidationPath](path_validation.md) |
 | Use step one's result in step three, without nested lambdas | [ForPath Comprehension](forpath_comprehension.md) |
 | Call other services on virtual threads, with typed errors | [VTaskPath](path_vtask.md), then [VResultPath](path_vresult.md) |
+| Test what you took from the pages read in order | [Check Your Understanding](self_check.md) |
 | Pick a Path type for a job | [Path Types Overview](path_types.md) |
 | Add a retry, a timeout or a circuit breaker | [Resilience Patterns](../resilience/ch_intro.md) |
 | Carry a request id or the signed-in user without passing parameters | [RequestContext](context_request.md) and [SecurityContext](context_security.md) |
@@ -103,17 +104,19 @@ For a guided, exercise-driven walkthrough of the Effect Path API, see the [Effec
 5. [ForPath Comprehension](forpath_comprehension.md): Several steps, every earlier value in scope
 6. [VTaskPath](path_vtask.md): Work on virtual threads
 7. [VResultPath](path_vresult.md): Virtual threads with a typed error
+8. [Capstone: Placing an Order](capstone.md): All six steps of the order service in one method
+9. [Check Your Understanding](self_check.md): Twelve questions on those pages
 
 **On demand**, when a task calls for it:
 
-8. [Path Types Overview](path_types.md): Choosing a Path type, and a page for each of the others: MaybePath with OptionalPath, TryPath, EitherOrBothPath, IOPath, VStreamPath, FreePath, FreeApPath, and `@PathSource` with GenericPath
-9. [Composition Patterns](composition.md): Combining steps, with [Coming from try/catch, Optional and CompletableFuture](migration_cookbook.md) and the [Cookbook](patterns.md)
-10. [Effects with Optics](focus_integration.md): Effect Paths with the Focus DSL, and a worked example
-11. [Advanced Paths](advanced_topics.md): Reader, State and Writer paths, request context, effect handlers and resilience
+10. [Path Types Overview](path_types.md): Choosing a Path type, and a page for each of the others: MaybePath with OptionalPath, TryPath, EitherOrBothPath, IOPath, VStreamPath, FreePath, FreeApPath, and `@PathSource` with GenericPath
+11. [Composition Patterns](composition.md): Combining steps, with [Coming from try/catch, Optional and CompletableFuture](migration_cookbook.md) and the [Cookbook](patterns.md)
+12. [Effects with Optics](focus_integration.md): Effect Paths with the Focus DSL, and a worked example
+13. [Advanced Paths](advanced_topics.md): Reader, State and Writer paths, request context, effect handlers and resilience
 
 **Look it up**, when you hold a question:
 
-12. [Look It Up](look_it_up.md): Capability interfaces, type conversions, compiler errors, and production readiness
+14. [Look It Up](look_it_up.md): Capability interfaces, type conversions, compiler errors, and production readiness
 
 ---
 

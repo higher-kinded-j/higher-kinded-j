@@ -356,5 +356,5 @@ messages, `TryPath` to `EitherPath` when you want typed errors). The
 
 ---
 
-**Previous:** [VResultPath](path_vresult.md)
+**Previous:** [Check Your Understanding](self_check.md)
 **Next:** [MaybePath](path_maybe.md)
