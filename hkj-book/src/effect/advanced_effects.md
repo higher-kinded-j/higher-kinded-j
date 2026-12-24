@@ -1,3 +1,5 @@
+<!-- description: Read shared configuration, carry state from step to step, and keep a log beside a result in Java with ReaderPath, WithStatePath and WriterPath. -->
+
 # Reader, State and Writer Paths
 
 > *"We are surrounded by huge institutions we can never penetrate... They've
@@ -48,6 +50,20 @@ Think of it as **implicit parameter passing**. Instead of threading a
 `Config` or `DatabaseConnection` through every method signature, you
 describe computations that *assume* the environment exists, then provide
 it once at the edge of your system.
+
+### In use: a quote under two price lists {#readerpath-in-use}
+
+The order service prices a basket from a `PricingConfig`: the tax rate, the delivery charge and the discount in force. A quote for the usual price and for the members' price reads the same configuration twice, once as it is and once changed for one reader alone:
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/reader/ReaderBook.java:quote}}
+```
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/reader/ReaderBook.java:quote_outcome}}
+```
+
+`quoted` is `"53.94, or 48.00 for members"`. The configuration is passed once, at `run`, and no method on the way takes it as a parameter. [On a `ReaderPath`](../monads/reader_monad.md#on-a-readerpath), on the Reader page, builds this example up from the type.
 
 ### Why Reader?
 
@@ -240,6 +256,20 @@ current state, produce a value, and update the state for subsequent steps.
 Unlike mutable state, `WithStatePath` keeps everything pure: the "mutation"
 is actually a transformation that produces new state values.
 
+### In use: a basket checked line by line {#withstatepath-in-use}
+
+At checkout the order service takes each line of a basket against the stock it holds. Each line changes the stock the next line sees, which is state carried from step to step with no mutable variable:
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/state/StateBook.java:checkout}}
+```
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/state/StateBook.java:checkout_outcome}}
+```
+
+`receipt` is `"pay 50.00, refused [SOFA]"`. [On a `WithStatePath`](../monads/state_monad.md#on-a-withstatepath), on the State page, builds this example up from the type.
+
 ### Why State?
 
 Consider tracking statistics through a pipeline:
@@ -353,6 +383,20 @@ Counter finalState = computation.execState(initial);
 produces both a value and accumulated output. The output (type `W`) is
 combined using a `Monoid`, allowing automatic aggregation of logs, metrics,
 or any combinable data.
+
+### In use: an order fulfilled, with its audit trail {#writerpath-in-use}
+
+Fulfilling an order takes several steps, and the service keeps a line for the audit trail at each. A `WriterPath` carries the lines beside the result and joins them itself:
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/writer/WriterBook.java:path}}
+```
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/writer/WriterBook.java:path_outcome}}
+```
+
+`run()` gives the `Writer`, `value()` the result and `written()` the log. [On a `WriterPath`](../monads/writer_monad.md#on-a-writerpath), on the Writer page, builds this example up from the type.
 
 ### Why Writer?
 
