@@ -95,6 +95,7 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 
 ## Effect Paths {#effect-paths}
 
+- **IOPath can open a resource with a checked call** ([#2002](https://github.com/higher-kinded-j/higher-kinded-j/issues/2002)). `bracket`, `bracketIO`, `withResource` and `withResourceIO` take a `Callable` to open the resource. An acquire failure reaches the path as thrown. An `InterruptedException` also sets the interrupt status. See [Resource Management](../effect/path_io.md#resource-management) and [Upgrading](#build-changes).
 - **`IO.fromCallable` and `Path.ioCallable` defer a call that can throw a checked exception** ([#1858](https://github.com/higher-kinded-j/higher-kinded-j/issues/1858)). The call runs each time the path runs. The path alone preserves the original exception. See [IOPath creation](../effect/path_io.md#creation) for how resilience and parallel steps wrap it.
 - **`WriterPath` builds logs without copying using persistent tree nodes** ([#1741](https://github.com/higher-kinded-j/higher-kinded-j/issues/1741)). Operations like `via`, `then`, and `zipWith` join log sub-trees in O(1) time without copying either. The combined log is computed only on first read through iterative traversal. If `combine` or `combineAll` throws, the exception surfaces at that read, not during chaining.
 - **`fromPublisher` keeps its end signal when the queue is full** ([#1574](https://github.com/higher-kinded-j/higher-kinded-j/issues/1574)). A publisher sending more than requested could lose completion or failure. The stream now drains buffered elements and delivers the first end. Completion on the reading thread no longer waits for queue space.
@@ -292,6 +293,7 @@ With `hkj-spring-boot-openapi` beside springdoc, this method is documented as a 
 
 | Area | Now fails the build | Do this | Issue |
 |---|---|---|---|
+| Effect Paths | A `Supplier` variable passed as the acquire of `IOPath.bracket`, `bracketIO`, `withResource` or `withResourceIO` | Pass `open::get` for a `Supplier` named `open`. Recompile callers built against 0.6 to avoid `NoSuchMethodError` | [#2002](https://github.com/higher-kinded-j/higher-kinded-j/issues/2002) |
 | Effect Paths | A record pattern that takes `RetryEvent` apart into four components | Add a fifth, for `delaySource` | [#800](https://github.com/higher-kinded-j/higher-kinded-j/issues/800) |
 | Build | Code of your own that uses a preview feature, compiled with the flag the Gradle or Maven plugin used to add | Add `--enable-preview` to your own build, or on JDK 25 set `preview = true` (`<preview>true</preview>` in Maven), which also adds `hkj-structured-jdk25` | [#1881](https://github.com/higher-kinded-j/higher-kinded-j/issues/1881) |
 | Build | `preview = true` with a JDK other than 25, which now fails the build with a message that says so | Build with JDK 25, or leave `preview` off | [#1881](https://github.com/higher-kinded-j/higher-kinded-j/issues/1881) |

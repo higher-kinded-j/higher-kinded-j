@@ -445,11 +445,10 @@ IOPath<List<String>> lines = IOPath.withResource(
 
 `withResource` closes the reader after use, and reports an exception from
 `close()` as `bracket` reports [a failing release](#the-bracket-pattern). So a
-writer whose final flush fails does not report success. The functions an
-`IOPath` runs cannot throw a checked exception, so after a successful use
-`withResource` wraps one from `close()`. An `IOException` becomes an
-`UncheckedIOException`, and any other checked exception the cause of a
-`RuntimeException`. `getCause()` returns the original. An `InterruptedException`
+writer whose final flush fails does not report success. After a successful
+use, `withResource` wraps a checked exception from `close()`. An `IOException`
+becomes an `UncheckedIOException`. Any other checked exception is the cause of
+a `RuntimeException`. `getCause()` returns the original. An `InterruptedException`
 from `close()` also sets the thread's interrupt status, whether the use failed
 or succeeded.
 
@@ -458,8 +457,8 @@ or succeeded.
 ```
 
 After a failed use, `withResource` suppresses the exception from `close()` onto
-the use's exception, as `close()` threw it. A resource supplier that returns
-null fails the path with a `NullPointerException` before the use runs.
+the use's exception, as `close()` threw it. An acquire that returns null fails
+the path with a `NullPointerException` before the use runs.
 
 #### withResourceIO Variant
 
@@ -470,9 +469,8 @@ IOPath<Config> config = IOPath.withResourceIO(
     stream -> Path.io(() -> parseConfig(stream))
 );
 
-// `bracket` and friends take a plain Supplier, Function and Consumer, so a
-// checked exception in any of the three is wrapped where it is raised. See
-// [IOPath](path_io.md) for the shape of that wrap.
+// The acquire can throw a checked exception. Use Path.ioCallable for
+// a checked call in the use path.
 ```
 
 ### guarantee for Cleanup Actions
@@ -501,22 +499,19 @@ IOPath<Result> withCleanup = process()
 
 ### Nested Resources
 
-Resources often nest. `bracket` composes cleanly:
+Nest `withResourceIO` calls when each resource needs the previous one.
 
 <!-- verify -->
 ```java
-IOPath<List<Row>> nested = IOPath.bracketIO(
+IOPath<List<Row>> nested = IOPath.withResourceIO(
     () -> acquireConnection(),
-    connection -> IOPath.bracketIO(
+    connection -> IOPath.withResourceIO(
         () -> connection.prepareStatement(sql),
-        statement -> IOPath.bracket(
-            () -> statement.executeQuery(),
-            resultSet -> processResults(resultSet),
-            resultSet -> resultSet.close()
-        ),
-        statement -> statement.close()
-    ),
-    connection -> connection.close()
+        statement -> IOPath.withResourceIO(
+            statement::executeQuery,
+            resultSet -> Path.ioCallable(() -> processResults(resultSet))
+        )
+    )
 );
 ```
 

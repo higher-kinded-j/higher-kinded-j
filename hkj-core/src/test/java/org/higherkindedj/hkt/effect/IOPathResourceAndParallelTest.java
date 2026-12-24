@@ -10,12 +10,15 @@ import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.BiFunction;
+import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 import org.higherkindedj.hkt.vtask.VTaskExecutionException;
@@ -80,7 +83,73 @@ class IOPathResourceAndParallelTest {
             (resource, use) -> IOPath.withResourceIO(() -> resource, _ -> Path.io(use))));
   }
 
+  /** One of the four methods that open a resource before use. */
+  record AcquiringUse(String name, Function<Callable<AutoCloseable>, IOPath<String>> build) {
+    @Override
+    public String toString() {
+      return name;
+    }
+  }
+
+  static Stream<AcquiringUse> acquiringUses() {
+    Function<AutoCloseable, String> use = _ -> fail("use ran after acquire failed");
+    Function<AutoCloseable, IOPath<String>> useIO = _ -> fail("use ran after acquire failed");
+    Consumer<AutoCloseable> release = _ -> fail("release ran after acquire failed");
+    return Stream.of(
+        new AcquiringUse("bracket", acquire -> IOPath.bracket(acquire, use, release)),
+        new AcquiringUse("bracketIO", acquire -> IOPath.bracketIO(acquire, useIO, release)),
+        new AcquiringUse("withResource", acquire -> IOPath.withResource(acquire, use)),
+        new AcquiringUse("withResourceIO", acquire -> IOPath.withResourceIO(acquire, useIO)));
+  }
+
   // ===== Resource Management Tests =====
+
+  @Nested
+  @DisplayName("An acquire that throws")
+  class AcquireFailureTests {
+
+    private static final String ACQUIRING_USES =
+        "org.higherkindedj.hkt.effect.IOPathResourceAndParallelTest#acquiringUses";
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource(ACQUIRING_USES)
+    @DisplayName("a checked acquire failure reaches the path unchanged")
+    void checkedAcquireFailureIsPreserved(AcquiringUse method) {
+      IOException failure = new IOException("open failed");
+      IOPath<String> path =
+          method
+              .build()
+              .apply(
+                  () -> {
+                    throw failure;
+                  });
+
+      assertThatThrownBy(path::unsafeRun).isSameAs(failure);
+      Throwable captured = path.runSafe().fold(error -> error, _ -> fail("acquire succeeded"));
+      assertThat(captured).isSameAs(failure);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource(ACQUIRING_USES)
+    @DisplayName("an interrupted acquire rethrows the interrupt and sets the interrupt status")
+    void interruptedAcquireSetsInterruptStatus(AcquiringUse method) {
+      InterruptedException interrupt = new InterruptedException("open interrupted");
+      IOPath<String> path =
+          method
+              .build()
+              .apply(
+                  () -> {
+                    throw interrupt;
+                  });
+
+      try {
+        assertThatThrownBy(path::unsafeRun).isSameAs(interrupt);
+        assertThat(Thread.currentThread().isInterrupted()).isTrue();
+      } finally {
+        Thread.interrupted();
+      }
+    }
+  }
 
   @Nested
   @DisplayName("bracket() Pattern")
@@ -150,6 +219,31 @@ class IOPathResourceAndParallelTest {
       assertThatNullPointerException()
           .isThrownBy(() -> IOPath.bracket(() -> "r", r -> r, null))
           .withMessageContaining("release must not be null");
+    }
+
+    @ParameterizedTest(name = "effectful use = {0}")
+    @ValueSource(booleans = {false, true})
+    @DisplayName("bracket passes a null resource to use and release")
+    void bracketPassesNullResourceToCallbacks(boolean effectfulUse) {
+      AtomicBoolean released = new AtomicBoolean(false);
+      Function<Object, String> use =
+          resource -> {
+            assertThat(resource).isNull();
+            return "used";
+          };
+      Consumer<Object> release =
+          resource -> {
+            assertThat(resource).isNull();
+            released.set(true);
+          };
+      IOPath<String> path =
+          effectfulUse
+              ? IOPath.bracketIO(
+                  () -> null, resource -> Path.io(() -> use.apply(resource)), release)
+              : IOPath.bracket(() -> null, use, release);
+
+      assertThat(path.unsafeRun()).isEqualTo("used");
+      assertThat(released).isTrue();
     }
   }
 

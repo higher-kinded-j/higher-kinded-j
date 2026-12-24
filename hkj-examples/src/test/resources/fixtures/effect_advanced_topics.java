@@ -4,9 +4,9 @@
 // retry. The two DSLs are real here rather than sketches: their witnesses were named without the
 // algebras ever being `Kind`s, which is what let them drift.
 //
-// `bracket` takes a plain Supplier, Function and Consumer, so the JDK's checked file exceptions
-// are wrapped by the small helpers below. The page says so where it uses them; the full
-// explanation is on path_io.md.
+// The JDBC stand-ins declare SQLException so the snippets compile with the same checked
+// exceptions as JDBC. An IOPath acquire takes a Callable. The file helpers handle checked
+// exceptions for the plain use and release callbacks, as path_io.md explains.
 //
 // NOTE: imports in a fixture serve the snippets it is spliced into. Spotless excludes
 // src/test/resources/fixtures so an "unused import" cleanup cannot break fixtures
@@ -22,6 +22,7 @@ import java.io.StringReader;
 import java.io.UncheckedIOException;
 import java.math.BigInteger;
 import java.nio.file.Files;
+import java.sql.SQLException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Scanner;
@@ -153,25 +154,25 @@ final class UserService {
 
 final class ResultSet implements AutoCloseable {
 
-  Row next() {
+  Row next() throws SQLException {
     return new Row("row");
   }
 
-  public void close() {}
+  public void close() throws SQLException {}
 }
 
 final class Statement implements AutoCloseable {
 
-  ResultSet executeQuery() {
+  ResultSet executeQuery() throws SQLException {
     return new ResultSet();
   }
 
-  public void close() {}
+  public void close() throws SQLException {}
 }
 
 final class Connection implements AutoCloseable {
 
-  Statement prepareStatement(String sql) {
+  Statement prepareStatement(String sql) throws SQLException {
     return new Statement();
   }
 
@@ -179,7 +180,7 @@ final class Connection implements AutoCloseable {
     return new Result(query);
   }
 
-  public void close() {}
+  public void close() throws SQLException {}
 }
 
 class Fixture {
@@ -255,7 +256,7 @@ class Fixture {
   final FreePath<ConsoleOp.Witness, String> greet =
       print("What's your name?").then(this::readLine);
 
-  // ---- resource helpers, which absorb the JDK's checked exceptions --------------------------------
+  // ---- resource helpers ----------------------------------------------------------------------
 
   static InputStream openStream(String name) {
     return new ByteArrayInputStream(new byte[0]);
@@ -285,11 +286,11 @@ class Fixture {
     return new Config("parsed");
   }
 
-  static Connection acquireConnection() {
+  static Connection acquireConnection() throws SQLException {
     return new Connection();
   }
 
-  static List<Row> processResults(ResultSet resultSet) {
+  static List<Row> processResults(ResultSet resultSet) throws SQLException {
     return List.of(resultSet.next());
   }
 
