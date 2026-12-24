@@ -1,3 +1,5 @@
+<!-- description: Retry a call that fails now and then in Java with a RetryPolicy: how many attempts, how long between them, which failures count, and why a typed business error is never retried. -->
+
 # Retry: Patience as Policy
 
 ~~~admonish info title="What You'll Learn"
@@ -14,161 +16,33 @@
 
 Networks are unreliable. Services restart. Databases hiccup during failover. Most of these failures are transient: the same request that failed at 14:32:07.003 would have succeeded at 14:32:07.250. A retry policy encodes the belief that patience will be rewarded, whilst also setting a limit on how much patience to exercise.
 
-## RetryPolicy
+~~~admonish example title="See Example Code"
+**The order-service code on this page is [ResilienceBook.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/book/effect/resilience/ResilienceBook.java) and its [ResilienceBookTest.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/test/java/org/higherkindedj/example/book/effect/resilience/ResilienceBookTest.java)** - the page includes them directly, so they are compiled and tested with the library.
+~~~
 
-`RetryPolicy` is an immutable configuration object that describes how to retry: how many times, how long to wait, and which failures are worth retrying.
+## In use: a courier's quote {#in-use}
 
-### Factory Methods
+The order service asks a courier for a delivery quote, and the courier's API drops the odd request. Asking again is harmless, since a quote changes nothing at the courier, so the call earns a retry:
 
-<!-- verify -->
 ```java
-// Fixed delay: same wait between every attempt
-RetryPolicy fixed = RetryPolicy.fixed(3, Duration.ofMillis(100));
-// Waits between the 3 attempts: 100ms, 100ms (no wait after the final attempt)
-
-// Exponential backoff: doubling delays
-RetryPolicy exponential = RetryPolicy.exponentialBackoff(5, Duration.ofSeconds(1));
-// Waits between the 5 attempts: 1s, 2s, 4s, 8s
-// (the factory caps delays at 5 minutes; adjust with withMaxDelay, below)
-
-// Exponential with jitter: randomised to prevent thundering herd
-RetryPolicy jittered = RetryPolicy.exponentialBackoffWithJitter(5, Duration.ofSeconds(1));
-// Waits: 1s, then random in [0, 2s], [0, 4s], [0, 8s]
-// (the first delay is fixed; full jitter applies from the second)
-
-// Linear backoff: delays increase by a fixed increment
-RetryPolicy linear = RetryPolicy.linear(5, Duration.ofMillis(200));
-// Waits between the 5 attempts: 200ms, 400ms, 600ms, 800ms
-
-// No retry: fail immediately
-RetryPolicy none = RetryPolicy.noRetry();
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/resilience/ResilienceBook.java:retry}}
 ```
 
-### Choosing a Backoff Strategy
+The policy is a value: three attempts in all, a fixed wait between them, and only for an `IOException`. `withRetry` wraps the call, and nothing runs until the path does. A test holds the count, with a courier that cannot be reached twice and then answers:
 
-```
-    Fixed           Exponential        Exponential         Linear
-    (predictable)   (aggressive)       + Jitter            (gentle)
-                                       (distributed)
-
-    ──X──X──X──     ──X─X──X────X──    ──X─X───X──X────   ──X──X───X────X──
-      │  │  │         │ │  │    │        │ │   │  │         │  │   │    │
-    100 100 100     100 200 400 800    ~100 ~200 ~400 ~800  200 400 600 800
-    ms  ms  ms      ms  ms  ms  ms     ms   ms   ms   ms   ms  ms  ms  ms
-```
-
-| Strategy | Best for | Risk |
-|----------|----------|------|
-| Fixed | Known recovery time (e.g., lock contention) | Can overwhelm a recovering service |
-| Exponential | Unknown recovery time | Slow convergence for quick recoveries |
-| Exponential + Jitter | Multiple clients retrying the same service | Slightly less predictable |
-| Linear | Gentle ramp-up, moderate recovery times | Slower backoff than exponential |
-
-### Configuration
-
-Policies are immutable. Configuration methods return new instances:
-
-<!-- verify -->
 ```java
-RetryPolicy policy = RetryPolicy.exponentialBackoff(5, Duration.ofMillis(100))
-    .withMaxDelay(Duration.ofSeconds(30))   // Cap the maximum wait
-    .retryOn(IOException.class);             // Only retry I/O errors
+{{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/resilience/ResilienceBookTest.java:retried}}
 ```
 
-#### Custom Retry Predicates
+When the courier never answers, the retry stops after its third attempt and throws a `RetryExhaustedException`:
 
-<!-- verify -->
 ```java
-RetryPolicy selective = RetryPolicy.fixed(3, Duration.ofMillis(100))
-    .retryIf(ex ->
-        ex instanceof IOException
-        || ex instanceof TimeoutException
-        || (ex instanceof HttpException http && http.statusCode() >= 500));
+{{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/resilience/ResilienceBookTest.java:exhausted}}
 ```
 
-#### The Builder
+The charge in the same service gets no retry at all, as [Never Retry a Non-Idempotent Step](#railway-aware-retry-on-typed-carriers) explains.
 
-For complex policies, the builder offers full control:
-
-<!-- verify -->
-```java
-RetryPolicy policy = RetryPolicy.builder()
-    .maxAttempts(5)
-    .initialDelay(Duration.ofMillis(100))
-    .backoffMultiplier(2.0)
-    .maxDelay(Duration.ofSeconds(30))
-    .useJitter(true)
-    .retryOn(IOException.class)
-    .onRetry(event -> log.warn("Retry #{}: {}",
-        event.attemptNumber(), event.lastException().getMessage()))
-    .build();
-```
-
----
-
-## Using Retry
-
-### Direct Execution
-
-The `Retry` utility class executes an operation immediately with retry:
-
-<!-- verify -->
-```java
-String response = Retry.execute(policy, () -> httpClient.get(url));
-
-// Convenience methods
-String fast = Retry.withExponentialBackoff(3, Duration.ofMillis(100),
-    () -> httpClient.get(url));
-
-String fixed = Retry.withFixedDelay(3, Duration.ofMillis(100),
-    () -> httpClient.get(url));
-```
-
-### VTask-Native Retry
-
-For lazy, composable retry, use `Retry.retryTask()`:
-
-<!-- verify -->
-```java
-// Wrap any VTask with retry
-VTask<String> resilient = Retry.retryTask(
-    VTask.of(() -> httpClient.get(url)),
-    RetryPolicy.exponentialBackoffWithJitter(3, Duration.ofMillis(200))
-        .retryOn(IOException.class));
-
-// Simple form with default exponential backoff
-VTask<String> resilient2 = Retry.retryTask(
-    VTask.of(() -> httpClient.get(url)),
-    RetryPolicy.exponentialBackoff(3, Duration.ofSeconds(1)));
-```
-
-Both forms return a lazy `VTask`. Nothing executes until you call `run()`, `runSafe()`, or `runAsync()`. The policy's predicate sees the exception the task threw, so `retryOn(IOException.class)` retries a task that throws `IOException`.
-
-### Retry with Fallback
-
-<!-- verify -->
-```java
-VTask<String> withFallback = Retry.retryTaskWithFallback(
-    VTask.of(() -> httpClient.get(url)),
-    RetryPolicy.exponentialBackoff(3, Duration.ofSeconds(1)),
-    lastError -> "default response");
-```
-
-The fallback runs when the attempts run out, and when an open circuit's `CircuitOpenException` stops the retry, so a call behind a breaker still gets its default.
-
-### Retry with Recovery Task
-
-<!-- verify -->
-```java
-VTask<String> withRecovery = Retry.retryTaskWithRecovery(
-    VTask.of(() -> primaryService.get(url)),
-    RetryPolicy.exponentialBackoff(3, Duration.ofSeconds(1)),
-    lastError -> VTask.of(() -> backupService.get(url)));
-```
-
-The recovery runs in the same two cases: the attempts ran out, or an open circuit stopped the retry.
-
-### Path-Native Retry
+## Retry on a Path {#path-native-retry}
 
 Retry wraps a **computation**. On the lazy Path carriers (where the computation has not yet run), `withRetry` chains as an instance method:
 
@@ -262,7 +136,95 @@ Internally both typed carriers are backed by one shared railway-aware retry impl
 Retry re-invokes the whole step. Wrapping a step with side effects that must happen at most once (a payment, an email, an inventory *commit*) risks performing them twice: an attempt can succeed remotely and still throw on the way back. Confine retry to idempotent steps (reads, validations, reservations that can safely be re-issued) and give everything else a single attempt. See [Combined Patterns](combined.md#path-native-resilience-per-step-protection) for a worked per-step example. A generated HTTP client knows which of its calls are idempotent, and [repeats only those](../spring/declarative_http_clients.md#retrying-what-is-safe-to-repeat).
 ~~~
 
----
+## RetryPolicy
+
+`RetryPolicy` is an immutable configuration object that describes how to retry: how many times, how long to wait, and which failures are worth retrying.
+
+### Factory Methods
+
+<!-- verify -->
+```java
+// Fixed delay: same wait between every attempt
+RetryPolicy fixed = RetryPolicy.fixed(3, Duration.ofMillis(100));
+// Waits between the 3 attempts: 100ms, 100ms (no wait after the final attempt)
+
+// Exponential backoff: doubling delays
+RetryPolicy exponential = RetryPolicy.exponentialBackoff(5, Duration.ofSeconds(1));
+// Waits between the 5 attempts: 1s, 2s, 4s, 8s
+// (the factory caps delays at 5 minutes; adjust with withMaxDelay, below)
+
+// Exponential with jitter: randomised to prevent thundering herd
+RetryPolicy jittered = RetryPolicy.exponentialBackoffWithJitter(5, Duration.ofSeconds(1));
+// Waits: 1s, then random in [0, 2s], [0, 4s], [0, 8s]
+// (the first delay is fixed; full jitter applies from the second)
+
+// Linear backoff: delays increase by a fixed increment
+RetryPolicy linear = RetryPolicy.linear(5, Duration.ofMillis(200));
+// Waits between the 5 attempts: 200ms, 400ms, 600ms, 800ms
+
+// No retry: fail immediately
+RetryPolicy none = RetryPolicy.noRetry();
+```
+
+### Choosing a Backoff Strategy
+
+```
+    Fixed           Exponential        Exponential         Linear
+    (predictable)   (aggressive)       + Jitter            (gentle)
+                                       (distributed)
+
+    ──X──X──X──     ──X─X──X────X──    ──X─X───X──X────   ──X──X───X────X──
+      │  │  │         │ │  │    │        │ │   │  │         │  │   │    │
+    100 100 100     100 200 400 800    ~100 ~200 ~400 ~800  200 400 600 800
+    ms  ms  ms      ms  ms  ms  ms     ms   ms   ms   ms   ms  ms  ms  ms
+```
+
+| Strategy | Best for | Risk |
+|----------|----------|------|
+| Fixed | Known recovery time (e.g., lock contention) | Can overwhelm a recovering service |
+| Exponential | Unknown recovery time | Slow convergence for quick recoveries |
+| Exponential + Jitter | Multiple clients retrying the same service | Slightly less predictable |
+| Linear | Gentle ramp-up, moderate recovery times | Slower backoff than exponential |
+
+### Configuration
+
+Policies are immutable. Configuration methods return new instances:
+
+<!-- verify -->
+```java
+RetryPolicy policy = RetryPolicy.exponentialBackoff(5, Duration.ofMillis(100))
+    .withMaxDelay(Duration.ofSeconds(30))   // Cap the maximum wait
+    .retryOn(IOException.class);             // Only retry I/O errors
+```
+
+#### Custom Retry Predicates
+
+<!-- verify -->
+```java
+RetryPolicy selective = RetryPolicy.fixed(3, Duration.ofMillis(100))
+    .retryIf(ex ->
+        ex instanceof IOException
+        || ex instanceof TimeoutException
+        || (ex instanceof HttpException http && http.statusCode() >= 500));
+```
+
+#### The Builder
+
+For complex policies, the builder offers full control:
+
+<!-- verify -->
+```java
+RetryPolicy policy = RetryPolicy.builder()
+    .maxAttempts(5)
+    .initialDelay(Duration.ofMillis(100))
+    .backoffMultiplier(2.0)
+    .maxDelay(Duration.ofSeconds(30))
+    .useJitter(true)
+    .retryOn(IOException.class)
+    .onRetry(event -> log.warn("Retry #{}: {}",
+        event.attemptNumber(), event.lastException().getMessage()))
+    .build();
+```
 
 ## Letting the Failure Choose the Delay {#letting-the-failure-choose-the-delay}
 
@@ -333,31 +295,6 @@ VResultPath<OrderError, Reservation> resilient =
 
 Implementing the interface makes the error type depend on `hkj-core`. An error type in a module that should not depend on it gives its wait through a function instead.
 
----
-
-## Handling Exhausted Retries
-
-When all attempts fail, `RetryExhaustedException` is thrown with the last failure as its cause, unless that failure is an open circuit's rejection, which is rethrown as is:
-
-<!-- verify -->
-```java
-try {
-    resilient.run();
-} catch (RetryExhaustedException e) {
-    log.error("All {} retries failed: {}", e.getAttempts(), e.getMessage());
-    Throwable lastFailure = e.getCause();
-    // Handle the last failure specifically
-}
-```
-
-An interrupt ends the retry early, whatever the policy's predicate. An attempt that throws an `InterruptedException`, bare or as `VTask.run()` wraps it in a `VTaskExecutionException`, is not run again, and the exception reaches you as thrown, as it would with no retry. A thread interrupted before the next attempt stops the retry too: the interrupt status is set, and `RetryExhaustedException` is thrown with the last attempt's exception as its cause. So does an attempt whose exception, of another kind, holds an `InterruptedException` among its causes, though the attempt cleared the interrupt status: the status is set again. So a [`Scope`](../monads/vtask_scope.md) that cancels a retried task does not wait for further attempts. After an interrupt a recovery task does not start, since a cancelled retry starts no new work. A fallback, or a `bracketOutcome` `onDefect` that maps `InterruptedException`, can check `Thread.currentThread().isInterrupted()` to tell this cancellation from exhaustion.
-
-### When a timeout stops a retry {#timeout-during-back-off}
-
-When `withTimeout` stops a retry during back-off, the `TimeoutException` keeps the last attempt's failure as suppressed. It drops the interrupted retry's report, including the attempt count and interruption message. A stopped wait for a bulkhead permit counts as part of the timeout's cancellation. In both cases, failures from cleanup, such as a failed rollback, are kept. When the caller interrupts a timed task instead, the timeout is not cancelling, so the retry's report is kept whole, as suppressed on the `InterruptedException`.
-
----
-
 ## Monitoring with RetryEvent
 
 The `onRetry` listener receives a `RetryEvent` before each retry attempt:
@@ -412,9 +349,71 @@ observation.close();
 
 With Spring Boot Actuator on the classpath, the starter registers one for you, and [counts retries in Micrometer](../spring/spring_boot_integration.md#monitoring-with-spring-boot-actuator).
 
----
+## On a `VTask`: the `Retry` class {#using-retry}
 
-## Composing Retry with Other Patterns
+A Path's `withRetry` is built on the `Retry` class, which works on a `VTask` or a plain call. Reach for it where there is no Path.
+
+### Direct Execution
+
+The `Retry` utility class executes an operation immediately with retry:
+
+<!-- verify -->
+```java
+String response = Retry.execute(policy, () -> httpClient.get(url));
+
+// Convenience methods
+String fast = Retry.withExponentialBackoff(3, Duration.ofMillis(100),
+    () -> httpClient.get(url));
+
+String fixed = Retry.withFixedDelay(3, Duration.ofMillis(100),
+    () -> httpClient.get(url));
+```
+
+### VTask-Native Retry
+
+For lazy, composable retry, use `Retry.retryTask()`:
+
+<!-- verify -->
+```java
+// Wrap any VTask with retry
+VTask<String> resilient = Retry.retryTask(
+    VTask.of(() -> httpClient.get(url)),
+    RetryPolicy.exponentialBackoffWithJitter(3, Duration.ofMillis(200))
+        .retryOn(IOException.class));
+
+// Simple form with default exponential backoff
+VTask<String> resilient2 = Retry.retryTask(
+    VTask.of(() -> httpClient.get(url)),
+    RetryPolicy.exponentialBackoff(3, Duration.ofSeconds(1)));
+```
+
+Both forms return a lazy `VTask`. Nothing executes until you call `run()`, `runSafe()`, or `runAsync()`. The policy's predicate sees the exception the task threw, so `retryOn(IOException.class)` retries a task that throws `IOException`.
+
+### Retry with Fallback
+
+<!-- verify -->
+```java
+VTask<String> withFallback = Retry.retryTaskWithFallback(
+    VTask.of(() -> httpClient.get(url)),
+    RetryPolicy.exponentialBackoff(3, Duration.ofSeconds(1)),
+    lastError -> "default response");
+```
+
+The fallback runs when the attempts run out, and when an open circuit's `CircuitOpenException` stops the retry, so a call behind a breaker still gets its default.
+
+### Retry with Recovery Task
+
+<!-- verify -->
+```java
+VTask<String> withRecovery = Retry.retryTaskWithRecovery(
+    VTask.of(() -> primaryService.get(url)),
+    RetryPolicy.exponentialBackoff(3, Duration.ofSeconds(1)),
+    lastError -> VTask.of(() -> backupService.get(url)));
+```
+
+The recovery runs in the same two cases: the attempts ran out, or an open circuit stopped the retry.
+
+### Composing Retry with Other Patterns
 
 Retry composes naturally with other resilience patterns and effect combinators:
 
@@ -435,8 +434,6 @@ VTask<Data> robust = Retry.retryTask(
         return Data.empty();
     });
 ```
-
----
 
 ## Quick Reference
 
@@ -460,6 +457,29 @@ VTask<Data> robust = Retry.retryTask(
 | Simple retry | `Retry.retryTask(task, 3)` |
 | Retry with fallback | `Retry.retryTaskWithFallback(task, policy, fallbackFn)` |
 | Retry with recovery | `Retry.retryTaskWithRecovery(task, policy, recoveryFn)` |
+
+## The fine print {#the-fine-print}
+
+### Handling Exhausted Retries {#handling-exhausted-retries}
+
+When all attempts fail, `RetryExhaustedException` is thrown with the last failure as its cause, unless that failure is an open circuit's rejection, which is rethrown as is:
+
+<!-- verify -->
+```java
+try {
+    resilient.run();
+} catch (RetryExhaustedException e) {
+    log.error("All {} retries failed: {}", e.getAttempts(), e.getMessage());
+    Throwable lastFailure = e.getCause();
+    // Handle the last failure specifically
+}
+```
+
+An interrupt ends the retry early, whatever the policy's predicate. An attempt that throws an `InterruptedException`, bare or as `VTask.run()` wraps it in a `VTaskExecutionException`, is not run again, and the exception reaches you as thrown, as it would with no retry. A thread interrupted before the next attempt stops the retry too: the interrupt status is set, and `RetryExhaustedException` is thrown with the last attempt's exception as its cause. So does an attempt whose exception, of another kind, holds an `InterruptedException` among its causes, though the attempt cleared the interrupt status: the status is set again. So a [`Scope`](../monads/vtask_scope.md) that cancels a retried task does not wait for further attempts. After an interrupt a recovery task does not start, since a cancelled retry starts no new work. A fallback, or a `bracketOutcome` `onDefect` that maps `InterruptedException`, can check `Thread.currentThread().isInterrupted()` to tell this cancellation from exhaustion.
+
+### When a timeout stops a retry {#timeout-during-back-off}
+
+When `withTimeout` stops a retry during back-off, the `TimeoutException` keeps the last attempt's failure as suppressed. It drops the interrupted retry's report, including the attempt count and interruption message. A stopped wait for a bulkhead permit counts as part of the timeout's cancellation. In both cases, failures from cleanup, such as a failed rollback, are kept. When the caller interrupts a timed task instead, the timeout is not cancelling, so the retry's report is kept whole, as suppressed on the `InterruptedException`.
 
 ~~~admonish info title="Key Takeaways"
 * **A policy is a value**: immutable `RetryPolicy` objects describe attempts, backoff, and which failures are worth retrying; jitter prevents synchronised thundering herds
