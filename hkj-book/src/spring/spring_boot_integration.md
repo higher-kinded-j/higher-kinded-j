@@ -1305,6 +1305,7 @@ The starter automatically tracks:
 - **EffectBoundary metrics:** Free-program execution counts and durations (via `ObservableEffectBoundary`)
 - **Thread pool health:** Active threads, queue size, saturation (requires a `hkjAsyncExecutor` bean)
 - **Resilience metrics:** Each `CircuitBreaker` bean's state and calls by outcome, and each `Bulkhead` bean's active calls and free permits, tagged with the bean's name
+- **Retry metrics:** `hkj.retry.retries` counts the attempts that failed and were to be tried again, and `hkj.retry.exhausted` the retries that ran out of attempts, tagged with the error's type
 - **Circuit breaker health:** Each breaker's status and call counts (requires a `CircuitBreaker` bean)
 
 ### Custom HKJ Endpoint

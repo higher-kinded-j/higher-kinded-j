@@ -9,6 +9,7 @@ This guide covers the Spring Boot Actuator integration for higher-kinded-j, prov
 - [Components](#components)
   - [HkjMetricsService](#hkjmetricsservice)
   - [HkjResilienceMetrics](#hkjresiliencemetrics)
+  - [HkjRetryMetrics](#hkjretrymetrics)
   - [HkjMetricsEndpoint](#hkjmetricsendpoint)
   - [HkjAsyncHealthIndicator](#hkjasynchealthindicator)
   - [HkjCircuitBreakerHealthIndicator](#hkjcircuitbreakerhealthindicator)
@@ -156,6 +157,21 @@ Binds every `CircuitBreaker` and `Bulkhead` bean in the application to Micromete
 | `hkj.bulkhead.available` | Gauge | Permits the bulkhead has free |
 
 Each meter reads the breaker's or bulkhead's own counts when it is scraped, so the counters start from whatever the breaker had counted when it was bound.
+
+### HkjRetryMetrics
+
+Counts the retries of every `RetryPolicy`, whether it is a bean or built in code, on every Path and generated HTTP client. It registers when `hkj.actuator.metrics-enabled` is true (the default).
+
+| Metric Name | Type | Description |
+|-------------|------|-------------|
+| `hkj.retry.retries` | Counter | Attempts that failed and were to be tried again (tagged: error_type) |
+| `hkj.retry.exhausted` | Counter | Retries that ran out of attempts (tagged: error_type) |
+
+`error_type` is the simple class name of the failure. For a retry that selects typed errors it is the error's class, and for an HTTP error response the class of the exception that carries it, such as `ServiceUnavailable`. A failure wrapped in a `CompletionException`, an `ExecutionException` or a `VTaskExecutionException` is tagged as the failure inside. A counter appears once it has something to count.
+
+`hkj.retry.exhausted` counts whatever the caller then received, a fallback value or a `Left` included. A policy of one attempt, such as `RetryPolicy.fixed(1, delay)`, counts too, though nothing was retried. A failure the policy does not retry is not counted, so an exception under `RetryPolicy.noRetry()` never is. A typed error or HTTP error response that `retryOn` selects is counted even then, since `retryOn` decides it, not the policy. A retry stopped with attempts left, by an interrupt or an open circuit, is not counted, but an open circuit's rejection on the last attempt is. For the rejections of a `CircuitBreaker` bean, read `hkj.circuit_breaker.calls`.
+
+The counts cover the whole JVM, so two application contexts in one JVM each count the other's retries. Closing a context stops its counting.
 
 ### HkjMetricsEndpoint
 

@@ -13,6 +13,7 @@ import org.higherkindedj.spring.actuator.HkjCircuitBreakerHealthIndicator;
 import org.higherkindedj.spring.actuator.HkjMetricsEndpoint;
 import org.higherkindedj.spring.actuator.HkjMetricsService;
 import org.higherkindedj.spring.actuator.HkjResilienceMetrics;
+import org.higherkindedj.spring.actuator.HkjRetryMetrics;
 import org.higherkindedj.spring.actuator.HkjVirtualThreadHealthIndicator;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -45,6 +46,7 @@ import org.springframework.context.annotation.Bean;
  *   <li>{@link HkjAsyncHealthIndicator} - Health indicator for async executor
  *   <li>{@link HkjVirtualThreadHealthIndicator} - Health indicator for virtual threads
  *   <li>{@link HkjResilienceMetrics} - Micrometer meters for each circuit breaker and bulkhead bean
+ *   <li>{@link HkjRetryMetrics} - Micrometer counts of retries and of those that ran out
  *   <li>{@link HkjCircuitBreakerHealthIndicator} - Health indicator for each circuit breaker bean
  * </ul>
  *
@@ -169,6 +171,20 @@ public class HkjActuatorAutoConfiguration {
   public HkjResilienceMetrics hkjResilienceMetrics(
       Map<String, CircuitBreaker> breakers, Map<String, Bulkhead> bulkheads) {
     return new HkjResilienceMetrics(breakers, bulkheads);
+  }
+
+  /**
+   * Creates the binder that counts every retry, and every retry that runs out of attempts, in
+   * Micrometer. It stops counting when the application context closes.
+   *
+   * <p>Enabled by default. Disable with: {@code hkj.actuator.metrics-enabled=false}
+   *
+   * @return the retry metrics binder
+   */
+  @Bean
+  @ConditionalOnProperty(name = "hkj.actuator.metrics-enabled", matchIfMissing = true)
+  public HkjRetryMetrics hkjRetryMetrics() {
+    return new HkjRetryMetrics();
   }
 
   /**

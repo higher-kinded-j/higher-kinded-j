@@ -16,6 +16,10 @@
  *       are exhausted
  *   <li>{@link org.higherkindedj.hkt.resilience.RetryAfterHint} - A failure that names its own wait
  *       before a retry, such as a server's {@code Retry-After}
+ *   <li>{@link org.higherkindedj.hkt.resilience.RetryObserver} - Sees every retry in the JVM, for
+ *       metrics
+ *   <li>{@link org.higherkindedj.hkt.resilience.RetrySignal} - Gives the typed error behind the
+ *       exception a typed retry shows a listener
  * </ul>
  *
  * <h2>Example Usage</h2>
