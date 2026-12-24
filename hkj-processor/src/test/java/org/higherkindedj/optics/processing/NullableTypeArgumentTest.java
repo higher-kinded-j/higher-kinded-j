@@ -679,6 +679,16 @@ class NullableTypeArgumentTest {
         .get()
         .isNotSameAs(clean)
         .isEqualTo(Map.of(List.of("a", "b"), record(result, "Keyed$Code", "x")));
+    // A key is never copied, so the domain holds the wire's own array.
+    String[] row = {"a"};
+    Object rowed =
+        validated(
+                parse(
+                    result.instance("com.example.KeyedRowedMappingImpl"),
+                    record(result, "Keyed$RowedDto", Map.of(row, "x"))))
+            .get();
+    Assertions.assertThat(((Map<?, ?>) invoke(rowed, "byRow")).keySet().iterator().next())
+        .isSameAs(row);
   }
 
   @Test

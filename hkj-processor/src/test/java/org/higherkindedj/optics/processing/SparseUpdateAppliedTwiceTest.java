@@ -50,6 +50,7 @@ class SparseUpdateAppliedTwiceTest {
                     import org.higherkindedj.optics.annotations.MappingSpec;
                     import org.higherkindedj.optics.annotations.UpdateSpec;
                     import org.higherkindedj.optics.validated.ValidatedPrism;
+                    import org.jspecify.annotations.Nullable;
                     import org.openapitools.jackson.nullable.JsonNullable;
 
                     public final class Fixtures {
@@ -132,7 +133,8 @@ class SparseUpdateAppliedTwiceTest {
                           Map<String, Code> codeByKey,
                           Map<Key, String[]> keyed,
                           Map<Key, List<String>> keyedLists,
-                          Map<Key, String> keyedPlain) {}
+                          Map<Key, String> keyedPlain,
+                          Map<String[], Code> codeByCells) {}
 
                       public static class LiftedPatch {
                         private String[] codes;
@@ -141,6 +143,7 @@ class SparseUpdateAppliedTwiceTest {
                         private Map<String, String[]> keyed;
                         private Map<String, List<String>> keyedLists;
                         private Map<String, String> keyedPlain;
+                        private Map<@Nullable String[], String> codeByCells;
 
                         public String[] getCodes() { return codes; }
                         public void setCodes(String[] v) { codes = v; }
@@ -154,6 +157,8 @@ class SparseUpdateAppliedTwiceTest {
                         public void setKeyedLists(Map<String, List<String>> v) { keyedLists = v; }
                         public Map<String, String> getKeyedPlain() { return keyedPlain; }
                         public void setKeyedPlain(Map<String, String> v) { keyedPlain = v; }
+                        public Map<@Nullable String[], String> getCodeByCells() { return codeByCells; }
+                        public void setCodeByCells(Map<@Nullable String[], String> v) { codeByCells = v; }
                       }
 
                       @GenerateMapping
@@ -167,6 +172,10 @@ class SparseUpdateAppliedTwiceTest {
                         }
 
                         default ValidatedPrism<String, Code> codeByKey() {
+                          return code();
+                        }
+
+                        default ValidatedPrism<String, Code> codeByCells() {
                           return code();
                         }
 
@@ -405,7 +414,7 @@ class SparseUpdateAppliedTwiceTest {
                         patch.setKeyed(plain(new String[] {"y"}));
                         patch.setKeyedLists(plain(List.of("l")));
                         patch.setKeyedPlain(plain("p"));
-                        Lifted empty = new Lifted(new Code[0], List.of(), Map.of(), Map.of(), Map.of(), Map.of());
+                        Lifted empty = new Lifted(new Code[0], List.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of());
                         var update = FixturesLiftedPatchMappingImpl.INSTANCE.updateFrom(patch);
                         Lifted a = update.apply(empty).get();
                         Lifted b = update.apply(empty).get();
@@ -423,6 +432,24 @@ class SparseUpdateAppliedTwiceTest {
                             "codeByKey is an IdentityHashMap",
                             a.codeByKey() instanceof IdentityHashMap<?, ?>);
                         return same;
+                      }
+
+                      /** What each result's array key holds, the wire's key written to between them. */
+                      public static List<String> keyWrittenBetween() {
+                        String[] key = {"a"};
+                        LiftedPatch patch = new LiftedPatch();
+                        patch.setCodeByCells(new LinkedHashMap<>(Map.of(key, "x")));
+                        Lifted empty = new Lifted(new Code[0], List.of(), Map.of(), Map.of(), Map.of(), Map.of(), Map.of());
+                        var update = FixturesLiftedPatchMappingImpl.INSTANCE.updateFrom(patch);
+                        String[] first = update.apply(empty).get().codeByCells().keySet().iterator().next();
+                        key[0] = null;
+                        String[] second = update.apply(empty).get().codeByCells().keySet().iterator().next();
+                        return List.of(
+                            "first is the wire's " + (first == key) + " " + Arrays.toString(first),
+                            "second is the wire's " + (second == key) + " " + Arrays.toString(second),
+                            "read again, valid: "
+                                + FixturesLiftedPatchMappingImpl.INSTANCE
+                                    .updateFrom(patch).apply(empty).isValid());
                       }
 
                       public static Map<String, Boolean> wildTwice() {
@@ -595,6 +622,19 @@ class SparseUpdateAppliedTwiceTest {
                 "codeList", true,
                 "keyedLists", true,
                 "keyedPlain", true));
+  }
+
+  @Test
+  @DisplayName(
+      "a key passed through is the wire's own object in every result, so a null written into it"
+          + " later reaches them all, and only a fresh updateFrom reports it")
+  void aKeyIsSharedWithTheWire() throws ReflectiveOperationException {
+    Assertions.assertThat(probe("keyWrittenBetween"))
+        .isEqualTo(
+            List.of(
+                "first is the wire's true [null]",
+                "second is the wire's true [null]",
+                "read again, valid: false"));
   }
 
   @Test

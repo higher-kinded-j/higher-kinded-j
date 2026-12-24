@@ -484,7 +484,9 @@ matter: it maps build-only whatever its width, derived fields included.
   (`byPath.[a, null].1` in a `Map<List<String>, String>`), a path the value under that key can
   share. A copied map reports in entry order, each key before its value; a map whose values a leaf
   converts reports every key's failures before the values', so an order-sensitive assertion such
-  as `hasFieldErrors` lists them so. A key is never copied: both sides hold the same key object.
+  as `hasFieldErrors` lists them so. A key is never copied: both sides hold the same key object,
+  as does every result of a sparse update, so do not write into one (an array, a mutable list) once
+  `parse` or `updateFrom` has read it: nothing scans it again.
   A class that fixes its own element (`class Bundle extends ArrayList<Bundle>`) is scanned one
   level into itself.
   `Iterable`, `Stream`, `Maybe` and `NonEmptyList` are not looked inside yet. A primitive array
