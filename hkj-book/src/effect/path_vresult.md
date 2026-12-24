@@ -254,4 +254,4 @@ VTask<B>           folded  = path.fold(this::onError, this::onValue);
 ---
 
 **Previous:** [VTaskPath](path_vtask.md)
-**Next:** [Path Types Overview](path_types.md)
+**Next:** [Capstone: Placing an Order](capstone.md)

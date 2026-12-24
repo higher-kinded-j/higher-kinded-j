@@ -3,6 +3,7 @@
 package org.higherkindedj.example.book.effect;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -30,11 +31,12 @@ import org.higherkindedj.hkt.vtask.VTask;
  * }</pre>
  *
  * <p>A step is named when the chain is built and marked when it runs, so a step the chain never
- * reaches is drawn as skipped. A step that throws, or that an interrupt stops, is drawn as having
- * thrown, with the exception's type. On a {@link VResultPath}, which runs later, draw the trace
- * after the path has run. A trace draws one run: a mark stays until its step is marked again, so
- * start a new trace, and build the chain again, for a second run. A trace may be marked from more
- * than one thread.
+ * reaches is drawn as skipped. A chain that reaches its later steps only when it runs, as a {@code
+ * ForPath} comprehension does, names them ahead with {@link #expecting(String...)}. A step that
+ * throws, or that an interrupt stops, is drawn as having thrown, with the exception's type. On a
+ * {@link VResultPath}, which runs later, draw the trace after the path has run. A trace draws one
+ * run: a mark stays until its step is marked again, so start a new trace, and build the chain
+ * again, for a second run. A trace may be marked from more than one thread.
  *
  * <p>A trace follows an {@link EitherPath} and a {@link VResultPath}; convert another Path to one
  * of them before observing it. A mark records what the observed path gave, so an operator added
@@ -70,12 +72,32 @@ public final class RailTrace {
   private static final Mark SKIPPED = new Mark(Track.SKIPPED, SKIPPED_TRACK + " skipped");
 
   private final Map<String, Mark> marks = new LinkedHashMap<>();
+  private final Set<String> expected = new HashSet<>();
 
   private RailTrace() {}
 
   /** A trace with no steps yet. */
   public static RailTrace start() {
     return new RailTrace();
+  }
+
+  /**
+   * Names, in order, the steps a chain may take. A chain that names its own steps as it is built
+   * needs no such list. One whose later steps are reached only when it runs does, since a step the
+   * run never reaches would otherwise go unnamed, and so undrawn.
+   *
+   * <p>A name given here must be the one the step is later observed under. A name no step takes is
+   * drawn as skipped, since the trace cannot tell a misspelt step from one the run never reached.
+   */
+  public synchronized RailTrace expecting(String... steps) {
+    for (String step : steps) {
+      if (expected.contains(step)) {
+        throw new IllegalArgumentException("the trace already expects a step named " + step);
+      }
+      name(step);
+      expected.add(step);
+    }
+    return this;
   }
 
   /** Names a path in the chain, and marks the track it is on. */
@@ -193,6 +215,9 @@ public final class RailTrace {
     }
     if (LINE_BREAK.matcher(step).find()) {
       throw new IllegalArgumentException("a step's name is one line, as its drawing is");
+    }
+    if (expected.remove(step)) {
+      return;
     }
     if (marks.putIfAbsent(step, SKIPPED) != null) {
       throw new IllegalArgumentException("the trace already has a step named " + step);

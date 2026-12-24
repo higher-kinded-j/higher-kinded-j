@@ -32,7 +32,7 @@ A dot is a step. A step that fails moves the value to the Failure track, and the
 
 ## How to Read This Chapter
 
-The chapter has three lanes. Read the first in order, from the Quickstart to VResultPath, then stop: it is enough to write a service method with typed errors. Open a page from the other two lanes when a task sends you there.
+The chapter has three lanes. Read the first in order, from the Quickstart to the capstone, then stop: it is enough to write a service method with typed errors. Open a page from the other two lanes when a task sends you there.
 
 | You want to | Go to |
 |---|---|
@@ -103,17 +103,18 @@ For a guided, exercise-driven walkthrough of the Effect Path API, see the [Effec
 5. [ForPath Comprehension](forpath_comprehension.md): Several steps, every earlier value in scope
 6. [VTaskPath](path_vtask.md): Work on virtual threads
 7. [VResultPath](path_vresult.md): Virtual threads with a typed error
+8. [Capstone: Placing an Order](capstone.md): All six steps of the order service in one method
 
 **On demand**, when a task calls for it:
 
-8. [Path Types Overview](path_types.md): Choosing a Path type, and a page for each of the others: MaybePath with OptionalPath, TryPath, EitherOrBothPath, IOPath, VStreamPath, FreePath, FreeApPath, and `@PathSource` with GenericPath
-9. [Composition Patterns](composition.md): Combining steps, with [Coming from try/catch, Optional and CompletableFuture](migration_cookbook.md) and the [Cookbook](patterns.md)
-10. [Effects with Optics](focus_integration.md): Effect Paths with the Focus DSL, and a worked example
-11. [Advanced Paths](advanced_topics.md): Reader, State and Writer paths, request context, effect handlers and resilience
+9. [Path Types Overview](path_types.md): Choosing a Path type, and a page for each of the others: MaybePath with OptionalPath, TryPath, EitherOrBothPath, IOPath, VStreamPath, FreePath, FreeApPath, and `@PathSource` with GenericPath
+10. [Composition Patterns](composition.md): Combining steps, with [Coming from try/catch, Optional and CompletableFuture](migration_cookbook.md) and the [Cookbook](patterns.md)
+11. [Effects with Optics](focus_integration.md): Effect Paths with the Focus DSL, and a worked example
+12. [Advanced Paths](advanced_topics.md): Reader, State and Writer paths, request context, effect handlers and resilience
 
 **Look it up**, when you hold a question:
 
-12. [Look It Up](look_it_up.md): Capability interfaces, type conversions, compiler errors, and production readiness
+13. [Look It Up](look_it_up.md): Capability interfaces, type conversions, compiler errors, and production readiness
 
 ---
 
