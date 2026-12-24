@@ -80,7 +80,7 @@ public class CompletableFutureMonad extends CompletableFutureApplicative
    */
   @Override
   public <A, B> Kind<CompletableFutureKind.Witness, B> flatMap(
-      Function<? super @Nullable A, ? extends Kind<CompletableFutureKind.Witness, B>> f,
+      Function<? super A, ? extends Kind<CompletableFutureKind.Witness, B>> f,
       Kind<CompletableFutureKind.Witness, A> ma) {
 
     Validation.function().require(f, "f", FLAT_MAP);

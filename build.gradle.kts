@@ -171,7 +171,9 @@ subprojects {
     // with NullAway in JSpecify mode, so the nullness annotations the module declares are checked
     // against the code behind them. hkj-processor's nullnessTest reads the same annotations from a
     // consumer's side; this reads the library's own code. compileJava still builds the classes that
-    // ship: this compile stops after flow analysis and writes nothing.
+    // ship: this compile stops after flow analysis and writes nothing. It sets the two options the
+    // book's "What a nullness checker sees" asks of a consumer: the JDK's nullness models, and
+    // wildcard handling.
     //
     // A finding fails the build. A deliberate exception is spelled @SuppressWarnings("NullAway") on
     // the narrowest declaration, with its reason in a trailing comment. IntelliJ's
@@ -212,7 +214,12 @@ subprojects {
                     "--should-stop=ifNoError=FLOW",
                     "-Xplugin:ErrorProne -XepDisableAllChecks -Xep:NullAway:ERROR" +
                         " -XepOpt:NullAway:OnlyNullMarked=true -XepOpt:NullAway:JSpecifyMode=true" +
-                        " -XepOpt:NullAway:SuppressionNameAliases=NullableProblems"))
+                        " -XepOpt:NullAway:JSpecifyJDKModels=true" +
+                        " -XepOpt:NullAway:HandleWildcardGenerics=true" +
+                        " -XepOpt:NullAway:SuppressionNameAliases=NullableProblems",
+                    // javac stops printing at 100 errors by default
+                    "-Xmaxerrs",
+                    "1000"))
             // Error Prone reads jdk.compiler internals, which the compiler JVM must export
             options.isFork = true
             val exported = listOf("api", "file", "main", "model", "parser", "processing", "tree", "util")

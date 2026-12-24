@@ -572,9 +572,8 @@ public final class EitherPath<E, A> implements Recoverable<EitherPath<? extends 
     Objects.requireNonNull(errorIfAbsent, "errorIfAbsent must not be null");
     return via(
         a ->
-            path.getOptional(a)
-                .<EitherPath<E, @NonNull B>>map(Path::right)
-                .orElseGet(() -> Path.left(errorIfAbsent)));
+            Maybe.fromOptional(path.getOptional(a))
+                .fold(() -> Path.left(errorIfAbsent), Path::right));
   }
 
   // ===== Lifting Methods =====

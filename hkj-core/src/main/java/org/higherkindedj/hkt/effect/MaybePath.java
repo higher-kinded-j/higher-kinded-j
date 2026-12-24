@@ -565,7 +565,7 @@ public final class MaybePath<A> implements Recoverable<MaybePath<?>, Unit, A> {
    */
   public <B extends @Nullable Object> MaybePath<@NonNull B> focus(AffinePath<A, B> path) {
     Objects.requireNonNull(path, "path must not be null");
-    return via(a -> path.getOptional(a).map(Path::just).orElseGet(Path::nothing));
+    return via(a -> Path.maybe(path.getOptional(a)));
   }
 
   // ===== Lifting Methods =====

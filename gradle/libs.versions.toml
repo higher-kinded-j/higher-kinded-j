@@ -17,7 +17,7 @@ truth = "1.4.5"
 protobuf = "4.36.2"
 # Compiles the book's .proto with the protoc release that matches protobuf-java
 protobuf-plugin = "0.10.1"
-# A consumer's nullness checker, run over a fixture: the library's own build runs none
+# The nullness checker, run over consumer fixtures and over hkj-api's and hkj-core's own code
 errorprone = "2.50.0"
 # The book's "What a nullness checker sees" names this version
 nullaway = "0.14.4"

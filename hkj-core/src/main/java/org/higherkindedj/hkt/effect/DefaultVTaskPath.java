@@ -276,16 +276,16 @@ final class DefaultVTaskPath<A> implements VTaskPath<A> {
     Objects.requireNonNull(exceptionIfAbsent, "exceptionIfAbsent must not be null");
     return via(
         a ->
-            path.getOptional(a)
-                .<VTaskPath<@NonNull B>>map(Path::vtaskPure)
-                .orElseGet(
+            Maybe.fromOptional(path.getOptional(a))
+                .fold(
                     () ->
                         Path.vtask(
                             () -> {
                               throw Objects.requireNonNull(
                                   exceptionIfAbsent.get(),
                                   "exceptionIfAbsent must not return null");
-                            })));
+                            }),
+                    Path::vtaskPure));
   }
 
   // ===== Retry Operations =====

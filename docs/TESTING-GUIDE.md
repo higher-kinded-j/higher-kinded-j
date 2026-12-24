@@ -1290,7 +1290,7 @@ Coverage reports: `build/reports/jacoco/test/html/index.html`
 ./gradlew nullnessCheck
 ```
 
-This compiles `hkj-api`'s and `hkj-core`'s sources, and the sources `hkj-core`'s annotation processor generates, with NullAway in JSpecify mode, and fails on any finding. It checks the library's code against the nullness annotations it declares, so run it after changing a signature's nullness or code that hands on a `null`. Where a `null` is deliberate, such as the one `IdMonad.of` hands to `Id`, put `@SuppressWarnings("NullAway")` on the narrowest declaration with its reason in a trailing comment. The task counts IntelliJ's `"NullableProblems"` as the same suppression, wherever it is: the `of` and `recover` overrides that refuse `null` carry it, so add it elsewhere only where a `null` is meant. `./gradlew check` and `build` run it.
+This compiles `hkj-api`'s and `hkj-core`'s sources, and the sources `hkj-core`'s annotation processor generates, with NullAway in JSpecify mode and the two options the book tells a consumer to add, and fails on any finding. It checks the library's code against the nullness annotations it declares, so run it after changing a signature's nullness or code that hands on a `null`. Where a `null` is deliberate, such as the one `IdMonad.of` hands to `Id`, put `@SuppressWarnings("NullAway")` on the narrowest declaration with its reason in a trailing comment. The task counts IntelliJ's `"NullableProblems"` as the same suppression, wherever it is: the `of` and `recover` overrides that refuse `null` carry it, so add it elsewhere only where a `null` is meant. `./gradlew check` and `build` run it.
 
 ### Run the Nullness Checker Over Optic Signatures
 

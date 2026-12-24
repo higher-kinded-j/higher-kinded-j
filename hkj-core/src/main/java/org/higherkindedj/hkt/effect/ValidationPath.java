@@ -613,9 +613,8 @@ public final class ValidationPath<E, A>
     Objects.requireNonNull(errorIfAbsent, "errorIfAbsent must not be null");
     return via(
         a ->
-            path.getOptional(a)
-                .<ValidationPath<E, @NonNull B>>map(b -> Path.valid(b, semigroup))
-                .orElseGet(() -> Path.invalid(errorIfAbsent, semigroup)));
+            Maybe.fromOptional(path.getOptional(a))
+                .fold(() -> Path.invalid(errorIfAbsent, semigroup), b -> Path.valid(b, semigroup)));
   }
 
   // ===== Object methods =====

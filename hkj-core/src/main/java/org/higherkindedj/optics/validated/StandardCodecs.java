@@ -230,7 +230,7 @@ public final class StandardCodecs {
         @Override
         protected Map<String, Object> computeValue(Class<?> enumType) {
           Map<String, Object> byName = new HashMap<>();
-          for (Object constant : enumType.getEnumConstants()) {
+          for (Object constant : Objects.requireNonNull(enumType.getEnumConstants())) {
             byName.put(((Enum<?>) constant).name(), constant);
           }
           return Map.copyOf(byName);
