@@ -10,10 +10,10 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
-import java.util.concurrent.atomic.AtomicLong;
 import org.higherkindedj.hkt.trymonad.Try;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -48,33 +48,26 @@ class ParTest {
     @Test
     @DisplayName("zip() executes tasks in parallel")
     void zipExecutesTasksInParallel() {
-      AtomicLong threadA = new AtomicLong();
-      AtomicLong threadB = new AtomicLong();
+      CyclicBarrier bothRunning = new CyclicBarrier(2);
 
       VTask<Integer> taskA =
           VTask.of(
               () -> {
-                threadA.set(Thread.currentThread().threadId());
-                Thread.sleep(50);
+                bothRunning.await(5, TimeUnit.SECONDS);
                 return TEST_VALUE_A;
               });
 
       VTask<Integer> taskB =
           VTask.of(
               () -> {
-                threadB.set(Thread.currentThread().threadId());
-                Thread.sleep(50);
+                bothRunning.await(5, TimeUnit.SECONDS);
                 return TEST_VALUE_B;
               });
 
-      long startTime = System.currentTimeMillis();
-      Par.zip(taskA, taskB).run();
-      long duration = System.currentTimeMillis() - startTime;
+      Par.Tuple2<Integer, Integer> result = Par.zip(taskA, taskB).run();
 
-      // Should run in parallel, so total time ~50ms, not ~100ms
-      assertThat(duration).isLessThan(90);
-      // Should be on different threads
-      assertThat(threadA.get()).isNotEqualTo(threadB.get());
+      assertThat(result.first()).isEqualTo(TEST_VALUE_A);
+      assertThat(result.second()).isEqualTo(TEST_VALUE_B);
     }
 
     @Test
@@ -218,27 +211,25 @@ class ParTest {
     @Test
     @DisplayName("map2() executes tasks in parallel")
     void map2ExecutesTasksInParallel() {
+      CyclicBarrier bothRunning = new CyclicBarrier(2);
+
       VTask<Integer> taskA =
           VTask.of(
               () -> {
-                Thread.sleep(50);
+                bothRunning.await(5, TimeUnit.SECONDS);
                 return 10;
               });
 
       VTask<Integer> taskB =
           VTask.of(
               () -> {
-                Thread.sleep(50);
+                bothRunning.await(5, TimeUnit.SECONDS);
                 return 20;
               });
 
-      long startTime = System.currentTimeMillis();
       Integer result = Par.map2(taskA, taskB, Integer::sum).run();
-      long duration = System.currentTimeMillis() - startTime;
 
       assertThat(result).isEqualTo(30);
-      // Should run in parallel
-      assertThat(duration).isLessThan(90);
     }
 
     @Test
@@ -710,22 +701,19 @@ class ParTest {
     @DisplayName("traverse() executes in parallel")
     void traverseExecutesInParallel() {
       List<Integer> items = List.of(1, 2, 3, 4, 5);
+      CyclicBarrier allRunning = new CyclicBarrier(items.size());
 
-      long startTime = System.currentTimeMillis();
       VTask<List<Integer>> result =
           Par.traverse(
               items,
               i ->
                   VTask.of(
                       () -> {
-                        Thread.sleep(50);
+                        allRunning.await(5, TimeUnit.SECONDS);
                         return i * 2;
                       }));
-      result.run();
-      long duration = System.currentTimeMillis() - startTime;
 
-      // Should run in parallel, so ~50ms, not ~250ms
-      assertThat(duration).isLessThan(150);
+      assertThat(result.run()).containsExactly(2, 4, 6, 8, 10);
     }
 
     @Test

@@ -141,7 +141,8 @@ class ClassFileReprocessingTest {
 
   /**
    * A record whose containers are declared nullable, JSpecify's way and JSR-305's, so that each
-   * traversal checks for a null container before its body, and a container that is not.
+   * traversal checks for a null container before its body, and a container that is not; and a
+   * record whose list of itself holds nullable nodes, so that it draws no whole-tree traversal.
    */
   private static final List<JavaFileObject> NULLABLE_TRAVERSALS =
       List.of(
@@ -162,6 +163,45 @@ class ClassFileReprocessingTest {
                   String @Nullable [] labels,
                   @javax.annotation.Nullable Map<String, String> notes,
                   List<String> plain) {}
+              """),
+          JavaFileObjects.forSourceString(
+              "com.example.Branch",
+              """
+              package com.example;
+
+              import java.util.List;
+              import org.higherkindedj.optics.annotations.GenerateTraversals;
+              import org.jspecify.annotations.Nullable;
+
+              @GenerateTraversals
+              public record Branch(List<@Nullable Branch> children) {}
+              """));
+
+  /**
+   * A record with a list of itself whose accessor also implements an interface method returning
+   * {@code Object}, so its class file holds a bridge method of the accessor's name.
+   */
+  private static final List<JavaFileObject> BRIDGED_TREE =
+      List.of(
+          JavaFileObjects.forSourceString(
+              "com.example.HasChildren",
+              """
+              package com.example;
+
+              public interface HasChildren {
+                Object children();
+              }
+              """),
+          JavaFileObjects.forSourceString(
+              "com.example.Bridged",
+              """
+              package com.example;
+
+              import java.util.List;
+              import org.higherkindedj.optics.annotations.GenerateTraversals;
+
+              @GenerateTraversals
+              public record Bridged(List<Bridged> children) implements HasChildren {}
               """));
 
   private static final JavaFileObject ISO =
@@ -676,6 +716,7 @@ class ClassFileReprocessingTest {
         arguments("@GenerateMapping, every golden case", MappingGoldenFileTest.fixtures()),
         arguments("@GenerateIsos", List.of(ISO)),
         arguments("@GenerateTraversals, nullable containers", NULLABLE_TRAVERSALS),
+        arguments("@GenerateTraversals, a list of itself behind a bridge method", BRIDGED_TREE),
         arguments("@GenerateErrorEnvelope", ENVELOPE),
         arguments("@PathSource", PATH_SOURCE),
         arguments("@GenerateLenses", List.of(LENSES)),
@@ -738,8 +779,9 @@ class ClassFileReprocessingTest {
   }
 
   @Test
-  @DisplayName("a traversal read from a class file checks each nullable container, as from source")
-  void aTraversalReadFromAClassFileChecksEachNullableContainer() throws Exception {
+  @DisplayName(
+      "a traversal read from a class file reads each nullable container and node, as from source")
+  void aTraversalReadFromAClassFileReadsEachNullableContainerAndNode() throws Exception {
     Run fromClassFiles =
         Reprocessing.fromClassNames(tmp.resolve("class-files"), NULLABLE_TRAVERSALS, PARAMETERS);
 
@@ -749,6 +791,10 @@ class ClassFileReprocessingTest {
         .contains("if (source.labels() == null)")
         .contains("if (source.notes() == null)")
         .doesNotContain("if (source.plain() == null)");
+    // A list of nullable nodes keeps its traversal and draws no whole-tree one
+    assertThat(fromClassFiles.generated().get("com/example/BranchTraversals.java"))
+        .contains("children()")
+        .doesNotContain("childrenNested");
   }
 
   /** Each generator's annotation, the sources it generates from, and the class it writes. */
@@ -3003,6 +3049,19 @@ class ClassFileReprocessingTest {
               List.of(holder("@GenerateLenses", "LaterNode")),
               "com/example/LaterNodeTraversals.java",
               "childrenNested()"),
+          arguments(
+              "@GenerateTraversals on a record with a list of nullable nodes",
+              List.of(
+                  first(
+                      "SparseNode",
+                      """
+                      @GenerateTraversals
+                      public record SparseNode(
+                          java.util.List<@org.jspecify.annotations.Nullable SparseNode> children) {}
+                      """)),
+              List.of(holder("@GenerateLenses", "SparseNode")),
+              "com/example/SparseNodeTraversals.java",
+              "children()"),
           arguments(
               "@GenerateFocus on a record nested in it, which a Focus record names",
               List.of(

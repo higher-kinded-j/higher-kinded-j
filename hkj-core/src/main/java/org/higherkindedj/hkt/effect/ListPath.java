@@ -20,6 +20,7 @@ import org.higherkindedj.hkt.effect.capability.Chainable;
 import org.higherkindedj.hkt.effect.capability.Combinable;
 import org.higherkindedj.hkt.function.Function3;
 import org.higherkindedj.hkt.maybe.Maybe;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A fluent path wrapper for {@link List} with standard list monad semantics.
@@ -612,7 +613,7 @@ public final class ListPath<A> implements Chainable<ListPath<?>, A> {
   // ===== Object methods =====
 
   @Override
-  public boolean equals(Object obj) {
+  public boolean equals(@Nullable Object obj) {
     if (this == obj) return true;
     if (!(obj instanceof ListPath<?> other)) return false;
     return list.equals(other.list);

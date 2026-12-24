@@ -39,6 +39,7 @@ import org.higherkindedj.hkt.vtask.VTask;
 import org.higherkindedj.hkt.vtask.VTaskExecutionException;
 import org.higherkindedj.hkt.vtask.internal.Interrupts;
 import org.higherkindedj.hkt.vtask.internal.TypedFailures;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A fluent path wrapper for asynchronous computations that may fail with a typed, domain error.
@@ -660,7 +661,7 @@ public final class VResultPath<E, A>
   // ===== Object methods =====
 
   @Override
-  public boolean equals(Object obj) {
+  public boolean equals(@Nullable Object obj) {
     if (this == obj) return true;
     if (!(obj instanceof VResultPath<?, ?> other)) return false;
     return task.equals(other.task);

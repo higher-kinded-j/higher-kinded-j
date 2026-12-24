@@ -17,6 +17,7 @@ import org.higherkindedj.hkt.effect.capability.Combinable;
 import org.higherkindedj.hkt.effect.capability.Deferred;
 import org.higherkindedj.hkt.free_ap.FreeAp;
 import org.higherkindedj.hkt.function.Function3;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A fluent path wrapper for {@link FreeAp} applicative computations.
@@ -288,7 +289,7 @@ public final class FreeApPath<F extends WitnessArity<TypeArity.Unary>, A>
   // ===== Object Methods =====
 
   @Override
-  public boolean equals(Object obj) {
+  public boolean equals(@Nullable Object obj) {
     if (this == obj) return true;
     if (!(obj instanceof FreeApPath<?, ?> other)) return false;
     return freeAp.equals(other.freeAp);
