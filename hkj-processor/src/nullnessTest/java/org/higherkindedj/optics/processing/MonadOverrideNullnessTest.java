@@ -26,6 +26,7 @@ class MonadOverrideNullnessTest {
           """
           package com.example;
 
+          import java.util.Optional;
           import java.util.function.Function;
           import org.higherkindedj.hkt.Kind;
           import org.higherkindedj.hkt.future.CompletableFutureKind;
@@ -33,6 +34,7 @@ class MonadOverrideNullnessTest {
           import org.higherkindedj.hkt.id.IdKind;
           import org.higherkindedj.hkt.optional_t.OptionalTKind;
           import org.higherkindedj.hkt.optional_t.OptionalTMonad;
+          import org.jspecify.annotations.Nullable;
 
           class Calls {
             static Kind<CompletableFutureKind.Witness, Integer> flatMapLambda(
@@ -52,6 +54,15 @@ class MonadOverrideNullnessTest {
                 Kind<OptionalTKind.Witness<IdKind.Witness>, Function<String, Integer>> length,
                 Kind<OptionalTKind.Witness<IdKind.Witness>, String> name) {
               return monad.ap(length, name);
+            }
+
+            static Kind<OptionalTKind.Witness<IdKind.Witness>, Integer> apOfNullableResult(
+                OptionalTMonad<IdKind.Witness> monad,
+                Kind<OptionalTKind.Witness<IdKind.Witness>, Function<String, @Nullable Integer>> ff,
+                Kind<OptionalTKind.Witness<IdKind.Witness>, String> fa) {
+              return monad.map(
+                  o -> o.orElse(null),
+                  monad.map2(ff, fa, (f, a) -> Optional.ofNullable(f.apply(a))));
             }
           }
           """);
