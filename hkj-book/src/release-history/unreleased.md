@@ -82,6 +82,7 @@ Traversals cover a tree nested in a record or flat in a table's rows, and a fold
 - **The OpenAPI document shows what each controller really sends**, error statuses included, from one module beside springdoc.
 - **A Thymeleaf template reads a `Maybe` with `#maybe`**, from one module beside Spring Boot's Thymeleaf starter.
 - **`TreeTraversals` reaches every node of a tree**, whether it is nested in a record, flat in a table's rows or behind a lookup.
+- **The Effect Path chapter reads in order**, from one service method to a whole order placed and answered over HTTP, on one order service.
 ~~~
 
 ---
@@ -241,6 +242,7 @@ Traversals cover a tree nested in a record or flat in a table's rows, and a fold
 
 ## Documentation {#documentation}
 
+- **The Effect Path chapter reads in order, from one service method to a whole order placed** ([#1977](https://github.com/higher-kinded-j/higher-kinded-j/pull/1977), [#2033](https://github.com/higher-kinded-j/higher-kinded-j/pull/2033), [#2054](https://github.com/higher-kinded-j/higher-kinded-j/pull/2054), [#2079](https://github.com/higher-kinded-j/higher-kinded-j/pull/2079)). Nine pages follow one order service to a capstone that answers over HTTP, then twelve questions the build proves. The other pages are grouped by task, and each folded page's address still works. See [How to Read This Chapter](../effect/ch_intro.md#how-to-read-this-chapter).
 - **The nullness section says what a lambda over a nullable focus declares under NullAway 0.14.4** ([#2034](https://github.com/higher-kinded-j/higher-kinded-j/issues/2034)). NullAway reads such a focus as non-null where the lambda returns a generic call, as `k -> Maybe.just(...)` passed to `LensExtensions.modifyMaybe` does. See [What a nullness checker sees](../hkts/core-concepts.md#what-a-nullness-checker-sees).
 - **The book's and the skills' compiled examples pass the HKJ checker** ([#1965](https://github.com/higher-kinded-j/higher-kinded-j/issues/1965)). The build that compiles them now runs the checker your build plugin adds, so an example shows code your build refuses only where its page says so. The glossary's [structured concurrency](../glossary/concurrency.md#structured-concurrency) example, and two in the `hkj-guide` and `hkj-spring` skills, no longer drop the work they build.
 - **The Spring page says how to keep an async `MockMvc` test from failing now and then** ([#1944](https://github.com/higher-kinded-j/higher-kinded-j/issues/1944)). Spring Boot's `MockMvc` can print a response while another thread still writes it. [The page](../spring/spring_boot_integration.md#testing-completablefuturepath-async-responses) shows the setting that turns the printing off.
