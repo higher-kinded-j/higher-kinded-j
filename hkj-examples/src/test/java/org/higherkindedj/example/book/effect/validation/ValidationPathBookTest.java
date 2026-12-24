@@ -13,6 +13,7 @@ import static org.higherkindedj.example.book.effect.validation.ValidationPathBoo
 import static org.higherkindedj.example.book.effect.validation.ValidationPathBook.validate;
 import static org.higherkindedj.hkt.assertions.EitherAssert.assertThatEither;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.higherkindedj.example.book.effect.validation.ValidationPathBook.LineRequest;
@@ -80,6 +81,22 @@ class ValidationPathBookTest {
     OrderRequest request = new OrderRequest("Ada", "ada@example.com", List.of());
 
     assertThat(faults(validate(request).run())).containsExactly("lines: needs at least one line");
+  }
+
+  @Test
+  @DisplayName("a field that is missing, and so null, is a fault like any other")
+  void reportsMissingFields() {
+    OrderRequest nothing = new OrderRequest(null, null, null);
+    OrderRequest nothingInItsLines =
+        new OrderRequest("Ada", "ada@example.com", Arrays.asList(null, new LineRequest(null, 1)));
+
+    assertThat(faults(validate(nothing).run()))
+        .containsExactly(
+            "name: is required",
+            "email: is not an email address",
+            "lines: needs at least one line");
+    assertThat(faults(validate(nothingInItsLines).run()))
+        .containsExactly("lines.0: is required", "lines.1.sku: is required");
   }
 
   @Test

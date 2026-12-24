@@ -34,8 +34,11 @@ import org.higherkindedj.hkt.resilience.CircuitBreaker;
  * The order service the Effect chapter's capstone builds: one method that takes an order through
  * every step the chapter's pages taught, with one step to a line. {@code OrderServiceTest} holds
  * what each outcome is and what each one has and has not done.
+ *
+ * <p>Each step is a method of its own, which a class in this package may override. The test does so
+ * to name each step's path on a trace, and leaves {@code place} as it is.
  */
-public final class OrderService {
+public class OrderService {
 
   /** The rate used when the rate service cannot be reached. */
   static final BigDecimal CACHED_RATE = new BigDecimal("1.15");

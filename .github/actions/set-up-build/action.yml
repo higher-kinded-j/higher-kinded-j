@@ -4,14 +4,13 @@ description: Installs JDK 25, restores Gradle's cache, and resolves the build's 
 runs:
   using: composite
   steps:
-    # Java 25, which the build requires. check-latest takes the newest JDK 25 update, where the
-    # default is whichever one the runner image has cached.
+    # Java 25, which the build requires, as the runner image has it cached. With check-latest every
+    # run would ask Adoptium's API for a newer update, and fail whenever that API is unavailable.
     - name: Set up JDK 25
       uses: actions/setup-java@v6
       with:
         java-version: '25'
         distribution: 'temurin'
-        check-latest: true
 
     - name: Grant execute permission for gradlew
       shell: bash

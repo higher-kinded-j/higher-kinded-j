@@ -494,6 +494,46 @@ class PathSourceProcessorIntegrationTest {
           .contentsAsUtf8String()
           .contains("Generated Path wrapper for {@code Box}.");
     }
+
+    @Test
+    @DisplayName("names a hidden nested type with the class that holds it")
+    void namesAHiddenNestedTypeWithItsOuterClass() {
+      final var witness =
+          JavaFileObjects.forSourceString(
+              "com.example.PkgKind",
+              """
+              package com.example;
+
+              import org.higherkindedj.hkt.Kind;
+              import org.higherkindedj.hkt.TypeArity;
+              import org.higherkindedj.hkt.WitnessArity;
+
+              public interface PkgKind<A> extends Kind<PkgKind.Witness, A> {
+                  final class Witness implements WitnessArity<TypeArity.Unary> {}
+              }
+              """);
+      final var source =
+          JavaFileObjects.forSourceString(
+              "com.example.Shop",
+              """
+              package com.example;
+
+              import org.higherkindedj.hkt.effect.annotation.PathSource;
+
+              public class Shop {
+                  @PathSource(witness = PkgKind.Witness.class, targetPackage = "com.example.paths")
+                  interface Box<A> {}
+              }
+              """);
+
+      var compilation = javac().withProcessors(new PathSourceProcessor()).compile(witness, source);
+
+      assertThat(compilation).succeeded();
+      assertThat(compilation)
+          .generatedSourceFile("com.example.paths.BoxPath")
+          .contentsAsUtf8String()
+          .contains("Generated Path wrapper for {@code Shop.Box}.");
+    }
   }
 
   @Nested

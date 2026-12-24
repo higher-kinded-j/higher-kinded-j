@@ -87,11 +87,11 @@ about an API changes them too: see [The Claude Code skills](CONTRIBUTING.md#the-
 - **Warnings are errors.** javac runs with `-Xlint:unchecked,rawtypes -Werror`, and the project's own
   checker, hkj-checker, runs over the library too. A deliberate exception is a `@SuppressWarnings`
   on the narrowest declaration that needs it, with a short comment saying why.
-- **Nullness.** `./gradlew :hkj-core:nullnessCheck`, part of `check`, runs NullAway in JSpecify mode
-  over hkj-core and the code its processor generates, and fails on any finding. A deliberate null is
-  a `@SuppressWarnings("NullAway")` with a short reason. IntelliJ's `"NullableProblems"` silences
-  NullAway too: the `of` and `recover` overrides that refuse `null` carry it, so add it elsewhere
-  only where a `null` is meant.
+- **Nullness.** `./gradlew nullnessCheck`, part of `check`, runs NullAway in JSpecify mode over
+  hkj-api, hkj-core and the code hkj-core's processor generates, and fails on any finding. A
+  deliberate null is a `@SuppressWarnings("NullAway")` with a short reason. IntelliJ's
+  `"NullableProblems"` silences NullAway too: the `of` and `recover` overrides that refuse `null`
+  carry it, so add it elsewhere only where a `null` is meant.
 - **Architecture rules.** hkj-core, hkj-processor, hkj-checker, hkj-test and hkj-spring/autoconfigure
   each keep ArchUnit rules under `src/test/java/org/higherkindedj/architecture/`. When one fails,
   change the code to satisfy it. Do not edit or relax the rule.

@@ -23,8 +23,9 @@ The integration is non-invasive. Existing exception-based endpoints continue to 
 ~~~admonish note title="New to the vocabulary?"
 This chapter uses `Either`, the Effect Paths (`EitherPath`, `VTaskPath`, …), and the "railway"
 model of success and failure tracks. If those are unfamiliar, [The Effect Path
-API](../effect/effect_path_overview.md) introduces them; the pages here then show how they meet
-Spring.
+API](../effect/effect_path_overview.md) introduces them, and its capstone ends [at the Spring
+boundary](../effect/capstone.md#spring-boundary) with one service behind one endpoint. The pages here
+then show how they meet Spring.
 ~~~
 
 ---

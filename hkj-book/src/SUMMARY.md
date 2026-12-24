@@ -12,6 +12,8 @@
   - [ForPath Comprehension](effect/forpath_comprehension.md)
   - [VTaskPath](effect/path_vtask.md)
   - [VResultPath](effect/path_vresult.md)
+  - [Capstone: Placing an Order](effect/capstone.md)
+  - [Check Your Understanding](effect/self_check.md)
   - [Path Types Overview](effect/path_types.md)
     - [MaybePath](effect/path_maybe.md)
     - [TryPath](effect/path_try.md)
