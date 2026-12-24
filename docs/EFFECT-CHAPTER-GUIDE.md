@@ -181,8 +181,9 @@ packages, so every page shares them:
 
 **The chapter has one Spring endpoint.** `OrderController` sits with the capstone's tests in
 `org.higherkindedj.example.book.effect.capstone`, in test scope, so the examples' own artifact stays
-free of Spring. `effect-capstone-statuses.properties` gives each `OrderError` its status.
-`OrderControllerTest` holds each status, and holds the page's transcript against a golden file.
+free of Spring. `effect-capstone-statuses.properties` gives each `OrderError` its status, except
+`NotFound`, which the starter answers with 404 from its name. `OrderControllerTest` holds each
+status, and holds the page's transcript against a golden file.
 
 **A railway that shows one run is drawn by the run.** `RailTrace` names each step as a chain is
 built and marks the track each one left its value on. When a page first uses it, add a test that
