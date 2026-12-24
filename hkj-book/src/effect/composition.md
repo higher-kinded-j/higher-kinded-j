@@ -1,3 +1,5 @@
+<!-- description: Join Higher-Kinded-J Path steps three ways: one after another with via and then, side by side with zipWith, and at the same time with parZipWith and race. -->
+
 # Composition Patterns
 
 > *"The world, that understandable and lawful world, was slipping away."*
@@ -10,176 +12,107 @@ a boolean flag that means three different things depending on context, and
 suddenly your "understandable and lawful" service layer has become something
 you approach with trepidation.
 
-Composition is how you hold the line. The previous pages introduced `via`,
-`map`, `recover`, and `zipWith` one path type at a time. This page steps
-back and looks at the shapes those operators form when you combine them
-across real workflows: dependent chains, independent fan-outs, debugging
-hooks, and fallback strategies. The vocabulary you've already met is the
-vocabulary used throughout.
+Composition is how you hold the line. The pages you read in order introduced `via`,
+`map`, `recover` and `zipWith` one Path at a time. This page is where you look up
+how to join steps: one after another, side by side, or at the same time. It is
+also the home of two topics the other pages link to, running steps at once and
+the mistakes a chain invites.
 
 ~~~admonish info title="What You'll Learn"
-- Sequential composition with `via` and `then` for dependent computations
-- Independent combination with `zipWith` for parallel-style composition
-- Debugging techniques using `peek` and logging patterns
-- Error handling strategies: recovery, transformation, and fallback chains
-- When to mix composition styles, and how to do it cleanly
+- Tell a step that depends on another from one that does not, and join each the right way
+- Run two, three or a list of calls at the same time
+- Take the first answer from two sources
+- Try one source after another, falling back to a default
+- Spot four mistakes in a chain, three of which the build can catch
 ~~~
 
----
+~~~admonish example title="See Example Code"
+**The code on this page is [CompositionBook.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/book/effect/composition/CompositionBook.java) and its [CompositionBookTest.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/test/java/org/higherkindedj/example/book/effect/composition/CompositionBookTest.java)** - the page includes them directly, so they are compiled and tested with the library.
+~~~
+
+## Find your pattern {#summary}
+
+| You want to | Use | Shown in |
+|---|---|---|
+| Run a step that needs the last step's value | `via` | [Sequential Composition](#sequential-composition-one-thing-after-another) |
+| Run a step that ignores the last step's value | `then` | [`then`](#then-sequencing-without-the-value) |
+| Keep every earlier value in scope, for up to twelve steps | `ForPath` | [ForPath Comprehension](forpath_comprehension.md) |
+| Join two or three results that do not depend on each other | `zipWith`, `zipWith3` | [Independent Combination](#independent-combination-all-together-now) |
+| Collect every error, not the first | `zipWithAccum`, `Path.fields()` | [ValidationPath](path_validation.md) |
+| Make two calls at the same time | `parZipWith` | [Parallel Composition](#parallel-composition) |
+| Make three or four at the same time | `PathOps.parZip3`, `parZip4` | [N-ary](#n-ary-parallel-composition) |
+| Make a list of calls at the same time | `PathOps.parSequenceIO` | [List Parallelism](#list-parallelism-with-parsequenceio) |
+| Take the first answer of two | `race` | [Racing](#racing-computations) |
+| Watch a value go by | `peek` | [Debugging with `peek`](#debugging-with-peek) |
+| Fall back from one source to the next | `recoverWith` | [Error Handling Strategies](#error-handling-strategies) |
+| Change to another Path type | `toEitherPath` and others | [Type Conversions](conversions.md) |
 
 ## Sequential Composition: _One Thing After Another_
 
-The `via` method chains computations where each step depends on the previous
-result. It's the workhorse of effect composition.
-
-<!-- verify -->
-```java
-EitherPath<AppError, Invoice> pipeline =
-    Path.either(findUser(userId))
-        .via(user -> Path.either(getCart(user)))
-        .via(cart -> Path.either(calculateTotal(cart)))
-        .via(total -> Path.either(createInvoice(total)));
-```
-
-Each `via` receives the success value and returns a new Path. The railway
-model applies: travel along the success track until something fails, then
-skip to the end.
-
-### Short-Circuiting
-
-When a step fails, subsequent steps don't execute:
-
-<!-- verify -->
-```java
-EitherPath<String, String> result =
-    Path.<String, String>right("start")
-        .via(s -> Path.<String, String>left("failed here"))  // Fails
-        .via(s -> Path.<String, String>right(s + " never"))  // Skipped
-        .via(s -> Path.<String, String>right(s + " reached")); // Skipped
-
-// result.run() → Left("failed here")
-```
-
-This isn't just convenient; it's essential. Without short-circuiting, you'd
-need defensive checks at every step. The Path handles it structurally.
+`via` chains a step that needs the value of the step before it, and the first failure skips the rest. [The Railway](effect_path_overview.md#via) teaches it, and [the capstone](capstone.md#the-method) is a whole method written that way.
 
 ### `then`: Sequencing Without the Value
 
-Sometimes you need sequencing but don't care about the previous result:
+Sometimes a step must come after another and needs nothing from it. `then` takes a supplier, not a function of the earlier value:
 
-<!-- verify -->
 ```java
-IOPath<Result> workflow =
-    Path.ioRunnable(() -> log.info("Starting"))
-        .then(() -> Path.ioRunnable(() -> initialise()))
-        .then(() -> Path.io(() -> process()))
-        .peek(result -> log.info("Done"));
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/composition/CompositionBook.java:then}}
 ```
 
-`then` discards the previous value and runs the next computation. Use it for
-side effects that must happen in order but don't pass data forward.
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/composition/CompositionBook.java:then_outcome}}
+```
 
----
+The log holds "asking the courier", then "quoted 3.50". Nothing was logged until the path ran, since an `IOPath` waits to be run.
 
 ## Independent Combination: _All Together Now_
 
-`zipWith` combines computations that don't depend on each other. Neither
-needs the other's result to proceed.
+`zipWith` joins two results where neither needs the other. Here two orders are looked up, and their totals added:
 
-<!-- verify -->
 ```java
-EitherPath<AppError, String> name = validateName(orderInput.name());
-EitherPath<AppError, String> email = validateEmail(orderInput.email());
-EitherPath<AppError, Address> address = validateAddress(orderInput.address());
-
-EitherPath<AppError, CustomerInfo> customer = name.zipWith3(email, address, CustomerInfo::new);
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/composition/CompositionBook.java:independent}}
 ```
 
-If all three succeed, `User::new` receives the values. If any fails, the
-first failure propagates.
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/composition/CompositionBook.java:independent_outcomes}}
+```
+
+If both succeed, the function receives both values. If either fails, the result is that failure, and the first one when both have failed.
 
 ### The Difference Matters
-
-This distinction trips people up, so let's be explicit:
 
 | Operation | What It Expresses |
 |-----------|-------------------|
 | `via` | "Do this, **then** use the result to decide what's next" |
 | `zipWith` | "Do these **independently**, then combine the results" |
 
-<!-- verify -->
-```java
-// WRONG: using via when computations are independent
-EitherPath<AppError, Address> chained =
-    validateName(orderInput.name())
-        .via(name -> validateEmail(orderInput.email()))      // Doesn't use name!
-        .via(email -> validateAddress(orderInput.address())); // Doesn't use email!
+The same total can be written with `via`. It gives the same answer, and it misleads the next reader into looking for a dependency that is not there:
 
-// RIGHT: using zipWith for independent computations
-EitherPath<AppError, CustomerInfo> combined =
-    validateName(orderInput.name())
-        .zipWith3(
-            validateEmail(orderInput.email()),
-            validateAddress(orderInput.address()),
-            CustomerInfo::new);
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/composition/CompositionBook.java:misleading}}
 ```
 
-The first version works but misleads readers into thinking there's a
-dependency. The second says what it means.
+The choice is not only one of style. `zipWith` takes a Path as its argument, and Java builds an argument before it makes the call.
+
+~~~admonish question title="Checkpoint: is the card charged?" id="check-composition-zip-charges"
+`find(orders, id).zipWith(charge(gateway, order), (found, receipt) -> receipt)` is called with an id that no order has. `find` and `charge` each return an `EitherPath`. What does `run()` give, and has the card been charged?
+~~~
+
+~~~admonish success title="Answer and why" collapsible=true id="check-composition-zip-charges-answer"
+**`NotFound`, and yes, once.** `charge(gateway, order)` is an argument, so it ran before `zipWith` was called, and an `EitherPath` is eager: building it charged the card. `zipWith` then kept the first failure. Where a step must not run after a failure, it depends on that step, and the join is `via`. `CompositionBookTest` holds both. Where this lives: [The Difference Matters](#the-difference-matters).
+
+```java
+{{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/composition/CompositionBookTest.java:zip_runs_both}}
+```
+
+```java
+{{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/composition/CompositionBookTest.java:via_skips}}
+```
+~~~
 
 ### Variants
 
-<!-- verify -->
-```java
-// Two values
-EitherPath<AppError, Result> two =
-    pathA.zipWith(pathB, (a, b) -> combine(a, b));
-
-// Three values
-EitherPath<AppError, Result> three =
-    pathA.zipWith3(pathB, pathC, (a, b, c) -> combine(a, b, c));
-```
-
-Three is where the concrete Path types stop. Beyond that, reach for
-[`ForPath`](forpath_comprehension.md), which carries up to twelve bindings, or
-[`Path.accumulate()`](../monads/validated_assembly.md) when the values are
-independent and every error matters.
-
-Beyond four, consider whether your design is asking too much of a single
-expression.
-
----
-
-## Mixed Composition: The Real World
-
-Production code rarely uses just one pattern. You validate independently,
-then sequence dependent operations, then combine more independent work.
-The key is clarity about which pattern you're using where.
-
-<!-- verify -->
-```java
-EitherPath<AppError, Order> createOrder(OrderInput input) {
-    // Phase 1: Independent validation
-    EitherPath<AppError, String> name = validateName(input.name());
-    EitherPath<AppError, String> email = validateEmail(input.email());
-    EitherPath<AppError, Address> address = validateAddress(input.address());
-
-    EitherPath<AppError, CustomerInfo> customer =
-        name.zipWith3(email, address, CustomerInfo::new);
-
-    // Phase 2: Sequential operations that depend on customer
-    return customer.via(info ->
-        Path.either(checkInventory(input.items()))
-            .via(inventory -> Path.either(calculatePricing(inventory)))
-            .via(pricing -> Path.either(createOrder(info, pricing))));
-}
-```
-
-The phases are distinct: independent validation first, then a sequential
-pipeline that threads through the validated data. Readers can see the
-structure at a glance.
-
----
+`zipWith` joins two results and `zipWith3` three. Three is where the Path types stop. Beyond that, reach for [`ForPath`](forpath_comprehension.md), which carries up to twelve values, or [`Path.accumulate()`](../monads/validated_assembly.md) when the values are independent and every error matters.
 
 ## Parallel Composition
 
@@ -189,84 +122,73 @@ structure at a glance.
 >
 > — Neal Stephenson, *Cryptonomicon*
 
-Sequential composition with `via` is appropriate when each step depends on
-the previous. But when computations are genuinely independent, running them
-in parallel can dramatically reduce total execution time.
+`zipWith` says two steps are independent, and on an `IOPath` it still runs them one after the other. When the steps are calls to other services, running them at the same time takes as long as the slower one, not as long as both.
 
 ### Expressing Parallelism with parZipWith
 
-`parZipWith` is `zipWith` with explicit parallel execution:
+`parZipWith` is `zipWith` that runs both sides at once. The order service prices delivery from an exchange rate and a courier's quote, which come from two services:
 
-<!-- verify -->
 ```java
-IOPath<User> fetchUser = Path.io(() -> userService.get(id));
-IOPath<Preferences> fetchPrefs = Path.io(() -> prefService.get(userId));
-
-// Sequential: ~200ms (100ms + 100ms)
-IOPath<Profile> sequential = fetchUser.zipWith(fetchPrefs, Profile::new);
-
-// Parallel: ~100ms (max of both)
-IOPath<Profile> parallel = fetchUser.parZipWith(fetchPrefs, Profile::new);
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/composition/CompositionBook.java:par_two}}
 ```
 
-The values are the same; the execution strategy differs. Use `parZipWith`
-when you want to make the parallel intent explicit. Each side runs on a virtual
-thread of its own, which sees the [registered context keys](../monads/context_scoped.md#a-key-of-your-own)
+A test holds that the calls overlap. Each service waits until the other has been asked, so the test could never finish if one ran after the other:
+
+```java
+{{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/composition/CompositionBookTest.java:at_once}}
+```
+
+Each side runs on a virtual thread of its own, which sees the [registered context keys](../monads/context_scoped.md#a-key-of-your-own)
 and holds the [registered thread-locals](../monads/context_scoped.md#a-thread-local-of-your-own),
 but no other plain `ThreadLocal`, and the first failure cancels the other.
 
+`VTaskPath` has the same method, as [VTaskPath](path_vtask.md) shows on this pair of calls, and `VResultPath` runs calls with typed errors at once through [`ForPath.par`](forpath_comprehension.md#forpath-parallel-composition).
+
 ### N-ary Parallel Composition
 
-For three or four independent paths, use `PathOps` utilities:
+For three or four `IOPath`s, use `PathOps.parZip3` and `parZip4`:
 
-<!-- verify -->
 ```java
-IOPath<Dashboard> dashboard = PathOps.parZip3(
-    fetchMetrics(),
-    fetchAlerts(),
-    fetchUsers(),
-    Dashboard::new
-);
-
-IOPath<Report> report = PathOps.parZip4(
-    fetchSales(),
-    fetchInventory(),
-    fetchCustomers(),
-    fetchTrends(),
-    Report::new
-);
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/composition/CompositionBook.java:par_three}}
 ```
 
 ### List Parallelism with parSequenceIO
 
-When you have a dynamic number of independent operations:
+For a number of calls known only when the code runs:
 
-<!-- verify -->
 ```java
-List<IOPath<Product>> fetches = productIds.stream()
-    .map(id -> Path.io(() -> productService.get(id)))
-    .toList();
-
-// All fetches run concurrently
-IOPath<List<Product>> products = PathOps.parSequenceIO(fetches);
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/composition/CompositionBook.java:par_list}}
 ```
 
 ### Racing Computations
 
-Sometimes you want whichever succeeds first:
+`race` starts both and gives the first to succeed:
 
-<!-- verify -->
 ```java
-IOPath<Config> primary = Path.io(() -> fetchFromPrimary());
-IOPath<Config> backup = Path.io(() -> fetchFromBackup());
-
-// Returns the first config to arrive; if one fetch fails, the other can still win
-IOPath<Config> fastest = primary.race(backup);
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/composition/CompositionBook.java:race}}
 ```
 
-A failure does not end the race, so a timer path that throws sets no time limit:
-use `withTimeout`. [race: First to Succeed](advanced_topics.md#race-first-to-succeed)
-has the detail.
+Here are all four, run:
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/composition/CompositionBook.java:par_outcomes}}
+```
+
+In the last line the first courier cannot be reached, and the race still has an answer.
+
+~~~admonish question title="Checkpoint: one side of a race fails first" id="check-composition-race-failure"
+Two couriers are raced. The first throws at once. The second answers a moment later with 3.50. What does `unsafeRun()` give?
+~~~
+
+~~~admonish success title="Answer and why" collapsible=true id="check-composition-race-failure-answer"
+**3.50.** A race is for the first *success*: a failure leaves the race to the other side, and the race fails only when both have. So a path that throws after a delay sets no time limit on the other; use `withTimeout` for that. `CompositionBookTest` holds it, with a second courier that answers only after the first has failed. Where this lives: [Racing Computations](#racing-computations).
+
+```java
+{{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/composition/CompositionBookTest.java:race_failure}}
+```
+~~~
+
+[race: First to Succeed](advanced_topics.md#race-first-to-succeed) has the detail.
 
 ### Sequential vs Parallel: The Decision
 
@@ -284,280 +206,51 @@ and `parSequenceIO`, the first failure interrupts the others partway through and
 stops any not yet started; in a race, a failure leaves the race to the others. When in doubt, prefer
 sequential; parallelise when profiling shows it matters.
 
-~~~admonish tip title="See Also"
-See [Advanced Effect Topics](advanced_topics.md) for comprehensive coverage of
-parallel execution patterns including `parSequenceFuture` and `raceIO`.
-~~~
-
----
-
 ## Debugging with `peek`
 
-Effect chains can frustrate debugging. When something fails mid-pipeline,
-you know *that* it failed but not *where*. Traditional print debugging
-would break the chain. Debugger breakpoints are awkward with lambdas.
-
-`peek` solves this by letting you observe values without disrupting the flow:
-
-<!-- verify -->
-```java
-EitherPath<AppError, String> result =
-    Path.either(validateInput(input))
-        .peek(valid -> log.debug("Validated: {}", valid))
-        .via(valid -> Path.either(createUser(valid)))
-        .peek(user -> log.info("Created user: {}", user.getId()))
-        .via(user -> Path.either(sendWelcomeEmail(user)))
-        .peek(email -> log.debug("Email sent"));
-```
-
-`peek` only executes on the success track. Failures pass through silently,
-which is usually what you want when tracing the happy path.
+`peek` runs an action on the value and hands the Path on unchanged. It acts on the success track only, so a failure passes it by. [Watching a value pass](effect_path_overview.md#debugging-with-peek) on The Railway teaches it.
 
 ### A Debugging Helper
 
-For detailed tracing, wrap the pattern:
+To see how far a chain got, wrap each step:
 
-<!-- verify -->
 ```java
-<A> EitherPath<AppError, A> traced(EitherPath<AppError, A> path, String step) {
-    return path.peek(v -> log.debug("[{}] → {}", step, v));
-}
-
-EitherPath<AppError, Invoice> pipeline =
-    traced(Path.either(findUser(id)), "findUser")
-        .via(user -> traced(Path.either(getCart(user)), "getCart"))
-        .via(cart -> traced(Path.either(checkout(cart)), "checkout"));
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/composition/CompositionBook.java:traced}}
 ```
 
-When something goes wrong, the logs show exactly how far you got.
-
----
+When the gateway refuses the card, the log holds "find: ok" and nothing for the charge, which is the step that failed.
 
 ## Error Handling Strategies
 
-Not every error should halt processing. Sometimes you have a sensible
-fallback. Sometimes you need to transform the error for the next layer.
-Sometimes you want to try several approaches before giving up.
+Each of these is taught on the page of the Path it belongs to:
 
-### Strategy 1: _Recover with a Default_
+| Strategy | Method | Taught on |
+|---|---|---|
+| Put a value in place of the error | `recover`, `orElse` | [The Railway](effect_path_overview.md#recover) |
+| Change the error at a boundary | `mapError` | [EitherPath](path_either.md#in-use) |
+| Try one source after another | `recoverWith` | this page |
+| Collect every error | `zipWithAccum`, `Path.fields()` | [ValidationPath](path_validation.md) |
+| Add what the step was doing to the error | `mapError` | [EitherPath](path_either.md#error-handling) |
 
-The operation might fail, but you have a reasonable fallback:
+The fallback chain is the one that joins steps. The order service asks one courier, then another, and charges the standard rate if neither answers:
 
-<!-- verify -->
 ```java
-MaybePath<Config> config = Path.maybe(loadConfig())
-    .orElse(() -> Path.just(Config.defaults()));
-
-EitherPath<AppError, User> user = Path.either(findUser(id))
-    .recover(error -> User.guest());
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/composition/CompositionBook.java:fallback}}
 ```
 
-Use this when the fallback is genuinely acceptable, not when you're
-papering over problems you should be handling properly.
-
-### Strategy 2: _Transform the Error_
-
-Low-level errors leak implementation details. Transform them at layer
-boundaries:
-
-<!-- verify -->
 ```java
-EitherPath<ServiceError, Data> result =
-    Path.either(externalApi.fetch())
-        .mapError(apiError -> new ServiceError("API unavailable", apiError));
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/composition/CompositionBook.java:fallback_outcomes}}
 ```
 
-The original error is preserved as the cause; callers see a domain-appropriate
-type.
-
-### Strategy 3: _Fallback Chain_
-
-Multiple sources for the same data, each with trade-offs:
-
-<!-- verify -->
-```java
-EitherPath<AppError, Config> config =
-    Path.either(loadFromFile())
-        .recoverWith(e1 -> {
-            log.warn("File config failed: {}", e1);
-            return Path.either(loadFromEnvironment());
-        })
-        .recoverWith(e2 -> {
-            log.warn("Env config failed: {}", e2);
-            return Path.right(Config.defaults());
-        });
-```
-
-Each `recoverWith` only triggers if the previous step failed. The first
-success short-circuits the chain.
-
-### Strategy 4: _Accumulate All Errors_
-
-For validation where users should see everything wrong at once:
-
-<!-- verify -->
-```java
-ValidationPath<List<String>, User> user =
-    checkName(signup.name())
-        .zipWith3Accum(
-            checkEmail(signup.email()),
-            checkAge(signup.age()),
-            Fixture::buildUser
-        );
-
-// All three validations run; all errors collected
-```
-
-See [ValidationPath](path_validation.md) for the full API.
-
-### Strategy 5: _Error Enrichment_
-
-Add context as errors propagate:
-
-<!-- verify -->
-```java
-EitherPath<DetailedError, Data> enriched =
-    path.mapError(error -> new DetailedError(
-        error,
-        "During user lookup",
-        Map.of("userId", userId, "timestamp", Instant.now())
-    ));
-```
-
-When the error surfaces, you know not just *what* failed but *where* and
-*with what context*.
-
----
+Each `recoverWith` runs only if everything before it failed, and the first success ends the chain.
 
 ## Conversion Between Paths
 
-As requirements evolve, you may need to switch Path types:
-
-### MaybePath → EitherPath
-
-Absence becomes a typed error:
-
-<!-- verify -->
-```java
-MaybePath<User> maybe = Path.maybe(lookupUser(id));
-EitherPath<String, User> either = maybe.toEitherPath("User not found");
-```
-
-### TryPath → EitherPath
-
-Exception becomes a typed error:
-
-<!-- verify -->
-```java
-TryPath<Config> tried = Path.tryOf(() -> loadConfig());
-EitherPath<String, Config> either = tried.toEitherPath(Throwable::toString);
-```
-
-### IOPath → TryPath
-
-Execute the deferred effect and capture the result:
-
-<!-- verify -->
-```java
-IOPath<Data> io = Path.io(() -> fetchData());
-TryPath<Data> tried = io.toTryPath();  // Executes immediately!
-```
-
-~~~admonish warning title="IO Execution"
-`toTryPath()` on an `IOPath` executes the effect. The result is no longer
-deferred. Be intentional about when you cross this boundary.
-~~~
-
-### The Full Conversion Map
-
-See [Type Conversions](conversions.md) for comprehensive coverage of all
-conversion paths.
-
----
-
-## A Realistic Example
-
-Bringing the patterns together with a `ForPath` comprehension, where every
-intermediate value stays in scope through the accumulated tuple:
-
-<!-- verify -->
-```java
-public class OrderService {
-    private static final Logger log = new Logger();
-
-    private final UserRepository users;
-    private final InventoryService inventory;
-    private final PaymentService payments;
-
-    public OrderService(UserRepository users, InventoryService inventory,
-            PaymentService payments) {
-        this.users = users;
-        this.inventory = inventory;
-        this.payments = payments;
-    }
-
-    public EitherPath<OrderError, Order> placeOrder(OrderRequest request) {
-        return ForPath.from(validateRequest(request)
-                .peek(v -> log.debug("Request validated")))
-
-            // Get user (convert Maybe → Either)
-            .from(valid -> Path.maybe(users.findById(valid.userId()))
-                .<OrderError>toEitherPath(new OrderError.UserNotFound(valid.userId()))
-                .peek(user -> log.debug("Found user: {}", user.getId())))
-
-            // Check inventory
-            .from(t -> Path.either(inventory.check(request.items()))
-                .mapError(OrderError.InventoryError::new))
-
-            // Process payment (user = t._2(), available = t._3())
-            .from(t -> Path.tryOf(() ->
-                    payments.charge(t._2(), t._3().total()))
-                .<OrderError>toEitherPath(OrderError.PaymentFailed::new)
-                .peek(payment -> log.info("Payment processed: {}", payment.getId())))
-
-            // Create order
-            .yield((valid, user, available, payment) ->
-                createOrder(user, request.items(), payment));
-    }
-
-    private EitherPath<OrderError, ValidatedRequest> validateRequest(
-            OrderRequest request) {
-        if (request.items().isEmpty()) {
-            return Path.left(new OrderError.EmptyCart());
-        }
-        return Path.right(new ValidatedRequest(request.userId(), request.items()));
-    }
-
-    private Order createOrder(User user, List<Item> items, Payment payment) {
-        return new Order(payment.getId());
-    }
-}
-```
-
-The structure is visible: validate, fetch, check, charge, create. All
-intermediate values are available in the `yield` by name. Errors propagate
-with appropriate types. Each conversion (`toEitherPath`, `mapError`)
-happens at a deliberate boundary.
-
----
+A chain holds one kind of Path, so a step of another kind is converted first: `toEitherPath` names the error for a `MaybePath`'s nothing or a `TryPath`'s exception. [Type Conversions](conversions.md) lists every conversion, and says which of them run a deferred Path at the call.
 
 ## Common Mistakes
 
-### Mistake 1: _Using `via` for Independent Operations_
-
-<!-- verify -->
-```java
-// Misleading: suggests email validation depends on name
-EitherPath<AppError, String> misleading =
-    validateName(input)
-        .via(name -> validateEmail(input));  // Doesn't use name!
-
-// Clearer: shows independence
-EitherPath<AppError, Result> clearer =
-    validateName(input).zipWith(validateEmail(input), (n, e) -> combine(n, e));
-```
-
-### Mistake 2: _Side Effects in `map`_
+### Mistake 1: _Side Effects in `map`_ {#mistake-2-side-effects-in-map}
 
 <!-- verify -->
 ```java
@@ -590,10 +283,12 @@ IOPath<User> savedLater =
 `peek` is for watching a value go by. On an `EitherPath`, an exception thrown inside it escapes the
 chain rather than landing on the failure track. A write can fail, so it belongs in a step of its own.
 
+### Mistake 2: _A Step of the Wrong Kind_ {#mistake-a-step-of-the-wrong-kind}
+
 A step must return the same kind of Path as the chain it extends, so on `userPath`, an `EitherPath`,
 a step that returns an `IOPath` does not compile. javac reports a `Chainable` mismatch, which
 [A step that returns the wrong kind of Path](compiler_errors.md#2-a-step-that-returns-the-wrong-kind-of-path)
-explains. That is why the write in the example catches its exception with `Path.tryOf`, then
+explains. That is why the write in Mistake 1 catches its exception with `Path.tryOf`, then
 converts with `toEitherPath`.
 
 ### Mistake 3: _Forgetting to Run_
@@ -635,53 +330,21 @@ Only a deferred Path, such as `IOPath` or `VTaskPath`, waits to be run. A `Maybe
 or `TryPath` runs each step as you chain it, so dropping one loses only its result, and the
 [HKJ checker](../tooling/compile_checks.md) lets it pass.
 
-### Mistake 4: _Converting Back and Forth_
+### Mistake 4: _A `map` That Returns a Path_ {#mistake-a-map-that-returns-a-path}
 
-<!-- verify -->
+<!-- verify:reports "map() here nests the effect" -->
 ```java
-// Wasteful: converting repeatedly
-Path.maybe(lookupUser(id))
-    .toEitherPath(error)
-    .toMaybePath()
-    .toEitherPath(error);  // Why?
-
-// Clean: convert once
-Path.maybe(lookupUser(id))
-    .toEitherPath(error);
+// The step returns a Path, so map wraps it in another: a Path of a Path
+var checked = validateName(input).map(name -> validateEmail(input));
 ```
 
----
-
-## Summary
-
-| Pattern | Method | When to Use |
-|---------|--------|-------------|
-| Sequential (flat) | `ForPath` | Multi-step pipelines needing previous values (up to 12 steps) |
-| Sequential | `via` | One-off chaining, conditional branching |
-| Sequential (ignore value) | `then` | Sequencing without data flow |
-| Independent | `zipWith` | Combine unrelated computations |
-| Parallel binary | `parZipWith` | Two independent computations |
-| Parallel n-ary | `parZip3`, `parZip4` | 3-4 independent computations |
-| Parallel list | `parSequenceIO` | Dynamic number of computations |
-| First success | `race` | Redundant sources |
-| Accumulate errors | `zipWithAccum` | Collect all validation failures |
-| Debug | `peek` | Observe without disrupting |
-| Default value | `recover` | Provide fallback on failure |
-| Transform error | `mapError` | Change error type at boundaries |
-| Fallback chain | `recoverWith` | Try alternatives in order |
-| Type conversion | `toEitherPath`, etc. | Change Path type |
-
-The world remains understandable and lawful when each operation has a clear
-purpose and failures propagate predictably. Composition is the discipline
-that makes this possible.
-
-Continue to [ForPath Comprehension](forpath_comprehension.md) for detailed coverage of
-moving between Path types.
+javac accepts this too, and `var` hides the type it gave: an `EitherPath` holding an `EitherPath`. The outer one is a success even when the check inside it failed. The HKJ checker reports "map() here nests the effect", as [map nests the effect](compiler_errors.md#map-nests-effect) explains. The step is a `via`.
 
 ~~~admonish tip title="See Also"
-- [Monad](../functional/monad.md) - The type class behind `via`
-- [Applicative](../functional/applicative.md) - The type class behind `zipWith`
-- [For Comprehension](../functional/for_comprehension.md) - Alternative syntax for monadic composition
+- [The Railway](effect_path_overview.md): `map`, `via` and `recover`, taught in order
+- [ForPath Comprehension](forpath_comprehension.md): many steps with every earlier value in scope
+- [Type Conversions](conversions.md): moving between Path types
+- [Common Compiler Errors](compiler_errors.md): each message a chain can draw, with its fix
 ~~~
 
 ---
