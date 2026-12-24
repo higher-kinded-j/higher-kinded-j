@@ -50,12 +50,15 @@ public final class ValidationPathBook {
   // ANCHOR_END: validate
 
   // ANCHOR: checks
+  // A field the request left out is null, and is refused as a blank one is
   static ValidationPath<NonEmptyList<FieldError>, String> name(String raw) {
-    return raw.isBlank() ? Path.invalidNel(FieldError.of("is required")) : Path.validNel(raw);
+    return raw == null || raw.isBlank()
+        ? Path.invalidNel(FieldError.of("is required"))
+        : Path.validNel(raw);
   }
 
   static ValidationPath<NonEmptyList<FieldError>, EmailAddress> email(String raw) {
-    return raw.contains("@")
+    return raw != null && raw.contains("@")
         ? Path.validNel(new EmailAddress(raw))
         : Path.invalidNel(FieldError.of("is not an email address"));
   }
@@ -66,7 +69,7 @@ public final class ValidationPathBook {
   // Each line is checked under its position, so an error says which line it belongs to
   static ValidationPath<NonEmptyList<FieldError>, List<LineRequest>> lines(
       List<LineRequest> lines) {
-    if (lines.isEmpty()) {
+    if (lines == null || lines.isEmpty()) {
       return Path.invalidNel(FieldError.of("needs at least one line"));
     }
     return PathOps.traverseValidated(
@@ -76,6 +79,9 @@ public final class ValidationPathBook {
   }
 
   static ValidationPath<NonEmptyList<FieldError>, LineRequest> line(LineRequest line) {
+    if (line == null) {
+      return Path.invalidNel(FieldError.of("is required"));
+    }
     return Path.fields()
         .field("sku", sku(line.sku()))
         .field("quantity", quantity(line.quantity()))
@@ -85,7 +91,9 @@ public final class ValidationPathBook {
   // ANCHOR_END: lines
 
   static ValidationPath<NonEmptyList<FieldError>, String> sku(String raw) {
-    return raw.isBlank() ? Path.invalidNel(FieldError.of("is required")) : Path.validNel(raw);
+    return raw == null || raw.isBlank()
+        ? Path.invalidNel(FieldError.of("is required"))
+        : Path.validNel(raw);
   }
 
   // ANCHOR: rules

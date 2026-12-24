@@ -167,6 +167,30 @@ class OrderControllerTest {
   }
 
   @Test
+  @DisplayName("a body that leaves fields out is answered 422, with a fault for each of them")
+  void aBodyWithFieldsLeftOutIs422() throws Exception {
+    MvcResult empty = place(PLACED, "{}");
+    MvcResult emptyLines =
+        place(
+            PLACED,
+            """
+            {"name":"Ada","email":"ada@example.com","lines":[null,{"quantity":1}]}""");
+
+    assertThat(empty.getResponse().getStatus()).isEqualTo(422);
+    assertThat(faultsIn(empty)).isEqualTo(3);
+    assertThat(emptyLines.getResponse().getStatus()).isEqualTo(422);
+    assertThat(faultsIn(emptyLines)).isEqualTo(2);
+  }
+
+  private static int faultsIn(MvcResult result) throws Exception {
+    return JsonMapper.shared()
+        .readTree(result.getResponse().getContentAsString(StandardCharsets.UTF_8))
+        .get("error")
+        .get("faults")
+        .size();
+  }
+
+  @Test
   @DisplayName("an unknown order is answered 404, from the name of its error alone")
   void anUnknownOrderIs404() throws Exception {
     assertThat(place(UNKNOWN, GOOD).getResponse().getStatus()).isEqualTo(404);

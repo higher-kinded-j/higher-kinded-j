@@ -46,6 +46,8 @@ A customer who has mistyped an email address and a quantity wants to hear about 
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/validation/ValidationPathBook.java:checks}}
 ```
 
+Text or a list that a JSON body leaves out arrives as `null`. These checks refuse it, so a customer who leaves out all three fields is told of all three, where a check that threw would report none.
+
 A check does not say which field it is checking. `FieldError.of` makes an error with a message and no location, and `field("email", ...)` adds the label, so the same `email` check can serve any field that holds an address.
 
 The errors travel in a `NonEmptyList`, a list that cannot be empty: a refused request always has a first error. It is the `Nel` in `validNel` and `invalidNel`.
