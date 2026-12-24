@@ -1,8 +1,21 @@
+<!-- description: Write independent steps as data with FreeApPath, list every step before any runs, and let an interpreter batch them or run them at the same time. -->
+
 # FreeApPath
 
-`FreeApPath<F, A>` wraps `FreeAp<F, A>` for building **applicative DSLs**.
-Unlike `FreePath`, operations in `FreeApPath` can be analysed and potentially
-executed in parallel because they don't depend on each other's results.
+_Independent steps written as data, which can be listed before any of them runs._
+
+~~~admonish abstract title="FreeApPath at a glance"
+| | |
+|---|---|
+| **Holds** | a `FreeAp<F, A>`: steps from your own instruction set `F`, none of which uses another's result |
+| **Replaces** | a loader that fetches settings one call after another, when none of the calls needs an earlier answer |
+| **Fails with** | nothing of its own: an interpreter decides what a failed instruction does |
+| **Runs when** | `foldMap` hands it to an interpreter, and what that gives is run: see [When Does It Run, and Where?](path_types.md#when-does-it-run) |
+| **Type page** | [Free Applicative](../monads/free_applicative.md) |
+| **Choose it when** | you want to know every step before running any, to check, batch or run them at once. For a step that uses an earlier result, choose [FreePath](path_free.md); [Path Types Overview](path_types.md) compares the rest |
+~~~
+
+This page builds a small configuration language, since it shows the machinery with nothing else in the way. [Effect Handlers](effect_handlers_intro.md) is where an instruction set meets the order service.
 
 ~~~admonish info title="What You'll Learn"
 - Creating FreeApPath instances
@@ -146,18 +159,10 @@ DbConfig config = IOKindHelper.IO_OP.narrow(io).unsafeRunSync();
 
 ---
 
-## When to Use
+## When another Path fits better {#when-to-use}
 
-`FreeApPath` is right when:
-- Operations are **independent** (don't depend on each other's results)
-- You want to analyse programs before running (static analysis)
-- Parallel/batched execution is beneficial
-- Building configuration loaders, query builders, validation pipelines
-
-`FreeApPath` is wrong when:
-- Operations depend on previous results → use [FreePath](path_free.md)
-- You don't need static analysis or parallelism
-- Simpler direct effects suffice → use [IOPath](path_io.md)
+- When a step needs an earlier step's result: [FreePath](path_free.md).
+- When nothing inspects or batches the steps: [IOPath](path_io.md) or [VTaskPath](path_vtask.md), whose `parZipWith` runs two calls at once with no interpreter to write.
 
 ~~~admonish example title="Configuration Loading"
 <!-- verify -->
@@ -189,6 +194,12 @@ Applicative is less powerful than Monad (you can't use previous results
 to decide the next operation), but this limitation is a feature: it enables
 static analysis and parallelism that monads cannot provide.
 ~~~
+
+## The fine print {#the-fine-print}
+
+- **No step can use another's result.** `zipWith` joins results at the end; there is no `via`. That limit is what lets every step be known before any runs.
+- **Running at once is the interpreter's choice.** A `FreeApPath` only says the steps are independent; an interpreter that runs them one after another is still correct.
+- **Dropping a `FreeApPath` runs nothing.** The [HKJ checker](../tooling/compile_checks.md) reports one built and left as a bare statement.
 
 ~~~admonish tip title="See Also"
 - [Free Applicative](../monads/free_applicative.md) - Underlying type for FreeApPath
