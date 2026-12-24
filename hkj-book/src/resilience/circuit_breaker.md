@@ -1,3 +1,5 @@
+<!-- description: Stop calling a Java dependency that is down with a circuit breaker: it opens after repeated failures, turns calls away at once, probes for recovery, and never counts a typed business error. -->
+
 # Circuit Breaker: Learning When to Stop
 
 ~~~admonish info title="What You'll Learn"
@@ -14,6 +16,31 @@
 A retry policy assumes that trying again will eventually work. Sometimes it will not. If the database is down, retrying every 200 milliseconds for the next 30 seconds just generates 150 doomed requests. The service needs time to recover, and hammering it with traffic makes recovery harder.
 
 A circuit breaker solves this by tracking recent failures and, when enough accumulate, *stopping* calls entirely for a cooling-off period. After the period expires, it cautiously lets probe requests through, as many at once as the successes it still needs (one by default), and turns the rest away. If the probes succeed, normal traffic resumes. If one fails, the circuit re-opens.
+
+~~~admonish example title="See Example Code"
+**The order-service code on this page is [ResilienceBook.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/book/effect/resilience/ResilienceBook.java) and its [ResilienceBookTest.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/test/java/org/higherkindedj/example/book/effect/resilience/ResilienceBookTest.java)** - the page includes them directly, so they are compiled and tested with the library.
+~~~
+
+## In use: a courier that has gone down {#in-use}
+
+The order service asks a courier for a quote. When the courier is down, each call waits and fails, and callers queue behind it. One breaker, shared by every call to that courier, notices the failures and stops asking:
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/resilience/ResilienceBook.java:breaker}}
+```
+
+A test holds what "stops asking" means. The breaker opens at its second failure, and the third call is turned away with a `CircuitOpenException` before it reaches the courier:
+
+```java
+{{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/resilience/ResilienceBookTest.java:opened}}
+```
+
+The charge in the same service is guarded on the typed railway, where a refused card is an answer and not a fault. Five declines leave the circuit closed:
+
+```java
+{{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/resilience/ResilienceBookTest.java:decline_not_counted}}
+```
+
 
 ## The State Machine
 
@@ -44,109 +71,7 @@ stateDiagram-v2
 | **OPEN** | All calls rejected immediately with `CircuitOpenException`. | HALF_OPEN (after open duration expires) |
 | **HALF_OPEN** | A call runs as a probe while running and successful probes are fewer than `successThreshold`. Any other call is rejected with a `CircuitOpenException` whose `status()` is `HALF_OPEN`. | CLOSED (`successThreshold` probes succeed) or OPEN (a probe fails) |
 
-A call counts towards the state it was admitted in. One still running when the circuit opens, or when `reset()` closes it, finishes without moving it, though the metrics still count it. So a slow success from before an outage cannot close the circuit while it is half-open. A half-open rejection's `retryAfter()` is the call timeout, and an open one's is the time left before the circuit half-opens.
-
-A call counts each attempt once, at the guard nearest the dependency. A repository and the service that calls it may each guard one dependency with the same breaker, as in `io.withCircuitBreaker(b).withRetry(p).withCircuitBreaker(b)`. The inner guard, reached on the call's thread or a thread the call starts, checks the circuit, times the attempt and counts it. So once the circuit opens, the retry's next attempt is turned away, and the retry stops there unless its policy waits the rejection out. Nor can a fallback between the guards hide a failure: put the fallback outside the outer guard. The outer guard counts nothing, and while the circuit stays in the state it admitted the call in, its probe place goes to the first inner attempt. A guard reached after the call has finished is a call of its own. A thread an executor starts during the call belongs to the call while it runs.
-
-## Configuration
-
-<!-- verify -->
-```java
-CircuitBreakerConfig config = CircuitBreakerConfig.builder()
-    .failureThreshold(5)                      // 5 failures before opening
-    .successThreshold(3)                      // 3 probes must succeed to close
-    .openDuration(Duration.ofSeconds(30))     // Stay open for 30 seconds
-    .callTimeout(Duration.ofSeconds(5))       // Each call times out after 5s
-    .recordFailure(ex ->                      // Only count certain exceptions
-        !(ex instanceof BusinessValidationException))
-    .build();
-```
-
-| Setting | Default | Description |
-|---------|---------|-------------|
-| `failureThreshold` | 5 | Consecutive failures before the circuit opens |
-| `successThreshold` | 1 | Successful probes in HALF_OPEN before closing; running and successful probes together never exceed it |
-| `openDuration` | 60s | How long the circuit stays open |
-| `callTimeout` | 10s | Timeout applied to each protected call: a slower call is interrupted, and fails once it has stopped |
-| `recordFailure` | all exceptions | Predicate determining which exceptions count |
-
-The `recordFailure` predicate is important: not every exception means the service is unhealthy. A `400 Bad Request` or a business validation error reflects a problem with the *request*, not the *service*. Only count failures that indicate the service itself is struggling. A cancelled call counts as neither a success nor a failure, whatever `recordFailure` says, and its `InterruptedException` passes through.
-
-A call slower than `callTimeout` counts once it has stopped. So a call that hangs where an interrupt cannot reach it would keep the circuit closed, or, running as a half-open probe, hold its place until it stops. With the default threshold of one, every other call is turned away meanwhile. A blocking socket read on a platform thread is such a call. Detach the call before protecting it, and the breaker counts it when the time runs out:
-
-<!-- verify -->
-```java
-VTask<String> counted = paymentBreaker.protect(
-    VTask.of(() -> paymentService.getStatus(orderId)).detachOnCancel());
-```
-
-[VTaskPath](../effect/path_vtask.md#timeouts) says when detaching is safe.
-
-## Creating a Circuit Breaker
-
-<!-- verify -->
-```java
-// With custom configuration
-CircuitBreaker configured = CircuitBreaker.create(config);
-
-// With sensible defaults
-CircuitBreaker defaults = CircuitBreaker.withDefaults();
-```
-
-## Protecting VTask Operations
-
-The `protect()` method is generic. A single circuit breaker instance can protect calls that return different types:
-
-<!-- verify -->
-```java
-CircuitBreaker paymentBreaker = CircuitBreaker.create(
-    CircuitBreakerConfig.builder()
-        .failureThreshold(3)
-        .openDuration(Duration.ofSeconds(30))
-        .build());
-
-// Protects a call returning String
-VTask<String> getStatus = paymentBreaker.protect(
-    VTask.of(() -> paymentService.getStatus(orderId)));
-
-// Same breaker protects a call returning BigDecimal
-VTask<BigDecimal> getBalance = paymentBreaker.protect(
-    VTask.of(() -> paymentService.getBalance(accountId)));
-
-// Both share state: failures from either call count towards the threshold
-```
-
-This is the correct design. A circuit breaker protects a *service endpoint*, not a specific return type.
-
-## Fallbacks
-
-When the breaker rejects a call, because it is open or half-open with every probe place taken, `protect()` throws `CircuitOpenException`. Use `protectWithFallback()` to provide a default value instead:
-
-<!-- verify -->
-```java
-VTask<String> withFallback = paymentBreaker.protectWithFallback(
-    VTask.of(() -> paymentService.getStatus(orderId)),
-    ex -> "status-unavailable");
-```
-
-The fallback runs only for `CircuitOpenException`. Any other failure passes through as thrown.
-
-Or compose with `recover()` for more control:
-
-<!-- verify -->
-```java
-VTask<String> resilient = paymentBreaker.protect(
-        VTask.of(() -> paymentService.getStatus(orderId)))
-    .recover(ex -> {
-        if (ex instanceof CircuitOpenException coe) {
-            log.warn("Payment service down, retry after {}", coe.retryAfter());
-            return cachedStatus(orderId);
-        }
-        return "unknown";
-    });
-```
-
-## Path-Native Circuit Breakers
+## A Breaker on a Path {#path-native-circuit-breakers}
 
 The lazy Path carriers chain breaker protection directly, with the same shareable breaker:
 
@@ -184,6 +109,41 @@ EitherPath<OrderError, Reservation> reserved = EitherPath.withCircuitBreaker(
 ```
 
 Without the `onOpen` argument, the rejection propagates as-is: a thrown `CircuitOpenException` on `EitherPath`, a defect on the `VTask` failure channel for `VResultPath`.
+
+## Configuration
+
+<!-- verify -->
+```java
+CircuitBreakerConfig config = CircuitBreakerConfig.builder()
+    .failureThreshold(5)                      // 5 failures before opening
+    .successThreshold(3)                      // 3 probes must succeed to close
+    .openDuration(Duration.ofSeconds(30))     // Stay open for 30 seconds
+    .callTimeout(Duration.ofSeconds(5))       // Each call times out after 5s
+    .recordFailure(ex ->                      // Only count certain exceptions
+        !(ex instanceof BusinessValidationException))
+    .build();
+```
+
+| Setting | Default | Description |
+|---------|---------|-------------|
+| `failureThreshold` | 5 | Consecutive failures before the circuit opens |
+| `successThreshold` | 1 | Successful probes in HALF_OPEN before closing; running and successful probes together never exceed it |
+| `openDuration` | 60s | How long the circuit stays open |
+| `callTimeout` | 10s | Timeout applied to each protected call: a slower call is interrupted, and fails once it has stopped |
+| `recordFailure` | all exceptions | Predicate determining which exceptions count |
+
+The `recordFailure` predicate is important: not every exception means the service is unhealthy. A `400 Bad Request` or a business validation error reflects a problem with the *request*, not the *service*. Only count failures that indicate the service itself is struggling. A cancelled call counts as neither a success nor a failure, whatever `recordFailure` says, and its `InterruptedException` passes through.
+
+## Creating a Circuit Breaker
+
+<!-- verify -->
+```java
+// With custom configuration
+CircuitBreaker configured = CircuitBreaker.create(config);
+
+// With sensible defaults
+CircuitBreaker defaults = CircuitBreaker.withDefaults();
+```
 
 ## Metrics
 
@@ -244,6 +204,79 @@ VTask<String> patient = Retry.retryTask(
         .delayFrom(RetryAfterHint::read)
         .withMaxDelay(Duration.ofMinutes(2)));
 ```
+
+## On a `VTask`: `protect` {#protecting-vtask-operations}
+
+The `protect()` method is generic. A single circuit breaker instance can protect calls that return different types:
+
+<!-- verify -->
+```java
+CircuitBreaker paymentBreaker = CircuitBreaker.create(
+    CircuitBreakerConfig.builder()
+        .failureThreshold(3)
+        .openDuration(Duration.ofSeconds(30))
+        .build());
+
+// Protects a call returning String
+VTask<String> getStatus = paymentBreaker.protect(
+    VTask.of(() -> paymentService.getStatus(orderId)));
+
+// Same breaker protects a call returning BigDecimal
+VTask<BigDecimal> getBalance = paymentBreaker.protect(
+    VTask.of(() -> paymentService.getBalance(accountId)));
+
+// Both share state: failures from either call count towards the threshold
+```
+
+This is the correct design. A circuit breaker protects a *service endpoint*, not a specific return type.
+
+### Fallbacks
+
+When the breaker rejects a call, because it is open or half-open with every probe place taken, `protect()` throws `CircuitOpenException`. Use `protectWithFallback()` to provide a default value instead:
+
+<!-- verify -->
+```java
+VTask<String> withFallback = paymentBreaker.protectWithFallback(
+    VTask.of(() -> paymentService.getStatus(orderId)),
+    ex -> "status-unavailable");
+```
+
+The fallback runs only for `CircuitOpenException`. Any other failure passes through as thrown.
+
+Or compose with `recover()` for more control:
+
+<!-- verify -->
+```java
+VTask<String> resilient = paymentBreaker.protect(
+        VTask.of(() -> paymentService.getStatus(orderId)))
+    .recover(ex -> {
+        if (ex instanceof CircuitOpenException coe) {
+            log.warn("Payment service down, retry after {}", coe.retryAfter());
+            return cachedStatus(orderId);
+        }
+        return "unknown";
+    });
+```
+
+## The fine print {#the-fine-print}
+
+### Which calls count, and when {#which-calls-count}
+
+A call counts towards the state it was admitted in. One still running when the circuit opens, or when `reset()` closes it, finishes without moving it, though the metrics still count it. So a slow success from before an outage cannot close the circuit while it is half-open. A half-open rejection's `retryAfter()` is the call timeout, and an open one's is the time left before the circuit half-opens.
+
+A call counts each attempt once, at the guard nearest the dependency. A repository and the service that calls it may each guard one dependency with the same breaker, as in `io.withCircuitBreaker(b).withRetry(p).withCircuitBreaker(b)`. The inner guard, reached on the call's thread or a thread the call starts, checks the circuit, times the attempt and counts it. So once the circuit opens, the retry's next attempt is turned away, and the retry stops there unless its policy waits the rejection out. Nor can a fallback between the guards hide a failure: put the fallback outside the outer guard. The outer guard counts nothing, and while the circuit stays in the state it admitted the call in, its probe place goes to the first inner attempt. A guard reached after the call has finished is a call of its own. A thread an executor starts during the call belongs to the call while it runs.
+
+### A call that will not stop {#a-call-that-will-not-stop}
+
+A call slower than `callTimeout` counts once it has stopped. So a call that hangs where an interrupt cannot reach it would keep the circuit closed, or, running as a half-open probe, hold its place until it stops. With the default threshold of one, every other call is turned away meanwhile. A blocking socket read on a platform thread is such a call. Detach the call before protecting it, and the breaker counts it when the time runs out:
+
+<!-- verify -->
+```java
+VTask<String> counted = paymentBreaker.protect(
+    VTask.of(() -> paymentService.getStatus(orderId)).detachOnCancel());
+```
+
+[VTaskPath](../effect/path_vtask.md#timeouts) says when detaching is safe.
 
 ~~~admonish info title="Key Takeaways"
 * **Three states**: CLOSED counts consecutive failures and opens at `failureThreshold`; OPEN rejects instantly for `openDuration`
