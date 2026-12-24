@@ -21,7 +21,7 @@ The module ships six recipe groups:
 
 ```kotlin
 plugins {
-    id("org.openrewrite.rewrite") version "7.28.1"
+    id("org.openrewrite.rewrite") version "7.39.0"
 }
 
 dependencies {
