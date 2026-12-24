@@ -53,7 +53,7 @@ final class VirtualThreadGroup<T extends @Nullable Object, R extends @Nullable O
 
   // Package-private for testing
   static Thread timerThread(Runnable runnable) {
-    Thread thread = TIMER_PLATFORM.newThread(runnable);
+    Thread thread = Objects.requireNonNull(TIMER_PLATFORM.newThread(runnable));
     thread.setContextClassLoader(VirtualThreadGroup.class.getClassLoader());
     return thread;
   }
@@ -210,7 +210,9 @@ final class VirtualThreadGroup<T extends @Nullable Object, R extends @Nullable O
         } catch (Throwable t) {
           // An interrupt closes a channel the thread is blocked in, and that close may throw. The
           // other subtasks are still interrupted, and the failure is reported as uncaught.
-          current.getUncaughtExceptionHandler().uncaughtException(current, t);
+          // Only a thread that has ended has no handler
+          Objects.requireNonNull(current.getUncaughtExceptionHandler())
+              .uncaughtException(current, t);
         }
       }
     }

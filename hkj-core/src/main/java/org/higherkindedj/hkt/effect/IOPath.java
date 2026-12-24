@@ -1045,16 +1045,16 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
     Objects.requireNonNull(exceptionIfAbsent, "exceptionIfAbsent must not be null");
     return via(
         a ->
-            path.getOptional(a)
-                .<IOPath<@NonNull B>>map(Path::ioPure)
-                .orElseGet(
+            Maybe.fromOptional(path.getOptional(a))
+                .fold(
                     () ->
                         Path.io(
                             () -> {
                               throw Objects.requireNonNull(
                                   exceptionIfAbsent.get(),
                                   "exceptionIfAbsent must not return null");
-                            })));
+                            }),
+                    Path::ioPure));
   }
 
   // ===== Object methods =====

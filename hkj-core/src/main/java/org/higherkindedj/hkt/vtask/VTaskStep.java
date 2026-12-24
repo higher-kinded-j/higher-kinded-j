@@ -80,11 +80,9 @@ final class VTaskStep<A> implements VTask<A>, Step<VTask<?>> {
   public Object apply(Object argument) throws Throwable {
     return switch (kind) {
       case MAP -> Objects.requireNonNull(function().apply(argument), "f must not return null");
-      case FLAT_MAP -> {
-        Object next = function().apply(argument);
-        Validation.function().requireNonNullResult(next, "f", Operation.FLAT_MAP);
-        yield next;
-      }
+      case FLAT_MAP ->
+          Validation.function()
+              .requireNonNullResult(function().apply(argument), "f", Operation.FLAT_MAP);
       case THEN ->
           Objects.requireNonNull(((Supplier<?>) action).get(), "next supplier returned null");
       case PEEK -> {
@@ -98,10 +96,9 @@ final class VTaskStep<A> implements VTask<A>, Step<VTask<?>> {
       }
       case RECOVER_WITH -> {
         Interrupts.throwUnlessHandled((Throwable) argument, action);
-        Object next = function().apply(argument);
-        Validation.function()
-            .requireNonNullResult(next, "recoveryFunction", Operation.RECOVER_WITH);
-        yield next;
+        yield Validation.function()
+            .requireNonNullResult(
+                function().apply(argument), "recoveryFunction", Operation.RECOVER_WITH);
       }
       case MAP_ERROR -> {
         Interrupts.throwIfInterrupt((Throwable) argument);

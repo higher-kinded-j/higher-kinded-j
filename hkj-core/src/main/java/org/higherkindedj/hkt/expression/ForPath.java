@@ -44,6 +44,7 @@ import org.higherkindedj.hkt.io.IOMonad;
 import org.higherkindedj.hkt.list.ListKind;
 import org.higherkindedj.hkt.list.ListKindHelper;
 import org.higherkindedj.hkt.list.ListMonad;
+import org.higherkindedj.hkt.maybe.Maybe;
 import org.higherkindedj.hkt.maybe.MaybeKind;
 import org.higherkindedj.hkt.maybe.MaybeKindHelper;
 import org.higherkindedj.hkt.maybe.MaybeMonad;
@@ -1005,10 +1006,8 @@ public final class ForPath {
       Kind<MaybeKind.Witness, Tuple2<A, @NonNull B>> newComp =
           MONAD.flatMap(
               a ->
-                  affinePath
-                      .getOptional(a)
-                      .map(b -> MONAD.of(Tuple.of(a, b)))
-                      .orElseGet(MONAD::zero),
+                  Maybe.fromOptional(affinePath.getOptional(a))
+                      .fold(MONAD::zero, b -> MONAD.of(Tuple.of(a, b))),
               computation);
       return new MaybePathSteps2<>(newComp);
     }
@@ -1155,10 +1154,8 @@ public final class ForPath {
       Kind<OptionalKind.Witness, Tuple2<A, @NonNull B>> newComp =
           MONAD.flatMap(
               a ->
-                  affinePath
-                      .getOptional(a)
-                      .map(b -> MONAD.of(Tuple.of(a, b)))
-                      .orElseGet(MONAD::zero),
+                  Maybe.fromOptional(affinePath.getOptional(a))
+                      .fold(MONAD::zero, b -> MONAD.of(Tuple.of(a, b))),
               computation);
       return new OptionalPathSteps2<>(newComp);
     }

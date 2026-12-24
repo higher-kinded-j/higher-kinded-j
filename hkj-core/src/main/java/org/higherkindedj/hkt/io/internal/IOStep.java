@@ -2,6 +2,7 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.hkt.io.internal;
 
+import java.util.Objects;
 import java.util.function.Function;
 import org.higherkindedj.hkt.io.IO;
 import org.higherkindedj.hkt.util.EffectRunLoop;
@@ -105,13 +106,12 @@ public final class IOStep<A> implements IO<A>, Step<IO<?>> {
     @SuppressWarnings("unchecked") // The factory pairs this function with its source or Throwable.
     Function<@Nullable Object, ?> f = (Function<@Nullable Object, ?>) function;
     Object result = f.apply(argument);
-    switch (kind) {
+    return switch (kind) {
       case FLAT_MAP -> Validation.function().requireNonNullResult(result, "f", Operation.FLAT_MAP);
       case RECOVER_WITH ->
           Validation.function().requireNonNullResult(result, "f", Operation.RECOVER_WITH);
-      case RECOVER -> {}
-    }
-    return result;
+      case RECOVER -> Objects.requireNonNull(result, "f must not return null");
+    };
   }
 
   private static @Nullable Step<IO<?>> stepFor(IO<?> io) {

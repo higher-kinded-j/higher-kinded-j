@@ -541,9 +541,8 @@ public final class EitherOrBothPath<L, A>
     Objects.requireNonNull(errorIfAbsent, "errorIfAbsent must not be null");
     return via(
         a ->
-            path.getOptional(a)
-                .<EitherOrBothPath<L, @NonNull B>>map(b -> Path.right(b, semigroup))
-                .orElseGet(() -> Path.left(errorIfAbsent, semigroup)));
+            Maybe.fromOptional(path.getOptional(a))
+                .fold(() -> Path.left(errorIfAbsent, semigroup), b -> Path.right(b, semigroup)));
   }
 
   // ===== Object methods =====

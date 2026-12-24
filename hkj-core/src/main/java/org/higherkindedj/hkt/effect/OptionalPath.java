@@ -115,8 +115,8 @@ public final class OptionalPath<A> implements Chainable<OptionalPath<?>, A> {
    */
   public A getOrElseGet(Supplier<? extends A> supplier) {
     Objects.requireNonNull(supplier, "supplier must not be null");
-    return value.orElseGet(
-        () -> Objects.requireNonNull(supplier.get(), "supplier must not return null"));
+    return Maybe.fromOptional(value)
+        .orElseGet(() -> Objects.requireNonNull(supplier.get(), "supplier must not return null"));
   }
 
   /**
@@ -182,9 +182,7 @@ public final class OptionalPath<A> implements Chainable<OptionalPath<?>, A> {
    * @return a MaybePath containing the value if present
    */
   public MaybePath<A> toMaybePath() {
-    return value
-        .<MaybePath<A>>map(a -> new MaybePath<>(Maybe.just(a)))
-        .orElseGet(() -> new MaybePath<>(Maybe.nothing()));
+    return new MaybePath<>(Maybe.fromOptional(value));
   }
 
   /**
@@ -197,9 +195,8 @@ public final class OptionalPath<A> implements Chainable<OptionalPath<?>, A> {
    */
   public <E> EitherPath<E, A> toEitherPath(E errorIfEmpty) {
     Objects.requireNonNull(errorIfEmpty, "errorIfEmpty must not be null");
-    return value
-        .<EitherPath<E, A>>map(a -> new EitherPath<>(Either.right(a)))
-        .orElseGet(() -> new EitherPath<>(Either.left(errorIfEmpty)));
+    return fold(
+        () -> new EitherPath<>(Either.left(errorIfEmpty)), a -> new EitherPath<>(Either.right(a)));
   }
 
   /**
@@ -227,9 +224,9 @@ public final class OptionalPath<A> implements Chainable<OptionalPath<?>, A> {
    */
   public <E> EitherPath<E, A> toEitherPath(Supplier<? extends E> errorSupplier) {
     Objects.requireNonNull(errorSupplier, "errorSupplier must not be null");
-    return value
-        .<EitherPath<E, A>>map(a -> new EitherPath<>(Either.right(a)))
-        .orElseGet(() -> new EitherPath<>(Either.left(suppliedError(errorSupplier))));
+    return fold(
+        () -> new EitherPath<>(Either.left(suppliedError(errorSupplier))),
+        a -> new EitherPath<>(Either.right(a)));
   }
 
   /** Holds a supplied error to the non-null contract the eager conversions enforce. */
@@ -252,9 +249,9 @@ public final class OptionalPath<A> implements Chainable<OptionalPath<?>, A> {
   public <E> ValidationPath<E, A> toValidationPath(E errorIfEmpty, Semigroup<E> semigroup) {
     Objects.requireNonNull(errorIfEmpty, "errorIfEmpty must not be null");
     Objects.requireNonNull(semigroup, "semigroup must not be null");
-    return value
-        .<ValidationPath<E, A>>map(a -> new ValidationPath<>(Validated.valid(a), semigroup))
-        .orElseGet(() -> new ValidationPath<>(Validated.invalid(errorIfEmpty), semigroup));
+    return fold(
+        () -> new ValidationPath<>(Validated.invalid(errorIfEmpty), semigroup),
+        a -> new ValidationPath<>(Validated.valid(a), semigroup));
   }
 
   /**
@@ -283,10 +280,9 @@ public final class OptionalPath<A> implements Chainable<OptionalPath<?>, A> {
       Supplier<? extends E> errorSupplier, Semigroup<E> semigroup) {
     Objects.requireNonNull(errorSupplier, "errorSupplier must not be null");
     Objects.requireNonNull(semigroup, "semigroup must not be null");
-    return value
-        .<ValidationPath<E, A>>map(a -> new ValidationPath<>(Validated.valid(a), semigroup))
-        .orElseGet(
-            () -> new ValidationPath<>(Validated.invalid(suppliedError(errorSupplier)), semigroup));
+    return fold(
+        () -> new ValidationPath<>(Validated.invalid(suppliedError(errorSupplier)), semigroup),
+        a -> new ValidationPath<>(Validated.valid(a), semigroup));
   }
 
   // ===== Composable implementation =====

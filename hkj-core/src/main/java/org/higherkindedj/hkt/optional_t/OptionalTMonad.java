@@ -13,6 +13,7 @@ import org.higherkindedj.hkt.MonadError;
 import org.higherkindedj.hkt.TypeArity;
 import org.higherkindedj.hkt.Unit;
 import org.higherkindedj.hkt.WitnessArity;
+import org.higherkindedj.hkt.maybe.Maybe;
 import org.higherkindedj.hkt.util.validation.Validation;
 import org.jspecify.annotations.Nullable;
 
@@ -113,13 +114,13 @@ public class OptionalTMonad<F extends WitnessArity<TypeArity.Unary>>
    */
   @Override
   public <A, B> Kind<OptionalTKind.Witness<F>, B> ap(
-      Kind<OptionalTKind.Witness<F>, ? extends Function<A, @Nullable B>> ff,
+      Kind<OptionalTKind.Witness<F>, ? extends Function<A, B>> ff,
       Kind<OptionalTKind.Witness<F>, A> fa) {
 
     Validation.kind().requireNonNull(ff, AP, "function");
     Validation.kind().requireNonNull(fa, AP, "argument");
 
-    OptionalT<F, ? extends Function<A, @Nullable B>> funcT = OPTIONAL_T.narrow(ff);
+    OptionalT<F, ? extends Function<A, B>> funcT = OPTIONAL_T.narrow(ff);
     OptionalT<F, A> valT = OPTIONAL_T.narrow(fa);
 
     Kind<F, Optional<B>> resultValue =
@@ -159,14 +160,15 @@ public class OptionalTMonad<F extends WitnessArity<TypeArity.Unary>>
     Kind<F, Optional<B>> newValue =
         outerMonad.flatMap(
             optA ->
-                optA.map(
+                Maybe.fromOptional(optA)
+                    .fold(
+                        () -> outerMonad.of(Optional.empty()),
                         a -> {
                           Kind<OptionalTKind.Witness<F>, B> resultKind = f.apply(a);
                           Validation.function().requireNonNullResult(resultKind, "f", FLAT_MAP);
                           OptionalT<F, B> resultT = OPTIONAL_T.narrow(resultKind);
                           return resultT.value();
-                        })
-                    .orElseGet(() -> outerMonad.of(Optional.empty())),
+                        }),
             optionalT.value());
     return OPTIONAL_T.widen(OptionalT.fromKind(newValue));
   }

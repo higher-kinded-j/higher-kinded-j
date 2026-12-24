@@ -469,6 +469,7 @@ public final class CompletableFuturePath<A>
   @Override
   public <E2> VResultPath<E2, A> mapError(Function<? super Exception, ? extends E2> mapper) {
     Objects.requireNonNull(mapper, "mapper must not be null");
+    @SuppressWarnings("NullAway") // Either.right refuses the null a future may complete with
     CompletableFuture<Either<Exception, A>> settled =
         future.handle((a, ex) -> ex == null ? Either.right(a) : Either.left(unwrapException(ex)));
     return new VResultPath<>(
@@ -589,7 +590,8 @@ public final class CompletableFuturePath<A>
     AtomicInteger failureCount = new AtomicInteger(0);
     AtomicReference<Throwable> lastFailure = new AtomicReference<>();
 
-    BiConsumer<A, Throwable> handler =
+    @SuppressWarnings("NullAway") // a null the winning future completes with is handed on
+    BiConsumer<@Nullable A, @Nullable Throwable> handler =
         (value, ex) -> {
           if (ex == null) {
             result.complete(value);

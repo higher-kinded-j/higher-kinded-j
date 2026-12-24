@@ -547,14 +547,13 @@ public final class TryPath<A> implements Recoverable<TryPath<?>, Throwable, A> {
     Objects.requireNonNull(exceptionIfAbsent, "exceptionIfAbsent must not be null");
     return via(
         a ->
-            path.getOptional(a)
-                .map(Path::success)
-                .orElseGet(
+            Maybe.fromOptional(path.getOptional(a))
+                .fold(
                     () ->
                         Path.failure(
                             Objects.requireNonNull(
-                                exceptionIfAbsent.get(),
-                                "exceptionIfAbsent must not return null"))));
+                                exceptionIfAbsent.get(), "exceptionIfAbsent must not return null")),
+                    Path::success));
   }
 
   // ===== Object methods =====

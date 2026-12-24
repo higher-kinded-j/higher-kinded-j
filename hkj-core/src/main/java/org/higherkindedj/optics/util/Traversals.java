@@ -443,18 +443,11 @@ public final class Traversals {
   public static <A extends @Nullable Object> Traversal<A[], A> forArray() {
     return new Traversal<>() {
       @Override
-      @SuppressWarnings("unchecked")
       public <F extends WitnessArity<TypeArity.Unary>> Kind<F, A[]> modifyF(
           final Function<A, Kind<F, A>> f, final A[] source, final Applicative<F> applicative) {
-        // Traverse to a list, then convert back to array using the source's component type
+        // Traverse to a list, then fill a copy of the source, which has its component type
         Kind<F, List<A>> listResult = traverseArray(source, f, applicative);
-        return applicative.map(
-            list ->
-                list.toArray(
-                    (A[])
-                        java.lang.reflect.Array.newInstance(
-                            source.getClass().getComponentType(), list.size())),
-            listResult);
+        return applicative.map(list -> list.toArray(source.clone()), listResult);
       }
     };
   }

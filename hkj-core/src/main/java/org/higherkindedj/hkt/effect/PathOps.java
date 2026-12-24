@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.BiConsumer;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.higherkindedj.hkt.Semigroup;
@@ -1044,21 +1045,23 @@ public final class PathOps {
     CompletableFuture<A> result = new CompletableFuture<>();
     List<Throwable> failures = new ArrayList<>();
 
+    @SuppressWarnings("NullAway") // a null the winning future completes with is handed on
+    BiConsumer<@Nullable A, @Nullable Throwable> handler =
+        (value, ex) -> {
+          if (ex == null && !result.isDone()) {
+            result.complete(value);
+          } else if (ex != null) {
+            synchronized (failures) {
+              failures.add(ex);
+              if (failures.size() == paths.size()) {
+                result.completeExceptionally(failures.getLast());
+              }
+            }
+          }
+        };
+
     for (CompletableFuturePath<A> path : paths) {
-      path.toCompletableFuture()
-          .whenComplete(
-              (value, ex) -> {
-                if (ex == null && !result.isDone()) {
-                  result.complete(value);
-                } else if (ex != null) {
-                  synchronized (failures) {
-                    failures.add(ex);
-                    if (failures.size() == paths.size()) {
-                      result.completeExceptionally(failures.getLast());
-                    }
-                  }
-                }
-              });
+      path.toCompletableFuture().whenComplete(handler);
     }
 
     return CompletableFuturePath.fromFuture(result);

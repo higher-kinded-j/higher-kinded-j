@@ -6,6 +6,7 @@ import java.util.Optional;
 import java.util.ServiceConfigurationError;
 import java.util.ServiceLoader;
 import java.util.function.Supplier;
+import org.higherkindedj.hkt.maybe.Maybe;
 import org.jspecify.annotations.Nullable;
 
 /** Chooses the engine once, when the first group opens. */
@@ -63,7 +64,8 @@ final class Engines {
       return new Choice.Chosen(new VirtualThreadScopeEngine());
     }
     try {
-      return new Choice.Chosen(provided.get().orElseGet(VirtualThreadScopeEngine::new));
+      return new Choice.Chosen(
+          Maybe.fromOptional(provided.get()).orElseGet(VirtualThreadScopeEngine::new));
     } catch (ServiceConfigurationError | LinkageError e) {
       // A provider that names a class this JVM cannot load: one built with another release's
       // preview features, or run without the flag

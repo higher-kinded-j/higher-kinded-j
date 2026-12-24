@@ -745,7 +745,7 @@ public final class TreeTraversals {
     path.push(List.of(source).iterator());
     M result = monoid.empty();
     while (!path.isEmpty()) {
-      final Iterator<? extends A> siblings = path.peek();
+      final Iterator<? extends A> siblings = path.element();
       if (!siblings.hasNext()) {
         path.pop();
       } else {

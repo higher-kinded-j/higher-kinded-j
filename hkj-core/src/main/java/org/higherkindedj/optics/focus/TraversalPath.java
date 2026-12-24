@@ -865,7 +865,7 @@ public sealed interface TraversalPath<S extends @Nullable Object, A extends @Nul
    * @return a MaybePath containing the first value if present
    */
   default MaybePath<@NonNull A> toMaybePath(S source) {
-    return preview(source).map(Path::just).orElseGet(Path::nothing);
+    return Path.maybe(preview(source));
   }
 
   // ===== Factory Methods =====

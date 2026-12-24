@@ -102,14 +102,7 @@ public sealed interface ValidatedPrism<S, A> extends ValidatedParse<S, A>, Valid
     Objects.requireNonNull(prism, "prism must not be null");
     Objects.requireNonNull(reason, "reason must not be null");
     return of(
-        s ->
-            parse(s)
-                .flatMap(
-                    a ->
-                        prism
-                            .getOptional(a)
-                            .<Validated<NonEmptyList<FieldError>, B>>map(Validated::validNel)
-                            .orElseGet(() -> Validated.invalidNel(reason))),
+        s -> parse(s).flatMap(a -> matched(prism.getOptional(a), reason)),
         b -> build(prism.build(b)));
   }
 
@@ -186,13 +179,7 @@ public sealed interface ValidatedPrism<S, A> extends ValidatedParse<S, A>, Valid
   static <S, A> ValidatedPrism<S, A> fromPrism(Prism<S, A> prism, FieldError reason) {
     Objects.requireNonNull(prism, "prism must not be null");
     Objects.requireNonNull(reason, "reason must not be null");
-    return of(
-        s ->
-            prism
-                .getOptional(s)
-                .<Validated<NonEmptyList<FieldError>, A>>map(Validated::validNel)
-                .orElseGet(() -> Validated.invalidNel(reason)),
-        prism::build);
+    return of(s -> matched(prism.getOptional(s), reason), prism::build);
   }
 
   /**
@@ -283,6 +270,12 @@ public sealed interface ValidatedPrism<S, A> extends ValidatedParse<S, A>, Valid
     Objects.requireNonNull(render, "render must not be null");
     Validated<NonEmptyList<FieldError>, A> rejected = Validated.invalidNel(reason);
     return of(source -> guarded(source, parse, render, rejected), render);
+  }
+
+  /** A plain prism's match as a parse: its focus, or {@code reason} where it did not match. */
+  private static <A> Validated<NonEmptyList<FieldError>, A> matched(
+      Optional<A> focus, FieldError reason) {
+    return focus.isPresent() ? Validated.validNel(focus.get()) : Validated.invalidNel(reason);
   }
 
   /**

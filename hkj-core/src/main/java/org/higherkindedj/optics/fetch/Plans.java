@@ -71,6 +71,7 @@ public final class Plans {
    * works) but whose values are {@code null}: deliberately useless to anyone who tries to read one,
    * which is how a preflight detects a {@code flatMap} dependency.
    */
+  @SuppressWarnings("NullAway") // a preflight's stub resolves every key to null
   private static <K, V> Map<K, V> stubMap(Set<K> keys) {
     HashMap<K, V> m = HashMap.newHashMap(keys.size());
     for (K k : keys) {
