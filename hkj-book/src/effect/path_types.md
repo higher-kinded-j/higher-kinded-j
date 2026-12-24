@@ -356,5 +356,5 @@ messages, `TryPath` to `EitherPath` when you want typed errors). The
 
 ---
 
-**Previous:** [VResultPath](path_vresult.md)
+**Previous:** [Capstone: Placing an Order](capstone.md)
 **Next:** [MaybePath](path_maybe.md)
