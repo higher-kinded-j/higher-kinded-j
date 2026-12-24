@@ -87,6 +87,6 @@ public interface MonadError<F extends WitnessArity<TypeArity.Unary>, E> extends 
    * @return 'ma' if successful, 'of(value)' otherwise. Guaranteed non-null.
    */
   default <A> @NonNull Kind<F, A> recover(final Kind<F, A> ma, @Nullable A value) {
-    return handleError(ma, _ -> value);
+    return handleErrorWith(ma, _ -> of(value));
   }
 }

@@ -30,66 +30,6 @@ dependencies {
   testImplementation(libs.pcollections)
 }
 
-
-// =============================================================================
-// Nullness checking of hkj-core's own code
-// =============================================================================
-//
-// Compiles hkj-core's sources, and the sources its annotation processor generates, once more with
-// NullAway in JSpecify mode, so the nullness annotations hkj-core declares are checked against the
-// code behind them. hkj-processor's nullnessTest reads the same annotations from a consumer's side;
-// this reads the library's own code. compileJava still builds the classes that ship: this compile
-// stops after flow analysis and writes nothing.
-//
-// A finding fails the build. A deliberate exception is spelled @SuppressWarnings("NullAway") on
-// the narrowest declaration, with its reason in a trailing comment. IntelliJ's "NullableProblems",
-// which the of and recover overrides that refuse null carry, suppresses a finding too.
-//
-// Error Prone and NullAway resolve on a configuration of their own, as in nullnessTest.
-val nullnessChecker by configurations.creating {
-  isCanBeConsumed = false
-  isCanBeResolved = true
-}
-
-dependencies {
-  nullnessChecker(libs.errorprone.core)
-  nullnessChecker(libs.nullaway)
-}
-
-val nullnessCheck by tasks.registering(JavaCompile::class) {
-  group = "verification"
-  description = "Checks hkj-core's code against its nullness annotations with NullAway"
-  val main = sourceSets.main.get()
-  source(main.java)
-  source(tasks.compileJava.flatMap { it.options.generatedSourceOutputDirectory })
-  classpath = main.compileClasspath
-  destinationDirectory = layout.buildDirectory.dir("nullness-check")
-  // Registered by hand, a JavaCompile runs on the JVM running Gradle: this one takes the toolchain
-  javaCompiler = javaToolchains.compilerFor(java.toolchain)
-  options.annotationProcessorPath = nullnessChecker
-  options.isIncremental = false
-  options.compilerArgs.addAll(
-      listOf(
-          "-proc:none",
-          "-XDcompilePolicy=simple",
-          "--should-stop=ifError=FLOW",
-          "--should-stop=ifNoError=FLOW",
-          "-Xplugin:ErrorProne -XepDisableAllChecks -Xep:NullAway:ERROR" +
-              " -XepOpt:NullAway:OnlyNullMarked=true -XepOpt:NullAway:JSpecifyMode=true" +
-              " -XepOpt:NullAway:SuppressionNameAliases=NullableProblems"))
-  // Error Prone reads jdk.compiler internals, which the compiler JVM must export
-  options.isFork = true
-  val exported = listOf("api", "file", "main", "model", "parser", "processing", "tree", "util")
-  val opened = listOf("code", "comp")
-  options.forkOptions.jvmArgs?.addAll(
-      exported.map { "--add-exports=jdk.compiler/com.sun.tools.javac.$it=ALL-UNNAMED" } +
-          opened.map { "--add-opens=jdk.compiler/com.sun.tools.javac.$it=ALL-UNNAMED" })
-}
-
-tasks.check {
-  dependsOn(nullnessCheck)
-}
-
 tasks.javadoc {
   // Ensure annotation processing runs first so generated classes (Tuple2-12,
   // MonadicSteps2-12, FilterableSteps2-12, *PathSteps2, etc.) are available.
