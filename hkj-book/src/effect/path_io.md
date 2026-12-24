@@ -140,13 +140,17 @@ not scattered throughout your business logic.
 {{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/io/IOPathBookTest.java:released}}
 ```
 
-The three arguments to `bracket` are a `Supplier`, a `Function` and a `Consumer`.
-If acquiring, using or releasing a resource throws a checked exception, catch it
-inside the lambda and rethrow it unchecked. For example, wrap an `IOException`
-in an `UncheckedIOException`. `bracketIO` and `withResourceIO` take a use function that
-returns an `IOPath`, for when the body is itself an effect. When a release or `close()`
-throws, [The bracket Pattern](advanced_topics.md#the-bracket-pattern) says which exception
-is reported.
+`bracket`, `bracketIO`, `withResource` and `withResourceIO` take a `Callable`
+to acquire the resource, so the open can throw a checked exception. A failure
+to open it reaches `runSafe()` as the original exception. Open one resource per
+acquire and put any work that can fail after the open in the use function.
+
+`bracketIO` and `withResourceIO` take a use function that returns an `IOPath`.
+Use `Path.ioCallable` for a checked call there. A custom release in `bracket`
+or `bracketIO` takes a `Consumer`. To release a resource with a checked
+`IOException`, for example, wrap it in an `UncheckedIOException`.
+[The bracket Pattern](advanced_topics.md#the-bracket-pattern) explains which
+exception is reported when release fails.
 
 ### withResource
 
