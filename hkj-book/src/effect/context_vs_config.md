@@ -1,3 +1,5 @@
+<!-- description: Choose between Context, which binds a value to the running thread, and ConfigContext, which passes an environment explicitly through a transformer. -->
+
 # Context vs ConfigContext: Choosing the Right Tool
 
 > *"If the rule you followed brought you to this, of what use was the rule?"*
