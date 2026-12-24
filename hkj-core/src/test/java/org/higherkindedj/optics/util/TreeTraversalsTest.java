@@ -319,6 +319,14 @@ class TreeTraversalsTest {
     }
 
     @Test
+    @DisplayName("rejects a function that returns null")
+    void rejectsAFunctionThatReturnsNull() {
+      assertThatNullPointerException()
+          .isThrownBy(() -> Traversals.modify(NODES, category -> null, TREE))
+          .withMessage("f must not return null");
+    }
+
+    @Test
     @DisplayName("rejects a null lens")
     void rejectsANullLens() {
       assertThatNullPointerException()
@@ -406,6 +414,14 @@ class TreeTraversalsTest {
       assertThat(read.getFirst().second().name()).isEqualTo("0");
       assertThat(read.getLast().second().name()).isEqualTo("49999");
       assertThat(read.getLast().first().ancestors()).hasSize(49_999);
+    }
+
+    @Test
+    @DisplayName("rejects a function that returns null")
+    void rejectsAFunctionThatReturnsNull() {
+      assertThatNullPointerException()
+          .isThrownBy(() -> IndexedTraversals.imodify(INDEXED_NODES, (_, _) -> null, TREE))
+          .withMessage("f must not return null");
     }
 
     @Test
@@ -820,6 +836,14 @@ class TreeTraversalsTest {
     }
 
     @Test
+    @DisplayName("rejects a function that returns null")
+    void rejectsAFunctionThatReturnsNull() {
+      assertThatNullPointerException()
+          .isThrownBy(() -> Traversals.modify(ROWS, row -> null, SHUFFLED))
+          .withMessage("f must not return null");
+    }
+
+    @Test
     @DisplayName("rejects null functions")
     void rejectsNullFunctions() {
       assertThatNullPointerException()
@@ -943,6 +967,15 @@ class TreeTraversalsTest {
       assertThat(numbered).hasSize(50_000);
       assertThat(numbered.getFirst().label()).isEqualTo("depth 49999");
       assertThat(numbered.getLast().label()).isEqualTo("depth 0");
+    }
+
+    @Test
+    @DisplayName("rejects a function that returns null")
+    void rejectsAFunctionThatReturnsNull() {
+      assertThatNullPointerException()
+          .isThrownBy(
+              () -> IndexedTraversals.imodify(INDEXED_ROWS, (_, _) -> null, FlatRows.SHUFFLED))
+          .withMessage("f must not return null");
     }
 
     @Test
