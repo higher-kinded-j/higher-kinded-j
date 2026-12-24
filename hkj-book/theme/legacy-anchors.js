@@ -62,6 +62,7 @@
     "effect/path_vtask.html#real-world-example": "effect/path_vtask.html#in-use",
     "effect/forpath_comprehension.html#the-problem-bridging-two-worlds": "effect/forpath_comprehension.html#when-to-use-forpath-vs-for",
     "effect/quickstart.html#where-next": "effect/quickstart.html#quickstart",
+    "effect/path_either_or_both.html#at-the-http-boundary-hkj-spring": "effect/path_either_or_both.html#in-use",
     "effect/path_maybe.html#optionalpath-creation": "effect/path_maybe.html#optionalpath",
     "effect/path_maybe.html#optionalpath-core-operations": "effect/path_maybe.html#optionalpath",
     "effect/path_maybe.html#optionalpath-extraction-and-conversion": "effect/path_maybe.html#optionalpath",
