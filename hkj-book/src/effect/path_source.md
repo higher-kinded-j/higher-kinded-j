@@ -1,6 +1,19 @@
+<!-- description: Generate a named Path class for your own effect with @PathSource, or wrap any Kind that has a Monad in a GenericPath. -->
+
 # Custom Paths with `@PathSource`
 
 _Give your effect a named Path class, generated when you build._
+
+~~~admonish abstract title="A generated Path at a glance"
+| | |
+|---|---|
+| **Holds** | your own effect's value, as a [`Kind`](../glossary/type-system.md#kind), with the `Monad` that chains it |
+| **Replaces** | `GenericPath<YourKind.Witness, A>` written out in every signature that holds one |
+| **Fails with** | whatever your effect fails with; it has `recover` only when you name an `errorType` and set `capability` to `RECOVERABLE` |
+| **Runs when** | as your effect does: the Path runs nothing itself |
+| **Type page** | [GenericPath](#genericpath), on this page, is the Path it stands in for |
+| **Choose it when** | your library ships the effect, and its users write the type in their own signatures. Otherwise [`GenericPath` is enough](#when-genericpath-is-enough); [Path Types Overview](path_types.md) compares the rest |
+~~~
 
 ~~~admonish info title="What You'll Learn"
 - Wrap any `Kind` that has a `Monad` in a `GenericPath`
