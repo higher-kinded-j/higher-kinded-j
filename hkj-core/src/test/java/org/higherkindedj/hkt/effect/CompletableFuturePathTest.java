@@ -1105,6 +1105,7 @@ class CompletableFuturePathTest {
     void parZipWithRunsInParallel() {
       CyclicBarrier bothRunning = new CyclicBarrier(2);
 
+      // Not the default pool: on two processors it has one thread, so they could never meet
       try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
         CompletableFuturePath<Integer> first =
             CompletableFuturePath.supplyAsync(() -> meet(bothRunning, 1), executor);
