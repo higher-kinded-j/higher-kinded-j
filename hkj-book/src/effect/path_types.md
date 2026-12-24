@@ -33,7 +33,7 @@ Find the job in the first column. Each Path's own page opens with a card that sa
 | Code that throws | [`TryPath`](path_try.md) | The exception is held as the failure, with no `try`/`catch` |
 | Every fault in a request, not the first alone | [`ValidationPath`](path_validation.md) | Errors accumulate, each under its field |
 | A result that succeeds and still has something to report | [`EitherOrBothPath`](path_either_or_both.md) | Warnings travel beside the value |
-| A side effect to describe now and run at the edge | [`IOPath`](path_io.md) | Nothing runs until `unsafeRun()`, and `bracket` releases what it opened |
+| A side effect to describe now and run at the edge | [`IOPath`](path_io.md) | Nothing runs until you run it, and `bracket` releases what it opened |
 | Blocking calls to other services, many at a time | [`VTaskPath`](path_vtask.md) | Plain blocking code on virtual threads |
 | Those calls, failing with an error type of your own | [`VResultPath`](path_vresult.md) | `EitherPath`'s typed error on virtual threads, with no `Either` to carry by hand |
 | Values that arrive a page or an event at a time | [`VStreamPath`](path_vstream.md) | Pulled one at a time, so an endless source is safe |

@@ -89,6 +89,48 @@ class TryPathBookTest {
   }
 
   @Test
+  @DisplayName("a recovery that throws leaves its own failure for the recovery after it")
+  void leavesAFailedRecoveryForTheNextOne() {
+    TryPath<BigDecimal> price =
+        priceOf(feed(), "RUG")
+            .recover(
+                thrown -> {
+                  throw new IllegalStateException("no list price", thrown);
+                })
+            .recoverWith(
+                thrown ->
+                    thrown instanceof IllegalStateException
+                        ? Path.success(LIST_PRICE)
+                        : Path.failure(thrown));
+
+    assertThat(price.run()).isEqualTo(Try.success(LIST_PRICE));
+  }
+
+  @Test
+  @DisplayName("via and then hold an Error their function throws")
+  void holdsAnErrorFromViaAndThen() {
+    TryPath<String> line = Path.success("LAMP,40.00");
+
+    assertThat(failureOf(line.via(text -> overflow()))).isInstanceOf(StackOverflowError.class);
+    assertThat(failureOf(line.then(() -> overflow()))).isInstanceOf(StackOverflowError.class);
+  }
+
+  @Test
+  @DisplayName("tryOf, attempt, map, zipWith and recover throw an Error on")
+  void throwsAnErrorOnFromTheOtherSteps() {
+    TryPath<String> line = Path.success("LAMP,40.00");
+    TryPath<String> failed = Path.failure(new IOException("feed down"));
+
+    assertThatThrownBy(() -> Path.tryOf(() -> overflow())).isInstanceOf(StackOverflowError.class);
+    assertThatThrownBy(() -> Try.attempt(() -> overflow())).isInstanceOf(StackOverflowError.class);
+    assertThatThrownBy(() -> line.map(text -> overflow())).isInstanceOf(StackOverflowError.class);
+    assertThatThrownBy(() -> line.zipWith(line, (first, second) -> overflow()))
+        .isInstanceOf(StackOverflowError.class);
+    assertThatThrownBy(() -> failed.recover(thrown -> overflow()))
+        .isInstanceOf(StackOverflowError.class);
+  }
+
+  @Test
   @DisplayName("a null from tryOf or from map is a failure holding a NullPointerException")
   void turnsANullIntoAFailure() {
     // ANCHOR: nulls
@@ -116,6 +158,10 @@ class TryPathBookTest {
     assertThat(describe(priceOf(feed(), "CHAIR"))).isEqualTo("no price: IOException");
     assertThat(describe(priceOf(feed(), "RUG").mapException(IllegalStateException::new)))
         .isEqualTo("no price: IllegalStateException");
+  }
+
+  private static <T> T overflow() {
+    throw new StackOverflowError();
   }
 
   private static Throwable failureOf(TryPath<?> path) {

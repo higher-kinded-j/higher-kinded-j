@@ -1,4 +1,4 @@
-<!-- description: Process a sequence that arrives a page at a time with VStreamPath: elements are pulled only when asked for, on virtual threads, and a terminal operation gives a VTaskPath. -->
+<!-- description: Process a sequence that arrives a page at a time with VStreamPath: elements are pulled only when asked for, and a terminal operation gives the VTaskPath that pulls them. -->
 
 # VStreamPath
 
@@ -39,7 +39,20 @@ Brandes's stream flows whether or not anyone is watching. A `VStreamPath` is the
 
 ## In use: the next orders to ship {#in-use}
 
-Each night the order service walks through every order it holds. The store hands them over a page at a time, and each page is a blocking call. The warehouse wants only the first few that are still waiting to be shipped:
+Each night the order service walks through every order it holds. The store hands them over a page at a time, and each page is a blocking call.
+
+The page's code needs these imports from the library:
+
+<!-- verify -->
+```java
+import org.higherkindedj.hkt.effect.Path;
+import org.higherkindedj.hkt.effect.VStreamPath;
+import org.higherkindedj.hkt.effect.VTaskPath;
+import org.higherkindedj.hkt.vstream.VStream;
+import org.higherkindedj.hkt.vtask.VTask;
+```
+
+The warehouse wants only the first few that are still waiting to be shipped:
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/vstream/VStreamPathBook.java:all_orders}}
@@ -91,17 +104,6 @@ With the [Spring Boot starter](../spring/spring_boot_integration.md), a controll
 Choose [StreamPath](../monads/stream_monad.md#on-a-streampath) for a list you already hold or a pure generator, where no element needs a call. Choose [VTaskPath](path_vtask.md) for one deferred value.
 
 ## Creation
-
-The page's code needs these imports from the library:
-
-<!-- verify -->
-```java
-import org.higherkindedj.hkt.effect.Path;
-import org.higherkindedj.hkt.effect.VStreamPath;
-import org.higherkindedj.hkt.effect.VTaskPath;
-import org.higherkindedj.hkt.vstream.VStream;
-import org.higherkindedj.hkt.vtask.VTask;
-```
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/vstream/VStreamPathBook.java:creation}}

@@ -29,7 +29,18 @@ _A chain of steps that may throw, with the exception held, not thrown._
 
 ## In use: a price from a supplier's feed {#in-use}
 
-The order service prices an item from a supplier's feed, which answers with a line of text such as `LAMP,40.00`. Reading the feed can throw an `IOException`. Splitting the line can throw, and so can parsing the number. Written with `try`/`catch`, that is one block round all three, and a `catch` that must decide on the spot what the caller gets. Here the failure is handed on as a value, and the caller decides:
+The order service prices an item from a supplier's feed, which answers with a line of text such as `LAMP,40.00`. Reading the feed can throw an `IOException`. Splitting the line can throw, and so can parsing the number. Written with `try`/`catch`, that is one block round all three, and a `catch` that must decide on the spot what the caller gets.
+
+The page's code needs these imports from the library:
+
+<!-- verify -->
+```java
+import org.higherkindedj.hkt.effect.Path;
+import org.higherkindedj.hkt.effect.TryPath;
+import org.higherkindedj.hkt.trymonad.Try;
+```
+
+Here the failure is handed on as a value, and the caller decides:
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/trypath/TryPathBook.java:price}}
@@ -80,15 +91,6 @@ With the [Spring Boot starter](../spring/spring_boot_integration.md), a controll
 
 ## Creation
 
-The page's code needs these imports from the library:
-
-<!-- verify -->
-```java
-import org.higherkindedj.hkt.effect.Path;
-import org.higherkindedj.hkt.effect.TryPath;
-import org.higherkindedj.hkt.trymonad.Try;
-```
-
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/trypath/TryPathBook.java:creation}}
 ```
@@ -105,7 +107,7 @@ import org.higherkindedj.hkt.trymonad.Try;
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/trypath/TryPathBook.java:errors}}
 ```
 
-To use more than one recovery, chain the narrowest first. `recover` gives a success for every failure, so a recovery after it has nothing left to see:
+To use more than one recovery, chain the narrowest first. `recover` gives a success for every failure, so a recovery after it sees only a failure of the recovery function itself:
 
 ```java
 {{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/trypath/TryPathBookTest.java:narrowest_first}}
@@ -128,7 +130,8 @@ To use more than one recovery, chain the narrowest first. `recover` gives a succ
   ```
 
 - **`Path.tryOf` takes a `Supplier`**, which may not throw a checked exception. `Try.attempt` takes a call that may.
-- **The failure is whatever exception was thrown.** An `Error`, such as an `OutOfMemoryError`, is not held: it is thrown as the chain is built. Nothing narrows the exception to a type, so a caller that must tell failures apart tests the exception's class, as `recoverWith` does under [Error Handling](#error-handling), or leaves for a typed error with `mapError`.
+- **An `Error` is held by `via` and `then` alone.** `Path.tryOf`, `Try.attempt`, `map`, `zipWith` and `recover` catch an `Exception`, so an `Error`, such as a `StackOverflowError`, is thrown out of them as the chain is built. One thrown inside the function given to `via` or `then` becomes the failure.
+- **The failure is whatever exception was thrown.** Nothing narrows the exception to a type, so a caller that must tell failures apart tests the exception's class, as `recoverWith` does under [Error Handling](#error-handling), or leaves for a typed error with `mapError`.
 
 ~~~admonish tip title="See Also"
 - [Try](../monads/try_monad.md): the type a `TryPath` holds

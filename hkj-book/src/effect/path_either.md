@@ -29,7 +29,18 @@ _A chain of steps that stops at the first typed error._
 
 ## In use: paying for an order {#in-use}
 
-The order service's pay step finds the order, refuses one that has shipped, and charges the payment gateway. Three things can go wrong, and the caller needs to know which:
+The order service's pay step finds the order, refuses one that has shipped, and charges the payment gateway.
+
+The page's code needs three imports from the library:
+
+<!-- verify -->
+```java
+import org.higherkindedj.hkt.effect.EitherPath;
+import org.higherkindedj.hkt.effect.Path;
+import org.higherkindedj.hkt.either.Either;
+```
+
+Three things can go wrong, and the caller needs to know which:
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/either/EitherPathBook.java:pay}}
@@ -110,15 +121,6 @@ Each section's code runs in one program, so a value made in one section, such as
 - When the steps call other services and should wait to be run: [VResultPath](path_vresult.md), which is this Path's typed error on virtual threads.
 
 ## Creation {#creation}
-
-The page's code needs three imports from the library:
-
-<!-- verify -->
-```java
-import org.higherkindedj.hkt.effect.EitherPath;
-import org.higherkindedj.hkt.effect.Path;
-import org.higherkindedj.hkt.either.Either;
-```
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/either/EitherPathBook.java:creation}}

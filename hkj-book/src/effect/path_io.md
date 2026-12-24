@@ -1,4 +1,4 @@
-<!-- description: Describe a side effect in Java now and run it later with IOPath: nothing happens until unsafeRun, each run does the work again, and bracket releases what it opened. -->
+<!-- description: Describe a side effect in Java now and run it later with IOPath: nothing happens until you run it, each run does the work again, and bracket releases what it opened. -->
 
 # IOPath
 
@@ -39,7 +39,19 @@ an `IOPath` is just a description: a plan you haven't committed to yet.
 
 ## In use: a payment written to the ledger {#in-use}
 
-Once an order is paid for, the order service writes a line to its ledger of payments. The write opens a writer, adds the line and closes the writer, and it must not happen if a later step of the request fails. So the method only describes the write, and the caller runs it once everything else has succeeded:
+Once an order is paid for, the order service writes a line to its ledger of payments. The write opens a writer, adds the line and closes the writer, and it must not happen if a later step of the request fails.
+
+The page's code needs these imports from the library:
+
+<!-- verify -->
+```java
+import org.higherkindedj.hkt.effect.IOPath;
+import org.higherkindedj.hkt.effect.Path;
+import org.higherkindedj.hkt.Unit;
+import org.higherkindedj.hkt.io.IO;
+```
+
+So the method only describes the write, and the caller runs it once everything else has succeeded:
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/io/IOPathBook.java:record}}
@@ -86,16 +98,6 @@ With the [Spring Boot starter](../spring/spring_boot_integration.md), a controll
 - When many calls should run at the same time on virtual threads: [VTaskPath](path_vtask.md), or [VResultPath](path_vresult.md) for typed errors.
 
 ## Creation {#creation}
-
-The page's code needs these imports from the library:
-
-<!-- verify -->
-```java
-import org.higherkindedj.hkt.effect.IOPath;
-import org.higherkindedj.hkt.effect.Path;
-import org.higherkindedj.hkt.Unit;
-import org.higherkindedj.hkt.io.IO;
-```
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/io/IOPathBook.java:creation}}
@@ -166,7 +168,7 @@ For an `AutoCloseable`, `withResource` closes it for you:
 
 ## Resilience
 
-The `with*` methods chain on the path, and nothing runs until `unsafeRun()`. Each wraps everything chained before it, so chain them innermost first, as [The Correct Order](../resilience/combined.md#the-correct-order) explains:
+The `with*` methods chain on the path, and nothing runs until you run it. Each wraps everything chained before it, so chain them innermost first, as [The Correct Order](../resilience/combined.md#the-correct-order) explains:
 
 <!-- verify -->
 ```java

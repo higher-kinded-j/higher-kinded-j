@@ -29,7 +29,19 @@ _A chain of steps that can succeed, refuse, or succeed with warnings._
 
 ## In use: an item sent in place of another {#in-use}
 
-The order service checks each line of an order against stock. Most lines are sent as ordered. A discontinued item is sent as its replacement, and the customer should be told. An item the service has never heard of cannot be sent at all. That is three outcomes, and the middle one is neither a clean success nor a failure:
+The order service checks each line of an order against stock. Most lines are sent as ordered. A discontinued item is sent as its replacement, and the customer should be told. An item the service has never heard of cannot be sent at all.
+
+The page's code needs these imports from the library:
+
+<!-- verify -->
+```java
+import org.higherkindedj.hkt.effect.EitherOrBothPath;
+import org.higherkindedj.hkt.effect.Path;
+import org.higherkindedj.hkt.eitherorboth.EitherOrBoth;
+import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
+```
+
+There are three outcomes, and the middle one is neither a clean success nor a failure:
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/EitherOrBothPathBook.java:stocked}}
@@ -75,16 +87,6 @@ With the [Spring Boot starter](../spring/spring_boot_integration.md), a controll
 | Success or one failure, stopping at the first | [EitherPath](path_either.md) |
 
 ## Creation
-
-The page's code needs these imports from the library:
-
-<!-- verify -->
-```java
-import org.higherkindedj.hkt.effect.EitherOrBothPath;
-import org.higherkindedj.hkt.effect.Path;
-import org.higherkindedj.hkt.eitherorboth.EitherOrBoth;
-import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
-```
 
 The `rightNel`, `leftNel` and `bothNel` factories keep warnings in a [`NonEmptyList`](../monads/nonemptylist_monad.md), so the common case needs no `Semigroup`, the rule for joining two warnings:
 

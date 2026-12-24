@@ -31,6 +31,17 @@ _A chain of steps that may find nothing, where nothing needs no reason._
 
 A screen in the order service shows how many of one item an order holds. The order may not exist, and the order may have no line for that item. Neither is an error to this screen: it shows "none".
 
+The page's code needs these imports from the library:
+
+<!-- verify -->
+```java
+import org.higherkindedj.hkt.effect.MaybePath;
+import org.higherkindedj.hkt.effect.Path;
+import org.higherkindedj.hkt.maybe.Maybe;
+```
+
+The lookup is a chain of three steps:
+
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/maybe/MaybePathBook.java:quantity}}
 ```
@@ -85,15 +96,6 @@ Each section's code runs in one program, so a value made in one section, such as
 - When a method must hand a Java `Optional` on: [OptionalPath](#optionalpath), on this page.
 
 ## Creation {#creation}
-
-The page's code needs these imports from the library:
-
-<!-- verify -->
-```java
-import org.higherkindedj.hkt.effect.MaybePath;
-import org.higherkindedj.hkt.effect.Path;
-import org.higherkindedj.hkt.maybe.Maybe;
-```
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/maybe/MaybePathBook.java:creation}}

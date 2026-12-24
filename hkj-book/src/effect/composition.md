@@ -110,7 +110,7 @@ The choice is not only one of style. `zipWith` takes a Path as its argument, and
 ```
 ~~~
 
-So both sides of a `zipWith` have run before it is called, whatever the first one gave. A step that must not run after a failure depends on that step, and takes `via`.
+So on an eager Path, such as `EitherPath`, both sides of a `zipWith` have run before it is called, whatever the first one gave. A deferred Path, such as `IOPath`, has only been built by then, and [does its work when you run it](path_types.md#when-does-it-run). On either kind, a step that must not run after a failure depends on that step, and takes `via`.
 
 ### Variants
 
