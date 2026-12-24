@@ -40,7 +40,7 @@ When the courier never answers, the retry stops after its third attempt and thro
 {{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/resilience/ResilienceBookTest.java:exhausted}}
 ```
 
-The charge in the same service gets no retry at all, as [Never Retry a Non-Idempotent Step](#railway-aware-retry-on-typed-carriers) explains.
+The charge in the same service gets no retry at all: the "Never Retry a Non-Idempotent Step" box under [Railway-Aware Retry on Typed Carriers](#railway-aware-retry-on-typed-carriers) says why.
 
 ## Retry on a Path {#path-native-retry}
 

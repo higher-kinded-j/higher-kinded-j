@@ -29,13 +29,15 @@ Asking the courier for a quote is safe to repeat, so it takes all four layers. T
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/resilience/ResilienceBook.java:layered}}
 ```
 
-A test holds that the layers sit as the comments say: a courier that fails twice is asked three times, and the breaker counts two failures, one for each failed attempt.
+A test holds the first of those comments: a courier that fails twice is asked three times, and the breaker counts two failures, one for each failed attempt.
 
-Charging the card is not safe to repeat, since a charge that threw may still have taken the money. It gets a breaker and a time limit, both landing as the service's typed error, and no retry:
+Charging the card is not safe to repeat, since a charge that threw may still have taken the money. It gets no retry. A breaker is safe on it, since a breaker never repeats a call, and so is a time limit. Both land as the service's typed error:
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/resilience/ResilienceBook.java:pay}}
 ```
+
+The two endings of the charge are not the same, though they share an error here. An open circuit means the gateway was never asked. A timeout means nobody knows whether the card was charged, which the "A Timeout Is Not a Rollback" box under [Choosing Per Step, Not Per Workflow](#choosing-per-step-not-per-workflow) takes up. The time limit is also the timer that ends a slow charge, since it cuts the call off before the breaker's own `callTimeout`. A call cut off from outside counts neither for nor against the circuit, as [A call that will not stop](circuit_breaker.md#a-call-that-will-not-stop) explains.
 
 [The Correct Order](#the-correct-order) explains the first chain, and [Choosing Per Step, Not Per Workflow](#choosing-per-step-not-per-workflow) the difference between the two.
 
@@ -76,7 +78,7 @@ The order in which patterns wrap the underlying call determines their behaviour.
     └──────────────────┘
 ```
 
-Guarding the call with one breaker on both sides of the retry, as a repository and the service that calls it may, counts as the inner guard alone does: each attempt once. [The State Machine](circuit_breaker.md#the-state-machine) has the rule.
+Guarding the call with one breaker on both sides of the retry, as a repository and the service that calls it may, counts as the inner guard alone does: each attempt once. [Which calls count, and when](circuit_breaker.md#which-calls-count) has the rule.
 
 ## The Correct Order {#the-correct-order}
 
@@ -317,7 +319,7 @@ Not every service needs every pattern. The [chapter introduction's decision flow
 
 ## Complete Example
 
-The order service's two guarded calls are at the [top of this page](#in-use), and its [saga](saga.md#in-use) refunds a charge whose order could not be stored. One case remains: a payment that *is* retried.
+The order service's two guarded calls are in the [In use](#in-use) section, and its [saga](saga.md#in-use) refunds a charge whose order could not be stored. One case remains: a payment that *is* retried.
 
 ### When a retry is safe: an idempotency key {#when-a-retry-is-safe}
 
@@ -372,7 +374,7 @@ PaymentResult result = chargePayment.run();
 * **Fluent order is nesting order**: on a Path, chain `withCircuitBreaker`, `withRetry`, `withBulkhead`, then `withTimeout`
 * **Order is meaning**: the timeout, outermost of the protection layers, bounds everything including waits (a `withFallback` recovery runs after it, outside the budget); the breaker innermost sees every attempt individually; retry inside a breaker misreports health
 * **The builder makes the right order the only order**: call `with*` in any sequence and `ResilienceBuilder` layers them correctly
-* **Grant resilience per step, not per workflow**: idempotent steps earn retry and a breaker; non-idempotent steps get only a typed time budget and no automatic retry
+* **Grant resilience per step, not per workflow**: idempotent steps earn retry and a breaker; non-idempotent steps get a typed time budget, a breaker if you want one, and no automatic retry
 * **A typed timeout is not a rollback**: the interrupted charge may already have reached the provider, so a payment timeout means *unknown*, and the answer is reconciliation or a [Saga](saga.md), never a blind retry
 ~~~
 

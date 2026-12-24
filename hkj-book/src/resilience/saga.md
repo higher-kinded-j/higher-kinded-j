@@ -34,7 +34,7 @@ A test holds it with a store that cannot be written to. The saga reports which s
 {{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/resilience/ResilienceBookTest.java:compensated}}
 ```
 
-A charge that times out is a different problem: nobody knows whether it happened, so there is nothing yet to refund. [A Timeout Is Not a Rollback](combined.md#choosing-per-step-not-per-workflow) covers that case.
+A charge that times out is a different problem: nobody knows whether it happened, so there is nothing yet to refund. The "A Timeout Is Not a Rollback" box under [Choosing Per Step, Not Per Workflow](combined.md#choosing-per-step-not-per-workflow) covers that case.
 
 ## The Flow
 

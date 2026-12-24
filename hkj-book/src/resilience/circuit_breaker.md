@@ -73,7 +73,7 @@ stateDiagram-v2
 
 ## A Breaker on a Path {#path-native-circuit-breakers}
 
-The lazy Path carriers chain breaker protection directly, with the same shareable breaker:
+The lazy Path carriers chain breaker protection directly, with one breaker shared by every call to the dependency:
 
 <!-- verify -->
 ```java
@@ -179,32 +179,6 @@ breaker.tripOpen();
 CircuitBreaker.Status status = breaker.currentStatus();
 ```
 
-## Combining with Retry
-
-A common pattern is to combine circuit breaker with retry. The order matters:
-
-<!-- verify -->
-```java
-// Circuit breaker inside retry: each retry attempt checks the circuit
-VTask<String> resilient = Retry.retryTask(
-    paymentBreaker.protect(VTask.of(() -> paymentService.get(url))),
-    RetryPolicy.exponentialBackoff(3, Duration.ofMillis(200)));
-```
-
-The retry stops at the first attempt the open circuit turns away, and rethrows its `CircuitOpenException`, because the circuit breaker has already determined the service is unhealthy. Every retry does this, even one whose predicate selects the rejection, unless the policy also reads the rejection's wait; a predicate that leaves the rejection out stops there in any case. `RetryAfterHint::read` reads a server's `Retry-After` and the circuit's wait alike, so on a request path, a policy that waits for the server and should still stop at the circuit names what it retries with `retryOn`. A service may guard such a call again with the same breaker; the inner guard still counts each attempt, as [The State Machine](#the-state-machine) describes. [Combined Patterns](combined.md) introduces `ResilienceBuilder`, which applies this ordering for you without manual wiring.
-
-A caller that can afford to wait, such as a batch job, may retry the rejection instead. Give the policy `delayFrom(RetryAfterHint::read)`, and each retry waits for the circuit's time left rather than for its backoff, so it does not arrive early only to be turned away again. The policy must retry the rejection too, as a factory's policy does until `retryOn` or `retryIf` narrows it. Keep `maxDelay` at least as long as the breaker's open duration: a shorter cap cuts the wait, and the retry spends an attempt on the open circuit:
-
-<!-- verify -->
-```java
-// A batch job that can wait: each retry waits for the circuit to half-open
-VTask<String> patient = Retry.retryTask(
-    paymentBreaker.protect(VTask.of(() -> paymentService.get(url))),
-    RetryPolicy.fixed(5, Duration.ofSeconds(1))
-        .delayFrom(RetryAfterHint::read)
-        .withMaxDelay(Duration.ofMinutes(2)));
-```
-
 ## On a `VTask`: `protect` {#protecting-vtask-operations}
 
 The `protect()` method is generic. A single circuit breaker instance can protect calls that return different types:
@@ -256,6 +230,32 @@ VTask<String> resilient = paymentBreaker.protect(
         }
         return "unknown";
     });
+```
+
+## Combining with Retry
+
+A common pattern is to combine circuit breaker with retry. The order matters:
+
+<!-- verify -->
+```java
+// Circuit breaker inside retry: each retry attempt checks the circuit
+VTask<String> resilient = Retry.retryTask(
+    paymentBreaker.protect(VTask.of(() -> paymentService.get(url))),
+    RetryPolicy.exponentialBackoff(3, Duration.ofMillis(200)));
+```
+
+The retry stops at the first attempt the open circuit turns away, and rethrows its `CircuitOpenException`, because the circuit breaker has already determined the service is unhealthy. Every retry does this, even one whose predicate selects the rejection, unless the policy also reads the rejection's wait; a predicate that leaves the rejection out stops there in any case. `RetryAfterHint::read` reads a server's `Retry-After` and the circuit's wait alike, so on a request path, a policy that waits for the server and should still stop at the circuit names what it retries with `retryOn`. A service may guard such a call again with the same breaker; the inner guard still counts each attempt, as [Which calls count, and when](#which-calls-count) describes. [Combined Patterns](combined.md) introduces `ResilienceBuilder`, which applies this ordering for you without manual wiring.
+
+A caller that can afford to wait, such as a batch job, may retry the rejection instead. Give the policy `delayFrom(RetryAfterHint::read)`, and each retry waits for the circuit's time left rather than for its backoff, so it does not arrive early only to be turned away again. The policy must retry the rejection too, as a factory's policy does until `retryOn` or `retryIf` narrows it. Keep `maxDelay` at least as long as the breaker's open duration: a shorter cap cuts the wait, and the retry spends an attempt on the open circuit:
+
+<!-- verify -->
+```java
+// A batch job that can wait: each retry waits for the circuit to half-open
+VTask<String> patient = Retry.retryTask(
+    paymentBreaker.protect(VTask.of(() -> paymentService.get(url))),
+    RetryPolicy.fixed(5, Duration.ofSeconds(1))
+        .delayFrom(RetryAfterHint::read)
+        .withMaxDelay(Duration.ofMinutes(2)));
 ```
 
 ## The fine print {#the-fine-print}

@@ -62,7 +62,7 @@ public final class ResilienceBook {
   // ANCHOR_END: breaker
 
   // ANCHOR: bulkhead
-  // At most as many charges at once as the bulkhead allows; one too many is told so, as a Left
+  // At most as many charges at once as the bulkhead allows; one too many waits, then gets a Left
   static VResultPath<OrderError, PaymentReceipt> chargeLimited(
       PaymentGateway gateway, Bulkhead bulkhead, Order order) {
     return Path.<GatewayDeclined, PaymentReceipt>vresultDefer(
@@ -79,13 +79,9 @@ public final class ResilienceBook {
       Courier courier, CircuitBreaker breaker, Bulkhead bulkhead, Order order) {
     return Path.vtask(() -> courier.quote(order))
         .withCircuitBreaker(breaker) // each attempt is counted
-        .withRetry(RetryPolicy.fixed(3, Duration.ofMillis(20)).retryIf(ResilienceBook::unreachable))
+        .withRetry(RetryPolicy.fixed(3, Duration.ofMillis(20)).retryOn(IOException.class))
         .withBulkhead(bulkhead) // one permit for the whole retry
         .withTimeout(Duration.ofSeconds(2)); // bounds it all, waits included
-  }
-
-  static boolean unreachable(Throwable thrown) {
-    return thrown instanceof IOException || thrown.getCause() instanceof IOException;
   }
 
   // ANCHOR_END: layered
@@ -117,15 +113,13 @@ public final class ResilienceBook {
   }
 
   // ANCHOR: saga
-  // Charge, then store the order as paid. If the store fails, the charge is refunded
+  // Charge, then store the order as paid. If the store fails, the charge is refunded.
+  // The store is the last step, so nothing after it can fail and it needs no undo
   static Saga<Order> payAndStore(
       PaymentGateway gateway, Refunds refunds, JpaOrders orders, Order order) {
     return SagaBuilder.start()
         .step("charge", VTask.of(() -> chargeOrThrow(gateway, order)), refunds::refund)
-        .step(
-            "store",
-            receipt -> VTask.of(() -> orders.save(paid(order))),
-            stored -> orders.save(order))
+        .stepNoCompensation("store", receipt -> VTask.of(() -> orders.save(paid(order))))
         .build();
   }
 

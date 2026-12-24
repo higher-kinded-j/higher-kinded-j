@@ -25,7 +25,7 @@ A `Bulkhead` prevents this by limiting how many concurrent callers can access a 
 
 ## In use: one charge too many {#in-use}
 
-The payment gateway allows the order service a fixed number of charges at a time. A bulkhead holds the service to that number, and a charge that would exceed it is told so at once, on the typed railway:
+The payment gateway allows the order service a fixed number of charges at a time. A bulkhead holds the service to that number, and a charge that would exceed it is turned away once it has waited the bulkhead's `waitTimeout` for a permit, on the typed railway:
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/resilience/ResilienceBook.java:bulkhead}}
@@ -210,7 +210,7 @@ Whether the inner guard needs a permit of its own depends on what lies between t
 | A fork, as `Par`, `Scope`, `parEvalMap` and `runAsync` start | Its own | It runs beside the call, so it counts against `maxConcurrent` |
 | `detachOnCancel` | Its own | A cancelled call stops waiting, and the detached task runs on beside it |
 
-A [circuit breaker](circuit_breaker.md#the-state-machine) counts a fork as part of the call. A bulkhead gives the fork a permit of its own, because the fork runs at the same time as the rest of the call. The call keeps its permit while it waits for a guarded fork. So once calls hold every permit, each of their forks waits for `waitTimeout` and fails with `BulkheadFullException`, however large `maxConcurrent` is. Guard the forks, not the call that starts them. The same goes for a guarded task under `detachOnCancel`.
+A [circuit breaker](circuit_breaker.md#which-calls-count) counts a fork as part of the call. A bulkhead gives the fork a permit of its own, because the fork runs at the same time as the rest of the call. The call keeps its permit while it waits for a guarded fork. So once calls hold every permit, each of their forks waits for `waitTimeout` and fails with `BulkheadFullException`, however large `maxConcurrent` is. Guard the forks, not the call that starts them. The same goes for a guarded task under `detachOnCancel`.
 
 ~~~admonish info title="Key Takeaways"
 * **A bulkhead protects everyone else**: capping concurrent access to one slow dependency keeps the shared capacity available to healthy ones; waiting for a permit is itself bounded by `waitTimeout`, and `maxWait` bounds the queue

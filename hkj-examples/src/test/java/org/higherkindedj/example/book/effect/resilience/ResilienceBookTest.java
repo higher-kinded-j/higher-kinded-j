@@ -83,7 +83,12 @@ class ResilienceBookTest {
   @DisplayName("an open circuit turns a call away without asking the courier")
   void turnsCallsAwayOnceOpen() {
     // ANCHOR: opened
-    CircuitBreaker breaker = breakerOpeningAfter(2);
+    CircuitBreaker breaker =
+        CircuitBreaker.create(
+            CircuitBreakerConfig.builder()
+                .failureThreshold(2) // open after two failures in a row
+                .openDuration(Duration.ofMinutes(1)) // and stay open for a minute
+                .build());
     FlakyCourier courier = new FlakyCourier(Integer.MAX_VALUE);
 
     quoteGuarded(courier, breaker, ORDER).runSafe(); // first failure
@@ -138,7 +143,7 @@ class ResilienceBookTest {
 
     CompletableFuture<Either<OrderError, PaymentReceipt>> first =
         chargeLimited(slow, oneAtATime, ORDER).run().runAsync();
-    while (slow.charges() == 0) {
+    while (slow.charges() == 0 && !first.isDone()) {
       Thread.onSpinWait(); // wait until the first charge holds the only permit
     }
 
