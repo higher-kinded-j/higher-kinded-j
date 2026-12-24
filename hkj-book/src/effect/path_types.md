@@ -1,3 +1,5 @@
+<!-- description: Choose a Higher-Kinded-J Path type by the job: a table from what your Java code must do to the Path that does it, with when each one runs. -->
+
 # Path Types
 
 > *"It is not down on any map; true places never are."*
@@ -9,20 +11,51 @@ to software: the territory you're navigating (nullable returns, network
 failures, validation errors, deferred effects) isn't marked on any class
 diagram. You need to choose your vessel before setting sail.
 
-This chapter covers each Path type in detail. But before cataloguing the
-fleet, a more pressing question: *which one do you need?*
+The pages in this group take one Path type each. This page answers the
+question that comes first: *which one do you need?*
 
 ~~~admonish info title="What You'll Learn"
-- How to choose the right Path type for your situation
-- Overview of all available Path types
-- When each type is the right tool, and when it isn't
+- Choose a Path type from the job in front of you
+- Say when each Path's steps run, and on which thread
+- Find every Path type, what it wraps and where its page is
 ~~~
 
 ---
 
 ## Choosing Your Path
 
-Before diving into specifics, orient yourself by the problem you're solving:
+Find the job in the first column. Each Path's own page opens with a card that says what it holds, what it replaces and when it runs.
+
+| The job | Path | Why this one |
+|---|---|---|
+| A value that may be missing, and nobody asks why | [`MaybePath`](path_maybe.md) | Absence is an ordinary answer, with no reason attached |
+| A step that can fail, and the caller must know which way | [`EitherPath`](path_either.md) | An error type of your own, and the first error stops the chain |
+| Code that throws | [`TryPath`](path_try.md) | The exception is held as the failure, with no `try`/`catch` |
+| Every fault in a request, not the first alone | [`ValidationPath`](path_validation.md) | Errors accumulate, each under its field |
+| A result that succeeds and still has something to report | [`EitherOrBothPath`](path_either_or_both.md) | Warnings travel beside the value |
+| A side effect to describe now and run at the edge | [`IOPath`](path_io.md) | Nothing runs until `unsafeRun()`, and `bracket` releases what it opened |
+| Blocking calls to other services, many at a time | [`VTaskPath`](path_vtask.md) | Plain blocking code on virtual threads |
+| Those calls, failing with an error type of your own | [`VResultPath`](path_vresult.md) | `EitherPath`'s typed error on virtual threads, with no `Either` to carry by hand |
+| Values that arrive a page or an event at a time | [`VStreamPath`](path_vstream.md) | Pulled one at a time, so an endless source is safe |
+| A program to run more than one way: live, under test, as a dry run | [`FreePath`](path_free.md) | The program is data, and an interpreter runs it |
+| Independent steps to list, batch or run at once | [`FreeApPath`](path_freeap.md) | Every step is known before any runs |
+| Your library's own effect, named in its users' signatures | [A `@PathSource` Path](path_source.md) | A generated class with one type parameter |
+| Any monad, with no build step | [`GenericPath`](path_source.md#genericpath) | Wraps any `Kind` that has a `Monad`; needed for `ForPath` and `Path.from` |
+| A method that must hand a Java `Optional` on | [`OptionalPath`](path_maybe.md#optionalpath) | `run()` gives the `Optional` back |
+| A future another API has already started | [`CompletableFuturePath`](../monads/cf_monad.md#on-a-completablefuturepath) | Recovery and timeouts on a future already running |
+| A value to compute once, only if it is needed | [`LazyPath`](../monads/lazy_monad.md#on-a-lazypath) | Cached on first use |
+| Configuration that every step reads | [`ReaderPath`](../monads/reader_monad.md#on-a-readerpath) | The environment is passed once, at the end |
+| State carried from step to step | [`WithStatePath`](../monads/state_monad.md#on-a-withstatepath) | No mutable variable |
+| A log or audit trail beside the result | [`WriterPath`](../monads/writer_monad.md#on-a-writerpath) | Output combined by a `Monoid` |
+| A list of results, zipped by position | [`ListPath`](../monads/list_monad.md#every-combination-or-position-by-position) | Batch processing |
+| Every combination of choices | [`NonDetPath`](../monads/list_monad.md#every-way-to-ship-an-order) | Non-deterministic search |
+| A sequence to run more than once | [`StreamPath`](../monads/stream_monad.md#on-a-streampath) | A fresh stream for each run |
+| Recursion too deep for the stack | [`TrampolinePath`](../monads/trampoline_monad.md) | Stack-safe at any depth |
+| A plain value, where generic code or a test wants a Path | [`IdPath`](../monads/identity.md) | Always succeeds |
+
+The rows from `OptionalPath` down are taught on the page of the type they wrap, since most code meets them there.
+
+For the everyday Paths, the same choice as a tree:
 
 ```
                              START HERE
@@ -51,97 +84,7 @@ Before diving into specifics, orient yourself by the problem you're solving:
                                  VResultPath  EitherPath
 ```
 
-*The decision tree above covers seven everyday path types. For deferred side effects, see [`IOPath`](path_io.md) and [`VTaskPath`](path_vtask.md). For stack-safe recursion, see [`TrampolinePath`](../monads/trampoline_monad.md), and for free-monad DSLs [`FreePath`](path_free.md) and [`FreeApPath`](path_freeap.md); [Advanced Paths](advanced_topics.md) tours them.*
-
-### _"The value might not exist"_
-
-You're dealing with absence: a lookup that returns nothing, an optional
-configuration, a field that might be null.
-
-**Reach for [`MaybePath`](path_maybe.md)** if absence is normal and expected, not an error
-condition. Nobody needs to know *why* the value is missing.
-
-**Reach for [`OptionalPath`](path_maybe.md#optionalpath)** if you're bridging to Java's `Optional` ecosystem
-and want to stay close to the standard library.
-
-### _"The operation might fail, and I need to know why"_
-
-Something can go wrong, and the error carries information: a validation
-message, a typed error code, a domain-specific failure.
-
-**Reach for [`EitherPath`](path_either.md)** when you control the error type and want typed,
-structured errors.
-
-**Reach for [`TryPath`](path_try.md)** when you're wrapping code that throws exceptions and
-want to stay in exception-land (with `Throwable` as the error type).
-
-**Reach for [`VResultPath`](path_vresult.md)** when the fallible operation is also
-asynchronous: the typed-error railway of `EitherPath` running on `VTask` virtual
-threads (`VTask<Either<E, A>>`), without hand-carrying an `Either` through `VTaskPath`.
-
-### _"I need ALL the errors, not just the first"_
-
-Multiple independent validations, and stopping at the first failure would
-be unkind to your users.
-
-**Reach for [`ValidationPath`](path_validation.md)** with `zipWithAccum` to accumulate every error.
-
-### _"The operation has side effects I want to defer"_
-
-You're reading files, calling APIs, writing to databases, effects that
-shouldn't happen until you're ready.
-
-**Reach for [`IOPath`](path_io.md)** to describe the effect without executing it. Nothing
-runs until you call `unsafeRun()` or `runSafe()`.
-
-### _"I need concurrent operations at scale"_
-
-You're building services that handle many concurrent requests, calling
-multiple APIs in parallel, or processing streams of events.
-
-**Reach for [`VTaskPath`](path_vtask.md)** for virtual thread-based concurrency. Write
-simple blocking code that scales to millions of concurrent tasks without
-the complexity of reactive streams. When those concurrent operations fail with a
-typed domain error rather than an exception, reach for
-[`VResultPath`](path_vresult.md) instead.
-
-### _"I need lazy streaming with virtual threads"_
-
-You have data arriving from paginated APIs, sensors, or infinite sequences,
-and you want to process it lazily without materialising everything in memory.
-
-**Reach for [`VStreamPath`](path_vstream.md)** for pull-based streaming of
-effectful elements. Elements are produced one at a time, the consumer controls the pace,
-and terminal operations bridge back to `VTaskPath`.
-
-### _"I need stack-safe recursion"_
-
-Deep recursive algorithms that would blow the stack with direct recursion.
-
-**Reach for [`TrampolinePath`](../monads/trampoline_monad.md)** for guaranteed stack safety regardless of depth.
-
-### _"I want to build an interpretable DSL"_
-
-Separate description from execution, test with mock interpreters, or support
-multiple interpretation strategies.
-
-**Reach for [`FreePath`](path_free.md)** for sequential DSLs or
-[`FreeApPath`](path_freeap.md) for parallel/static-analysis-friendly DSLs.
-
-### _"The operation always succeeds"_
-
-No failure case, no absence; you just want Path operations on a pure value.
-
-**Reach for [`IdPath`](../monads/identity.md)** when you need a trivial Path for generic code or testing.
-
-### _"None of the above"_
-
-You have a custom monad, or you're writing highly generic code.
-
-**Reach for [`GenericPath`](path_source.md#genericpath)** as the escape hatch; it wraps any `Kind<F, A>`
-with a `Monad` instance. When your library ships the effect, and its users write the type in their
-own signatures, [generate a Path class for it with `@PathSource`](path_source.md) instead. Keep
-`GenericPath` where they need `ForPath`, `Path.from`, or a witness with type arguments.
+*The tree covers seven everyday Path types. [`IOPath`](path_io.md) and [`VTaskPath`](path_vtask.md) are the choice for work that should wait to be run.*
 
 ---
 
@@ -258,95 +201,7 @@ A thread that a step starts does not always see what the first thread carried, s
 
 ---
 
-## Path Types by Category
-
-### Value Containers (Immediate Evaluation)
-
-These types wrap values and evaluate operations immediately:
-
-- **[MaybePath](path_maybe.md)** - For values that might be absent
-- **[OptionalPath](path_maybe.md#optionalpath)** - Bridge to Java's `Optional`
-- **[IdPath](../monads/identity.md)** - Always contains a value (identity); taught on its Foundations page
-- **[WriterPath](../monads/writer_monad.md#on-a-writerpath)** - A value with the log that produced it
-
-### Error Handling (Immediate Evaluation)
-
-These types handle failures with different strategies:
-
-- **[EitherPath](path_either.md)** - Typed errors, short-circuit on first failure
-- **[TryPath](path_try.md)** - Exception-based errors
-- **[ValidationPath](path_validation.md)** - Accumulate all errors
-- **[EitherOrBothPath](path_either_or_both.md)** - Success that can still carry non-fatal warnings
-- **[CompletableFuturePath](../monads/cf_monad.md#on-a-completablefuturepath)** - Async work already running, which fails with an exception
-
-### Deferred Computation
-
-These types describe computations without executing them:
-
-- **[IOPath](path_io.md)** - Side effects, runs when you call `unsafeRun()`
-- **[VTaskPath](path_vtask.md)** - Virtual thread concurrency, runs when you call `unsafeRun()`
-- **[VResultPath](path_vresult.md)** - Async work with a typed domain error (`VTask<Either<E, A>>`)
-- **[VStreamPath](path_vstream.md)** - Lazy pull-based streaming of effectful elements
-- **[TrampolinePath](../monads/trampoline_monad.md)** - Stack-safe recursion; taught on its Foundations page
-- **[LazyPath](../monads/lazy_monad.md#on-a-lazypath)** - Computed once, on first use, then cached
-- **[ReaderPath](../monads/reader_monad.md#on-a-readerpath)** - Runs when given an environment
-- **[WithStatePath](../monads/state_monad.md#on-a-withstatepath)** - Runs from a start state, and threads it through each step
-
-### Sequences
-
-These types hold many values:
-
-- **[ListPath](../monads/list_monad.md#every-combination-or-position-by-position)** - A list, zipped by position
-- **[NonDetPath](../monads/list_monad.md#every-way-to-ship-an-order)** - A list of choices, combined in every way
-- **[StreamPath](../monads/stream_monad.md#on-a-streampath)** - A sequence that can run more than once
-
-### DSL Building
-
-These types support building domain-specific languages:
-
-- **[FreePath](path_free.md)** - Sequential, monadic DSLs
-- **[FreeApPath](path_freeap.md)** - Parallel, applicative DSLs
-
-### Universal
-
-- **[GenericPath](path_source.md#genericpath)** - Works with any monad
-- **[Custom Paths with `@PathSource`](path_source.md)** - A named Path generated for your own effect
-
----
-
-## Summary: Choosing Your Vessel
-
-| Scenario | Path Type | Why |
-|----------|-----------|-----|
-| Value might be absent | `MaybePath` | Simple presence/absence |
-| Operation might fail with typed error | `EitherPath` | Structured error handling |
-| Wrapping exception-throwing code | `TryPath` | Exception → functional bridge |
-| Side effects to defer | `IOPath` | Lazy, referential transparency |
-| Concurrent operations at scale | `VTaskPath` | Virtual threads, simple blocking code |
-| Async operation with a typed error | `VResultPath` | Virtual threads plus a typed error channel |
-| Lazy streaming of effectful elements | `VStreamPath` | Pull-based, infinite-safe, backpressure |
-| Need ALL validation errors | `ValidationPath` | Error accumulation |
-| Success that still carries warnings | `EitherOrBothPath` | Non-fatal warnings kept beside the value |
-| Bridging Java's Optional | `OptionalPath` | Stdlib compatibility |
-| Always succeeds, pure value | `IdPath` | Generic/testing contexts |
-| Custom monad | `GenericPath` | Universal escape hatch |
-| Your library's own effect, named in users' signatures | A `@PathSource` Path | One type parameter, typed recovery |
-| Deep recursion without stack overflow | `TrampolinePath` | Stack-safe trampolining |
-| DSL with sequential operations | `FreePath` | Interpretable programs |
-| DSL with independent operations | `FreeApPath` | Static analysis, parallel |
-| Async work from a `CompletableFuture` API | `CompletableFuturePath` | Recovery and timeouts on a future already running |
-| A value to compute once, only if needed | `LazyPath` | Cached on first use |
-| Configuration that every step reads | `ReaderPath` | The environment is passed once, at the end |
-| State carried from step to step | `WithStatePath` | No mutable variable |
-| A log or audit trail beside the result | `WriterPath` | Output combined by a `Monoid` |
-| A list of results, zipped by position | `ListPath` | Batch processing |
-| Every combination of choices | `NonDetPath` | Non-deterministic search |
-| A sequence to run more than once | `StreamPath` | A fresh stream for each run |
-
-The choice isn't always obvious, and that's fine. You can convert between
-types as your needs evolve (`MaybePath` to `EitherPath` when you need error
-messages, `TryPath` to `EitherPath` when you want typed errors). The
-[Type Conversions](conversions.md) chapter covers these conversions in detail.
+The choice is not final. `MaybePath` converts to `EitherPath` when a caller starts to ask why, and `TryPath` to `EitherPath` when an exception should become a typed error. [Type Conversions](conversions.md) lists every conversion.
 
 ~~~admonish tip title="See Also"
 - [Composition Patterns](composition.md) - Combining and sequencing Path operations
