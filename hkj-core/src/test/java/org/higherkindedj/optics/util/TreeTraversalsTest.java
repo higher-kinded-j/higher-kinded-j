@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Map;
@@ -256,6 +257,16 @@ class TreeTraversalsTest {
     }
 
     @Test
+    @DisplayName("rejects a null child")
+    void rejectsANullChild() {
+      Category holed = new Category("a", Arrays.asList(Category.leaf("b"), null));
+
+      assertThatNullPointerException()
+          .isThrownBy(() -> Traversals.getAll(NODES, holed))
+          .withMessage("children must not contain null");
+    }
+
+    @Test
     @DisplayName("rejects a null lens")
     void rejectsANullLens() {
       assertThatNullPointerException()
@@ -365,6 +376,16 @@ class TreeTraversalsTest {
       assertThatNullPointerException()
           .isThrownBy(() -> TreeTraversals.transform(nulls, Function.identity(), TREE))
           .withMessage("children must not return null");
+    }
+
+    @Test
+    @DisplayName("rejects a null child")
+    void rejectsANullChild() {
+      Category holed = new Category("a", Arrays.asList(Category.leaf("b"), null));
+
+      assertThatNullPointerException()
+          .isThrownBy(() -> TreeTraversals.transform(CHILDREN, Function.identity(), holed))
+          .withMessage("children must not contain null");
     }
 
     @Test
@@ -537,6 +558,16 @@ class TreeTraversalsTest {
       assertThatNullPointerException()
           .isThrownBy(() -> Traversals.getAll(nulls, SHUFFLED))
           .withMessage("parentKey must not return null");
+    }
+
+    @Test
+    @DisplayName("rejects a null row")
+    void rejectsANullRow() {
+      List<Row> holed = Arrays.asList(SHUFFLED.getFirst(), null);
+
+      assertThatNullPointerException()
+          .isThrownBy(() -> Traversals.getAll(ROWS, holed))
+          .withMessage("rows must not contain null");
     }
 
     @Test
@@ -830,6 +861,17 @@ class TreeTraversalsTest {
       assertThatNullPointerException()
           .isThrownBy(() -> fold.getAll("a"))
           .withMessage("children must not return null");
+    }
+
+    @Test
+    @DisplayName("rejects a lookup that returns a null child")
+    void rejectsANullChild() {
+      Fold<String, String> fold =
+          TreeTraversals.reachable(Function.identity(), node -> Arrays.asList("b", null));
+
+      assertThatNullPointerException()
+          .isThrownBy(() -> fold.getAll("a"))
+          .withMessage("children must not contain null");
     }
 
     @Test

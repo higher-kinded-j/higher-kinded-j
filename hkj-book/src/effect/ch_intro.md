@@ -107,14 +107,14 @@ For a guided, exercise-driven walkthrough of the Effect Path API, see the [Effec
 
 **On demand**, when a task calls for it:
 
-8. [Path Types Overview](path_types.md): Choosing a Path type, and a page for each of the others: MaybePath with OptionalPath, TryPath, EitherOrBothPath, IOPath, VStreamPath, FreePath, FreeApPath, and `@PathSource` with GenericPath
-9. [Composition Patterns](composition.md): Combining steps, with [Coming from try/catch, Optional and CompletableFuture](migration_cookbook.md) and the [Cookbook](patterns.md)
-10. [Effects with Optics](focus_integration.md): Effect Paths with the Focus DSL, and a worked example
-11. [Advanced Paths](advanced_topics.md): Reader, State and Writer paths, request context, effect handlers and resilience
+9. [Path Types Overview](path_types.md): Choosing a Path type, and a page for each of the others: MaybePath with OptionalPath, TryPath, EitherOrBothPath, IOPath, VStreamPath, FreePath, FreeApPath, and `@PathSource` with GenericPath
+10. [Composition Patterns](composition.md): Combining steps, with [Coming from try/catch, Optional and CompletableFuture](migration_cookbook.md) and the [Cookbook](patterns.md)
+11. [Effects with Optics](focus_integration.md): Effect Paths with the Focus DSL, and a worked example
+12. [Advanced Paths](advanced_topics.md): Reader, State and Writer paths, request context, effect handlers and resilience
 
 **Look it up**, when you hold a question:
 
-12. [Look It Up](look_it_up.md): Capability interfaces, type conversions, compiler errors, and production readiness
+13. [Look It Up](look_it_up.md): Capability interfaces, type conversions, compiler errors, and production readiness
 
 ---
 

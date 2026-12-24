@@ -237,6 +237,7 @@ public interface Setter<S extends @Nullable Object, A extends @Nullable Object>
       }
 
       @Override
+      @SuppressWarnings("NullAway") // NullAway 0.14.2 misreads a for-each variable of a nullable A
       public <F extends WitnessArity<TypeArity.Unary>> Kind<F, List<A>> modifyF(
           Function<A, Kind<F, A>> f, List<A> s, Applicative<F> app) {
         // Collect all effectful results first
@@ -285,6 +286,7 @@ public interface Setter<S extends @Nullable Object, A extends @Nullable Object>
       }
 
       @Override
+      @SuppressWarnings("NullAway") // NullAway 0.14.2 misreads a for-each variable of a nullable V
       public <F extends WitnessArity<TypeArity.Unary>> Kind<F, Map<K, V>> modifyF(
           Function<V, Kind<F, V>> f, Map<K, V> s, Applicative<F> app) {
         // Read the entries once, apply f to each value in that order, and build the map at the end
