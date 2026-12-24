@@ -21,6 +21,7 @@ import org.higherkindedj.hkt.function.Function3;
 import org.higherkindedj.hkt.id.Id;
 import org.higherkindedj.hkt.maybe.Maybe;
 import org.higherkindedj.hkt.writer.Writer;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A fluent path wrapper for {@link Writer} computations.
@@ -622,7 +623,7 @@ public final class WriterPath<W, A> implements Chainable<WriterPath<W, ?>, A> {
   // ===== Object methods =====
 
   @Override
-  public boolean equals(Object obj) {
+  public boolean equals(@Nullable Object obj) {
     if (this == obj) return true;
     if (!(obj instanceof WriterPath<?, ?> other)) return false;
     return computeLog().equals(other.computeLog())

@@ -244,6 +244,82 @@ class TraversalTreeTest {
   }
 
   @Test
+  void skipsWhenOnlyTheAccessorDeclaresTheListNullable() throws Exception {
+    var compilation =
+        compiler()
+            .compile(
+                node(
+                    """
+                    (String name, List<Node> children) {
+                      public @Nullable List<Node> children() {
+                        return children;
+                      }
+                    }"""));
+    checkFactories(compilation, "children");
+    assertThat(compilation).hadNoteContaining("The list may be null.");
+  }
+
+  @Test
+  void skipsListThatAnyAnnotationNamedNullableMarks() throws Exception {
+    // Not one of the recognised libraries: a nullness checker still reads it as nullable
+    JavaFileObject checkerNullable =
+        JavaFileObjects.forSourceString(
+            "com.example.checker.Nullable",
+            """
+            package com.example.checker;
+            import java.lang.annotation.*;
+            @Target(ElementType.TYPE_USE)
+            public @interface Nullable {}
+            """);
+    var compilation =
+        compiler()
+            .compile(
+                node("(String name, @com.example.checker.Nullable List<Node> children) {}"),
+                checkerNullable);
+    checkFactories(compilation, "children");
+    assertThat(compilation).hadNoteContaining("The list may be null.");
+  }
+
+  @Test
+  void skipsListOfNullableNodesButKeepsImmediateTraversal() throws Exception {
+    var compilation = factories("(String name, List<@Nullable Node> children)", "children");
+    assertThat(compilation)
+        .hadNoteContaining(
+            "component 'Node.children'. The list may hold a null node. Use a List of non-null"
+                + " nodes.");
+  }
+
+  @Test
+  void skipsWhenOnlyTheAccessorDeclaresNullableNodes() throws Exception {
+    var compilation =
+        compiler()
+            .compile(
+                node(
+                    """
+                    (String name, List<Node> children) {
+                      public List<@Nullable Node> children() {
+                        return children;
+                      }
+                    }"""));
+    checkFactories(compilation, "children");
+    assertThat(compilation).hadNoteContaining("The list may hold a null node.");
+  }
+
+  @Test
+  void leavesAnAccessorOfAnotherTypeToJavac() {
+    // A raw List has no element type to read, and an int is no List: javac reports both
+    assertThat(
+            compiler()
+                .compile(
+                    node("(List<Node> children) { public List children() { return children; } }")))
+        .hadErrorContaining("invalid accessor method in record");
+    assertThat(
+            compiler()
+                .compile(node("(List<Node> children) { public int children() { return 0; } }")))
+        .hadErrorContaining("invalid accessor method in record");
+  }
+
+  @Test
   void skipsWhenConsumerLacksTreeTraversals(@TempDir Path dir) throws Exception {
     // Keep the list helper used by children(), but omit TreeTraversals from javac's classpath.
     String resource = "org/higherkindedj/optics/util/Traversals.class";

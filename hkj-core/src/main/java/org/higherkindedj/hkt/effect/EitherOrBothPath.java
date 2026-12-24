@@ -549,7 +549,7 @@ public final class EitherOrBothPath<L, A>
   // ===== Object methods =====
 
   @Override
-  public boolean equals(Object obj) {
+  public boolean equals(@Nullable Object obj) {
     if (this == obj) return true;
     if (!(obj instanceof EitherOrBothPath<?, ?> other)) return false;
     return value.equals(other.value);

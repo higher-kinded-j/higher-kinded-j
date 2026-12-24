@@ -20,6 +20,7 @@ import org.higherkindedj.hkt.trymonad.Try;
 import org.higherkindedj.hkt.tuple.Tuple2;
 import org.higherkindedj.hkt.vtask.VTask;
 import org.higherkindedj.hkt.vtask.VTaskExecutionException;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A fluent path wrapper for {@link CompletableFuture} async computations.
@@ -822,7 +823,7 @@ public final class CompletableFuturePath<A>
   // ===== Object methods =====
 
   @Override
-  public boolean equals(Object obj) {
+  public boolean equals(@Nullable Object obj) {
     if (this == obj) return true;
     if (!(obj instanceof CompletableFuturePath<?> other)) return false;
     return future.equals(other.future);
