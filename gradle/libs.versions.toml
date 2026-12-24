@@ -20,7 +20,7 @@ protobuf-plugin = "0.10.1"
 # A consumer's nullness checker, run over a fixture: the library's own build runs none
 errorprone = "2.50.0"
 # The book's "What a nullness checker sees" names this version
-nullaway = "0.14.2"
+nullaway = "0.14.4"
 
 # Benchmarking
 jmh = "1.37"

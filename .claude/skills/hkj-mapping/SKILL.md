@@ -484,7 +484,9 @@ matter: it maps build-only whatever its width, derived fields included.
   (`byPath.[a, null].1` in a `Map<List<String>, String>`), a path the value under that key can
   share. A copied map reports in entry order, each key before its value; a map whose values a leaf
   converts reports every key's failures before the values', so an order-sensitive assertion such
-  as `hasFieldErrors` lists them so. A key is never copied: both sides hold the same key object.
+  as `hasFieldErrors` lists them so. A key is never copied: both sides hold the same key object,
+  as does every result of a sparse update, so do not write into one (an array, a mutable list) once
+  `parse` or `updateFrom` has read it: nothing scans it again.
   A class that fixes its own element (`class Bundle extends ArrayList<Bundle>`) is scanned one
   level into itself.
   `Iterable`, `Stream`, `Maybe` and `NonEmptyList` are not looked inside yet. A primitive array
@@ -563,15 +565,17 @@ matter: it maps build-only whatever its width, derived fields included.
   Impl passes NullAway, `List<@Nullable String>` included, and so does a leaf or spec lifted over
   one, where it builds each element as the wire declares it inside (a leaf over `List<String>`
   lifted into `List<List<@Nullable String>>` is reported: declare it over `List<@Nullable
-  String>`). NullAway still reports any component of a generic record, an array of arrays, a
-  generic spec (or a generic mix-in's leaf whose wire type names its type variable) lifted over
+  String>`). NullAway still reports any component of a generic record, the null scan of an
+  array of arrays whose rows may be null (three or more levels deep, inside a container, or in
+  a sparse update), a generic spec (or a generic mix-in's leaf whose wire type names its type variable) lifted over
   nullable elements, a leg that widens and narrows at once, a narrowing
   leg in a record of more than 16 components or in a `@MapKey` map's copied values, a
   component a leaf or spec converts whose domain type holds a `@Nullable` inside it (a
   `List<@Nullable String>` from a leaf; a key both sides declare alike passes), and a
   container handed over as it is (an `ArrayList`), or a map key, whose nullness differs,
-  though where the domain narrows a key, `parse`'s leg may pass; no declaration clears the
-  first six yet.
+  though where a leaf or spec converts a map's values and the domain narrows its key inside levels
+  declared exactly `List`, `Set`, `Collection`, `Map` or an array, `parse`'s leg and a sparse
+  update's pass; no declaration clears the first six yet.
 - **A `@Nullable` component is not handed to anything that throws on it.** The processor refuses
   one that a leaf, a nested spec or a lifted container converts (a `@MapKey` map included), a
   lifted or bridged `Optional`, a flattened record or a oneof's sealed component, and one copied

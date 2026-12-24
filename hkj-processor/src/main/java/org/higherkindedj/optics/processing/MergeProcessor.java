@@ -633,9 +633,9 @@ public class MergeProcessor extends AbstractProcessor {
       return prism != null;
     }
 
-    /** The source read, through the fill's copy; {@code taken} holds the names in scope. */
-    CodeBlock read(Set<String> taken) {
-      return ContainerCopy.through(copy, CodeBlock.of("$L.$L()", sourceParam, component), taken);
+    /** The source read, as it is. */
+    CodeBlock read() {
+      return CodeBlock.of("$L.$L()", sourceParam, component);
     }
   }
 
@@ -1104,7 +1104,14 @@ public class MergeProcessor extends AbstractProcessor {
         sourceType(mergeMethod, fill),
         GuardedConstruction.takenAs(processingEnv.getTypeUtils(), target, fill.component()),
         targetPackage,
-        fill.read(taken));
+        ContainerCopy.through(
+            processingEnv.getTypeUtils(),
+            processingEnv.getElementUtils(),
+            fill.copy(),
+            sourceType(mergeMethod, fill),
+            targetPackage,
+            fill.read(),
+            taken));
   }
 
   /**
@@ -1195,7 +1202,7 @@ public class MergeProcessor extends AbstractProcessor {
       for (Fill fill : fills) {
         CodeBlock read =
             fill.copy() == null
-                ? fill.read(sourceNames)
+                ? fill.read()
                 : locals.bind(
                     fill.component(),
                     widenedCopy(

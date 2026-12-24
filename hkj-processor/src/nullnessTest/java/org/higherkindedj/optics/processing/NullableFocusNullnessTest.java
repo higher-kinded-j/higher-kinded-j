@@ -797,6 +797,8 @@ class NullableFocusNullnessTest {
     @Test
     @DisplayName("the bridges into an effect type say what a nullable focus becomes")
     void effectBridgesTypeAsWritten() {
+      // A function over a nullable focus that returns a generic call declares its parameter,
+      // which NullAway otherwise reads as non-null (FocusInferenceNullnessTest).
       Compilation compilation =
           compileChecked(
               source(
@@ -916,13 +918,13 @@ class NullableFocusNullnessTest {
                       Either<String, Config> modified =
                           LensExtensions.modifyEither(
                               API_KEY,
-                              k -> Either.right(k == null ? "key" : k),
+                              (@Nullable String k) -> Either.right(k == null ? "key" : k),
                               config);
                       Maybe<Config> maybeModified =
                           OpticOps.modifyMaybe(
                               config,
                               API_KEY,
-                              k -> Maybe.just(k == null ? "key" : k));
+                              (@Nullable String k) -> Maybe.just(k == null ? "key" : k));
                       Either<String, Config> opsModified =
                           OpticOps.modifyEither(
                               config,
@@ -975,6 +977,8 @@ class NullableFocusNullnessTest {
     void effectHelpersTypeAsWritten() {
       // Each call is refused on a declaration that keeps the focus non-null. A function that sees
       // only a matched focus, as a prism's does, takes it non-null, so it dereferences unchecked.
+      // One that sees a nullable focus and returns a generic call declares its parameter, which
+      // NullAway otherwise reads as non-null (FocusInferenceNullnessTest).
       Compilation compilation =
           compileChecked(
               source(
@@ -1063,15 +1067,15 @@ class NullableFocusNullnessTest {
                         StateOps.Bound<List<@Nullable String>, G> bound) {
                       // LensExtensions: the function sees the focus as it is.
                       Maybe<Config> lm =
-                          LensExtensions.modifyMaybe(API_KEY, k -> Maybe.just(k == null ? "x" : k), config);
+                          LensExtensions.modifyMaybe(API_KEY, (@Nullable String k) -> Maybe.just(k == null ? "x" : k), config);
                       Validated<String, Config> lv =
                           LensExtensions.modifyValidated(
-                              API_KEY, k -> Validated.valid(k == null ? "x" : k), config);
+                              API_KEY, (@Nullable String k) -> Validated.valid(k == null ? "x" : k), config);
                       Try<Config> lt =
-                          LensExtensions.modifyTry(API_KEY, k -> Try.success(k == null ? "x" : k), config);
+                          LensExtensions.modifyTry(API_KEY, (@Nullable String k) -> Try.success(k == null ? "x" : k), config);
                       Either<String, Config> ls =
                           LensExtensions.setIfValid(
-                              API_KEY, k -> Either.right(k == null ? "x" : k), null, config);
+                              API_KEY, (@Nullable String k) -> Either.right(k == null ? "x" : k), null, config);
 
                       // PrismExtensions: only a matched, non-null focus reaches the function.
                       Validated<String, String> pv = PrismExtensions.getValidated(HEAD, "none", tags);
@@ -1086,13 +1090,13 @@ class NullableFocusNullnessTest {
                       // TraversalExtensions.
                       Maybe<List<@Nullable String>> tm =
                           TraversalExtensions.modifyAllMaybe(
-                              ELEMS, t -> Maybe.just(t == null ? "-" : t), tags);
+                              ELEMS, (@Nullable String t) -> Maybe.just(t == null ? "-" : t), tags);
                       Validated<List<String>, List<@Nullable String>> tv =
                           TraversalExtensions.modifyAllValidated(
-                              ELEMS, t -> Validated.valid(t == null ? "-" : t), tags);
+                              ELEMS, (@Nullable String t) -> Validated.valid(t == null ? "-" : t), tags);
                       List<@Nullable String> tw =
                           TraversalExtensions.modifyWherePossible(
-                              ELEMS, t -> Maybe.just(t == null ? "-" : t), tags);
+                              ELEMS, (@Nullable String t) -> Maybe.just(t == null ? "-" : t), tags);
                       int tc =
                           TraversalExtensions.<String, List<@Nullable String>, @Nullable String>countValid(
                               ELEMS, t -> Either.right(t == null ? "-" : t), tags);
@@ -1103,37 +1107,37 @@ class NullableFocusNullnessTest {
 
                       // OpticOps and its fluent mirror.
                       Either<String, List<@Nullable String>> oae =
-                          OpticOps.modifyAllEither(tags, ELEMS, t -> Either.right(t == null ? "-" : t));
+                          OpticOps.modifyAllEither(tags, ELEMS, (@Nullable String t) -> Either.right(t == null ? "-" : t));
                       Either<String, Config> be =
                           OpticOps.modifyingWithValidation(config)
-                              .throughEither(API_KEY, k -> Either.right(k == null ? "x" : k));
+                              .throughEither(API_KEY, (@Nullable String k) -> Either.right(k == null ? "x" : k));
                       Maybe<Config> bm =
                           OpticOps.modifyingWithValidation(config)
-                              .throughMaybe(API_KEY, k -> Maybe.just(k == null ? "x" : k));
+                              .throughMaybe(API_KEY, (@Nullable String k) -> Maybe.just(k == null ? "x" : k));
                       Validated<List<String>, List<@Nullable String>> bav =
                           OpticOps.modifyingWithValidation(tags)
-                              .allThroughValidated(ELEMS, t -> Validated.valid(t == null ? "-" : t));
+                              .allThroughValidated(ELEMS, (@Nullable String t) -> Validated.valid(t == null ? "-" : t));
                       Either<String, List<@Nullable String>> bae =
                           OpticOps.modifyingWithValidation(tags)
-                              .allThroughEither(ELEMS, t -> Either.right(t == null ? "-" : t));
+                              .allThroughEither(ELEMS, (@Nullable String t) -> Either.right(t == null ? "-" : t));
 
                       // PathOps over an Each: the function sees each element as it is.
                       MaybePath<List<String>> pom =
                           PathOps.traverseEachMaybe(
                               tags,
                               EachInstances.<@Nullable String>listEach(),
-                              t -> Path.just(t == null ? "-" : t));
+                              (@Nullable String t) -> Path.just(t == null ? "-" : t));
                       ValidationPath<String, List<String>> pov =
                           PathOps.traverseEachValidated(
                               tags,
                               EachInstances.<@Nullable String>listEach(),
-                              t -> Path.valid(t == null ? "-" : t, Semigroups.string()),
+                              (@Nullable String t) -> Path.valid(t == null ? "-" : t, Semigroups.string()),
                               Semigroups.string());
                       TryPath<List<String>> pot =
                           PathOps.traverseEachTry(
                               tags,
                               EachInstances.<@Nullable String>listEach(),
-                              t -> Path.success(t == null ? "-" : t));
+                              (@Nullable String t) -> Path.success(t == null ? "-" : t));
                       MaybePath<List<Integer>> lengths =
                           PathOps.traverseMaybe(tags, t -> Path.just(t == null ? 0 : t.length()));
 
@@ -1152,7 +1156,7 @@ class NullableFocusNullnessTest {
                               .update(API_KEY, null)
                               .modify(API_KEY, k -> k == null ? "x" : k)
                               .fromThen(c -> MaybeKindHelper.MAYBE.just("k"), API_KEY)
-                              .traverse(TAGS, ELEMS, t -> MaybeKindHelper.MAYBE.just(t == null ? "-" : t));
+                              .traverse(TAGS, ELEMS, (@Nullable String t) -> MaybeKindHelper.MAYBE.just(t == null ? "-" : t));
 
                       // ForState through plain Steps, FilterableSteps and both zoomed kinds.
                       Traversal<Config, @Nullable String> eachTag = TAGS.andThen(ELEMS);
@@ -1162,8 +1166,8 @@ class NullableFocusNullnessTest {
                               .update(API_KEY, null)
                               .modify(API_KEY, k -> k == null ? "x" : k)
                               .fromThen(c -> Id.of("k"), API_KEY)
-                              .traverse(TAGS, ELEMS, t -> Id.of(t == null ? "-" : t))
-                              .traverseOver(eachTag, t -> Id.of(t == null ? "-" : t))
+                              .traverse(TAGS, ELEMS, (@Nullable String t) -> Id.of(t == null ? "-" : t))
+                              .traverseOver(eachTag, (@Nullable String t) -> Id.of(t == null ? "-" : t))
                               .modifyThrough(eachTag, t -> t)
                               .modifyThrough(SELF.asTraversal(), API_KEY, k -> k)
                               .modifyVia(API_KEY, same, k -> k)
@@ -1173,7 +1177,7 @@ class NullableFocusNullnessTest {
                               .matchThen(TAGS, HEAD, API_KEY)
                               .matchThen(c -> Optional.ofNullable(c.apiKey()), API_KEY)
                               .traverseOver(
-                                  eachTag, t -> MaybeKindHelper.MAYBE.just(t == null ? "-" : t));
+                                  eachTag, (@Nullable String t) -> MaybeKindHelper.MAYBE.just(t == null ? "-" : t));
                       var zoomed =
                           ForState.withState(IdMonad.instance(), Id.of(new Outer(config)))
                               .zoom(CONFIG)

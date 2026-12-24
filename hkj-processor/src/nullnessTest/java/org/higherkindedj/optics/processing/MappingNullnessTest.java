@@ -483,6 +483,153 @@ class MappingNullnessTest {
   }
 
   @Test
+  @DisplayName(
+      "an array of arrays whose rows may be null, the array itself non-null or nullable, through a"
+          + " record and a bean on every tier, and a merge")
+  void anArrayOfArraysPassesTheChecker() {
+    Compilation compilation =
+        compile(
+            configuration,
+            List.of(new MappingProcessor(), new MergeProcessor()),
+            List.of(),
+            source(
+                "com.example.Grids",
+                """
+                package com.example;
+
+                import java.util.List;
+                import org.higherkindedj.optics.annotations.GenerateMapping;
+                import org.higherkindedj.optics.annotations.GenerateMerge;
+                import org.higherkindedj.optics.annotations.MappingSpec;
+                import org.jspecify.annotations.Nullable;
+
+                public final class Grids {
+                  private Grids() {}
+
+                  public record Board(
+                      String [] @Nullable [] rows, @Nullable String @Nullable [] @Nullable [] cells) {}
+
+                  public record BoardDto(
+                      String [] @Nullable [] rows, @Nullable String @Nullable [] @Nullable [] cells) {}
+
+                  @GenerateMapping
+                  public interface BoardMapping extends MappingSpec<Board, BoardDto> {}
+
+                  public static class BoardCommand {
+                    private String [] @Nullable [] rows = new String[0][];
+                    private @Nullable String @Nullable [] @Nullable [] cells;
+
+                    public String [] @Nullable [] getRows() { return rows; }
+                    public @Nullable String @Nullable [] @Nullable [] getCells() { return cells; }
+
+                    public void setRows(String [] @Nullable [] rows) { this.rows = rows; }
+                    public void setCells(@Nullable String @Nullable [] @Nullable [] cells) {
+                      this.cells = cells;
+                    }
+                  }
+
+                  @GenerateMapping
+                  public interface BoardCommandMapping extends MappingSpec<Board, BoardCommand> {}
+
+                  public record Front(String [] @Nullable [] rows) {}
+
+                  public record Back(List<String [] @Nullable []> pages) {}
+
+                  public record Spread(String [] @Nullable [] rows, List<String [] @Nullable []> pages) {}
+
+                  @GenerateMerge
+                  public interface SpreadAssembly {
+                    Spread merge(Front front, Back back);
+                  }
+                }
+                """));
+
+    assertThat(compilation).succeeded();
+  }
+
+  @Test
+  @DisplayName(
+      "a map key the domain narrows, on a sparse update sent as it is or through a JsonNullable,"
+          + " into a map or an Optional of one")
+  void aNarrowedKeyOnASparseUpdatePassesTheChecker() {
+    Compilation compilation =
+        compile(
+            configuration,
+            List.of(new MappingProcessor()),
+            List.of(),
+            JSON_NULLABLE,
+            source(
+                "com.example.Narrow",
+                """
+                package com.example;
+
+                import java.util.List;
+                import java.util.Map;
+                import java.util.Optional;
+                import org.higherkindedj.hkt.validated.Validated;
+                import org.higherkindedj.optics.annotations.GenerateMapping;
+                import org.higherkindedj.optics.annotations.UpdateSpec;
+                import org.higherkindedj.optics.validated.ValidatedPrism;
+                import org.jspecify.annotations.Nullable;
+                import org.openapitools.jackson.nullable.JsonNullable;
+
+                public final class Narrow {
+                  private Narrow() {}
+
+                  public record Code(String value) {}
+
+                  static ValidatedPrism<String, Code> code() {
+                    return ValidatedPrism.of(raw -> Validated.validNel(new Code(raw)), Code::value);
+                  }
+
+                  public record Shelf(Map<List<String>, Code> byPath) {}
+
+                  public static final class ShelfPatch {
+                    private @Nullable Map<List<@Nullable String>, String> byPath;
+
+                    public @Nullable Map<List<@Nullable String>, String> getByPath() { return byPath; }
+
+                    public void setByPath(@Nullable Map<List<@Nullable String>, String> byPath) {
+                      this.byPath = byPath;
+                    }
+                  }
+
+                  @GenerateMapping
+                  public interface ShelfPatchMapping extends UpdateSpec<Shelf, ShelfPatch> {
+                    default ValidatedPrism<String, Code> byPath() { return code(); }
+                  }
+
+                  public static final class ShelfSent {
+                    private @Nullable JsonNullable<Map<List<@Nullable String>, String>> byPath;
+
+                    public @Nullable JsonNullable<Map<List<@Nullable String>, String>> getByPath() {
+                      return byPath;
+                    }
+
+                    public void setByPath(
+                        @Nullable JsonNullable<Map<List<@Nullable String>, String>> byPath) {
+                      this.byPath = byPath;
+                    }
+                  }
+
+                  @GenerateMapping
+                  public interface ShelfSentMapping extends UpdateSpec<Shelf, ShelfSent> {
+                    default ValidatedPrism<String, Code> byPath() { return code(); }
+                  }
+
+                  public record Spare(Optional<Map<List<String>, Code>> byPath) {}
+
+                  @GenerateMapping
+                  public interface SpareSentMapping extends UpdateSpec<Spare, ShelfSent> {
+                    default ValidatedPrism<String, Code> byPath() { return code(); }
+                  }
+                }
+                """));
+
+    assertThat(compilation).succeeded();
+  }
+
+  @Test
   @DisplayName("an Optional, bridged or lifted, on every tier, a PATCH bean's and a message's too")
   void optionalLegsPassTheChecker() {
     Compilation compilation =
@@ -1316,6 +1463,78 @@ class MappingNullnessTest {
                   @GenerateMapping
                   public interface BesideMapping extends MappingSpec<Beside, BesideView> {
                     default ValidatedPrism<String, Code> byPath() { return code(); }
+                  }
+
+                  // A key the domain narrows at a map's key inside it, and keeps nullable at its
+                  // values, on a view that only parses: the terminal declares the narrowed type.
+                  public record Partly(Map<List<Map<String, @Nullable String>>, Code> byPath) {}
+
+                  public static final class PartlyView {
+                    private final Map<List<Map<@Nullable String, @Nullable String>>, String> byPath;
+
+                    public PartlyView(
+                        Map<List<Map<@Nullable String, @Nullable String>>, String> byPath) {
+                      this.byPath = byPath;
+                    }
+
+                    public Map<List<Map<@Nullable String, @Nullable String>>, String> getByPath() {
+                      return byPath;
+                    }
+                  }
+
+                  @GenerateMapping
+                  public interface PartlyMapping extends MappingSpec<Partly, PartlyView> {
+                    default ValidatedPrism<String, Code> byPath() { return code(); }
+                  }
+
+                  // A narrowed key on a map the domain bridges into an Optional, beside a list that
+                  // may hold a null, on a view that only parses.
+                  public record BridgedNarrow(
+                      Optional<Map<List<String>, Code>> byPath, List<@Nullable String> notes) {}
+
+                  public static final class BridgedNarrowView {
+                    private final @Nullable Map<List<@Nullable String>, String> byPath;
+                    private final List<@Nullable String> notes;
+
+                    public BridgedNarrowView(
+                        @Nullable Map<List<@Nullable String>, String> byPath,
+                        List<@Nullable String> notes) {
+                      this.byPath = byPath;
+                      this.notes = notes;
+                    }
+
+                    public @Nullable Map<List<@Nullable String>, String> getByPath() { return byPath; }
+
+                    public List<@Nullable String> getNotes() { return notes; }
+                  }
+
+                  @GenerateMapping
+                  public interface BridgedNarrowMapping
+                      extends MappingSpec<BridgedNarrow, BridgedNarrowView> {
+                    @OptionalBridge
+                    default ValidatedPrism<String, Code> byPath() { return code(); }
+                  }
+
+                  // A key that is an array, its component narrowed, on a view that only parses.
+                  public record Rowed(Map<String[], Code> byRow, List<@Nullable String> notes) {}
+
+                  public static final class RowedView {
+                    private final Map<@Nullable String[], String> byRow;
+                    private final List<@Nullable String> notes;
+
+                    public RowedView(Map<@Nullable String[], String> byRow, List<@Nullable String> notes) {
+                      this.byRow = byRow;
+                      this.notes = notes;
+                    }
+
+                    public Map<@Nullable String[], String> getByRow() { return byRow; }
+
+                    public List<@Nullable String> getNotes() { return notes; }
+                  }
+
+                  @GenerateMapping
+                  public interface RowedMapping extends MappingSpec<Rowed, RowedView> {
+                    default ValidatedPrism<String, Code> byRow() { return code(); }
                   }
                 }
                 """));

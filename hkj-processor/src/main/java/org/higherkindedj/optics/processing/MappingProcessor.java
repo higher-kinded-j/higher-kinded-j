@@ -1504,6 +1504,7 @@ public class MappingProcessor extends AbstractProcessor {
         null,
         null,
         false,
+        null,
         null);
   }
 
@@ -1536,6 +1537,45 @@ public class MappingProcessor extends AbstractProcessor {
             && !ProcessorUtils.namesTypeVariable(wireKey)
         ? ProcessorUtils.typeNameOf(types, elements, wireKey, targetPackage).withoutAnnotations()
         : null;
+  }
+
+  /**
+   * The type a lifted map's parse is cast to once its keys are scanned, where the domain declares
+   * the key narrower than the wire, as {@code List<String>} against the wire's {@code
+   * List<@Nullable String>}: the domain's map, its key marked {@code @NonNull}, in the {@code
+   * Validated} the scan hands back. The keys pass through as the wire holds them, so the parse
+   * holds the wire's key, which a nullness checker would then hold to the domain's; the scan has
+   * reported every {@code null} the domain's key rules out, so the cast is sound for the keys it
+   * read, which both sides go on holding, as every key passed through is. The mark is true, since
+   * no key is {@code null}, and it makes the cast one javac does not report as redundant. Null
+   * where the key does not narrow, narrows where the scan does not check, or widens somewhere
+   * ({@link NullScan#narrowsOnlyWhereScanned}), where the wire's key is not named ({@link
+   * #keyArgument}), where the domain's value names a type variable, which the generated class may
+   * not have in scope, and where the class cannot write the mark.
+   */
+  private static TypeName keysNarrowed(
+      Types types,
+      Elements elements,
+      TypeMirror wireKey,
+      TypeMirror domainKey,
+      TypeMirror domainValue,
+      NullnessMarks marks,
+      String targetPackage) {
+    // The keys pass through only where both sides declare the same type, so a domain key names a
+    // type variable only where the wire's does, which keyArgument leaves unnamed.
+    if (!marks.present()
+        || keyArgument(types, elements, wireKey, targetPackage) == null
+        || ProcessorUtils.namesTypeVariable(domainValue)
+        || !NullScan.narrowsOnlyWhereScanned(wireKey, domainKey)) {
+      return null;
+    }
+    return ParameterizedTypeName.get(
+        VALIDATED,
+        ParameterizedTypeName.get(NEL, FIELD_ERROR),
+        ParameterizedTypeName.get(
+            ClassName.get(Map.class),
+            marks.nonNull(ProcessorUtils.typeNameOf(types, elements, domainKey, targetPackage)),
+            ProcessorUtils.typeNameOf(types, elements, domainValue, targetPackage)));
   }
 
   /**
@@ -5870,8 +5910,10 @@ public class MappingProcessor extends AbstractProcessor {
    * parser chosen by kind ({@code parse}, {@code parseAll}, {@code parseValues}, the
    * element-of-Optional lambda, or — for an identity edit whose type names containers, which
    * carries no prism yet still parses — its {@link NullScan}). {@code scan} is the null scan the
-   * edit's identity-copied part carries, and {@code copy} the copy it reads the wire through, as
-   * {@link Correspondence#scan()} and {@link Correspondence#copy()} describe.
+   * edit's identity-copied part carries, {@code copy} the copy it reads the wire through, and
+   * {@code keysNarrowed} the type a map's scanned parse is cast to, as {@link
+   * Correspondence#scan()}, {@link Correspondence#copy()} and {@link Correspondence#keysNarrowed()}
+   * describe.
    *
    * <p>{@code holder} says the property is a {@code JsonNullable}, whose presence the holder
    * carries: the edit reads it through {@code hkj$sent}, which answers {@code null} for an {@code
@@ -5888,6 +5930,7 @@ public class MappingProcessor extends AbstractProcessor {
       CodeBlock valuePrism,
       NullScan scan,
       ContainerCopy copy,
+      TypeName keysNarrowed,
       boolean holder,
       Correspondence held) {
 
@@ -5901,18 +5944,20 @@ public class MappingProcessor extends AbstractProcessor {
           null,
           scan,
           ContainerCopy.of(type),
+          null,
           false,
           null);
     }
 
     static UpdateEdit validated(String domainName, String wireName, Kind kind, CodeBlock prism) {
-      return new UpdateEdit(domainName, wireName, kind, prism, null, null, null, null, false, null);
+      return new UpdateEdit(
+          domainName, wireName, kind, prism, null, null, null, null, null, false, null);
     }
 
     /** A {@code JsonNullable} property's edit, whose sent value parses as {@code held} does. */
     static UpdateEdit sent(String domainName, String wireName, Correspondence held) {
       return new UpdateEdit(
-          domainName, wireName, held.kind(), null, null, null, null, null, true, held);
+          domainName, wireName, held.kind(), null, null, null, null, null, null, true, held);
     }
 
     /**
@@ -5929,6 +5974,7 @@ public class MappingProcessor extends AbstractProcessor {
           c.valuePrism(),
           c.scan(),
           c.copy(),
+          c.keysNarrowed(),
           false,
           null);
     }
@@ -5936,7 +5982,17 @@ public class MappingProcessor extends AbstractProcessor {
     /** The same edit, reading its property's presence from a {@code JsonNullable} holder or not. */
     UpdateEdit withHolder(boolean holder) {
       return new UpdateEdit(
-          domainName, wireName, kind, prism, domainElement, valuePrism, scan, copy, holder, held);
+          domainName,
+          wireName,
+          kind,
+          prism,
+          domainElement,
+          valuePrism,
+          scan,
+          copy,
+          keysNarrowed,
+          holder,
+          held);
     }
 
     boolean parsed() {
@@ -6608,13 +6664,17 @@ public class MappingProcessor extends AbstractProcessor {
           masked(c),
           asComponent(
               legValue(
+                  processingEnv.getTypeUtils(),
+                  processingEnv.getElementUtils(),
                   c,
                   wireRead(
                       processingEnv.getTypeUtils(),
                       processingEnv.getElementUtils(),
                       wire,
                       c.wireName()),
-                  guardedRead(c, wire)),
+                  wireType(wire, c),
+                  guardedRead(c, wire),
+                  implName.packageName()),
               c,
               domainDeclared,
               domain,
@@ -7199,7 +7259,11 @@ public class MappingProcessor extends AbstractProcessor {
                       wire,
                       edit.wireName()))
               : ContainerCopy.through(
+                  processingEnv.getTypeUtils(),
+                  processingEnv.getElementUtils(),
                   edit.copy(),
+                  wireType(wire, edit.wireName()),
+                  implName.packageName(),
                   wireRead(
                       processingEnv.getTypeUtils(),
                       processingEnv.getElementUtils(),
@@ -7220,7 +7284,13 @@ public class MappingProcessor extends AbstractProcessor {
                 implName.packageName()),
             asComponent(
                 legValue(
-                    edit.held(), CodeBlock.of("hkj$$held.get()"), guardedRead(edit.held(), wire)),
+                    processingEnv.getTypeUtils(),
+                    processingEnv.getElementUtils(),
+                    edit.held(),
+                    CodeBlock.of("hkj$$held.get()"),
+                    heldType(wireType(wire, edit.held())),
+                    guardedRead(edit.held(), wire),
+                    implName.packageName()),
                 edit.held(),
                 domainDeclared,
                 domain,
@@ -7247,7 +7317,8 @@ public class MappingProcessor extends AbstractProcessor {
                           edit.prism(),
                           edit.domainElement(),
                           edit.valuePrism(),
-                          edit.scan())
+                          edit.scan(),
+                          edit.keysNarrowed())
                       .asFunction();
             };
         call.add(
@@ -8215,6 +8286,10 @@ public class MappingProcessor extends AbstractProcessor {
    * leaf or spec that builds them declares them, so that {@code build} can type it as the site it
    * is handed to ({@link NullableArgumentCast}); null for every other leg, and where a part is
    * built by a generic spec, whose wire is bound at each use.
+   *
+   * <p>{@code keysNarrowed} is the type a {@code MAP} leg's parse is cast to once its keys are
+   * scanned, where the domain declares a key narrower than the wire's ({@link #withKeysNarrowed});
+   * null for every other leg.
    */
   private record Correspondence(
       String name,
@@ -8232,7 +8307,8 @@ public class MappingProcessor extends AbstractProcessor {
       CodeBlock builtValues,
       RegisteredSpec nested,
       boolean nullableIntoNonNull,
-      TypeMirror builtType) {
+      TypeMirror builtType,
+      TypeName keysNarrowed) {
 
     Correspondence {
       built = built == null ? prism : built;
@@ -8242,7 +8318,7 @@ public class MappingProcessor extends AbstractProcessor {
     Correspondence(String name, String wireName, Kind kind, CodeBlock prism) {
       this(
           name, wireName, kind, prism, null, null, null, null, null, null, null, null, null, null,
-          false, null);
+          false, null, null);
     }
 
     /**
@@ -8266,6 +8342,7 @@ public class MappingProcessor extends AbstractProcessor {
           null,
           resolved.nested(),
           false,
+          null,
           null);
     }
 
@@ -8287,7 +8364,8 @@ public class MappingProcessor extends AbstractProcessor {
           builtValues,
           nested,
           nullableIntoNonNull,
-          builtType);
+          builtType,
+          keysNarrowed);
     }
 
     /** The same correspondence as an arm of the sealed component mapping {@code sealed}. */
@@ -8308,7 +8386,8 @@ public class MappingProcessor extends AbstractProcessor {
           builtValues,
           nested,
           nullableIntoNonNull,
-          builtType);
+          builtType,
+          keysNarrowed);
     }
 
     /** The arm of the sealed component this {@code ONEOF} correspondence writes. */
@@ -8347,7 +8426,33 @@ public class MappingProcessor extends AbstractProcessor {
           builtValues,
           nested,
           nullableIntoNonNull,
-          builtType);
+          builtType,
+          keysNarrowed);
+    }
+
+    /**
+     * This correspondence with the type its {@code MAP} leg's parse is cast to once the keys are
+     * scanned ({@link MappingProcessor#keysNarrowed}), or null where no key narrows.
+     */
+    Correspondence withKeysNarrowed(TypeName narrowed) {
+      return new Correspondence(
+          name,
+          wireName,
+          kind,
+          prism,
+          group,
+          domainElement,
+          valuePrism,
+          present,
+          scan,
+          copy,
+          oneof,
+          built,
+          builtValues,
+          nested,
+          nullableIntoNonNull,
+          builtType,
+          narrowed);
     }
 
     /**
@@ -8371,7 +8476,8 @@ public class MappingProcessor extends AbstractProcessor {
           values.built(),
           values.nested(),
           nullableIntoNonNull,
-          builtType);
+          builtType,
+          keysNarrowed);
     }
 
     /**
@@ -8395,7 +8501,8 @@ public class MappingProcessor extends AbstractProcessor {
           builtValues,
           nested,
           nullableIntoNonNull,
-          builtType);
+          builtType,
+          keysNarrowed);
     }
 
     /**
@@ -8419,7 +8526,8 @@ public class MappingProcessor extends AbstractProcessor {
           builtValues,
           nested,
           true,
-          builtType);
+          builtType,
+          keysNarrowed);
     }
 
     /**
@@ -8443,7 +8551,8 @@ public class MappingProcessor extends AbstractProcessor {
           builtValues,
           nested,
           nullableIntoNonNull,
-          type);
+          type,
+          keysNarrowed);
     }
 
     /**
@@ -12965,6 +13074,15 @@ public class MappingProcessor extends AbstractProcessor {
                             processingEnv.getElementUtils(),
                             wireKey,
                             implPackage(spec)))
+                    .withKeysNarrowed(
+                        keysNarrowed(
+                            processingEnv.getTypeUtils(),
+                            processingEnv.getElementUtils(),
+                            wireKey,
+                            domainKey,
+                            domainMapType.getTypeArguments().get(1),
+                            NullnessMarks.of(processingEnv.getElementUtils(), spec),
+                            implPackage(spec)))
                 : new Correspondence(
                         name, wireName, Kind.MAP_ENTRIES, leafCall(spec, keyLeaf.getSimpleName()))
                     .withValues(lifted));
@@ -13893,6 +14011,15 @@ public class MappingProcessor extends AbstractProcessor {
                       processingEnv.getElementUtils(),
                       wireKey,
                       implPackage(spec)))
+              .withKeysNarrowed(
+                  keysNarrowed(
+                      processingEnv.getTypeUtils(),
+                      processingEnv.getElementUtils(),
+                      wireKey,
+                      domainKey,
+                      domainValue,
+                      NullnessMarks.of(processingEnv.getElementUtils(), spec),
+                      implPackage(spec)))
           : null;
     }
     if (valueLeaf != null) {
@@ -14527,7 +14654,17 @@ public class MappingProcessor extends AbstractProcessor {
                   : buildCall(types, elements, c, wc, targetPackage).on(CodeBlock.of("hkj$$v"));
         };
     // What the domain holds reaches the wire as a copy, never as the domain's own container.
-    CodeBlock copied = ContainerCopy.through(c.valueCopy(), value, SCAN_SCOPE);
+    CodeBlock copied =
+        c.valueCopy() == null
+            ? value
+            : ContainerCopy.through(
+                types,
+                elements,
+                c.valueCopy(),
+                builtType(c, domain),
+                targetPackage,
+                value,
+                SCAN_SCOPE);
     TypeMirror to = siteType(types, wire, wc);
     // Only a container build makes can be typed wider; a derived field has no component to read.
     Fresh fresh =
@@ -14616,6 +14753,15 @@ public class MappingProcessor extends AbstractProcessor {
   }
 
   /**
+   * The type of the value {@code build} hands through {@code c}'s copy: the domain's component, or,
+   * for a bridge, the value its {@code Optional} holds.
+   */
+  private static TypeMirror builtType(Correspondence c, TypeElement domain) {
+    TypeMirror type = componentType(c, domain);
+    return c.kind() == Kind.OPTIONAL_BRIDGE ? optionalArgument(type) : type;
+  }
+
+  /**
    * The type the canonical constructor of {@code c}'s record, the domain or its group, takes the
    * component as: what {@code parse} hands it.
    */
@@ -14635,16 +14781,22 @@ public class MappingProcessor extends AbstractProcessor {
    * passed-through keys take around its {@code parseValues}, a one-argument form, where they hold
    * containers ({@link NullScan#aroundParse}); null for every other call. {@code key} is the key
    * type that {@code parseValues} is given where it is called outright and the keys pass through
-   * holding a nullable type argument ({@link #keyArgument}); null for every other call. A leg
-   * applies the call to a value it holds ({@link #on}) or hands it on as a function ({@link
-   * #asFunction}), and both render from here, so a bridged leg makes exactly the call its unbridged
-   * pair makes, on either tier.
+   * holding a nullable type argument ({@link #keyArgument}); null for every other call. {@code
+   * narrowed} is the type the scanned parse is cast to where the domain narrows the keys ({@link
+   * #keysNarrowed}); null for every other call. A leg applies the call to a value it holds ({@link
+   * #on}) or hands it on as a function ({@link #asFunction}), and both render from here, so a
+   * bridged leg makes exactly the call its unbridged pair makes, on either tier.
    */
   private record PrismCall(
-      CodeBlock prism, String method, CodeBlock trailing, NullScan keys, TypeName key) {
+      CodeBlock prism,
+      String method,
+      CodeBlock trailing,
+      NullScan keys,
+      TypeName key,
+      TypeName narrowed) {
 
     PrismCall(CodeBlock prism, String method, CodeBlock trailing) {
-      this(prism, method, trailing, null, null);
+      this(prism, method, trailing, null, null, null);
     }
 
     CodeBlock on(CodeBlock value) {
@@ -14654,8 +14806,13 @@ public class MappingProcessor extends AbstractProcessor {
               : key != null
                   ? CodeBlock.of("$L.<$T>$L($L)", prism, key, method, value)
                   : CodeBlock.of("$L.$L($L)", prism, method, value);
+      if (keys == null) {
+        return call;
+      }
       // The helper takes the bulk form's result as its first argument, so the parse runs first.
-      return keys == null ? call : keys.aroundParse(value, call, SCAN_SCOPE);
+      // The cast is bracketed, since a bridge maps the result on.
+      CodeBlock scanned = keys.aroundParse(value, call, SCAN_SCOPE);
+      return narrowed == null ? scanned : CodeBlock.of("(($T) $L)", narrowed, scanned);
     }
 
     /**
@@ -14724,11 +14881,16 @@ public class MappingProcessor extends AbstractProcessor {
    * same four parts.
    */
   private static PrismCall parseCall(
-      Kind kind, CodeBlock prism, TypeName domainElement, CodeBlock valuePrism, NullScan scan) {
+      Kind kind,
+      CodeBlock prism,
+      TypeName domainElement,
+      CodeBlock valuePrism,
+      NullScan scan,
+      TypeName keysNarrowed) {
     return switch (kind) {
       case ELEMENTS -> new PrismCall(prism, "parseAll", null);
       case ARRAY -> new PrismCall(prism, "parseAll", arrayConstructor(domainElement));
-      case MAP -> new PrismCall(prism, "parseValues", null, scan, domainElement);
+      case MAP -> new PrismCall(prism, "parseValues", null, scan, domainElement, keysNarrowed);
       case MAP_KEYS ->
           scan == null
               ? new PrismCall(prism, "parseKeys", null)
@@ -14739,7 +14901,8 @@ public class MappingProcessor extends AbstractProcessor {
   }
 
   private static PrismCall parseCall(Correspondence c) {
-    return parseCall(c.kind(), c.prism(), c.domainElement(), c.valuePrism(), c.scan());
+    return parseCall(
+        c.kind(), c.prism(), c.domainElement(), c.valuePrism(), c.scan(), c.keysNarrowed());
   }
 
   /**
@@ -14997,17 +15160,21 @@ public class MappingProcessor extends AbstractProcessor {
    * {@code Validated} ladder.
    */
   private static CodeBlock reverseArgs(
-      Types types, Elements elements, WireShape wire, List<Correspondence> comps) {
+      Types types,
+      Elements elements,
+      WireShape wire,
+      List<Correspondence> comps,
+      String targetPackage) {
     return runs(comps).stream()
         .map(
             run ->
                 run.getFirst().group() == null
-                    ? copiedRead(types, elements, wire, run.getFirst())
+                    ? copiedRead(types, elements, wire, run.getFirst(), targetPackage)
                     : CodeBlock.of(
                         "new $T($L)",
                         run.getFirst().group().type(),
                         run.stream()
-                            .map(member -> copiedRead(types, elements, wire, member))
+                            .map(member -> copiedRead(types, elements, wire, member, targetPackage))
                             .collect(CodeBlock.joining(", "))))
         .collect(CodeBlock.joining(", "));
   }
@@ -15018,9 +15185,15 @@ public class MappingProcessor extends AbstractProcessor {
    * does not.
    */
   private static CodeBlock copiedRead(
-      Types types, Elements elements, WireShape wire, Correspondence c) {
+      Types types, Elements elements, WireShape wire, Correspondence c, String targetPackage) {
     return ContainerCopy.through(
-        c.valueCopy(), wireRead(types, elements, wire, c.wireName()), SCAN_SCOPE);
+        types,
+        elements,
+        c.valueCopy(),
+        wireType(wire, c),
+        targetPackage,
+        wireRead(types, elements, wire, c.wireName()),
+        SCAN_SCOPE);
   }
 
   /**
@@ -15311,7 +15484,12 @@ public class MappingProcessor extends AbstractProcessor {
             implPackage(spec));
 
     CodeBlock reverseArgs =
-        reverseArgs(processingEnv.getTypeUtils(), processingEnv.getElementUtils(), wire, comps);
+        reverseArgs(
+            processingEnv.getTypeUtils(),
+            processingEnv.getElementUtils(),
+            wire,
+            comps,
+            implPackage(spec));
     List<AnnotationSpec> suppression = pairSuppression(domainDeclared, wire, comps);
 
     TypeSpec.Builder implBuilder =
@@ -15783,7 +15961,7 @@ public class MappingProcessor extends AbstractProcessor {
                   variant,
                   read,
                   "not a valid " + variant.simpleName())
-              : parseCall(Kind.LEAF, arm.prism(), null, null, null).on(read);
+              : parseCall(Kind.LEAF, arm.prism(), null, null, null, null).on(read);
       body.add("case $L -> $L.<$T>map($L);\n", arm.constant(), parsed, component, wrap);
     }
     body.add(
@@ -15829,7 +16007,7 @@ public class MappingProcessor extends AbstractProcessor {
   private static CodeBlock elementOfOptionalParser(CodeBlock prism) {
     return CodeBlock.of(
         "o -> hkj$$parsePresent(o.orElse(null), v -> $L.map($T::of))",
-        parseCall(Kind.LEAF, prism, null, null, null).on(CodeBlock.of("v")),
+        parseCall(Kind.LEAF, prism, null, null, null, null).on(CodeBlock.of("v")),
         ClassName.get("java.util", "Optional"));
   }
 
@@ -15877,7 +16055,9 @@ public class MappingProcessor extends AbstractProcessor {
       Correspondence c,
       CodeBlock wireRead,
       String targetPackage) {
-    CodeBlock copied = ContainerCopy.through(c.valueCopy(), wireRead, SCAN_SCOPE);
+    CodeBlock copied =
+        ContainerCopy.through(
+            types, elements, c.valueCopy(), wireType(wire, c), targetPackage, wireRead, SCAN_SCOPE);
     TypeMirror to = held(c, takenType(types, c, domain));
     return to == null
         ? copied
@@ -15889,8 +16069,9 @@ public class MappingProcessor extends AbstractProcessor {
    * The type a terminal's parameter would declare {@code c}'s component with, and whether its leg's
    * value holds it truthfully: a copy unless it can be typed as the component neither as it stands
    * nor by a cast, and a converted value only where the type carries no nullable type argument, or,
-   * for a map whose keys pass through, also where the keys declare the wire's nullness and the
-   * values carry no nullable type argument.
+   * for a map whose keys pass through, also where the values carry no nullable type argument and
+   * the keys declare the wire's nullness, or are cast to the domain's once scanned ({@link
+   * #keysNarrowed}).
    */
   private static GuardedConstruction.LegType legType(
       Types types, WireShape wire, TypeElement domain, Correspondence c) {
@@ -15902,7 +16083,11 @@ public class MappingProcessor extends AbstractProcessor {
     DeclaredType[] keyed = passedThroughMaps(c, type, wireType(wire, c));
     return keyed == null
         ? GuardedConstruction.LegType.converted(type)
-        : GuardedConstruction.LegType.keysPassedThrough(type, keyed[0], keyed[1]);
+        : GuardedConstruction.LegType.keysPassedThrough(
+            type,
+            keyed[0],
+            keyed[1],
+            (c.kind() == Kind.OPTIONAL_BRIDGE ? c.present() : c).keysNarrowed() != null);
   }
 
   /**
@@ -15923,7 +16108,12 @@ public class MappingProcessor extends AbstractProcessor {
 
   /** The type the wire declares {@code c}'s component with. */
   private static TypeMirror wireType(WireShape wire, Correspondence c) {
-    return wire.componentNamed(c.wireName()).orElseThrow().type();
+    return wireType(wire, c.wireName());
+  }
+
+  /** The type the wire declares its component {@code wireName} with. */
+  private static TypeMirror wireType(WireShape wire, String wireName) {
+    return wire.componentNamed(wireName).orElseThrow().type();
   }
 
   /**
@@ -15937,10 +16127,21 @@ public class MappingProcessor extends AbstractProcessor {
    * whose primitive reads can never be null. Empty for a derived component, which carries no domain
    * data, and for every arm of a oneof but its first, which reads the whole component.
    */
-  private static CodeBlock legValue(Correspondence c, CodeBlock wireRead, boolean guard) {
+  private static CodeBlock legValue(
+      Types types,
+      Elements elements,
+      Correspondence c,
+      CodeBlock wireRead,
+      TypeMirror wireType,
+      boolean guard,
+      String targetPackage) {
     // The domain takes a copy of what the wire holds, never the wire's own container; the scan and
     // the guard then run over the copy, which carries exactly what the wire did.
-    return copiedLegValue(c, ContainerCopy.through(c.valueCopy(), wireRead, SCAN_SCOPE), guard);
+    return copiedLegValue(
+        c,
+        ContainerCopy.through(
+            types, elements, c.valueCopy(), wireType, targetPackage, wireRead, SCAN_SCOPE),
+        guard);
   }
 
   /** {@link #legValue} over {@code read}, the wire read already passed through its copy. */
@@ -16329,7 +16530,12 @@ public class MappingProcessor extends AbstractProcessor {
         setArgs.add("domain.$L()", name);
       } else {
         setArgs.add(
-            copiedRead(processingEnv.getTypeUtils(), processingEnv.getElementUtils(), wire, c));
+            copiedRead(
+                processingEnv.getTypeUtils(),
+                processingEnv.getElementUtils(),
+                wire,
+                c,
+                implPackage(spec)));
       }
     }
 
