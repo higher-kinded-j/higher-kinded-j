@@ -112,7 +112,7 @@ protobuf {
 // reaches this path that way too; it is named here as well so the gate keeps the plugin it runs if
 // that wiring changes. javac looks for a plugin on the processor path, and runs it only where a
 // compile names it with -Xplugin, as the gate's does.
-val bookProcessor: Configuration by configurations.creating {
+val bookProcessor = configurations.create("bookProcessor") {
     extendsFrom(configurations.annotationProcessor.get())
 }
 

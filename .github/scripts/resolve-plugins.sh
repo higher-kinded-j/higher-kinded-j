@@ -21,7 +21,7 @@ run_gradle() {
   ./gradlew "$@" 2>&1 | tee -a "${attempts}" > "${log}"
 }
 
-# The wrapper tries once to download Gradle, and has no setting to try again.
+# The wrapper tries once to download Gradle: its own retries, in gradle-wrapper.properties, are off.
 download_gradle() {
   local pause
   for pause in 10 20 0; do

@@ -146,7 +146,7 @@ subprojects {
         // The JMH source set compiles against its own processor path, so it needs its own
         // entry; the -Xplugin flag below is added to every JavaCompile.
         plugins.withId("me.champeau.jmh") {
-            dependencies.add("jmhAnnotationProcessor", project(":hkj-checker"))
+            dependencies.add("jmhAnnotationProcessor", dependencies.project(":hkj-checker"))
         }
         tasks.withType<JavaCompile>().configureEach {
             // JMH's generated benchmark wrappers are harness code compiled on their own
@@ -268,6 +268,10 @@ subprojects {
                 }
             tasks.named("check") { dependsOn(verifyNoPreviewClassFiles) }
         }
+    }
+
+    plugins.withId("jacoco") {
+        the<JacocoPluginExtension>().toolVersion = libs.versions.jacoco.get()
     }
 
     // Central does not require snapshots to be signed. A disabled Sign task drops its .asc files

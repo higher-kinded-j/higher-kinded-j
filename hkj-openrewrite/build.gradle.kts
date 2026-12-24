@@ -9,7 +9,7 @@ plugins {
 // The published 0.5.0 library. A recipe for an API that 0.6.0 removes runs while a project is
 // still on 0.5.x, so its tests read that release. A configuration of its own, since one that also
 // held project(":hkj-core") would resolve both to the project, which has the same module name.
-val hkj050: Configuration by configurations.creating {
+val hkj050 = configurations.create("hkj050") {
     isCanBeConsumed = false
 }
 
