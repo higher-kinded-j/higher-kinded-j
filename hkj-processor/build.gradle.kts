@@ -443,7 +443,7 @@ mavenPublishing {
 // Fine-tuning individual settings (these override the profile):
 //   -Ppitest.threads=N         Override thread count
 //   -Ppitest.mutators=GROUP    Override mutator group (DEFAULTS, STRONGER, ALL)
-//   -Ppitest.heap=SIZE         Override per-fork heap (e.g. 768m, 1g)
+//   -Ppitest.heap=SIZE         Override per-fork heap (e.g. 1536m, 2g)
 //
 // Reports: hkj-processor/build/reports/pitest/
 //
@@ -454,7 +454,9 @@ val isFull = pitestProfile == "full"
 val cpuCount = Runtime.getRuntime().availableProcessors()
 val profileThreads = if (isFull) cpuCount else maxOf(1, cpuCount / 2)
 val profileMutators = if (isFull) "STRONGER" else "DEFAULTS"
-val profileHeap = if (isFull) "1g" else "512m"
+// At 512m the workers run out of memory on MappingProcessor, and each replacement takes over a
+// minute to start: a run was still going after 11 hours
+val profileHeap = "1g"
 
 // Allow per-setting overrides via project properties
 val effectiveThreads = (project.findProperty("pitest.threads") as String?)?.toInt() ?: profileThreads
@@ -515,4 +517,11 @@ pitest {
     excludedClasses.set(setOf(
         "org.higherkindedj.optics.processing.RuntimeCompilationHelper*"
     ))
+}
+
+// PIT gives each class to one worker, so the largest, MappingProcessor, would hold up the run long
+// after the others are done. A limit on the mutants in a batch spreads it over the workers. The
+// Gradle plugin has no setting for it. A smaller limit costs more worker starts.
+tasks.named<JavaExec>("pitest") {
+    argumentProviders.add(CommandLineArgumentProvider { listOf("--mutationUnitSize=200") })
 }
