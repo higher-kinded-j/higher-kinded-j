@@ -1,8 +1,7 @@
 // Fixture for hkj-book/src/effect/path_io.md
 //
-// The page runs one service call and one pooled connection through every IOPath operation. The
-// pool is deliberately exception-free: `bracket` takes a plain Supplier, Function and Consumer,
-// which is the point the page makes in prose rather than burying in try/catch.
+// The page runs a service call and a pooled connection through the IOPath operations. The pool
+// shows bracket with a custom release. Opening a file shows a checked acquire with withResource.
 //
 // java.nio.file.Path is deliberately not imported: it would collide with the effect Path the
 // whole page is about.
@@ -17,7 +16,6 @@ import java.nio.file.Files;
 import java.nio.file.Paths;
 import java.time.Duration;
 import java.util.List;
-import java.util.Scanner;
 import java.util.stream.Collectors;
 import org.higherkindedj.hkt.Unit;
 import org.higherkindedj.hkt.effect.IOPath;
@@ -64,8 +62,6 @@ class Fixture {
   static final String url = "https://example.test/api";
 
   static final String sql = "select 1";
-
-  static final String source = "a document";
 
   static final ConnectionPool pool = new ConnectionPool();
 

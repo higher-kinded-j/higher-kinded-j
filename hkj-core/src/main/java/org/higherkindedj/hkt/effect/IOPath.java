@@ -7,6 +7,7 @@ import java.io.UncheckedIOException;
 import java.time.Duration;
 import java.util.List;
 import java.util.Objects;
+import java.util.concurrent.Callable;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.TimeoutException;
 import java.util.function.BiFunction;
@@ -30,6 +31,7 @@ import org.higherkindedj.hkt.resilience.CircuitOpenException;
 import org.higherkindedj.hkt.resilience.Retry;
 import org.higherkindedj.hkt.resilience.RetryPolicy;
 import org.higherkindedj.hkt.trymonad.Try;
+import org.higherkindedj.hkt.util.Callables;
 import org.higherkindedj.hkt.util.Cleanup;
 import org.higherkindedj.hkt.vtask.Par;
 import org.higherkindedj.hkt.vtask.Scope;
@@ -371,6 +373,10 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    * <p>This is the fundamental pattern for safe resource management. The release function is
    * guaranteed to be called even if the use function throws an exception.
    *
+   * <p>The acquire may throw a checked exception. Its original failure reaches the path without
+   * running the use or release. An {@link InterruptedException} also sets the thread's interrupt
+   * status.
+   *
    * <p>A failure is reported as try-with-resources reports it. If the use throws and the release
    * throws too, the use's exception is the one thrown, with the release's suppressed onto it; if
    * only the release throws, its exception is thrown. The release runs with the thread's interrupt
@@ -393,7 +399,7 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    * );
    * }</pre>
    *
-   * @param acquire supplies the resource; must not be null
+   * @param acquire the call that opens the resource; must not be null
    * @param use function that uses the resource; must not be null, and must not return null
    * @param release function that releases the resource; must not be null
    * @param <R> the resource type
@@ -402,7 +408,7 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    * @throws NullPointerException if any argument is null
    */
   public static <R, A> IOPath<A> bracket(
-      Supplier<? extends R> acquire,
+      Callable<? extends R> acquire,
       Function<? super R, ? extends A> use,
       Consumer<? super R> release) {
     Objects.requireNonNull(acquire, "acquire must not be null");
@@ -412,7 +418,7 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
     return new IOPath<>(
         IO.delay(
             () -> {
-              R resource = acquire.get();
+              R resource = Callables.callUnchecked(acquire);
               return Cleanup.guarantee(
                   () -> Objects.requireNonNull(use.apply(resource), "use must not return null"),
                   () -> release.accept(resource));
@@ -426,7 +432,10 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    * This is useful when the use operation itself is effectful. A failure is reported as {@link
    * #bracket} reports it.
    *
-   * @param acquire supplies the resource; must not be null
+   * <p>The acquire may throw a checked exception. Its original failure reaches the path, with the
+   * interrupt status set for an {@link InterruptedException}.
+   *
+   * @param acquire the call that opens the resource; must not be null
    * @param useIO function that uses the resource and returns an IOPath; must not be null
    * @param release function that releases the resource; must not be null
    * @param <R> the resource type
@@ -435,7 +444,7 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    * @throws NullPointerException if any argument is null
    */
   public static <R, A> IOPath<A> bracketIO(
-      Supplier<? extends R> acquire,
+      Callable<? extends R> acquire,
       Function<? super R, ? extends IOPath<A>> useIO,
       Consumer<? super R> release) {
     Objects.requireNonNull(acquire, "acquire must not be null");
@@ -445,7 +454,7 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
     return new IOPath<>(
         IO.delay(
             () -> {
-              R resource = acquire.get();
+              R resource = Callables.callUnchecked(acquire);
               return Cleanup.guarantee(
                   () -> runUseIO(useIO, resource), () -> release.accept(resource));
             }));
@@ -453,6 +462,9 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
 
   /**
    * Convenience method for AutoCloseable resources.
+   *
+   * <p>The acquire may throw a checked exception. Its original failure reaches the path, with the
+   * interrupt status set for an {@link InterruptedException}.
    *
    * <p>The resource is closed after use, even if the use throws, and an exception from {@code
    * close()} is reported as try-with-resources reports it. When the use succeeds, the exception
@@ -463,8 +475,8 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    * the thread's interrupt status cleared, which is restored afterwards, and an {@link
    * InterruptedException} from {@code close()} sets the status.
    *
-   * <p>A resource supplier that returns null fails the path with a {@link NullPointerException}
-   * before the use runs.
+   * <p>An acquire that returns null fails the path with a {@link NullPointerException} before the
+   * use runs.
    *
    * <p>Example:
    *
@@ -475,7 +487,7 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    * );
    * }</pre>
    *
-   * @param resourceSupplier supplies the AutoCloseable resource; must not be null, and must not
+   * @param resourceSupplier the call that opens the AutoCloseable resource; must not be null or
    *     return null
    * @param use function that uses the resource; must not be null, and must not return null
    * @param <R> the resource type (must be AutoCloseable)
@@ -484,7 +496,7 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    * @throws NullPointerException if any argument is null
    */
   public static <R extends AutoCloseable, A> IOPath<A> withResource(
-      Supplier<? extends R> resourceSupplier, Function<? super R, ? extends A> use) {
+      Callable<? extends R> resourceSupplier, Function<? super R, ? extends A> use) {
     Objects.requireNonNull(resourceSupplier, "resourceSupplier must not be null");
     Objects.requireNonNull(use, "use must not be null");
 
@@ -500,10 +512,13 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
   /**
    * Convenience method for AutoCloseable resources where the use function returns an IOPath.
    *
-   * <p>An exception from {@code close()}, and a resource supplier that returns null, are reported
-   * as {@link #withResource} reports them.
+   * <p>The acquire may throw a checked exception. Its original failure reaches the path, with the
+   * interrupt status set for an {@link InterruptedException}.
    *
-   * @param resourceSupplier supplies the AutoCloseable resource; must not be null, and must not
+   * <p>An exception from {@code close()}, and an acquire that returns null, are reported as {@link
+   * #withResource} reports them.
+   *
+   * @param resourceSupplier the call that opens the AutoCloseable resource; must not be null or
    *     return null
    * @param useIO function that uses the resource and returns an IOPath; must not be null
    * @param <R> the resource type (must be AutoCloseable)
@@ -512,7 +527,7 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    * @throws NullPointerException if any argument is null
    */
   public static <R extends AutoCloseable, A> IOPath<A> withResourceIO(
-      Supplier<? extends R> resourceSupplier, Function<? super R, ? extends IOPath<A>> useIO) {
+      Callable<? extends R> resourceSupplier, Function<? super R, ? extends IOPath<A>> useIO) {
     Objects.requireNonNull(resourceSupplier, "resourceSupplier must not be null");
     Objects.requireNonNull(useIO, "useIO must not be null");
 
@@ -533,9 +548,10 @@ public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
    * {@link #closeAfterUse} reports it.
    */
   private static <R extends AutoCloseable, A> A useThenClose(
-      Supplier<? extends R> resourceSupplier, Function<? super R, ? extends A> use) {
+      Callable<? extends R> resourceSupplier, Function<? super R, ? extends A> use) {
     R resource =
-        Objects.requireNonNull(resourceSupplier.get(), "resourceSupplier must not return null");
+        Objects.requireNonNull(
+            Callables.callUnchecked(resourceSupplier), "resourceSupplier must not return null");
     A result;
     try {
       result = use.apply(resource);
