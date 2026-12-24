@@ -170,19 +170,29 @@ IOPath<String> resilient = Path.io(() -> callFlakyService())
 
 ## The fine print {#the-fine-print}
 
+### Values and exceptions {#values-and-exceptions}
+
 - **An `IOPath` always gives a value.** `Path.ioPure(null)` throws at the call, and a supplier or `map` function that returns null fails the path when it runs, naming that function. A step with nothing to return is `Path.ioRunnable`, which gives `Unit`. [A Task Always Gives a Value](../monads/vtask_monad.md#a-task-always-gives-a-value) sets out the rule every lazy type follows.
 - **A checked exception passes through as it was thrown.** On its own, `IO.fromCallable` passes the original exception through without a wrapper. The unsafe runner does not declare it, so use `runSafe()` to capture it in a `Try` or `handleError` to supply a fallback.
 - **A resilience or parallel step wraps a checked exception.** `withCircuitBreaker`, `withTimeout`, `parZipWith` and `race` wrap it in `VTaskExecutionException`. A retry after one of these steps must match the cause, for example `retryIf(e -> e.getCause() instanceof IOException)`. If `withRetry` itself declines to retry a checked exception, `handleError` receives a `RuntimeException` with that exception as its cause.
-- **`retryOn` matches the class thrown, not its cause.** A `Path.io` supplier cannot throw a checked `IOException`, so name the unchecked exception your client throws, such as `UncheckedIOException`.
-- **Use one retry per chain.** `retry(maxAttempts, initialDelay)` is shorthand for `withRetry` with exponential backoff and jitter from that delay, retrying every exception but an open circuit's rejection. Two retries nest, and their attempts multiply.
-- **Every failure is an exception, since there is no typed error.** `withTimeout` fails with a `CompletionException` wrapping the `TimeoutException`, as `CompletableFuturePath.withTimeout` does. A circuit breaker that turns the call away throws `CircuitOpenException`, and a full bulkhead throws `BulkheadFullException`. To land a timeout or a rejection as a typed `Left`, use `EitherPath.withTimeout(step, duration, onTimeout)` and its companions.
-- **A timeout interrupts the work and waits for it to stop.** The path fails once it has stopped; to fail on time whether or not it can stop, put `detachOnCancel()` before `withTimeout`, as [VTaskPath](path_vtask.md#timeouts) explains.
-- **An interrupt is not a failure to recover from.** An interrupt of the caller surfaces as a `VTaskExecutionException` wrapping the `InterruptedException`, with the interrupt status set. `handleError`, `handleErrorWith`, `catching` and `asMaybe` let it through, as [An interrupt is a stop](../monads/vtask_monad.md#an-interrupt-is-a-stop) explains.
+A test holds the first of those rules:
+
+```java
+{{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/io/IOPathBookTest.java:nulls}}
+```
 
 ~~~admonish tip title="A computation that throws"
 `Path.vtask` takes a `Callable`, so a throwing computation goes in as it stands:
 `Path.vtask(() -> Files.readString(path))`. See [VTaskPath](path_vtask.md).
 ~~~
+
+### Guards, timeouts and interrupts {#guards-timeouts-and-interrupts}
+
+- **`retryOn` matches the class thrown, not its cause.** A `Path.io` supplier cannot throw a checked `IOException`, so name the unchecked exception your client throws, such as `UncheckedIOException`.
+- **Use one retry per chain.** `retry(maxAttempts, initialDelay)` is shorthand for `withRetry` with exponential backoff and jitter from that delay, retrying every exception but an open circuit's rejection. Two retries nest, and their attempts multiply.
+- **Every failure is an exception, since there is no typed error.** `withTimeout` fails with a `CompletionException` wrapping the `TimeoutException`, as `CompletableFuturePath.withTimeout` does. A circuit breaker that turns the call away throws `CircuitOpenException`, and a full bulkhead throws `BulkheadFullException`. To land a timeout or a rejection as a typed `Left`, use `EitherPath.withTimeout(step, duration, onTimeout)` and its companions.
+- **A timeout interrupts the work and waits for it to stop.** The path fails once it has stopped; to fail on time whether or not it can stop, put `detachOnCancel()` before `withTimeout`, as [VTaskPath](path_vtask.md#timeouts) explains.
+- **An interrupt is not a failure to recover from.** An interrupt of the caller surfaces as a `VTaskExecutionException` wrapping the `InterruptedException`, with the interrupt status set. `handleError`, `handleErrorWith`, `catching` and `asMaybe` let it through, as [An interrupt is a stop](../monads/vtask_monad.md#an-interrupt-is-a-stop) explains.
 
 ~~~admonish example title="Benchmarks"
 IOPath has dedicated JMH benchmarks measuring wrapper overhead on top of raw IO. Key expectations:

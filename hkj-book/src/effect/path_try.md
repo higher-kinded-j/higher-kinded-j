@@ -56,7 +56,7 @@ Here is the price of an item with a good line, then of three whose lines go wron
 ```
 
 ~~~admonish tip title="At the Spring boundary"
-With the [Spring Boot starter](../spring/spring_boot_integration.md), a controller method returns the `TryPath` as it is: a `Success` becomes the response body, and a `Failure` becomes an error response: a 500, unless the exception declares a status of its own.
+With the [Spring Boot starter](../spring/spring_boot_integration.md), a controller method returns the `TryPath` as it is. A `Success` becomes the response body, and a `Failure` becomes an error response: a 500, unless the exception declares a status of its own.
 ~~~
 
 ~~~admonish tip title="You can ship now"

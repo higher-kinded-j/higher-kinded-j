@@ -19,7 +19,7 @@
 
 ## The Scenario
 
-A customer rings to change how many of one item their order holds. The order service keeps orders as nested immutable records, the same ones the Optics chapter uses: an `Order` holds a `Customer` and a list of `LineItem`s, and a `LineItem` holds a SKU, a quantity and a price.
+A customer rings to change how many of one item their order holds. The order service keeps orders as nested immutable records, the same ones the Optics chapter uses. An `Order` holds a `Customer` and a list of `LineItem`s, and a `LineItem` holds a SKU, a quantity and a price.
 
 **The task:** given an order's id, an item's SKU and a new quantity, return the order with that line's quantity changed. The method must:
 
@@ -52,7 +52,7 @@ The same method, with an Effect Path for what can go wrong and Focus paths for w
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/focus/SetQuantityBook.java:with_paths}}
 ```
 
-Each line has one job. `find` gives the order or `NoSuchOrder`. `lineFor(sku)` is a Focus path to the line, and `toEitherPath` turns "no such line" into `NoSuchLine`. `checkQuantity` refuses a quantity below one. `setAll` writes the new quantity through a path, and every other field of the order is carried over untouched.
+Each line has one job. `find` gives the order or `NoSuchOrder`. `lineFor(sku)` is a Focus path to the line, and `toEitherPath` turns "no such line" into `NoSuchLine`. `checkQuantity` refuses a quantity of less than one. `setAll` writes the new quantity through a path, and every other field of the order is carried over untouched.
 
 Here it is for a good change, and for each way it can fail:
 

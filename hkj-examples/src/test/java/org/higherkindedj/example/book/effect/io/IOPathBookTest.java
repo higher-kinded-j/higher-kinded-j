@@ -107,10 +107,12 @@ class IOPathBookTest {
   @Test
   @DisplayName("ioPure refuses null, and a map that returns null fails when the path runs")
   void refusesNull() {
+    // ANCHOR: nulls
     assertThatThrownBy(() -> Path.ioPure((String) null)).isInstanceOf(NullPointerException.class);
 
     IOPath<String> mapped = Path.ioPure("LAMP").map(sku -> (String) null);
 
-    assertThat(mapped.runSafe().isFailure()).isTrue();
+    assertThat(mapped.runSafe().isFailure()).isTrue(); // built without complaint, fails when run
+    // ANCHOR_END: nulls
   }
 }
