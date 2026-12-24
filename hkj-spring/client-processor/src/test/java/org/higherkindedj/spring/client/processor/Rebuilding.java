@@ -158,6 +158,44 @@ final class Rebuilding {
     return both(dir, sources, recompiled, byName, written).changed();
   }
 
+  /**
+   * Compiles {@code sources} beside a processor that writes {@code gone}, then compiles {@code
+   * compiled} against the class files of {@code sources} alone, beside one that writes an empty
+   * record named by each of {@code rounds}, one a round. Returns what the second build did.
+   */
+  static Run withoutTheWriter(
+      Path dir,
+      List<JavaFileObject> sources,
+      List<JavaFileObject> compiled,
+      List<Written> gone,
+      String... rounds)
+      throws IOException {
+    Path first = dir.resolve("first");
+    Run built = clean(first, sources, gone);
+    if (!built.succeeded()) {
+      throw new AssertionError("the first build failed: " + built.diagnostics());
+    }
+    for (Written written : gone) {
+      Files.delete(
+          first.resolve("out").resolve(written.qualifiedName().replace('.', '/') + ".class"));
+    }
+    Path second = dir.resolve("second");
+    return compile(
+        second,
+        second.resolve("out"),
+        writeSources(second.resolve("src"), compiled),
+        List.of(),
+        List.of(first.resolve("out")),
+        IntStream.range(0, rounds.length)
+            .mapToObj(
+                index ->
+                    new Written(
+                        index + 1,
+                        "com.example." + rounds[index],
+                        "package com.example; public record " + rounds[index] + "() {}"))
+            .toList());
+  }
+
   /** Whether a class file's binary name is one of {@code types}, or that of a class nested in. */
   private static boolean ofAny(String binary, Set<String> types) {
     return IntStream.rangeClosed(0, binary.length())
@@ -190,6 +228,8 @@ final class Rebuilding {
     List<String> options =
         List.of(
             "-g",
+            // So a base read from its class file keeps the names a bare binding takes.
+            "-parameters",
             "-d",
             out.toString(),
             "-s",

@@ -47,6 +47,10 @@ import javax.tools.Diagnostic;
  * exception: no later round shows it, so no client waits for it. The client is generated from its
  * name where that is all it reads, and refused where it reads more, as {@link #searched} finds.
  *
+ * <p>A client held only for a type a class file names, as {@link Restating.Refuse} says, is not
+ * searched for here: the processor holds it where it would refuse it, and refuses it in the last
+ * round.
+ *
  * <p>Nothing is written in the last round. There a client still waiting is reported with what never
  * resolved, unless an error ended the rounds early: javac makes the round after one with an error
  * the last, and then the client is not generated for that error, which javac reports.
@@ -195,8 +199,8 @@ final class WaitingClients {
    * </ul>
    *
    * <p>An annotation's own names wait as {@link Copying#decide} decides, and the rest as {@link
-   * Restating#decide} decides: each where source names it, since no later round brings what a class
-   * file names.
+   * Restating#decide} decides: each where source names it, since javac shows in no later round what
+   * a class file names.
    *
    * <p>With it, the types javac hides that the client cannot be generated without, as {@link
    * HiddenTypes} says, which no round shows and so none is waited for: an interface it extends, at
@@ -585,7 +589,7 @@ final class WaitingClients {
             inherited
                 ? Optional.of(new Inherited(written, hides.asElement().toString()))
                 : Optional.empty();
-        // No later round brings one a class file names.
+        // One a class file names is the processor's to refuse, where the client needs it.
         case Restating.Restate _, Restating.Refuse _ -> Optional.empty();
       };
     }
