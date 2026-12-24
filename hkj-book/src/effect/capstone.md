@@ -229,7 +229,7 @@ Four things about those answers:
 ```
 
 ~~~admonish tip title="You can ship now"
-You have a whole service method on one typed railway, with a test for what each outcome has charged, saved and sent. Every line of it came from a page you have read. The rest of the chapter is for when a task sends you there.
+You have a whole service method on one typed railway, with a test for what each outcome has charged, saved and sent. Every line of it came from a page you have read. [Check Your Understanding](self_check.md) asks twelve questions on those pages, and the rest of the chapter is for when a task sends you there.
 ~~~
 
 ~~~admonish question title="Checkpoint: a request with three faults" id="check-capstone-refused"
@@ -270,4 +270,4 @@ Build chains like these yourself in the [Effect API journey](../tutorials/effect
 ---
 
 **Previous:** [VResultPath](path_vresult.md)
-**Next:** [Path Types Overview](path_types.md)
+**Next:** [Check Your Understanding](self_check.md)

@@ -446,7 +446,7 @@ If you want working code immediately, start with the **[Quickstart](quickstart.m
 **Ship**, read in order:
 
 1. **[Quickstart](effect/quickstart.md):** One service method with a typed error, and what it returns
-2. **[The Railway](effect/effect_path_overview.md):** The railway model. Then EitherPath, ValidationPath, ForPath comprehensions, VTaskPath and VResultPath, each its own page, read in order, and a capstone that places an order in one method
+2. **[The Railway](effect/effect_path_overview.md):** The railway model. Then EitherPath, ValidationPath, ForPath comprehensions, VTaskPath and VResultPath, each its own page, read in order, a capstone that places an order in one method, and twelve questions to check what you took from them
 
 **On demand**, when a task calls for it:
 
