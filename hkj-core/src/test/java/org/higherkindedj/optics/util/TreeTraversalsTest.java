@@ -14,9 +14,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 import java.util.stream.IntStream;
 import org.higherkindedj.hkt.Kind;
+import org.higherkindedj.hkt.Monoids;
 import org.higherkindedj.hkt.list.ListKindHelper;
 import org.higherkindedj.hkt.list.ListMonad;
 import org.higherkindedj.hkt.optional.OptionalKind;
@@ -25,6 +27,9 @@ import org.higherkindedj.hkt.optional.OptionalMonad;
 import org.higherkindedj.optics.Fold;
 import org.higherkindedj.optics.Lens;
 import org.higherkindedj.optics.Traversal;
+import org.higherkindedj.optics.indexed.IndexedFold;
+import org.higherkindedj.optics.indexed.IndexedTraversal;
+import org.higherkindedj.optics.indexed.Pair;
 import org.higherkindedj.optics.laws.TraversalLaws;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -63,6 +68,11 @@ class TreeTraversalsTest {
   private static final Traversal<Category, Category> NODES = TreeTraversals.nested(CHILDREN);
   private static final Traversal<List<Row>, Row> ROWS = TreeTraversals.rows(Row::id, Row::parentId);
 
+  private static final IndexedTraversal<Trail<Category>, Category, Category> INDEXED_NODES =
+      TreeTraversals.nestedIndexed(CHILDREN);
+  private static final IndexedTraversal<Trail<Row>, List<Row>, Row> INDEXED_ROWS =
+      TreeTraversals.rowsIndexed(Row::id, Row::parentId);
+
   /** a(b(d, e), c(f)). */
   private static final Category TREE =
       Category.of(
@@ -83,6 +93,48 @@ class TreeTraversalsTest {
       seen.add(a);
       return OptionalKindHelper.OPTIONAL.widen(Optional.of(a));
     };
+  }
+
+  /** Each focus with its depth and its ancestors, as in {@code "d 2 [a, b]"}. */
+  private static <A> List<String> located(List<Pair<Trail<A>, A>> found, Function<A, String> name) {
+    return found.stream()
+        .map(
+            pair ->
+                name.apply(pair.second())
+                    + " "
+                    + pair.first().depth()
+                    + " "
+                    + pair.first().ancestors().stream().map(name).toList())
+        .toList();
+  }
+
+  /** Holds an indexed form with its index dropped to the plain one: foci, effects and rebuild. */
+  private static <S, A> void assertReadsAndWritesAlike(
+      Traversal<S, A> dropped, Traversal<S, A> plain, S source, Function<A, A> f) {
+    assertThat(Traversals.getAll(dropped, source)).isEqualTo(Traversals.getAll(plain, source));
+    assertThat(Traversals.modify(dropped, f, source))
+        .isEqualTo(Traversals.modify(plain, f, source));
+
+    List<A> seen = new ArrayList<>();
+    List<A> plainSeen = new ArrayList<>();
+    assertThat(
+            OptionalKindHelper.OPTIONAL.narrow(
+                dropped.modifyF(recording(seen), source, OptionalMonad.INSTANCE)))
+        .contains(source);
+    plain.modifyF(recording(plainSeen), source, OptionalMonad.INSTANCE);
+    assertThat(seen).isEqualTo(plainSeen);
+  }
+
+  /** The traversal laws, for functions that read the index as well as the focus. */
+  private static <I, S, A> void assertIndexedLaws(
+      IndexedTraversal<I, S, A> traversal, S source, BiFunction<I, A, A> f, BiFunction<I, A, A> g) {
+    TraversalLaws.assertIdentity(traversal.asTraversal(), source);
+    assertThat(
+            IndexedTraversals.imodify(
+                traversal, g, IndexedTraversals.imodify(traversal, f, source)))
+        .isEqualTo(
+            IndexedTraversals.imodify(
+                traversal, (index, a) -> g.apply(index, f.apply(index, a)), source));
   }
 
   @Nested
@@ -272,6 +324,106 @@ class TreeTraversalsTest {
       assertThatNullPointerException()
           .isThrownBy(() -> TreeTraversals.nested(null))
           .withMessage("children must not be null");
+    }
+  }
+
+  @Nested
+  @DisplayName("nestedIndexed")
+  class NestedIndexed {
+
+    @Test
+    @DisplayName("gives each node its depth and its ancestors, parents before children")
+    void givesEachNodeItsTrail() {
+      assertThat(located(IndexedTraversals.toIndexedList(INDEXED_NODES, TREE), Category::name))
+          .containsExactly(
+              "a 0 []", "b 1 [a]", "d 2 [a, b]", "e 2 [a, b]", "c 1 [a]", "f 2 [a, c]");
+    }
+
+    @Test
+    @DisplayName("is nested when its index is dropped")
+    void isNestedWithoutItsIndex() {
+      assertReadsAndWritesAlike(
+          INDEXED_NODES.asTraversal(),
+          NODES,
+          TREE,
+          category -> new Category(category.name() + category.children().size(), List.of()));
+    }
+
+    @Test
+    @DisplayName("gives the ancestors as they were before the modify")
+    void givesTheOriginalAncestors() {
+      Category paths =
+          IndexedTraversals.imodify(
+              INDEXED_NODES,
+              (trail, category) ->
+                  NAME.set(String.join("", names(trail.ancestors())) + category.name(), category),
+              TREE);
+
+      assertThat(names(Traversals.getAll(NODES, paths)))
+          .containsExactly("a", "ab", "abd", "abe", "ac", "acf");
+    }
+
+    @Test
+    @DisplayName("focuses a whole level when filtered by depth")
+    void focusesALevel() {
+      Category result =
+          IndexedTraversals.imodify(
+              INDEXED_NODES.filterIndex(trail -> trail.depth() == 1),
+              (_, category) -> NAME.modify(String::toUpperCase, category),
+              TREE);
+
+      assertThat(names(Traversals.getAll(NODES, result)))
+          .containsExactly("a", "B", "d", "e", "C", "f");
+    }
+
+    @Test
+    @DisplayName("obeys the traversal laws for functions that read the depth")
+    void obeysTheLaws() {
+      assertIndexedLaws(
+          INDEXED_NODES.andThen(NAME.asTraversal()),
+          TREE,
+          (trail, name) -> name + trail.depth(),
+          (trail, name) -> trail.depth() + name);
+    }
+
+    @Test
+    @DisplayName("walks and rebuilds a tree fifty thousand levels deep")
+    void walksADeepTree() {
+      Category chain = Category.leaf("0");
+      for (int level = 1; level < 50_000; level++) {
+        chain = Category.of(String.valueOf(level), chain);
+      }
+
+      Category numbered =
+          IndexedTraversals.imodify(
+              INDEXED_NODES,
+              (trail, category) -> NAME.set(String.valueOf(trail.depth()), category),
+              chain);
+
+      List<Pair<Trail<Category>, Category>> read =
+          IndexedTraversals.toIndexedList(INDEXED_NODES, numbered);
+      assertThat(read).hasSize(50_000);
+      assertThat(read.getFirst().second().name()).isEqualTo("0");
+      assertThat(read.getLast().second().name()).isEqualTo("49999");
+      assertThat(read.getLast().first().ancestors()).hasSize(49_999);
+    }
+
+    @Test
+    @DisplayName("rejects what nested rejects")
+    void rejectsWhatNestedRejects() {
+      IndexedTraversal<Trail<Category>, Category, Category> nulls =
+          TreeTraversals.nestedIndexed(Lens.of(category -> null, (category, kids) -> category));
+      Category holed = new Category("a", Arrays.asList(Category.leaf("b"), null));
+
+      assertThatNullPointerException()
+          .isThrownBy(() -> TreeTraversals.nestedIndexed(null))
+          .withMessage("children must not be null");
+      assertThatNullPointerException()
+          .isThrownBy(() -> IndexedTraversals.getAll(nulls, TREE))
+          .withMessage("children must not return null");
+      assertThatNullPointerException()
+          .isThrownBy(() -> IndexedTraversals.getAll(INDEXED_NODES, holed))
+          .withMessage("children must not contain null");
     }
   }
 
@@ -680,6 +832,137 @@ class TreeTraversalsTest {
   }
 
   @Nested
+  @DisplayName("rowsIndexed")
+  class RowsIndexed {
+
+    private static List<String> locatedRows(Row... rows) {
+      return located(IndexedTraversals.toIndexedList(INDEXED_ROWS, List.of(rows)), Row::label);
+    }
+
+    @Test
+    @DisplayName("gives each row its depth and its ancestors, depth-first")
+    void givesEachRowItsTrail() {
+      assertThat(
+              located(IndexedTraversals.toIndexedList(INDEXED_ROWS, FlatRows.SHUFFLED), Row::label))
+          .containsExactly(
+              "a 0 []", "c 1 [a]", "f 2 [a, c]", "b 1 [a]", "d 2 [a, b]", "e 2 [a, b]");
+    }
+
+    @Test
+    @DisplayName("is rows when its index is dropped, over a forest, a cycle and an empty list")
+    void isRowsWithoutItsIndex() {
+      Function<Row, Row> shout = row -> LABEL.modify(String::toUpperCase, row);
+      List<Row> cycle =
+          List.of(Row.under("q", "p"), Row.under("p", "q"), Row.root("a"), Row.under("p", "r"));
+
+      assertReadsAndWritesAlike(INDEXED_ROWS.asTraversal(), ROWS, FlatRows.SHUFFLED, shout);
+      assertReadsAndWritesAlike(INDEXED_ROWS.asTraversal(), ROWS, cycle, shout);
+      assertReadsAndWritesAlike(INDEXED_ROWS.asTraversal(), ROWS, List.of(), shout);
+    }
+
+    @Test
+    @DisplayName("gives the ancestors as they were, and writes each row back in place")
+    void givesTheOriginalAncestorsAndWritesInPlace() {
+      List<Row> paths =
+          IndexedTraversals.imodify(
+              INDEXED_ROWS.andThen(LABEL.asTraversal()),
+              (trail, label) -> String.join("", ids(trail.ancestors())) + label,
+              FlatRows.SHUFFLED);
+
+      assertThat(paths)
+          .extracting(Row::label)
+          .containsExactly("acf", "abd", "ac", "abe", "a", "ab");
+    }
+
+    @Test
+    @DisplayName("starts at depth zero a row whose parent is not in the list")
+    void startsAnAbsentParentsRowAtZero() {
+      assertThat(locatedRows(Row.under("b", "d"), Row.under("a", "b")))
+          .containsExactly("b 0 []", "d 1 [b]");
+    }
+
+    @Test
+    @DisplayName("starts at depth zero, with no ancestors, a row that no root reaches")
+    void startsAnUnreachedRowAtZero() {
+      assertThat(
+              locatedRows(
+                  Row.under("q", "p"),
+                  Row.under("p", "q"),
+                  Row.under("a", "b"),
+                  Row.root("a"),
+                  Row.under("p", "r")))
+          .containsExactly("a 0 []", "b 1 [a]", "p 0 []", "q 1 [p]", "r 1 [p]");
+      assertThat(locatedRows(Row.under("p", "r"), Row.under("q", "p"), Row.under("p", "q")))
+          .as("a row hanging off the cycle, listed before it")
+          .containsExactly("r 0 []", "p 0 []", "q 1 [p]");
+      assertThat(locatedRows(Row.under("s", "s"), Row.under("s", "t")))
+          .as("a row that is its own parent")
+          .containsExactly("s 0 []", "t 1 [s]");
+    }
+
+    @Test
+    @DisplayName("puts the children of a shared key under the first row to carry it")
+    void putsChildrenUnderTheFirstOfASharedKey() {
+      assertThat(
+              locatedRows(
+                  Row.under("k", "c"),
+                  new Row("k", Optional.empty(), "first"),
+                  new Row("k", Optional.empty(), "second")))
+          .containsExactly("first 0 []", "c 1 [first]", "second 0 []");
+    }
+
+    @Test
+    @DisplayName("obeys the traversal laws for functions that read the depth")
+    void obeysTheLaws() {
+      List<Row> cycle =
+          List.of(Row.under("q", "p"), Row.under("p", "q"), Row.root("a"), Row.under("a", "b"));
+
+      for (List<Row> rows : List.of(FlatRows.SHUFFLED, cycle)) {
+        assertIndexedLaws(
+            INDEXED_ROWS.andThen(LABEL.asTraversal()),
+            rows,
+            (trail, label) -> label + trail.depth(),
+            (trail, label) -> trail.depth() + label);
+      }
+    }
+
+    @Test
+    @DisplayName("walks a chain fifty thousand rows deep")
+    void walksADeepChain() {
+      List<Row> chain =
+          IntStream.range(0, 50_000)
+              .mapToObj(
+                  i -> i == 0 ? Row.root("0") : Row.under(String.valueOf(i - 1), String.valueOf(i)))
+              .toList()
+              .reversed();
+
+      List<Row> numbered =
+          IndexedTraversals.imodify(
+              INDEXED_ROWS, (trail, row) -> LABEL.set("depth " + trail.depth(), row), chain);
+
+      assertThat(numbered).hasSize(50_000);
+      assertThat(numbered.getFirst().label()).isEqualTo("depth 49999");
+      assertThat(numbered.getLast().label()).isEqualTo("depth 0");
+    }
+
+    @Test
+    @DisplayName("rejects what rows rejects")
+    void rejectsWhatRowsRejects() {
+      List<Row> holed = Arrays.asList(Row.root("a"), null);
+
+      assertThatNullPointerException()
+          .isThrownBy(() -> TreeTraversals.<String, Row>rowsIndexed(null, Row::parentId))
+          .withMessage("key must not be null");
+      assertThatNullPointerException()
+          .isThrownBy(() -> TreeTraversals.<String, Row>rowsIndexed(Row::id, null))
+          .withMessage("parentKey must not be null");
+      assertThatNullPointerException()
+          .isThrownBy(() -> IndexedTraversals.getAll(INDEXED_ROWS, holed))
+          .withMessage("rows must not contain null");
+    }
+  }
+
+  @Nested
   @DisplayName("reachable")
   class Reachable {
 
@@ -895,6 +1178,134 @@ class TreeTraversalsTest {
       assertThatNullPointerException()
           .isThrownBy(() -> TreeTraversals.<String>reachable(null))
           .withMessage("children must not be null");
+    }
+  }
+
+  @Nested
+  @DisplayName("reachableIndexed")
+  class ReachableIndexed {
+
+    private static final IndexedFold<Trail<String>, String, String> TYPES =
+        TreeTraversals.reachableIndexed(Function.identity(), Reachable::childrenOf);
+
+    private static IndexedFold<Trail<String>, String, String> over(
+        Map<String, List<String>> edges) {
+      return TreeTraversals.reachableIndexed(type -> edges.getOrDefault(type, List.of()));
+    }
+
+    private static List<String> locatedFrom(
+        String start, IndexedFold<Trail<String>, String, String> fold) {
+      return located(fold.toIndexedList(start), Function.identity());
+    }
+
+    @Test
+    @DisplayName("gives each node its depth and its ancestors, parents first")
+    void givesEachNodeItsTrail() {
+      assertThat(locatedFrom("a", TYPES))
+          .containsExactly(
+              "a 0 []", "b 1 [a]", "d 2 [a, b]", "e 2 [a, b]", "c 1 [a]", "f 2 [a, c]");
+    }
+
+    @Test
+    @DisplayName("is reachable when its index is dropped, in every overload")
+    void isReachableWithoutItsIndex() {
+      Function<String, String> key = Function.identity();
+
+      assertThat(TYPES.asFold().getAll("a")).isEqualTo(Reachable.TYPES.getAll("a"));
+      assertThat(TreeTraversals.reachableIndexed(Reachable::childrenOf).getAll("a"))
+          .isEqualTo(TreeTraversals.reachable(Reachable::childrenOf).getAll("a"));
+      assertThat(TreeTraversals.reachableIndexed(Reachable::childrenOf, 1).getAll("a"))
+          .isEqualTo(TreeTraversals.reachable(Reachable::childrenOf, 1).getAll("a"));
+      assertThat(TreeTraversals.reachableIndexed(key, Reachable::childrenOf, 1).getAll("a"))
+          .isEqualTo(TreeTraversals.reachable(key, Reachable::childrenOf, 1).getAll("a"));
+    }
+
+    @Test
+    @DisplayName("tells nodes apart by key and not by equality")
+    void tellsNodesApartByKey() {
+      IndexedFold<Trail<Row>, Row, Row> fold =
+          TreeTraversals.reachableIndexed(
+              Row::id, row -> List.of(new Row(row.id(), Optional.empty(), "again")));
+
+      assertThat(fold.getAll(Row.root("a"))).containsExactly(Row.root("a"));
+    }
+
+    @Test
+    @DisplayName("ends a walk where the lookup loops back")
+    void endsAWalkAtALoop() {
+      assertThat(locatedFrom("a", over(Map.of("a", List.of("b"), "b", List.of("a", "c")))))
+          .containsExactly("a 0 []", "b 1 [a]", "c 2 [a, b]");
+    }
+
+    @Test
+    @DisplayName("counts depth along the path it takes, where another is shorter")
+    void countsDepthAlongThePathTaken() {
+      assertThat(
+              locatedFrom(
+                  "a", over(Map.of("a", List.of("b", "d"), "b", List.of("c"), "c", List.of("d")))))
+          .containsExactly("a 0 []", "b 1 [a]", "c 2 [a, b]", "d 3 [a, b, c]");
+    }
+
+    @Test
+    @DisplayName("obeys the fold law: folding is folding the list of what it finds")
+    void foldsAsItsListDoes() {
+      BiFunction<Trail<String>, String, String> label = (trail, type) -> trail.depth() + type;
+
+      assertThat(TYPES.<String>ifoldMap(Monoids.string(), label, "a"))
+          .isEqualTo(
+              TYPES.toIndexedList("a").stream()
+                  .map(found -> label.apply(found.first(), found.second()))
+                  .reduce("", String::concat))
+          .isEqualTo("0a1b2d2e1c2f");
+    }
+
+    @Test
+    @DisplayName("stops looking up once a search has its answer, and at the depth limit")
+    void stopsLookingUp() {
+      List<String> lookedUp = new ArrayList<>();
+      Function<String, List<String>> lookup =
+          type -> {
+            lookedUp.add(type);
+            return Reachable.childrenOf(type);
+          };
+      IndexedFold<Trail<String>, String, String> fold = TreeTraversals.reachableIndexed(lookup);
+
+      assertThat(lookedUp).as("before the fold is run").isEmpty();
+      assertThat(fold.findWithIndex((trail, _) -> trail.depth() == 2, "a"))
+          .hasValueSatisfying(found -> assertThat(found.second()).isEqualTo("d"));
+      assertThat(lookedUp).containsExactly("a", "b");
+
+      lookedUp.clear();
+      assertThat(TreeTraversals.reachableIndexed(lookup, 1).length("a")).isEqualTo(3);
+      assertThat(lookedUp).containsExactly("a");
+    }
+
+    @Test
+    @DisplayName("walks a chain a hundred thousand nodes deep")
+    void walksADeepChain() {
+      IndexedFold<Trail<Integer>, Integer, Integer> fold =
+          TreeTraversals.reachableIndexed(n -> n < 99_999 ? List.of(n + 1) : List.of());
+
+      assertThat(fold.findWithIndex((trail, _) -> trail.depth() == 99_999, 0))
+          .hasValueSatisfying(found -> assertThat(found.first().ancestors()).hasSize(99_999));
+    }
+
+    @Test
+    @DisplayName("rejects what reachable rejects")
+    void rejectsWhatReachableRejects() {
+      assertThatNullPointerException()
+          .isThrownBy(
+              () -> TreeTraversals.<String, String>reachableIndexed(null, Reachable::childrenOf))
+          .withMessage("key must not be null");
+      assertThatNullPointerException()
+          .isThrownBy(() -> TreeTraversals.<String>reachableIndexed(null))
+          .withMessage("children must not be null");
+      assertThatIllegalArgumentException()
+          .isThrownBy(() -> TreeTraversals.reachableIndexed(Reachable::childrenOf, -1))
+          .withMessage("maxDepth must not be negative: -1");
+      assertThatNullPointerException()
+          .isThrownBy(() -> over(Map.of("a", Arrays.asList("b", null))).getAll("a"))
+          .withMessage("children must not contain null");
     }
   }
 }

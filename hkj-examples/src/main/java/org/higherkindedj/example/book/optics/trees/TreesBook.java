@@ -8,6 +8,9 @@ import java.util.Map;
 import java.util.Optional;
 import org.higherkindedj.optics.Fold;
 import org.higherkindedj.optics.Traversal;
+import org.higherkindedj.optics.indexed.IndexedTraversal;
+import org.higherkindedj.optics.util.IndexedTraversals;
+import org.higherkindedj.optics.util.Trail;
 import org.higherkindedj.optics.util.Traversals;
 import org.higherkindedj.optics.util.TreeTraversals;
 
@@ -138,5 +141,24 @@ public final class TreesBook {
     // all, garden, home
     // ANCHOR_END: reachable
     return new Reached(everything, oneStep);
+  }
+
+  static List<String> indented(CategoryNode catalogue) {
+    // ANCHOR: indented
+    IndexedTraversal<Trail<CategoryNode>, CategoryNode, CategoryNode> everyNode =
+        TreeTraversals.nestedIndexed(CategoryNodeLenses.children());
+
+    List<String> listing =
+        IndexedTraversals.toIndexedList(everyNode, catalogue).stream()
+            .map(found -> "  ".repeat(found.first().depth()) + found.second().name())
+            .toList();
+    // all
+    //   garden
+    //     tools
+    //     seeds
+    //   home
+    //     lighting
+    // ANCHOR_END: indented
+    return listing;
   }
 }
