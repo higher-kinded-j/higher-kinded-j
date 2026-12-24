@@ -12,6 +12,7 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 import org.higherkindedj.hkt.Unit;
 import org.higherkindedj.hkt.io.internal.IOStep;
+import org.higherkindedj.hkt.util.Callables;
 import org.higherkindedj.hkt.util.validation.Validation;
 
 /**
@@ -115,19 +116,8 @@ public interface IO<A> extends IOKind<A> {
    */
   static <A> IO<A> fromCallable(Callable<A> callable) {
     Objects.requireNonNull(callable, "callable must not be null");
-    return () -> Objects.requireNonNull(callUnchecked(callable), "callable must not return null");
-  }
-
-  @SuppressWarnings("unchecked") // T is erased, preserving the exception for IOPath handlers.
-  private static <A, T extends Throwable> A callUnchecked(Callable<A> callable) throws T {
-    try {
-      return callable.call();
-    } catch (InterruptedException interrupt) {
-      Thread.currentThread().interrupt();
-      throw (T) interrupt;
-    } catch (Exception failure) {
-      throw (T) failure;
-    }
+    return () ->
+        Objects.requireNonNull(Callables.callUnchecked(callable), "callable must not return null");
   }
 
   /**
