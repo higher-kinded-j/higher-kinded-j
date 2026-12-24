@@ -5,6 +5,7 @@ package org.higherkindedj.example.book.effect.trypath;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.higherkindedj.example.book.effect.trypath.TryPathBook.LIST_PRICE;
+import static org.higherkindedj.example.book.effect.trypath.TryPathBook.describe;
 import static org.higherkindedj.example.book.effect.trypath.TryPathBook.feed;
 import static org.higherkindedj.example.book.effect.trypath.TryPathBook.priceOf;
 
@@ -103,6 +104,18 @@ class TryPathBookTest {
   @DisplayName("Path.success refuses null")
   void refusesANullSuccess() {
     assertThatThrownBy(() -> Path.success((String) null)).isInstanceOf(NullPointerException.class);
+  }
+
+  @Test
+  @DisplayName("describe names the exception, before and after mapException")
+  void describesTheFailure() {
+    assertThat(describe(priceOf(feed(), "LAMP"))).isEqualTo("price 40.00");
+    assertThat(describe(priceOf(feed(), "DESK")))
+        .isEqualTo("no price: ArrayIndexOutOfBoundsException");
+    assertThat(describe(priceOf(feed(), "RUG"))).isEqualTo("no price: NumberFormatException");
+    assertThat(describe(priceOf(feed(), "CHAIR"))).isEqualTo("no price: IOException");
+    assertThat(describe(priceOf(feed(), "RUG").mapException(IllegalStateException::new)))
+        .isEqualTo("no price: IllegalStateException");
   }
 
   private static Throwable failureOf(TryPath<?> path) {

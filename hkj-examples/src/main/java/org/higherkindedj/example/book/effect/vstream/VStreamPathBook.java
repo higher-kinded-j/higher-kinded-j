@@ -145,12 +145,24 @@ public final class VStreamPathBook {
         Path.vstreamOf(1, 2, 3).via(n -> Path.vstreamOf(n, n * 10)).toList().unsafeRun();
     // [1, 10, 2, 20, 3, 30]
 
+    // then runs the next stream once for each element, and takes nothing from the element
+    List<String> afterEach =
+        Path.vstreamOf(1, 2).then(() -> Path.vstreamOf("a", "b")).toList().unsafeRun();
+    // [a, b, a, b]
+
+    // peek watches each element go by
+    List<Integer> seen = new ArrayList<>();
+    List<Integer> watched = Path.vstreamOf(1, 2, 3).peek(seen::add).toList().unsafeRun();
+    // [1, 2, 3]
+
     // zipWith pairs elements by position, and stops at the shorter stream
     List<String> zipped = skus.zipWith(numbers, (sku, n) -> sku + " x" + n).toList().unsafeRun();
     // [LAMP x1, DESK x2, RUG x3]
     // ANCHOR_END: core
     System.out.println(tags);
     System.out.println(expanded);
+    System.out.println(afterEach);
+    System.out.println(watched);
     System.out.println(zipped);
 
     // ANCHOR: stream_ops
@@ -206,6 +218,7 @@ public final class VStreamPathBook {
     rest.add(empty.toList().unsafeRun());
     rest.add(randoms.take(1).toList().unsafeRun().size());
     rest.add(wrapped.toList().unsafeRun());
+    rest.add(seen);
     System.out.println(rest);
   }
 }

@@ -72,6 +72,20 @@ class VStreamPathBookTest {
   }
 
   @Test
+  @DisplayName("a terminal operation's VTaskPath takes further steps")
+  void chainsAfterATerminalOperation() {
+    String summary =
+        Path.vstreamRange(1, 1001)
+            .filter(n -> n % 7 == 0)
+            .take(10)
+            .toList()
+            .map(list -> "Found " + list.size() + " multiples of 7")
+            .unsafeRun();
+
+    assertThat(summary).isEqualTo("Found 10 multiples of 7");
+  }
+
+  @Test
   @DisplayName("a stream holds no null: vstreamPure refuses one, and a null from map fails the run")
   void holdsNoNull() {
     assertThatThrownBy(() -> Path.vstreamPure((String) null))

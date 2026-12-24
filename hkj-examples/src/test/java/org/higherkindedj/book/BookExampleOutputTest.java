@@ -160,7 +160,7 @@ class BookExampleOutputTest {
           Map.entry("MaybePathBook", 12),
           Map.entry("SetQuantityBook", 4),
           Map.entry("TryPathBook", 8),
-          Map.entry("VStreamPathBook", 11),
+          Map.entry("VStreamPathBook", 13),
           Map.entry("EncodingBook", 2),
           Map.entry("FoldableBook", 10),
           Map.entry("ForBook", 11),

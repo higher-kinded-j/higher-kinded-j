@@ -100,7 +100,7 @@ class CompositionBookTest {
     // ANCHOR: at_once
     CountDownLatch rateAsked = new CountDownLatch(1);
     CountDownLatch courierAsked = new CountDownLatch(1);
-    // Each service waits until the other has been asked, so one after another would never finish
+    // Each service waits until the other has been asked, so one after another could not pass
     Rates rates =
         () -> {
           rateAsked.countDown();
@@ -138,7 +138,7 @@ class CompositionBookTest {
         };
     Courier slow =
         order -> {
-          await(failed); // answers only after the other has failed
+          await(failed); // answers only once the other is on its way to failing
           return new BigDecimal("3.50");
         };
 

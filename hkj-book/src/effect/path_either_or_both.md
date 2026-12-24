@@ -10,7 +10,7 @@ _A chain of steps that can succeed, refuse, or succeed with warnings._
 | **Holds** | an `EitherOrBoth<L, A>`: a `Right` with the value, a `Left` with what stopped it, or a `Both` with the value and its warnings |
 | **Replaces** | a result object with a `List<String> warnings` field, and the logging that loses a warning nobody returned |
 | **Fails with** | a `Left`, which skips the later steps; a `Both` is a success, and its warnings travel on |
-| **Runs when** | at once, on the thread that builds the chain: see [When Does It Run, and Where?](path_types.md#when-does-it-run) |
+| **Runs when** | at once, on the thread that builds the chain, as the eager Paths in [When Does It Run, and Where?](path_types.md#when-does-it-run) do |
 | **Type page** | [EitherOrBoth](../monads/either_or_both_monad.md) |
 | **Choose it when** | the work can finish and still have something to tell the caller. For errors alone, with no partial value, choose [ValidationPath](path_validation.md); [Path Types Overview](path_types.md) compares the rest |
 ~~~
@@ -35,6 +35,8 @@ The order service checks each line of an order against stock. Most lines are sen
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/EitherOrBothPathBook.java:stocked}}
 ```
 
+Here is one line of each kind:
+
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/EitherOrBothPathBook.java:outcomes}}
 ```
@@ -46,7 +48,7 @@ The `Both` is a success: `map`, `via` and `getOrElse` see its value, and `warnin
 ```
 
 ~~~admonish tip title="At the Spring boundary"
-With the [Spring Boot starter](../spring/spring_boot_integration.md), a controller method returns the `EitherOrBothPath` as it is. A `Right` becomes a 200 with the value as its body. A `Both` becomes the same 200, with its warnings in the `X-Hkj-Warnings` response header. A `Left` becomes an error response whose status is chosen [as for an `EitherPath`](../spring/spring_boot_integration.md#error-type-http-status-mapping).
+With the [Spring Boot starter](../spring/spring_boot_integration.md), a controller method returns the `EitherOrBothPath` as it is. A `Right` becomes a 200 with the value as its body. A `Both` becomes the same 200, with its warnings in the `X-Hkj-Warnings` response header. A `Left` becomes an error response whose status is chosen by the starter's [error type to HTTP status mapping](../spring/spring_boot_integration.md#error-type-http-status-mapping).
 ~~~
 
 ~~~admonish tip title="You can ship now"
@@ -63,18 +65,28 @@ With the [Spring Boot starter](../spring/spring_boot_integration.md), a controll
 | `EitherOrBoth.accumulate()` | the same for any number of fields | [Open-arity assembly](#open-arity-assembly-eitherorbothaccumulate) |
 | `recover`, `recoverWith`, `orElse`, `mapErrorWith` | replace a `Left`, or change the warning type | [Recovery](#recovery) |
 | `toEitherPathDroppingWarnings` and the other conversions | leave for another Path | [Conversions](#conversions) |
+| `run`, `getOrElse`, `warnings` | take the value out, and what came with it | [In use](#in-use) |
 
 ### When another Path fits better {#when-to-use-it}
 
 | Need | Use |
 |------|-----|
-| Success that may carry non-fatal warnings | **`EitherOrBothPath`** |
 | Every error, and no partial value | [ValidationPath](path_validation.md) |
 | Success or one failure, stopping at the first | [EitherPath](path_either.md) |
 
 ## Creation
 
-The `rightNel`, `leftNel` and `bothNel` factories keep warnings in a `NonEmptyList`, so the common case needs no `Semigroup` argument:
+The page's code needs these imports from the library:
+
+<!-- verify -->
+```java
+import org.higherkindedj.hkt.effect.EitherOrBothPath;
+import org.higherkindedj.hkt.effect.Path;
+import org.higherkindedj.hkt.eitherorboth.EitherOrBoth;
+import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
+```
+
+The `rightNel`, `leftNel` and `bothNel` factories keep warnings in a [`NonEmptyList`](../monads/nonemptylist_monad.md), so the common case needs no `Semigroup`, the rule for joining two warnings:
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/EitherOrBothPathBook.java:create}}
@@ -167,7 +179,7 @@ To change the warning type, use `mapErrorWith(mapper, newSemigroup)`, which take
 
 ## The fine print {#the-fine-print}
 
-- **A warning is dropped only where you say so.** Each conversion's name says what it does with warnings; none drops them without saying.
+- **Only the two `toEitherPath` conversions say in their names what happens to warnings.** `toValidationPath`, `toMaybePath`, `toOptionalPath` and `toTryPath` keep a `Both`'s value and drop its warnings, as the [Conversions](#conversions) table lists.
 - **`via` after a `Left` does not run its step**, so a warning that step would have given is never made. Where every warning matters, join the results with `zipWithAccum`.
 - **The warning type needs a `Semigroup`**, which says how two warnings become one. The `Nel` factories use a `NonEmptyList`'s; [NonEmptyList](../monads/nonemptylist_monad.md) is its page.
 

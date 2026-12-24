@@ -6,11 +6,13 @@
 >
 > — John Tukey, *Exploratory Data Analysis*
 
+The picture here is one method, drawn twice. Side by side, the two versions show what the first one hides: the single line of business logic.
+
 ~~~admonish info title="What You'll Learn"
-- How an Effect Path and a Focus path combine in one method
-- The same method written by hand, to compare line for line
-- When to use `focus()` inside a chain, and when `toEitherPath()` to start one
-- How to write a change back through a path, without rebuilding the records by hand
+- Combine an Effect Path and a Focus path in one method
+- Compare it line for line with the version written by hand
+- Choose `focus()` inside a chain, or `toEitherPath()` to start one
+- Write a change back through a path, without rebuilding the records by hand
 ~~~
 
 ~~~admonish example title="See Example Code"
@@ -71,10 +73,10 @@ As a rule of thumb: use optics for *where* the data lives, and an effect for *wh
 ## What Happened
 
 <pre class="hkj-railway-diagram" role="img" aria-label="The four steps of setQuantity. On the success track: find, the line, the check, then setAll, ending in an Order. Each of the first three can move to the failure track: NoSuchOrder, NoSuchLine, BadQuantity.">
-<span class="hkj-rail-ok">find ═══ line ═══ check ═══ setAll ══▶</span>
-<span class="hkj-rail-err">  ╲        ╲        ╲</span>
-<span class="hkj-rail-err">   ────────────────────────────────▶</span>
-<span class="hkj-rail-err">   NoSuchOrder  NoSuchLine  BadQuantity</span>
+<span class="hkj-rail-ok"><b>Right</b> find ══ line ══ check ══ setAll ═▶</span>
+<span class="hkj-rail-err">         ╲       ╲        ╲</span>
+<span class="hkj-rail-err"><b>Left</b>  ────────────────────────────▶</span>
+<span class="hkj-rail-err">  NoSuchOrder NoSuchLine BadQuantity</span>
 </pre>
 
 | Step | Operator | What happens |

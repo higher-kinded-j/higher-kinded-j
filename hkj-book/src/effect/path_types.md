@@ -40,7 +40,7 @@ Find the job in the first column. Each Path's own page opens with a card that sa
 | A program to run more than one way: live, under test, as a dry run | [`FreePath`](path_free.md) | The program is data, and an interpreter runs it |
 | Independent steps to list, batch or run at once | [`FreeApPath`](path_freeap.md) | Every step is known before any runs |
 | Your library's own effect, named in its users' signatures | [A `@PathSource` Path](path_source.md) | A generated class with one type parameter |
-| Any monad, with no build step | [`GenericPath`](path_source.md#genericpath) | Wraps any `Kind` that has a `Monad`; needed for `ForPath` and `Path.from` |
+| Any monad, with no build step | [`GenericPath`](path_source.md#genericpath) | Wraps a value of any type that has a `Monad` instance; needed for `ForPath` and `Path.from` |
 | A method that must hand a Java `Optional` on | [`OptionalPath`](path_maybe.md#optionalpath) | `run()` gives the `Optional` back |
 | A future another API has already started | [`CompletableFuturePath`](../monads/cf_monad.md#on-a-completablefuturepath) | Recovery and timeouts on a future already running |
 | A value to compute once, only if it is needed | [`LazyPath`](../monads/lazy_monad.md#on-a-lazypath) | Cached on first use |
@@ -53,7 +53,7 @@ Find the job in the first column. Each Path's own page opens with a card that sa
 | Recursion too deep for the stack | [`TrampolinePath`](../monads/trampoline_monad.md) | Stack-safe at any depth |
 | A plain value, where generic code or a test wants a Path | [`IdPath`](../monads/identity.md) | Always succeeds |
 
-The rows from `OptionalPath` down are taught on the page of the type they wrap, since most code meets them there.
+The rows from `CompletableFuturePath` down are taught on the page of the type they wrap, since most code meets them there.
 
 For the everyday Paths, the same choice as a tree:
 
@@ -84,7 +84,7 @@ For the everyday Paths, the same choice as a tree:
                                  VResultPath  EitherPath
 ```
 
-*The tree covers seven everyday Path types. [`IOPath`](path_io.md) and [`VTaskPath`](path_vtask.md) are the choice for work that should wait to be run.*
+*The tree covers the everyday Paths that hold a result. [`IOPath`](path_io.md) and [`VTaskPath`](path_vtask.md) are the choice for work that should wait to be run.*
 
 ---
 

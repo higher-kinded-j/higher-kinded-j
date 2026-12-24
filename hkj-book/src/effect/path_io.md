@@ -39,7 +39,7 @@ an `IOPath` is just a description: a plan you haven't committed to yet.
 
 ## In use: a payment written to the ledger {#in-use}
 
-Once an order is paid for, the order service writes a line to its ledger of payments. The write opens a writer, adds the line and closes the writer, and it should happen at the end of the request, not where the method is called:
+Once an order is paid for, the order service writes a line to its ledger of payments. The write opens a writer, adds the line and closes the writer, and it must not happen if a later step of the request fails. So the method only describes the write, and the caller runs it once everything else has succeeded:
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/io/IOPathBook.java:record}}
@@ -87,6 +87,16 @@ With the [Spring Boot starter](../spring/spring_boot_integration.md), a controll
 
 ## Creation {#creation}
 
+The page's code needs these imports from the library:
+
+<!-- verify -->
+```java
+import org.higherkindedj.hkt.effect.IOPath;
+import org.higherkindedj.hkt.effect.Path;
+import org.higherkindedj.hkt.Unit;
+import org.higherkindedj.hkt.io.IO;
+```
+
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/io/IOPathBook.java:creation}}
 ```
@@ -105,8 +115,8 @@ Use `Path.ioCallable` for a call that can throw a checked exception. Each run ca
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/io/IOPathBook.java:execution}}
 ```
 
-The naming is deliberate. `unsafeRun` warns you: referential transparency
-ends here. Side effects are about to happen. Call it at the boundaries of
+The naming is deliberate. `unsafeRun` warns you: from here the work is done,
+and cannot be undone. Call it at the boundaries of
 your system (in your `main` method, your HTTP handler, your message consumer),
 not scattered throughout your business logic.
 
@@ -130,23 +140,21 @@ not scattered throughout your business logic.
 {{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/io/IOPathBookTest.java:released}}
 ```
 
+The three arguments to `bracket` are a `Supplier`, a `Function` and a `Consumer`.
+If acquiring, using or releasing a resource throws a checked exception, catch it
+inside the lambda and rethrow it unchecked. For example, wrap an `IOException`
+in an `UncheckedIOException`. `bracketIO` and `withResourceIO` take a use function that
+returns an `IOPath`, for when the body is itself an effect. When a release or `close()`
+throws, [The bracket Pattern](advanced_topics.md#the-bracket-pattern) says which exception
+is reported.
+
 ### withResource
+
+For an `AutoCloseable`, `withResource` closes it for you:
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/io/IOPathBook.java:with_resource}}
 ```
-
-`bracket`, `bracketIO`, `withResource` and `withResourceIO` take a `Callable`
-to acquire the resource. A failure to open it reaches `runSafe()` as the
-original exception. Open one resource per acquire and put any work that
-can fail after the open in the use function.
-
-`bracketIO` and `withResourceIO` take a use function that returns an `IOPath`.
-Use `Path.ioCallable` for a checked call there. A custom release in `bracket`
-or `bracketIO` takes a `Consumer`. To release a resource with a checked
-`IOException`, for example, wrap it in an `UncheckedIOException`.
-[The bracket Pattern](advanced_topics.md#the-bracket-pattern) explains which
-exception is reported when release fails.
 
 ## Parallel Execution
 
@@ -175,16 +183,14 @@ IOPath<String> resilient = Path.io(() -> callFlakyService())
 - **An `IOPath` always gives a value.** `Path.ioPure(null)` throws at the call, and a supplier or `map` function that returns null fails the path when it runs, naming that function. A step with nothing to return is `Path.ioRunnable`, which gives `Unit`. [A Task Always Gives a Value](../monads/vtask_monad.md#a-task-always-gives-a-value) sets out the rule every lazy type follows.
 - **A checked exception passes through as it was thrown.** On its own, `IO.fromCallable` passes the original exception through without a wrapper. The unsafe runner does not declare it, so use `runSafe()` to capture it in a `Try` or `handleError` to supply a fallback.
 - **A resilience or parallel step wraps a checked exception.** `withCircuitBreaker`, `withTimeout`, `parZipWith` and `race` wrap it in `VTaskExecutionException`. A retry after one of these steps must match the cause, for example `retryIf(e -> e.getCause() instanceof IOException)`. If `withRetry` itself declines to retry a checked exception, `handleError` receives a `RuntimeException` with that exception as its cause.
-A test holds the first of those rules:
+
+A test holds the null rule:
 
 ```java
 {{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/io/IOPathBookTest.java:nulls}}
 ```
 
-~~~admonish tip title="A computation that throws"
-`Path.vtask` takes a `Callable`, so a throwing computation goes in as it stands:
-`Path.vtask(() -> Files.readString(path))`. See [VTaskPath](path_vtask.md).
-~~~
+- **A release that throws is reported as try-with-resources reports it.** When the use has failed too, `bracket` throws the use's exception, with the release's suppressed onto it. After a successful use, the release's exception fails the path on its own.
 
 ### Guards, timeouts and interrupts {#guards-timeouts-and-interrupts}
 

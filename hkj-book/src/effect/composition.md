@@ -95,11 +95,11 @@ The same total can be written with `via`. It gives the same answer, and it misle
 The choice is not only one of style. `zipWith` takes a Path as its argument, and Java builds an argument before it makes the call.
 
 ~~~admonish question title="Checkpoint: is the card charged?" id="check-composition-zip-charges"
-`find(orders, id).zipWith(charge(gateway, order), (found, receipt) -> receipt)` is called with an id that no order has. `find` and `charge` each return an `EitherPath`. What does `run()` give, and has the card been charged?
+`find(orders, id).zipWith(charge(gateway, order), (found, receipt) -> receipt)` is called with an id that no order has, where `order` is an order the caller already holds. `find` and `charge` each return an `EitherPath`. What does `run()` give, and has the card been charged?
 ~~~
 
 ~~~admonish success title="Answer and why" collapsible=true id="check-composition-zip-charges-answer"
-**`NotFound`, and yes, once.** `charge(gateway, order)` is an argument, so it ran before `zipWith` was called, and an `EitherPath` is eager: building it charged the card. `zipWith` then kept the first failure. Where a step must not run after a failure, it depends on that step, and the join is `via`. `CompositionBookTest` holds both. Where this lives: [The Difference Matters](#the-difference-matters).
+**`NotFound`, and yes, once.** `charge(gateway, order)` is an argument, so it ran before `zipWith` was called, and an `EitherPath` is eager: building it charged the card. `zipWith` then kept the first failure. `CompositionBookTest` holds both this and the `via` form, which charges nothing. Where this lives: [The Difference Matters](#the-difference-matters).
 
 ```java
 {{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/composition/CompositionBookTest.java:zip_runs_both}}
@@ -110,11 +110,13 @@ The choice is not only one of style. `zipWith` takes a Path as its argument, and
 ```
 ~~~
 
+So both sides of a `zipWith` have run before it is called, whatever the first one gave. A step that must not run after a failure depends on that step, and takes `via`.
+
 ### Variants
 
 `zipWith` joins two results and `zipWith3` three. Three is where the Path types stop. Beyond that, reach for [`ForPath`](forpath_comprehension.md), which carries up to twelve values, or [`Path.accumulate()`](../monads/validated_assembly.md) when the values are independent and every error matters.
 
-## Parallel Composition
+## Parallel Composition {#parallel-composition}
 
 > *"The machine didn't think about one thing at a time. It thought about
 > many things, all at once, in parallel streams that only converged when
@@ -122,7 +124,7 @@ The choice is not only one of style. `zipWith` takes a Path as its argument, and
 >
 > — Neal Stephenson, *Cryptonomicon*
 
-`zipWith` says two steps are independent, and on an `IOPath` it still runs them one after the other. When the steps are calls to other services, running them at the same time takes as long as the slower one, not as long as both.
+`zipWith` says two steps are independent, and on an `IOPath` it still runs them one after the other. When the steps are calls to other services, running them at the same time takes as long as the slower one, not as long as both. The two meet only where the function joins their results.
 
 ### Expressing Parallelism with parZipWith
 
@@ -132,7 +134,7 @@ The choice is not only one of style. `zipWith` takes a Path as its argument, and
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/composition/CompositionBook.java:par_two}}
 ```
 
-A test holds that the calls overlap. Each service waits until the other has been asked, so the test could never finish if one ran after the other:
+A test holds that the calls overlap. Each service waits until the other has been asked, so the test could not pass if one ran after the other:
 
 ```java
 {{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/composition/CompositionBookTest.java:at_once}}
@@ -177,31 +179,22 @@ Here are all four, run:
 In the last line the first courier cannot be reached, and the race still has an answer.
 
 ~~~admonish question title="Checkpoint: one side of a race fails first" id="check-composition-race-failure"
-Two couriers are raced. The first throws at once. The second answers a moment later with 3.50. What does `unsafeRun()` give?
+To give a slow courier a time limit, a path that throws after a delay is raced against its quote. The timer throws first, and the courier answers later with 3.50. What does `unsafeRun()` give?
 ~~~
 
 ~~~admonish success title="Answer and why" collapsible=true id="check-composition-race-failure-answer"
-**3.50.** A race is for the first *success*: a failure leaves the race to the other side, and the race fails only when both have. So a path that throws after a delay sets no time limit on the other; use `withTimeout` for that. `CompositionBookTest` holds it, with a second courier that answers only after the first has failed. Where this lives: [Racing Computations](#racing-computations).
+**3.50, whenever it arrives.** A race is for the first *success*: a failure leaves the race to the other side, and the race fails only when both have. So the timer limits nothing; `withTimeout` is the time limit. `CompositionBookTest` holds it, with a second courier that answers only once the first is failing. Where this lives: [Racing Computations](#racing-computations).
 
 ```java
 {{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/composition/CompositionBookTest.java:race_failure}}
 ```
 ~~~
 
-[race: First to Succeed](advanced_topics.md#race-first-to-succeed) has the detail.
+[race: First to Succeed](advanced_topics.md#race-first-to-succeed) has the detail. For more than two competitors, with `PathOps.raceIO`, and for `CompletableFuturePath`, see [Parallel Execution](advanced_topics.md#parallel-execution).
 
 ### Sequential vs Parallel: The Decision
 
-| Scenario | Use |
-|----------|-----|
-| B needs A's result | `via` (sequential) |
-| A and B independent, need both | `parZipWith` |
-| 3-4 independent operations | `parZip3`, `parZip4` |
-| List of independent operations | `parSequenceIO` |
-| Want the first success of alternatives | `race` |
-
-A forked step sees no plain `ThreadLocal` unless it is
-[registered](../monads/context_scoped.md#a-thread-local-of-your-own). In `parZipWith`, `parZip3`, `parZip4`
+[Find your pattern](#summary) says which of these fits. In `parZipWith`, `parZip3`, `parZip4`
 and `parSequenceIO`, the first failure interrupts the others partway through and
 stops any not yet started; in a race, a failure leaves the race to the others. When in doubt, prefer
 sequential; parallelise when profiling shows it matters.

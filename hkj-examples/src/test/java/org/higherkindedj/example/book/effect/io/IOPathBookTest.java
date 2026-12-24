@@ -59,6 +59,21 @@ class IOPathBookTest {
   }
 
   @Test
+  @DisplayName("zipWith joins two results when the path runs")
+  void joinsTwoResults() {
+    Ledger ledger = new Ledger();
+    recordPayment(ledger, receipt()).unsafeRun();
+
+    String summary =
+        Path.io(() -> ledger.lines().size())
+            .zipWith(
+                Path.ioCallable(ledger::lastLine), (lines, line) -> lines + " lines, last: " + line)
+            .unsafeRun();
+
+    assertThat(summary).isEqualTo("1 lines, last: 00000000-0000-0000-0000-000000000001 paid 40.00");
+  }
+
+  @Test
   @DisplayName("toTryPath runs the work at once")
   void runsAtOnceOnTheWayToATryPath() {
     Ledger ledger = new Ledger();

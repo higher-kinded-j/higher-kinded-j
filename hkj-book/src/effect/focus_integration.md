@@ -12,7 +12,7 @@ The Focus DSL and Effect Paths inhabit different worlds. One navigates the struc
 
 But like the subtle knife, the bridge API lets you cut cleanly between them.
 
-When you hold structured data and need the railway semantics of effects, the `toXxxPath` methods open a window from optics into effects. When you're deep in an effect pipeline and need to navigate the contained structure, `focus()` opens a window back. The passage is seamless. The types guide you. Each world remains itself, but now they connect.
+When you hold structured data and need the railway semantics of effects, the `toXxxPath` methods open a window from optics into effects. When you're deep in an effect pipeline and need to navigate the contained structure, `focus()` opens a window back. The passage is one call. The types guide you. Each world remains itself, but now they connect.
 
 ~~~admonish info title="In this section"
 These two pages show how the Effect Path API and the [Optics chapter](../optics/ch_intro.md) meet:
@@ -30,15 +30,11 @@ These two pages show how the Effect Path API and the [Optics chapter](../optics/
 - Choose which of the two to start from
 ~~~
 
-~~~admonish title="Hands On Practice"
-[Tutorial14_FocusEffectBridge.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/test/java/org/higherkindedj/tutorial/optics/Tutorial14_FocusEffectBridge.java)
-~~~
-
 ~~~admonish example title="See Example Code"
 **The code on this page is [FocusEffectBook.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/book/effect/focus/FocusEffectBook.java) and its [FocusEffectBookTest.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/test/java/org/higherkindedj/example/book/effect/focus/FocusEffectBookTest.java)** - the page includes them directly, so they are compiled and tested with the library.
 ~~~
 
-The examples use two Focus paths into an order: one to a field that is always there, and one to a line that may not be.
+The examples use two Focus paths into an order: one to a field that is always there (a `FocusPath`), and one to a line that may not be (an `AffinePath`).
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/focus/FocusEffectBook.java:paths}}
@@ -52,7 +48,7 @@ When you hold the order and want a chain that can fail, a Focus path's `toXxxPat
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/focus/FocusEffectBook.java:to_effect}}
 ```
 
-`toMaybePath` takes absence as it is. `toEitherPath` asks for the error that names it. The Optics chapter lists every bridge method on `FocusPath`, `AffinePath` and `TraversalPath`, and [what a null focus becomes](../optics/focus_effects.md#a-focus-that-may-be-null) on each.
+`toMaybePath` takes absence as it is. `toEitherPath` asks for the error that names it. The Optics chapter lists [every bridge method](../optics/focus_effects.md#direction-1-focus-path-to-effect-path) on `FocusPath`, `AffinePath` and `TraversalPath`, and [what a null focus becomes](../optics/focus_effects.md#a-focus-that-may-be-null) on each.
 
 ## Direction 2: Effects → Optics
 
@@ -107,13 +103,10 @@ A Focus path composed ahead of time does the same in one step, as `EMAIL` does a
 
 ## When to Use Which
 
-| Scenario | Approach |
+| You have | Use |
 |----------|----------|
-| Have data, need effect pipeline | `path.toXxxPath(source)` |
-| In effect, need to navigate | `effectPath.focus(opticPath)` |
-| Simple extraction | `focusPath.get(source)` |
-| Chained effect operations | `effectPath.via(f)` |
-| Transform without effect change | `effectPath.map(f)` |
+| A value in your hand, and a chain that can fail to start | `path.toXxxPath(source)` |
+| A value inside an effect a call returned, and a field of it to reach | `effectPath.focus(opticPath)` |
 
 ## Composing Both Directions
 

@@ -173,7 +173,7 @@ public final class MaybePathBook {
     // Optional[Ada]
     String orGuest = absent.map(o -> o.customer().name()).getOrElse("guest");
 
-    // Cross to a MaybePath for filter, orElse and toEitherPath
+    // Cross to a MaybePath for orElse, recover and mapError
     MaybePath<Order> crossed = stored.toMaybePath();
     // ANCHOR_END: optional
     System.out.println(name);

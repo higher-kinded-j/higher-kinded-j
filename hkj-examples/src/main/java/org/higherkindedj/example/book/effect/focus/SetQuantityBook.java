@@ -8,7 +8,6 @@ import static org.higherkindedj.example.book.effect.focus.FocusEffectBook.find;
 import static org.higherkindedj.example.book.effect.focus.FocusEffectBook.lineFor;
 import static org.higherkindedj.example.book.effect.focus.FocusEffectBook.orders;
 
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -24,7 +23,7 @@ import org.higherkindedj.optics.focus.TraversalPath;
 
 /**
  * The code the worked example of effects and optics shows: one change to a stored order, written by
- * hand and then with an Effect Path and a Focus path. {@code SetQuantityBookTest} holds that the
+ * hand and then with an Effect Path and a Focus path. {@code FocusEffectBookTest} holds that the
  * two agree, and the book's output gate runs {@link #main} against the comments in the regions.
  */
 public final class SetQuantityBook {
@@ -43,35 +42,30 @@ public final class SetQuantityBook {
     Order order = found.get();
 
     // 2. Find the line
-    LineItem line = null;
-    for (LineItem candidate : order.lines()) {
-      if (candidate.sku().equals(sku)) {
-        line = candidate;
-        break;
-      }
-    }
-    if (line == null) {
-      return Either.left(EditError.noSuchLine(id, sku));
+    boolean held = order.lines().stream().anyMatch(line -> line.sku().equals(sku));
+    if (!held) {
+      return Either.left(new EditError.NoSuchLine(id, sku));
     }
 
     // 3. Check the new quantity
     if (quantity < 1) {
-      return Either.left(EditError.badQuantity(quantity));
+      return Either.left(new EditError.BadQuantity(quantity));
     }
 
     // 4. Build the order again, with one number changed
-    List<LineItem> lines = new ArrayList<>();
-    for (LineItem existing : order.lines()) {
-      lines.add(
-          existing.sku().equals(sku)
-              ? new LineItem(existing.sku(), quantity, existing.price())
-              : existing);
-    }
+    List<LineItem> lines =
+        order.lines().stream()
+            .map(
+                line ->
+                    line.sku().equals(sku)
+                        ? new LineItem(line.sku(), quantity, line.price())
+                        : line)
+            .toList();
     return Either.right(
         new Order(
             order.id(),
             order.customer(),
-            List.copyOf(lines),
+            lines,
             order.placedAt(),
             order.currency(),
             order.status()));

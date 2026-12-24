@@ -8,7 +8,7 @@ _A chain of steps that may find nothing, where nothing needs no reason._
 | | |
 |---|---|
 | **Holds** | a `Maybe<A>`: a `Just` with the value, or `Nothing` |
-| **Replaces** | a chain of null checks, and an `Optional` passed from `map` to `flatMap` |
+| **Replaces** | a chain of null checks, and an `Optional` unwrapped by hand to join a chain with typed errors |
 | **Fails with** | `Nothing`, which carries no reason; the steps after it are skipped |
 | **Runs when** | at once, on the thread that builds the chain: see [When Does It Run, and Where?](path_types.md#when-does-it-run) |
 | **Type page** | [Maybe](../monads/maybe_monad.md) |
@@ -35,7 +35,7 @@ A screen in the order service shows how many of one item an order holds. The ord
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/maybe/MaybePathBook.java:quantity}}
 ```
 
-The repository's `findById` gives an `Optional<Order>`, as a Spring Data repository does, and `Path.maybe` wraps it. `via` runs the search for the line, which may itself find nothing. `map` reads the quantity. There is no null check and no `isPresent()`: a step that finds nothing ends the chain, and the steps after it are skipped.
+The repository's `findById` gives an `Optional<Order>`, as a Spring Data repository does, and `Path.maybe` wraps it. `via` runs the search for the line, which may itself find nothing. `map` reads the quantity. A step that finds nothing ends the chain, and the steps after it are skipped, as in an `Optional` chain.
 
 Here is the question asked of an order that holds two lamps, for an item it does not hold, and for an order that does not exist:
 
@@ -54,6 +54,10 @@ The last two answers are the same `Nothing`. That is the point of this Path, and
 ```java
 {{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/maybe/MaybePathBookTest.java:eager}}
 ```
+
+~~~admonish tip title="Plain Java wins here"
+For one lookup that ends where it starts, `Optional`'s own `flatMap` and `map` read the same. `MaybePath` earns its place when the lookup joins other Paths: `toEitherPath` names the error once a caller asks why, `zipWith` joins two lookups, and a controller returns it as it is.
+~~~
 
 ~~~admonish tip title="At the Spring boundary"
 With the [Spring Boot starter](../spring/spring_boot_integration.md), a controller method returns the `MaybePath` as it is: a `Just` becomes the response body, and `Nothing` becomes a 404.
@@ -80,7 +84,16 @@ Each section's code runs in one program, so a value made in one section, such as
 - When the code you wrap throws: [TryPath](path_try.md).
 - When a method must hand a Java `Optional` on: [OptionalPath](#optionalpath), on this page.
 
-## Creation
+## Creation {#creation}
+
+The page's code needs these imports from the library:
+
+<!-- verify -->
+```java
+import org.higherkindedj.hkt.effect.MaybePath;
+import org.higherkindedj.hkt.effect.Path;
+import org.higherkindedj.hkt.maybe.Maybe;
+```
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/maybe/MaybePathBook.java:creation}}
@@ -89,6 +102,8 @@ Each section's code runs in one program, so a value made in one section, such as
 `Path.maybe` takes whichever of the three you hold. Given a repository's `Optional<Order>`, it gives a `MaybePath<Order>`, not a path of an `Optional`.
 
 ## Core Operations
+
+Each operation acts on the value when there is one, and passes `Nothing` on untouched:
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/maybe/MaybePathBook.java:core}}
@@ -118,7 +133,7 @@ Each section's code runs in one program, so a value made in one section, such as
 
 ## OptionalPath: The Same over `java.util.Optional` {#optionalpath}
 
-`OptionalPath<A>` wraps a Java `Optional<A>`, and `run()` gives the `Optional` back. Choose it where a method must return an `Optional` to code you do not own. Otherwise wrap the `Optional` with `Path.maybe`: `MaybePath` has `filter`, `orElse` and `toEitherPath`, and `toMaybePath()` crosses to it.
+`OptionalPath<A>` wraps a Java `Optional<A>`, and `run()` gives the `Optional` back. Choose it where a method must return an `Optional` to code you do not own. Otherwise wrap the `Optional` with `Path.maybe`: `MaybePath` adds `orElse`, `recover` and `mapError`, which `OptionalPath` lacks, and `toMaybePath()` crosses to it.
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/maybe/MaybePathBook.java:optional}}

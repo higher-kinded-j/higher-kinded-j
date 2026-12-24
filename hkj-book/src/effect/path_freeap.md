@@ -10,12 +10,12 @@ _Independent steps written as data, which can be listed before any of them runs.
 | **Holds** | a `FreeAp<F, A>`: steps from your own instruction set `F`, none of which uses another's result |
 | **Replaces** | a loader that fetches settings one call after another, when none of the calls needs an earlier answer |
 | **Fails with** | nothing of its own: an interpreter decides what a failed instruction does |
-| **Runs when** | `foldMap` hands it to an interpreter, and what that gives is run: see [When Does It Run, and Where?](path_types.md#when-does-it-run) |
+| **Runs when** | `foldMap` hands it to an interpreter, and what that gives is run |
 | **Type page** | [Free Applicative](../monads/free_applicative.md) |
 | **Choose it when** | you want to know every step before running any, to check, batch or run them at once. For a step that uses an earlier result, choose [FreePath](path_free.md); [Path Types Overview](path_types.md) compares the rest |
 ~~~
 
-This page builds a small configuration language, since it shows the machinery with nothing else in the way. [Effect Handlers](effect_handlers_intro.md) is where an instruction set meets the order service.
+This page builds a small configuration language, since it shows the machinery with nothing else in the way. [Effect Handlers](effect_handlers_intro.md) is where an instruction set meets the order service. This page calls an instruction set an *algebra*, and an interpreter is a [natural transformation](../functional/natural_transformation.md), written as a `Natural`.
 
 ~~~admonish info title="What You'll Learn"
 - Creating FreeApPath instances
@@ -159,11 +159,6 @@ DbConfig config = IOKindHelper.IO_OP.narrow(io).unsafeRunSync();
 
 ---
 
-## When another Path fits better {#when-to-use}
-
-- When a step needs an earlier step's result: [FreePath](path_free.md).
-- When nothing inspects or batches the steps: [IOPath](path_io.md) or [VTaskPath](path_vtask.md), whose `parZipWith` runs two calls at once with no interpreter to write.
-
 ~~~admonish example title="Configuration Loading"
 <!-- verify -->
 ```java
@@ -195,6 +190,11 @@ to decide the next operation), but this limitation is a feature: it enables
 static analysis and parallelism that monads cannot provide.
 ~~~
 
+## When another Path fits better {#when-to-use}
+
+- When a step needs an earlier step's result: [FreePath](path_free.md).
+- When nothing inspects or batches the steps: [IOPath](path_io.md) or [VTaskPath](path_vtask.md), whose `parZipWith` runs two calls at once with no interpreter to write.
+
 ## The fine print {#the-fine-print}
 
 - **No step can use another's result.** `zipWith` joins results at the end; there is no `via`. That limit is what lets every step be known before any runs.
@@ -204,7 +204,7 @@ static analysis and parallelism that monads cannot provide.
 ~~~admonish tip title="See Also"
 - [Free Applicative](../monads/free_applicative.md) - Underlying type for FreeApPath
 - [FreePath](path_free.md) - Monadic variant for dependent operations
-- [Applicative](../functional/applicative.md) - The Applicative typeclass
+- [Applicative](../functional/applicative.md) - The Applicative type class
 ~~~
 
 ---

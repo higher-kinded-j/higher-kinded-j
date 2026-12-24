@@ -10,12 +10,16 @@ _A program written as data, which an interpreter you choose then runs._
 | **Holds** | a `Free<F, A>`: a program built from the instructions of your own set `F` |
 | **Replaces** | an interface with a production and a mock implementation, where the code under test calls the mock |
 | **Fails with** | nothing of its own: an interpreter decides what a failed instruction does |
-| **Runs when** | `foldMap` hands it to an interpreter, and the Path that gives is run: see [When Does It Run, and Where?](path_types.md#when-does-it-run) |
+| **Runs when** | when `foldMap` hands it to an interpreter and the `GenericPath` that comes back is run |
 | **Type page** | [Free Monad](../monads/free_monad.md) |
 | **Choose it when** | one program must run more than one way, such as live, under test and as a dry run. For steps that do not depend on each other, choose [FreeApPath](path_freeap.md); [Path Types Overview](path_types.md) compares the rest |
 ~~~
 
-This page builds a small console language, since it shows the machinery with nothing else in the way. [Effect Handlers](effect_handlers_intro.md) builds the same idea for the order service, with the instruction set and its plumbing generated.
+This page builds a small console language, since it shows the machinery with nothing else in the way. [Effect Handlers](effect_handlers_intro.md) builds the same idea for the order service, with the instruction set and its plumbing generated. This page calls an instruction set an *algebra*, and an interpreter is a [natural transformation](../functional/natural_transformation.md), written as a `Natural`.
+
+~~~admonish tip title="At the Spring boundary"
+With the [Spring Boot starter](../spring/spring_boot_integration.md), a controller method returns the `FreePath` as it is, and the starter interprets it through the registered `EffectBoundary`.
+~~~
 
 ~~~admonish info title="What You'll Learn"
 - Creating FreePath instances
@@ -181,17 +185,6 @@ Free<ConsoleOp.Witness, String> free = program.toFree();
 
 ---
 
-## When another Path fits better {#when-to-use}
-
-- When the work runs one way only: [IOPath](path_io.md) or [VTaskPath](path_vtask.md), which have no interpreter to write.
-- When the steps do not depend on each other and could be inspected or batched: [FreeApPath](path_freeap.md).
-
-## The fine print {#the-fine-print}
-
-- **An interpreter is a class, not a lambda.** Its `apply` is generic over the instruction's result type, which a lambda cannot be.
-- **Interpreting costs more than calling.** Each instruction is an object the interpreter visits, so keep a `FreePath` for the code that needs more than one interpreter, not for a tight loop.
-- **Dropping a `FreePath` runs nothing.** The [HKJ checker](../tooling/compile_checks.md) reports one built and left as a bare statement.
-
 ~~~admonish example title="Testing with Mock Interpreter"
 <!-- verify -->
 ```java
@@ -202,6 +195,17 @@ GenericPath<IO.Witness, String> underTest = greetUser.foldMap(testInterpreter, i
 String answered = IOKindHelper.IO_OP.narrow(underTest.runKind()).unsafeRunSync();
 ```
 ~~~
+
+## When another Path fits better {#when-to-use}
+
+- When the work runs one way only: [IOPath](path_io.md) or [VTaskPath](path_vtask.md), which have no interpreter to write.
+- When the steps do not depend on each other and could be inspected or batched: [FreeApPath](path_freeap.md).
+
+## The fine print {#the-fine-print}
+
+- **An interpreter is a class, not a lambda.** Its `apply` is generic over the instruction's result type, which a lambda cannot be.
+- **Interpreting costs more than calling.** Each instruction is an object the interpreter visits, so keep a `FreePath` for the code that needs more than one interpreter, not for a tight loop.
+- **Dropping a `FreePath` runs nothing.** The [HKJ checker](../tooling/compile_checks.md) reports one built and left as a bare statement.
 
 ~~~admonish tip title="See Also"
 - [Free Monad](../monads/free_monad.md) - Underlying type for FreePath

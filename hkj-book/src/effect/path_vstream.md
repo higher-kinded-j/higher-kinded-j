@@ -10,7 +10,7 @@ _A sequence pulled one element at a time, where producing an element can be a ca
 | **Holds** | a `VStream<A>`: zero or more values, each produced by a task when it is asked for |
 | **Replaces** | a loop over a paginated API that collects every page into a list first, and a `Stream` whose elements need blocking calls |
 | **Fails with** | the exception an element's task threw, when that element is pulled |
-| **Runs when** | a terminal operation's `VTaskPath` is run, on the thread that runs it: see [When Does It Run, and Where?](path_types.md#when-does-it-run) |
+| **Runs when** | a terminal operation's `VTaskPath` is run, on the thread that runs it; [When Does It Run, and Where?](path_types.md#when-does-it-run) covers that `VTaskPath` |
 | **Type page** | [VStream](../monads/vstream.md) |
 | **Choose it when** | the values arrive over time, or there may be no end to them. For one deferred value, choose [VTaskPath](path_vtask.md); [Path Types Overview](path_types.md) compares the rest |
 ~~~
@@ -18,6 +18,8 @@ _A sequence pulled one element at a time, where producing an element can be a ca
 > *"The stream of time sweeps away errors, and leaves the truth for the inheritance of posterity."*
 >
 > — Georg Brandes
+
+Brandes's stream flows whether or not anyone is watching. A `VStreamPath` is the other kind: nothing moves until a consumer asks, and a failure stays with the element that raised it.
 
 ~~~admonish info title="What You'll Learn"
 - Walk a paginated source without loading every page
@@ -43,7 +45,7 @@ Each night the order service walks through every order it holds. The store hands
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/vstream/VStreamPathBook.java:all_orders}}
 ```
 
-`vstreamUnfold` asks for page 0, then 1, and so on, until a page comes back empty. `via` turns each page into its orders. `filter`, `map` and `take` then describe what to keep. None of that fetches a page. `toList()` gives a `VTaskPath`, and running it pulls orders one at a time until `take` has enough:
+`vstreamUnfold` asks for page 0, then 1, and so on. Each call answers with a `Seed`, the page and the number to ask for next, or with an empty `Optional` to end the stream. `via` turns each page into its orders. `filter`, `map` and `take` then describe what to keep. None of that fetches a page. `toList()` gives a `VTaskPath`, and running it pulls orders one at a time until `take` has enough:
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/vstream/VStreamPathBook.java:outcomes}}
@@ -85,50 +87,21 @@ With the [Spring Boot starter](../spring/spring_boot_integration.md), a controll
 | **Infinite sources** | Yes | Yes, from `Path.streamIterate` (`take`, `takeWhile`) | N/A |
 | **Terminal result** | VTaskPath | Direct access | Direct access |
 | **Backpressure** | Natural (pull model) | N/A (synchronous) | N/A (single value) |
-| **Reusability** | Reusable | Reusable | Reusable |
 
 Choose [StreamPath](../monads/stream_monad.md#on-a-streampath) for a list you already hold or a pure generator, where no element needs a call. Choose [VTaskPath](path_vtask.md) for one deferred value.
 
-## Where VStreamPath Fits
-
-`VStreamPath` implements these [capabilities](capabilities.md):
-
-- **`Chainable<VStreamPath<?>, A>` brings `map`, `zipWith`, `via` and `then`.**
-- **`Deferred` marks it as lazy.** The [HKJ checker](../tooling/compile_checks.md) reports one dropped as a bare statement, since it would never run.
-
-It is not `Effectful`, so it has no `unsafeRun()`. A terminal operation such as `toList()` gives a `VTaskPath`, and that path's `unsafeRun()` or `runSafe()` runs the stream. It does not implement `Recoverable` either, so code written for any `Recoverable` Path does not accept one. It has `recover` and `recoverWith` of its own, which [When an element fails](../monads/vstream.md#when-an-element-fails) describes.
-
-```mermaid
-flowchart TD
-    accTitle: Where VStreamPath sits among the capabilities
-    accDescr: Combinable extends Composable, Chainable extends Combinable, and Effectful extends Chainable. Deferred extends Composable. VStreamPath implements Chainable and Deferred. VTaskPath and IOPath implement Effectful and Deferred.
-    COMP["Composable<br/>map, peek"]
-    COMB["Combinable<br/>zipWith"]
-    CHAIN["Chainable<br/>via, flatMap, then"]
-    EFF["Effectful<br/>unsafeRun, runSafe"]
-    DEF["Deferred<br/>lazy until run"]
-    VS["VStreamPath<br/>(lazy stream)"]
-    VT["VTaskPath, IOPath<br/>(single value)"]
-
-    COMP --> COMB --> CHAIN --> EFF
-    COMP --> DEF
-    CHAIN --> VS
-    DEF --> VS
-    EFF --> VT
-    DEF --> VT
-
-    classDef capability fill:#8caaee,stroke:#1e66f5,color:#232634
-    classDef path fill:#a6d189,stroke:#40a02b,color:#232634
-    class COMP,COMB,CHAIN,EFF,DEF capability
-    class VS,VT path
-```
-
-In words: `VStreamPath` stops at `Chainable`, while `VTaskPath` and `IOPath` go on to `Effectful`. All three are `Deferred`. Each arrow points from a capability to the capability that extends it, or to the Path that implements it.
-
-**Package**: `org.higherkindedj.hkt.effect`
-**Module**: `hkj-core`
-
 ## Creation
+
+The page's code needs these imports from the library:
+
+<!-- verify -->
+```java
+import org.higherkindedj.hkt.effect.Path;
+import org.higherkindedj.hkt.effect.VStreamPath;
+import org.higherkindedj.hkt.effect.VTaskPath;
+import org.higherkindedj.hkt.vstream.VStream;
+import org.higherkindedj.hkt.vtask.VTask;
+```
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/vstream/VStreamPathBook.java:creation}}
@@ -142,7 +115,7 @@ In words: `VStreamPath` stops at `Chainable`, while `VTaskPath` and `IOPath` go 
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/vstream/VStreamPathBook.java:core}}
 ```
 
-`then` follows one stream with another and discards the first one's elements. `peek` watches each element go by and hands it on unchanged.
+`then` is `via` that ignores the element: the second stream runs once for each element of the first, so after a stream of one element it simply follows it. `peek` watches each element go by and hands it on unchanged.
 
 ## Stream-Specific Operations
 
@@ -208,7 +181,7 @@ VStreamPath<String> activeUserNames = Path.vstream(userStream)
     .take(10);
 ```
 
-A null focus fails the stream, and the message names `focus(path.nullable())`, which leaves the element out, as `focus` with an `AffinePath` does. [Effects with Optics](focus_integration.md) covers `focus` on every Path.
+A focus that is null fails the stream. To leave such an element out instead, use `focus(path.nullable())`. [Effects with Optics](focus_integration.md) covers `focus` on every Path.
 
 ## Conversions
 
@@ -227,6 +200,45 @@ VStreamPath<String> elements = VStreamPath.fromEach(data, listEach);
 ```
 
 A null element is left out, since the stream's element type is non-null; a `TraversalPath`'s `toVStreamPath` leaves one out the same way.
+
+## Where VStreamPath Fits
+
+`VStreamPath` implements these [capabilities](capabilities.md):
+
+- **`Chainable<VStreamPath<?>, A>` brings `map`, `zipWith`, `via` and `then`.**
+- **`Deferred` marks it as lazy.** The [HKJ checker](../tooling/compile_checks.md) reports one dropped as a bare statement, since it would never run.
+
+It is not `Effectful`, so it has no `unsafeRun()`. A terminal operation such as `toList()` gives a `VTaskPath`, and that path's `unsafeRun()` or `runSafe()` runs the stream. It does not implement `Recoverable` either, so code written for any `Recoverable` Path does not accept one. It has `recover` and `recoverWith` of its own, which [When an element fails](../monads/vstream.md#when-an-element-fails) describes.
+
+```mermaid
+flowchart TD
+    accTitle: Where VStreamPath sits among the capabilities
+    accDescr: Combinable extends Composable, Chainable extends Combinable, and Effectful extends Chainable. Deferred extends Composable. VStreamPath implements Chainable and Deferred. VTaskPath and IOPath implement Effectful and Deferred.
+    COMP["Composable<br/>map, peek"]
+    COMB["Combinable<br/>zipWith"]
+    CHAIN["Chainable<br/>via, flatMap, then"]
+    EFF["Effectful<br/>unsafeRun, runSafe"]
+    DEF["Deferred<br/>lazy until run"]
+    VS["VStreamPath<br/>(lazy stream)"]
+    VT["VTaskPath, IOPath<br/>(single value)"]
+
+    COMP --> COMB --> CHAIN --> EFF
+    COMP --> DEF
+    CHAIN --> VS
+    DEF --> VS
+    EFF --> VT
+    DEF --> VT
+
+    classDef capability fill:#8caaee,stroke:#1e66f5,color:#232634
+    classDef path fill:#a6d189,stroke:#40a02b,color:#232634
+    class COMP,COMB,CHAIN,EFF,DEF capability
+    class VS,VT path
+```
+
+In words: `VStreamPath` stops at `Chainable`, while `VTaskPath` and `IOPath` go on to `Effectful`. All three are `Deferred`. Each arrow points from a capability to the capability that extends it, or to the Path that implements it.
+
+**Package**: `org.higherkindedj.hkt.effect`
+**Module**: `hkj-core`
 
 ## The fine print {#the-fine-print}
 
