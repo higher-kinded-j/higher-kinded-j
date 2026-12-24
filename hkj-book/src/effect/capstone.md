@@ -92,7 +92,7 @@ The inside is the Quickstart's chain: `Path.maybe` for the repository's `Optiona
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/capstone/OrderService.java:price}}
 ```
 
-This is the VTaskPath page's step with both guards on both calls. There the rate had a fallback and the courier a time limit. Here each has both, and the courier's fallback is The Railway's standard charge. Each call is also detached before its limit, as the VTaskPath page's [Timeouts](path_vtask.md#timeouts) shows, so a call that ignores the interrupt is left behind at the limit, not waited for. The two are still asked at the same time. A `VTaskPath` has no typed error, so one more method brings it across:
+This is the VTaskPath page's step with both guards on both calls. There the rate had a fallback and the courier a time limit. Here each has both, and the courier's fallback is The Railway's standard charge. Each call is also detached before its limit, as the VTaskPath page's [Timeouts](path_vtask.md#timeouts) shows, so a call that ignores the interrupt is left behind at the limit, not waited for. It keeps its connection until it ends, so give its client a read timeout too. The two are still asked at the same time. A `VTaskPath` has no typed error, so one more method brings it across:
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/capstone/OrderService.java:handled}}
@@ -109,6 +109,8 @@ The price here is the goods plus the courier's quote. The earlier pages charged 
 This is the VResultPath page's `charge`: one attempt, a circuit breaker, and a time limit that lands as `PaymentUnavailable`. One thing differs. That page charged the order's total, and this one charges the price the step before worked out, which is why `place` hands it `bound._3()`.
 
 The charge is not detached, unlike the calls either side of it. A detached charge could still be running, and take the money, after the caller had been told `PaymentUnavailable`. So the step waits for the call to stop, and a gateway client that ignores the interrupt holds the order past the limit: give that client a read timeout of its own.
+
+A charge that the limit cuts short does not count towards opening the circuit, as [that page](path_vresult.md#in-use) says. So a gateway that is only slow is asked again for the next order. To count it, give the breaker a `callTimeout` shorter than the limit. The caller is still told `PaymentUnavailable`, as `OrderServiceTest` holds.
 
 ### save {#save}
 

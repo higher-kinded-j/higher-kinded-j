@@ -22,9 +22,11 @@ import java.util.AbstractList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.higherkindedj.example.book.effect.Courier;
@@ -51,6 +53,7 @@ import org.higherkindedj.example.book.optics.cast.OrderStatus;
 import org.higherkindedj.hkt.effect.VResultPath;
 import org.higherkindedj.hkt.either.Either;
 import org.higherkindedj.hkt.resilience.CircuitBreaker;
+import org.higherkindedj.hkt.resilience.CircuitBreakerConfig;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
@@ -344,6 +347,38 @@ class OrderServiceTest {
 
   @Test
   @DisplayName(
+      "a charge that ignores the interrupt is waited for: no answer is given while it is running")
+  void aChargeThatIgnoresTheInterruptIsWaitedFor() throws Exception {
+    CountDownLatch interrupted = new CountDownLatch(1);
+    CountDownLatch release = new CountDownLatch(1);
+    Desk desk = new Desk();
+    desk.limit = Duration.ofMillis(50);
+    desk.gateway =
+        (order, amount) -> {
+          awaitIgnoringInterrupts(release, interrupted::countDown);
+          return Either.right(new PaymentReceipt(order.id(), amount, "ch_late"));
+        };
+
+    CompletableFuture<Either<OrderError, Placed>> run =
+        desk.service().place(PLACED, good()).runAsync();
+    try {
+      assertThat(interrupted.await(5, TimeUnit.SECONDS)).isTrue();
+      // Past the limit, with the charge still running: a detached one would have answered by now
+      assertThatThrownBy(() -> run.get(100, TimeUnit.MILLISECONDS))
+          .isInstanceOf(TimeoutException.class);
+    } finally {
+      release.countDown();
+    }
+
+    // The money was taken late, and the caller is still told that it is not known
+    assertThatEither(run.get(5, TimeUnit.SECONDS))
+        .isLeft()
+        .hasLeft(CheckoutError.paymentUnavailable(PLACED));
+    assertThat(desk.statusOf(PLACED)).isEqualTo(OrderStatus.NEW);
+  }
+
+  @Test
+  @DisplayName(
       "a save that throws before it writes, after the charge, throws from the run and leaves the"
           + " order new")
   void aSaveThatThrowsLeavesAChargedOrderUnpaid() {
@@ -447,12 +482,18 @@ class OrderServiceTest {
 
   /** Waits as a call an interrupt cannot reach does: only the latch ends the wait. */
   private static void awaitIgnoringInterrupts(CountDownLatch latch) {
+    awaitIgnoringInterrupts(latch, () -> {});
+  }
+
+  /** The same, running {@code onInterrupt} at each interrupt it ignores. */
+  private static void awaitIgnoringInterrupts(CountDownLatch latch, Runnable onInterrupt) {
     boolean interrupted = false;
     while (latch.getCount() > 0) {
       try {
         latch.await();
       } catch (InterruptedException e) {
         interrupted = true;
+        onInterrupt.run();
       }
     }
     if (interrupted) {
@@ -494,6 +535,38 @@ class OrderServiceTest {
     assertThat(desk.statusOf(PLACED)).isEqualTo(OrderStatus.NEW);
     assertThat(notifier.asked()).isZero();
     // ANCHOR_END: open
+  }
+
+  @Test
+  @DisplayName(
+      "a breaker whose callTimeout is shorter than the limit counts a slow charge and opens, and"
+          + " the answer is still PaymentUnavailable")
+  void aShorterCallTimeoutLetsASlowGatewayOpenTheCircuit() {
+    CountDownLatch never = new CountDownLatch(1);
+    try {
+      Desk desk = new Desk();
+      StubGateway slow = StubGateway.stalled(never);
+      desk.gateway = slow;
+      desk.breaker =
+          CircuitBreaker.create(
+              CircuitBreakerConfig.builder()
+                  .failureThreshold(2)
+                  .callTimeout(Duration.ofMillis(20))
+                  .build());
+      OrderService service = desk.service();
+
+      for (int placing = 0; placing < 3; placing++) {
+        assertThatEither(service.place(PLACED, good()).unsafeRun())
+            .isLeft()
+            .hasLeft(CheckoutError.paymentUnavailable(PLACED));
+      }
+
+      // The third was turned away: only the first two reached the gateway
+      assertThat(desk.breaker.currentStatus()).isEqualTo(CircuitBreaker.Status.OPEN);
+      assertThat(slow.charges()).isEqualTo(2);
+    } finally {
+      never.countDown();
+    }
   }
 
   @Test
