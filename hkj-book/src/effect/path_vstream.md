@@ -1,27 +1,30 @@
+<!-- description: Process a sequence that arrives a page at a time with VStreamPath: elements are pulled only when asked for, on virtual threads, and a terminal operation gives a VTaskPath. -->
+
 # VStreamPath
 
-`VStreamPath<A>` wraps `VStream<A>` for **lazy, pull-based streaming**, with
-parallel operations on virtual threads. It brings VStream's consumer-driven
-evaluation model into the Effect Path API, letting you compose stream pipelines
-with the same fluent syntax used by VTaskPath, IOPath, and every other path type.
+_A sequence pulled one element at a time, where producing an element can be a call._
+
+~~~admonish abstract title="VStreamPath at a glance"
+| | |
+|---|---|
+| **Holds** | a `VStream<A>`: zero or more values, each produced by a task when it is asked for |
+| **Replaces** | a loop over a paginated API that collects every page into a list first, and a `Stream` whose elements need blocking calls |
+| **Fails with** | the exception an element's task threw, when that element is pulled |
+| **Runs when** | a terminal operation's `VTaskPath` is run, on the thread that runs it: see [When Does It Run, and Where?](path_types.md#when-does-it-run) |
+| **Type page** | [VStream](../monads/vstream.md) |
+| **Choose it when** | the values arrive over time, or there may be no end to them. For one deferred value, choose [VTaskPath](path_vtask.md); [Path Types Overview](path_types.md) compares the rest |
+~~~
 
 > *"The stream of time sweeps away errors, and leaves the truth for the inheritance of posterity."*
 >
 > — Georg Brandes
 
-VStreamPath occupies a unique position among path types: it is the only one that
-models a sequence of zero or more values produced lazily over time. Where VTaskPath
-wraps a single deferred value, VStreamPath wraps an entire pipeline of deferred
-values. Terminal operations on a VStreamPath return a `VTaskPath`, bridging the
-multi-value world back to single-value effects.
-
 ~~~admonish info title="What You'll Learn"
-- Creating VStreamPath instances via the Path factory
-- Composing stream pipelines with map, via, filter, and take
-- Terminal operations that bridge to VTaskPath
-- Optics focus bridge for navigating into stream elements
-- Conversions to StreamPath, ListPath, and NonDetPath
-- When to choose VStreamPath over StreamPath or VTaskPath
+- Walk a paginated source without loading every page
+- Build a pipeline with `map`, `via`, `filter` and `take`
+- Run a stream through a terminal operation, which gives a `VTaskPath`
+- Reach into each element with an optic
+- Choose between `VStreamPath`, `StreamPath` and `VTaskPath`
 ~~~
 
 ~~~admonish info title="Hands-On Learning"
@@ -29,10 +32,62 @@ multi-value world back to single-value effects.
 ~~~
 
 ~~~admonish example title="See Example Code"
-[VStreamPathExample.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/effect/VStreamPathExample.java)
+**The code on this page is [VStreamPathBook.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/book/effect/vstream/VStreamPathBook.java) and its [VStreamPathBookTest.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/test/java/org/higherkindedj/example/book/effect/vstream/VStreamPathBookTest.java)** - the page includes them directly, so they are compiled and tested with the library. A longer program: [VStreamPathExample.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/effect/VStreamPathExample.java).
 ~~~
 
----
+## In use: the next orders to ship {#in-use}
+
+Each night the order service walks through every order it holds. The store hands them over a page at a time, and each page is a blocking call. The warehouse wants only the first few that are still waiting to be shipped:
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/vstream/VStreamPathBook.java:all_orders}}
+```
+
+`vstreamUnfold` asks for page 0, then 1, and so on, until a page comes back empty. `via` turns each page into its orders. `filter`, `map` and `take` then describe what to keep. None of that fetches a page. `toList()` gives a `VTaskPath`, and running it pulls orders one at a time until `take` has enough:
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/vstream/VStreamPathBook.java:outcomes}}
+```
+
+Two orders were wanted and the first page held both, so the store was asked for one page of its three. A test holds that, and that asking for a third order reads on to the third page:
+
+```java
+{{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/vstream/VStreamPathBookTest.java:pulled}}
+```
+
+This is what pull-based means: the consumer sets the pace, and a page nobody needs is never fetched.
+
+~~~admonish tip title="At the Spring boundary"
+With the [Spring Boot starter](../spring/spring_boot_integration.md), a controller method returns the `VStreamPath` as it is, and the starter sends each element as a server-sent event as it is pulled.
+~~~
+
+~~~admonish tip title="You can ship now"
+`Path.vstreamUnfold` or `Path.vstreamFromList` to make the stream, `filter`, `map` and `take` to shape it, and `toList().unsafeRun()` to run it are enough to walk a paginated source. The rest of the page lists the other operations, then the fine print.
+~~~
+
+## The methods {#the-methods}
+
+| Method | What it does | Shown in |
+|---|---|---|
+| `Path.vstreamOf`, `vstreamFromList`, `vstreamRange`, `vstreamIterate`, `vstreamUnfold` and others | make a stream from values, a list, a range, a rule, or a call per element | [Creation](#creation) |
+| `map`, `via`, `then`, `peek`, `zipWith` | change, expand, follow, watch or pair elements | [Core Operations](#core-operations) |
+| `filter`, `take`, `drop`, `takeWhile`, `dropWhile`, `distinct`, `concat` | keep, limit, skip or join | [Stream-Specific Operations](#stream-specific-operations) |
+| `toList`, `fold`, `headOption`, `exists`, `forEach` and others | run the stream, giving a `VTaskPath` | [Terminal Operations](#terminal-operations-bridging-to-vtaskpath) |
+| `focus` | reach into each element with an optic | [Optics Focus Bridge](#optics-focus-bridge) |
+
+### When another Path fits better {#choosing-the-right-path-type}
+
+| Aspect | VStreamPath | StreamPath | VTaskPath |
+|--------|-------------|------------|-----------|
+| **Values** | Zero or more, lazy | Zero or more; eager via `Path.stream`; per run via `Path.streamIterate`, `StreamPath.fromSupplier`, `StreamPath.iterate`, and `StreamPath.generate` | Exactly one, deferred |
+| **Evaluation** | Pull-based (lazy) | Deferred, rebuilt for each terminal operation | Deferred |
+| **Execution** | The thread that runs the terminal task; parallel operations on virtual threads | Synchronous | The thread that runs the task; `runAsync` on a virtual thread |
+| **Infinite sources** | Yes | Yes, from `Path.streamIterate` (`take`, `takeWhile`) | N/A |
+| **Terminal result** | VTaskPath | Direct access | Direct access |
+| **Backpressure** | Natural (pull model) | N/A (synchronous) | N/A (single value) |
+| **Reusability** | Reusable | Reusable | Reusable |
+
+Choose [StreamPath](../monads/stream_monad.md#on-a-streampath) for a list you already hold or a pure generator, where no element needs a call. Choose [VTaskPath](path_vtask.md) for one deferred value.
 
 ## Where VStreamPath Fits
 
@@ -73,125 +128,28 @@ In words: `VStreamPath` stops at `Chainable`, while `VTaskPath` and `IOPath` go 
 **Package**: `org.higherkindedj.hkt.effect`
 **Module**: `hkj-core`
 
----
-
 ## Creation
 
-<!-- verify -->
 ```java
-// From an existing VStream
-VStreamPath<String> fromStream = Path.vstream(myVStream);
-
-// From values (varargs)
-VStreamPath<Integer> numbers = Path.vstreamOf(1, 2, 3, 4, 5);
-
-// From a list (lazy; does not copy)
-VStreamPath<String> fromList = Path.vstreamFromList(List.of("a", "b", "c"));
-
-// Single element
-VStreamPath<String> single = Path.vstreamPure("hello");
-
-// Empty stream
-VStreamPath<Integer> empty = Path.vstreamEmpty();
-
-// Integer range [start, end)
-VStreamPath<Integer> range = Path.vstreamRange(1, 100);
-
-// Infinite stream from seed and step
-VStreamPath<Integer> powers = Path.vstreamIterate(1, n -> n * 2);
-
-// Infinite stream from supplier
-VStreamPath<Double> randoms = Path.vstreamGenerate(Math::random);
-
-// Effectful unfolding (e.g. paginated API)
-VStreamPath<Page> pages = Path.vstreamUnfold(1, pageNum ->
-    VTask.of(() -> {
-        if (pageNum > lastPage) return Optional.empty();
-        return Optional.of(new VStream.Seed<>(fetchPage(pageNum), pageNum + 1));
-    }));
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/vstream/VStreamPathBook.java:creation}}
 ```
 
-Like VTaskPath, nothing runs until a terminal operation executes. Construction only
-describes the pipeline.
-
-A stream never holds a null element. `Path.vstreamPure(null)` and a null among
-`vstreamOf`'s values throw at the call, and a null in a list, a generator or a `map`
-function's result fails the stream when that element is pulled.
-
----
+`Path.vstreamUnfold` makes each element with a call, as [the first example](#in-use) does for a page of orders. Nothing runs until a terminal operation's `VTaskPath` is run: building a stream only describes it.
 
 ## Core Operations
 
-### map
-
-Transform each element lazily:
-
-<!-- verify -->
 ```java
-VStreamPath<String> tags = Path.vstreamOf(1, 2, 3)
-    .map(n -> "#" + n);
-// Lazy: no elements produced yet
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/vstream/VStreamPathBook.java:core}}
 ```
 
-### via (flatMap)
-
-Replace each element with a sub-stream and flatten. This is the monadic bind,
-and the mapper must return a `VStreamPath`:
-
-<!-- verify -->
-```java
-VStreamPath<Integer> expanded = Path.vstreamOf(1, 2, 3)
-    .via(n -> Path.vstreamOf(n, n * 10));
-// [1, 10, 2, 20, 3, 30] when materialised
-```
-
-### then
-
-Sequence two streams, discarding the first result:
-
-<!-- verify -->
-```java
-VStreamPath<String> withSetup = Path.vstreamOf("setup")
-    .then(() -> Path.vstreamOf("a", "b", "c"));
-// ["a", "b", "c"] when materialised
-```
-
-### peek
-
-Observe elements without modifying them:
-
-<!-- verify -->
-```java
-VStreamPath<Integer> logged = Path.vstreamOf(1, 2, 3)
-    .peek(n -> System.out.println("Processing: " + n));
-```
-
-### zipWith
-
-Pair elements positionally from two streams. Stops at the shorter stream:
-
-<!-- verify -->
-```java
-VStreamPath<String> zipped = Path.vstreamOf("a", "b", "c")
-    .zipWith(Path.vstreamOf(1, 2, 3), (s, n) -> s + n);
-// ["a1", "b2", "c3"]
-```
-
----
+`then` follows one stream with another and discards the first one's elements. `peek` watches each element go by and hands it on unchanged.
 
 ## Stream-Specific Operations
 
-These operations are unique to VStreamPath and have no equivalent on VTaskPath or
-MaybePath.
+These have no counterpart on a Path that holds one value.
 
-<!-- verify -->
 ```java
-VStreamPath<Integer> pipeline = Path.vstreamRange(1, 100)
-    .filter(n -> n % 2 == 0)     // keep evens
-    .take(10)                     // first 10
-    .map(n -> n * 3);             // multiply by 3
-
-// Equivalent to: [6, 12, 18, 24, 30, 36, 42, 48, 54, 60]
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/vstream/VStreamPathBook.java:stream_ops}}
 ```
 
 | Operation | Description |
@@ -209,40 +167,12 @@ VStreamPath<Integer> pipeline = Path.vstreamRange(1, 100)
 without bound. Combine with `take()` or `takeWhile()` to limit memory usage.
 ~~~
 
----
-
 ## Terminal Operations: Bridging to VTaskPath
 
-Every terminal operation on VStreamPath returns a `VTaskPath`, bridging the
-multi-value stream world back to a single deferred value. This means you can
-continue composing with VTaskPath operations after collecting results.
+Every terminal operation gives a `VTaskPath`: the many values become one deferred value, and running that path runs the stream.
 
-```
-  VStreamPath ──── terminal operation ────▶ VTaskPath
-  (many values,                             (single value,
-   lazy)                                     deferred)
-```
-
-<!-- verify -->
 ```java
-VStreamPath<Integer> stream = Path.vstreamOf(1, 2, 3, 4, 5);
-
-// Collect all elements
-VTaskPath<List<Integer>> all = stream.toList();
-List<Integer> result = all.unsafeRun();
-// [1, 2, 3, 4, 5]
-
-// Fold with seed
-VTaskPath<Integer> sum = stream.fold(0, Integer::sum);
-// 15
-
-// First element
-VTaskPath<Optional<Integer>> head = stream.headOption();
-// Optional.of(1)
-
-// Check if any match
-VTaskPath<Boolean> hasEven = stream.exists(n -> n % 2 == 0);
-// true (short-circuits after finding 2)
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/vstream/VStreamPathBook.java:terminal}}
 ```
 
 | Terminal Operation | Return Type | Description |
@@ -261,60 +191,13 @@ VTaskPath<Boolean> hasEven = stream.exists(n -> n % 2 == 0);
 
 ### Chaining After Terminal Operations
 
-Because terminal operations return VTaskPath, you can chain further:
-
-<!-- verify -->
 ```java
-String summary = Path.vstreamRange(1, 1001)
-    .filter(n -> n % 7 == 0)
-    .take(10)
-    .toList()                            // VTaskPath<List<Integer>>
-    .map(list -> "Found " + list.size() + " multiples of 7")
-    .unsafeRun();
-// "Found 10 multiples of 7"
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/vstream/VStreamPathBook.java:chaining}}
 ```
-
----
 
 ## Optics Focus Bridge
 
-VStreamPath provides `focus` methods that let you navigate into each element using
-optics. This bridges the streaming and optics worlds.
-
-### focus with FocusPath (Lens)
-
-Extract a field from every element using a lens:
-
-<!-- verify -->
-```java
-VStreamPath<String> names = Path.vstreamOf(
-    new User("Alice", 30, "alice@example.test", true),
-    new User("Bob", 25, "bob@example.test", true)
-).focus(userNameLens);
-// ["Alice", "Bob"]
-```
-
-A null focus fails the stream, and the message names `focus(path.nullable())`, which
-leaves the element out, as `focus` with an `AffinePath` does.
-
-### focus with AffinePath (Optional/Prism)
-
-Extract a field that may not exist. Elements where the affine does not match are
-silently excluded from the stream:
-
-<!-- verify -->
-```java
-AffinePath<Object, String> stringPrism =
-    AffinePath.of(Affine.of(
-        o -> o instanceof String s ? Optional.of(s) : Optional.empty(),
-        (o, s) -> s));
-
-VStreamPath<String> strings = Path.<Object>vstreamOf("hello", 42, "world")
-    .focus(stringPrism);
-// ["hello", "world"]  (42 is excluded)
-```
-
-### Composing Focus with Stream Operations
+`focus` reaches into each element with an optic. With a `FocusPath` it gives the field of every element. With an `AffinePath` it leaves out each element the optic does not match:
 
 <!-- verify -->
 ```java
@@ -325,40 +208,15 @@ VStreamPath<String> activeUserNames = Path.vstream(userStream)
     .take(10);
 ```
 
----
+A null focus fails the stream, and the message names `focus(path.nullable())`, which leaves the element out, as `focus` with an `AffinePath` does. [Effects with Optics](focus_integration.md) covers `focus` on every Path.
 
 ## Conversions
 
-VStreamPath can be converted to other path types. Conversions that produce a
-single value return a VTaskPath. Conversions that produce a collection materialise
-the stream.
-
-<!-- verify -->
-```java
-VStreamPath<Integer> stream = Path.vstreamOf(1, 2, 3);
-
-// First/last element as VTaskPath (fails if empty)
-VTaskPath<Integer> first = stream.first();
-VTaskPath<Integer> last = stream.last();
-
-// Materialise to eager collection paths
-StreamPath<Integer> streamPath = stream.toStreamPath();
-ListPath<Integer> listPath = stream.toListPath();
-NonDetPath<Integer> nonDetPath = stream.toNonDetPath();
-```
-
-~~~admonish note title="Materialisation"
-`toStreamPath()`, `toListPath()`, and `toNonDetPath()` all materialise the entire
-stream into memory. The resulting path types are eager (all elements are collected).
-For infinite streams, bound the stream with `take()` or `takeWhile()` first.
-~~~
-
----
+`first()` and `last()` give a `VTaskPath` of one element, and fail on an empty stream. `toStreamPath()`, `toListPath()` and `toNonDetPath()` run the whole stream at the call and hold its elements in memory, so bound an endless stream with `take` or `takeWhile` first. [Type Conversions](conversions.md) lists each with what it does.
 
 ## From Each Traversal
 
-VStreamPath can be created from an `Each` traversal, turning any traversable
-structure into a lazy stream of its elements:
+`VStreamPath.fromEach` turns any structure with an `Each` traversal into a lazy stream of its elements:
 
 <!-- verify -->
 ```java
@@ -370,80 +228,18 @@ VStreamPath<String> elements = VStreamPath.fromEach(data, listEach);
 
 A null element is left out, since the stream's element type is non-null; a `TraversalPath`'s `toVStreamPath` leaves one out the same way.
 
----
+## The fine print {#the-fine-print}
 
-## Choosing the Right Path Type
-
-| Aspect | VStreamPath | StreamPath | VTaskPath |
-|--------|-------------|------------|-----------|
-| **Values** | Zero or more, lazy | Zero or more; eager via `Path.stream`; per run via `Path.streamIterate`, `StreamPath.fromSupplier`, `StreamPath.iterate`, and `StreamPath.generate` | Exactly one, deferred |
-| **Evaluation** | Pull-based (lazy) | Deferred, rebuilt for each terminal operation | Deferred |
-| **Execution** | The thread that runs the terminal task; parallel operations on virtual threads | Synchronous | The thread that runs the task; `runAsync` on a virtual thread |
-| **Infinite sources** | Yes | Yes, from `Path.streamIterate` (`take`, `takeWhile`) | N/A |
-| **Terminal result** | VTaskPath | Direct access | Direct access |
-| **Backpressure** | Natural (pull model) | N/A (synchronous) | N/A (single value) |
-| **Reusability** | Reusable | Reusable | Reusable |
-
-**Choose VStreamPath when:**
-- You need lazy streaming whose elements come from tasks
-- Elements come from effectful sources (paginated APIs, databases, sensors)
-- The data source may be infinite
-- You want natural backpressure through pull-based consumption
-
-**Choose StreamPath when:**
-- You have an already-materialised list or a pure generator such as `Path.streamIterate`
-- You want fluent Path API composition over a known collection
-- No I/O or effectful element production is needed
-
-**Choose VTaskPath when:**
-- You have a single deferred value (not a sequence)
-- The computation produces exactly one result
-
----
-
-## Real-World Example
-
-<!-- verify -->
-```java
-// Paginated API with fluent composition, focus, and terminal bridging
-VStreamPath<String> userEmails = Path.vstreamUnfold(1, page ->
-        VTask.of(() -> {
-            UserPage result = userService.listUsers(page);
-            if (result.isEmpty()) return Optional.empty();
-            return Optional.of(new VStream.Seed<>(result, page + 1));
-        }))
-    .via(page -> Path.vstreamFromList(page.items()))
-    .filter(User::isActive)
-    .focus(userEmailLens)
-    .take(100);
-
-// Terminal: collect and continue in VTaskPath
-VTaskPath<List<String>> task = userEmails.toList();
-Try<List<String>> result = task.runSafe();
-```
-
----
-
-~~~admonish info title="Key Takeaways"
-* **VStreamPath** wraps VStream for fluent, lazy stream composition in the Effect Path API
-* **Terminal operations return VTaskPath**, bridging multi-value streams to single-value effects
-* **Stream-specific operations** (filter, take, drop, distinct, concat) have no equivalent on other path types
-* **Focus bridge** lets you navigate into stream elements with lenses and prisms
-* **Conversions** materialise the stream to StreamPath, ListPath, or NonDetPath
-* **Everything is lazy**: no elements are produced until a terminal operation executes
-* **Chainable but not Effectful**: compose with `via` and `map`, then run a terminal operation's `VTaskPath` with `unsafeRun()` or `runSafe()`
-~~~
+- **A stream never holds a null element.** `Path.vstreamPure(null)` and a null among `vstreamOf`'s values throw at the call. A null in a list, a generator or a `map` function's result fails the stream when that element is pulled.
+- **Each run walks the source again.** Run a terminal operation's `VTaskPath` twice and the pages are fetched twice.
+- **Collecting everything reads one page past the end**, since an empty page is how `vstreamUnfold` learns there are no more.
+- **A stream with no end needs a bound** before `toList`, `fold`, `count` or a conversion that holds every element.
 
 ~~~admonish tip title="See Also"
-- [VStream](../monads/vstream.md) - Core VStream type: Step protocol, factories, combinators
-- [VStream HKT](../monads/vstream_hkt.md) - Type class instances for generic programming
-- [Parallel Operations](../monads/vstream_parallel.md) - parEvalMap, merge, chunking, and concurrency control
-- [Performance](../monads/vstream_performance.md) - Benchmarks, overhead characteristics, and optimisation tips
-- [VTaskPath](path_vtask.md) - Single-value deferred task path (terminal operations return this)
-- [StreamPath](../monads/stream_monad.md) - Reusable Java Stream path, rebuilt for each terminal operation
-- [The Railway](effect_path_overview.md) - The railway model every Path follows
-- [Effects with Optics](focus_integration.md) - Optics meet Effect Path
-- [Each Type Class](../optics/each_typeclass.md) - Canonical element-wise traversal (includes VStream)
+- [VStream](../monads/vstream.md): the type a `VStreamPath` holds
+- [Parallel Operations](../monads/vstream_parallel.md): `parEvalMap`, `merge` and chunking
+- [VTaskPath](path_vtask.md): what every terminal operation gives
+- [Each Type Class](../optics/each_typeclass.md): the traversal `fromEach` takes
 ~~~
 
 ---
