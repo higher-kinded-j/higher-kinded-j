@@ -400,7 +400,9 @@ A client waits for the round that brings a type another processor writes, wherev
 in an annotation, its `@HkjHttpClient` and each `@OnStatus` included, in a method's signature, in
 a type parameter's bound, or in an interface it extends or that clause's type arguments. If no
 round brings it, the processor reports that it generated nothing for the client, beside javac's own
-error, and code that uses the generated types reports them missing too. javac itself refuses a
+error, and code that uses the generated types reports them missing too. A client also waits for a
+type that only a base read from a class file names. If no round brings that one, the processor
+refuses the client, saying the type `is not on this compilation's classpath`. javac itself refuses a
 repeated `@OnStatus` whose status is such a constant (`expression not allowed as annotation
 value`); write the repeats inside `@OnStatuses({...})`.
 

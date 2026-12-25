@@ -15,6 +15,11 @@ import javax.tools.Diagnostic;
  */
 final class Reports {
 
+  /** What a refusal for a type adds where an error ended the rounds. */
+  private static final String CUT_SHORT =
+      " If another processor writes it, correct the other errors first: they ended the rounds"
+          + " before this processor could see it.";
+
   /**
    * Why a client is refused.
    *
@@ -37,19 +42,21 @@ final class Reports {
     reports.add(new Report(Diagnostic.Kind.ERROR, message, at, refusal.mayCome()));
   }
 
-  /** Whether a later round may lift an error kept. */
-  boolean anyMayLift() {
+  /** Whether a type that a later round may bring is among what the client is refused for. */
+  boolean refusesForAType() {
     return reports.stream().anyMatch(Report::mayCome);
   }
 
   /**
-   * Whether a later round may lift every error kept. Where one stands whatever a round brings, the
-   * client is refused at once, with all there is to say of it.
+   * Whether such types are all the client is refused for, so that a later round may lift every
+   * error. Where one stands whatever a round brings, the client is refused at once, with all there
+   * is to say of it.
    */
-  boolean allMayLift() {
-    return reports.stream()
-        .filter(report -> report.kind() == Diagnostic.Kind.ERROR)
-        .allMatch(Report::mayCome);
+  boolean mayLift() {
+    return refusesForAType()
+        && reports.stream()
+            .filter(report -> report.kind() == Diagnostic.Kind.ERROR)
+            .allMatch(Report::mayCome);
   }
 
   /** Forgets every report kept. */
@@ -57,9 +64,19 @@ final class Reports {
     reports.clear();
   }
 
-  /** Hands javac every report kept, in the order they were made, and forgets them. */
-  void sendTo(Messager messager) {
-    reports.forEach(report -> messager.printMessage(report.kind(), report.message(), report.at()));
+  /**
+   * Hands javac every report kept, in the order they were made, and forgets them.
+   *
+   * @param cutShort whether an error ended the rounds. The last round shows no type the round
+   *     before it brought, so a refusal for a type then says that one may yet come.
+   */
+  void sendTo(Messager messager, boolean cutShort) {
+    reports.forEach(
+        report ->
+            messager.printMessage(
+                report.kind(),
+                cutShort && report.mayCome() ? report.message() + CUT_SHORT : report.message(),
+                report.at()));
     reports.clear();
   }
 }

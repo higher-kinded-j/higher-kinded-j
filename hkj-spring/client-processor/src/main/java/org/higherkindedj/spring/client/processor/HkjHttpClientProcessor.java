@@ -193,6 +193,16 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
   /** A validated {@link OnStatus} override: a status code mapped to an error subtype. */
   private record StatusOverride(int status, TypeMirror errorType) {}
 
+  /** Where the compilation's rounds stand as a client is decided. */
+  private enum Rounds {
+    /** Another round may follow, as one does where this one writes a type. */
+    GOING_ON,
+    /** This is the last round, as the one before it wrote nothing. */
+    OVER,
+    /** This is the last round, as an error ended them, whatever the one before it wrote. */
+    CUT_SHORT
+  }
+
   /** The clients waiting for a later round. */
   private final WaitingClients waiting = new WaitingClients();
 
@@ -229,7 +239,8 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
     List<TypeElement> waited = waiting.resume(processingEnv);
     if (roundEnv.processingOver()) {
       // Whatever else failed: javac says nothing of a type only a class file names.
-      waited.forEach(client -> settle(client, true));
+      Rounds ended = roundEnv.errorRaised() ? Rounds.CUT_SHORT : Rounds.OVER;
+      waited.forEach(client -> settle(client, ended));
       if (!roundEnv.errorRaised()) {
         WaitingClients.reportStillWaiting(waited, processingEnv, hidden);
       }
@@ -242,7 +253,7 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
             .distinct()
             .toList();
     for (TypeElement type : clients) {
-      if (!settle(type, false)) {
+      if (!settle(type, Rounds.GOING_ON)) {
         waiting.hold(type, processingEnv.getElementUtils());
       }
     }
@@ -253,9 +264,9 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
    * Generates a client, or reports why it cannot be, and returns whether this round settled it:
    * false where it waits for another round.
    *
-   * @param last whether this is the last round, in which nothing is written
+   * @param rounds whether another round may follow; where none does, nothing is written
    */
-  private boolean settle(TypeElement type, boolean last) {
+  private boolean settle(TypeElement type, Rounds rounds) {
     boolean settled = true;
     if (type.getKind() != ElementKind.INTERFACE) {
       error("@HkjHttpClient can only be applied to interfaces.", type);
@@ -263,18 +274,18 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
       refuseHiddenClient(type);
     } else {
       try {
-        settled = generateClient(type, last);
+        settled = generateClient(type, rounds);
       } catch (RuntimeException e) {
         // Never abort the whole round with an internal stack trace: report and move on.
         error("Failed to generate @HkjHttpClient client: " + e, type);
       }
     }
-    reports.sendTo(processingEnv.getMessager());
+    reports.sendTo(processingEnv.getMessager(), rounds == Rounds.CUT_SHORT);
     return settled;
   }
 
   /** Decides a client as {@link #settle} says, once it is known to be one javac shows. */
-  private boolean generateClient(TypeElement iface, boolean last) {
+  private boolean generateClient(TypeElement iface, Rounds rounds) {
     String packageName =
         processingEnv.getElementUtils().getPackageOf(iface).getQualifiedName().toString();
     List<ReturnInfo> infos = new ArrayList<>();
@@ -335,15 +346,15 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
     }
     // An @OnStatus refused for a class that may yet come holds the client too; any other is left
     // out of the client, beside its error.
-    if (!valid || reports.anyMayLift()) {
-      if (!last && reports.allMayLift()) {
+    if (!valid || reports.refusesForAType()) {
+      if (rounds == Rounds.GOING_ON && reports.mayLift()) {
         reports.drop();
         return false;
       }
       // Each offending method has its errors; skip generating an incomplete client.
       return true;
     }
-    if (last) {
+    if (rounds != Rounds.GOING_ON) {
       // An error elsewhere ended the build as the client's types came: too late to write it.
       return true;
     }

@@ -56,7 +56,7 @@ record Restating(ClassFiles classFiles, HiddenTypes hidden) {
    * The client cannot have {@code missing}, which a class file names, unless a later round brings
    * it. Another processor may write it, and nothing tells one it will from one a dependency should
    * have supplied, so a client refused for nothing else is read again each round, as {@link
-   * Reports#allMayLift} says. javac hides such a type once a round has brought it, and the next
+   * Reports#mayLift} says. javac hides such a type once a round has brought it, and the next
    * decision is {@link Hidden}. One no round brings is refused in the last, as missing from the
    * classpath.
    */

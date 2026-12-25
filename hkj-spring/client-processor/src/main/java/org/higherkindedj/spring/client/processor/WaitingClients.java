@@ -113,17 +113,24 @@ final class WaitingClients {
   }
 
   /**
-   * A hidden type that an annotation the client restates is, or names in a value.
+   * A hidden type that an annotation the client restates is, names in a value, or reaches through a
+   * default, a bound or a supertype.
    *
    * @param written the top-level type a processor wrote that it belongs to
    * @param name the type as javac names it
    * @param annotation the annotation, as a refusal names it
+   * @param where how the annotation reaches the type, where it neither is it nor sets it
    */
-  record Annotated(TypeElement written, String name, String annotation) implements Unshown {
+  record Annotated(TypeElement written, String name, String annotation, Optional<String> where)
+      implements Unshown {
 
     @Override
     public String use() {
-      return "an annotation it restates, " + annotation + ", is or names '" + name + "'.";
+      return "an annotation it restates, "
+          + annotation
+          + where
+              .map(reached -> ", needs '" + name + "', " + reached + ".")
+              .orElse(", is or names '" + name + "'.");
     }
   }
 
@@ -441,7 +448,9 @@ final class WaitingClients {
               case Restating.Await(DeclaredType missing) ->
                   Stream.of(Awaited.of(missing.toString()));
               case Restating.Hidden(DeclaredType type, TypeElement written) ->
-                  Stream.of(new Annotated(written, type.asElement().toString(), "@" + type));
+                  Stream.of(
+                      new Annotated(
+                          written, type.asElement().toString(), "@" + type, Optional.empty()));
               case Restating.Restate _, Restating.Refuse _ -> Stream.<Found>empty();
             }
             : Stream.empty();
@@ -532,7 +541,7 @@ final class WaitingClients {
      * read where it stands, whether or not a declaration names the variable it binds. Each type is
      * read with what a type-use annotation on it names.
      *
-     * <p>A type a class file writes waits for nothing, whether a declaration or a clause writes it:
+     * <p>This search waits for no type a class file writes, whether a declaration or a clause does:
      * {@link Restating} waits only for a type source names, and {@link Copying} only for an
      * annotation source carries, since javac hands over a value it could not resolve as a mark only
      * there. So a clause in source is read wherever it stands, even behind an interface read from a
@@ -589,7 +598,8 @@ final class WaitingClients {
             inherited
                 ? Optional.of(new Inherited(written, hides.asElement().toString()))
                 : Optional.empty();
-        // One a class file names is the processor's to refuse, where the client needs it.
+        // For one a class file names, the processor holds the client, or javac stops at a base's
+        // interface it cannot read.
         case Restating.Restate _, Restating.Refuse _ -> Optional.empty();
       };
     }
@@ -600,8 +610,12 @@ final class WaitingClients {
     return switch (decision) {
       case Copying.Await(String name, boolean classValue) ->
           Stream.of(new Awaited(name, Optional.empty(), classValue));
-      case Copying.Hidden(TypeElement written, String name, String annotation) ->
-          Stream.of(new Annotated(written, name, annotation));
+      case Copying.Hidden(
+              TypeElement written,
+              String name,
+              String annotation,
+              Optional<String> where) ->
+          Stream.of(new Annotated(written, name, annotation, where));
       case Copying.Copy _, Copying.LeaveOff _, Copying.Refuse _ -> Stream.empty();
     };
   }
@@ -627,9 +641,9 @@ final class WaitingClients {
 
   /**
    * The client and each interface in its hierarchy, each once, level by level in the order each
-   * clause names them, those read from class files included: what a class file names waits for
-   * nothing, as {@link Restating} decides, and an interface in source behind one is read like any
-   * other. An interface javac could not resolve has nothing to read beyond it.
+   * clause names them, those read from class files included: this search waits for nothing a class
+   * file names, as {@link Restating} decides, and an interface in source behind one is read like
+   * any other. An interface javac could not resolve has nothing to read beyond it.
    */
   private static List<TypeElement> hierarchyOf(TypeElement client) {
     List<TypeElement> found = new ArrayList<>();
