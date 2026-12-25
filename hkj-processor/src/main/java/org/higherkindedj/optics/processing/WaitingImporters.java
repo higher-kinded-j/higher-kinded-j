@@ -3,6 +3,7 @@
 package org.higherkindedj.optics.processing;
 
 import java.util.ArrayDeque;
+import java.util.Collections;
 import java.util.Deque;
 import java.util.HashSet;
 import java.util.List;
@@ -57,8 +58,9 @@ import org.higherkindedj.optics.processing.util.ProcessorUtils;
  *       carry;
  *   <li>the supertypes of each interface an importing interface extends, itself or through another,
  *       as one of them may be what makes it a spec;
- *   <li>each interface a spec extends, itself or through another, read as the importer itself is: a
- *       spec has the optic methods of its mix-ins.
+ *   <li>each interface a spec extends, itself or through another, read as the importer itself is,
+ *       but of its methods only the optics the spec has from it: one declared again nearer to the
+ *       spec is not, and nothing is generated from a method that is no optic.
  * </ul>
  *
  * <p>A missing type named like a class this processor generates for an importer not yet processed
@@ -80,6 +82,7 @@ final class WaitingImporters {
 
   private static final String CLASS_FQN = "java.lang.Class";
   private static final String VIA_BUILDER_FQN = "org.higherkindedj.optics.annotations.ViaBuilder";
+  private static final Set<Modifier> NOT_INHERITED = Set.of(Modifier.STATIC, Modifier.PRIVATE);
 
   private final Elements elements;
   private final Types types;
@@ -200,7 +203,7 @@ final class WaitingImporters {
    */
   private boolean mixinUnresolved(TypeElement spec, TypeElement mixin) {
     return ProcessorUtils.compiledFromSource(elements, mixin)
-        ? declaresUnresolved(mixin, WaitingImporters::isAbstract)
+        ? declaresUnresolved(mixin, opticsFrom(spec, mixin).toList()::contains)
         : opticsFrom(spec, mixin)
             .flatMap(WaitingImporters::classesHinted)
             .anyMatch(this::structureUnresolved);
@@ -271,7 +274,9 @@ final class WaitingImporters {
 
   /**
    * The optic methods a spec inherits from a mix-in, and does not find declared again nearer to it:
-   * by the spec itself, or by an interface it extends that extends the mix-in in turn.
+   * by the spec itself, or by an interface it extends that extends the mix-in in turn. No other
+   * method of a mix-in is generated from, so no type that only such a one names is waited for: it
+   * may be written from the spec's own generated class, and would never come.
    *
    * <p>Read off the declarations. javac's own answer to what a type inherits is one it keeps, so it
    * is not to be asked while a type is still missing (see {@link SpecHierarchy}).
@@ -283,13 +288,23 @@ final class WaitingImporters {
                 SpecHierarchy.superInterfaces(spec).stream()
                     .filter(nearer -> SpecHierarchy.superInterfaces(nearer).contains(mixin)))
             .flatMap(nearer -> ElementFilter.methodsIn(nearer.getEnclosedElements()).stream())
-            .filter(method -> method.getParameters().isEmpty())
+            .filter(WaitingImporters::overridesAnOptic)
             .map(ExecutableElement::getSimpleName)
             .collect(Collectors.toUnmodifiableSet());
     return ElementFilter.methodsIn(mixin.getEnclosedElements()).stream()
         .filter(WaitingImporters::isAbstract)
         .filter(SpecInterfaceAnalyser::declaresOptic)
         .filter(method -> !replaced.contains(method.getSimpleName()));
+  }
+
+  /**
+   * Whether a method overrides an optic of its name in an interface its own extends: one with an
+   * optic's signature that is itself inherited. A static or private one leaves the optic inherited
+   * beside it, for javac to refuse the pair.
+   */
+  private static boolean overridesAnOptic(ExecutableElement method) {
+    return SpecInterfaceAnalyser.takesNothing(method)
+        && Collections.disjoint(method.getModifiers(), NOT_INHERITED);
   }
 
   /** The classes named by the annotations on a method that say how to generate its optic. */
@@ -335,17 +350,18 @@ final class WaitingImporters {
   }
 
   /**
-   * Whether a builder a spec's {@code @ViaBuilder} lens, its own or a mix-in's, rebuilds through,
-   * as the source type's {@code toBuilder} method hands it back, has a declaration that does not
-   * resolve yet. The chain is read on the builder's members, inherited ones with them, and the
-   * clear method called before a setter that adds to a collection with them: a builder extending a
-   * base another processor writes, or the builder Lombok writes for a {@code @SuperBuilder}
-   * subclass, whose parent's builder a round can meet before it exists.
+   * Whether a builder a spec's {@code @ViaBuilder} lens, its own or an inherited one, rebuilds
+   * through, as the source type's {@code toBuilder} method hands it back, has a declaration that
+   * does not resolve yet. The chain is read on the builder's members, inherited ones with them, and
+   * the clear method called before a setter that adds to a collection with them: a builder
+   * extending a base another processor writes, or the builder Lombok writes for a
+   * {@code @SuperBuilder} subclass, whose parent's builder a round can meet before it exists.
    */
   private boolean builderUnresolved(TypeElement importer) {
     List<String> toBuilders =
-        Stream.concat(Stream.of(importer), SpecHierarchy.superInterfaces(importer).stream())
-            .flatMap(type -> ElementFilter.methodsIn(type.getEnclosedElements()).stream())
+        Stream.concat(
+                ElementFilter.methodsIn(importer.getEnclosedElements()).stream(),
+                mixinsOf(importer).flatMap(mixin -> opticsFrom(importer, mixin)))
             .map(method -> ProcessorUtils.findAnnotation(method, VIA_BUILDER_FQN))
             .filter(Objects::nonNull)
             .map(

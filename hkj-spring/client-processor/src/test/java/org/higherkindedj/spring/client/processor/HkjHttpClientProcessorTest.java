@@ -3551,6 +3551,25 @@ class HkjHttpClientProcessorTest {
           .contains("EitherPath<UserError, " + success + "> get(String id)");
     }
 
+    @ParameterizedTest(name = "ChildApi extends {0}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock =
+            """
+            Mid<List<? extends Object>>, Repo<UserError, List<?>>
+            Repo<UserError, List<? extends Object>>, Mid<List<?>>
+            """)
+    @DisplayName("two clauses may write one argument with and without its parameter's bound")
+    void aWildcardWrittenTwoWaysIsOneArgument(String clauses) {
+      Compilation compilation =
+          compileWith(
+              base("Repo<E, T>", "EitherPath<E, T> get(@PathVariable String id);"),
+              source("Mid", "public interface Mid<M> extends Repo<UserError, M> {}"),
+              client("ChildApi extends " + clauses));
+
+      assertThat(compilation).succeeded();
+    }
+
     @Test
     @DisplayName("a raw base's method that names none of its type variables is read as declared")
     void rawBaseMethodWithoutVariables() {

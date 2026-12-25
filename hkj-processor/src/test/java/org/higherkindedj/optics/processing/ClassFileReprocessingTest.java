@@ -3777,6 +3777,45 @@ class ClassFileReprocessingTest {
           .startsWith("ERROR: @ViaConstructor: 'Customer' has no method 'name()'");
     }
 
+    @Test
+    @DisplayName("a class list is imported where what makes its importer a spec is hidden")
+    void aClassListIsImportedWhereItsSpecIsHidden() throws IOException {
+      // The list is added to an interface that built without it. A clean build refuses it. With
+      // Base hidden, this importer looks the same as one that is no spec, whose list a clean build
+      // imports, so a refusal here would refuse that one too.
+      JavaFileObject holder = holder("@GenerateLenses", "Base");
+      JavaFileObject unlisted = declared("Imports", "public interface Imports extends Base {}\n");
+      JavaFileObject listing =
+          declared(
+              "Imports",
+              """
+              @ImportOptics({Named.class})
+              public interface Imports extends Base {}
+              """);
+      List<Written> writes =
+          List.of(first("Base", "public interface Base extends OpticsSpec<Named> {}\n"));
+
+      Run fromSource =
+          Reprocessing.fromSource(
+              tmp.resolve("source"),
+              List.of(NAMED, holder, listing),
+              PARAMETERS,
+              writingEach(writes));
+      Run fromClassFiles =
+          Reprocessing.fromClassNames(
+              tmp.resolve("class-files"),
+              List.of(NAMED, holder, unlisted),
+              List.of(listing),
+              PARAMETERS,
+              writingEach(writes));
+
+      assertThat(fromSource.succeeded()).isFalse();
+      assertThat(fromSource.diagnostics())
+          .anyMatch(line -> line.contains("and also lists classes to import"));
+      assertThat(fromClassFiles.succeeded()).isTrue();
+      assertThat(fromClassFiles.generated()).containsKey("com/example/NamedLenses.java");
+    }
+
     /**
      * A refusal of a type javac hides, as each says it, with what it refuses and where to declare.
      */
@@ -4178,6 +4217,26 @@ class ClassFileReprocessingTest {
                       + " methods of 'com.example.Base', which it extends.",
                   "the spec",
                   "Base"),
+              "com/example/NamedOptics.java"),
+          arguments(
+              "an @ImportOptics spec inheriting its optics through a mix-in extending it",
+              // Middle's class file alone names it, and without it the spec has no optic to miss.
+              List.of(first("Names", NAMES)),
+              List.of(
+                  NAMED,
+                  declared("Middle", "public interface Middle extends Names<Named> {}\n"),
+                  declared(
+                      "NamedOpticsSpec",
+                      """
+                      @ImportOptics
+                      public interface NamedOpticsSpec extends OpticsSpec<Named>, Middle {}
+                      """)),
+              refusal(
+                  "@ImportOptics: the spec 'com.example.NamedOpticsSpec' cannot be read in this"
+                      + " compilation. javac shows annotation processors none of the supertypes or"
+                      + " methods of 'com.example.Names', which it extends.",
+                  "the spec",
+                  "Names"),
               "com/example/NamedOptics.java"),
           arguments(
               "an @ImportOptics spec naming it only as an @InstanceOf target",

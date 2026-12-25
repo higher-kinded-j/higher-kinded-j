@@ -575,6 +575,76 @@ class SpecMixinTest {
           "Lens<Slot<@Nullable String>, @Nullable String> held()");
     }
 
+    @ParameterizedTest(name = "extends {0}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock =
+            """
+            Ranged<Num<?>>, OpticsSpec<Num<? extends Number>> | Num<? extends Number>
+            Ranged<Num<? extends Number>>, OpticsSpec<Num<?>> | Num<?>
+            """)
+    @DisplayName("two clauses may write one source type with and without its parameter's bound")
+    void aWildcardWrittenTwoWaysIsOneSourceType(String clauses, String source) {
+      // To javac both name one type, so it lets a spec extend OpticsSpec under each.
+      var compilation =
+          compile(
+              external(
+                  "Num",
+                  """
+                  public interface Num<T extends Number> {
+                      String name();
+
+                      Num<T> withName(String name);
+                  }
+                  """),
+              app(
+                  "Specs",
+                  """
+                  interface Ranged<S> extends OpticsSpec<S> {}
+
+                  @ImportOptics
+                  interface NumOpticsSpec extends %s {
+                      @Wither("withName")
+                      Lens<%s, String> name();
+                  }
+                  """
+                      .formatted(clauses, source)));
+
+      assertThat(compilation).succeededWithoutWarnings();
+      assertGeneratedCodeContains(
+          compilation, "com.myapp.NumOptics", "Lens<" + source + ", String> name()");
+    }
+
+    @Test
+    @DisplayName("two clauses that write two source types are left for javac to refuse")
+    void twoSourceTypesAreJavacsError() {
+      // javac compares the clauses once the processors are done, so they meet the pair first.
+      var compilation =
+          compile(
+              external(
+                  "Slot",
+                  """
+                  public record Slot<T>(String label) {
+                      public Slot<T> withLabel(String label) { return new Slot<>(label); }
+                  }
+                  """),
+              app(
+                  "Specs",
+                  """
+                  interface Ranged<S> extends OpticsSpec<S> {}
+
+                  @ImportOptics
+                  interface SlotOpticsSpec
+                      extends Ranged<Slot<?>>, OpticsSpec<Slot<? super String>> {
+                      @Wither("withLabel")
+                      Lens<Slot<? super String>, String> label();
+                  }
+                  """));
+
+      assertThat(compilation).failed();
+      assertThat(compilation).hadErrorContaining("cannot be inherited with different arguments");
+    }
+
     @Test
     @DisplayName("an inherited method that is not an optic leaves the spec as it is")
     void inheritedNonOpticIsLeftAlone() {
@@ -1283,7 +1353,8 @@ class SpecMixinTest {
           "@ImportOptics: 'OrderOpticsSpec' inherits the optic method 'id' from 'Identified' and"
               + " 'Rebuilt', which declare it differently. The generated class has one 'id()', and"
               + " nothing says which declaration it follows. Declarations of one optic agree where"
-              + " their types and their copy strategy or hint annotations are the same. Declare"
+              + " their types, annotations such as @Nullable on the focus included, and their copy"
+              + " strategy or hint annotations are the same. Declare"
               + " 'Lens<Order, Long> id()' on 'OrderOpticsSpec' itself, annotated as it should be"
               + " generated, which replaces them, or make the declarations the same.");
     }
@@ -1400,7 +1471,10 @@ class SpecMixinTest {
           specs,
           "interface OrderOpticsSpec",
           "'OrderOpticsSpec' inherits the optic method 'id' from 'Identified' and 'MaybeIdentified',"
-              + " which declare it differently.");
+              + " which declare it differently. The generated class has one 'id()', and nothing says"
+              + " which declaration it follows. Declarations of one optic agree where their types,"
+              + " annotations such as @Nullable on the focus included, and their copy strategy or"
+              + " hint annotations are the same.");
     }
 
     @Test

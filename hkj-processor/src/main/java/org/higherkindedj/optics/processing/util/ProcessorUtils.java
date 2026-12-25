@@ -2466,10 +2466,12 @@ public final class ProcessorUtils {
    *
    * <p>hkj-spring's client processor keeps a copy of this walk and of the {@code typeNameOf} forms
    * that name a type for a target package, in its {@code TypeNames}, and of which annotations a
-   * file can write, in its {@code AnnotationSpecs}; a change here belongs there too. One step has
-   * no counterpart there: reading what the last clause wrote on the type it binds. That matters to
-   * a type read with {@link Types#directSupertypes}, which drops it, and the client processor reads
-   * its types with {@link Types#asMemberOf}, which does not.
+   * file can write, in its {@code AnnotationSpecs}; a change here belongs there too. Two steps have
+   * no counterpart there. Reading what the last clause wrote on the type it binds matters to a type
+   * read with {@link Types#directSupertypes}, which drops it, and the client processor reads its
+   * types with {@link Types#asMemberOf}, which does not. That one also reads a type off the clause
+   * this walk meets first, so no wildcard there pairs with one another clause writes without its
+   * bound.
    */
   private record Naming(
       Map<Element, TypeMirror> clauses, Predicate<? super AnnotationMirror> writable) {
@@ -2599,16 +2601,21 @@ public final class ProcessorUtils {
 
     private TypeName wildcardNameOf(WildcardType wildcard, TypeMirror declared) {
       // A substituted wildcard keeps the declared one's kind, so an extends bound pairs with an
-      // extends bound and a super bound with a super bound.
+      // extends bound and a super bound with a super bound. But javac takes '?' and '? extends' its
+      // parameter's own bound for one type, so where two clauses lead to a type and write it each
+      // way, the declared one may have no bound to pair with. Nor may it where they write two types
+      // that differ in a super bound, which javac refuses only once the processors are done.
       WildcardType twin = (WildcardType) sameKindOr(declared, wildcard);
       TypeMirror extendsBound = wildcard.getExtendsBound();
       if (extendsBound != null) {
-        return WildcardTypeName.subtypeOf(name(extendsBound, twin.getExtendsBound()));
+        return WildcardTypeName.subtypeOf(
+            name(extendsBound, Objects.requireNonNullElse(twin.getExtendsBound(), extendsBound)));
       }
       TypeMirror superBound = wildcard.getSuperBound();
       return superBound == null
           ? WildcardTypeName.subtypeOf(ClassName.OBJECT)
-          : WildcardTypeName.supertypeOf(name(superBound, twin.getSuperBound()));
+          : WildcardTypeName.supertypeOf(
+              name(superBound, Objects.requireNonNullElse(twin.getSuperBound(), superBound)));
     }
   }
 

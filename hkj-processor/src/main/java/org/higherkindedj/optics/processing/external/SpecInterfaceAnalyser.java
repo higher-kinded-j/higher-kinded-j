@@ -283,7 +283,13 @@ public class SpecInterfaceAnalyser {
     return takesNothing(method) && isOptic(returnTypeOn(specInterface, method));
   }
 
-  private static boolean takesNothing(ExecutableElement method) {
+  /**
+   * Whether a method has the signature an optic method has: no parameters and no type parameters.
+   *
+   * @param method the method to ask about
+   * @return true for one an optic could be declared by
+   */
+  public static boolean takesNothing(ExecutableElement method) {
     return method.getParameters().isEmpty() && method.getTypeParameters().isEmpty();
   }
 
@@ -679,7 +685,8 @@ public class SpecInterfaceAnalyser {
         "The generated class has one '"
             + name
             + "()', and nothing says which declaration it follows. Declarations of one optic agree"
-            + " where their types and their copy strategy or hint annotations are the same.",
+            + " where their types, annotations such as @Nullable on the focus included, and their"
+            + " copy strategy or hint annotations are the same.",
         narrowest
             .map(
                 method ->
