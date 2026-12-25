@@ -331,59 +331,52 @@ public final class TryPath<A> implements Recoverable<TryPath<?>, Throwable, A> {
    *
    * <p>The mapper must return a {@code TryPath}; a step of another kind does not compile, so
    * convert it first.
+   *
+   * <p>An {@link Exception} the mapper throws becomes the failure. An {@link Error} is not caught.
    */
   @Override
   public <B> TryPath<B> via(
       Function<? super A, ? extends Chainable<? extends TryPath<?>, B>> mapper) {
     Objects.requireNonNull(mapper, "mapper must not be null");
+    return new TryPath<>(
+        value.flatMap(
+            a -> {
+              Chainable<? extends TryPath<?>, B> result = mapper.apply(a);
+              Objects.requireNonNull(result, "mapper must not return null");
 
-    if (value.isFailure()) {
-      @SuppressWarnings("unchecked")
-      TryPath<B> result = (TryPath<B>) this;
-      return result;
-    }
+              if (!(result instanceof TryPath<?> tryPath)) {
+                throw PathTypeMismatch.VIA.exception(TryPath.class, result);
+              }
 
-    try {
-      A successValue = value.get();
-      Chainable<? extends TryPath<?>, B> result = mapper.apply(successValue);
-      Objects.requireNonNull(result, "mapper must not return null");
-
-      if (!(result instanceof TryPath<?> tryPath)) {
-        throw PathTypeMismatch.VIA.exception(TryPath.class, result);
-      }
-
-      @SuppressWarnings("unchecked")
-      TryPath<B> typedResult = (TryPath<B>) tryPath;
-      return typedResult;
-    } catch (Throwable ex) {
-      return new TryPath<>(Try.failure(ex));
-    }
+              @SuppressWarnings("unchecked")
+              TryPath<B> typedResult = (TryPath<B>) tryPath;
+              return typedResult.value;
+            }));
   }
 
+  /**
+   * {@inheritDoc}
+   *
+   * <p>An {@link Exception} the supplier throws becomes the failure. An {@link Error} is not
+   * caught.
+   */
   @Override
   public <B> TryPath<B> then(Supplier<? extends Chainable<? extends TryPath<?>, B>> supplier) {
     Objects.requireNonNull(supplier, "supplier must not be null");
+    return new TryPath<>(
+        value.flatMap(
+            _ -> {
+              Chainable<? extends TryPath<?>, B> result = supplier.get();
+              Objects.requireNonNull(result, "supplier must not return null");
 
-    if (value.isFailure()) {
-      @SuppressWarnings("unchecked")
-      TryPath<B> result = (TryPath<B>) this;
-      return result;
-    }
+              if (!(result instanceof TryPath<?> tryPath)) {
+                throw PathTypeMismatch.THEN.exception(TryPath.class, result);
+              }
 
-    try {
-      Chainable<? extends TryPath<?>, B> result = supplier.get();
-      Objects.requireNonNull(result, "supplier must not return null");
-
-      if (!(result instanceof TryPath<?> tryPath)) {
-        throw PathTypeMismatch.THEN.exception(TryPath.class, result);
-      }
-
-      @SuppressWarnings("unchecked")
-      TryPath<B> typedResult = (TryPath<B>) tryPath;
-      return typedResult;
-    } catch (Throwable ex) {
-      return new TryPath<>(Try.failure(ex));
-    }
+              @SuppressWarnings("unchecked")
+              TryPath<B> typedResult = (TryPath<B>) tryPath;
+              return typedResult.value;
+            }));
   }
 
   // ===== Recoverable implementation =====
