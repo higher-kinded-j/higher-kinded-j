@@ -4,6 +4,7 @@ package org.higherkindedj.hkt.trymonad;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.higherkindedj.hkt.assertions.TryAssert.assertThatTry;
 import static org.higherkindedj.hkt.instances.Witnesses.try_;
 import static org.higherkindedj.hkt.trymonad.TryKindHelper.TRY;
@@ -96,6 +97,39 @@ class TryMonadErrorTest extends TryTestBase {
 
       var result = monadError.handleErrorWith(failure, throwingHandler);
       assertThatTry(result).isFailure().hasException(handlerException);
+    }
+
+    @Test
+    @DisplayName("handleErrorWith() throws on an Error thrown by the handler")
+    void handleErrorWithThrowsOnAnError() {
+      StackOverflowError error = new StackOverflowError("too deep");
+      Kind<TryKind.Witness, String> failure = failureKind(DEFAULT_TEST_EXCEPTION);
+
+      assertThatThrownBy(
+              () ->
+                  monadError.handleErrorWith(
+                      failure,
+                      _ -> {
+                        throw error;
+                      }))
+          .isSameAs(error);
+    }
+
+    @Test
+    @DisplayName(
+        "handleErrorWith() captures an InterruptedException with the interrupt status set again")
+    void handleErrorWithCapturesInterruptAndSetsStatus() {
+      InterruptedException cancelled = new InterruptedException("cancelled");
+      Kind<TryKind.Witness, String> failure = failureKind(DEFAULT_TEST_EXCEPTION);
+
+      try {
+        var result = monadError.handleErrorWith(failure, _ -> sneakyThrow(cancelled));
+
+        assertThat(TRY.narrow(result)).isEqualTo(Try.failure(cancelled));
+        assertThat(Thread.currentThread().isInterrupted()).isTrue();
+      } finally {
+        Thread.interrupted();
+      }
     }
 
     @Test

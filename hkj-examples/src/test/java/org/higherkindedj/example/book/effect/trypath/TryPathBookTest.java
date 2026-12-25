@@ -107,23 +107,16 @@ class TryPathBookTest {
   }
 
   @Test
-  @DisplayName("via and then hold an Error their function throws")
-  void holdsAnErrorFromViaAndThen() {
-    TryPath<String> line = Path.success("LAMP,40.00");
-
-    assertThat(failureOf(line.via(text -> overflow()))).isInstanceOf(StackOverflowError.class);
-    assertThat(failureOf(line.then(() -> overflow()))).isInstanceOf(StackOverflowError.class);
-  }
-
-  @Test
-  @DisplayName("tryOf, attempt, map, zipWith and recover throw an Error on")
-  void throwsAnErrorOnFromTheOtherSteps() {
+  @DisplayName("tryOf, attempt, map, via, then, zipWith and recover throw an Error on")
+  void throwsAnErrorOnFromItsSteps() {
     TryPath<String> line = Path.success("LAMP,40.00");
     TryPath<String> failed = Path.failure(new IOException("feed down"));
 
     assertThatThrownBy(() -> Path.tryOf(() -> overflow())).isInstanceOf(StackOverflowError.class);
     assertThatThrownBy(() -> Try.attempt(() -> overflow())).isInstanceOf(StackOverflowError.class);
     assertThatThrownBy(() -> line.map(text -> overflow())).isInstanceOf(StackOverflowError.class);
+    assertThatThrownBy(() -> line.via(text -> overflow())).isInstanceOf(StackOverflowError.class);
+    assertThatThrownBy(() -> line.then(() -> overflow())).isInstanceOf(StackOverflowError.class);
     assertThatThrownBy(() -> line.zipWith(line, (first, second) -> overflow()))
         .isInstanceOf(StackOverflowError.class);
     assertThatThrownBy(() -> failed.recover(thrown -> overflow()))

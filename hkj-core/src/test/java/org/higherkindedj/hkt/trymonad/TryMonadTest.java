@@ -4,6 +4,7 @@ package org.higherkindedj.hkt.trymonad;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.higherkindedj.hkt.assertions.TryAssert.assertThatTry;
 import static org.higherkindedj.hkt.instances.Witnesses.try_;
 import static org.higherkindedj.hkt.trymonad.TryKindHelper.TRY;
@@ -114,6 +115,36 @@ class TryMonadTest extends TryTestBase {
           };
       var result = monad.flatMap(throwing, validKind);
       assertThatTry(result).isFailure().hasException(boom);
+    }
+
+    @Test
+    @DisplayName("flatMap() throws on an Error thrown by the function")
+    void flatMapThrowsOnAnError() {
+      StackOverflowError error = new StackOverflowError("too deep");
+
+      assertThatThrownBy(
+              () ->
+                  monad.<String, Integer>flatMap(
+                      _ -> {
+                        throw error;
+                      },
+                      validKind))
+          .isSameAs(error);
+    }
+
+    @Test
+    @DisplayName("flatMap() captures an InterruptedException with the interrupt status set again")
+    void flatMapCapturesInterruptAndSetsStatus() {
+      InterruptedException cancelled = new InterruptedException("cancelled");
+
+      try {
+        var result = monad.<String, Integer>flatMap(_ -> sneakyThrow(cancelled), validKind);
+
+        assertThat(TRY.narrow(result)).isEqualTo(Try.failure(cancelled));
+        assertThat(Thread.currentThread().isInterrupted()).isTrue();
+      } finally {
+        Thread.interrupted();
+      }
     }
 
     @Test

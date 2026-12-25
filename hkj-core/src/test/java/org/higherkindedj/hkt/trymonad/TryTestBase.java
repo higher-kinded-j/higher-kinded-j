@@ -105,4 +105,10 @@ abstract class TryTestBase extends TypeClassTestBase<TryKind.Witness, String, In
       createEqualityChecker() {
     return TryLawFixtures.EQ;
   }
+
+  /** Throws a checked exception from a lambda that cannot declare it. */
+  @SuppressWarnings("unchecked") // the cast is erased, so the exception is thrown as it is
+  protected static <T, E extends Throwable> T sneakyThrow(Throwable thrown) throws E {
+    throw (E) thrown;
+  }
 }
