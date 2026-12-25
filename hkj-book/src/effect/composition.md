@@ -163,7 +163,9 @@ For a number of calls known only when the code runs:
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/composition/CompositionBook.java:par_list}}
 ```
 
-A list of `CompletableFuturePath`s gathers the same way:
+`PathOps` has no sequential `sequenceIO`: an `IOPath` is a description, so running a list one after another is a fold over `via`.
+
+`PathOps.parSequenceFuture` gathers a list of `CompletableFuturePath`s into one. They are already running, so a failure fails the result and cancels none of the others:
 
 <!-- verify -->
 ```java
@@ -186,6 +188,15 @@ Here are all four, run:
 
 In the last line the first courier cannot be reached, and the race still has an answer.
 
+~~~admonish warning title="Race Caveats"
+A failure does not end the race, so a timer path that throws sets no time
+limit: the race waits for the other path. Use `withTimeout` for a limit. If both
+fail, the first failure is thrown. To take the first to finish, even a failure,
+use [`Scope.firstComplete()`](../monads/vtask_scope.md#choosing-a-joiner). The
+loser is interrupted, and the race returns once it has stopped, so a loser that
+ignores interrupts holds the race until it finishes.
+~~~
+
 ~~~admonish question title="Checkpoint: one side of a race fails first" id="check-composition-race-failure"
 To give a slow courier a time limit, a path that throws after a delay is raced against its quote. The timer throws first, and the courier answers later with 3.50. What does `unsafeRun()` give?
 ~~~
@@ -198,15 +209,6 @@ To give a slow courier a time limit, a path that throws after a delay is raced a
 ```
 ~~~
 
-
-~~~admonish warning title="Race Caveats"
-A failure does not end the race, so a timer path that throws sets no time
-limit: the race waits for the other path. Use `withTimeout` for a limit. If both
-fail, the first failure is thrown. To take the first to finish, even a failure,
-use [`Scope.firstComplete()`](../monads/vtask_scope.md#choosing-a-joiner). The
-loser is interrupted, and the race returns once it has stopped, so a loser that
-ignores interrupts holds the race until it finishes.
-~~~
 
 ### Racing More Than Two with raceIO {#racing-more-than-two}
 
@@ -223,10 +225,10 @@ List<IOPath<Response>> sources = List.of(
 IOPath<Response> fastest = PathOps.raceIO(sources);
 ```
 
-When the competitors are statically known, the `List` overload's empty-list
-guard is avoidable. Pass a [`NonEmptyList`](../monads/nonemptylist_monad.md)
-instead and the call is total: there is no empty case to throw on, so no
-`IllegalArgumentException` to catch.
+Given an empty `List`, `raceIO` throws an `IllegalArgumentException`. When you
+name the competitors in the code, pass a
+[`NonEmptyList`](../monads/nonemptylist_monad.md) instead. It cannot be empty,
+so there is nothing to catch.
 
 <!-- verify -->
 ```java
@@ -236,10 +238,10 @@ NonEmptyList<IOPath<Response>> sources =
 IOPath<Response> fastest = PathOps.raceIO(sources);
 ```
 
-The same typed overload exists for `firstSuccess`, `raceVTask`,
-`firstVTaskSuccess`, and `firstCompletedSuccess`. For a runtime-sized list,
-bridge the empty case to a value with
-`NonEmptyList.fromList(list).map(PathOps::raceIO)`.
+The other race methods on `PathOps` take a `NonEmptyList` too: `firstSuccess`,
+`raceVTask`, `firstVTaskSuccess` and `firstCompletedSuccess`. For a list built
+when the code runs, `NonEmptyList.fromList(list).map(PathOps::raceIO)` races it
+only when it has an element.
 
 ### Sequential vs Parallel: The Decision
 

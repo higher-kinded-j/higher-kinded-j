@@ -86,8 +86,9 @@ With the [Spring Boot starter](../spring/spring_boot_integration.md), a controll
 | `Path.ioPure`, `Path.io`, `Path.ioCallable`, `Path.ioRunnable`, `Path.ioPath` | describe a value, a computation, one that throws a checked exception, one with nothing to return, or wrap an `IO` | [Creation](#creation) |
 | `map`, `via`, `zipWith`, `then` | add a step to the description | [Core Operations](#core-operations-all-deferred) |
 | `unsafeRun`, `runSafe`, `toTryPath` | run it | [Execution](#execution-buying-the-ticket) |
-| `handleError`, `handleErrorWith`, `guarantee` | recover, or clean up | [Error Handling](#error-handling) |
-| `IOPath.bracket`, `IOPath.withResource` | open, use and release | [Resource Management](#resource-management) |
+| `handleError`, `handleErrorWith` | recover | [Error Handling](#error-handling) |
+| `IOPath.bracket`, `bracketIO`, `IOPath.withResource`, `withResourceIO` | open, use and release | [Resource Management](#resource-management) |
+| `guarantee`, `guaranteeIO` | run a cleanup, however the path ends | [guarantee](#guarantee) |
 | `parZipWith`, `race` | run two at once | [Parallel Execution](#parallel-execution) |
 | `withCircuitBreaker`, `withRetry`, `withBulkhead`, `withTimeout` | guard a call to another service | [Resilience](#resilience) |
 
@@ -154,7 +155,7 @@ or `bracketIO` takes a `Consumer`. To release a resource with a checked
 [When the release throws](#when-the-release-throws) says which exception is
 reported.
 
-When the use itself returns an `IOPath`, `bracketIO` takes it:
+Here is `bracketIO`, reading a file's lines:
 
 <!-- verify -->
 ```java
@@ -164,31 +165,6 @@ IOPath<List<String>> processFile = IOPath.bracketIO(
     reader -> closeQuietly(reader)
 );
 ```
-
-### When the release throws {#when-the-release-throws}
-
-
-`bracket` reports a release that throws as try-with-resources does. When the use
-has failed, `bracket` still throws the use's exception, with the release's
-suppressed onto it, so the log keeps the reason the program failed. After a
-successful use, the release's exception fails the path on its own. `bracketIO`,
-`withResource`, `withResourceIO`, `guarantee` and `guaranteeIO` follow the same
-rule.
-
-```java
-{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/advanced/ResourceSafetyBook.java:cleanup_fails}}
-```
-
-These methods run the cleanup with the thread's interrupt status cleared,
-whether the use failed or succeeded, so a blocking close is not cut short. They
-restore the status afterwards. That includes a use that caught a cancellation,
-set the status again as Java asks, and returned.
-
-An exception the path holds, such as the one `Path.vtaskFail(e)` fails with, is
-the same instance on every run. So it gathers the cleanup failure of every run,
-as it would under try-with-resources. Create the exception inside the use to
-keep runs apart.
-
 
 ### withResource
 
@@ -215,7 +191,7 @@ After a failed use, `withResource` suppresses the exception from `close()` onto
 the use's exception, as `close()` threw it. An acquire that returns null fails
 the path with a `NullPointerException` before the use runs.
 
-`withResourceIO` takes a use that returns an `IOPath`:
+And `withResourceIO`, parsing a stream:
 
 <!-- verify -->
 ```java
@@ -223,9 +199,6 @@ IOPath<Config> config = IOPath.withResourceIO(
     () -> openStream("config.json"),
     stream -> Path.io(() -> parseConfig(stream))
 );
-
-// The acquire can throw a checked exception. Use Path.ioCallable for
-// a checked call in the use path.
 ```
 
 ### guarantee {#guarantee}
@@ -253,7 +226,7 @@ IOPath<Data> withCleanup = Path.io(() -> loadData())
 
 ### Nested resources {#nested-resources}
 
-Nest `withResourceIO` calls when each resource needs the previous one.
+Nest `withResourceIO` calls when each resource needs the previous one, as raw JDBC does.
 
 <!-- verify -->
 ```java
@@ -273,6 +246,8 @@ Resources are released in reverse order: result set, then statement, then
 connection. If any step fails, all acquired resources are still released.
 
 ### Which to use {#which-resource-method}
+
+Each of the six fits one shape of cleanup:
 
 | Pattern | Use Case |
 |---------|----------|
@@ -310,7 +285,7 @@ A retry placed inside the use repeats the work, not the open:
 <!-- verify -->
 ```java
 IOPath<Result> resilientWithResource = IOPath.withResourceIO(
-    Fixture::acquireConnection,
+    () -> acquireConnection(),
     conn -> Path.io(() -> conn.execute(query))
         .withRetry(RetryPolicy.fixed(3, Duration.ofMillis(50)))
 );
@@ -332,7 +307,28 @@ A test holds the null rule:
 {{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/io/IOPathBookTest.java:nulls}}
 ```
 
-- **A release that throws is reported as try-with-resources reports it**, as [When the release throws](#when-the-release-throws) sets out.
+### When the release throws {#when-the-release-throws}
+
+`bracket` reports a release that throws as try-with-resources does. When the use
+has failed, `bracket` still throws the use's exception, with the release's
+suppressed onto it, so the log keeps the reason the program failed. After a
+successful use, the release's exception fails the path on its own. `bracketIO`,
+`withResource`, `withResourceIO`, `guarantee` and `guaranteeIO` follow the same
+rule.
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/advanced/ResourceSafetyBook.java:cleanup_fails}}
+```
+
+These methods run the cleanup with the thread's interrupt status cleared,
+whether the use failed or succeeded, so a blocking close is not cut short. They
+restore the status afterwards. That includes a use that caught a cancellation,
+set the status again as Java asks, and returned.
+
+An exception created once and thrown by every run, such as one held in a
+field, is the same instance on every run. So it gathers the cleanup failure of every run,
+as it would under try-with-resources. Create the exception inside the use to
+keep runs apart.
 
 ### Guards, timeouts and interrupts {#guards-timeouts-and-interrupts}
 

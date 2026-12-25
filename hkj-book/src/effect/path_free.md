@@ -196,16 +196,17 @@ String answered = IOKindHelper.IO_OP.narrow(underTest.runKind()).unsafeRunSync()
 ```
 ~~~
 
-## When another Path fits better {#when-to-use}
+## When to use it, and when another Path fits better {#when-to-use}
+
+A Free structure earns its interpreter when one program must run more than one way:
 
 | Scenario | Recommendation |
 |----------|----------------|
 | Testing with mock interpreters | FreePath or FreeApPath |
 | Multiple interpretation strategies | FreePath or FreeApPath |
 | Sequential operations with dependencies | FreePath |
-| Independent operations, all errors wanted | FreeApPath |
+| Independent steps, to list or batch before running | FreeApPath |
 | Static analysis or optimisation | FreeApPath |
-| Simple, one-off computation | Use concrete types directly |
 
 - When the work runs one way only: [IOPath](path_io.md) or [VTaskPath](path_vtask.md), which have no interpreter to write.
 - When the steps do not depend on each other and could be inspected or batched: [FreeApPath](path_freeap.md).

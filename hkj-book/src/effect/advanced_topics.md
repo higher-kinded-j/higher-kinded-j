@@ -21,7 +21,7 @@ resilience. These aren't academic exercises. They're the patterns that emerge
 when simple composition meets real-world demands.
 
 ~~~admonish info title="In this section"
-This page is the narrative tour; the pages under it give API-level reference.
+This page is the narrative tour; the pages it links hold the detail.
 
 - **Environment and request data**: [Reader, State and Writer Paths](advanced_effects.md), with [RequestContext](context_request.md), [SecurityContext](context_security.md) and [Context vs ConfigContext](context_vs_config.md)
 - **Programs as data**: [Effect Handlers](effect_handlers_intro.md)
@@ -33,11 +33,11 @@ Assumes comfort with the everyday path types and the ForPath comprehension API.
 ~~~
 
 ~~~admonish info title="What You'll Learn"
-- `TrampolinePath` for stack-safe recursive computations that never overflow
-- `FreePath` and `FreeApPath` for building interpretable domain-specific languages
-- Resource management with `bracket`, `withResource`, and `guarantee`
-- Parallel execution with `parZipWith`, `parSequence`, and `race`
-- Resilience patterns with `RetryPolicy` and configurable backoff strategies
+- Say when a recursion needs `TrampolinePath`, and read one written as steps
+- Read a `FreePath` program, and run it with an in-memory interpreter
+- Release a resource with `bracket`, whatever the use does
+- Take the first of two answers with `race`, and say when `parZipWith` fits instead
+- Put a retry and a fallback in one chain, and find the page that holds each topic's detail
 ~~~
 
 ~~~admonish example title="See Example Code"
@@ -119,11 +119,13 @@ The order service's cancellation rule is such a program. It asks for a line's pr
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/free/FreeBook.java:program}}
 ```
 
-`priceOf` and `cancel` each hold one instruction, as [Free](../monads/free_monad.md) shows. Calling `cancelIfOver` prices nothing and cancels nothing. An interpreter decides what each step means, and here an in-memory store answers them, which is all a test needs:
+`priceOf` and `cancel` each hold one instruction, as [Free](../monads/free_monad.md) shows. Calling `cancelIfOver` prices nothing and cancels nothing. An interpreter decides what each step means. Here `InMemoryOrders` is that interpreter, an in-memory store, which is all a test needs:
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/free/FreeBook.java:run}}
 ```
+
+`foldMap` runs the program through the interpreter into `Id`, the monad that adds nothing, and `ORDER_OPS` is the instruction set's `Functor`.
 
 `FreeApPath` gives up `via`, so no step may depend on an earlier result. In return, the whole program can be inspected before any of it runs, and its independent steps can be batched or run at once.
 
@@ -149,7 +151,7 @@ absolutely certain the release happens even when something goes wrong.
 
 ### The bracket Pattern {#the-bracket-pattern}
 
-The order service writes each payment to a ledger. `bracket` names the three parts: open, use and release. The release runs whether the write returned or threw:
+The order service writes each payment to a ledger. `bracket` names the three parts: open, use and release. The release runs whether the write returned or threw, and the path gives the number of lines the ledger then holds:
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/io/IOPathBook.java:record}}
@@ -182,7 +184,7 @@ The order service asks two couriers for a delivery quote, and takes whichever an
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/composition/CompositionBook.java:race}}
 ```
 
-Both calls start at once, each on a virtual thread of its own. A courier that fails leaves the race to the other, so one outage does not lose the quote. When both answers are needed, `parZipWith` makes the two calls at once and joins their results.
+`quote` wraps a courier's blocking call in an `IOPath`. Both calls start at once, each on a virtual thread of its own. A courier that fails leaves the race to the other, so one outage does not lose the quote. When both answers are needed, `parZipWith` makes the two calls at once and joins their results.
 
 [Parallel Composition](composition.md#parallel-composition) has the rest:
 
@@ -222,7 +224,7 @@ IOPath<Data> robust = Path.io(() -> primarySource.fetch())
     });
 ```
 
-The Resilience pages have the rest:
+`IOPath`, `VTaskPath` and `CompletableFuturePath` each take a policy through `withRetry`. The Resilience pages have the rest:
 
 - [Retry](../resilience/retry.md): [the policies](../resilience/retry.md#retrypolicy), [choosing a backoff](../resilience/retry.md#choosing-a-backoff-strategy), and [what happens when the attempts run out](../resilience/retry.md#handling-exhausted-retries)
 - [Combined Patterns](../resilience/combined.md): the order in which retry, circuit breaker, bulkhead and timeout wrap one another
@@ -232,18 +234,18 @@ The Resilience pages have the rest:
 
 ## Summary
 
-| Capability | Type/Method | Use Case |
-|------------|-------------|----------|
-| Stack-safe recursion | `TrampolinePath` | Deep recursion, mutual recursion |
-| Monadic DSLs | `FreePath` | Interpretable sequential programs |
-| Applicative DSLs | `FreeApPath` | Static analysis, parallel-friendly programs |
-| Resource safety | `bracket`, `withResource` | Files, connections, cleanup |
-| Cleanup guarantee | `guarantee` | Ensure finalisers run |
-| Parallel binary | `parZipWith` | Two independent computations |
-| Parallel n-ary | `parZip3`, `parZip4` | 3-4 independent computations |
-| Parallel list | `parSequenceIO` | Dynamic number of computations |
-| First success | `race`, `raceIO` | Redundant sources |
-| Retry with backoff | `RetryPolicy`, `withRetry` | Transient failures |
+| Capability | Type/Method | Use Case | Taught on |
+|------------|-------------|----------|-----------|
+| Stack-safe recursion | `TrampolinePath` | Deep recursion, mutual recursion | [Trampoline](../monads/trampoline_monad.md) |
+| Monadic DSLs | `FreePath` | Interpretable sequential programs | [FreePath](path_free.md) |
+| Applicative DSLs | `FreeApPath` | Static analysis, parallel-friendly programs | [FreeApPath](path_freeap.md) |
+| Resource safety | `bracket`, `withResource` | Files, connections, cleanup | [IOPath](path_io.md#resource-management) |
+| Cleanup guarantee | `guarantee` | Ensure finalisers run | [IOPath](path_io.md#guarantee) |
+| Parallel binary | `parZipWith` | Two independent computations | [Composition Patterns](composition.md#parallel-composition) |
+| Parallel n-ary | `parZip3`, `parZip4` | 3-4 independent computations | [Composition Patterns](composition.md#n-ary-parallel-composition) |
+| Parallel list | `parSequenceIO` | Dynamic number of computations | [Composition Patterns](composition.md#list-parallelism-with-parsequenceio) |
+| First success | `race`, `raceIO` | Redundant sources | [Composition Patterns](composition.md#racing-computations) |
+| Retry with backoff | `RetryPolicy`, `withRetry` | Transient failures | [Retry](../resilience/retry.md) |
 
 These patterns are the fragments Stephenson described: individually useful,
 collectively transformative. Combined with the core Path types from earlier

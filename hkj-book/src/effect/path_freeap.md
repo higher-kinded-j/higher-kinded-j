@@ -48,6 +48,8 @@ FreeApPath<ConfigOp.Witness, DbConfig> applicative =
 
 ### FreePath vs FreeApPath {#freepath-vs-freeappath}
 
+The two side by side:
+
 | Feature | FreePath | FreeApPath |
 |---------|----------|------------|
 | Sequencing (`via`) | Yes | No |

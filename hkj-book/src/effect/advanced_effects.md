@@ -51,9 +51,9 @@ Think of it as **implicit parameter passing**. Instead of threading a
 describe computations that *assume* the environment exists, then provide
 it once at the edge of your system.
 
-### In use: a quote under two price lists {#readerpath-in-use}
+### In use: a quote under two configurations {#readerpath-in-use}
 
-The order service prices a basket from a `PricingConfig`: the tax rate, the delivery charge and the discount in force. A quote for the usual price and for the members' price reads the same configuration twice, once as it is and once changed for one reader alone:
+The order service prices an order from a `PricingConfig`: the VAT rate, the delivery charge and the order value from which delivery is free. A quote gives the usual price and the members' price, and for a member delivery is always free. It reads the same configuration twice, once as it is and once changed for one reader alone:
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/reader/ReaderBook.java:quote}}
@@ -63,7 +63,7 @@ The order service prices a basket from a `PricingConfig`: the tax rate, the deli
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/reader/ReaderBook.java:quote_outcome}}
 ```
 
-`quoted` is `"53.94, or 48.00 for members"`. The configuration is passed once, at `run`, and no method on the way takes it as a parameter. [On a `ReaderPath`](../monads/reader_monad.md#on-a-readerpath), on the Reader page, builds this example up from the type.
+`quoted` is `"53.94, or 48.00 for members"`. `toPay` is the order's total as a `Reader`. The configuration is passed once, at `run`, and no pricing step takes it as a parameter. [On a `ReaderPath`](../monads/reader_monad.md#on-a-readerpath), on the Reader page, builds this example up from the type.
 
 ### Why Reader?
 
@@ -258,7 +258,7 @@ is actually a transformation that produces new state values.
 
 ### In use: a basket checked line by line {#withstatepath-in-use}
 
-At checkout the order service takes each line of a basket against the stock it holds. Each line changes the stock the next line sees, which is state carried from step to step with no mutable variable:
+At checkout the order service adds each line to the basket only while the total stays within a limit. Each line is handed the basket the line before it left, which is state carried from step to step with no mutable variable:
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/state/StateBook.java:checkout}}
@@ -268,7 +268,7 @@ At checkout the order service takes each line of a basket against the stock it h
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/state/StateBook.java:checkout_outcome}}
 ```
 
-`receipt` is `"pay 50.00, refused [SOFA]"`. [On a `WithStatePath`](../monads/state_monad.md#on-a-withstatepath), on the State page, builds this example up from the type.
+`receipt` is `"pay 50.00, refused [SOFA]"`. The sofa would take the basket over 100.00, so `addAll` refuses it, and the bulbs still go in. [On a `WithStatePath`](../monads/state_monad.md#on-a-withstatepath), on the State page, builds this example up from the type.
 
 ### Why State?
 
@@ -386,7 +386,7 @@ or any combinable data.
 
 ### In use: an order fulfilled, with its audit trail {#writerpath-in-use}
 
-Fulfilling an order takes several steps, and the service keeps a line for the audit trail at each. A `WriterPath` carries the lines beside the result and joins them itself:
+Fulfilling an order takes several steps, and the service keeps a line for the audit trail at each. A `WriterPath` carries the lines beside the result and joins them itself. `pay`, `ship` and `emailCustomer` each return a `Writer` holding the order and one audit entry, and `AUDIT` is the `Monoid` that joins the entries:
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/writer/WriterBook.java:path}}
@@ -396,7 +396,7 @@ Fulfilling an order takes several steps, and the service keeps a line for the au
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/writer/WriterBook.java:path_outcome}}
 ```
 
-`run()` gives the `Writer`, `value()` the result and `written()` the log. [On a `WriterPath`](../monads/writer_monad.md#on-a-writerpath), on the Writer page, builds this example up from the type.
+`fulfil` is the same three steps chained on a plain `Writer`, whose log reads `[paid, shipped, customer emailed]`, and the path gives the same `Writer`. `run()` gives that `Writer`, `value()` the result and `written()` the log. [On a `WriterPath`](../monads/writer_monad.md#on-a-writerpath), on the Writer page, builds this example up from the type.
 
 ### Why Writer?
 

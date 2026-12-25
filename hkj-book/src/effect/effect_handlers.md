@@ -75,8 +75,7 @@ The interpreter dispatches with a pattern `switch`, which javac accepts from Jav
 
 ## Composing Effects
 
-For programs using multiple effects, `@ComposeEffects` generates composition infrastructure —
-inject instances, a composed functor, and a `BoundSet`:
+For programs using more than one set, `@ComposeEffects` generates the plumbing: an `Inject` for each set, a composed functor and a `BoundSet`.
 
 The service has a second set, `NoticeOp`, with one instruction that sends a customer a notice. `OrderEffects` names the two:
 
@@ -86,7 +85,7 @@ The service has a second set, `NoticeOp`, with one instruction that sends a cust
 
 Each field must be a `Class<XOp<?>>` naming an `@EffectAlgebra`. That is what lets the generated
 `OrderEffectsSupport` spell the composed witness, so its factories carry it. The generated
-`injectOrders()` and `injectNotices()` are what these two hand-written `Inject`s are:
+`injectOrders()` and `injectNotices()` return the same `Inject`s as these two, written by hand:
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/eitherf/EitherFBook.java:by_hand}}
@@ -147,7 +146,7 @@ you run it.
 
 ## Error Recovery
 
-`Free.HandleError` wraps sub-programs with recovery strategies:
+`Free.HandleError` wraps sub-programs with recovery strategies. It is a node of `Free`, which a `FreePath` gives with `toFree()`. Here `riskyOperation` is any `Free` program, over a console instruction set:
 
 <!-- verify -->
 ```java
@@ -165,7 +164,7 @@ When testing with an `Id` interpreter (which is not a `MonadError`), error recov
 
 ## Program Analysis
 
-`ProgramAnalyser` traverses the program tree without executing it:
+`ProgramAnalyser` traverses the program tree without executing it. Here `program` is any `Free` program:
 
 <!-- verify -->
 ```java
