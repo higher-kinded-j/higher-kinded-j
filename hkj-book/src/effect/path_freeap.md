@@ -46,6 +46,16 @@ FreeApPath<ConfigOp.Witness, DbConfig> applicative =
         DbConfig::new);  // Parallel-safe!
 ```
 
+### FreePath vs FreeApPath {#freepath-vs-freeappath}
+
+| Feature | FreePath | FreeApPath |
+|---------|----------|------------|
+| Sequencing (`via`) | Yes | No |
+| Combining (`zipWith`) | Yes | Yes |
+| Static analysis | No (depends on runtime values) | Yes (structure fixed) |
+| Parallel-friendly | No | Yes |
+| Use case | Sequential DSLs | Validation, queries, parallel DSLs |
+
 ---
 
 ## Creation

@@ -43,6 +43,7 @@ the mistakes a chain invites.
 | Make three or four at the same time | `PathOps.parZip3`, `parZip4` | [N-ary](#n-ary-parallel-composition) |
 | Make a list of calls at the same time | `PathOps.parSequenceIO` | [List Parallelism](#list-parallelism-with-parsequenceio) |
 | Take the first answer of two | `race` | [Racing](#racing-computations) |
+| Take the first answer of a list | `PathOps.raceIO` | [Racing More Than Two](#racing-more-than-two) |
 | Watch a value go by | `peek` | [Debugging with `peek`](#debugging-with-peek) |
 | Fall back from one source to the next | `recoverWith` | [Error Handling Strategies](#error-handling-strategies) |
 | Change to another Path type | `toEitherPath` and others | [Type Conversions](conversions.md) |
@@ -162,6 +163,13 @@ For a number of calls known only when the code runs:
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/composition/CompositionBook.java:par_list}}
 ```
 
+A list of `CompletableFuturePath`s gathers the same way:
+
+<!-- verify -->
+```java
+CompletableFuturePath<List<Data>> all = PathOps.parSequenceFuture(futures);
+```
+
 ### Racing Computations
 
 `race` starts both and gives the first to succeed:
@@ -190,7 +198,48 @@ To give a slow courier a time limit, a path that throws after a delay is raced a
 ```
 ~~~
 
-[race: First to Succeed](advanced_topics.md#race-first-to-succeed) has the detail. For more than two competitors, with `PathOps.raceIO`, and for `CompletableFuturePath`, see [Parallel Execution](advanced_topics.md#parallel-execution).
+
+~~~admonish warning title="Race Caveats"
+A failure does not end the race, so a timer path that throws sets no time
+limit: the race waits for the other path. Use `withTimeout` for a limit. If both
+fail, the first failure is thrown. To take the first to finish, even a failure,
+use [`Scope.firstComplete()`](../monads/vtask_scope.md#choosing-a-joiner). The
+loser is interrupted, and the race returns once it has stopped, so a loser that
+ignores interrupts holds the race until it finishes.
+~~~
+
+### Racing More Than Two with raceIO {#racing-more-than-two}
+
+`PathOps.raceIO` races a list of paths, and gives the first to succeed:
+
+<!-- verify -->
+```java
+List<IOPath<Response>> sources = List.of(
+    fetchFromRegionA(),
+    fetchFromRegionB(),
+    fetchFromRegionC()
+);
+
+IOPath<Response> fastest = PathOps.raceIO(sources);
+```
+
+When the competitors are statically known, the `List` overload's empty-list
+guard is avoidable. Pass a [`NonEmptyList`](../monads/nonemptylist_monad.md)
+instead and the call is total: there is no empty case to throw on, so no
+`IllegalArgumentException` to catch.
+
+<!-- verify -->
+```java
+NonEmptyList<IOPath<Response>> sources =
+    NonEmptyList.of(fetchFromRegionA(), List.of(fetchFromRegionB(), fetchFromRegionC()));
+
+IOPath<Response> fastest = PathOps.raceIO(sources);
+```
+
+The same typed overload exists for `firstSuccess`, `raceVTask`,
+`firstVTaskSuccess`, and `firstCompletedSuccess`. For a runtime-sized list,
+bridge the empty case to a value with
+`NonEmptyList.fromList(list).map(PathOps::raceIO)`.
 
 ### Sequential vs Parallel: The Decision
 

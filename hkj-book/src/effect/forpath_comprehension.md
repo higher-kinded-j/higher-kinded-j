@@ -508,7 +508,7 @@ IOPath<String> result =
 String value = result.unsafeRun();  // "hello world"
 ```
 
-To run `IOPath`s at once, use [`parZipWith`](advanced_topics.md#parzipwith-binary-parallelism) or `PathOps.parZip3`.
+To run `IOPath`s at once, use [`parZipWith`](composition.md#expressing-parallelism-with-parzipwith) or `PathOps.parZip3`.
 
 IdPath uses `Id.of()` to wrap pure values; there is no effect to parallelise, but `par()` still expresses structural independence:
 
