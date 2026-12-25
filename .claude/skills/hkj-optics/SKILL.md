@@ -431,7 +431,7 @@ interface CrateOpticsSpec extends OpticsSpec<Crate>, Labelled<Crate> {}
 interface DrumOpticsSpec extends OpticsSpec<Drum>, Labelled<Drum> {}
 ```
 
-An optic the spec declares itself replaces one it inherits. Two interfaces may declare the same optic only with the same type and the same strategy or hint annotations. An inherited `default` optic and a raw `extends Labelled` are refused, and every refusal of an inherited optic is reported at the spec.
+An optic the spec declares itself replaces one it inherits. Two interfaces, neither extending the other, may declare the same optic only with the same type and the same strategy or hint annotations. An inherited `default` optic and a raw `extends Labelled` are refused, and every refusal of an inherited optic is reported at the spec.
 
 ---
 

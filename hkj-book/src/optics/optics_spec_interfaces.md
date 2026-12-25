@@ -380,9 +380,9 @@ The processor reads what a spec inherits like this:
 | A spec extends another `@ImportOptics` spec | generates a class for each, the extending one with the optics of both |
 | The spec declares an optic it also inherits | uses the spec's own, so redeclare one where a type needs another strategy |
 | Two interfaces declare an optic with the same type and the same strategy or hint annotations | generates it once |
-| Two interfaces declare it differently | refuses the spec. Declare the optic on the spec, or rename one where no one method could return both types |
+| Two interfaces declare it differently, and neither extends the other | refuses the spec. Declare the optic on the spec, or rename one where no one method could return both types |
 | An inherited optic is a `default` method | refuses the spec, as it does for a `default` of the spec's own |
-| An inherited method returns no optic, or takes an argument | leaves it alone, or refuses the spec where a strategy or hint annotation is on it |
+| An inherited method returns no optic, or has parameters or type parameters of its own | leaves it alone, or refuses the spec where a strategy or hint annotation is on it |
 
 An optic that suits one source type may not suit the next: `Referenced<Crate>` needs a `Crate` with a builder. The processor reports that at the spec and names the interface, so you see it in your own source even when `Referenced` comes from a dependency. [Its entry in Compiler Errors](compiler_errors.md#importoptics-inherited-optic) shows the message.
 

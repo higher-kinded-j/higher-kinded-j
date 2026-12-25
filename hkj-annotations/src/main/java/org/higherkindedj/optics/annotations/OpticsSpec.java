@@ -102,9 +102,9 @@ package org.higherkindedj.optics.annotations;
  *
  * <p>An optic the spec declares replaces one it inherits under the same name. Two interfaces that
  * declare an optic with the same type and the same strategy or hint annotations declare it once;
- * where they differ, the spec has to declare it, or one is to be renamed where no one method could
- * return both types. An inherited {@code default} optic is rejected, as the spec's own is. What is
- * wrong with an inherited optic is reported at the spec.
+ * where they differ and neither extends the other, the spec has to declare it, or one is to be
+ * renamed where no one method could return both types. An inherited {@code default} optic is
+ * rejected, as the spec's own is. What is wrong with an inherited optic is reported at the spec.
  *
  * <h2>Type Parameters</h2>
  *
