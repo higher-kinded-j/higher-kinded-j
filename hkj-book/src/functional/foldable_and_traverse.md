@@ -101,7 +101,7 @@ A `Maybe` holds at most one element, so its total is that line's, and an empty `
 
 ## Traverse: effectful iteration {#traverse-effectful-iteration}
 
-`Traverse` extends `Foldable` and `Functor` with `traverse(applicative, f, ta)`. It runs `f` on every element of `ta`, where each call returns a value in a second container, such as a `Validated`, which this page calls an effect. It combines the results with the `Applicative` you pass, into one effect holding a container of every value: a `Kind<T, A>` and a function `A -> Kind<G, B>` give a `Kind<G, Kind<T, B>>`. Once `f` has run on each element, the list holds `Validated`s, and `traverse` turns it inside out:
+`Traverse` extends `Foldable` and `Functor` with `traverse(applicative, f, ta)`. It runs `f` on the elements of `ta` in order, where each call returns a value in a second container, such as a `Validated`, which this page calls an effect. It combines the results with the `Applicative` you pass, into one effect holding a container of every value: a `Kind<T, A>` and a function `A -> Kind<G, B>` give a `Kind<G, Kind<T, B>>`. Once `f` has run on each element, the list holds `Validated`s, and `traverse` turns it inside out:
 
 <pre class="hkj-ascii-diagram" role="img" aria-label="traverse turns a list of Validated values into one Validated holding a list. A list of Valid(1), Valid(2) and Valid(3) becomes Valid of the list 1, 2, 3. A list of Valid(1), Invalid(e1) and Valid(3) becomes Invalid(e1).">
    Before: List&lt; Validated&lt;E, A&gt; &gt;
@@ -143,7 +143,7 @@ Traversing its lines runs the check on each. The instance decides what a failure
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/foldable/FoldableBook.java:traverse}}
 ```
 
-`Validated`'s `Applicative` joins the errors of every failing line. `Either`'s keeps the first error and drops the rest, though the check still runs on every line. When every line passes, both give the whole list of lines. The [Applicative](applicative.md#what-each-instance-does) page says what each instance's combining does.
+`Validated`'s `Applicative` joins the errors of every failing line. `Either`'s keeps the first error, and the check does not run on the lines after it. When every line passes, both give the whole list of lines. The [Applicative](applicative.md#what-each-instance-does) page says what each instance's combining does.
 
 ### `sequenceA` {#sequencea}
 

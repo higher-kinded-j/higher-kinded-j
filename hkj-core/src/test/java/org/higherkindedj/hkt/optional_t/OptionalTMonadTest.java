@@ -102,7 +102,8 @@ class OptionalTMonadTest {
             OptionalTMonad.class)
         .<Integer>instance(optionalTMonad)
         .<String>withKind(validKind)
-        .withMonadOperations(validMapper, validFlatMapper, validFunctionKind)
+        .withMonadOperations(
+            validMapper, validFlatMapper, validFunctionKind, OptionalTLawFixtures.EQ)
         .withErrorHandling(validHandler, validFallback)
         .verifyOnly(Category.OPERATIONS, Category.VALIDATIONS, Category.EXCEPTIONS);
   }

@@ -89,6 +89,11 @@ public enum VStreamTraverse implements Traverse<VStreamKind.Witness> {
    *   <li>Convert the result list back to a VStream
    * </ol>
    *
+   * <p>{@code f} runs on the elements in order. Under an applicative whose {@link
+   * Applicative#map2Lazy} stops at a failure, such as {@code Either}'s or {@code Maybe}'s, it does
+   * not run on the elements after the first one that fails. Under any other, such as {@code
+   * Validated}'s or a transformer's, it runs on every element.
+   *
    * @param <G> The higher-kinded type witness for the {@link Applicative} context.
    * @param <A> The type of elements in the input stream.
    * @param <B> The type of elements in the resulting stream.
@@ -120,17 +125,15 @@ public enum VStreamTraverse implements Traverse<VStreamKind.Witness> {
     Kind<G, FList<B>> result = applicative.of(new FList.Nil<>());
 
     for (A a : elements) {
-      Kind<G, ? extends B> effectOfB = f.apply(a);
       // O(1) prepend; a stream never holds null, whatever the applicative allows
       result =
-          applicative.map2(
+          applicative.map2Lazy(
               result,
-              effectOfB,
+              () -> f.apply(a),
               (flist, b) ->
                   flist.cons(
-                      (B)
-                          Objects.requireNonNull(
-                              b, "VStreamTraverse.traverse element cannot be null")));
+                      Objects.requireNonNull(
+                          b, "VStreamTraverse.traverse element cannot be null")));
     }
 
     // Reverse the cons-list to restore original order, convert to List, then to VStream

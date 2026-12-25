@@ -58,5 +58,19 @@ class EitherOrBothApplicativeTest extends EitherOrBothTestBase {
           EITHER_OR_BOTH.widen(EitherOrBoth.right(i -> "v" + i));
       ApplicativeLaws.assertComposition(applicative, u, v, w, equalityChecker);
     }
+
+    @ParameterizedTest(name = "lazy map2 holds on {0}")
+    @MethodSource("org.higherkindedj.hkt.eitherorboth.EitherOrBothLawFixtures#kinds")
+    void lazyMap2(String label, Kind<EitherOrBothKind.Witness<String>, Integer> fa) {
+      EitherOrBothLawFixtures.kinds()
+          .forEach(
+              fixture -> {
+                @SuppressWarnings("unchecked") // every fixture is a kind of this type
+                Kind<EitherOrBothKind.Witness<String>, Integer> fb =
+                    (Kind<EitherOrBothKind.Witness<String>, Integer>) fixture.get()[1];
+                ApplicativeLaws.assertLazyMap2(
+                    applicative, fa, fb, (a, b) -> a + "," + b, equalityChecker);
+              });
+    }
   }
 }
