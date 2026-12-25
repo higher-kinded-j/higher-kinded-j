@@ -135,6 +135,19 @@ class HKJPluginTest {
     }
 
     @Test
+    @DisplayName("adds hkj-test to no configuration by default")
+    void plugin_addsNoTestAssertions_byDefault() {
+      applyPlugin();
+      evaluateProject();
+
+      assertThat(project.getConfigurations())
+          .allSatisfy(
+              config ->
+                  assertThat(dependencyNotations(config.getName()))
+                      .noneMatch(dep -> dep.contains(":hkj-test:")));
+    }
+
+    @Test
     @DisplayName("adds hkj-processor-plugins to testAnnotationProcessor")
     void plugin_addsProcessorDependency_toTestAnnotationProcessor() {
       applyPlugin();
@@ -395,6 +408,21 @@ class HKJPluginTest {
 
       assertThat(dependencyNotations("implementation"))
           .anyMatch(dep -> dep.contains("hkj-spring-boot-starter"));
+    }
+
+    @Test
+    @DisplayName("adds hkj-test to testImplementation only, at the library version, when enabled")
+    void plugin_addsTestAssertions_whenEnabled() {
+      applyPlugin();
+      HKJExtension ext = project.getExtensions().getByType(HKJExtension.class);
+      ext.getVersion().set("0.7.0");
+      ext.getTestAssertions().set(true);
+      evaluateProject();
+
+      assertThat(dependencyNotations("testImplementation"))
+          .contains("io.github.higher-kinded-j:hkj-test:0.7.0");
+      assertThat(dependencyNotations("implementation"))
+          .noneMatch(dep -> dep.contains(":hkj-test:"));
     }
 
     @Test
