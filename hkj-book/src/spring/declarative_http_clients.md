@@ -496,7 +496,14 @@ The processor refuses a client-written annotation only where it names a type the
 At type level, a base can carry no `@HttpExchange` the processor can see, but a missing run-time annotation that a class file names, on the base or underneath an annotation it carries. Spring may read one through it, so the processor refuses the client, saying it `cannot tell whether` the client inherits one. Add the dependency that declares it, or declare `@HttpExchange` on the client; a bare one will do where the client needs nothing at type level. The client's own annotations are copied as they stand. If Spring would then read two `@HttpExchange` annotations, it still refuses them at startup.
 
 ~~~admonish info title="A client that names what another processor writes"
-A client waits for the round that brings a type another processor writes, wherever it names one, its `@HkjHttpClient` and each `@OnStatus` included. If no round brings a type your source names, the processor reports that it `generated nothing` for the client, and why, beside javac's error. A client also waits for a type that only a compiled base names. If no round brings that one, the processor refuses the client, as described above. In Gradle's [incremental build](../tooling/manual_setup.md#incremental-compilation) the processor may refuse the client instead: `cannot generate the client for`.
+A client waits for the round that brings a type another processor writes, wherever it or a compiled base names one, its `@HkjHttpClient` and each `@OnStatus` included. If no round does, what the processor does depends on where the type is named:
+
+| Named | What the processor does |
+|---|---|
+| In your source | Reports that it `generated nothing` for the client, and why, beside javac's error |
+| Only in a compiled base | Refuses the client, saying the type `is not on this compilation's classpath` |
+
+In Gradle's [incremental build](../tooling/manual_setup.md#incremental-compilation) the processor may refuse the client instead: `cannot generate the client for`.
 ~~~
 
 Give each generic interface its type arguments where the client extends it. Named raw, as in `extends CrudApi`, a base's methods lose their types, and the processor refuses each one that needs them, saying it `reads this method through the raw type CrudApi`.

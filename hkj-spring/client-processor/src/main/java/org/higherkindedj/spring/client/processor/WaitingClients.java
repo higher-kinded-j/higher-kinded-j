@@ -211,9 +211,9 @@ final class WaitingClients {
    *
    * <p>With it, the types javac hides that the client cannot be generated without, as {@link
    * HiddenTypes} says, which no round shows and so none is waited for: an interface it extends, at
-   * any depth, whose methods it would inherit, and a type an annotation it restates is or names. A
-   * type its signatures restate is not among them: its name is all the generated client needs, and
-   * javac shows that.
+   * any depth, whose methods it would inherit, and a type an annotation it restates is, names, or
+   * reaches as {@link Annotated} says. A type its signatures restate is not among them: its name is
+   * all the generated client needs, and javac shows that.
    *
    * <p>Every declaration of each method counts, as the client may follow any of them. In the last
    * round javac reports a name its source wrote that is still unresolved, and nothing is written.

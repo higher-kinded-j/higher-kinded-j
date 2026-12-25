@@ -15,10 +15,10 @@ import javax.tools.Diagnostic;
  */
 final class Reports {
 
-  /** What a refusal for a type adds where an error ended the rounds. */
-  private static final String CUT_SHORT =
-      " If another processor writes it, correct the other errors first: they ended the rounds"
-          + " before this processor could see it.";
+  /** What a refusal for a type adds where another error stopped the client waiting for it. */
+  private static final String NOT_WAITED_FOR =
+      " If another processor writes the type, correct the other errors first: they kept this"
+          + " client from waiting for it.";
 
   /**
    * Why a client is refused.
@@ -67,15 +67,19 @@ final class Reports {
   /**
    * Hands javac every report kept, in the order they were made, and forgets them.
    *
-   * @param cutShort whether an error ended the rounds. The last round shows no type the round
-   *     before it brought, so a refusal for a type then says that one may yet come.
+   * <p>A refusal for a type says that one may yet come where another error stopped the client
+   * waiting for it: one of the client's own, which has it refused at once, or one that ended the
+   * rounds, since the last round shows no type the round before it brought.
+   *
+   * @param errorRaised whether an error ended the rounds
    */
-  void sendTo(Messager messager, boolean cutShort) {
+  void sendTo(Messager messager, boolean errorRaised) {
+    boolean stopped = errorRaised || !mayLift();
     reports.forEach(
         report ->
             messager.printMessage(
                 report.kind(),
-                cutShort && report.mayCome() ? report.message() + CUT_SHORT : report.message(),
+                stopped && report.mayCome() ? report.message() + NOT_WAITED_FOR : report.message(),
                 report.at()));
     reports.clear();
   }

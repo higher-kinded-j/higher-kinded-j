@@ -145,7 +145,10 @@ record Copying(String targetPackage, Elements elements, Types types, HiddenTypes
             .<Decision>map(
                 written ->
                     new Hidden(
-                        written, type.toString(), "@" + annotation.getAnnotationType(), where))
+                        written,
+                        ((DeclaredType) type).asElement().toString(),
+                        "@" + annotation.getAnnotationType(),
+                        where))
             .orElseGet(() -> new Refuse(reason))
         : new Refuse(reason);
   }
