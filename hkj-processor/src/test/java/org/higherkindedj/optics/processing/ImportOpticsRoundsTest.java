@@ -4,6 +4,7 @@ package org.higherkindedj.optics.processing;
 
 import static com.google.testing.compile.CompilationSubject.assertThat;
 import static com.google.testing.compile.Compiler.javac;
+import static org.higherkindedj.optics.processing.GeneratorTestHelper.assertGeneratedCodeContains;
 
 import com.google.testing.compile.Compilation;
 import com.google.testing.compile.JavaFileObjects;
@@ -636,19 +637,20 @@ class ImportOpticsRoundsTest {
     }
 
     @Test
-    @DisplayName("an interface extending a written spec base is refused once it resolves")
-    void interfaceExtendingAWrittenSpecBaseIsRefused() {
-      // Read in the first round, its supertype would not resolve, and nothing would be said.
+    @DisplayName("an interface extending a written spec base is a spec once it resolves")
+    void interfaceExtendingAWrittenSpecBaseIsReadAsASpec() {
+      // Read in the first round, its supertype would not resolve, and it would be told that it
+      // lists no classes.
       var importer =
           source(
-              "com.myapp.BarOptics",
+              "com.myapp.BarOpticsSpec",
               """
               package com.myapp;
 
               import org.higherkindedj.optics.annotations.ImportOptics;
 
               @ImportOptics
-              interface BarOptics extends com.gen.GeneratedBase {}
+              interface BarOpticsSpec extends com.gen.GeneratedBase {}
               """);
 
       var compilation =
@@ -660,19 +662,166 @@ class ImportOpticsRoundsTest {
                   """
                   package com.gen;
 
-                  public interface GeneratedBase
-                      extends org.higherkindedj.optics.annotations.OpticsSpec<ImmutableFoo> {}
+                  import org.higherkindedj.optics.Lens;
+                  import org.higherkindedj.optics.annotations.OpticsSpec;
+                  import org.higherkindedj.optics.annotations.Wither;
+
+                  public interface GeneratedBase extends OpticsSpec<ImmutableFoo> {
+                      @Wither(value = "withX", getter = "getX")
+                      Lens<ImmutableFoo, Integer> x();
+                  }
                   """),
               importer);
 
-      assertThat(compilation).failed();
-      assertThat(compilation)
-          .hadErrorContaining(
-              "'BarOptics' extends OpticsSpec only through 'GeneratedBase'. A spec interface is"
-                  + " read from the OpticsSpec<S> it declares itself, and reaching it through"
-                  + " another interface is not supported yet, so it is not read as a spec. Declare"
-                  + " OpticsSpec<ImmutableFoo> on 'BarOptics' itself, beside 'GeneratedBase'.");
-      assertThat(compilation).hadErrorCount(1);
+      assertThat(compilation).succeededWithoutWarnings();
+      assertGeneratedCodeContains(
+          compilation, "com.myapp.BarOptics", "Lens<ImmutableFoo, Integer> x()");
+    }
+
+    @Test
+    @DisplayName("a spec waits for a type its mix-in names in an optic, an annotation or a clause")
+    void aSpecWaitsForWhatItsMixinNames() {
+      // Each spec resolves in full; only the interface it extends, or one above that, does not.
+      var mixins =
+          source(
+              "com.myapp.Mixins",
+              """
+              package com.myapp;
+
+              import org.higherkindedj.optics.Lens;
+              import org.higherkindedj.optics.Prism;
+              import org.higherkindedj.optics.annotations.InstanceOf;
+              import org.higherkindedj.optics.annotations.Wither;
+
+              interface Foos<S> {
+                  @Wither("withFoo")
+                  Lens<S, com.gen.ImmutableFoo> foo();
+              }
+
+              interface Dots<S> {
+                  @InstanceOf(com.gen.Dot.class)
+                  Prism<S, Figure> dot();
+              }
+
+              interface Above<S> extends com.gen.GeneratedMixin<S> {}
+
+              interface Below<S> extends Above<S> {}
+
+              interface Figure {}
+
+              record Holder(com.gen.ImmutableFoo foo) {
+                  public Holder withFoo(com.gen.ImmutableFoo foo) { return new Holder(foo); }
+              }
+              """);
+      var specs =
+          source(
+              "com.myapp.Specs",
+              """
+              package com.myapp;
+
+              import org.higherkindedj.optics.annotations.ImportOptics;
+              import org.higherkindedj.optics.annotations.OpticsSpec;
+
+              @ImportOptics
+              interface HolderOpticsSpec extends OpticsSpec<Holder>, Foos<Holder> {}
+
+              @ImportOptics
+              interface FigureOpticsSpec extends OpticsSpec<Figure>, Dots<Figure> {}
+
+              @ImportOptics
+              interface BelowOpticsSpec extends OpticsSpec<Holder>, Below<Holder> {}
+              """);
+
+      var compilation =
+          compile(
+              Map.of(
+                  "com.gen.ImmutableFoo",
+                  IMMUTABLE_FOO,
+                  "com.gen.Dot",
+                  "package com.gen;\n\npublic interface Dot extends com.myapp.Seen {}\n",
+                  "com.myapp.Seen",
+                  "package com.myapp;\n\npublic interface Seen extends Figure {}\n",
+                  "com.gen.GeneratedMixin",
+                  """
+                  package com.gen;
+
+                  import org.higherkindedj.optics.Lens;
+                  import org.higherkindedj.optics.annotations.Wither;
+
+                  public interface GeneratedMixin<S> {
+                      @Wither(value = "withFoo", getter = "foo")
+                      Lens<S, ImmutableFoo> renamed();
+                  }
+                  """),
+              mixins,
+              specs);
+
+      assertThat(compilation).succeededWithoutWarnings();
+      assertGeneratedCodeContains(
+          compilation, "com.myapp.HolderOptics", "Lens<Holder, ImmutableFoo> foo()");
+      assertGeneratedCodeContains(compilation, "com.myapp.FigureOptics", "source instanceof Dot");
+      assertGeneratedCodeContains(
+          compilation, "com.myapp.BelowOptics", "Lens<Holder, ImmutableFoo> renamed()");
+    }
+
+    @Test
+    @DisplayName("a mix-in's @ViaBuilder lens waits for a base of the builder it rebuilds through")
+    void aMixinsBuilderWaitsForAWrittenBase() {
+      var note =
+          source(
+              "com.myapp.Note",
+              """
+              package com.myapp;
+
+              public record Note(String text) {
+                  public Builder toBuilder() { return new Builder(); }
+
+                  public static final class Builder extends com.gen.NoteBase<Builder> {
+                      public Note build() { return new Note(text); }
+                  }
+              }
+              """);
+      var spec =
+          source(
+              "com.myapp.NoteOpticsSpec",
+              """
+              package com.myapp;
+
+              import org.higherkindedj.optics.Lens;
+              import org.higherkindedj.optics.annotations.ImportOptics;
+              import org.higherkindedj.optics.annotations.OpticsSpec;
+              import org.higherkindedj.optics.annotations.ViaBuilder;
+
+              interface Texts<S> {
+                  @ViaBuilder(setter = "setText")
+                  Lens<S, String> text();
+              }
+
+              @ImportOptics
+              interface NoteOpticsSpec extends OpticsSpec<Note>, Texts<Note> {}
+              """);
+
+      var compilation =
+          compile(
+              Map.of(
+                  "com.gen.NoteBase",
+                  """
+                  package com.gen;
+
+                  public class NoteBase<B> {
+                      protected String text;
+
+                      @SuppressWarnings("unchecked")
+                      public B setText(String text) { this.text = text; return (B) this; }
+                  }
+                  """),
+              note,
+              spec);
+
+      // Read before the base arrived, the builder would have no setter for the lens to call.
+      assertThat(compilation).succeededWithoutWarnings();
+      assertGeneratedCodeContains(
+          compilation, "com.myapp.NoteOptics", "source.toBuilder().setText(newValue).build()");
     }
 
     @Test

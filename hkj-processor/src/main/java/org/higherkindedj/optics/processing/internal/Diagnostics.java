@@ -8,11 +8,14 @@ import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.annotation.processing.Messager;
+import javax.annotation.processing.ProcessingEnvironment;
 import javax.lang.model.SourceVersion;
 import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.AnnotationValue;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
+import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.element.TypeElement;
 import javax.lang.model.util.Elements;
 import javax.tools.Diagnostic;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
@@ -149,6 +152,38 @@ public final class Diagnostics {
     Objects.requireNonNull(declaration, "declaration must not be null");
     Objects.requireNonNull(id, "id must not be null");
     return !suppressed(declaration, id) && !ProcessorUtils.readFromClassFile(elements, declaration);
+  }
+
+  /**
+   * Whether a processor may report a suppressible warning about a member of a type it is generating
+   * for, one the type declares or one it inherits. {@link #mayWarn(Elements, Element, String)} is
+   * to say so of the type, and nothing is to suppress the warning at the member, whose enclosing
+   * declarations are another type's where it is inherited.
+   *
+   * <p>A supertype of this source set that Gradle's incremental build did not recompile has lost
+   * any {@code @SuppressWarnings} it was written with, and the build that compiled it reported the
+   * warning or kept it quiet, so its members draw none. A dependency's has lost it too, but no
+   * build has said anything of this type's use of the member, so it draws the warning, which the
+   * type can suppress.
+   *
+   * @param env the processing environment; must not be null
+   * @param type the type the processor is generating for; must not be null
+   * @param member the member the warning is about; must not be null
+   * @param id the warning's suppression id; must not be null
+   * @return whether the warning may be reported
+   * @since 0.7.0
+   */
+  public static boolean mayWarn(
+      ProcessingEnvironment env, TypeElement type, ExecutableElement member, String id) {
+    Objects.requireNonNull(env, "env must not be null");
+    Objects.requireNonNull(member, "member must not be null");
+    Elements elements = env.getElementUtils();
+    // A method's enclosing element is the class or interface declaring it.
+    TypeElement declaring = (TypeElement) member.getEnclosingElement();
+    return mayWarn(elements, type, id)
+        && !suppressed(member, id)
+        && (ProcessorUtils.compiledFromSource(elements, declaring)
+            || !ProcessorUtils.ofThisSourceSet(env, declaring));
   }
 
   /**

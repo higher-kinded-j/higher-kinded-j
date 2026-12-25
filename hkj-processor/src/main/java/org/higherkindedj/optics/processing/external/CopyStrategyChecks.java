@@ -7,8 +7,10 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Stream;
 import javax.annotation.processing.Messager;
+import javax.annotation.processing.ProcessingEnvironment;
 import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ExecutableElement;
@@ -78,12 +80,17 @@ final class CopyStrategyChecks {
   private static final String VIA_COPY_AND_SET_FQN =
       "org.higherkindedj.optics.annotations.ViaCopyAndSet";
 
+  /** The annotations that say how a lens rebuilds its source type. */
+  static final Set<String> STRATEGY_FQNS =
+      Set.of(VIA_BUILDER_FQN, WITHER_FQN, VIA_CONSTRUCTOR_FQN, VIA_COPY_AND_SET_FQN);
+
   /**
    * The {@code @SuppressWarnings} id that keeps quiet a {@code @ViaCopyAndSet} setter spelt as a
    * wither whose result the lens drops, where it sets the copy it is called on after all.
    */
   static final String DROPPED_RESULT = "dropped-result";
 
+  private final ProcessingEnvironment env;
   private final Types typeUtils;
   private final Elements elementUtils;
   private final Messager messager;
@@ -95,15 +102,15 @@ final class CopyStrategyChecks {
   /**
    * Creates the checks over a round's utilities.
    *
-   * @param typeUtils the round's type utilities; must not be null
-   * @param elementUtils the round's element utilities; must not be null
-   * @param messager where refusals are reported; must not be null
+   * @param env the round's processing environment; must not be null
+   * @param messager where refusals are reported, in place of the environment's; must not be null
    */
-  CopyStrategyChecks(Types typeUtils, Elements elementUtils, Messager messager) {
-    this.typeUtils = typeUtils;
-    this.elementUtils = elementUtils;
+  CopyStrategyChecks(ProcessingEnvironment env, Messager messager) {
+    this.env = env;
+    this.typeUtils = env.getTypeUtils();
+    this.elementUtils = env.getElementUtils();
     this.messager = messager;
-    this.constructorOrders = new ConstructorOrderChecks(typeUtils, elementUtils, messager);
+    this.constructorOrders = new ConstructorOrderChecks(env, messager);
     this.members = new CallableMembers(typeUtils, elementUtils, messager);
     this.setters = new SetterChecks(typeUtils, elementUtils, messager, members);
     this.builderChains =
@@ -141,7 +148,9 @@ final class CopyStrategyChecks {
   /**
    * Reads the copy strategy annotation on a lens method.
    *
-   * @param method the abstract lens method
+   * @param method the abstract lens method, the spec's own or one it inherits
+   * @param specInterface the spec the lens is generated for, whose {@code @SuppressWarnings} is
+   *     read beside the method's
    * @param sourceType the source type {@code S}, which annotation values are resolved against
    * @param sourceTypeElement the resolved element for {@code S}
    * @param focusType the focus type {@code A}, which a wither is called with
@@ -151,6 +160,7 @@ final class CopyStrategyChecks {
    */
   Optional<CopyStrategyResult> parse(
       ExecutableElement method,
+      TypeElement specInterface,
       TypeMirror sourceType,
       TypeElement sourceTypeElement,
       TypeMirror focusType,
@@ -261,6 +271,7 @@ final class CopyStrategyChecks {
       ConstructorOrderChecks.Rebuild rebuild =
           new ConstructorOrderChecks.Rebuild(
               method,
+              specInterface,
               declaredSource,
               focusType,
               members.of(sourceTypeElement, targetPackage),
@@ -373,7 +384,8 @@ final class CopyStrategyChecks {
                                   written,
                                   returnsSource)));
       if (result.isPresent() && witherSpelt && !returnsSource) {
-        warnIfDropsWitherResult(method, declaredSource, setter, reachable, argument, setterCall);
+        warnIfDropsWitherResult(
+            method, specInterface, declaredSource, setter, reachable, argument, setterCall);
       }
       return result;
     }
@@ -769,10 +781,11 @@ final class CopyStrategyChecks {
   /**
    * Warns that a {@code @ViaCopyAndSet} lens drops what its setter returns where the setter is
    * spelt as a wither and some method of its name may return an {@code S}: a wither's new value
-   * would be lost. {@code @SuppressWarnings} with {@link #DROPPED_RESULT} on the lens method, or a
-   * declaration enclosing it, keeps it quiet.
+   * would be lost. {@code @SuppressWarnings} with {@link #DROPPED_RESULT} on the lens method, a
+   * declaration enclosing it, or the spec that inherits it, keeps it quiet.
    *
    * @param method the annotated lens method, which the warning is reported on
+   * @param specInterface the spec the lens is generated for
    * @param sourceType the source type {@code S}, as the spec names it
    * @param setterName the method the strategy sets through
    * @param reachable the methods the setter call might bind, some of which do not return an {@code
@@ -783,6 +796,7 @@ final class CopyStrategyChecks {
    */
   private void warnIfDropsWitherResult(
       ExecutableElement method,
+      TypeElement specInterface,
       DeclaredType sourceType,
       String setterName,
       List<ExecutableElement> reachable,
@@ -792,7 +806,7 @@ final class CopyStrategyChecks {
     if ((setterCall instanceof SetterCall.Binds(ExecutableElement binding)
             && !mayReturnSource(sourceType, binding))
         || reachable.stream().noneMatch(member -> mayReturnSource(sourceType, member))
-        || !Diagnostics.mayWarn(elementUtils, method, DROPPED_RESULT)) {
+        || !Diagnostics.mayWarn(env, specInterface, method, DROPPED_RESULT)) {
       return;
     }
     String source = ProcessorUtils.simpleTypeName(sourceType);

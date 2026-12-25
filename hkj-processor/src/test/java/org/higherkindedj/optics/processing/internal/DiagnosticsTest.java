@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import javax.annotation.processing.Messager;
+import javax.annotation.processing.ProcessingEnvironment;
 import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.AnnotationValue;
 import javax.lang.model.element.Element;
@@ -218,6 +219,14 @@ class DiagnosticsTest {
     assertThatNullPointerException()
         .isThrownBy(() -> Diagnostics.mayWarn(elements, element, null))
         .withMessage("id must not be null");
+    assertThatNullPointerException()
+        .isThrownBy(() -> Diagnostics.mayWarn(null, null, null, "id"))
+        .withMessage("env must not be null");
+    assertThatNullPointerException()
+        .isThrownBy(
+            () ->
+                Diagnostics.mayWarn(fake(ProcessingEnvironment.class, Map.of()), null, null, "id"))
+        .withMessage("member must not be null");
     assertThatNullPointerException()
         .isThrownBy(() -> Diagnostics.joinNames(null, "and"))
         .withMessage("names must not be null");

@@ -2983,12 +2983,13 @@ class SpecInterfaceProcessingTest {
   }
 
   /**
-   * A spec is read from the {@code OpticsSpec<S>} and the optic methods it declares itself. Every
-   * shape that would otherwise generate nothing, or less than it declares, is refused at the spec.
+   * What makes a type a spec, and what does not. A shape that would otherwise generate nothing, or
+   * less than it declares, is refused at the type. {@link SpecMixinTest} covers a spec that reads
+   * from the interfaces it extends.
    */
   @Nested
-  @DisplayName("What a Spec Declares Itself")
-  class WhatASpecDeclaresItself {
+  @DisplayName("What Is Read as a Spec")
+  class WhatIsReadAsASpec {
 
     private static final JavaFileObject POINT =
         JavaFileObjects.forSourceString(
@@ -3004,19 +3005,6 @@ class SpecInterfaceProcessingTest {
                 public int getX() { return x; }
 
                 public Point withX(int x) { return new Point(x); }
-            }
-            """);
-
-    private static final JavaFileObject SACK =
-        JavaFileObjects.forSourceString(
-            "com.external.Sack",
-            """
-            package com.external;
-
-            import java.util.List;
-
-            public record Sack(List<String> items) {
-                public Sack withItems(List<String> items) { return new Sack(items); }
             }
             """);
 
@@ -3063,8 +3051,8 @@ class SpecInterfaceProcessingTest {
     }
 
     @Test
-    @DisplayName("a type that lists classes imports them, whatever it extends")
-    void typeListingClassesImportsThemWhateverItExtends() {
+    @DisplayName("a class that lists classes imports them, whatever it implements")
+    void classListingClassesImportsThemWhateverItImplements() {
       final var rec =
           JavaFileObjects.forSourceString(
               "com.external.Rec",
@@ -3072,14 +3060,6 @@ class SpecInterfaceProcessingTest {
               package com.external;
 
               public record Rec(int a) {}
-              """);
-      final var rec2 =
-          JavaFileObjects.forSourceString(
-              "com.external.Rec2",
-              """
-              package com.external;
-
-              public record Rec2(int b) {}
               """);
       final var importers =
           JavaFileObjects.forSourceString(
@@ -3094,145 +3074,13 @@ class SpecInterfaceProcessingTest {
               interface PointBase extends OpticsSpec<Point> {}
 
               @ImportOptics({com.external.Rec.class})
-              interface Holder extends PointBase {}
-
-              @ImportOptics({com.external.Rec2.class})
-              abstract class Holder2 implements PointBase {}
+              abstract class Holder implements PointBase {}
               """);
 
-      var compilation = compile(POINT, rec, rec2, importers);
+      var compilation = compile(POINT, rec, importers);
 
       assertThat(compilation).succeededWithoutWarnings();
       assertThat(compilation).generatedSourceFile("com.myapp.RecLenses").isNotNull();
-      assertThat(compilation).generatedSourceFile("com.myapp.Rec2Lenses").isNotNull();
-    }
-
-    @Test
-    @DisplayName("an interface reaching OpticsSpec through another is told to declare it itself")
-    void indirectSpecIsRefused() {
-      final var bases =
-          JavaFileObjects.forSourceString(
-              "com.myapp.Bases",
-              """
-              package com.myapp;
-
-              import com.external.Point;
-              import org.higherkindedj.optics.Lens;
-              import org.higherkindedj.optics.annotations.OpticsSpec;
-              import org.higherkindedj.optics.annotations.Wither;
-
-              interface PointBase extends OpticsSpec<Point> {}
-
-              interface Base<S> extends OpticsSpec<S> {}
-
-              interface Deeper extends PointBase {}
-
-              interface XBase extends OpticsSpec<Point> {
-                  @Wither(value = "withX", getter = "getX")
-                  Lens<Point, Integer> x();
-              }
-              """);
-      final var specs =
-          JavaFileObjects.forSourceString(
-              "com.myapp.Specs",
-              """
-              package com.myapp;
-
-              import com.external.Point;
-              import java.util.List;
-              import org.higherkindedj.optics.annotations.ImportOptics;
-
-              @ImportOptics
-              interface PointOptics extends PointBase {}
-
-              @ImportOptics
-              interface GenericPointOptics extends Base<Point> {}
-
-              @ImportOptics
-              interface DeeperOptics extends Deeper {}
-
-              @ImportOptics
-              interface ListOptics<T> extends Base<List<T>> {}
-
-              @ImportOptics
-              interface XOptics extends XBase {}
-
-              @ImportOptics
-              interface MixedOptics extends java.io.Serializable, PointBase {}
-              """);
-
-      var compilation = compile(POINT, bases, specs);
-
-      assertThat(compilation).failed();
-      assertThat(compilation)
-          .hadErrorContaining(
-              "@ImportOptics: 'PointOptics' extends OpticsSpec only through 'PointBase'. A spec"
-                  + " interface is read from the OpticsSpec<S> it declares itself, and reaching it"
-                  + " through another interface is not supported yet, so it is not read as a spec."
-                  + " Declare OpticsSpec<Point> on 'PointOptics' itself, beside 'PointBase'.")
-          .inFile(specs)
-          .onLineContaining("interface PointOptics");
-      // The source type is read through the intermediate interface's own type arguments.
-      assertThat(compilation)
-          .hadErrorContaining(
-              "Declare OpticsSpec<Point> on 'GenericPointOptics' itself, beside 'Base<Point>'.");
-      assertThat(compilation)
-          .hadErrorContaining(
-              "Declare OpticsSpec<Point> on 'DeeperOptics' itself, beside 'Deeper'.");
-      // The spec keeps its own type parameter, so the clause can be added as it is written.
-      assertThat(compilation)
-          .hadErrorContaining(
-              "Declare OpticsSpec<List<T>> on 'ListOptics' itself, beside 'Base<List<T>>'.");
-      // What the base declares is reported in the same round.
-      assertThat(compilation)
-          .hadErrorContaining("'XOptics' extends OpticsSpec only through 'XBase'.");
-      assertThat(compilation)
-          .hadErrorContaining("'XOptics' inherits the optic method 'x' from 'XBase'.");
-      // The interface named is the one that leads to OpticsSpec, not the first one written.
-      assertThat(compilation)
-          .hadErrorContaining(
-              "Declare OpticsSpec<Point> on 'MixedOptics' itself, beside 'PointBase'.");
-      assertThat(compilation).hadErrorCount(7);
-    }
-
-    @Test
-    @DisplayName("an indirect spec whose path names no source type is asked for one in its place")
-    void indirectSpecWithoutASourceTypeIsAskedForOne() {
-      final var specs =
-          JavaFileObjects.forSourceString(
-              "com.myapp.Specs",
-              """
-              package com.myapp;
-
-              import org.higherkindedj.optics.annotations.ImportOptics;
-              import org.higherkindedj.optics.annotations.OpticsSpec;
-
-              interface Base<S> extends OpticsSpec<S> {}
-
-              @ImportOptics
-              @SuppressWarnings("rawtypes")
-              interface RawOptics extends Base {}
-
-              @ImportOptics
-              interface OpenOptics<T> extends Base<T> {}
-              """);
-
-      var compilation = compile(specs);
-
-      assertThat(compilation).failed();
-      // Beside a clause that names no source type, a second OpticsSpec clause would disagree.
-      assertThat(compilation)
-          .hadErrorContaining(
-              "'RawOptics' extends OpticsSpec only through 'Base'. A spec interface is read from"
-                  + " the OpticsSpec<S> it declares itself, and reaching it through another"
-                  + " interface is not supported yet, so it is not read as a spec. Declare"
-                  + " OpticsSpec on 'RawOptics' itself, naming the type its optics are for, in"
-                  + " place of 'Base'.");
-      assertThat(compilation)
-          .hadErrorContaining(
-              "Declare OpticsSpec on 'OpenOptics' itself, naming the type its optics are for, in"
-                  + " place of 'Base<T>'.");
-      assertThat(compilation).hadErrorCount(2);
     }
 
     @Test
@@ -3266,6 +3114,9 @@ class SpecInterfaceProcessingTest {
               @ImportOptics
               @SuppressWarnings("rawtypes")
               abstract class RawOptics implements Base {}
+
+              @ImportOptics
+              abstract class OpenOptics<S> implements OpticsSpec<S> {}
               """);
 
       var compilation = compile(POINT, classes);
@@ -3285,256 +3136,10 @@ class SpecInterfaceProcessingTest {
           .hadErrorContaining(
               "Declare it as an interface extending OpticsSpec<S>, naming the type its optics are"
                   + " for, in place of the class.");
-      assertThat(compilation).hadErrorCount(4);
-    }
-
-    @Test
-    @DisplayName("an optic the spec inherits is refused, with its signature as the spec sees it")
-    void inheritedOpticIsRefused() {
-      final var mixins =
-          JavaFileObjects.forSourceString(
-              "com.myapp.Mixins",
-              """
-              package com.myapp;
-
-              import com.external.Point;
-              import com.external.Sack;
-              import java.util.List;
-              import org.higherkindedj.optics.Lens;
-              import org.higherkindedj.optics.annotations.ImportOptics;
-              import org.higherkindedj.optics.annotations.OpticsSpec;
-              import org.higherkindedj.optics.annotations.Wither;
-
-              interface Bits {
-                  @Wither("withItems")
-                  Lens<Sack, List<String>> items();
-              }
-
-              interface Xs<S> {
-                  @Wither(value = "withX", getter = "getX")
-                  Lens<S, Integer> x();
-              }
-
-              interface HasX<L> {
-                  L x();
-              }
-
-              @ImportOptics
-              interface PointBaseSpec extends OpticsSpec<Point> {
-                  @Wither(value = "withX", getter = "getX")
-                  Lens<Point, Integer> x();
-              }
-              """);
-      // Without the refusal, the traversal would compose through a lens the generated class
-      // does not have, and fail inside the generated file.
-      final var specs =
-          JavaFileObjects.forSourceString(
-              "com.myapp.Specs",
-              """
-              package com.myapp;
-
-              import com.external.Point;
-              import com.external.Sack;
-              import org.higherkindedj.optics.Lens;
-              import org.higherkindedj.optics.Traversal;
-              import org.higherkindedj.optics.annotations.ImportOptics;
-              import org.higherkindedj.optics.annotations.OpticsSpec;
-              import org.higherkindedj.optics.annotations.ThroughField;
-
-              @ImportOptics
-              interface SackSpec extends OpticsSpec<Sack>, Bits {
-                  @ThroughField(field = "items")
-                  Traversal<Sack, String> eachItem();
-              }
-
-              @ImportOptics
-              interface GenericXSpec extends OpticsSpec<Point>, Xs<Point> {}
-
-              @ImportOptics
-              interface TypeVariableXSpec extends OpticsSpec<Point>, HasX<Lens<Point, Integer>> {}
-
-              @ImportOptics
-              interface FullSpec extends OpticsSpec<Point>, PointBaseSpec {}
-              """);
-
-      var compilation = compile(POINT, SACK, mixins, specs);
-
-      assertThat(compilation).failed();
+      // A type variable names no source type to offer either.
       assertThat(compilation)
-          .hadErrorContaining(
-              "@ImportOptics: 'SackSpec' inherits the optic method 'items' from 'Bits'. A spec"
-                  + " generates optics from the methods it declares itself, and reading them from"
-                  + " another interface is not supported yet, so 'items' would be missing from the"
-                  + " generated class. Declare 'Lens<Sack, List<String>> items()' on 'SackSpec'"
-                  + " itself, annotated as it is on 'Bits'.")
-          .inFile(specs)
-          .onLineContaining("interface SackSpec");
-      // The signature is written for the spec's own source type, so it can be pasted as it is.
-      assertThat(compilation)
-          .hadErrorContaining(
-              "Declare 'Lens<Point, Integer> x()' on 'GenericXSpec' itself, annotated as it is on"
-                  + " 'Xs'.");
-      assertThat(compilation)
-          .hadErrorContaining(
-              "Declare 'Lens<Point, Integer> x()' on 'TypeVariableXSpec' itself, annotated as it"
-                  + " is on 'HasX'.");
-      // A spec extending another spec is refused as well: its own generated class would lack
-      // the optic the other one generates.
-      assertThat(compilation)
-          .hadErrorContaining("'FullSpec' inherits the optic method 'x' from 'PointBaseSpec'.");
-      assertThat(compilation).hadErrorCount(4);
-    }
-
-    @Test
-    @DisplayName("an inherited default optic, or one read through a raw clause, is refused too")
-    void inheritedDefaultOrRawReadOpticIsRefused() {
-      final var mixins =
-          JavaFileObjects.forSourceString(
-              "com.myapp.Mixins",
-              """
-              package com.myapp;
-
-              import com.external.Point;
-              import com.external.Sack;
-              import java.util.List;
-              import org.higherkindedj.optics.Lens;
-              import org.higherkindedj.optics.annotations.Wither;
-
-              interface DefaultX {
-                  default Lens<Point, Integer> x() {
-                      return null;
-                  }
-              }
-
-              interface Bits<T> {
-                  @Wither("withItems")
-                  Lens<Sack, List<String>> items();
-              }
-
-              @SuppressWarnings("rawtypes")
-              interface RawBits extends Bits {}
-
-              @SuppressWarnings("rawtypes")
-              interface HasLens<L extends Lens> {
-                  L x();
-              }
-
-              @SuppressWarnings("rawtypes")
-              interface RawHasLens extends HasLens {}
-
-              @SuppressWarnings("rawtypes")
-              interface RawX {
-                  Lens x();
-              }
-
-              interface SourcedBits<T> {
-                  @Wither("withItems")
-                  Lens<T, List<String>> items();
-              }
-
-              @SuppressWarnings("rawtypes")
-              interface RawSourcedBits extends SourcedBits {}
-              """);
-      final var specs =
-          JavaFileObjects.forSourceString(
-              "com.myapp.Specs",
-              """
-              package com.myapp;
-
-              import com.external.Point;
-              import com.external.Sack;
-              import org.higherkindedj.optics.annotations.ImportOptics;
-              import org.higherkindedj.optics.annotations.OpticsSpec;
-
-              @ImportOptics
-              interface DefaultXSpec extends OpticsSpec<Point>, DefaultX {}
-
-              @ImportOptics
-              interface RawBitsSpec extends OpticsSpec<Sack>, RawBits {}
-
-              @ImportOptics
-              interface RawHasLensSpec extends OpticsSpec<Point>, RawHasLens {}
-
-              @ImportOptics
-              interface RawXSpec extends OpticsSpec<Point>, RawX {}
-
-              @ImportOptics
-              interface RawSourcedBitsSpec extends OpticsSpec<Sack>, RawSourcedBits {}
-              """);
-
-      var compilation = compile(POINT, SACK, mixins, specs);
-
-      assertThat(compilation).failed();
-      assertThat(compilation)
-          .hadErrorContaining(
-              "'DefaultXSpec' inherits the optic method 'x' from 'DefaultX'. A spec generates"
-                  + " optics from the methods it declares itself, and reading them from another"
-                  + " interface is not supported yet, so 'x' would be missing from the generated"
-                  + " class. Declare 'Lens<Point, Integer> x()' on 'DefaultXSpec' itself as an"
-                  + " abstract method carrying a copy strategy or hint annotation, or move the"
-                  + " default out of 'DefaultX' into a static method that calls the generated"
-                  + " statics.");
-      // A raw clause erases what the spec sees, so the signature is the one the method declares.
-      assertThat(compilation)
-          .hadErrorContaining(
-              "Declare 'Lens<Sack, List<String>> items()' on 'RawBitsSpec' itself, annotated as it"
-                  + " is on 'Bits'.");
-      // Where neither the spec's view nor the declaration has the type arguments, the fix asks
-      // for them, rather than offer a raw lens or a type parameter the spec cannot see.
-      assertThat(compilation)
-          .hadErrorContaining(
-              "Declare 'x' with its type arguments on 'RawHasLensSpec' itself, annotated as it is"
-                  + " on 'HasLens'.");
-      assertThat(compilation)
-          .hadErrorContaining("Declare 'x' with its type arguments on 'RawXSpec' itself");
-      assertThat(compilation)
-          .hadErrorContaining(
-              "Declare 'items' with its type arguments on 'RawSourcedBitsSpec' itself");
+          .hadErrorContaining("'OpenOptics' implements OpticsSpec but is not an interface.");
       assertThat(compilation).hadErrorCount(5);
-    }
-
-    @Test
-    @DisplayName("an inherited method that is not an optic leaves the spec as it is")
-    void inheritedNonOpticIsLeftAlone() {
-      final var spec =
-          JavaFileObjects.forSourceString(
-              "com.myapp.PointOptics",
-              """
-              package com.myapp;
-
-              import com.external.Point;
-              import org.higherkindedj.optics.Lens;
-              import org.higherkindedj.optics.annotations.ImportOptics;
-              import org.higherkindedj.optics.annotations.OpticsSpec;
-              import org.higherkindedj.optics.annotations.Wither;
-
-              interface Counted {
-                  int count();
-
-                  String label();
-
-                  default int twice() { return count() * 2; }
-
-                  // Neither could be an optic the spec declares: one takes an argument, and one
-                  // declares a type parameter of its own.
-                  Lens<Point, Integer> at(String key);
-
-                  <T> Lens<Point, T> any();
-              }
-
-              @ImportOptics
-              public interface PointOptics extends OpticsSpec<Point>, Counted {
-
-                  @Wither(value = "withX", getter = "getX")
-                  Lens<Point, Integer> x();
-              }
-              """);
-
-      var compilation = compile(POINT, spec);
-
-      assertThat(compilation).succeededWithoutWarnings();
-      assertGeneratedCodeContains(
-          compilation, "com.myapp.PointOpticsImpl", "Lens<Point, Integer> x()");
     }
   }
 

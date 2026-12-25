@@ -172,6 +172,7 @@ Where a class file Gradle reads names a type another processor writes, javac sho
 | `@ImportOptics`, listing it | imports a record as a clean build does, raw where a type parameter no component names leaves no trace, and refuses anything else, or a record whose components name a type parameter, `the optics of '…' cannot be imported in this compilation` |
 | `@ImportOptics`, on it | imports what a class lists as a clean build does, and refuses an interface, `the importer '…' cannot be read in this compilation`, as the supertypes that tell a spec apart cannot be read |
 | `@ImportOptics`, on a spec whose source type or `@InstanceOf` target it is | refuses the spec, `the spec '…' cannot be read in this compilation`, as that type's methods, constructors or supertypes cannot be read |
+| `@ImportOptics`, on an interface extending it, at any depth | refuses the spec the same way, as the optics it inherits cannot be read. An interface that lists classes, and is no spec, imports them |
 | `@ImportOptics`, on a spec whose source type or `@InstanceOf` target extends or implements it | generates what a clean build does where the spec reads nothing inherited through it, and otherwise refuses the spec the same way |
 | `@GenerateAssembly` or `@GenerateErrorEnvelope`, on it | generates what a clean build does; one with a type parameter, which a clean build refuses, fails in the generated code, or compiles naming it raw |
 

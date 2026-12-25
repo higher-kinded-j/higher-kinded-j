@@ -20,8 +20,8 @@
 #   holds both to that);
 # - a parameter name survives only under -parameters, so a generator writing one where it reaches
 #   run time refuses a class file without them (MergeProcessor's null checks);
-# - no @SuppressWarnings survives, so a suppressible warning about a declaration read from a class
-#   file is not reported again (Diagnostics.mayWarn);
+# - no @SuppressWarnings survives, so a suppressible warning about a declaration this source set's
+#   last build compiled is not reported again (Diagnostics.mayWarn);
 # - another library's source-only annotations do not survive either, so a check that reads them,
 #   such as the one Lombok's @Singular asks for, is made only where the type is compiled from
 #   source, as for a dependency's;

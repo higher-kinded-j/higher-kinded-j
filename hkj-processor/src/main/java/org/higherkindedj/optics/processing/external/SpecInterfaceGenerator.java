@@ -40,8 +40,9 @@ import org.higherkindedj.optics.processing.util.ProcessorUtils;
  * Generates concrete utility classes from spec interface analyses.
  *
  * <p>This generator creates a final utility class with static methods that implement the optics
- * defined in the spec interface. For each abstract method, it generates the appropriate optic using
- * the configured copy strategy, prism hint, or traversal hint.
+ * defined in the spec interface. For each abstract method, the spec's own or one it inherits from a
+ * mix-in, it generates the appropriate optic using the configured copy strategy, prism hint, or
+ * traversal hint.
  *
  * <p>Every method in the analysis is an abstract optic declaration: the analyser rejects {@code
  * default} methods, whose bodies cannot be read during annotation processing.
@@ -148,7 +149,17 @@ public class SpecInterfaceGenerator {
     OpticKind opticKind = opticMethod.opticKind();
 
     // Build return type
-    TypeName returnType = buildOpticReturnType(opticKind, sourceType, focusType, targetPackage);
+    TypeName returnType =
+        ParameterizedTypeName.get(
+            getOpticClass(opticKind),
+            getParameterisedTypeName(sourceType, targetPackage),
+            focusTypeName(
+                    ProcessorUtils.returnTypeIn(
+                        types, (DeclaredType) specInterface.asType(), opticMethod.method()),
+                    opticMethod.method().getReturnType(),
+                    specInterface,
+                    targetPackage)
+                .box());
 
     MethodSpec.Builder methodBuilder =
         MethodSpec.methodBuilder(methodName)
@@ -375,8 +386,8 @@ public class SpecInterfaceGenerator {
    * names, so such a focus is reached only by an unchecked read, which the spec's analysis refuses;
    * the cast is kept as a guard rather than for any lens that analysis admits. The
    * declared-parameter list is the one {@link #methodTypeParameters} chooses, so the two cannot
-   * diverge. The type itself is built by the same {@link #buildOpticReturnType} the sibling lens
-   * method's signature uses.
+   * diverge. The focus is named by the same {@link #focusTypeName} the sibling lens method's
+   * signature uses.
    *
    * @param opticMethod the traversal method under generation
    * @param specInterface the spec interface declaring the parameters
@@ -402,44 +413,36 @@ public class SpecInterfaceGenerator {
         return null;
       }
     }
-    // The focus is named from the lens as its method declares it, which keeps what the spec's
-    // instantiation drops from a type variable's use; the analyser has matched it as a lens with
-    // both its arguments, so the name is parameterised with the focus second.
-    TypeName focusTypeName =
-        ((ParameterizedTypeName)
-                ProcessorUtils.typeNameOf(
-                    types,
-                    elements,
-                    info.lens(),
-                    info.lensDeclared(),
-                    (DeclaredType) specInterface.asType(),
-                    targetPackage))
-            .typeArguments()
-            .get(1);
     return ParameterizedTypeName.get(
         getOpticClass(OpticKind.LENS),
         getParameterisedTypeName(sourceType, targetPackage),
-        focusTypeName);
+        focusTypeName(info.lens(), info.lensDeclared(), specInterface, targetPackage));
   }
 
   /**
-   * Builds the parameterised return type for an optic method.
+   * The name of an optic's focus, read from the optic's type as the spec has it and as its method
+   * declares it. The declaration keeps an annotation written on a type variable's use, which
+   * reading the method under the spec's type arguments drops. The analyser has matched the type as
+   * an optic with both its arguments, so its name is parameterised with the focus second.
    *
-   * @param opticKind the kind of optic
-   * @param sourceType the source type
-   * @param focusType the focus type
+   * @param optic the optic's type as the spec has it
+   * @param declared the optic's type as its method declares it
+   * @param specInterface the spec interface, which declares the method or inherits it
    * @param targetPackage the package the generated class is written into
-   * @return the parameterised type name
+   * @return the focus's name
    */
-  private TypeName buildOpticReturnType(
-      OpticKind opticKind, TypeMirror sourceType, TypeMirror focusType, String targetPackage) {
-
-    TypeName sourceTypeName = getParameterisedTypeName(sourceType, targetPackage);
-    TypeName focusTypeName =
-        ProcessorUtils.typeNameOf(types, elements, focusType, targetPackage).box();
-    ClassName opticClass = getOpticClass(opticKind);
-
-    return ParameterizedTypeName.get(opticClass, sourceTypeName, focusTypeName);
+  private TypeName focusTypeName(
+      TypeMirror optic, TypeMirror declared, TypeElement specInterface, String targetPackage) {
+    return ((ParameterizedTypeName)
+            ProcessorUtils.typeNameOf(
+                types,
+                elements,
+                optic,
+                declared,
+                (DeclaredType) specInterface.asType(),
+                targetPackage))
+        .typeArguments()
+        .get(1);
   }
 
   /**
