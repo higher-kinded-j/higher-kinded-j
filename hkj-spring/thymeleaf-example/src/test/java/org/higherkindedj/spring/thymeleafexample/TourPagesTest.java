@@ -8,6 +8,8 @@ import org.higherkindedj.spring.thymeleafexample.tour.Tour;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
@@ -93,6 +95,26 @@ class TourPagesTest {
               "<li>needs an @</li>",
               "<li>needs a domain</li>",
               "<dd>true</dd>");
+    }
+
+    @Test
+    @DisplayName("The step for the hkj: attributes renders one element of each pair")
+    void branchesStep() {
+      assertThat(mvc.get().uri("/steps/6"))
+          .hasStatusOk()
+          .bodyText()
+          .contains("Step 6" + of(), "Rendering one branch of a value")
+          .contains("<span>no nickname</span>", "<span>born in 1815</span>")
+          .contains("<span>not a year: 18x5</span>")
+          .containsOnlyOnce("born in")
+          .doesNotContain("<span>Ada</span>", "<span>not a year</span>");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"/steps/1", "/steps/2", "/steps/6", "/steps/99"})
+    @DisplayName("No page carries an attribute or a namespace of the template's own")
+    void leavesNoAttributeBehind(String page) {
+      assertThat(mvc.get().uri(page)).bodyText().doesNotContain("hkj:just=", "th:", "xmlns");
     }
 
     @Test
