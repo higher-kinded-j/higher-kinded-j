@@ -175,8 +175,15 @@ public class FoldProcessor extends AbstractProcessor {
 
     // Check if this is an Iterable type (List, Set, etc.)
     boolean isIterable = isIterableType(component.asType());
+    Optional<TypeMirror> element =
+        isIterable ? nameableElementOf(component, packageName) : Optional.empty();
     TypeName targetType =
-        isIterable ? getElementType(component, packageName) : componentTypeName.box();
+        isIterable ? getElementType(element, packageName) : componentTypeName.box();
+    // The element is written out too, and the component's own type need not name it: a Names
+    // extends ArrayList<List> says nothing of the raw List its fold is of.
+    List<TypeMirror> written =
+        Stream.concat(Stream.of(component.asType(), recordElement.asType()), element.stream())
+            .toList();
 
     ParameterizedTypeName foldTypeName =
         ParameterizedTypeName.get(ClassName.get(Fold.class), recordTypeName, targetType);
@@ -242,7 +249,7 @@ public class FoldProcessor extends AbstractProcessor {
             .addAnnotations(
                 ProcessorUtils.memberSuppression(
                     processingEnv.getElementUtils(),
-                    List.of(component.asType(), recordElement.asType()),
+                    written,
                     recordElement.getTypeParameters(),
                     Stream.of(component.getAccessor())))
             .addModifiers(Modifier.PRIVATE, Modifier.STATIC, Modifier.FINAL)
@@ -264,8 +271,11 @@ public class FoldProcessor extends AbstractProcessor {
                 targetType)
             // The fold type and the record's type-parameter bounds are written out here.
             .addAnnotations(
-                ProcessorUtils.writtenTypesSuppression(
-                    processingEnv.getElementUtils(), component.asType(), recordElement))
+                ProcessorUtils.memberSuppression(
+                    processingEnv.getElementUtils(),
+                    written,
+                    recordElement.getTypeParameters(),
+                    Stream.empty()))
             .addModifiers(Modifier.PUBLIC, Modifier.STATIC)
             .returns(foldTypeName);
 
@@ -335,20 +345,67 @@ public class FoldProcessor extends AbstractProcessor {
     return typeUtils.isSubtype(erasedType, erasedIterable);
   }
 
-  private TypeName getElementType(RecordComponentElement component, String packageName) {
-    // Only called for iterable components, and isIterableType requires a declared type. A wildcard
-    // element is named as the type it stands for, since a wildcard cannot be written into the
-    // fold's signature.
-    DeclaredType containerType = (DeclaredType) component.asType();
-    if (!containerType.getTypeArguments().isEmpty()) {
-      return ProcessorUtils.resolvedTypeNameOf(
-              processingEnv.getTypeUtils(),
-              processingEnv.getElementUtils(),
-              containerType.getTypeArguments().getFirst(),
-              packageName)
-          .box();
+  /** The element an iterable component is folded as, or empty where the fold is of Object. */
+  private Optional<TypeMirror> nameableElementOf(
+      RecordComponentElement component, String packageName) {
+    // Only called for iterable components, and isIterableType requires a declared type. An element
+    // the generated class cannot name is folded as Object, which every element is.
+    return elementOf((DeclaredType) component.asType())
+        .filter(
+            element ->
+                Reachability.firstHidden(
+                        processingEnv.getElementUtils(),
+                        packageName,
+                        Stream.of(Reachability.Crossing.member("the element", element)))
+                    .isEmpty());
+  }
+
+  private TypeName getElementType(Optional<TypeMirror> element, String packageName) {
+    // A wildcard element is named as the type it stands for, since a wildcard cannot be written
+    // into the fold's signature.
+    return element
+        .map(
+            named ->
+                ProcessorUtils.resolvedTypeNameOf(
+                        processingEnv.getTypeUtils(),
+                        processingEnv.getElementUtils(),
+                        named,
+                        packageName)
+                    .box())
+        .orElse(ClassName.get(Object.class));
+  }
+
+  /**
+   * The type an {@code Iterable} hands out, as {@code container} has it: the argument its {@code
+   * Iterable} supertype takes, however far above the container's class that is declared. Where that
+   * argument is one of the class's own type parameters, the answer is the argument the container
+   * writes for it, which keeps its wildcard and its type-use annotations. Empty for a raw type.
+   */
+  private Optional<TypeMirror> elementOf(DeclaredType container) {
+    TypeElement declaration = (TypeElement) container.asElement();
+    Optional<TypeMirror> declared = iterableArgument(declaration.asType());
+    int own =
+        declared
+            .map(processingEnv.getTypeUtils()::asElement)
+            .map(declaration.getTypeParameters()::indexOf)
+            .orElse(-1);
+    if (own < 0) {
+      return declared.flatMap(ignored -> iterableArgument(container));
     }
-    return ClassName.get(Object.class);
+    return container.getTypeArguments().isEmpty()
+        ? Optional.empty()
+        : Optional.of(container.getTypeArguments().get(own));
+  }
+
+  /** The argument {@code type} or a supertype of it gives {@code Iterable}, or empty for none. */
+  private Optional<TypeMirror> iterableArgument(TypeMirror type) {
+    Types typeUtils = processingEnv.getTypeUtils();
+    TypeElement iterable = processingEnv.getElementUtils().getTypeElement("java.lang.Iterable");
+    return HiddenTypes.hierarchyOf(typeUtils, type).stream()
+        .filter(met -> iterable.equals(typeUtils.asElement(met)))
+        .findFirst()
+        .flatMap(met -> ((DeclaredType) met).getTypeArguments().stream().findFirst())
+        .map(TypeMirror.class::cast);
   }
 
   private void error(String msg, Element e) {

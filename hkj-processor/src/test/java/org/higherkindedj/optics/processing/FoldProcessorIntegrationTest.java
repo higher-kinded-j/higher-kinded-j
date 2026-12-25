@@ -5,10 +5,16 @@ package org.higherkindedj.optics.processing;
 import static com.google.testing.compile.CompilationSubject.assertThat;
 import static com.google.testing.compile.Compiler.javac;
 import static org.higherkindedj.optics.processing.GeneratorTestHelper.assertGeneratedCodeContains;
+import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import com.google.testing.compile.JavaFileObjects;
+import java.util.stream.Stream;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.Arguments;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 public class FoldProcessorIntegrationTest {
 
@@ -333,5 +339,160 @@ public class FoldProcessorIntegrationTest {
         compilation,
         "com.example.BoundedBagFolds",
         "@SuppressWarnings(\"rawtypes\") private static final class ValueFold<T extends List>");
+  }
+
+  private static final String INDEXED = "abstract class Indexed<K, V> implements Iterable<V> {}";
+
+  static Stream<Arguments> elementTypes() {
+    return Stream.of(
+        arguments(
+            "record Basket(Names items)",
+            "class Names extends ArrayList<String> {}",
+            "public static Fold<Basket, String> items()"),
+        arguments(
+            "record Basket(Indexed<Integer, String> items)",
+            INDEXED,
+            "public static Fold<Basket, String> items()"),
+        arguments(
+            "record Basket(Tagged<Integer> items)",
+            "abstract class Tagged<T> implements Iterable<String> {}",
+            "public static Fold<Basket, String> items()"),
+        arguments(
+            "record Basket(Wrapper<String> items)",
+            "class Wrapper<T> extends ArrayList<List<T>> {}",
+            "public static Fold<Basket, List<String>> items()"),
+        arguments(
+            "record Basket<T>(Indexed<String, T> items)",
+            INDEXED,
+            "public static <T> Fold<Basket<T>, T> items()"),
+        arguments(
+            "record Basket(Holder<String>.Row items)",
+            "class Holder<T> { abstract class Row implements Iterable<T> {} }",
+            "public static Fold<Basket, String> items()"),
+        arguments(
+            "record Basket(Indexed<Integer, ? extends Number> items)",
+            INDEXED,
+            "public static Fold<Basket, Number> items()"),
+        arguments(
+            "record Basket(Indexed<Integer, ? super Integer> items)",
+            INDEXED,
+            "public static Fold<Basket, Object> items()"),
+        arguments(
+            "record Basket(Indexed<Integer, @Mark String> items)",
+            INDEXED + " @Target(ElementType.TYPE_USE) @interface Mark {}",
+            "public static Fold<Basket, @Mark String> items()"),
+        arguments(
+            "record Basket(Indexed items)", INDEXED, "public static Fold<Basket, Object> items()"),
+        arguments(
+            "record Basket(Raw items)",
+            "class Raw extends ArrayList {}",
+            "public static Fold<Basket, Object> items()"));
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @MethodSource("elementTypes")
+  @DisplayName("an Iterable component is folded as the element its Iterable hands out")
+  void shouldFoldTheElementTheIterableHandsOut(String record, String beside, String expected) {
+    final var sourceFile =
+        JavaFileObjects.forSourceString(
+            "com.example.Basket",
+            """
+            package com.example;
+
+            import java.lang.annotation.ElementType;
+            import java.lang.annotation.Target;
+            import java.util.ArrayList;
+            import java.util.List;
+            import org.higherkindedj.optics.annotations.GenerateFolds;
+
+            @GenerateFolds
+            public %s {}
+
+            %s
+            """
+                .formatted(record, beside));
+
+    var compilation = javac().withProcessors(new FoldProcessor()).compile(sourceFile);
+
+    assertThat(compilation).succeeded();
+    assertGeneratedCodeContains(compilation, "com.example.BasketFolds", expected);
+  }
+
+  @Test
+  @DisplayName("an element type the generated class cannot name is folded as Object")
+  void shouldFoldAnElementItCannotNameAsObject() {
+    final var sourceFile =
+        JavaFileObjects.forSourceString(
+            "com.example.Outer",
+            """
+            package com.example;
+
+            import java.util.ArrayList;
+            import org.higherkindedj.optics.annotations.GenerateFolds;
+
+            public final class Outer {
+              private record Sku(String code) {}
+
+              static final class Grid extends ArrayList<Sku> {}
+
+              @GenerateFolds
+              record Basket(Grid grid) {}
+            }
+            """);
+
+    var compilation = javac().withProcessors(new FoldProcessor()).compile(sourceFile);
+
+    assertThat(compilation).succeeded();
+    assertGeneratedCodeContains(
+        compilation, "com.example.BasketFolds", "public static Fold<Outer.Basket, Object> grid()");
+  }
+
+  @ParameterizedTest(name = "{0}")
+  @ValueSource(strings = {"List", "Old", "Going"})
+  @DisplayName("an element only the Iterable names raises no lint in the generated class")
+  void shouldSuppressTheLintsOfAnElementTheComponentDoesNotName(String element) {
+    final var old =
+        JavaFileObjects.forSourceString(
+            "com.example.Old", "package com.example; @Deprecated public class Old {}");
+    final var going =
+        JavaFileObjects.forSourceString(
+            "com.example.Going",
+            "package com.example; @Deprecated(forRemoval = true) public class Going {}");
+    final var names =
+        JavaFileObjects.forSourceString(
+            "com.example.Names",
+            """
+            package com.example;
+
+            import java.util.ArrayList;
+            import java.util.List;
+
+            @SuppressWarnings({"rawtypes", "deprecation", "removal"})
+            public class Names extends ArrayList<%s> {}
+            """
+                .formatted(element));
+    final var basket =
+        JavaFileObjects.forSourceString(
+            "com.example.Basket",
+            """
+            package com.example;
+
+            import org.higherkindedj.optics.annotations.GenerateFolds;
+
+            @GenerateFolds
+            public record Basket(Names items) {}
+            """);
+
+    var compilation =
+        javac()
+            .withProcessors(new FoldProcessor())
+            .withOptions("-Xlint:rawtypes,deprecation,removal", "-Werror")
+            .compile(old, going, names, basket);
+
+    assertThat(compilation).succeededWithoutWarnings();
+    assertGeneratedCodeContains(
+        compilation,
+        "com.example.BasketFolds",
+        "public static Fold<Basket, %s> items()".formatted(element));
   }
 }
