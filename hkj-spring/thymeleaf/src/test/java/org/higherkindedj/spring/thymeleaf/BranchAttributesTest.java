@@ -33,9 +33,13 @@ import org.thymeleaf.dialect.AbstractProcessorDialect;
 import org.thymeleaf.engine.AttributeName;
 import org.thymeleaf.exceptions.TemplateProcessingException;
 import org.thymeleaf.model.IProcessableElementTag;
+import org.thymeleaf.processor.AbstractProcessor;
 import org.thymeleaf.processor.IProcessor;
 import org.thymeleaf.processor.element.AbstractAttributeTagProcessor;
+import org.thymeleaf.processor.element.IElementTagProcessor;
 import org.thymeleaf.processor.element.IElementTagStructureHandler;
+import org.thymeleaf.processor.element.MatchingAttributeName;
+import org.thymeleaf.processor.element.MatchingElementName;
 import org.thymeleaf.spring6.SpringTemplateEngine;
 import org.thymeleaf.standard.StandardDialect;
 import org.thymeleaf.templatemode.TemplateMode;
@@ -187,6 +191,49 @@ class BranchAttributesTest {
             }
           });
     }
+  }
+
+  /** An application's own dialect, whose processor does nothing to the attributes it matches. */
+  private static final class IdleDialect extends AbstractProcessorDialect {
+
+    private final MatchingAttributeName matched;
+
+    IdleDialect(MatchingAttributeName matched) {
+      super("Idle", "idle", StandardDialect.PROCESSOR_PRECEDENCE);
+      this.matched = matched;
+    }
+
+    @Override
+    public Set<IProcessor> getProcessors(String dialectPrefix) {
+      return Set.of(new IdleProcessor(matched));
+    }
+  }
+
+  private static final class IdleProcessor extends AbstractProcessor
+      implements IElementTagProcessor {
+
+    private final MatchingAttributeName matched;
+
+    IdleProcessor(MatchingAttributeName matched) {
+      super(TemplateMode.HTML, 1000);
+      this.matched = matched;
+    }
+
+    @Override
+    public @Nullable MatchingElementName getMatchingElementName() {
+      return null;
+    }
+
+    @Override
+    public MatchingAttributeName getMatchingAttributeName() {
+      return matched;
+    }
+
+    @Override
+    public void process(
+        ITemplateContext context,
+        IProcessableElementTag tag,
+        IElementTagStructureHandler structureHandler) {}
   }
 
   /** Answers a {@code Maybe} through a method a template reads as a property. */
@@ -488,6 +535,29 @@ class BranchAttributesTest {
           .isEqualTo("<b>£5</b>");
       assertThatThrownBy(() -> Templates.render(shared, "<b hkj:monye=\"5\">x</b>", "v", INTRO))
           .hasStackTraceContaining("hkj:monye is not one of");
+    }
+
+    @Test
+    @DisplayName("Leaves alone an attribute that another dialect matches by the prefix")
+    void anotherDialectMatchingThePrefix() {
+      SpringTemplateEngine shared = Templates.withDialect();
+      shared.addDialect(
+          new IdleDialect(
+              MatchingAttributeName.forAllAttributesWithPrefix(
+                  TemplateMode.HTML, HkjDialect.PREFIX)));
+
+      assertThat(Templates.render(shared, "<b hkj:money=\"5\">x</b>", "v", INTRO))
+          .isEqualTo("<b hkj:money=\"5\">x</b>");
+    }
+
+    @Test
+    @DisplayName("Is refused beside a dialect that matches every attribute, whatever its prefix")
+    void anotherDialectMatchingEveryAttribute() {
+      SpringTemplateEngine both = Templates.withDialect();
+      both.addDialect(new IdleDialect(MatchingAttributeName.forAllAttributes(TemplateMode.HTML)));
+
+      assertThatThrownBy(() -> Templates.render(both, "<b hkj:rigth=\"${v}\">x</b>", "v", FOUND))
+          .hasStackTraceContaining("hkj:rigth is not one of");
     }
 
     @Test

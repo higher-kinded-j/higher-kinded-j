@@ -20,8 +20,11 @@ import org.thymeleaf.templatemode.TemplateMode;
 /**
  * Refuses an attribute that has the dialect's prefix and that nothing processes, such as a misspelt
  * {@code hkj:rigth}. Thymeleaf passes over an attribute it does not know, so the element would
- * render for every value. An attribute that another dialect's processor matches is known, and left
- * alone.
+ * render for every value.
+ *
+ * <p>An attribute that another dialect's processor matches by its name, or by its prefix, is known,
+ * and left alone on every element. A processor that matches every attribute makes none known, or
+ * one such processor, for any prefix, would let every misspelling through.
  */
 final class UnknownAttributeProcessor extends AbstractProcessor implements IElementTagProcessor {
 
@@ -75,7 +78,10 @@ final class UnknownAttributeProcessor extends AbstractProcessor implements IElem
     }
   }
 
-  /** Whether this check is the only processor that matches the attribute, so nothing acts on it. */
+  /**
+   * Whether this check is the only processor that matches the attribute by its name or its prefix.
+   * Thymeleaf lists a processor that matches every attribute with the element, not here.
+   */
   private static boolean isUnclaimed(IAttribute attribute) {
     return attribute.getAttributeDefinition().getAssociatedProcessors().size() == 1;
   }
