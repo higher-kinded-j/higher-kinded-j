@@ -1138,7 +1138,7 @@ An optic a spec inherits from an interface it extends cannot be generated for th
 | `which declare it differently` | Two interfaces declare the optic with different types or annotations, and neither extends the other | Declare it on the spec, annotated as it should be generated. Rename one of the two where the message says no one method returns both types |
 | `which is no optic though it carries @Wither` | The method returns something else, or takes an argument, though a strategy or hint annotation is on it | Return an optic from it, or remove the annotation |
 | `which returns a raw 'Lens'` | The optic names no source or focus type | Write both type arguments, as `Lens<S, Long>` |
-| `for 'Customer', not for its source type 'Session'` | The optic is for another type, which an `extends` clause or the interface itself names | Name the spec's source type in the clause the message gives, as `Identified<Session>`. Give an interface that fixes the type a type parameter for it |
+| `for 'Customer', not for its source type 'Session'` | The optic is for another type, which an `extends` clause or the interface itself names | Name the spec's source type in the clauses the message quotes, as `Identified<Session>`. Give an interface that fixes the type a type parameter for it |
 
 The processor reports each of these at the spec, since the interface may serve other specs, or come from a dependency. An optic the spec declares itself replaces the one it inherits, which is then no longer read.
 
@@ -1274,9 +1274,9 @@ interface SessionOpticsSpec<S extends Session> extends OpticsSpec<S> {
 
 ### "'XOpticsSpec' declares `OpticsSpec<Box>`, which names the raw type 'Box'"
 
-The source type names a generic type without its arguments. Where the spec reaches `OpticsSpec` through another interface, the message says `inherits` in place of `declares`, and names the clause to correct.
+The source type names a generic type without its arguments. Where the spec reaches `OpticsSpec` through another interface, the message says `inherits` in place of `declares`, and quotes the clauses the source type comes from.
 
-**Fix.** Name the raw type's arguments in the `OpticsSpec` clause, or in the one the message names: `OpticsSpec<Box<String>>`, `OpticsSpec<Outer<String>.Holder>`, `OpticsSpec<Box<List<String>>>`. A spec whose optics should stay generic declares its own type parameters and passes them on, `interface BoxOpticsSpec<U> extends OpticsSpec<Box<U>>`. See [Spec Interfaces](optics_spec_interfaces.md#generic-spec-interfaces).
+**Fix.** Name the raw type's arguments in the `OpticsSpec` clause, or in the quoted one that names it raw: `OpticsSpec<Box<String>>`, `OpticsSpec<Outer<String>.Holder>`, `OpticsSpec<Box<List<String>>>`. A spec whose optics should stay generic declares its own type parameters and passes them on, `interface BoxOpticsSpec<U> extends OpticsSpec<Box<U>>`. See [Spec Interfaces](optics_spec_interfaces.md#generic-spec-interfaces).
 
 ~~~admonish note title="Why" collapsible=true
 Every generated optic repeats the source type verbatim, so the generated file, which you cannot edit, would carry a `[rawtypes]` warning that the `@SuppressWarnings` on your own spec does not cover, and a `@ViaConstructor` rebuild read under a raw type erases its parameters into an `[unchecked]` call besides. Three shapes draw the error: the source type itself written bare (`OpticsSpec<Box>` for a `Box<X>`), a member type behind a generic outer written bare (`OpticsSpec<Outer.Holder>`, raw by JLS 4.8 even though `Holder` declares nothing of its own), and a raw type argument (`OpticsSpec<Box<List>>`). Raw is not the same as bare: a non-generic source type, or a static nested type of a generic outer, has no arguments to supply and is accepted as written. A record component is different, and the optics generated for one carry that suppression for you: a component is the declared shape of your data, while an `OpticsSpec` clause is a signature written for the generator, where the type arguments are yours to supply. The focus type a spec method declares is the same kind of thing as a component, and its optic method carries the suppression too.

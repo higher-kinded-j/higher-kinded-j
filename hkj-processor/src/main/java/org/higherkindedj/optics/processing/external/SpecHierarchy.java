@@ -6,11 +6,10 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
-import java.util.function.Predicate;
-import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
@@ -65,7 +64,16 @@ public final class SpecHierarchy {
    * @return its super-interfaces, {@code OpticsSpec} included where it reaches it (non-null)
    */
   public static List<TypeElement> superInterfaces(TypeElement type) {
-    return reached(type).stream().map(Reached::type).toList();
+    List<TypeElement> met = new ArrayList<>(extendedBy(type));
+    Set<TypeElement> found = new LinkedHashSet<>();
+    // Grows as it is walked: each interface adds the ones it extends.
+    for (int at = 0; at < met.size(); at++) {
+      TypeElement current = met.get(at);
+      if (found.add(current)) {
+        met.addAll(extendedBy(current));
+      }
+    }
+    return List.copyOf(found);
   }
 
   /**
@@ -107,10 +115,25 @@ public final class SpecHierarchy {
    * @return the interfaces the clause names, in its order (non-null)
    */
   public static List<TypeElement> extendedToReach(TypeElement type, TypeElement inherited) {
-    return clausesOf(new Reached(type, List.of())).stream()
-        .map(Reached::type)
-        .filter(named -> named.equals(inherited) || superInterfaces(named).contains(inherited))
-        .toList();
+    return extendedBy(type).stream().filter(named -> reaches(named, inherited)).toList();
+  }
+
+  /**
+   * The interfaces a spec can stop extending to be rid of one it inherits, as {@link
+   * #extendedToReach} gives them, or none where it would then be no spec: one that reaches {@code
+   * OpticsSpec} through them alone.
+   *
+   * @param spec the spec interface
+   * @param inherited one of its {@link #superInterfaces}
+   * @return the interfaces to leave off, in the order its clause names them (non-null)
+   */
+  static List<TypeElement> removableToLose(TypeElement spec, TypeElement inherited) {
+    List<TypeElement> leading = extendedToReach(spec, inherited);
+    boolean staysASpec =
+        extendedBy(spec).stream()
+            .filter(named -> !leading.contains(named))
+            .anyMatch(named -> isOpticsSpec(named) || isSpecInterface(named));
+    return staysASpec ? leading : List.of();
   }
 
   /**
@@ -118,8 +141,7 @@ public final class SpecHierarchy {
    * reaching it through an interface it extends.
    */
   static boolean declaresOpticsSpec(TypeElement spec) {
-    return spec.getInterfaces().stream()
-        .anyMatch(clause -> isOpticsSpec((TypeElement) ((DeclaredType) clause).asElement()));
+    return extendedBy(spec).stream().anyMatch(SpecHierarchy::isOpticsSpec);
   }
 
   /**
@@ -135,61 +157,53 @@ public final class SpecHierarchy {
    * @return the clause, with the interface that writes it
    */
   static Optional<ExtendsClause> rawClauseTo(TypeElement spec, TypeElement inherited) {
-    return clauseTo(spec, inherited, ProcessorUtils::isRaw);
-  }
-
-  /**
-   * The first clause on the way from a spec to an interface it inherits that names a raw type,
-   * among its type arguments or as the interface it extends.
-   *
-   * @param spec the spec interface, whose every super-interface resolves
-   * @param inherited an interface it inherits
-   * @return the clause, with the interface that writes it, or empty where none names one
-   */
-  static Optional<ExtendsClause> clauseNamingRawTo(TypeElement spec, TypeElement inherited) {
-    return clauseTo(spec, inherited, written -> ProcessorUtils.firstRawIn(written) != null);
-  }
-
-  /**
-   * The clause that decides what a type an inherited interface declares is on a spec. Following the
-   * type parameters it names from that interface towards the spec, it is the first clause whose
-   * arguments for them name no type parameter in turn, or the spec's own, whose type parameters
-   * nothing binds. {@code Lens<S, Long>} on an {@code Identified<S>} is decided where {@code
-   * Customers} extends {@code Identified<Customer>}, and by the spec where a {@code Between<S>}
-   * passes its own {@code S} on.
-   *
-   * @param spec the spec interface, whose every super-interface resolves
-   * @param inherited an interface it inherits, reached through no raw clause
-   * @param declared a type that interface declares, naming one of its type parameters
-   * @return the clause, with the interface that writes it (non-null)
-   */
-  static ExtendsClause clauseDeciding(
-      TypeElement spec, TypeElement inherited, TypeMirror declared) {
-    List<Clause> way = waysTo(spec, inherited).findFirst().orElseThrow();
-    List<? extends TypeMirror> read = List.of(declared);
-    for (Clause clause : way.reversed()) {
-      read = clause.argumentsFor(read);
-      if (read.stream().noneMatch(ProcessorUtils::namesTypeVariable)) {
-        return clause.ends();
-      }
-    }
-    return way.getFirst().ends();
-  }
-
-  private static Optional<ExtendsClause> clauseTo(
-      TypeElement spec, TypeElement inherited, Predicate<DeclaredType> wanted) {
-    return waysTo(spec, inherited)
-        .flatMap(List::stream)
-        .filter(clause -> wanted.test(clause.written()))
-        .map(Clause::ends)
+    return clausesTo(spec, inherited)
+        .filter(clause -> ProcessorUtils.isRaw(clause.written()))
+        .map(clause -> new ExtendsClause(clause.extender(), clause.named()))
         .findFirst();
   }
 
-  /** The clauses that lead from a type to an interface it inherits, or nothing for any other. */
-  private static Stream<List<Clause>> waysTo(TypeElement type, TypeElement inherited) {
-    return reached(type).stream()
-        .filter(reached -> reached.type().equals(inherited))
-        .map(Reached::way);
+  /**
+   * The clauses that give the type parameters of an inherited interface their arguments: each one
+   * naming type arguments on a way from a spec to it, whichever of them is at fault where the
+   * outcome is wrong.
+   *
+   * @param spec the spec interface, whose every super-interface resolves
+   * @param inherited an interface it inherits
+   * @return the clauses, the nearest first (non-null)
+   */
+  static List<Clause> clausesNamingArgumentsTo(TypeElement spec, TypeElement inherited) {
+    return clausesTo(spec, inherited)
+        .filter(clause -> !clause.written().getTypeArguments().isEmpty())
+        .toList();
+  }
+
+  /** The clauses on every way from a type to an interface it inherits, the nearest first. */
+  private static Stream<Clause> clausesTo(TypeElement type, TypeElement inherited) {
+    return Stream.concat(Stream.of(type), superInterfaces(type).stream())
+        .flatMap(SpecHierarchy::clausesOf)
+        .filter(clause -> reaches(clause.named(), inherited));
+  }
+
+  private static boolean reaches(TypeElement type, TypeElement inherited) {
+    return type.equals(inherited) || superInterfaces(type).contains(inherited);
+  }
+
+  private static List<TypeElement> extendedBy(TypeElement type) {
+    return clausesOf(type).map(Clause::named).toList();
+  }
+
+  /**
+   * The clauses a type writes itself.
+   *
+   * <p>Nothing is asked of a clause here but the interface it names. One a class file writes may
+   * name a type javac has not found, and asking javac for that type's parameters, as asking whether
+   * the clause is raw does, stops the compilation.
+   */
+  private static Stream<Clause> clausesOf(TypeElement extender) {
+    // A super-interface is a class or interface type, one that does not resolve included.
+    return extender.getInterfaces().stream()
+        .map(written -> new Clause(extender, (DeclaredType) written));
   }
 
   /**
@@ -200,67 +214,16 @@ public final class SpecHierarchy {
    */
   record ExtendsClause(TypeElement extender, TypeElement named) {}
 
-  /** An {@code extends} clause as {@code extender} writes it. */
-  private record Clause(TypeElement extender, DeclaredType written) {
+  /**
+   * An {@code extends} clause as it is written.
+   *
+   * @param extender the interface that writes the clause
+   * @param written the type it names, with its type arguments
+   */
+  record Clause(TypeElement extender, DeclaredType written) {
 
     TypeElement named() {
       return (TypeElement) written.asElement();
     }
-
-    ExtendsClause ends() {
-      return new ExtendsClause(extender, named());
-    }
-
-    /** The clause's arguments for the type parameters of the interface it names that types name. */
-    List<? extends TypeMirror> argumentsFor(List<? extends TypeMirror> types) {
-      List<? extends TypeMirror> arguments = written.getTypeArguments();
-      return IntStream.range(0, arguments.size())
-          .filter(
-              index ->
-                  types.stream()
-                      .anyMatch(
-                          type ->
-                              ProcessorUtils.mentions(
-                                  type, named().getTypeParameters().get(index))))
-          .mapToObj(arguments::get)
-          .toList();
-    }
-  }
-
-  /** An interface a type inherits, and the clauses that lead to it, the type's own first. */
-  private record Reached(TypeElement type, List<Clause> way) {}
-
-  /**
-   * The interfaces a type inherits, breadth first, so each is met by the shortest way to it.
-   *
-   * <p>Nothing is asked of a clause here but the interface it names. One a class file writes may
-   * name a type javac has not found, and asking javac for that type's parameters, as asking whether
-   * the clause is raw does, stops the compilation.
-   */
-  private static List<Reached> reached(TypeElement start) {
-    List<Reached> met = new ArrayList<>(clausesOf(new Reached(start, List.of())));
-    List<Reached> found = new ArrayList<>();
-    Set<Element> seen = new HashSet<>();
-    // Grows as it is walked: each interface adds the ones it extends.
-    for (int at = 0; at < met.size(); at++) {
-      Reached current = met.get(at);
-      if (seen.add(current.type())) {
-        found.add(current);
-        met.addAll(clausesOf(current));
-      }
-    }
-    return List.copyOf(found);
-  }
-
-  private static List<Reached> clausesOf(Reached extender) {
-    return extender.type().getInterfaces().stream()
-        // A super-interface is a class or interface type, one that does not resolve included.
-        .map(written -> new Clause(extender.type(), (DeclaredType) written))
-        .map(
-            clause ->
-                new Reached(
-                    clause.named(),
-                    Stream.concat(extender.way().stream(), Stream.of(clause)).toList()))
-        .toList();
   }
 }

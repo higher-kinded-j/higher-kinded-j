@@ -178,6 +178,18 @@ class DiagnosticsTest {
   }
 
   @Test
+  @DisplayName("tellApart names things briefly, once each, unless two of them share a brief name")
+  void tellApartUsesFullNamesOnlyWhereNeeded() {
+    assertThat(tellApart("a.One", "b.Two", "a.One")).containsExactly("One", "Two");
+    assertThat(tellApart("a.One", "b.One", "b.Two")).containsExactly("a.One", "b.One", "b.Two");
+  }
+
+  private static List<String> tellApart(String... names) {
+    return Diagnostics.tellApart(
+        List.of(names), name -> name.substring(name.indexOf('.') + 1), name -> name);
+  }
+
+  @Test
   @DisplayName("format trims and guarantees sentence-ending punctuation")
   void formatNormalisesSloppyInput() {
     assertThat(Diagnostics.format("@A", "  what without stop  ", "why?", "fix!"))
@@ -233,6 +245,15 @@ class DiagnosticsTest {
     assertThatNullPointerException()
         .isThrownBy(() -> Diagnostics.joinNames(List.of("a"), null))
         .withMessage("conjunction must not be null");
+    assertThatNullPointerException()
+        .isThrownBy(() -> Diagnostics.tellApart(null, Object::toString, Object::toString))
+        .withMessage("named must not be null");
+    assertThatNullPointerException()
+        .isThrownBy(() -> Diagnostics.tellApart(List.of("a"), null, Object::toString))
+        .withMessage("briefly must not be null");
+    assertThatNullPointerException()
+        .isThrownBy(() -> Diagnostics.tellApart(List.of("a"), Object::toString, null))
+        .withMessage("inFull must not be null");
   }
 
   /** A fake of {@code type} answering each method named in {@code answers}, by name. */

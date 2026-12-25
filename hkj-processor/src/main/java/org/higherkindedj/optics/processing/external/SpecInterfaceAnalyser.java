@@ -169,7 +169,7 @@ public class SpecInterfaceAnalyser {
     // TypeParameterElement for the first and null for the second. The pattern match covers both,
     // and keeps a source type that is not a declared type out of the analysis that follows.
     if (!(typeUtils.asElement(sourceType) instanceof TypeElement sourceTypeElement)) {
-      reportUnusableSourceType(specInterface, sourceType);
+      reportUnusableSourceType(specInterface, clause, sourceType);
       return Optional.empty();
     }
 
@@ -364,7 +364,7 @@ public class SpecInterfaceAnalyser {
                     + "'."
                 : "This one has some."),
         (takesNothing(method)
-                ? "Name an optic as its return type " + writtenAt(specInterface, method)
+                ? returnTypeFrom(specInterface, method, "Name an optic")
                 : "Remove them in '" + from + "'")
             + ", or remove "
             + hint
@@ -391,35 +391,62 @@ public class SpecInterfaceAnalyser {
             + "'.",
         "An optic is generated from the source and focus types its method names, and a raw type"
             + " names neither.",
-        "Write '"
-            + optic
-            + "' with both its type arguments "
-            + writtenAt(specInterface, method)
+        returnTypeFrom(specInterface, method, "Write '" + optic + "' with both its type arguments")
             + ", or declare '"
             + name
             + "()' on '"
             + spec
-            + "' with them, which replaces the one it inherits.");
+            + "' with them, annotated as it should be generated, which replaces the one it"
+            + " inherits.");
   }
 
   /**
-   * Where to change what an inherited method returns: in the interface declaring it, or, where it
-   * returns a type variable, in the clause that says what the variable stands for.
+   * A fix to what an inherited method returns, ending with where it is made: in the interface
+   * declaring the method, or, where that returns a type variable, in the clauses that say what the
+   * variable stands for.
    */
-  private static String writtenAt(TypeElement specInterface, ExecutableElement method) {
+  private static String returnTypeFrom(
+      TypeElement specInterface, ExecutableElement method, String fix) {
     TypeElement mixin = (TypeElement) method.getEnclosingElement();
     return method.getReturnType().getKind() == TypeKind.TYPEVAR
-        ? at(SpecHierarchy.clauseDeciding(specInterface, mixin, method.getReturnType()))
-        : "in '" + mixin.getSimpleName() + "'";
+        ? "Its return type comes from " + argumentsOf(mixin, specInterface) + ". " + fix + " there"
+        : fix + " in '" + mixin.getSimpleName() + "'";
   }
 
-  /** How a fix says which {@code extends} clause to change. */
-  private static String at(SpecHierarchy.ExtendsClause clause) {
-    return "where '"
-        + clause.extender().getSimpleName()
-        + "' extends '"
-        + clause.named().getSimpleName()
+  /**
+   * The clauses an inherited interface's type arguments come from, as they are written. Which of
+   * several is wrong is for the reader, who knows what each interface is for: any of them can be.
+   */
+  private static String argumentsOf(TypeElement inherited, TypeElement specInterface) {
+    return Diagnostics.joinNames(
+        Diagnostics.tellApart(
+            SpecHierarchy.clausesNamingArgumentsTo(specInterface, inherited),
+            clause -> quoted(clause, ProcessorUtils::simpleTypeName),
+            clause -> quoted(clause, ProcessorUtils::qualifiedTypeName)),
+        "and");
+  }
+
+  private static String quoted(SpecHierarchy.Clause clause, Function<TypeMirror, String> name) {
+    return "'"
+        + name.apply(clause.extender().asType())
+        + " extends "
+        + name.apply(clause.written())
         + "'";
+  }
+
+  /**
+   * How a fix offers leaving a mix-in off a spec, as the last of its choices: naming each interface
+   * the spec would stop extending, or nothing where it would then be no spec.
+   *
+   * @param spec the spec interface
+   * @param mixin an interface it inherits
+   * @return the choice, from its comma on, or the empty string (non-null)
+   */
+  public static String orLeaveOff(TypeElement spec, TypeElement mixin) {
+    List<TypeElement> removable = SpecHierarchy.removableToLose(spec, mixin);
+    return removable.isEmpty()
+        ? ""
+        : ", or leave " + Diagnostics.joinTypes(removable) + " off '" + spec.getSimpleName() + "'";
   }
 
   /** An inherited method's return type as the spec has it, where that is an optic. */
@@ -644,14 +671,10 @@ public class SpecInterfaceAnalyser {
             + "' inherits the optic method '"
             + name
             + "' from "
-            + Diagnostics.joinNames(
-                toldApart(
-                    declarations.stream()
-                        .map(method -> (TypeElement) method.getEnclosingElement())
-                        .toList(),
-                    mixin -> mixin.getSimpleName().toString(),
-                    mixin -> mixin.getQualifiedName().toString()),
-                "and")
+            + Diagnostics.joinTypes(
+                declarations.stream()
+                    .map(method -> (TypeElement) method.getEnclosingElement())
+                    .toList())
             + ", which declare it differently.",
         "The generated class has one '"
             + name
@@ -678,24 +701,11 @@ public class SpecInterfaceAnalyser {
                         + "."));
   }
 
-  /** Types in quotes, each once, told apart as {@link #toldApart} says. */
   private static List<String> typesToldApart(List<? extends TypeMirror> types) {
-    return toldApart(types, ProcessorUtils::simpleTypeName, ProcessorUtils::qualifiedTypeName);
-  }
-
-  /**
-   * What a message names, each once and in quotes: by simple name, or in full where two of them
-   * share one.
-   */
-  private static <T> List<String> toldApart(
-      List<T> named, Function<? super T, String> simply, Function<? super T, String> inFull) {
-    List<String> simple = quoted(named, simply);
-    List<String> full = quoted(named, inFull);
-    return simple.size() == full.size() ? simple : full;
-  }
-
-  private static <T> List<String> quoted(List<T> named, Function<? super T, String> name) {
-    return named.stream().map(name).distinct().map(text -> "'" + text + "'").toList();
+    return Diagnostics.tellApart(
+        types,
+        type -> "'" + ProcessorUtils.simpleTypeName(type) + "'",
+        type -> "'" + ProcessorUtils.qualifiedTypeName(type) + "'");
   }
 
   /**
@@ -744,46 +754,35 @@ public class SpecInterfaceAnalyser {
             + ".",
         "Every optic a spec generates is over the source type its OpticsSpec<S> names, so this one"
             + " would read a value it was not declared for.",
-        sourceAsAClauseSaysIt(method)
-                .map(
-                    named ->
-                        "Name the type arguments that make its source type "
-                            + source
-                            + " "
-                            + at(SpecHierarchy.clauseDeciding(specInterface, mixin, named)))
-                .orElseGet(
-                    () ->
-                        "Give '"
-                            + from
-                            + "' a type parameter for the source type, name it in each of its"
-                            + " optics, and extend it for "
-                            + source)
-            + ", or leave "
-            + Diagnostics.joinNames(
-                quoted(
-                    SpecHierarchy.extendedToReach(specInterface, mixin),
-                    extended -> extended.getSimpleName().toString()),
-                "and")
-            + " off '"
-            + spec
-            + "'.");
+        (takesItsSourceFromAClause(method, sourceType)
+                ? "Its type arguments come from "
+                    + argumentsOf(mixin, specInterface)
+                    + ". Make its source type "
+                    + source
+                    + " there"
+                : "Give '"
+                    + from
+                    + "' a type parameter for the source type, name it in each of its optics, and"
+                    + " extend it for "
+                    + source)
+            + orLeaveOff(specInterface, mixin)
+            + ".");
   }
 
   /**
-   * The source type of an optic as its interface declares it, where the type arguments that
-   * interface is extended with decide it: one naming a type parameter, or the type variable that
-   * stands for the whole optic. Empty for a type the interface fixes, and for a wildcard, which is
-   * no source type whatever stands inside it.
+   * Whether the type arguments an interface is extended with can make the source type of an optic
+   * it declares the one wanted: it returns a type variable that stands for the whole optic, or
+   * names as the source type a type variable, or the wanted class with one among its arguments.
    */
-  private static Optional<TypeMirror> sourceAsAClauseSaysIt(ExecutableElement method) {
+  private boolean takesItsSourceFromAClause(ExecutableElement method, DeclaredType sourceType) {
     // An optic as the spec has it, so it is declared as one or as a type variable.
     TypeMirror source =
         method.getReturnType() instanceof DeclaredType optic
             ? optic.getTypeArguments().getFirst()
             : method.getReturnType();
-    return Optional.of(source)
-        .filter(named -> named.getKind() != TypeKind.WILDCARD)
-        .filter(ProcessorUtils::namesTypeVariable);
+    return source.getKind() == TypeKind.TYPEVAR
+        || sourceType.asElement().equals(typeUtils.asElement(source))
+            && ProcessorUtils.namesTypeVariable(source);
   }
 
   /**
@@ -826,11 +825,7 @@ public class SpecInterfaceAnalyser {
     // type or argument has its arguments named in place. Asked of the root type, not by element:
     // OpticsSpec<Box<Box>> names the raw inner Box, whose element is the outer's too.
     boolean sourceItself = ProcessorUtils.isRaw((DeclaredType) sourceType);
-    String written =
-        SpecHierarchy.clauseNamingRawTo(specInterface, (TypeElement) clause.asElement())
-            .filter(named -> !SpecHierarchy.declaresOpticsSpec(specInterface))
-            .map(SpecInterfaceAnalyser::at)
-            .orElse("in the OpticsSpec clause");
+    boolean declared = SpecHierarchy.declaresOpticsSpec(specInterface);
     Diagnostics.error(
         messager,
         specInterface,
@@ -847,25 +842,21 @@ public class SpecInterfaceAnalyser {
         "Every generated optic repeats the source type verbatim, and a raw type in generated"
             + " source is a [rawtypes] warning that the suppression on your own declaration does"
             + " not cover; a constructor read under a raw type erases its parameters besides.",
-        "Name '"
+        (declared
+                ? ""
+                : "It comes from "
+                    + argumentsOf((TypeElement) clause.asElement(), specInterface)
+                    + ". ")
+            + "Name '"
             + rawName
             + "'s type arguments "
-            + written
+            + (declared ? "in the OpticsSpec clause" : "there")
             + (sourceItself
                 ? "; a spec whose optics should stay generic declares its own type parameters"
                     + " and passes them on (OpticsSpec<"
                     + rawName
                     + "<U>>)."
                 : "."));
-  }
-
-  /** The clause that says what the source type of a spec inheriting {@code OpticsSpec} is. */
-  private SpecHierarchy.ExtendsClause clauseDecidingSource(TypeElement specInterface) {
-    TypeElement opticsSpec =
-        (TypeElement)
-            SpecHierarchy.opticsSpecOf(typeUtils, specInterface).orElseThrow().asElement();
-    return SpecHierarchy.clauseDeciding(
-        specInterface, opticsSpec, opticsSpec.getTypeParameters().getFirst().asType());
   }
 
   /** How a refusal of a spec's source type says the spec comes by its {@code OpticsSpec}. */
@@ -878,9 +869,11 @@ public class SpecInterfaceAnalyser {
    * be so that a bare {@code S} does not read as a class name.
    *
    * @param specInterface the spec interface declaring the source type
+   * @param clause the {@code OpticsSpec} clause it reaches
    * @param sourceType the offending type argument to {@code OpticsSpec}
    */
-  private void reportUnusableSourceType(TypeElement specInterface, TypeMirror sourceType) {
+  private void reportUnusableSourceType(
+      TypeElement specInterface, DeclaredType clause, TypeMirror sourceType) {
     // A type variable and an array are the only two kinds that reach here. OpticsSpec takes a
     // reference type, so a wildcard or primitive argument never compiles; an unresolvable one never
     // arrives, since the processor holds the spec back until it resolves; and an intersection
@@ -902,11 +895,11 @@ public class SpecInterfaceAnalyser {
         "An optic reads the members of its source type and rebuilds it through a constructor,"
             + " wither or setter, so that type has to be a class, record or interface named at the"
             + " declaration.",
-        "Name the type the optics are for as the type argument"
-            + (SpecHierarchy.declaresOpticsSpec(specInterface)
-                ? boundHint(sourceType)
-                : " " + at(clauseDecidingSource(specInterface)))
-            + ".");
+        SpecHierarchy.declaresOpticsSpec(specInterface)
+            ? "Name the type the optics are for as the type argument" + boundHint(sourceType) + "."
+            : "It comes from "
+                + argumentsOf((TypeElement) clause.asElement(), specInterface)
+                + ". Name the type the optics are for there.");
   }
 
   /**

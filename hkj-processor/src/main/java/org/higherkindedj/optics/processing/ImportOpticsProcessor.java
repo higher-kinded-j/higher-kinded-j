@@ -185,9 +185,6 @@ public class ImportOpticsProcessor extends AbstractProcessor {
     String mixin = missing.mixin().getSimpleName().toString();
     // Only an interface is held for what its mix-ins name.
     List<TypeElement> extended = SpecHierarchy.extendedToReach((TypeElement) spec, missing.mixin());
-    String clauses =
-        Diagnostics.joinNames(
-            extended.stream().map(named -> "'" + named.getSimpleName() + "'").toList(), "and");
     Diagnostics.error(
         processingEnv.getMessager(),
         spec,
@@ -196,7 +193,7 @@ public class ImportOpticsProcessor extends AbstractProcessor {
             + spec.getSimpleName()
             + (extended.contains(missing.mixin())
                 ? "' extends '"
-                : "' inherits through " + clauses + " from '")
+                : "' inherits through " + Diagnostics.joinTypes(extended) + " from '")
             + mixin
             + "', which names '"
             + missing.type()
@@ -207,11 +204,9 @@ public class ImportOpticsProcessor extends AbstractProcessor {
             + " classpath too.",
         "Add the dependency that has '"
             + missing.type()
-            + "' to the compile classpath, or leave "
-            + clauses
-            + " off '"
-            + spec.getSimpleName()
-            + "'.");
+            + "' to the compile classpath"
+            + SpecInterfaceAnalyser.orLeaveOff((TypeElement) spec, missing.mixin())
+            + ".");
   }
 
   /**

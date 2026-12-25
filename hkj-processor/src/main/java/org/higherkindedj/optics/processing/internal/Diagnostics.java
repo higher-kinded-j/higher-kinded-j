@@ -5,6 +5,7 @@ package org.higherkindedj.optics.processing.internal;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.annotation.processing.Messager;
@@ -416,6 +417,43 @@ public final class Diagnostics {
             + conjunction
             + " "
             + names.getLast();
+  }
+
+  /**
+   * What a message calls each of several things: a short name, or the full one for all where two of
+   * them share a short one. Each name is given once.
+   *
+   * @param named the things to name, in order; must not be null
+   * @param briefly the short name; must not be null
+   * @param inFull the name no two different things share; must not be null
+   * @return the names, in order (non-null)
+   * @param <T> what is named
+   * @since 0.7.0
+   */
+  public static <T> List<String> tellApart(
+      List<T> named, Function<? super T, String> briefly, Function<? super T, String> inFull) {
+    Objects.requireNonNull(named, "named must not be null");
+    Objects.requireNonNull(briefly, "briefly must not be null");
+    Objects.requireNonNull(inFull, "inFull must not be null");
+    List<String> brief = named.stream().map(briefly).distinct().toList();
+    List<String> full = named.stream().map(inFull).distinct().toList();
+    return brief.size() == full.size() ? brief : full;
+  }
+
+  /**
+   * Types in quotes, listed as a sentence does and told apart as {@link #tellApart} says.
+   *
+   * @param types the types to name, in order; must not be null or empty
+   * @return their names as one phrase (non-null)
+   * @since 0.7.0
+   */
+  public static String joinTypes(List<TypeElement> types) {
+    return joinNames(
+        tellApart(
+            types,
+            type -> "'" + type.getSimpleName() + "'",
+            type -> "'" + type.getQualifiedName() + "'"),
+        "and");
   }
 
   /**

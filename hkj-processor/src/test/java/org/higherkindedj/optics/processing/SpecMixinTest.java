@@ -22,6 +22,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 /**
@@ -1016,6 +1017,15 @@ class SpecMixinTest {
               @ImportOptics
               interface OpenOpticsSpec<T extends Order> extends Base<T> {}
               """);
+      var arrays =
+          app(
+              "ArrayOpticsSpec",
+              """
+              interface Arrays<S> extends OpticsSpec<S[]> {}
+
+              @ImportOptics
+              interface ArrayOpticsSpec extends Arrays<Order> {}
+              """);
       var compilation = compile(ORDER, specs);
 
       assertRefused(
@@ -1025,8 +1035,14 @@ class SpecMixinTest {
           "@ImportOptics: 'OpenOpticsSpec' inherits OpticsSpec<T>, which is a type variable.");
       assertThat(compilation)
           .hadErrorContaining(
-              "Name the type the optics are for as the type argument where 'OpenOpticsSpec' extends"
-                  + " 'Base'.");
+              "It comes from 'OpenOpticsSpec<T> extends Base<T>' and 'Base<S> extends OpticsSpec<S>'. Name"
+                  + " the type the optics are for there.");
+      assertRefused(
+          compile(ORDER, arrays),
+          arrays,
+          "interface ArrayOpticsSpec",
+          "It comes from 'ArrayOpticsSpec extends Arrays<Order>' and 'Arrays<S> extends"
+              + " OpticsSpec<S[]>'. Name the type the optics are for there.");
     }
 
     @Test
@@ -1047,6 +1063,13 @@ class SpecMixinTest {
 
               @ImportOptics
               interface ListsOpticsSpec extends Lists {}
+
+              @SuppressWarnings("rawtypes")
+              interface Fixed<T> extends OpticsSpec<List> {}
+
+              @ImportOptics
+              @SuppressWarnings("rawtypes")
+              interface FixedOpticsSpec extends Fixed<java.util.Set> {}
               """);
 
       var compilation = compile(ORDER, specs);
@@ -1060,12 +1083,20 @@ class SpecMixinTest {
           .onLineContaining("interface RawListOpticsSpec");
       assertThat(compilation)
           .hadErrorContaining(
-              "Name 'List's type arguments where 'RawListOpticsSpec' extends 'Base';");
+              "It comes from 'RawListOpticsSpec extends Base<List>' and 'Base<S> extends"
+                  + " OpticsSpec<S>'. Name 'List's type arguments there;");
       assertThat(compilation)
-          .hadErrorContaining("Name 'List's type arguments where 'Lists' extends 'Base';")
+          .hadErrorContaining(
+              "It comes from 'Lists extends Base<List>' and 'Base<S> extends OpticsSpec<S>'.")
           .inFile(specs)
           .onLineContaining("interface ListsOpticsSpec");
-      assertThat(compilation).hadErrorCount(2);
+      assertThat(compilation)
+          .hadErrorContaining(
+              "It comes from 'FixedOpticsSpec extends Fixed<Set>' and 'Fixed<T> extends"
+                  + " OpticsSpec<List>'. Name 'List's type arguments there;")
+          .inFile(specs)
+          .onLineContaining("interface FixedOpticsSpec");
+      assertThat(compilation).hadErrorCount(3);
     }
   }
 
@@ -1685,16 +1716,16 @@ class SpecMixinTest {
               "@ImportOptics: 'PlainOpticsSpec' inherits the optic method 'id' from 'HasId', which"
                   + " is no optic though it carries @Wither. An optic method returns a Lens, Prism,"
                   + " Traversal, Affine, Iso, Getter or Fold, and has no parameters or type"
-                  + " parameters of its own. This one returns 'Long'. Name an optic as its return"
-                  + " type where 'PlainOpticsSpec' extends 'HasId', or remove @Wither from the"
-                  + " method.")
+                  + " parameters of its own. This one returns 'Long'. Its return type comes from"
+                  + " 'PlainOpticsSpec extends HasId<Long>'. Name an optic there, or remove @Wither"
+                  + " from the method.")
           .inFile(specs)
           .onLineContaining("interface PlainOpticsSpec");
       assertThat(compilation).hadErrorContaining("'RawOpticsSpec' extends 'HasId' raw.");
       assertThat(compilation)
           .hadErrorContaining(
-              "This one returns 'Setter<Order, Long>'. Name an optic as its return type in"
-                  + " 'Settable', or remove @Wither from the method.");
+              "This one returns 'Setter<Order, Long>'. Name an optic in 'Settable', or remove @Wither"
+                  + " from the method.");
       assertThat(compilation)
           .hadErrorContaining("'KeyedOpticsSpec' inherits the optic method 'at' from 'Keyed'");
       assertThat(compilation)
@@ -1818,9 +1849,9 @@ class SpecMixinTest {
           "@ImportOptics: 'OrderOpticsSpec' inherits the optic method 'id' from 'Identified' for"
               + " 'Customer', not for its source type 'Order'. Every optic a spec generates is over"
               + " the source type its OpticsSpec<S> names, so this one would read a value it was not"
-              + " declared for. Name the type arguments that make its source type 'Order' where"
-              + " 'OrderOpticsSpec' extends 'Identified', or leave 'Identified' off"
-              + " 'OrderOpticsSpec'.");
+              + " declared for. Its type arguments come from 'OrderOpticsSpec extends"
+              + " Identified<Customer>'. Make its source type 'Order' there, or leave 'Identified'"
+              + " off 'OrderOpticsSpec'.");
     }
 
     @Test
@@ -1862,13 +1893,6 @@ class SpecMixinTest {
 
                   interface Passing<S> extends Identified<S> {}
 
-                  interface Valued<S, A> {
-                      @Wither("withId")
-                      Lens<S, A> id();
-                  }
-
-                  interface CustomerValued<A> extends Valued<Customer, A> {}
-
                   interface Focused<A> {
                       @Wither("withId")
                       Lens<Customer, A> first();
@@ -1897,9 +1921,6 @@ class SpecMixinTest {
                   interface PassingOpticsSpec extends OpticsSpec<Order>, Passing<Customer> {}
 
                   @ImportOptics
-                  interface ValuedOpticsSpec extends OpticsSpec<Order>, CustomerValued<Long> {}
-
-                  @ImportOptics
                   interface TwoWaysOpticsSpec
                       extends OpticsSpec<Order>, Passing<Customer>, Customers {}
 
@@ -1918,22 +1939,23 @@ class SpecMixinTest {
       assertThat(compilation).failed();
       assertThat(compilation)
           .hadErrorContaining(
-              "Name the type arguments that make its source type 'Order' where 'Customers' extends"
-                  + " 'Identified', or leave 'Customers' off 'BetweenOpticsSpec'.");
+              "Its type arguments come from 'Customers extends Identified<Customer>'. Make its"
+                  + " source type 'Order' there, or leave 'Customers' off 'BetweenOpticsSpec'.");
       assertThat(compilation)
           .hadErrorContaining(
-              "where 'Customers' extends 'Identified', or leave 'MoreCustomers' off"
-                  + " 'BeyondOpticsSpec'.");
-      // An interface that passes its own type parameter on is right: the spec's clause is not.
+              "Its type arguments come from 'Customers extends Identified<Customer>'. Make its"
+                  + " source type 'Order' there, or leave 'MoreCustomers' off 'BeyondOpticsSpec'.");
       assertThat(compilation)
           .hadErrorContaining(
-              "where 'PassingOpticsSpec' extends 'Passing', or leave 'Passing' off"
-                  + " 'PassingOpticsSpec'.");
-      // Nor does passing another one on make the spec's clause the one that names the source.
-      assertThat(compilation).hadErrorContaining("where 'CustomerValued' extends 'Valued',");
+              "Its type arguments come from 'PassingOpticsSpec extends Passing<Customer>' and"
+                  + " 'Passing<S> extends Identified<S>'.");
       // Leaving off one of two interfaces that bring the optic in would leave it inherited.
       assertThat(compilation)
-          .hadErrorContaining("or leave 'Passing' and 'Customers' off 'TwoWaysOpticsSpec'.");
+          .hadErrorContaining(
+              "Its type arguments come from 'TwoWaysOpticsSpec extends Passing<Customer>', 'Passing<S>"
+                  + " extends Identified<S>' and 'Customers extends Identified<Customer>'. Make its"
+                  + " source type 'Order' there, or leave 'Passing' and 'Customers' off"
+                  + " 'TwoWaysOpticsSpec'.");
       // No type argument changes a source type the mix-in fixes, or a wildcard into a type.
       assertThat(compilation)
           .hadErrorContaining("the optic method 'first' from 'Focused' for 'Customer'");
@@ -1942,8 +1964,102 @@ class SpecMixinTest {
       assertThat(compilation)
           .hadErrorContaining("Give 'Focused' a type parameter for the source type");
       assertThat(compilation).hadErrorContaining("Give 'Any' a type parameter for the source type");
-      assertThat(compilation).hadErrorContaining("where 'WholeOpticsSpec' extends 'HasId',");
-      assertThat(compilation).hadErrorCount(9);
+      assertThat(compilation)
+          .hadErrorContaining("come from 'WholeOpticsSpec extends HasId<Lens<Customer, Long>>'.");
+      assertThat(compilation).hadErrorCount(8);
+    }
+
+    @ParameterizedTest
+    @DisplayName(
+        "another source type quotes the clauses, whichever is wrong and whatever they name")
+    @CsvSource(
+        delimiter = '|',
+        quoteCharacter = '"',
+        textBlock =
+            """
+            OpticsSpec<Order>, CustomerId<Long> | 'SubjectOpticsSpec extends CustomerId<Long>' and 'CustomerId<A> extends HasId<Lens<Customer, A>>'. Make its source type 'Order' there, or leave 'CustomerId' off
+            OpticsSpec<Order>, Lists<Order> | 'SubjectOpticsSpec extends Lists<Order>' and 'Lists<S> extends Identified<List<S>>'.
+            OpticsSpec<Order>, CustomerId<Long>, Strings | 'CustomerId<A> extends HasId<Lens<Customer, A>>' and 'Strings extends HasId<String>'.
+            OpticsSpec<Order>, CustomerId<Long>, Longs | 'CustomerId<A> extends HasId<Lens<Customer, A>>' and 'Longs extends HasId<long[]>'.
+            OpticsSpec<Order>, CustomerId<Long>, RawLens | 'CustomerId<A> extends HasId<Lens<Customer, A>>' and 'RawLens extends HasId<Lens>'.
+            OpticsSpec<List<Order>>, Wrapped<Customer> | 'SubjectOpticsSpec extends Wrapped<Customer>'. Make its source type 'List<Order>' there,
+            # No argument for Wrapped makes a List an Order, and Fixed has none to change.
+            OpticsSpec<Order>, Wrapped<Order> | Give 'Wrapped' a type parameter for the source type
+            OpticsSpec<List<Order>>, Fixed | Give 'Fixed' a type parameter for the source type
+            # Leaving off the interface that makes it a spec is no way out.
+            OrderBase | 'OrderBase extends Identified<Customer>'. Make its source type 'Order' there.
+            OrderBase, Comparable<Order> | 'OrderBase extends Identified<Customer>'. Make its source type 'Order' there.
+            Base<Order>, Identified<Customer> | there, or leave 'Identified' off 'SubjectOpticsSpec'.
+            """)
+    void anotherSourceQuotesTheClauses(String clauses, String fix) {
+      var specs =
+          app(
+              "Specs",
+              IDENTIFIED
+                  + """
+
+                  interface HasId<L> {
+                      @Wither("withId")
+                      L id();
+                  }
+
+                  interface CustomerId<A> extends HasId<Lens<Customer, A>> {}
+
+                  interface Strings extends HasId<String> {}
+
+                  interface Longs extends HasId<long[]> {}
+
+                  @SuppressWarnings("rawtypes")
+                  interface RawLens extends HasId<Lens> {}
+
+                  interface Lists<S> extends Identified<List<S>> {}
+
+                  interface Wrapped<S> {
+                      @Wither("withId")
+                      Lens<List<S>, Long> id();
+                  }
+
+                  interface Fixed {
+                      @Wither("withId")
+                      Lens<List<Customer>, Long> id();
+                  }
+
+                  interface Base<S> extends OpticsSpec<S> {}
+
+                  interface OrderBase extends OpticsSpec<Order>, Identified<Customer> {}
+
+                  @ImportOptics
+                  interface SubjectOpticsSpec extends %s {}
+                  """
+                      .formatted(clauses));
+
+      assertRefused(compile(ORDER, CUSTOMER, specs), specs, "interface SubjectOpticsSpec", fix);
+    }
+
+    @Test
+    @DisplayName("two interfaces of one simple name to leave off, written in full")
+    void interfacesOfOneNameToLeaveOff() {
+      var specs =
+          app(
+              "Specs",
+              IDENTIFIED
+                  + """
+
+                  interface Other {
+                      interface Identified<S> extends com.myapp.Identified<S> {}
+                  }
+
+                  @ImportOptics
+                  interface OrderOpticsSpec
+                      extends OpticsSpec<Order>, Identified<Customer>, Other.Identified<Customer> {}
+                  """);
+
+      assertRefused(
+          compile(ORDER, CUSTOMER, specs),
+          specs,
+          "interface OrderOpticsSpec",
+          "Make its source type 'Order' there, or leave 'com.myapp.Identified' and"
+              + " 'com.myapp.Other.Identified' off 'OrderOpticsSpec'.");
     }
 
     @Test
@@ -2008,6 +2124,12 @@ class SpecMixinTest {
                   @SuppressWarnings("rawtypes")
                   interface RawTwiceOpticsSpec extends OpticsSpec<Order>, RawTwice {}
 
+                  interface BeyondRaw extends RawMid {}
+
+                  @ImportOptics
+                  interface RawBesideOpticsSpec
+                      extends OpticsSpec<Order>, Identified<Order>, BeyondRaw {}
+
                   interface TwoOptics<S> extends Identified<S> {
                       @Wither("withTotal")
                       Lens<S, BigDecimal> total();
@@ -2039,7 +2161,11 @@ class SpecMixinTest {
       assertThat(compilation).hadErrorContaining("'RawTwiceOpticsSpec' extends 'RawTwice' raw.");
       // One clause is reported once, however many optics it erases.
       assertThat(compilation).hadErrorContaining("'RawTwoOpticsSpec' extends 'TwoOptics' raw.");
-      assertThat(compilation).hadErrorCount(6);
+      // A nearer clause that names its arguments does not hide a raw one further off.
+      assertThat(compilation)
+          .hadErrorContaining(
+              "'RawBesideOpticsSpec' inherits from 'RawMid', which extends 'Identified' raw.");
+      assertThat(compilation).hadErrorCount(7);
     }
 
     @Test
@@ -2108,12 +2234,14 @@ class SpecMixinTest {
                   + " returns a raw 'Lens'. An optic is generated from the source and focus types"
                   + " its method names, and a raw type names neither. Write 'Lens' with both its"
                   + " type arguments in 'RawId', or declare 'id()' on 'OrderOpticsSpec' with them,"
-                  + " which replaces the one it inherits.")
+                  + " annotated as it should be generated, which replaces the one it inherits.")
           .inFile(specs)
           .onLineContaining("interface OrderOpticsSpec");
       assertThat(compilation)
           .hadErrorContaining(
-              "Write 'Lens' with both its type arguments where 'WholeOpticsSpec' extends 'HasId',");
+              "Its return type comes from 'WholeOpticsSpec extends HasId<Lens>'. Write 'Lens' with"
+                  + " both its type arguments there, or declare 'id()' on 'WholeOpticsSpec' with"
+                  + " them,");
       assertThat(compilation).hadErrorCount(2);
     }
   }
