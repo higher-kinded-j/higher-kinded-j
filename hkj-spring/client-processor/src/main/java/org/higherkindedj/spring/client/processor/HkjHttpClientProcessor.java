@@ -228,7 +228,8 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
     }
     List<TypeElement> waited = waiting.resume(processingEnv);
     if (roundEnv.processingOver()) {
-      // Whatever else failed: javac says nothing of a type only a class file names.
+      // After an error too, for a client held only for a type a class file names: javac says
+      // nothing of one.
       waited.forEach(client -> settle(client, roundEnv));
       if (!roundEnv.errorRaised()) {
         WaitingClients.reportStillWaiting(waited, processingEnv, hidden);
@@ -300,7 +301,7 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
       return true;
     }
     if (!searched.awaited().isEmpty()) {
-      if (roundEnv.processingOver()) {
+      if (roundEnv.processingOver() && !roundEnv.errorRaised()) {
         refuseForCompiledNames(iface, inherited, methods, packageName);
       }
       return false;
@@ -318,6 +319,7 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
       }
     }
     for (ClientMethod method : methods) {
+      // refuseForCompiledNames makes each check that can refuse for a type a class file names.
       if (refusesUnwritableAnnotations(iface, method, packageName)) {
         valid = false;
       }
@@ -414,13 +416,16 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
 
   /**
    * Refuses, in the last round, a client that still waits for a type source names, for each type a
-   * class file names that no round brought either. javac reports nothing about one, and {@link
-   * WaitingClients} reports only what the client waits for, so the author would first hear of it
-   * once the other had come.
+   * class file names that no round brought either. {@link WaitingClients} reports only what the
+   * client waits for, and javac reports nothing about a type source does not name, so the author
+   * would otherwise hear of that one only once the other had come. It is for rounds that ran out:
+   * where an error ended them, the client may lack nothing, and {@link WaitingClients} is silent
+   * there too.
    *
    * <p>Only the checks that can refuse for such a type are made, and only those refusals are kept,
-   * as a check can take a type that never came for one the client cannot have. An {@code @OnStatus}
-   * that source writes is not read, as javac throws where its status is a constant that never came.
+   * as a check can misread a type that never came: an unresolved return type reads as one the
+   * client does not support. An {@code @OnStatus} that source writes is not read. A class it names
+   * is waited for, never refused, and javac throws where its status is a constant that never came.
    */
   private void refuseForCompiledNames(
       TypeElement iface,

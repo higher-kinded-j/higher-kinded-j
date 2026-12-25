@@ -403,8 +403,8 @@ round brings it, the processor reports that it generated nothing for the client,
 error, and code that uses the generated types reports them missing too. A client also waits for a
 type that only a base read from a class file names. If no round brings that one, the processor
 refuses the client, saying the type `is not on this compilation's classpath`. javac itself refuses a
-repeated `@OnStatus` whose status is such a constant (`expression not allowed as annotation
-value`); write the repeats inside `@OnStatuses({...})`.
+repeated `@OnStatus` whose status is a constant another processor writes (`expression not allowed
+as annotation value`); write the repeats inside `@OnStatuses({...})`.
 
 A class this processor generates is waited for like any other: another client's arrives the round
 after that client is generated. A client's own `…Client`, `…HttpExchange` or `…ClientConfiguration`

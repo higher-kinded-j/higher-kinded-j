@@ -540,12 +540,11 @@ class HkjHttpClientProcessorHiddenTypesTest {
           "extends BaseApi { @GetExchange EitherPath<UserError, Never> other(); }",
           "extends BaseApi { @GetExchange EitherPath<Never, UserDto> other(); }",
           "extends BaseApi { @GetExchange Never other(); }",
-          "extends BaseApi { @GetExchange EitherPath<UserError, UserDto>"
-              + " other(@RequestBody Never body); }",
           "extends BaseApi, Never {}"
         })
-    @DisplayName("is refused as missing in the last round, beside a type source names there, as in")
-    void besideATypeSourceNames(String rest) throws IOException {
+    @DisplayName(
+        "is refused as missing beside a type the client names that no round brings, where the client")
+    void besideATypeTheClientNames(String rest) throws IOException {
       Rebuilding.Run run = noLongerWritten(List.of(client(rest)), "One");
 
       // The type source names has every other report wait, the warning of a repeated status too.
@@ -556,58 +555,84 @@ class HkjHttpClientProcessorHiddenTypesTest {
     }
 
     static Stream<Arguments> missing() {
+      Rebuilding.Written later = written("Later", RETAINED);
+      String inherited = "'first', inherited from 'BaseApi': ";
+      String absent =
+          " is not on this compilation's classpath; add the dependency that declares it";
       return Stream.of(
           arguments(
               "the error type",
               base("{ @GetExchange EitherPath<LaterDto, UserDto> first(); }"),
-              "@HkjHttpClient error type com.example.LaterDto"),
+              LATER_DTO,
+              inherited + "@HkjHttpClient error type com.example.LaterDto" + absent + "."),
           arguments(
               "an @OnStatus error class",
               base(
                   "{ @GetExchange @OnStatus(value = 404, error = LaterDto.class)"
                       + " EitherPath<Object, UserDto> first(); }"),
-              "@OnStatus error type com.example.LaterDto"),
+              LATER_DTO,
+              inherited + "@OnStatus error type com.example.LaterDto" + absent + "."),
           arguments(
-              "a parameter's type",
-              base(
-                  "{ @GetExchange EitherPath<UserError, UserDto> first(@RequestBody LaterDto body);"
-                      + " }"),
-              "@HkjHttpClient cannot restate the type of parameter 'body': com.example.LaterDto"));
+              "an annotation on a method",
+              base("{ @Later @GetExchange EitherPath<UserError, UserDto> first(); }"),
+              later,
+              inherited
+                  + "@HkjHttpClient cannot copy @com.example.Later onto UserClientHttpExchange, the"
+                  + " interface Spring proxies: it"
+                  + absent
+                  + ", or redeclare 'first' on UserClient as the client should have it."),
+          arguments(
+              "an annotation that may carry @HttpExchange",
+              base("{ @GetExchange EitherPath<UserError, UserDto> first(); }", "@Later"),
+              later,
+              "@HkjHttpClient cannot tell whether UserClient inherits a type-level @HttpExchange"
+                  + " from BaseApi: BaseApi carries @com.example.Later, which"
+                  + absent
+                  + ", or declare @HttpExchange on UserClient as the client should have it."));
     }
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("missing")
-    @DisplayName("is refused as missing beside a type source names, where it is")
-    void refusesEachBesideATypeSourceNames(String place, JavaFileObject base, String refusal)
+    @DisplayName(
+        "is refused as missing beside a type the client names that no round brings, where it is")
+    void refusesEachBesideATypeTheClientNames(
+        String place, JavaFileObject base, Rebuilding.Written gone, String refusal)
         throws IOException {
+      // No type-level @HttpExchange of its own, which would settle what the base may carry.
+      JavaFileObject client =
+          source(
+              "UserClient",
+              IMPORTS
+                  + "@HkjHttpClient\npublic interface UserClient extends BaseApi {"
+                  + " @GetExchange EitherPath<UserError, Never> other(); }");
       Rebuilding.Run run =
           Rebuilding.withoutTheWriter(
-              dir,
-              List.of(),
-              List.of(USER_DTO, USER_ERROR, base),
-              List.of(
-                  client("extends BaseApi { @GetExchange EitherPath<UserError, Never> other(); }")),
-              List.of(LATER_DTO));
+              dir, List.of(), List.of(USER_DTO, USER_ERROR, base), List.of(client), List.of(gone));
 
       assertThat(run.reported(Diagnostic.Kind.ERROR))
           .filteredOn(line -> line.contains("@HkjHttpClient") || line.contains("@OnStatus"))
-          .containsExactlyInAnyOrder(
-              "ERROR: 'first', inherited from 'BaseApi': " + refusal + " " + MISSING,
-              stillWaitingFor("Never"));
+          .containsExactlyInAnyOrder("ERROR: " + refusal, stillWaitingFor("Never"));
     }
 
+    private static final String NAMES_IT_TOO =
+        "extends BaseApi { @GetExchange EitherPath<UserError, LaterDto> other(); }";
+
     @Test
-    @DisplayName("is refused beside a type source names, as one that may yet come, after an error")
-    void besideATypeSourceNamesAndAnError() throws IOException {
-      Rebuilding.Run run =
-          noLongerWritten(
-              List.of(
-                  client("extends BaseApi { @GetExchange EitherPath<UserError, Never> other(); }"),
-                  FAILING));
+    @DisplayName("is refused as missing, and reported, where the client names it too")
+    void theClientNamesItToo() throws IOException {
+      Rebuilding.Run run = noLongerWritten(List.of(client(NAMES_IT_TOO)));
 
       assertThat(run.reported(Diagnostic.Kind.ERROR))
           .filteredOn(line -> line.contains("@HkjHttpClient"))
-          .containsExactlyInAnyOrder(REFUSED + NOT_WAITED_FOR, UNSUPPORTED);
+          .containsExactlyInAnyOrder(REFUSED, stillWaitingFor("LaterDto"));
+    }
+
+    @Test
+    @DisplayName("is not called missing where the client names it too and an error ends the rounds")
+    void theClientNamesItTooBesideAnError() throws IOException {
+      Rebuilding.Run run = noLongerWritten(List.of(client(NAMES_IT_TOO), FAILING), "LaterDto");
+
+      assertThat(run.reported(Diagnostic.Kind.ERROR)).containsExactly(UNSUPPORTED);
     }
   }
 

@@ -49,14 +49,14 @@ import javax.tools.Diagnostic;
  *
  * <p>A client held only for a type a class file names, as {@link Restating.Refuse} says, is not
  * searched for here: the processor holds it where it would refuse it, and refuses it in the last
- * round, as it does one that waits for a type source names as well.
+ * round.
  *
  * <p>Nothing is written in the last round. There a client still waiting is reported with what never
- * resolved, unless an error ended the rounds early: javac makes the round after one with an error
- * the last, and then the client is not generated for that error, which javac reports.
- * hkj-processor's mapping specs stay silent in the last round instead, unless one waits for another
- * spec's Impl; this processor reports, as it takes an element it cannot place as source (see {@link
- * ClassFiles#readFrom}).
+ * resolved, and refused for each such type a class file names too, unless an error ended the rounds
+ * early: javac makes the round after one with an error the last, and then the client is not
+ * generated for that error, which javac reports. hkj-processor's mapping specs stay silent in the
+ * last round instead, unless one waits for another spec's Impl; this processor reports, as it takes
+ * an element it cannot place as source (see {@link ClassFiles#readFrom}).
  */
 final class WaitingClients {
 

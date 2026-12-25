@@ -501,7 +501,9 @@ A client waits for the round that brings a type another processor writes, wherev
 | Named | What the processor does |
 |---|---|
 | In your source | Reports that it `generated nothing` for the client, and why, beside javac's error |
-| Only in a compiled base | Refuses the client, saying the type `is not on this compilation's classpath` |
+| In a compiled base | Refuses the client, saying the type `is not on this compilation's classpath` |
+
+A type named in both places gets both messages.
 
 In Gradle's [incremental build](../tooling/manual_setup.md#incremental-compilation) the processor may refuse the client instead: `cannot generate the client for`.
 ~~~
