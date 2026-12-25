@@ -30,7 +30,7 @@ record TraversalFocusPath<S extends @Nullable Object, A extends @Nullable Object
   TraversalFocusPath {
     Objects.requireNonNull(traversal, "traversal must not be null");
     Objects.requireNonNull(segments, "segments must not be null");
-    segments = List.copyOf(segments);
+    segments = Segments.immutable(segments);
   }
 
   @Override
