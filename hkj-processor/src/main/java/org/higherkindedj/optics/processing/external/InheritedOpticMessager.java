@@ -18,15 +18,19 @@ import javax.tools.Diagnostic;
  * looks. An inherited one is declared in a mix-in's file, or has no file at all where the mix-in is
  * read from a jar, and a mix-in serves several specs, so a message there would not say which spec,
  * or which source type, it cannot serve. What is wrong is one spec's use of the mix-in, so the spec
- * is where it is said. An error's fix may also be a declaration of the spec's own, and a warning
- * may be suppressed on the spec, so each message ends with that. Every check gets this from the
- * messager it is handed, and none has to ask whether the method it reads is inherited.
+ * is where it is said. An error's fix may also be a declaration of the spec's own, which has to
+ * return what the mix-in's does and may be annotated otherwise, and a warning may be suppressed on
+ * the spec, so each message ends with that. Every check gets this from the messager it is handed,
+ * and none has to ask whether the method it reads is inherited.
  *
  * @param messager the compiler's messager
  * @param spec the spec interface that inherits the method
  * @param method the optic method it inherits
+ * @param declaration the method as the spec would declare it, such as {@code Lens<Order, Long>
+ *     id()}
  */
-record InheritedOpticMessager(Messager messager, TypeElement spec, ExecutableElement method)
+record InheritedOpticMessager(
+    Messager messager, TypeElement spec, ExecutableElement method, String declaration)
     implements Messager {
 
   private static final String TAG = "@ImportOptics: ";
@@ -34,7 +38,6 @@ record InheritedOpticMessager(Messager messager, TypeElement spec, ExecutableEle
   @Override
   public void printMessage(Diagnostic.Kind kind, CharSequence message) {
     String specName = spec.getSimpleName().toString();
-    String optic = method.getSimpleName().toString();
     // The message sent opens with this tag, so one that carries it already does not repeat it.
     String said = message.toString().replaceFirst("^" + TAG, "");
     messager.printMessage(
@@ -43,18 +46,18 @@ record InheritedOpticMessager(Messager messager, TypeElement spec, ExecutableEle
             + "'"
             + specName
             + "' inherits the optic method '"
-            + optic
+            + method.getSimpleName()
             + "' from '"
             + method.getEnclosingElement().getSimpleName()
             + "'. "
             + said
             + (said.endsWith(".") ? "" : ".")
             + (kind == Diagnostic.Kind.ERROR
-                ? " Or declare '"
-                    + optic
+                ? " Where another annotation suits it, declare '"
+                    + declaration
                     + "' on '"
                     + specName
-                    + "' itself, which replaces the one it inherits."
+                    + "' with that one, which replaces the one it inherits."
                 : " On '" + specName + "', @SuppressWarnings keeps it quiet for that spec alone."),
         spec);
   }

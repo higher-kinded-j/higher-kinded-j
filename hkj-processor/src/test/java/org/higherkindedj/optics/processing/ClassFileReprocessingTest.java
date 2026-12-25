@@ -4205,6 +4205,35 @@ class ClassFileReprocessingTest {
                   "LaterCircle"),
               "com/example/ShapeOptics.java"),
           arguments(
+              "an @ImportOptics spec inheriting an optic that names it as an @InstanceOf target",
+              List.of(
+                  first(
+                      "LaterCircle", "public record LaterCircle(double r) implements Round {}\n")),
+              List.of(
+                  declared("Shape", "public interface Shape {}\n"),
+                  declared("Round", "public interface Round extends Shape {}\n"),
+                  declared(
+                      "Rounds",
+                      """
+                      public interface Rounds<S> {
+                        @InstanceOf(LaterCircle.class)
+                        org.higherkindedj.optics.Prism<S, Round> round();
+                      }
+                      """),
+                  declared(
+                      "ShapeOpticsSpec",
+                      """
+                      @ImportOptics
+                      public interface ShapeOpticsSpec extends OpticsSpec<Shape>, Rounds<Shape> {}
+                      """)),
+              refusal(
+                  "@ImportOptics: the spec 'com.example.ShapeOpticsSpec' cannot be read in this"
+                      + " compilation. javac shows annotation processors none of the supertypes of"
+                      + " its @InstanceOf target 'com.example.LaterCircle'.",
+                  "the spec",
+                  "LaterCircle"),
+              "com/example/ShapeOptics.java"),
+          arguments(
               "an @ImportOptics spec reading an accessor its source type inherits from it",
               List.of(first("Base", BASE)),
               List.of(

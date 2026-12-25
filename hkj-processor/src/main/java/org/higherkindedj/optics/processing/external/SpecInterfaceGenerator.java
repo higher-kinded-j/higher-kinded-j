@@ -152,7 +152,7 @@ public class SpecInterfaceGenerator {
     TypeName returnType =
         ParameterizedTypeName.get(
             getOpticClass(opticKind),
-            getParameterisedTypeName(sourceType, targetPackage),
+            sourceTypeName(sourceType, specInterface, targetPackage),
             focusTypeName(
                     ProcessorUtils.returnTypeIn(
                         types, (DeclaredType) specInterface.asType(), opticMethod.method()),
@@ -415,8 +415,26 @@ public class SpecInterfaceGenerator {
     }
     return ParameterizedTypeName.get(
         getOpticClass(OpticKind.LENS),
-        getParameterisedTypeName(sourceType, targetPackage),
+        sourceTypeName(sourceType, specInterface, targetPackage),
         focusTypeName(info.lens(), info.lensDeclared(), specInterface, targetPackage));
+  }
+
+  /**
+   * The name of the source type, with what the clauses on the way to {@code OpticsSpec} wrote on a
+   * type variable's use: reading the source type under the spec's type arguments drops it.
+   */
+  private TypeName sourceTypeName(
+      TypeMirror sourceType, TypeElement specInterface, String targetPackage) {
+    // OpticsSpec<S>, whose S each clause on the way binds. The analyser read the source type there.
+    TypeElement opticsSpec =
+        (TypeElement) SpecHierarchy.opticsSpecOf(types, specInterface).orElseThrow().asElement();
+    return ProcessorUtils.typeNameOf(
+        types,
+        elements,
+        sourceType,
+        opticsSpec.getTypeParameters().getFirst().asType(),
+        (DeclaredType) specInterface.asType(),
+        targetPackage);
   }
 
   /**

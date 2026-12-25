@@ -1896,6 +1896,33 @@ public final class ProcessorUtils {
   }
 
   /**
+   * Whether a type argument of a member's type, read under an owner, carries an annotation: one
+   * written on the argument, or, where a type variable stands there, on its use, or on what a
+   * supertype clause between the member and the owner binds it to. It is asked of the annotations
+   * that {@link #typeNameOf(Types, Elements, TypeMirror, TypeMirror, DeclaredType, String)} finds
+   * for the argument's name, those a file could not write included.
+   *
+   * @param type the member's type as the owner has it, {@code asMemberOf}'s answer; must not be
+   *     null
+   * @param declared the same type as the member declares it; must not be null
+   * @param owner the instantiation the member was read under; must not be null
+   * @param index which of the type's arguments to ask about, from zero
+   * @param wanted the annotation asked for; must not be null
+   * @return whether the argument carries one, false for a type with no arguments
+   * @since 0.7.0
+   */
+  public static boolean argumentCarries(
+      TypeMirror type,
+      TypeMirror declared,
+      DeclaredType owner,
+      int index,
+      Predicate<? super AnnotationMirror> wanted) {
+    return new Naming(clausesOf(owner), wanted).name(type, declared)
+            instanceof ParameterizedTypeName named
+        && named.typeArguments().get(index).isAnnotated();
+  }
+
+  /**
    * Whether some generated file can write this annotation cleanly: its type, and every class, enum
    * constant and annotation its arguments name, resolved, and neither private nor deprecated
    * anywhere in its nesting, with no member it sets deprecated, and written against the version of

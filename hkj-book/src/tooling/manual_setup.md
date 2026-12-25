@@ -151,7 +151,7 @@ A clean build and an incremental one refuse alike. A generator takes a class car
 
 A class file keeps no annotation retained in source alone, so what such an annotation decides happens only where Gradle compiles its type from source:
 
-- **A warning is reported by the build compiling its declaration.** An incremental build that reads the declaration from its class file does not report it again, as javac repeats none of its own lint warnings for a class it does not recompile. So a warning `@SuppressWarnings` kept quiet stays quiet.
+- **A warning is reported by the build compiling its declaration.** An incremental build that reads the declaration from its class file does not repeat it, nor does javac repeat its own. So a warning `@SuppressWarnings` kept quiet stays quiet. A new `@ImportOptics` spec draws warnings about inherited optics once a build compiles both.
 - **A check reading another library's source-only annotation needs source.** The [`@Singular` refusal](../mapping/rules.md#nullable-where-build-throws) is one, so the next clean build reports what an incremental one let through.
 - **A Lombok bean's class file is read as Lombok's by `lombok.Generated`.** Lombok writes it by default from 1.18.34. With an earlier Lombok, an incremental build reads the bean's methods as hand-written, and can refuse what a clean build accepts. Use Lombok 1.18.34 or later, or set `lombok.addLombokGeneratedAnnotation = true` in `lombok.config`.
 - **A base's source-only annotation reaches a client from source alone.** An annotation such as `@SuppressWarnings` on a base interface's method is copied onto the client's generated interface only where Gradle compiles the base. The client compiles the same either way.

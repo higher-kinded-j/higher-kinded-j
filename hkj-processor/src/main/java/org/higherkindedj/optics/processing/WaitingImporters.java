@@ -11,12 +11,14 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.lang.model.element.AnnotationValue;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
+import javax.lang.model.element.Name;
 import javax.lang.model.element.QualifiedNameable;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.DeclaredType;
@@ -53,8 +55,10 @@ import org.higherkindedj.optics.processing.util.ProcessorUtils;
  *   <li>the importer itself: its supertypes, permitted subclasses, the bounds of every type
  *       parameter in scope, and its abstract methods with the class literals their annotations
  *       carry;
- *   <li>each interface the importer extends, itself or through another, read the same way: a spec
- *       has the optic methods of its mix-ins, and may reach {@code OpticsSpec} through one.
+ *   <li>the supertypes of each interface an importing interface extends, itself or through another,
+ *       as one of them may be what makes it a spec;
+ *   <li>each interface a spec extends, itself or through another, read as the importer itself is: a
+ *       spec has the optic methods of its mix-ins.
  * </ul>
  *
  * <p>A missing type named like a class this processor generates for an importer not yet processed
@@ -151,6 +155,11 @@ final class WaitingImporters {
   /**
    * Whether an importer names a type that does not resolve yet.
    *
+   * <p>Ask {@link #missingFrom} first, and this only where that is empty. A mix-in read from a
+   * class file is asked there for the types it names, and once they all resolve this may ask
+   * javac's type utilities what binds the source type: they answer once for a class file, so an
+   * earlier question would leave the answer short for the rest of the compilation.
+   *
    * @param importer the element carrying {@code @ImportOptics}
    * @param listed the class literals its annotation lists
    * @return true where the importer should wait for a later round
@@ -158,17 +167,43 @@ final class WaitingImporters {
   boolean waits(Element importer, List<AnnotationValue> listed) {
     return listed.stream().anyMatch(this::listsUnresolved)
         || importer instanceof TypeElement type
-            // The interfaces first: what binds the source type is asked of javac's type utilities,
-            // which answer once for a class file, so only where every clause on the way resolves.
-            && (Stream.concat(
-                        Stream.of(type),
-                        mixinsOf(type, listed)
-                            .filter(mixin -> ProcessorUtils.compiledFromSource(elements, mixin)))
-                    .anyMatch(
-                        declaration ->
-                            declaresUnresolved(declaration, WaitingImporters::isAbstract))
+            // The interfaces first, so that every clause on the way to the source type resolves.
+            && (declaresUnresolved(type, WaitingImporters::isAbstract)
+                || hierarchyUnresolved(type)
+                || mixinsOf(type).anyMatch(mixin -> mixinUnresolved(type, mixin))
                 || sourceTypeUnresolved(type)
                 || builderUnresolved(type));
+  }
+
+  /**
+   * Whether an interface may yet turn out to be a spec, or to inherit more optics: one it extends,
+   * itself or through another, and declared in source, extends a type that does not resolve. A
+   * class is no spec, whatever it implements.
+   */
+  private boolean hierarchyUnresolved(TypeElement type) {
+    return type.getKind() == ElementKind.INTERFACE
+        && SpecHierarchy.superInterfaces(type).stream()
+            .filter(extended -> ProcessorUtils.compiledFromSource(elements, extended))
+            .flatMap(WaitingImporters::lostSupertypesOf)
+            .anyMatch(this::unresolved);
+  }
+
+  /** The supertypes of a type that do not resolve themselves, whatever their arguments do. */
+  private static Stream<DeclaredType> lostSupertypesOf(TypeElement type) {
+    return supertypesOf(type).filter(supertype -> supertype.getKind() == TypeKind.ERROR);
+  }
+
+  /**
+   * Whether a mix-in names a type that does not resolve, or, where it is read from a class file,
+   * whether a class its optics' annotations name has a declaration that does not. What a class file
+   * names itself is asked by {@link #missingFrom}.
+   */
+  private boolean mixinUnresolved(TypeElement spec, TypeElement mixin) {
+    return ProcessorUtils.compiledFromSource(elements, mixin)
+        ? declaresUnresolved(mixin, WaitingImporters::isAbstract)
+        : opticsFrom(spec, mixin)
+            .flatMap(WaitingImporters::classesHinted)
+            .anyMatch(this::structureUnresolved);
   }
 
   private static boolean isAbstract(Element member) {
@@ -176,13 +211,11 @@ final class WaitingImporters {
   }
 
   /**
-   * The interfaces an importer extends, itself or through another, where it is a spec or may turn
-   * out to be one once they resolve, and none for any other: a class, or an interface that lists
-   * classes and reaches no {@code OpticsSpec}, reads nothing off them.
+   * The interfaces a spec extends, itself or through another, and none for any other importer,
+   * which reads nothing off them.
    */
-  private static Stream<TypeElement> mixinsOf(TypeElement type, List<AnnotationValue> listed) {
-    return type.getKind() == ElementKind.INTERFACE
-            && (listed.isEmpty() || SpecHierarchy.isSpecInterface(type))
+  private static Stream<TypeElement> mixinsOf(TypeElement type) {
+    return SpecHierarchy.isSpecInterface(type)
         ? SpecHierarchy.superInterfaces(type).stream()
         : Stream.empty();
   }
@@ -197,7 +230,9 @@ final class WaitingImporters {
 
   /**
    * The first type a spec's mix-ins name that javac could not find, where the mix-in is read from a
-   * class file: in its supertypes, or in the return type or annotations of an optic method.
+   * class file: in its supertypes, or in the return type, or an annotation saying how to generate
+   * it, of an optic the spec inherits from it. An interface that lists nothing and is no spec so
+   * far may be one through a supertype javac could not find, and is asked for those alone.
    *
    * <p>A later round may bring one, as in Gradle's incremental build, where the mix-in is not
    * recompiled and the type is written again. Or it may be missing from the classpath, where javac
@@ -209,32 +244,61 @@ final class WaitingImporters {
    * @return the type and the mix-in naming it, or empty (non-null)
    */
   Optional<Missing> missingFrom(Element importer, List<AnnotationValue> listed) {
-    return importer instanceof TypeElement type
-        ? mixinsOf(type, listed)
-            .filter(mixin -> !ProcessorUtils.compiledFromSource(elements, mixin))
-            .flatMap(
-                mixin ->
-                    Stream.concat(supertypesOf(mixin), opticTypes(mixin))
-                        .flatMap(this::unresolvedIn)
-                        .map(name -> new Missing(mixin, name)))
-            .findFirst()
-        : Optional.empty();
+    if (!(importer instanceof TypeElement type) || type.getKind() != ElementKind.INTERFACE) {
+      return Optional.empty();
+    }
+    boolean spec = SpecHierarchy.isSpecInterface(type);
+    if (!spec && !listed.isEmpty()) {
+      return Optional.empty();
+    }
+    return SpecHierarchy.superInterfaces(type).stream()
+        .filter(mixin -> !ProcessorUtils.compiledFromSource(elements, mixin))
+        .flatMap(
+            mixin ->
+                (spec
+                        ? Stream.concat(supertypesOf(mixin), opticTypes(type, mixin))
+                        : lostSupertypesOf(mixin))
+                    .flatMap(this::unresolvedIn)
+                    .map(name -> new Missing(mixin, name)))
+        .findFirst();
   }
 
-  /** The return types of an interface's optic methods, and the classes their annotations name. */
-  private static Stream<TypeMirror> opticTypes(TypeElement mixin) {
+  /** What the generated class needs of each optic a spec inherits from a mix-in: see above. */
+  private static Stream<TypeMirror> opticTypes(TypeElement spec, TypeElement mixin) {
+    return opticsFrom(spec, mixin)
+        .flatMap(method -> Stream.concat(Stream.of(method.getReturnType()), classesHinted(method)));
+  }
+
+  /**
+   * The optic methods a spec inherits from a mix-in, and does not find declared again nearer to it:
+   * by the spec itself, or by an interface it extends that extends the mix-in in turn.
+   *
+   * <p>Read off the declarations. javac's own answer to what a type inherits is one it keeps, so it
+   * is not to be asked while a type is still missing (see {@link SpecHierarchy}).
+   */
+  private static Stream<ExecutableElement> opticsFrom(TypeElement spec, TypeElement mixin) {
+    Set<Name> replaced =
+        Stream.concat(
+                Stream.of(spec),
+                SpecHierarchy.superInterfaces(spec).stream()
+                    .filter(nearer -> SpecHierarchy.superInterfaces(nearer).contains(mixin)))
+            .flatMap(nearer -> ElementFilter.methodsIn(nearer.getEnclosedElements()).stream())
+            .filter(method -> method.getParameters().isEmpty())
+            .map(ExecutableElement::getSimpleName)
+            .collect(Collectors.toUnmodifiableSet());
     return ElementFilter.methodsIn(mixin.getEnclosedElements()).stream()
         .filter(WaitingImporters::isAbstract)
-        .filter(method -> SpecInterfaceAnalyser.isOptic(method.getReturnType()))
-        .flatMap(
-            method ->
-                Stream.concat(
-                    Stream.of(method.getReturnType()),
-                    method.getAnnotationMirrors().stream()
-                        .flatMap(annotation -> annotation.getElementValues().values().stream())
-                        .map(AnnotationValue::getValue)
-                        .filter(TypeMirror.class::isInstance)
-                        .map(TypeMirror.class::cast)));
+        .filter(SpecInterfaceAnalyser::declaresOptic)
+        .filter(method -> !replaced.contains(method.getSimpleName()));
+  }
+
+  /** The classes named by the annotations on a method that say how to generate its optic. */
+  private static Stream<TypeMirror> classesHinted(ExecutableElement method) {
+    return SpecInterfaceAnalyser.hintsOn(method)
+        .flatMap(annotation -> annotation.getElementValues().values().stream())
+        .map(AnnotationValue::getValue)
+        .filter(TypeMirror.class::isInstance)
+        .map(TypeMirror.class::cast);
   }
 
   /**
@@ -262,10 +326,12 @@ final class WaitingImporters {
    * raw one or for an importer that is no spec.
    */
   private List<? extends TypeMirror> sourceTypes(TypeElement type) {
-    DeclaredType clause =
-        SpecHierarchy.isSpecInterface(type) ? SpecHierarchy.opticsSpecOf(types, type) : null;
     // A raw clause names no source type, and so none to read.
-    return clause == null ? List.of() : clause.getTypeArguments();
+    return Optional.of(type)
+        .filter(SpecHierarchy::isSpecInterface)
+        .flatMap(spec -> SpecHierarchy.opticsSpecOf(types, spec))
+        .<List<? extends TypeMirror>>map(DeclaredType::getTypeArguments)
+        .orElse(List.of());
   }
 
   /**

@@ -57,7 +57,7 @@ class InheritedOpticMessagerTest {
                           given.subList(2, given.size())));
                   return null;
                 });
-    report.accept(new InheritedOpticMessager(compiler, SPEC, METHOD));
+    report.accept(new InheritedOpticMessager(compiler, SPEC, METHOD, "Lens<Order, Long> id()"));
     return sent;
   }
 
@@ -86,8 +86,8 @@ class InheritedOpticMessagerTest {
             new Sent(
                 Kind.ERROR,
                 "@ImportOptics: 'OrderOpticsSpec' inherits the optic method 'id' from 'Identified'."
-                    + " Wrong. Or declare 'id' on 'OrderOpticsSpec' itself, which replaces the one"
-                    + " it inherits.",
+                    + " Wrong. Where another annotation suits it, declare 'Lens<Order, Long> id()'"
+                    + " on 'OrderOpticsSpec' with that one, which replaces the one it inherits.",
                 List.<Object>of(SPEC)));
   }
 
@@ -98,8 +98,8 @@ class InheritedOpticMessagerTest {
         .extracting(Sent::message)
         .containsExactly(
             "@ImportOptics: 'OrderOpticsSpec' inherits the optic method 'id' from 'Identified'."
-                + " Wrong. Or declare 'id' on 'OrderOpticsSpec' itself, which replaces the one it"
-                + " inherits.");
+                + " Wrong. Where another annotation suits it, declare 'Lens<Order, Long> id()' on"
+                + " 'OrderOpticsSpec' with that one, which replaces the one it inherits.");
   }
 
   @Test

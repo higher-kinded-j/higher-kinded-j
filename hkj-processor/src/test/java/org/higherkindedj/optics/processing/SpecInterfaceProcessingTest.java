@@ -3102,6 +3102,17 @@ class SpecInterfaceProcessingTest {
 
               abstract class AbstractPointSpec implements OpticsSpec<Point> {}
 
+              interface Named<S> {
+                  org.higherkindedj.optics.Lens<S, String> name();
+
+                  org.higherkindedj.optics.Lens<S, String> title();
+              }
+
+              abstract class NamedPointSpec implements OpticsSpec<Point>, Named<Point> {}
+
+              @ImportOptics
+              abstract class NamedOptics extends NamedPointSpec {}
+
               @ImportOptics
               abstract class DirectOptics implements OpticsSpec<Point> {}
 
@@ -3132,6 +3143,9 @@ class SpecInterfaceProcessingTest {
           .hadErrorContaining("'IndirectOptics' implements OpticsSpec but is not an interface.");
       assertThat(compilation)
           .hadErrorContaining("'SubclassOptics' implements OpticsSpec but is not an interface.");
+      // One that inherits interface methods through a class is refused for the same reason.
+      assertThat(compilation)
+          .hadErrorContaining("'NamedOptics' implements OpticsSpec but is not an interface.");
       assertThat(compilation)
           .hadErrorContaining(
               "Declare it as an interface extending OpticsSpec<S>, naming the type its optics are"
@@ -3139,7 +3153,7 @@ class SpecInterfaceProcessingTest {
       // A type variable names no source type to offer either.
       assertThat(compilation)
           .hadErrorContaining("'OpenOptics' implements OpticsSpec but is not an interface.");
-      assertThat(compilation).hadErrorCount(5);
+      assertThat(compilation).hadErrorCount(6);
     }
   }
 

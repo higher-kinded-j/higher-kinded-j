@@ -9,6 +9,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.Predicate;
 import java.util.stream.Stream;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
@@ -51,7 +52,7 @@ public final class SpecHierarchy {
   }
 
   /** Whether a type is {@code OpticsSpec} itself. */
-  static boolean isOpticsSpec(TypeElement type) {
+  private static boolean isOpticsSpec(TypeElement type) {
     return type.getQualifiedName().contentEquals(OPTICS_SPEC_FQN);
   }
 
@@ -68,15 +69,15 @@ public final class SpecHierarchy {
 
   /**
    * The {@code OpticsSpec} a type reaches through its supertypes, under the type arguments it is
-   * reached with, or null where it reaches none. The type itself is not asked, and each supertype
+   * reached with, or empty where it reaches none. The type itself is not asked, and each supertype
    * is walked once however many paths lead to it. A clause the type declares itself is found before
    * one it reaches through another.
    *
    * @param types the type utilities from the processing environment
    * @param type the type to read
-   * @return the clause, or null
+   * @return the clause, or empty (non-null)
    */
-  public static DeclaredType opticsSpecOf(Types types, TypeElement type) {
+  public static Optional<DeclaredType> opticsSpecOf(Types types, TypeElement type) {
     Deque<TypeMirror> pending = new ArrayDeque<>(List.of(type.asType()));
     Set<Element> walked = new HashSet<>();
     while (!pending.isEmpty()) {
@@ -85,14 +86,27 @@ public final class SpecHierarchy {
         DeclaredType declared = (DeclaredType) supertype;
         TypeElement element = (TypeElement) declared.asElement();
         if (isOpticsSpec(element)) {
-          return declared;
+          return Optional.of(declared);
         }
         if (walked.add(element)) {
           pending.add(declared);
         }
       }
     }
-    return null;
+    return Optional.empty();
+  }
+
+  /**
+   * The interface a type's own {@code extends} clause names on the shortest way to one it inherits:
+   * the inherited interface itself, or the one that brings it in. Read off the declarations, as the
+   * class description says.
+   *
+   * @param type the type whose clause is wanted
+   * @param inherited one of its {@link #superInterfaces}
+   * @return the interface the clause names (non-null)
+   */
+  public static TypeElement extendedToReach(TypeElement type, TypeElement inherited) {
+    return waysTo(type, inherited).findFirst().orElseThrow().getFirst().named();
   }
 
   /**
@@ -116,22 +130,45 @@ public final class SpecHierarchy {
    * @param inherited an interface it inherits
    * @return the clause, with the interface that writes it
    */
-  static Optional<RawClause> rawClauseTo(TypeElement spec, TypeElement inherited) {
-    return reached(spec).stream()
-        .filter(reached -> reached.type().equals(inherited))
-        .flatMap(reached -> reached.way().stream())
-        .filter(clause -> ProcessorUtils.isRaw(clause.written()))
-        .map(clause -> new RawClause(clause.extender(), clause.named()))
-        .findFirst();
+  static Optional<ExtendsClause> rawClauseTo(TypeElement spec, TypeElement inherited) {
+    return clauseTo(spec, inherited, ProcessorUtils::isRaw);
   }
 
   /**
-   * An {@code extends} clause that names a generic interface with no type arguments.
+   * The first clause on the way from a spec to an interface it inherits that names a raw type,
+   * among its type arguments or as the interface it extends.
+   *
+   * @param spec the spec interface, whose every super-interface resolves
+   * @param inherited an interface it inherits
+   * @return the clause, with the interface that writes it, or empty where none names one
+   */
+  static Optional<ExtendsClause> clauseNamingRawTo(TypeElement spec, TypeElement inherited) {
+    return clauseTo(spec, inherited, written -> ProcessorUtils.firstRawIn(written) != null);
+  }
+
+  private static Optional<ExtendsClause> clauseTo(
+      TypeElement spec, TypeElement inherited, Predicate<DeclaredType> wanted) {
+    return waysTo(spec, inherited)
+        .flatMap(List::stream)
+        .filter(clause -> wanted.test(clause.written()))
+        .map(clause -> new ExtendsClause(clause.extender(), clause.named()))
+        .findFirst();
+  }
+
+  /** The clauses that lead from a type to an interface it inherits, or nothing for any other. */
+  private static Stream<List<Clause>> waysTo(TypeElement type, TypeElement inherited) {
+    return reached(type).stream()
+        .filter(reached -> reached.type().equals(inherited))
+        .map(Reached::way);
+  }
+
+  /**
+   * An {@code extends} clause, by the two interfaces it joins.
    *
    * @param extender the interface that writes the clause
    * @param named the interface it names
    */
-  record RawClause(TypeElement extender, TypeElement named) {}
+  record ExtendsClause(TypeElement extender, TypeElement named) {}
 
   /** An {@code extends} clause as {@code extender} writes it. */
   private record Clause(TypeElement extender, DeclaredType written) {

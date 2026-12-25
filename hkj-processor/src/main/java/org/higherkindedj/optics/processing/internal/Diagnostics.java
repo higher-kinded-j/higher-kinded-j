@@ -161,10 +161,11 @@ public final class Diagnostics {
    * declarations are another type's where it is inherited.
    *
    * <p>A supertype of this source set that Gradle's incremental build did not recompile has lost
-   * any {@code @SuppressWarnings} it was written with, and the build that compiled it reported the
-   * warning or kept it quiet, so its members draw none. A dependency's has lost it too, but no
-   * build has said anything of this type's use of the member, so it draws the warning, which the
-   * type can suppress.
+   * any {@code @SuppressWarnings} it was written with. Its members draw no warning, as one the
+   * author suppressed there would come back with each such build. So a type that begins to inherit
+   * the member in one draws its warning in the next build that compiles the supertype too. A
+   * dependency's supertype has lost the annotation as well, but this project compiles it in no
+   * build, so its members draw the warning, which the type can suppress.
    *
    * @param env the processing environment; must not be null
    * @param type the type the processor is generating for; must not be null

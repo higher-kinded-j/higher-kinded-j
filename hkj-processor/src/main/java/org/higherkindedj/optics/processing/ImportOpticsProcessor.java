@@ -183,27 +183,29 @@ public class ImportOpticsProcessor extends AbstractProcessor {
    */
   private void refuseMissing(Element spec, WaitingImporters.Missing missing) {
     String mixin = missing.mixin().getSimpleName().toString();
+    // Only an interface is held for what its mix-ins name.
+    TypeElement extended = SpecHierarchy.extendedToReach((TypeElement) spec, missing.mixin());
+    boolean direct = extended.equals(missing.mixin());
     Diagnostics.error(
         processingEnv.getMessager(),
         spec,
         "@ImportOptics",
         "'"
             + spec.getSimpleName()
-            + "' extends '"
+            + (direct ? "' extends '" : "' inherits from '")
             + mixin
             + "', which names '"
             + missing.type()
             + "', a type this compilation cannot find.",
-        "The generated class has the optics '"
+        "A spec has the optics of each interface it extends, and '"
             + mixin
-            + "' declares, and '"
-            + mixin
-            + "' is read from a class file, so its types have to be on the compile classpath too.",
+            + "' is read from a class file, so the types it names have to be on the compile"
+            + " classpath too.",
         "Add the dependency that has '"
             + missing.type()
             + "' to the compile classpath, or leave '"
-            + mixin
-            + "' off '"
+            + extended.getSimpleName()
+            + (direct ? "' off '" : "', which extends '" + mixin + "', off '")
             + spec.getSimpleName()
             + "'.");
   }
@@ -227,7 +229,9 @@ public class ImportOpticsProcessor extends AbstractProcessor {
   /**
    * The simple names of the classes an importer generates: a spec's own generated class, and a
    * companion for each class it lists. The optics generators exempt them too (see {@link
-   * WaitingOptics}), so a type one generates for may name a class an importer writes.
+   * WaitingOptics}), so a type one generates for may name a class an importer writes. An interface
+   * that lists nothing imports nothing unless it is a spec, so it is named as one before the
+   * interface that makes it one is written.
    *
    * @param types the type utilities of the compilation
    * @param importer the element carrying {@code @ImportOptics}
@@ -237,7 +241,9 @@ public class ImportOpticsProcessor extends AbstractProcessor {
   static Stream<String> generatedNames(
       Types types, Element importer, AnnotationMirror importOptics) {
     Stream<String> spec =
-        importer instanceof TypeElement type && SpecHierarchy.isSpecInterface(type)
+        importer instanceof TypeElement type
+                && type.getKind() == ElementKind.INTERFACE
+                && (listedClasses(importOptics).isEmpty() || SpecHierarchy.isSpecInterface(type))
             ? Stream.of(SpecInterfaceGenerator.generatedClassName(type.getSimpleName().toString()))
             : Stream.empty();
     Stream<String> listed =
@@ -321,7 +327,7 @@ public class ImportOpticsProcessor extends AbstractProcessor {
       processSpecInterface(type, importOptics, listed);
     } else if (!listed.isEmpty()) {
       importListed(type, importOptics, listed, packageOf(type));
-    } else if (SpecHierarchy.opticsSpecOf(processingEnv.getTypeUtils(), type) != null
+    } else if (SpecHierarchy.opticsSpecOf(processingEnv.getTypeUtils(), type).isPresent()
         || extendsHidden(type)) {
       processSpecInterface(type, importOptics, listed);
     } else {
@@ -366,7 +372,10 @@ public class ImportOpticsProcessor extends AbstractProcessor {
     }
 
     String targetPackage = targetPackage(importOptics, packageOf(specInterface));
-    if (refusesHiddenRead(specInterface) || refusesHiddenSupertype(specInterface, targetPackage)) {
+    // A class written as a spec is refused for that alone, and nothing is read of it.
+    if (specInterface.getKind() == ElementKind.INTERFACE
+        && (refusesHiddenRead(specInterface)
+            || refusesHiddenSupertype(specInterface, targetPackage))) {
       return;
     }
 
@@ -394,15 +403,7 @@ public class ImportOpticsProcessor extends AbstractProcessor {
                     "source type '" + ProcessorUtils.simpleTypeName(analysis.sourceType()) + "'",
                     analysis.sourceType())),
             analysis.opticMethods().stream()
-                .map(
-                    optic ->
-                        // As the spec has it: a mix-in's type parameters are the spec's arguments.
-                        Crossing.member(
-                            "optic '" + optic.methodName() + "'",
-                            ProcessorUtils.returnTypeIn(
-                                processingEnv.getTypeUtils(),
-                                (DeclaredType) specInterface.asType(),
-                                optic.method())))))) {
+                .flatMap(optic -> opticCrossings(specInterface, optic))))) {
       return;
     }
 
@@ -412,12 +413,35 @@ public class ImportOpticsProcessor extends AbstractProcessor {
   }
 
   /**
+   * The types the generated class names for one optic: its own type, as the spec has it, where a
+   * mix-in's type parameters are the spec's arguments, and the class an {@code @InstanceOf} prism
+   * tests for.
+   */
+  private Stream<Crossing> opticCrossings(
+      TypeElement specInterface, SpecAnalysis.OpticMethodInfo optic) {
+    Element declaring = optic.method().getEnclosingElement();
+    String subject =
+        "optic '"
+            + optic.methodName()
+            + "'"
+            + (declaring.equals(specInterface)
+                ? ""
+                : ", inherited from '" + declaring.getSimpleName() + "',");
+    return Stream.concat(
+            Stream.of(
+                ProcessorUtils.returnTypeIn(
+                    processingEnv.getTypeUtils(),
+                    (DeclaredType) specInterface.asType(),
+                    optic.method())),
+            Stream.ofNullable(optic.prismHintInfo().targetType()))
+        .map(named -> Crossing.member(subject, named));
+  }
+
+  /**
    * Reports a spec interface that also lists classes to import. A spec reads its source type from
    * {@code OpticsSpec<S>}, so a class list beside it would go unread.
    */
   private void reportClassList(TypeElement specInterface, AnnotationMirror importOptics) {
-    // Only a spec interface reaches here with a class list (see processImporter), so it reaches
-    // the clause named below.
     Diagnostics.reportAt(
         processingEnv.getMessager(),
         Diagnostic.Kind.ERROR,
@@ -428,8 +452,9 @@ public class ImportOpticsProcessor extends AbstractProcessor {
         "'"
             + specInterface.getSimpleName()
             + "' extends "
-            + ProcessorUtils.simpleTypeName(
-                SpecHierarchy.opticsSpecOf(processingEnv.getTypeUtils(), specInterface))
+            + SpecHierarchy.opticsSpecOf(processingEnv.getTypeUtils(), specInterface)
+                .map(ProcessorUtils::simpleTypeName)
+                .orElse("OpticsSpec")
             + " and also lists classes to import.",
         "A spec generates the optics its methods declare for the type its OpticsSpec<S> names,"
             + " and does not read a class list, so the classes listed would get none.",
@@ -777,7 +802,7 @@ public class ImportOpticsProcessor extends AbstractProcessor {
 
   /** The source type the {@code OpticsSpec} a spec reaches names, or none for a raw clause. */
   private Stream<TypeMirror> sourceTypes(TypeElement spec) {
-    return Stream.ofNullable(SpecHierarchy.opticsSpecOf(processingEnv.getTypeUtils(), spec))
+    return SpecHierarchy.opticsSpecOf(processingEnv.getTypeUtils(), spec).stream()
         .flatMap(clause -> clause.getTypeArguments().stream());
   }
 

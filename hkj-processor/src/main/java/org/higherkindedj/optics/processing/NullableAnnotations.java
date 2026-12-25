@@ -457,6 +457,16 @@ public final class NullableAnnotations {
   }
 
   /**
+   * Whether an annotation is a recognised {@code @Nullable}.
+   *
+   * @param mirror the annotation to check
+   * @return {@code true} for one of {@link #NULLABLE_ANNOTATION_NAMES}
+   */
+  public static boolean isNullable(AnnotationMirror mirror) {
+    return hasNullable(List.of(mirror));
+  }
+
+  /**
    * Whether a type inside {@code type}, at any depth, is declared nullable, as {@code String} is in
    * {@code List<@Nullable String>}: a type argument, a wildcard's bound or an array's component,
    * though not {@code type} itself. A nullness checker holds each such position to the nullness it
