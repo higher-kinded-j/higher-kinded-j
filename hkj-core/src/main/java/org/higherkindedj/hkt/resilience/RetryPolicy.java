@@ -398,11 +398,11 @@ public final class RetryPolicy {
    * }</pre>
    *
    * <p>A railway-aware {@code withRetry(retryOn, policy)} asks the hint of each {@code Left} it
-   * retries too. The {@code Left} arrives as an internal exception that implements {@link
-   * RetryAfterHint} with the {@code Left}'s own hint, and that the policy's predicate never sees.
-   * So test with {@code instanceof} rather than cast, and expect a hint that answers every failure
-   * to answer for those {@code Left}s too. The typed {@code withRetry(retryOn, delayHint, policy)}
-   * keeps them from this hint.
+   * retries too. The {@code Left} arrives as a {@link RetrySignal}, an exception that also
+   * implements {@link RetryAfterHint} with the {@code Left}'s own hint, and that the policy's
+   * predicate never sees. So test with {@code instanceof} rather than cast, and expect a hint that
+   * answers every failure to answer for those {@code Left}s too. The typed {@code
+   * withRetry(retryOn, delayHint, policy)} keeps them from this hint.
    *
    * <p>The {@link RetryEvent} for a retry says which of the two gave its delay. The cap is per
    * wait: to bound the whole retry, put a timeout round it. When the cap cuts a wait short, the

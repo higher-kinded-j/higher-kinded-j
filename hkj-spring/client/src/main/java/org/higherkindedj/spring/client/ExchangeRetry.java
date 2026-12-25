@@ -12,6 +12,7 @@ import org.higherkindedj.hkt.resilience.Retry;
 import org.higherkindedj.hkt.resilience.RetryAfterHint;
 import org.higherkindedj.hkt.resilience.RetryExhaustedException;
 import org.higherkindedj.hkt.resilience.RetryPolicy;
+import org.higherkindedj.hkt.resilience.RetrySignal;
 import org.springframework.http.HttpHeaders;
 import org.springframework.web.client.RestClientResponseException;
 
@@ -119,9 +120,10 @@ public final class ExchangeRetry {
   /**
    * An error response {@code retryOn} selected, as the policy sees it: a failure whose cause is the
    * response's exception, and whose hint is the response's {@code Retry-After}. A retry listener
-   * reads the status from its message or its cause.
+   * reads the response's exception from {@link RetrySignal#selected()}.
    */
-  private static final class SelectedResponse extends RuntimeException implements RetryAfterHint {
+  private static final class SelectedResponse extends RuntimeException
+      implements RetryAfterHint, RetrySignal {
 
     @Serial private static final long serialVersionUID = 1L;
 
@@ -131,6 +133,11 @@ public final class ExchangeRetry {
       // Stackless, as a retry throws one each attempt: the cause carries the trace
       super(null, response, false, false);
       this.response = response;
+    }
+
+    @Override
+    public Object selected() {
+      return response;
     }
 
     // Built when a listener or a log asks, never on each attempt
