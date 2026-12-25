@@ -76,7 +76,7 @@ class FreeApApplicativeTest {
     TypeClassContract.<FreeApKind.Witness<MaybeKind.Witness>>applicative(FreeApApplicative.class)
         .<Integer>instance(applicativeTyped)
         .<String>withKind(validKind)
-        .withOperations(validKind2, mapper, functionKind, combiningFunction)
+        .withOperations(validKind2, mapper, functionKind, combiningFunction, FreeApLawFixtures.EQ)
         .verifyOnly(Category.OPERATIONS, Category.VALIDATIONS);
   }
 
