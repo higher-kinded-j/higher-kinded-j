@@ -3,6 +3,7 @@
 package org.higherkindedj.spring.actuator;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import io.micrometer.core.instrument.Counter;
@@ -23,6 +24,7 @@ import org.higherkindedj.spring.autoconfigure.HkjAutoConfiguration;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
@@ -31,6 +33,9 @@ class HkjRetryMetricsTest {
 
   // The counts cover the JVM, so each test counts error types of this class's own
   private static final class RemoteDown extends RuntimeException {}
+
+  // The protected constructor leaves the cause to be set
+  private static final class Looping extends CompletionException {}
 
   private record Busy(String service) {}
 
@@ -129,6 +134,21 @@ class HkjRetryMetricsTest {
     }
 
     @Test
+    @Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+    @DisplayName("counts a failure whose causes loop")
+    void countsAFailureWhoseCausesLoop() {
+      MeterRegistry registry = new SimpleMeterRegistry();
+      CompletionException looping = new Looping();
+      looping.initCause(new CompletionException(looping));
+      try (HkjRetryMetrics metrics = new HkjRetryMetrics()) {
+        metrics.bindTo(registry);
+        runOutOfAttempts(looping);
+      }
+
+      assertThat(count(registry, "hkj.retry.exhausted", "Looping")).isEqualTo(1);
+    }
+
+    @Test
     @DisplayName("names an anonymous failure class, which has no simple name")
     void namesAnAnonymousClass() {
       MeterRegistry registry = new SimpleMeterRegistry();
@@ -157,6 +177,28 @@ class HkjRetryMetricsTest {
 
       assertThat(count(first, "hkj.retry.exhausted", "RemoteDown")).isEqualTo(1);
       assertThat(count(second, "hkj.retry.exhausted", "RemoteDown")).isEqualTo(1);
+    }
+  }
+
+  @Test
+  @DisplayName("counts nothing in a registry bound after it was closed")
+  void closedForGood() {
+    MeterRegistry registry = new SimpleMeterRegistry();
+    HkjRetryMetrics metrics = new HkjRetryMetrics();
+    metrics.close();
+    metrics.bindTo(registry);
+    runOutOfAttempts(new RemoteDown());
+
+    assertThat(registry.getMeters()).isEmpty();
+  }
+
+  @Test
+  @DisplayName("refuses a null registry")
+  void refusesANullRegistry() {
+    try (HkjRetryMetrics metrics = new HkjRetryMetrics()) {
+      assertThatNullPointerException()
+          .isThrownBy(() -> metrics.bindTo(null))
+          .withMessage("registry must not be null");
     }
   }
 

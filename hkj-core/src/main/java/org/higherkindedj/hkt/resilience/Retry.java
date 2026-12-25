@@ -126,12 +126,17 @@ public final class Retry {
 
   // An observer only watches, so what it throws does not change the retry
   private static void tell(List<Observation> observations, Consumer<RetryObserver> what) {
+    boolean interrupted = Thread.currentThread().isInterrupted();
     for (Observation observation : observations) {
       try {
         what.accept(observation.observer);
       } catch (Exception e) {
         // Dropped, as RetryObserver says, but not an interrupt it reports, which stops the retry
-        if (reportsInterrupt(e)) {
+        interrupted |= reportsInterrupt(e);
+      } finally {
+        // An observer that clears the status does not hide an interrupt that came before it
+        interrupted |= Thread.currentThread().isInterrupted();
+        if (interrupted) {
           Thread.currentThread().interrupt();
         }
       }

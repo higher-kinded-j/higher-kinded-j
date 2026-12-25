@@ -12,10 +12,11 @@ package org.higherkindedj.hkt.resilience;
  *
  * <p>An observer only watches: an exception it throws is dropped, and the retry goes on as if it
  * had returned. An {@link InterruptedException} among that exception's causes still stops the
- * retry, with the interrupt status set. An {@link Error} it throws is not dropped, and reaches the
- * retry's caller. It runs on the retrying thread, so it should return quickly, and many threads may
- * call it at once. It must not itself retry through this library: it would be told of its own
- * retries, without end when they fail.
+ * retry, with the interrupt status set: the thread was cancelled, so {@link
+ * Retry#retryTaskWithRecovery} starts no recovery task either, even after the last attempt. An
+ * {@link Error} it throws is not dropped, and reaches the retry's caller. It runs on the retrying
+ * thread, so it should return quickly, and many threads may call it at once. It must not itself
+ * retry through this library: it would be told of its own retries, without end when they fail.
  *
  * <p>An exception that is a {@link RetrySignal} stands for a value the retry selected, such as a
  * typed error.

@@ -408,7 +408,7 @@ Retry.Observation observation = Retry.observe(new RetryObserver() {
 observation.close();
 ```
 
-`onExhausted` runs when the last attempt fails in a way the policy retries, even when the caller then gets a `Left` or a fallback. A retry stopped with attempts left, by an interrupt or an open circuit, does not count. An open circuit's rejection on the last attempt does. An exception an observer throws is dropped, so it does not change the retry. An observer must not itself retry through the library, or it is told of its own retries.
+`onExhausted` runs when the last attempt fails in a way the policy retries, even when the caller then gets a `Left` or a fallback. A retry stopped with attempts left, by an interrupt or an open circuit, does not count. An open circuit's rejection on the last attempt does. An exception an observer throws is dropped, so it does not change the retry. But an `InterruptedException`, thrown or among the causes, stops the retry with the interrupt status set, and an `Error` reaches the retry's caller. An observer must not itself retry through the library, or it is told of its own retries.
 
 With Spring Boot Actuator on the classpath, the starter registers one for you, and [counts retries in Micrometer](../spring/spring_boot_integration.md#monitoring-with-spring-boot-actuator).
 

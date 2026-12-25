@@ -332,6 +332,31 @@ class RetryObserverTest {
   }
 
   @Test
+  @DisplayName("stops the retry at an interrupt one observer reports and the next one clears")
+  void laterObserverClearsTheInterrupt() {
+    Thread testThread = Thread.currentThread();
+    RetryObserver clearing =
+        new RetryObserver() {
+          @Override
+          public void onRetry(RetryEvent event) {
+            if (Thread.currentThread() == testThread) {
+              Thread.interrupted();
+            }
+          }
+        };
+
+    try (Retry.Observation _ = Retry.observe(new Interrupted());
+        Retry.Observation _ = Retry.observe(clearing)) {
+      assertThatThrownBy(() -> Retry.execute(THREE_TIMES, failing))
+          .isInstanceOfSatisfying(
+              RetryExhaustedException.class, e -> assertThat(e.getAttempts()).isEqualTo(1));
+      assertThat(Thread.currentThread().isInterrupted()).isTrue();
+    } finally {
+      Thread.interrupted();
+    }
+  }
+
+  @Test
   @DisplayName("starts no recovery after an interrupt an observer's exception reports")
   void observerInterruptedAtExhaustion() {
     VTask<String> task =
