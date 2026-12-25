@@ -59,6 +59,11 @@ final class Reports {
             .allMatch(Report::mayCome);
   }
 
+  /** Forgets every report but the refusals for a type a class file names. */
+  void keepRefusalsForTypes() {
+    reports.removeIf(report -> !report.mayCome());
+  }
+
   /** Forgets every report kept. */
   void drop() {
     reports.clear();

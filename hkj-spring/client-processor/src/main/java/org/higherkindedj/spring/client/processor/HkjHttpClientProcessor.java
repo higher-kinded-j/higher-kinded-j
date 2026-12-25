@@ -215,9 +215,9 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
    * source a type javac could not resolve waits for the round that brings it, as {@link
    * WaitingClients} says, and one refused only for such a type a class file names waits too, as
    * {@link Restating.Refuse} says. Nothing is written in the last round, where a client still
-   * waiting is reported, or refused for the type no round brought. A client javac hides, or one
-   * that reads more than the name of a type javac hides, is refused with the cause, as {@link
-   * HiddenTypes} says.
+   * waiting is reported for the types source names that no round brought, and refused for those a
+   * class file names. A client javac hides, or one that reads more than the name of a type javac
+   * hides, is refused with the cause, as {@link HiddenTypes} says.
    */
   @Override
   public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
@@ -300,6 +300,9 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
       return true;
     }
     if (!searched.awaited().isEmpty()) {
+      if (roundEnv.processingOver()) {
+        refuseForCompiledNames(iface, inherited, methods, packageName);
+      }
       return false;
     }
     boolean valid = !refusesTypeLevelAnnotations(iface, inherited, packageName);
@@ -318,10 +321,7 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
       if (refusesUnwritableAnnotations(iface, method, packageName)) {
         valid = false;
       }
-      ReturnInfo info =
-          refusesRawRead(iface, method) || refusesShadowedTypeParameter(iface, method)
-              ? null
-              : analyseReturnType(iface, method);
+      ReturnInfo info = readReturnType(iface, method);
       if (info == null) {
         valid = false;
       }
@@ -329,10 +329,7 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
         valid = false;
       }
       infos.add(info);
-      overrides.add(
-          info == null || info.kind() == PathKind.MAYBE
-              ? List.of()
-              : readStatusOverrides(iface, method.element(), Objects.requireNonNull(info.error())));
+      overrides.add(readStatusOverrides(iface, method.element(), info));
     }
     // An @OnStatus refused for a class that may yet come holds the client too; any other is left
     // out of the client, beside its error.
@@ -413,6 +410,33 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
           packageName, buildConfiguration(iface, nativeName, facadeName, simpleName, group), iface);
     }
     return true;
+  }
+
+  /**
+   * Refuses, in the last round, a client that still waits for a type source names, for each type a
+   * class file names that no round brought either. javac reports nothing about one, and {@link
+   * WaitingClients} reports only what the client waits for, so the author would first hear of it
+   * once the other had come.
+   *
+   * <p>Only the checks that can refuse for such a type are made, and only those refusals are kept,
+   * as a check can take a type that never came for one the client cannot have. An {@code @OnStatus}
+   * that source writes is not read, as javac throws where its status is a constant that never came.
+   */
+  private void refuseForCompiledNames(
+      TypeElement iface,
+      HttpExchanges.Inherited inherited,
+      List<ClientMethod> methods,
+      String packageName) {
+    refusesTypeLevelAnnotations(iface, inherited, packageName);
+    for (ClientMethod method : methods) {
+      refusesUnwritableAnnotations(iface, method, packageName);
+      ReturnInfo info = readReturnType(iface, method);
+      refusesMissingTypes(iface, method, info);
+      if (classFiles().readFrom(method.element())) {
+        readStatusOverrides(iface, method.element(), info);
+      }
+    }
+    reports.keepRefusalsForTypes();
   }
 
   /**
@@ -855,10 +879,17 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
 
   /**
    * Reads valid {@link org.higherkindedj.spring.client.OnStatus} overrides off a method, reporting
-   * each that is not, so it is read once per method.
+   * each that is not, so it is read once per method. It reads none where the method has no error
+   * type to check them against: its return type is refused, or is a {@code MaybePath}.
+   *
+   * @param info the method's return type as the analysis matched it, or null where it did not
    */
   private List<StatusOverride> readStatusOverrides(
-      TypeElement iface, ExecutableElement method, TypeMirror methodError) {
+      TypeElement iface, ExecutableElement method, @Nullable ReturnInfo info) {
+    if (info == null || info.kind() == PathKind.MAYBE) {
+      return List.of();
+    }
+    TypeMirror methodError = Objects.requireNonNull(info.error());
     List<StatusOverride> result = new ArrayList<>();
     Set<Integer> seen = new HashSet<>();
     for (OnStatus annotation : method.getAnnotationsByType(OnStatus.class)) {
@@ -1773,6 +1804,13 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
   /** A method as its interface declares it, such as {@code Repo.get(ID)}, for a diagnostic. */
   private static String qualifiedMethodName(ClientMethod method) {
     return method.declaring().getSimpleName() + "." + method.element();
+  }
+
+  /** A method's return type as the client reads it, or null where the client is refused for it. */
+  private @Nullable ReturnInfo readReturnType(TypeElement iface, ClientMethod method) {
+    return refusesRawRead(iface, method) || refusesShadowedTypeParameter(iface, method)
+        ? null
+        : analyseReturnType(iface, method);
   }
 
   private @Nullable ReturnInfo analyseReturnType(TypeElement iface, ClientMethod clientMethod) {

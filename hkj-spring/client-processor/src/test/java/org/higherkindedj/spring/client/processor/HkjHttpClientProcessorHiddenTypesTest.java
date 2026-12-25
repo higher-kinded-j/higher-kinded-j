@@ -100,6 +100,15 @@ class HkjHttpClientProcessorHiddenTypesTest {
         + fix(written);
   }
 
+  /** The report of a client whose own source names {@code never}, which no round resolved. */
+  private static String stillWaitingFor(String never) {
+    return "ERROR: @HkjHttpClient generated nothing for UserClient, as no round of this"
+        + " compilation resolved what it names: "
+        + never
+        + ". Correct each name or make it accessible, or add the dependency or the processor that"
+        + " writes it.";
+  }
+
   /** The build after a change to the client, where {@code Holder} names a written type. */
   private Rebuilding.Run afterAChange(
       String holder,
@@ -524,6 +533,82 @@ class HkjHttpClientProcessorHiddenTypesTest {
       assertThat(run.reported(Diagnostic.Kind.ERROR))
           .containsExactlyInAnyOrder(REFUSED + NOT_WAITED_FOR, UNSUPPORTED);
     }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+        strings = {
+          "extends BaseApi { @GetExchange EitherPath<UserError, Never> other(); }",
+          "extends BaseApi { @GetExchange EitherPath<Never, UserDto> other(); }",
+          "extends BaseApi { @GetExchange Never other(); }",
+          "extends BaseApi { @GetExchange EitherPath<UserError, UserDto>"
+              + " other(@RequestBody Never body); }",
+          "extends BaseApi, Never {}"
+        })
+    @DisplayName("is refused as missing in the last round, beside a type source names there, as in")
+    void besideATypeSourceNames(String rest) throws IOException {
+      Rebuilding.Run run = noLongerWritten(List.of(client(rest)), "One");
+
+      // The type source names has every other report wait, the warning of a repeated status too.
+      assertThat(run.diagnostics())
+          .filteredOn(line -> line.contains("@HkjHttpClient") || line.contains("@OnStatus"))
+          .containsExactlyInAnyOrder(REFUSED, stillWaitingFor("Never"));
+      assertThat(run.generated()).containsOnlyKeys("com/example/One.java");
+    }
+
+    static Stream<Arguments> missing() {
+      return Stream.of(
+          arguments(
+              "the error type",
+              base("{ @GetExchange EitherPath<LaterDto, UserDto> first(); }"),
+              "@HkjHttpClient error type com.example.LaterDto"),
+          arguments(
+              "an @OnStatus error class",
+              base(
+                  "{ @GetExchange @OnStatus(value = 404, error = LaterDto.class)"
+                      + " EitherPath<Object, UserDto> first(); }"),
+              "@OnStatus error type com.example.LaterDto"),
+          arguments(
+              "a parameter's type",
+              base(
+                  "{ @GetExchange EitherPath<UserError, UserDto> first(@RequestBody LaterDto body);"
+                      + " }"),
+              "@HkjHttpClient cannot restate the type of parameter 'body': com.example.LaterDto"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("missing")
+    @DisplayName("is refused as missing beside a type source names, where it is")
+    void refusesEachBesideATypeSourceNames(String place, JavaFileObject base, String refusal)
+        throws IOException {
+      Rebuilding.Run run =
+          Rebuilding.withoutTheWriter(
+              dir,
+              List.of(),
+              List.of(USER_DTO, USER_ERROR, base),
+              List.of(
+                  client("extends BaseApi { @GetExchange EitherPath<UserError, Never> other(); }")),
+              List.of(LATER_DTO));
+
+      assertThat(run.reported(Diagnostic.Kind.ERROR))
+          .filteredOn(line -> line.contains("@HkjHttpClient") || line.contains("@OnStatus"))
+          .containsExactlyInAnyOrder(
+              "ERROR: 'first', inherited from 'BaseApi': " + refusal + " " + MISSING,
+              stillWaitingFor("Never"));
+    }
+
+    @Test
+    @DisplayName("is refused beside a type source names, as one that may yet come, after an error")
+    void besideATypeSourceNamesAndAnError() throws IOException {
+      Rebuilding.Run run =
+          noLongerWritten(
+              List.of(
+                  client("extends BaseApi { @GetExchange EitherPath<UserError, Never> other(); }"),
+                  FAILING));
+
+      assertThat(run.reported(Diagnostic.Kind.ERROR))
+          .filteredOn(line -> line.contains("@HkjHttpClient"))
+          .containsExactlyInAnyOrder(REFUSED + NOT_WAITED_FOR, UNSUPPORTED);
+    }
   }
 
   @Nested
@@ -931,12 +1016,7 @@ class HkjHttpClientProcessorHiddenTypesTest {
     assertThat(
             run.reported(Diagnostic.Kind.ERROR).stream()
                 .filter(error -> error.startsWith("ERROR: @HkjHttpClient")))
-        .containsExactly(
-            "ERROR: @HkjHttpClient generated nothing for UserClient, as no round of this"
-                + " compilation resolved what it names: "
-                + never
-                + ". Correct each name or make it accessible, or add the dependency or the"
-                + " processor that writes it.");
+        .containsExactly(stillWaitingFor(never));
     assertThat(run.generated()).containsOnlyKeys("com/example/LaterDto.java");
   }
 }
