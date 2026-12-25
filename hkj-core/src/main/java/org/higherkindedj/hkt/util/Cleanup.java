@@ -16,7 +16,7 @@ import org.jspecify.annotations.Nullable;
  * own order among several releases, such as the composed releases of a {@code Resource}. {@code
  * VResultPath.bracketOutcome} reports its release's defect instead, keeping any pending failure
  * with {@link #keep}, and runs its release through {@link #withInterruptCleared}. A {@code Saga}
- * runs each compensation through it too.
+ * runs each compensation through it too, and {@code Retry} each {@code RetryObserver}.
  *
  * <p>Cleanup runs with the thread's interrupt status cleared, whether the work failed or succeeded,
  * so cleanup after a cancelled computation is not cut short. That includes work that caught the

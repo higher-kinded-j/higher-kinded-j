@@ -29,17 +29,18 @@ import org.higherkindedj.hkt.vtask.VTaskExecutionException;
  *       the caller then received.
  * </ul>
  *
- * <p>Each is tagged {@code error_type} with the simple class name of the failure, or of the typed
- * error or HTTP error response a typed retry selected. A failure an asynchronous call wrapped, such
- * as in a {@link CompletionException}, is tagged as the failure itself. An anonymous class, which
- * has no simple name, is tagged with its full name, and an enum constant with its enum's name.
+ * <p>Each is tagged {@code error_type} with the simple class name of the failure, or of what a
+ * typed retry selected: the typed error, or the exception that carries an HTTP error response. A
+ * failure an asynchronous call wrapped, such as in a {@link CompletionException}, is tagged as the
+ * failure itself. An anonymous class, which has no simple name, is tagged with its full name, and
+ * an enum constant with its enum's name.
  *
  * <p>The counts come from {@link Retry#observe}, which sees every retry in the JVM. Two application
  * contexts in one JVM therefore each count the other's retries. Closing this stops the counting.
  */
 public class HkjRetryMetrics implements MeterBinder, AutoCloseable {
 
-  // Both guarded by this, so a registry bound during a close is closed or refused, never missed
+  // Both guarded by this, so a binding made during a close is closed or refused, never missed
   private final Map<MeterRegistry, Retry.Observation> observations = new HashMap<>();
   private boolean closed;
 
@@ -93,7 +94,9 @@ public class HkjRetryMetrics implements MeterBinder, AutoCloseable {
     }
 
     private static String errorType(Throwable failure) {
-      Object error = failure instanceof RetrySignal signal ? signal.selected() : unwrapped(failure);
+      Object met = failure instanceof RetrySignal signal ? signal.selected() : failure;
+      // A typed error may be a wrapped exception too
+      Object error = met instanceof Throwable thrown ? unwrapped(thrown) : met;
       // A constant with a body has a class of its own, inside the enum's
       Class<?> type = error instanceof Enum<?> e ? e.getDeclaringClass() : error.getClass();
       // An anonymous class has no simple name
