@@ -81,8 +81,8 @@ record Copying(String targetPackage, Elements elements, Types types, HiddenTypes
   /**
    * The annotation is not written, and changes nothing Spring sends: the processor reads it in
    * place of copying it, or has no use for a copy, as for an {@code @Override}; or the package
-   * cannot write it and Spring never reads it, as it is kept for the compiler alone or stands on a
-   * type.
+   * cannot write it and leaving it off changes no request, as it is kept for the compiler alone or
+   * is written on a type the client restates.
    */
   record LeaveOff() implements Decision {}
 
@@ -163,7 +163,8 @@ record Copying(String targetPackage, Elements elements, Types types, HiddenTypes
    * reading stops at the first part it cannot write, in the order {@link
    * AnnotationSpecs#writabilityIn} reads them. Before any of that, one that is a type javac hides,
    * or names one in a value it sets, is refused, whether source or a class file carries it. One a
-   * class file carries that reaches such a type another way is refused for it in its turn.
+   * class file carries that reaches such a type another way is decided in its turn: refused for it
+   * where Spring could read it, and left off on a type the client restates.
    *
    * <p>A type missing from the classpath, or another version of one, is the processor's to refuse
    * only where a class file names it. So is a {@code @Target} constant this JDK lacks, which javac
@@ -194,7 +195,7 @@ record Copying(String targetPackage, Elements elements, Types types, HiddenTypes
       case AnnotationSpecs.UnknownTargetKind _ when fromSource -> LEAVE_OFF;
       case AnnotationSpecs.Writability _ when readInPlace(annotation, place) -> LEAVE_OFF;
       case AnnotationSpecs.Writable(Set<Lint> warnings) -> new Copy(warnings);
-      // Spring reads none on a type the client restates, so leaving one off changes no request.
+      // Of those on a type, Spring reads only jspecify's @Nullable, so no request changes.
       case AnnotationSpecs.Refusable _ when place == AnnotationSpecs.Place.TYPE_USE -> LEAVE_OFF;
       case AnnotationSpecs.Refusable reason ->
           seenBySpring(annotation, writer) ? refusalOf(annotation, reason) : LEAVE_OFF;

@@ -373,8 +373,7 @@ class HkjHttpClientProcessorHiddenTypesTest {
           "{ @GetExchange(\"/{id}\") EitherPath<UserError, UserDto> first("
               + "@PathVariable(\"id\") @Tagged String id); }"
         })
-    @DisplayName(
-        "costs only the annotation where one on a type reaches it, as Spring reads none there")
+    @DisplayName("costs only the annotation where one on a type reaches it")
     void leavesOffAnAnnotationOnATypeThatReachesIt(String method) throws IOException {
       JavaFileObject tagged =
           source(
