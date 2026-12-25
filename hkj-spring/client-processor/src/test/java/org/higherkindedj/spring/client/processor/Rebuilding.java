@@ -93,6 +93,7 @@ final class Rebuilding {
     return compile(
         dir,
         dir.resolve("out"),
+        List.of(),
         writeSources(dir.resolve("src"), sources),
         List.of(),
         List.of(),
@@ -144,7 +145,8 @@ final class Rebuilding {
       files.add(Files.writeString(placeholder, "package com.example; class Unrelated {}"));
     }
     // Gradle compiles into the directory its last build wrote, first on the classpath.
-    return new Builds(clean, compile(second, classes, files, byName, List.of(classes), written));
+    return new Builds(
+        clean, compile(second, classes, List.of(), files, byName, List.of(classes), written));
   }
 
   /** What the second build of {@link #both} generated and reported. */
@@ -161,10 +163,12 @@ final class Rebuilding {
   /**
    * Compiles {@code sources} beside a processor that writes {@code gone}, then compiles {@code
    * compiled} against the class files of {@code sources} alone, beside one that writes an empty
-   * record named by each of {@code rounds}, one a round. Returns what the second build did.
+   * record named by each of {@code rounds}, one a round. Returns what the second build did, which
+   * javac runs with {@code options} beside its usual ones.
    */
   static Run withoutTheWriter(
       Path dir,
+      List<String> options,
       List<JavaFileObject> sources,
       List<JavaFileObject> compiled,
       List<Written> gone,
@@ -183,6 +187,7 @@ final class Rebuilding {
     return compile(
         second,
         second.resolve("out"),
+        options,
         writeSources(second.resolve("src"), compiled),
         List.of(),
         List.of(first.resolve("out")),
@@ -218,6 +223,7 @@ final class Rebuilding {
   private static Run compile(
       Path dir,
       Path classOutput,
+      List<String> extraOptions,
       List<Path> files,
       List<String> classNames,
       List<Path> classDirs,
@@ -225,7 +231,8 @@ final class Rebuilding {
       throws IOException {
     Path out = Files.createDirectories(classOutput);
     Path gen = Files.createDirectories(dir.resolve("gen"));
-    List<String> options =
+    List<String> options = new ArrayList<>(extraOptions);
+    options.addAll(
         List.of(
             "-g",
             // So a base read from its class file keeps the names a bare binding takes.
@@ -240,7 +247,7 @@ final class Rebuilding {
             Stream.concat(
                     classDirs.stream().map(Path::toString),
                     Stream.of(System.getProperty("java.class.path")))
-                .collect(Collectors.joining(File.pathSeparator)));
+                .collect(Collectors.joining(File.pathSeparator))));
     JavaCompiler javac = ToolProvider.getSystemJavaCompiler();
     DiagnosticCollector<JavaFileObject> diagnostics = new DiagnosticCollector<>();
     boolean succeeded;

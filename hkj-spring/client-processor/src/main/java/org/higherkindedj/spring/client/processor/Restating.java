@@ -27,10 +27,10 @@ import javax.lang.model.type.TypeMirror;
  * only what source names, and javac reports in source a name it could not resolve. A class file can
  * name a type its own module could see and this compilation cannot, and javac reports nothing about
  * it, or one a later round brings, which javac then hides. The processor refuses the client for
- * such a type wherever it reads one: the method's error type, an {@code @OnStatus} error type, a
- * type the success type, a parameter's type or a bound of the method's own type parameter names at
- * any depth, and the annotation through which a base may carry {@code @HttpExchange}. The generated
- * client would otherwise fail to compile.
+ * such a type that no round brings, wherever it reads one: the method's error type, an
+ * {@code @OnStatus} error type, a type the success type, a parameter's type or a bound of the
+ * method's own type parameter names at any depth, and the annotation through which a base may carry
+ * {@code @HttpExchange}. The generated client would otherwise fail to compile.
  *
  * @param classFiles the compilation's class files
  * @param hidden the types javac hides though a round has brought them

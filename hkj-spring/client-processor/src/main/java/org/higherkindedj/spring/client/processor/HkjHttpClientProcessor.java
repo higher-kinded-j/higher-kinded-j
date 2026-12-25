@@ -269,7 +269,8 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
         error("Failed to generate @HkjHttpClient client: " + e, type);
       }
     }
-    reports.sendTo(processingEnv.getMessager(), roundEnv.errorRaised());
+    reports.sendTo(
+        processingEnv.getMessager(), roundEnv.processingOver() && !roundEnv.errorRaised());
     return settled;
   }
 
@@ -1956,10 +1957,11 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
 
   /**
    * The refusal of a type that {@code writer} names at {@code place}, where {@link Restating}
-   * refuses the client for it: a class file names it and no round has brought it. The client is
-   * told so only once no later round can bring it, as {@link Restating.Refuse} says. Empty where
-   * javac resolved the type, where source names one it could not, as the client then waits for a
-   * round to bring it, and for one javac hides, which the client restates by name.
+   * refuses the client for it: a class file names it and no round has brought it. Whether the
+   * client is told so now or waits is decided once all its refusals are known, as {@link
+   * Reports#mayLift} says. Empty where javac resolved the type, where source names one it could
+   * not, as the client then waits for a round to bring it, and for one javac hides, which the
+   * client restates by name.
    *
    * @param place how the refusal opens, naming where the type stands
    */

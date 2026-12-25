@@ -15,10 +15,10 @@ import javax.tools.Diagnostic;
  */
 final class Reports {
 
-  /** What a refusal for a type adds where another error stopped the client waiting for it. */
+  /** What a refusal for a type adds where the client could not wait for every round. */
   private static final String NOT_WAITED_FOR =
-      " If another processor writes the type, correct the other errors first: they kept this"
-          + " client from waiting for it.";
+      " If another processor writes the type, first correct the other errors, and under -Werror"
+          + " the warnings: they kept this client from waiting for it.";
 
   /**
    * Why a client is refused.
@@ -67,19 +67,17 @@ final class Reports {
   /**
    * Hands javac every report kept, in the order they were made, and forgets them.
    *
-   * <p>A refusal for a type says that one may yet come where another error stopped the client
-   * waiting for it: one of the client's own, which has it refused at once, or one that ended the
-   * rounds, since the last round shows no type the round before it brought.
-   *
-   * @param errorRaised whether an error ended the rounds
+   * @param ranOut whether the rounds ran out on their own, and so none brings a type still missing.
+   *     A refusal for a type sent any sooner says that one may yet come: an error of the client's
+   *     own had it refused at once, or an error ended the rounds, as a warning does under {@code
+   *     -Werror}, and the last round shows no type the round before it brought.
    */
-  void sendTo(Messager messager, boolean errorRaised) {
-    boolean stopped = errorRaised || !mayLift();
+  void sendTo(Messager messager, boolean ranOut) {
     reports.forEach(
         report ->
             messager.printMessage(
                 report.kind(),
-                stopped && report.mayCome() ? report.message() + NOT_WAITED_FOR : report.message(),
+                report.mayCome() && !ranOut ? report.message() + NOT_WAITED_FOR : report.message(),
                 report.at()));
     reports.clear();
   }

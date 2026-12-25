@@ -80,8 +80,9 @@ record Copying(String targetPackage, Elements elements, Types types, HiddenTypes
 
   /**
    * The annotation is not written, and changes nothing Spring sends: the processor reads it in
-   * place of copying it, or has no use for a copy, as for an {@code @Override}; or it is one Spring
-   * never reads that the package cannot write, kept for the compiler alone.
+   * place of copying it, or has no use for a copy, as for an {@code @Override}; or the package
+   * cannot write it and Spring never reads it, as it is kept for the compiler alone or stands on a
+   * type.
    */
   record LeaveOff() implements Decision {}
 
@@ -193,6 +194,8 @@ record Copying(String targetPackage, Elements elements, Types types, HiddenTypes
       case AnnotationSpecs.UnknownTargetKind _ when fromSource -> LEAVE_OFF;
       case AnnotationSpecs.Writability _ when readInPlace(annotation, place) -> LEAVE_OFF;
       case AnnotationSpecs.Writable(Set<Lint> warnings) -> new Copy(warnings);
+      // Spring reads none on a type the client restates, so leaving one off changes no request.
+      case AnnotationSpecs.Refusable _ when place == AnnotationSpecs.Place.TYPE_USE -> LEAVE_OFF;
       case AnnotationSpecs.Refusable reason ->
           seenBySpring(annotation, writer) ? refusalOf(annotation, reason) : LEAVE_OFF;
     };
