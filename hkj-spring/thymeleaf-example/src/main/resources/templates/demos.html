@@ -1,5 +1,6 @@
 <!DOCTYPE html>
-<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<html lang="en" xmlns:th="http://www.thymeleaf.org"
+      xmlns:hkj="https://higher-kinded-j.github.io">
 <body>
 <!--/*
   One fragment for each feature the tour shows working. A step names its fragment in Tour.java,
@@ -43,6 +44,26 @@
   <dd th:text="${#validated.isInvalid(samples.badEmail)}">true</dd>
 </dl>
 <!--/* ANCHOR_END: validated_demo */-->
+
+<!--/* ANCHOR: branches_demo */-->
+<dl th:fragment="branches">
+  <dt><code>samples.noNickname</code>, with <code>hkj:just</code> and <code>hkj:nothing</code></dt>
+  <dd>
+    <span hkj:just="name : ${samples.noNickname}" th:text="${name}">Ada</span>
+    <span hkj:nothing="${samples.noNickname}">no nickname</span>
+  </dd>
+  <dt><code>samples.birthYear</code>, with <code>hkj:right</code> and <code>hkj:left</code></dt>
+  <dd>
+    <span hkj:right="year : ${samples.birthYear}" th:text="|born in ${year}|">born in 1815</span>
+    <span hkj:left="problem : ${samples.birthYear}" th:text="${problem}">not a year</span>
+  </dd>
+  <dt><code>samples.badYear</code>, with the same two</dt>
+  <dd>
+    <span hkj:right="year : ${samples.badYear}" th:text="|born in ${year}|">born in 1815</span>
+    <span hkj:left="problem : ${samples.badYear}" th:text="${problem}">not a year</span>
+  </dd>
+</dl>
+<!--/* ANCHOR_END: branches_demo */-->
 
 </body>
 </html>
