@@ -42,11 +42,11 @@ VStreamBenchmark.flatMapExecution chainDepth=50,streamSize=1000 408602
 VStreamBenchmark.foldLeftExecution chainDepth=50,streamSize=1000 63759
 VStreamBenchmark.pipelineFilterMap chainDepth=50,streamSize=1000 150521
 VStreamBenchmark.realWorldTransformPipeline chainDepth=50,streamSize=1000 13768
-EachRebuildBenchmark.focusEach elements=10000 727058
-EachRebuildBenchmark.arrayEach elements=10000 1096299
+EachRebuildBenchmark.focusEach elements=10000 627770
+EachRebuildBenchmark.arrayEach elements=10000 996462
 NavigatorPathBenchmark.setNavigator - 24
 NavigatorPathBenchmark.modifyNavigator - 24
 FoldPlusBenchmark.plusTwoGetAll collectionSize=100 3064
-PCollectionsHktBenchmark.traversePVector size=100 10336
+PCollectionsHktBenchmark.traversePVector size=100 6472
 AccumulationBenchmark.editsAccumulate failures=10000 449154
 AccumulationBenchmark.traverseValidated failures=10000 3790635
