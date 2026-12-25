@@ -75,6 +75,7 @@ hkj {
     version = "LATEST_VERSION"       // HKJ library version (default: plugin version)
     preview = false          // run Par and Scope on JDK 25's preview StructuredTaskScope (default: false)
     spring = false           // add the starter and the @HkjHttpClient processor (default: false)
+    testAssertions = false   // add hkj-test to testImplementation (default: false)
     skills = false           // install the HKJ skills (default: false)
     skillsDirs = [".claude/skills"]  // the folders the skills go into (default: .claude/skills); listOf(...) in build.gradle.kts
     checks {
@@ -90,6 +91,7 @@ hkj {
 | `version` | Plugin version | Version of HKJ libraries to use |
 | `preview` | `false` | When `true`, adds `hkj-structured-jdk25` to `implementation` and `--enable-preview` to compile, test, exec, and javadoc tasks, with the `--release` javadoc needs beside it. The build must then compile with JDK 25 |
 | `spring` | `false` | Adds `hkj-spring-boot-starter` to `implementation`, and the `@HkjHttpClient` processor to every annotation processor configuration |
+| `testAssertions` | `false` | Adds [`hkj-test`](test_assertions.md) to `testImplementation`, at the same version. It brings AssertJ with it, which can change the AssertJ version the build uses. Only the `test` source set gets it: a test suite the build adds, such as `integrationTest`, does not |
 | `skills` | `false` | Installs the HKJ skills into each folder `skillsDirs` names, at the root of the build, before `classes` |
 | `skillsDirs` | `[".claude/skills"]` | The folders the skills go into, relative to the root of the build. Add `.agents/skills` for Codex, Gemini CLI or Antigravity, as [Skills for Other Coding Agents](claude_code_skills.md#other-agents) says. Assign the whole list, since `add` replaces the default. A list that names no folder fails the build. In a multi-project build, give every project that applies the plugin the same list: each installs into and reports on the folders its own block names |
 | `checks.pathTypeMismatch` | `true` | Adds the HKJ compile-time checker, whose [checks](compile_checks.md) explain a rejected chain step and report mistakes javac accepts |
@@ -159,7 +161,7 @@ hkj {
 }
 ```
 
-All HKJ dependencies (`hkj-core`, `hkj-processor-plugins`, `hkj-checker`, `hkj-structured-jdk25`, `hkj-spring-boot-starter`, `hkj-spring-boot-client-processor`) use the same version.
+All HKJ dependencies (`hkj-core`, `hkj-processor-plugins`, `hkj-checker`, `hkj-structured-jdk25`, `hkj-spring-boot-starter`, `hkj-spring-boot-client-processor`, `hkj-test`) use the same version.
 
 ---
 
