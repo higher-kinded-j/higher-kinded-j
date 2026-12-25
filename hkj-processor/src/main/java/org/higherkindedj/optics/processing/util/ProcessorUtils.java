@@ -2466,7 +2466,10 @@ public final class ProcessorUtils {
    *
    * <p>hkj-spring's client processor keeps a copy of this walk and of the {@code typeNameOf} forms
    * that name a type for a target package, in its {@code TypeNames}, and of which annotations a
-   * file can write, in its {@code AnnotationSpecs}; a change here belongs there too.
+   * file can write, in its {@code AnnotationSpecs}; a change here belongs there too. One step has
+   * no counterpart there: reading what the last clause wrote on the type it binds. That matters to
+   * a type read with {@link Types#directSupertypes}, which drops it, and the client processor reads
+   * its types with {@link Types#asMemberOf}, which does not.
    */
   private record Naming(
       Map<Element, TypeMirror> clauses, Predicate<? super AnnotationMirror> writable) {
@@ -2487,7 +2490,8 @@ public final class ProcessorUtils {
               annotation ->
                   annotations.putIfAbsent(annotation.getAnnotationType().asElement(), annotation));
       // A variable's use keeps what was written on it, and so does each clause binding it on the
-      // way to the owner; the last of them is what the substituted type stands in for. A type that
+      // way to the owner. The last of them binds it to the type substituted for it, which may have
+      // lost what that clause wrote, so its annotations are read once the loop ends. A type that
       // implements its own spec binds each way round - the domain pattern binds the record's
       // variable to the spec's, the record's own clause binds it back - so each variable is
       // followed once and a cycle stops where it closes. What the closing clause wrote is not
@@ -2507,6 +2511,13 @@ public final class ProcessorUtils {
           break;
         }
         twin = bound;
+      }
+      if (twin.getKind() != TypeKind.TYPEVAR) {
+        twin.getAnnotationMirrors()
+            .forEach(
+                annotation ->
+                    annotations.putIfAbsent(
+                        annotation.getAnnotationType().asElement(), annotation));
       }
       List<AnnotationSpec> specs =
           annotations.values().stream().filter(writable).map(AnnotationSpec::get).toList();

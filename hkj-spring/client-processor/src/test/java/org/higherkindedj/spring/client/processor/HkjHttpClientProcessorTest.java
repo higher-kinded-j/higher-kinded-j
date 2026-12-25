@@ -3528,6 +3528,29 @@ class HkjHttpClientProcessorTest {
           .contains("EitherPath<UserError, List<@Nullable UserDto>> get(String id)");
     }
 
+    @ParameterizedTest(name = "Mid<M> extends Repo<UserError, {0}>")
+    @CsvSource(
+        delimiter = '|',
+        textBlock =
+            """
+            M              | @Nullable UserDto
+            List<M>        | List<@Nullable UserDto>
+            Map<String, M> | Map<String, @Nullable UserDto>
+            """)
+    @DisplayName("an argument the client annotates is kept through an interface in between")
+    void annotatedArgumentThroughAnIntermediateClause(String bound, String success) {
+      Compilation compilation =
+          compileWith(
+              base("Repo<E, T>", "EitherPath<E, T> get(@PathVariable String id);"),
+              source("Mid", "public interface Mid<M> extends Repo<UserError, " + bound + "> {}"),
+              client("ChildApi extends Mid<@Nullable UserDto>"));
+
+      assertThat(compilation).succeeded();
+      Assertions.assertThat(
+              contents(compilation.generatedSourceFile("com.example.ChildApiClient").get()))
+          .contains("EitherPath<UserError, " + success + "> get(String id)");
+    }
+
     @Test
     @DisplayName("a raw base's method that names none of its type variables is read as declared")
     void rawBaseMethodWithoutVariables() {

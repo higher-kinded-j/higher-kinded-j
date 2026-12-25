@@ -501,6 +501,46 @@ class SpecMixinTest {
     }
 
     @Test
+    @DisplayName("a @Nullable a spec writes on an argument that ends up in its source type is kept")
+    void nullableArgumentInTheSourceType() {
+      var compilation =
+          compile(
+              external(
+                  "Slot",
+                  """
+                  import org.jspecify.annotations.Nullable;
+
+                  public record Slot<T extends @Nullable Object>(T held) {
+                      public Slot<T> withHeld(T held) { return new Slot<>(held); }
+                  }
+                  """),
+              app(
+                  "SlotSpecs",
+                  """
+                  import org.jspecify.annotations.Nullable;
+
+                  interface OfSource<S, N extends @Nullable Object> extends OpticsSpec<S> {
+                      @Wither("withHeld")
+                      Lens<S, N> held();
+                  }
+
+                  interface OfHeld<T extends @Nullable Object> extends OfSource<Slot<T>, T> {}
+
+                  @ImportOptics
+                  interface WholeOpticsSpec extends OfSource<Slot<@Nullable String>, @Nullable String> {}
+
+                  @ImportOptics
+                  interface PartOpticsSpec extends OfHeld<@Nullable String> {}
+                  """));
+
+      assertThat(compilation).succeeded();
+      for (String optics : List.of("com.myapp.WholeOptics", "com.myapp.PartOptics")) {
+        assertGeneratedCodeContains(
+            compilation, optics, "Lens<Slot<@Nullable String>, @Nullable String> held()");
+      }
+    }
+
+    @Test
     @DisplayName("a @Nullable a clause writes inside the source type is kept")
     void nullableInTheSourceTypeIsKept() {
       var compilation =

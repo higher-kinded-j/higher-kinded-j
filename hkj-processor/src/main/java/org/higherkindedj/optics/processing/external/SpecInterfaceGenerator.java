@@ -420,8 +420,8 @@ public class SpecInterfaceGenerator {
   }
 
   /**
-   * The name of the source type, with what the clauses on the way to {@code OpticsSpec} wrote on a
-   * type variable's use: reading the source type under the spec's type arguments drops it.
+   * The name of the source type, with the annotations the clauses on the way to {@code OpticsSpec}
+   * write inside it: reading the source type under the spec's type arguments drops them.
    */
   private TypeName sourceTypeName(
       TypeMirror sourceType, TypeElement specInterface, String targetPackage) {
