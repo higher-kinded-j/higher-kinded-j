@@ -92,7 +92,13 @@ class ContextMonadTest {
     TypeClassContract.<ContextKind.Witness<String>>monad(ContextMonad.class)
         .<Integer>instance(monad)
         .<String>withKind(validKind)
-        .withMonadOperations(validKind2, mapper, flatMapper, functionKind, (a, b) -> a + ":" + b)
+        .withMonadOperations(
+            validKind2,
+            mapper,
+            flatMapper,
+            functionKind,
+            (a, b) -> a + ":" + b,
+            ContextLawFixtures.EQ)
         .verifyOnly(Category.OPERATIONS, Category.VALIDATIONS);
   }
 

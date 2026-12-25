@@ -1,3 +1,5 @@
+<!-- description: Layer a circuit breaker, a retry, a bulkhead and a timeout round one Java call in the right order, and choose per step which of them a call should get. -->
+
 # Combined Patterns: Layered Defences
 
 ~~~admonish info title="What You'll Learn"
@@ -12,6 +14,32 @@
 ---
 
 Each resilience pattern addresses a different failure mode. Retry handles transient failures. Circuit breaker handles persistent failures. Bulkhead handles resource exhaustion. In production, services face all three simultaneously. The question is how to layer them.
+
+~~~admonish example title="See Example Code"
+**The order-service code on this page is [ResilienceBook.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/book/effect/resilience/ResilienceBook.java) and its [ResilienceBookTest.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/test/java/org/higherkindedj/example/book/effect/resilience/ResilienceBookTest.java)** - the page includes them directly, so they are compiled and tested with the library.
+~~~
+
+## In use: two calls, two policies {#in-use}
+
+The order service makes two calls that can fail, and they do not get the same guards.
+
+Asking the courier for a quote is safe to repeat, so it takes all four layers. They are chained innermost first, which is the order this page is about:
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/resilience/ResilienceBook.java:layered}}
+```
+
+A test holds the first of those comments: a courier that fails twice is asked three times, and the breaker counts two failures, one for each failed attempt.
+
+Charging the card is not safe to repeat, since a charge that threw may still have taken the money. It gets no retry. A breaker is safe on it, since a breaker never repeats a call, and so is a time limit. Both land as the service's typed error:
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/resilience/ResilienceBook.java:pay}}
+```
+
+The two endings of the charge are not the same, though they share an error here. An open circuit means the gateway was never asked. A timeout means nobody knows whether the card was charged, which the "A Timeout Is Not a Rollback" box under [Choosing Per Step, Not Per Workflow](#choosing-per-step-not-per-workflow) takes up. A slow charge is ended by whichever is shorter, the time limit or the breaker's own `callTimeout`, and the customer gets the same typed error either way. The breaker does not see them alike. If the time limit ends the call, the breaker counts it neither for nor against the circuit, as for any [cancelled call](circuit_breaker.md#configuration). If `callTimeout` ends it, the breaker counts a failure, unless its `recordFailure` leaves timeouts out.
+
+[The Correct Order](#the-correct-order) explains the first chain, and [Choosing Per Step, Not Per Workflow](#choosing-per-step-not-per-workflow) the difference between the two.
 
 ## The Ordering Problem
 
@@ -50,7 +78,7 @@ The order in which patterns wrap the underlying call determines their behaviour.
     └──────────────────┘
 ```
 
-Guarding the call with one breaker on both sides of the retry, as a repository and the service that calls it may, counts as the inner guard alone does: each attempt once. [The State Machine](circuit_breaker.md#the-state-machine) has the rule.
+Guarding the call with one breaker on both sides of the retry, as a repository and the service that calls it may, counts as the inner guard alone does: each attempt once. [Which calls count, and when](circuit_breaker.md#which-calls-count) has the rule.
 
 ## The Correct Order {#the-correct-order}
 
@@ -90,61 +118,6 @@ This ordering ensures:
 - **Retry** re-attempts the inner operation, each attempt independently
 - The **circuit breaker** evaluates each attempt, and the first `CircuitOpenException` stops the retry. Every retry declines it, the builder's, a fluent `withRetry`'s and one you build with `Retry` alike, and the caller gets it at once, not a `RetryExhaustedException` after more waits.
 - **A policy that reads the rejection's wait retries it instead**, when its predicate selects the rejection. Give it `.delayFrom(RetryAfterHint::read)`, and each retry waits as long as the rejection says, capped at `maxDelay`; a `retryOn` that names other failures stops at the circuit all the same, as [Circuit Breaker](circuit_breaker.md#combining-with-retry) shows
-
-## Using ResilienceBuilder
-
-<!-- verify -->
-```java
-CircuitBreaker serviceBreaker = CircuitBreaker.create(
-    CircuitBreakerConfig.builder()
-        .failureThreshold(5)
-        .openDuration(Duration.ofSeconds(30))
-        .build());
-
-Bulkhead serviceBulkhead = Bulkhead.withMaxConcurrent(10);
-
-RetryPolicy retryPolicy = RetryPolicy.exponentialBackoffWithJitter(3, Duration.ofMillis(200))
-    .retryOn(IOException.class)
-    .onRetry(e -> log.warn("Retry #{}: {}", e.attemptNumber(),
-        e.lastException().getMessage()));
-
-VTask<Response> resilientCall = Resilience.<Response>builder(
-        VTask.of(() -> httpClient.get(url)))
-    .withCircuitBreaker(serviceBreaker)
-    .withRetry(retryPolicy)
-    .withBulkhead(serviceBulkhead)
-    .withTimeout(Duration.ofSeconds(30))
-    .withFallback(ex -> Response.fallback())
-    .build();
-
-Response response = resilientCall.run();
-```
-
-The builder methods can be called in any order; patterns are always applied in the correct sequence. The fallback runs for any failure but an [interrupt](../monads/vtask_monad.md#an-interrupt-is-a-stop), which passes through. Without `withTimeout`, a bulkhead wait, or a retry that an interrupt stops between attempts, throws its own exception with the interrupt status set, and the fallback runs for that.
-
-~~~admonish tip title="Why this matters"
-A misordered chain is silent: hand-wired resilience with the breaker accidentally outside the retry compiles, runs, and even works in tests, then misreports service health in production, where one logical failure counts once instead of once per attempt. `ResilienceBuilder` makes that accident unrepresentable: whatever order you call its methods in, the layers land with the timeout outermost and the breaker innermost. The principle is the same as the mapper's [truthful tiers](../mapping/tiers.md): make the accidental composition unrepresentable, and name the deliberate one.
-~~~
-
-## Convenience Methods
-
-For simpler combinations, the `Resilience` utility class provides direct methods:
-
-<!-- verify -->
-```java
-// Circuit breaker + retry
-VTask<String> protected1 = Resilience.withCircuitBreakerAndRetry(
-    VTask.of(() -> service.call()),
-    serviceBreaker,
-    retryPolicy);
-
-// All three core patterns
-VTask<String> protected2 = Resilience.protect(
-    VTask.of(() -> service.call()),
-    serviceBreaker,
-    retryPolicy,
-    serviceBulkhead);
-```
 
 ## Path-Native Resilience: Per-Step Protection
 
@@ -241,6 +214,61 @@ Chaining the breaker straight after the retry, as in `.withRetry(retryOn, policy
 
 Choose it only when the whole retry loop, waits included, fits within the breaker's `callTimeout`, and say why in a comment beside the chain.
 
+## Using ResilienceBuilder
+
+<!-- verify -->
+```java
+CircuitBreaker serviceBreaker = CircuitBreaker.create(
+    CircuitBreakerConfig.builder()
+        .failureThreshold(5)
+        .openDuration(Duration.ofSeconds(30))
+        .build());
+
+Bulkhead serviceBulkhead = Bulkhead.withMaxConcurrent(10);
+
+RetryPolicy retryPolicy = RetryPolicy.exponentialBackoffWithJitter(3, Duration.ofMillis(200))
+    .retryOn(IOException.class)
+    .onRetry(e -> log.warn("Retry #{}: {}", e.attemptNumber(),
+        e.lastException().getMessage()));
+
+VTask<Response> resilientCall = Resilience.<Response>builder(
+        VTask.of(() -> httpClient.get(url)))
+    .withCircuitBreaker(serviceBreaker)
+    .withRetry(retryPolicy)
+    .withBulkhead(serviceBulkhead)
+    .withTimeout(Duration.ofSeconds(30))
+    .withFallback(ex -> Response.fallback())
+    .build();
+
+Response response = resilientCall.run();
+```
+
+The builder methods can be called in any order; patterns are always applied in the correct sequence. The fallback runs for any failure but an [interrupt](../monads/vtask_monad.md#an-interrupt-is-a-stop), which passes through. Without `withTimeout`, a bulkhead wait, or a retry that an interrupt stops between attempts, throws its own exception with the interrupt status set, and the fallback runs for that.
+
+~~~admonish tip title="Why this matters"
+A misordered chain is silent: hand-wired resilience with the breaker accidentally outside the retry compiles, runs, and even works in tests, then misreports service health in production, where one logical failure counts once instead of once per attempt. `ResilienceBuilder` makes that accident unrepresentable: whatever order you call its methods in, the layers land with the timeout outermost and the breaker innermost. The principle is the same as the mapper's [truthful tiers](../mapping/tiers.md): make the accidental composition unrepresentable, and name the deliberate one.
+~~~
+
+## Convenience Methods
+
+For simpler combinations, the `Resilience` utility class provides direct methods:
+
+<!-- verify -->
+```java
+// Circuit breaker + retry
+VTask<String> protected1 = Resilience.withCircuitBreakerAndRetry(
+    VTask.of(() -> service.call()),
+    serviceBreaker,
+    retryPolicy);
+
+// All three core patterns
+VTask<String> protected2 = Resilience.protect(
+    VTask.of(() -> service.call()),
+    serviceBreaker,
+    retryPolicy,
+    serviceBulkhead);
+```
+
 ## Stream Integration
 
 Resilience patterns compose with `VStream` through per-element VTask composition:
@@ -290,6 +318,10 @@ Not every service needs every pattern. The [chapter introduction's decision flow
 | Multi-step distributed operations | Saga | Automatic compensation for partial failures |
 
 ## Complete Example
+
+The order service's two guarded calls are in the [In use](#in-use) section, and its [saga](saga.md#in-use) refunds a charge whose order could not be stored. One case remains: a payment that *is* retried.
+
+### When a retry is safe: an idempotency key {#when-a-retry-is-safe}
 
 A payment is retried here only because the gateway takes an idempotency key: it charges a key once, and answers a repeated key with the first charge's result. Make the key once per charge, before the first attempt, so that every retry repeats it; a key made inside the task would be new on each attempt and protect nothing. Without such a key, leave `withRetry` out, as [Choosing Per Step](#choosing-per-step-not-per-workflow) says. The fallback tells two endings apart. A call turned away before any attempt started charged nothing, and can be tried later. Once an attempt has started, any failure, even an open circuit on a later attempt, leaves the charge unknown until the provider answers for the key.
 
@@ -342,7 +374,7 @@ PaymentResult result = chargePayment.run();
 * **Fluent order is nesting order**: on a Path, chain `withCircuitBreaker`, `withRetry`, `withBulkhead`, then `withTimeout`
 * **Order is meaning**: the timeout, outermost of the protection layers, bounds everything including waits (a `withFallback` recovery runs after it, outside the budget); the breaker innermost sees every attempt individually; retry inside a breaker misreports health
 * **The builder makes the right order the only order**: call `with*` in any sequence and `ResilienceBuilder` layers them correctly
-* **Grant resilience per step, not per workflow**: idempotent steps earn retry and a breaker; non-idempotent steps get only a typed time budget and no automatic retry
+* **Grant resilience per step, not per workflow**: idempotent steps earn retry and a breaker; non-idempotent steps get a typed time budget, a breaker if you want one, and no automatic retry
 * **A typed timeout is not a rollback**: the interrupted charge may already have reached the provider, so a payment timeout means *unknown*, and the answer is reconciliation or a [Saga](saga.md), never a blind retry
 ~~~
 
