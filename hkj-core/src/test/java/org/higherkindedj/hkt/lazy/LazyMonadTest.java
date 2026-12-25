@@ -103,7 +103,12 @@ class LazyMonadTest extends LazyTestBase {
         .<Integer>instance(lazyMonad)
         .<String>withKind(validKind)
         .withMonadOperations(
-            validKind2, validMapper, validFlatMapper, validFunctionKind, validCombiningFunction)
+            validKind2,
+            validMapper,
+            validFlatMapper,
+            validFunctionKind,
+            validCombiningFunction,
+            equalityChecker)
         .verifyOnly(Category.OPERATIONS, Category.VALIDATIONS);
   }
 
