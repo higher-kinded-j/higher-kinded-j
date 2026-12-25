@@ -56,6 +56,10 @@ class ResilienceBookTest {
             .build());
   }
 
+  private static CircuitBreaker breakerTimingOutAfter(Duration callTimeout) {
+    return CircuitBreaker.create(CircuitBreakerConfig.builder().callTimeout(callTimeout).build());
+  }
+
   @Test
   @DisplayName("a courier that fails twice is asked three times, and the third answer is returned")
   void retriesUntilTheCourierAnswers() {
@@ -129,6 +133,33 @@ class ResilienceBookTest {
 
     assertThatEither(result).hasLeft(CheckoutError.paymentUnavailable(PLACED));
     assertThat(gateway.charges()).isZero();
+  }
+
+  @Test
+  @DisplayName("a slow charge that the time limit ends counts neither for nor against the circuit")
+  void countsNothingWhenTheTimeLimitEndsTheCharge() {
+    CircuitBreaker breaker = breakerTimingOutAfter(Duration.ofSeconds(20));
+    StubGateway slow = StubGateway.stalled(new CountDownLatch(1));
+
+    Either<OrderError, PaymentReceipt> result =
+        charge(slow, breaker, Duration.ofMillis(50), ORDER).run().run();
+
+    assertThatEither(result).hasLeft(CheckoutError.paymentUnavailable(PLACED));
+    assertThat(breaker.metrics().failedCalls()).isZero();
+    assertThat(breaker.metrics().successfulCalls()).isZero();
+  }
+
+  @Test
+  @DisplayName("a slow charge that the breaker's callTimeout ends counts as a failure")
+  void countsAFailureWhenTheBreakerEndsTheCharge() {
+    CircuitBreaker breaker = breakerTimingOutAfter(Duration.ofMillis(50));
+    StubGateway slow = StubGateway.stalled(new CountDownLatch(1));
+
+    Either<OrderError, PaymentReceipt> result =
+        charge(slow, breaker, Duration.ofSeconds(20), ORDER).run().run();
+
+    assertThatEither(result).hasLeft(CheckoutError.paymentUnavailable(PLACED));
+    assertThat(breaker.metrics().failedCalls()).isEqualTo(1);
   }
 
   @Test

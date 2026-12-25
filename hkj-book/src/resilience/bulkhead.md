@@ -25,7 +25,7 @@ A `Bulkhead` prevents this by limiting how many concurrent callers can access a 
 
 ## In use: one charge too many {#in-use}
 
-The payment gateway allows the order service a fixed number of charges at a time. A bulkhead holds the service to that number, and a charge that would exceed it is turned away once it has waited the bulkhead's `waitTimeout` for a permit, on the typed railway:
+The payment gateway allows the order service a fixed number of charges at a time. A bulkhead holds the service to that number, and a charge that would exceed it waits for a permit. It is turned away, on the typed railway, once it has waited the bulkhead's `waitTimeout`, or at once if `maxWait` is set and that many callers are already waiting:
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/resilience/ResilienceBook.java:bulkhead}}

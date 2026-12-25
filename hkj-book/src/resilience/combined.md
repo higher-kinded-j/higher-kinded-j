@@ -37,7 +37,7 @@ Charging the card is not safe to repeat, since a charge that threw may still hav
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/resilience/ResilienceBook.java:pay}}
 ```
 
-The two endings of the charge are not the same, though they share an error here. An open circuit means the gateway was never asked. A timeout means nobody knows whether the card was charged, which the "A Timeout Is Not a Rollback" box under [Choosing Per Step, Not Per Workflow](#choosing-per-step-not-per-workflow) takes up. The time limit is also the timer that ends a slow charge, since it cuts the call off before the breaker's own `callTimeout`. A call cut off from outside counts neither for nor against the circuit, as [A call that will not stop](circuit_breaker.md#a-call-that-will-not-stop) explains.
+The two endings of the charge are not the same, though they share an error here. An open circuit means the gateway was never asked. A timeout means nobody knows whether the card was charged, which the "A Timeout Is Not a Rollback" box under [Choosing Per Step, Not Per Workflow](#choosing-per-step-not-per-workflow) takes up. A slow charge is ended by whichever is shorter, the time limit or the breaker's own `callTimeout`, and the customer gets the same typed error either way. The breaker does not see them alike. If the time limit ends the call, the breaker counts it neither for nor against the circuit, as for any [cancelled call](circuit_breaker.md#configuration). If `callTimeout` ends it, the breaker counts a failure, unless its `recordFailure` leaves timeouts out.
 
 [The Correct Order](#the-correct-order) explains the first chain, and [Choosing Per Step, Not Per Workflow](#choosing-per-step-not-per-workflow) the difference between the two.
 
