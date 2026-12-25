@@ -56,6 +56,8 @@ class MappingDeprecationTest {
   private static final String IMPORTS =
       """
       import java.util.List;
+      import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
+      import org.higherkindedj.hkt.validated.FieldError;
       import org.higherkindedj.hkt.validated.Validated;
       import org.higherkindedj.optics.annotations.GenerateMapping;
       import org.higherkindedj.optics.annotations.GenerateMerge;
@@ -738,6 +740,140 @@ class MappingDeprecationTest {
       }
       """;
 
+  /** A composed fill writes the source's element into its type witness, beside the target's. */
+  private static final String MERGE_COMPOSED =
+      """
+      final class MergeComposed {
+        record Page<T>(List<T> items) {}
+
+        record PageDto<T>(List<T> items) {}
+
+        record Item(String sku) {}
+
+        @Deprecated
+        record ItemV1(String sku) {}
+
+        record Meta(String id) {}
+
+        record Feed(PageDto<ItemV1> items) {}
+
+        record Basket(String id, Page<Item> items) {}
+
+        @GenerateMapping
+        interface PageMapping<T, D> extends MappingSpec<Page<T>, PageDto<D>> {
+          ValidatedPrism<D, T> items();
+        }
+
+        @GenerateMapping
+        interface ItemMapping extends MappingSpec<Item, ItemV1> {}
+
+        @GenerateMerge
+        interface BasketMerge {
+          Validated<NonEmptyList<FieldError>, Basket> merge(Meta meta, Feed feed);
+        }
+      }
+      """;
+
+  /** A threaded spec writes its arguments into its type witness too, even one no value has. */
+  private static final String MERGE_THREADED =
+      """
+      final class MergeThreaded {
+        @Deprecated
+        record TagV1(String name) {}
+
+        record Page<T>(List<T> items) {}
+
+        record PageDto<T, G>(List<T> items) {}
+
+        record Meta(String id) {}
+
+        record Feed(PageDto<String, TagV1> items) {}
+
+        record Basket(String id, Page<String> items) {}
+
+        @GenerateMapping
+        interface PageMapping<T, G> extends MappingSpec<Page<T>, PageDto<T, G>> {}
+
+        @GenerateMerge
+        interface BasketMerge {
+          Validated<NonEmptyList<FieldError>, Basket> merge(Meta meta, Feed feed);
+        }
+      }
+      """;
+
+  /** A concrete spec is called through its {@code INSTANCE}, which writes no type out. */
+  private static final String MERGE_CALLED =
+      """
+      final class MergeCalled {
+        record Item(String sku) {}
+
+        @Deprecated
+        record ItemV1(String sku) {}
+
+        record Meta(String id) {}
+
+        record Feed(ItemV1 item) {}
+
+        record Basket(String id, Item item) {}
+
+        @GenerateMapping
+        interface ItemMapping extends MappingSpec<Item, ItemV1> {}
+
+        @GenerateMerge
+        interface BasketMerge {
+          Validated<NonEmptyList<FieldError>, Basket> merge(Meta meta, Feed feed);
+        }
+      }
+      """;
+
+  /**
+   * The leaf's own type names the deprecated tag, which neither the source nor the target does, and
+   * the composition writes it into the witness of the spec the leaf's prism comes from.
+   */
+  private static final String MERGE_COMPOSED_LEAF =
+      """
+      final class MergeComposedLeaf {
+        @Deprecated
+        record TagV1(String name) {}
+
+        record Tagged<G, T>(T value) {}
+
+        record TaggedDto<G, T>(T value) {}
+
+        record Crate<T>(Tagged<TagV1, T> content) {}
+
+        record CrateDto<T>(TaggedDto<TagV1, T> content) {}
+
+        record Item(String sku) {}
+
+        record ItemDto(String sku) {}
+
+        record Meta(String id) {}
+
+        record Feed(CrateDto<ItemDto> crate) {}
+
+        record Basket(String id, Crate<Item> crate) {}
+
+        @GenerateMapping
+        interface ItemMapping extends MappingSpec<Item, ItemDto> {}
+
+        @GenerateMapping
+        interface TaggedMapping<G, T, D> extends MappingSpec<Tagged<G, T>, TaggedDto<G, D>> {
+          ValidatedPrism<D, T> value();
+        }
+
+        @GenerateMapping
+        interface CrateMapping<T, D> extends MappingSpec<Crate<T>, CrateDto<D>> {
+          ValidatedPrism<TaggedDto<TagV1, D>, Tagged<TagV1, T>> content();
+        }
+
+        @GenerateMerge
+        interface BasketMerge {
+          Validated<NonEmptyList<FieldError>, Basket> merge(Meta meta, Feed feed);
+        }
+      }
+      """;
+
   /**
    * One Impl and the class-level suppression it carries, {@code ""} for none.
    *
@@ -863,6 +999,22 @@ class MappingDeprecationTest {
         new Expected(
             "a merge source's deprecated accessor that no fill reads",
             "MergeUnreadProfileMergeImpl",
+            ""),
+        new Expected(
+            "a merge composing an element-mapped spec over a deprecated element",
+            "MergeComposedBasketMergeImpl",
+            DEPRECATION),
+        new Expected(
+            "a merge through a threaded spec over a deprecated argument",
+            "MergeThreadedBasketMergeImpl",
+            DEPRECATION),
+        new Expected(
+            "a merge composing a spec whose leaf names a deprecated type",
+            "MergeComposedLeafBasketMergeImpl",
+            DEPRECATION),
+        new Expected(
+            "a merge through a concrete spec from a deprecated component",
+            "MergeCalledBasketMergeImpl",
             ""));
   }
 
@@ -912,6 +1064,10 @@ class MappingDeprecationTest {
                 holder("MergeSourceAccessor", MERGE_SOURCE_ACCESSOR),
                 holder("MergeTargetConstructor", MERGE_TARGET_CONSTRUCTOR),
                 holder("MergeUnread", MERGE_UNREAD),
+                holder("MergeComposed", MERGE_COMPOSED),
+                holder("MergeThreaded", MERGE_THREADED),
+                holder("MergeComposedLeaf", MERGE_COMPOSED_LEAF),
+                holder("MergeCalled", MERGE_CALLED),
                 // A deprecated spec in a file of its own, as a v1 spec on its way out would be.
                 holder("Member", "public record Member(String name) {}\n"),
                 holder("MemberDto", "public record MemberDto(String name) {}\n"),

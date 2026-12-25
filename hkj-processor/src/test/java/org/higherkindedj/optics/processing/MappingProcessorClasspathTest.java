@@ -1235,6 +1235,107 @@ class MappingProcessorClasspathTest {
     }
 
     @Test
+    @DisplayName("a merge composes an element-mapped spec here before a dependency's exact one")
+    void localElementMappedSpecShadowsTheClasspathForMergeFills() throws Exception {
+      Compilation compilation =
+          compiler(tagPages())
+              .compile(
+                  JavaFileObjects.forSourceString(
+                      "com.downstream.TagView",
+                      """
+                      package com.downstream;
+
+                      import com.pages.Page;
+                      import com.pages.PageDto;
+                      import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
+                      import org.higherkindedj.hkt.validated.FieldError;
+                      import org.higherkindedj.hkt.validated.Validated;
+                      import org.higherkindedj.optics.annotations.GenerateMapping;
+                      import org.higherkindedj.optics.annotations.GenerateMerge;
+                      import org.higherkindedj.optics.annotations.MappingSpec;
+                      import org.higherkindedj.optics.validated.ValidatedPrism;
+
+                      public record TagView(String id, Page<String> results) {}
+
+                      record TagMeta(String id) {}
+
+                      record TagFeed(PageDto<String> results) {}
+
+                      @GenerateMapping
+                      interface CodecPageMapping<T, TDto> extends MappingSpec<Page<T>, PageDto<TDto>> {
+                        ValidatedPrism<TDto, T> items();
+                      }
+
+                      @GenerateMerge
+                      interface TagViewMerge {
+                        Validated<NonEmptyList<FieldError>, TagView> merge(TagMeta meta, TagFeed feed);
+
+                        default ValidatedPrism<String, String> results() {
+                          return ValidatedPrism.of(Validated::validNel, tag -> tag);
+                        }
+                      }
+                      """));
+      assertThat(compilation).succeeded();
+      Assertions.assertThat(generatedSource(compilation, "com.downstream.TagViewMergeImpl"))
+          .contains("CodecPageMappingImpl.<String, String>of(results()).asValidatedPrism()::parse");
+      assertThat(compilation)
+          .hadNoteContaining(
+              "target component 'results' resolves through 'CodecPageMapping' in this compilation,"
+                  + " not through [com.pages.TagPageMapping (classpath)].");
+      assertThat(compilation)
+          .hadNoteContaining(
+              "Keep it, or delegate explicitly with the leaf 'default ValidatedPrism<"
+                  + "com.pages.PageDto<java.lang.String>, com.pages.Page<java.lang.String>>"
+                  + " results()' if the classpath spec is the one meant.");
+    }
+
+    @Test
+    @DisplayName("a shadowing note offers no leaf for an element pair among several leaves")
+    void shadowingAmongSeveralLeavesOffersNoLeaf() throws Exception {
+      Compilation compilation =
+          compiler(upstream())
+              .compile(
+                  customerMapping("com.downstream", "CustomerMapping"),
+                  JavaFileObjects.forSourceString(
+                      "com.downstream.Holder",
+                      """
+                      package com.downstream;
+
+                      import com.upstream.Upstream;
+                      import org.higherkindedj.optics.annotations.GenerateMapping;
+                      import org.higherkindedj.optics.annotations.MappingSpec;
+                      import org.higherkindedj.optics.validated.ValidatedPrism;
+
+                      public record Holder(Duo<Upstream.Customer, Upstream.Circle> duo) {}
+
+                      record HolderDto(DuoDto<Upstream.CustomerDto, Upstream.CircleDto> duo) {}
+
+                      record Duo<A, B>(A first, B second) {}
+
+                      record DuoDto<A, B>(A first, B second) {}
+
+                      @GenerateMapping
+                      interface DuoMapping<A, AD, B, BD> extends MappingSpec<Duo<A, B>, DuoDto<AD, BD>> {
+                        ValidatedPrism<AD, A> first();
+
+                        ValidatedPrism<BD, B> second();
+                      }
+
+                      @GenerateMapping
+                      interface HolderMapping extends MappingSpec<Holder, HolderDto> {}
+                      """));
+      assertThat(compilation).succeeded();
+      assertThat(compilation)
+          .hadNoteContaining(
+              "field 'duo' resolves through 'CustomerMapping' in this compilation, not through"
+                  + " [com.upstream.CustomerMapping (classpath)].");
+      assertThat(compilation)
+          .hadNoteContaining(
+              "Keep it, or remove the spec in this compilation if the classpath spec is the one"
+                  + " meant.");
+    }
+
+    @Test
     @DisplayName("an index entry for a spec this compilation recompiles is the previous build's")
     void recompiledSpecIsRegisteredOnce() throws Exception {
       Compilation compilation =

@@ -254,6 +254,72 @@ class LeafCacheTest {
   }
 
   @Test
+  @DisplayName("a merge Impl reads once the leaf it composes an element-mapped spec from")
+  void aMergeImplReadsItsElementLeafOnce() throws Exception {
+    JavaFileObject source =
+        JavaFileObjects.forSourceString(
+            "com.example.Scores",
+            """
+            package com.example;
+
+            import java.util.List;
+            import java.util.concurrent.atomic.AtomicInteger;
+            import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
+            import org.higherkindedj.hkt.validated.FieldError;
+            import org.higherkindedj.hkt.validated.Validated;
+            import org.higherkindedj.optics.annotations.GenerateMapping;
+            import org.higherkindedj.optics.annotations.GenerateMerge;
+            import org.higherkindedj.optics.annotations.MappingSpec;
+            import org.higherkindedj.optics.validated.StandardCodecs;
+            import org.higherkindedj.optics.validated.ValidatedPrism;
+
+            public final class Scores {
+              static final AtomicInteger READS = new AtomicInteger();
+
+              record Page<T>(List<T> items) {}
+
+              record PageDto<T>(List<T> items) {}
+
+              record Meta(String id) {}
+
+              record Feed(PageDto<String> scores) {}
+
+              record View(String id, Page<Integer> scores) {}
+
+              @GenerateMapping
+              interface PageMapping<T, D> extends MappingSpec<Page<T>, PageDto<D>> {
+                ValidatedPrism<D, T> items();
+              }
+
+              @GenerateMerge
+              interface ViewMerge {
+                Validated<NonEmptyList<FieldError>, View> merge(Meta meta, Feed feed);
+
+                default ValidatedPrism<String, Integer> scores() {
+                  READS.incrementAndGet();
+                  return StandardCodecs.intFromString();
+                }
+              }
+
+              public static int readsAfterTwoMerges() {
+                var feed = new Feed(new PageDto<>(List.of("3", "4")));
+                ScoresViewMergeImpl.INSTANCE.merge(new Meta("a"), feed);
+                ScoresViewMergeImpl.INSTANCE.merge(new Meta("b"), feed);
+                return READS.get();
+              }
+            }
+            """);
+
+    Compilation compilation =
+        javac().withProcessors(new MappingProcessor(), new MergeProcessor()).compile(source);
+    assertThat(compilation).succeeded();
+    var result = new RuntimeCompilationHelper.CompiledResult(compilation);
+
+    Assertions.assertThat(result.invokeStatic("com.example.Scores", "readsAfterTwoMerges"))
+        .isEqualTo(1);
+  }
+
+  @Test
   @DisplayName("a leaf that reaches its own Impl is read after INSTANCE is set, not while it is")
   void aSelfRecursiveLeafSeesItsInstance() throws Exception {
     JavaFileObject tree =
