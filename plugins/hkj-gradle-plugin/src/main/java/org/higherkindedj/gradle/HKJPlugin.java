@@ -75,6 +75,7 @@ public class HKJPlugin implements Plugin<Project> {
     extension.getVersion().convention(readPluginVersion());
     extension.getPreview().convention(false);
     extension.getSpring().convention(false);
+    extension.getTestAssertions().convention(false);
     extension.getSkills().convention(false);
     extension.getSkillsDirs().convention(List.of(InstalledSkills.DEFAULT_FOLDER));
     extension.getChecks().getPathTypeMismatch().convention(true);
@@ -176,6 +177,12 @@ public class HKJPlugin implements Plugin<Project> {
               deps.add(
                   sourceSet.getAnnotationProcessorConfigurationName(),
                   GROUP_ID + ":hkj-spring-boot-client-processor:" + version));
+    }
+
+    // Test assertions: hkj-test brings AssertJ, so it is added only when the build asks for it, and
+    // only to the test class path.
+    if (Boolean.TRUE.equals(extension.getTestAssertions().get())) {
+      deps.add("testImplementation", GROUP_ID + ":hkj-test:" + version);
     }
   }
 
@@ -429,6 +436,7 @@ public class HKJPlugin implements Plugin<Project> {
     String version = extension.getVersion().get();
     boolean preview = extension.getPreview().get();
     boolean spring = extension.getSpring().get();
+    boolean testAssertions = extension.getTestAssertions().get();
     boolean skills = extension.getSkills().get();
     boolean checks = extension.getChecks().getPathTypeMismatch().get();
 
@@ -436,6 +444,9 @@ public class HKJPlugin implements Plugin<Project> {
     int width = "implementation:".length();
     for (String configuration : processorConfigurations) {
       width = Math.max(width, configuration.length() + 1);
+    }
+    if (testAssertions) {
+      width = Math.max(width, "testImplementation:".length());
     }
 
     List<String> depsAdded = new ArrayList<>();
@@ -464,6 +475,9 @@ public class HKJPlugin implements Plugin<Project> {
                 + version);
       }
     }
+    if (testAssertions) {
+      depsAdded.add(padLabel("testImplementation:", width) + GROUP_ID + ":hkj-test:" + version);
+    }
 
     List<String> compilerArgs = new ArrayList<>(List.of("-parameters"));
     compilerArgs.add("-implicit:class (where a task sets no -implicit policy)");
@@ -485,6 +499,9 @@ public class HKJPlugin implements Plugin<Project> {
                 : "built in (the default)")
         .append("\n");
     sb.append("  Spring integration: ").append(spring ? "enabled" : "disabled").append("\n");
+    sb.append("  Test assertions:    ")
+        .append(testAssertions ? "enabled" : "disabled")
+        .append("\n");
     sb.append("  HKJ skills:         ")
         .append(
             skills
