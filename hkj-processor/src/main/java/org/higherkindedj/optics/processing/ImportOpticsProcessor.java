@@ -178,21 +178,25 @@ public class ImportOpticsProcessor extends AbstractProcessor {
 
   /**
    * Refuses a spec one of whose mix-ins, read from a class file, names a type no round brought.
-   * javac reports nothing for a type only a class file names, and an optic naming it could not be
-   * written.
+   * javac reports nothing for one an optic or its annotation names there, and the optic could not
+   * be written.
    */
   private void refuseMissing(Element spec, WaitingImporters.Missing missing) {
     String mixin = missing.mixin().getSimpleName().toString();
     // Only an interface is held for what its mix-ins name.
-    TypeElement extended = SpecHierarchy.extendedToReach((TypeElement) spec, missing.mixin());
-    boolean direct = extended.equals(missing.mixin());
+    List<TypeElement> extended = SpecHierarchy.extendedToReach((TypeElement) spec, missing.mixin());
+    String clauses =
+        Diagnostics.joinNames(
+            extended.stream().map(named -> "'" + named.getSimpleName() + "'").toList(), "and");
     Diagnostics.error(
         processingEnv.getMessager(),
         spec,
         "@ImportOptics",
         "'"
             + spec.getSimpleName()
-            + (direct ? "' extends '" : "' inherits from '")
+            + (extended.contains(missing.mixin())
+                ? "' extends '"
+                : "' inherits through " + clauses + " from '")
             + mixin
             + "', which names '"
             + missing.type()
@@ -203,9 +207,9 @@ public class ImportOpticsProcessor extends AbstractProcessor {
             + " classpath too.",
         "Add the dependency that has '"
             + missing.type()
-            + "' to the compile classpath, or leave '"
-            + extended.getSimpleName()
-            + (direct ? "' off '" : "', which extends '" + mixin + "', off '")
+            + "' to the compile classpath, or leave "
+            + clauses
+            + " off '"
             + spec.getSimpleName()
             + "'.");
   }

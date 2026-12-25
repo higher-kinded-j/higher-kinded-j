@@ -1136,8 +1136,9 @@ An optic a spec inherits from an interface it extends cannot be generated for th
 | The message of another entry on this page, such as [`@Wither: 'Session' has no method 'withId'`](#wither--has-no-method--for-the-generated-lens-to-call) | The optic's annotation does not suit this source type | As that entry says, or declare the optic on the spec with the strategy this type needs. Where the focus type is what differs, give the interface a type parameter for it too: `Identified<S, A>` |
 | `where it is a default method` | The optic has a body, which annotation processing cannot read | Declare it on the spec as an abstract method, with its annotation. Or make the default a `static` method that calls the generated statics |
 | `which declare it differently` | Two interfaces declare the optic with different types or annotations, and neither extends the other | Declare it on the spec, annotated as it should be generated. Rename one of the two where the message says no one method returns both types |
-| `where @Wither marks a method that is no optic` | The method returns something else, or takes an argument, though a strategy or hint annotation is on it | Return an optic from it, or remove the annotation |
-| `for 'Customer', not for its source type 'Session'` | The interface is extended for another type | Extend it for the spec's source type, `Identified<Session>` |
+| `which is no optic though it carries @Wither` | The method returns something else, or takes an argument, though a strategy or hint annotation is on it | Return an optic from it, or remove the annotation |
+| `which returns a raw 'Lens'` | The optic names no source or focus type | Write both type arguments, as `Lens<S, Long>` |
+| `for 'Customer', not for its source type 'Session'` | The optic is for another type, which an `extends` clause or the interface itself names | Name the spec's source type in the clause the message gives, as `Identified<Session>`. Give an interface that fixes the type a type parameter for it |
 
 The processor reports each of these at the spec, since the interface may serve other specs, or come from a dependency. An optic the spec declares itself replaces the one it inherits, which is then no longer read.
 
@@ -1188,7 +1189,7 @@ interface SessionOpticsSpec extends OpticsSpec<Session>, Identified {}
 
 ### "@ImportOptics: '...' extends '...', which names '...', a type this compilation cannot find" {#importoptics-mixin-names-a-missing-type}
 
-A spec inherits from a dependency's interface, which names a type that is not on the compile classpath. The name is in an optic the spec inherits, in that optic's annotation, or among the type arguments of an `extends` clause. javac reports nothing for those, so this message is the only sign of it. Where the interface extends the missing type itself, javac says `cannot access` in place of this message.
+A spec inherits from a dependency's interface, which names a type that is not on the compile classpath. The name is in an optic the spec inherits, or in that optic's annotation, where javac reports nothing for it. It may also be among the type arguments of an `extends` clause, where javac can report `cannot access` as well. Where the interface extends the missing type itself, javac says `cannot access` in place of this message.
 
 ```
 error: @ImportOptics: 'SessionOpticsSpec' extends 'Identified', which names 'com.example.ids.SessionId', a type this compilation cannot find. A spec has the optics of each interface it extends, and 'Identified' is read from a class file, so the types it names have to be on the compile classpath too. Add the dependency that has 'com.example.ids.SessionId' to the compile classpath, or leave 'Identified' off 'SessionOpticsSpec'.

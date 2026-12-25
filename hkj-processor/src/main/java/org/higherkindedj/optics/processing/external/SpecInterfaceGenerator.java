@@ -499,21 +499,6 @@ public class SpecInterfaceGenerator {
   }
 
   /**
-   * Gets the parameterised type name for a type mirror.
-   *
-   * @param typeMirror the type mirror
-   * @param targetPackage the package the generated class is written into
-   * @return the type name, parameterised if the type has type arguments
-   */
-  // Package-private for tests.
-  TypeName getParameterisedTypeName(TypeMirror typeMirror, String targetPackage) {
-    // The whole walk, not a rebuild of the parameterised case: naming the arguments through
-    // typeNameOf but the head through ClassName.get(element) would keep an annotation on a type
-    // argument and drop one on the type itself.
-    return ProcessorUtils.typeNameOf(types, elements, typeMirror, targetPackage);
-  }
-
-  /**
    * Derives the generated class name from the spec interface name.
    *
    * <p>If the interface name ends with "Spec", that suffix is removed. Otherwise, "Impl" is

@@ -809,12 +809,82 @@ class SpecMixinTest {
           compilation,
           spec,
           "interface OrderOpticsSpec",
-          "@ImportOptics: 'OrderOpticsSpec' inherits from 'Named', which names 'com.external.Gone', a"
-              + " type this compilation cannot find. A spec has the optics of each interface it"
-              + " extends, and 'Named' is read from a class file, so the types it names have to be"
-              + " on the compile classpath too. Add the dependency that has 'com.external.Gone' to"
-              + " the compile classpath, or leave 'Between', which extends 'Named', off"
+          "@ImportOptics: 'OrderOpticsSpec' inherits through 'Between' from 'Named', which names"
+              + " 'com.external.Gone', a type this compilation cannot find. A spec has the optics of"
+              + " each interface it extends, and 'Named' is read from a class file, so the types it"
+              + " names have to be on the compile classpath too. Add the dependency that has"
+              + " 'com.external.Gone' to the compile classpath, or leave 'Between' off"
               + " 'OrderOpticsSpec'.");
+    }
+
+    @Test
+    @DisplayName("a default optic naming a missing type is refused for its body")
+    void aDefaultIsNotAskedForItsTypes(@TempDir Path tmp) throws IOException {
+      var spec =
+          app(
+              "OrderOpticsSpec",
+              """
+              @ImportOptics
+              interface OrderOpticsSpec extends OpticsSpec<Order>, Named<Order> {}
+              """);
+
+      var compilation =
+          compileWithoutGone(
+              tmp,
+              """
+              interface Named<S> {
+                  default Lens<S, Gone> gone() { return null; }
+              }
+              """,
+              spec);
+
+      assertRefused(
+          compilation,
+          spec,
+          "interface OrderOpticsSpec",
+          "'OrderOpticsSpec' inherits the optic method 'gone' from 'Named', where it is a default"
+              + " method.");
+    }
+
+    @Test
+    @DisplayName("an optic with a namesake that takes an argument, or in an unrelated one, is read")
+    void aNamesakeReplacesNothing(@TempDir Path tmp) throws IOException {
+      var specs =
+          app(
+              "Specs",
+              """
+              @ImportOptics
+              interface OverloadOpticsSpec extends OpticsSpec<Shape>, Dots<Shape> {
+                  static String dot(String name) { return name; }
+              }
+
+              @ImportOptics
+              interface UnrelatedOpticsSpec
+                  extends OpticsSpec<Shape>, OtherDots<Shape>, Dots<Shape> {}
+              """);
+
+      var compilation =
+          compileWithoutGone(
+              tmp,
+              """
+              interface Dots<S> {
+                  @InstanceOf(Gone.class)
+                  Prism<S, Shape> dot();
+              }
+
+              interface OtherDots<S> {
+                  @InstanceOf(Shape.Dot.class)
+                  Prism<S, Shape> dot();
+              }
+              """,
+              specs);
+
+      assertThat(compilation).failed();
+      assertThat(compilation)
+          .hadErrorContaining("'OverloadOpticsSpec' extends 'Dots', which names");
+      assertThat(compilation)
+          .hadErrorContaining("'UnrelatedOpticsSpec' extends 'Dots', which names");
+      assertThat(compilation).hadErrorCount(2);
     }
   }
 
@@ -944,14 +1014,19 @@ class SpecMixinTest {
               interface Base<S> extends OpticsSpec<S> {}
 
               @ImportOptics
-              interface OpenOpticsSpec<T> extends Base<T> {}
+              interface OpenOpticsSpec<T extends Order> extends Base<T> {}
               """);
+      var compilation = compile(ORDER, specs);
 
       assertRefused(
-          compile(ORDER, specs),
+          compilation,
           specs,
           "interface OpenOpticsSpec",
           "@ImportOptics: 'OpenOpticsSpec' inherits OpticsSpec<T>, which is a type variable.");
+      assertThat(compilation)
+          .hadErrorContaining(
+              "Name the type the optics are for as the type argument where 'OpenOpticsSpec' extends"
+                  + " 'Base'.");
     }
 
     @Test
@@ -1315,6 +1390,33 @@ class SpecMixinTest {
                   + " 'org.higherkindedj.optics.Lens<com.external.Order, java.util.Date>' and"
                   + " 'org.higherkindedj.optics.Lens<com.external.Order, java.sql.Date>'.");
     }
+
+    @Test
+    @DisplayName("two mix-ins of one simple name are told apart by what holds them")
+    void conflictingMixinsOfOneNameAreWrittenInFull() {
+      var specs =
+          app(
+              "Specs",
+              IDENTIFIED
+                  + """
+
+                  interface Other {
+                      interface Identified<S> {
+                          @Wither("withKey")
+                          Lens<S, Long> id();
+                      }
+                  }
+
+                  @ImportOptics
+                  interface OrderOpticsSpec
+                      extends OpticsSpec<Order>, Identified<Order>, Other.Identified<Order> {}
+                  """);
+
+      assertThat(compile(ORDER, specs))
+          .hadErrorContaining(
+              "from 'com.myapp.Identified' and 'com.myapp.Other.Identified', which declare it"
+                  + " differently.");
+    }
   }
 
   @Nested
@@ -1562,6 +1664,15 @@ class SpecMixinTest {
               @ImportOptics
               interface TypedOpticsSpec extends OpticsSpec<Order>, Typed<Order> {}
 
+              interface TwiceHinted<S> {
+                  @Wither("withId")
+                  @InstanceOf(Order.class)
+                  Setter<S, Long> id();
+              }
+
+              @ImportOptics
+              interface TwiceOpticsSpec extends OpticsSpec<Order>, TwiceHinted<Order> {}
+
               @ImportOptics
               interface LensOpticsSpec extends OpticsSpec<Order>, HasId<Lens<Order, Long>> {}
               """);
@@ -1571,20 +1682,32 @@ class SpecMixinTest {
       assertThat(compilation).failed();
       assertThat(compilation)
           .hadErrorContaining(
-              "@ImportOptics: 'PlainOpticsSpec' inherits the optic method 'id' from 'HasId', where"
-                  + " @Wither marks a method that is no optic. An optic method returns a Lens, Prism, Traversal,"
-                  + " Affine, Iso, Getter or Fold, and has no parameters or type parameters of its"
-                  + " own. This one returns 'Long'. Declare the optic in 'HasId', or remove @Wither"
-                  + " from the method.")
+              "@ImportOptics: 'PlainOpticsSpec' inherits the optic method 'id' from 'HasId', which"
+                  + " is no optic though it carries @Wither. An optic method returns a Lens, Prism,"
+                  + " Traversal, Affine, Iso, Getter or Fold, and has no parameters or type"
+                  + " parameters of its own. This one returns 'Long'. Name an optic as its return"
+                  + " type where 'PlainOpticsSpec' extends 'HasId', or remove @Wither from the"
+                  + " method.")
           .inFile(specs)
           .onLineContaining("interface PlainOpticsSpec");
       assertThat(compilation).hadErrorContaining("'RawOpticsSpec' extends 'HasId' raw.");
-      assertThat(compilation).hadErrorContaining("This one returns 'Setter<Order, Long>'.");
+      assertThat(compilation)
+          .hadErrorContaining(
+              "This one returns 'Setter<Order, Long>'. Name an optic as its return type in"
+                  + " 'Settable', or remove @Wither from the method.");
       assertThat(compilation)
           .hadErrorContaining("'KeyedOpticsSpec' inherits the optic method 'at' from 'Keyed'");
       assertThat(compilation)
+          .hadErrorContaining(
+              "This one has some. Remove them in 'Keyed', or remove @Wither from the method.");
+      assertThat(compilation)
           .hadErrorContaining("'TypedOpticsSpec' inherits the optic method 'any' from 'Typed'");
-      assertThat(compilation).hadErrorCount(5);
+      assertThat(compilation)
+          .hadErrorContaining(
+              "This one has some. Remove them in 'Typed', or remove @Wither from the method.");
+      assertThat(compilation)
+          .hadErrorContaining("which is no optic though it carries @Wither and @InstanceOf.");
+      assertThat(compilation).hadErrorCount(6);
     }
 
     @Test
@@ -1594,18 +1717,9 @@ class SpecMixinTest {
           app(
               "Specs",
               """
-              interface Shape {}
-
-              record Dot(long id) implements Shape {}
-
               interface Keyed<S, K> {
                   @Wither("withKey")
                   Lens<S, K> key();
-              }
-
-              interface Dots<S> {
-                  @InstanceOf(Dot.class)
-                  Prism<S, Shape> dot();
               }
 
               record Key(long id) {}
@@ -1621,8 +1735,6 @@ class SpecMixinTest {
 
                   @ImportOptics(targetPackage = "com.other")
                   interface HolderOpticsSpec extends OpticsSpec<Holder>, Keyed<Holder, Key> {}
-
-                  interface Seen extends Shape {}
               }
               """);
       var open =
@@ -1632,7 +1744,9 @@ class SpecMixinTest {
               package com.open;
 
               import org.higherkindedj.optics.Prism;
+              import org.higherkindedj.optics.annotations.ImportOptics;
               import org.higherkindedj.optics.annotations.InstanceOf;
+              import org.higherkindedj.optics.annotations.OpticsSpec;
 
               public interface Open {
                   interface Figure {}
@@ -1640,6 +1754,12 @@ class SpecMixinTest {
                   interface Figures<S> {
                       @InstanceOf(Hidden.class)
                       Prism<S, Figure> hidden();
+                  }
+
+                  @ImportOptics(targetPackage = "com.other")
+                  interface OwnOpticsSpec extends OpticsSpec<Figure> {
+                      @InstanceOf(Hidden.class)
+                      Prism<Figure, Figure> own();
                   }
               }
 
@@ -1670,7 +1790,12 @@ class SpecMixinTest {
                   + " 'com.myapp'.")
           .inFile(figures)
           .onLineContaining("interface FigureOpticsSpec");
-      assertThat(compilation).hadErrorCount(2);
+      assertThat(compilation)
+          .hadErrorContaining(
+              "optic 'own' names 'Hidden', which cannot be reached from 'com.other'.")
+          .inFile(open)
+          .onLineContaining("interface OwnOpticsSpec");
+      assertThat(compilation).hadErrorCount(3);
     }
 
     @Test
@@ -1692,9 +1817,10 @@ class SpecMixinTest {
           "interface OrderOpticsSpec",
           "@ImportOptics: 'OrderOpticsSpec' inherits the optic method 'id' from 'Identified' for"
               + " 'Customer', not for its source type 'Order'. Every optic a spec generates is over"
-              + " the source type its OpticsSpec<S> names, so 'Lens<Customer, Long> id()' is not"
-              + " one it can generate. Extend 'Identified' with the type arguments that make its"
-              + " source type 'Order', or leave 'Identified' off 'OrderOpticsSpec'.");
+              + " the source type its OpticsSpec<S> names, so this one would read a value it was not"
+              + " declared for. Name the type arguments that make its source type 'Order' where"
+              + " 'OrderOpticsSpec' extends 'Identified', or leave 'Identified' off"
+              + " 'OrderOpticsSpec'.");
     }
 
     @Test
@@ -1732,6 +1858,17 @@ class SpecMixinTest {
 
                   interface Customers extends Identified<Customer> {}
 
+                  interface MoreCustomers extends Customers {}
+
+                  interface Passing<S> extends Identified<S> {}
+
+                  interface Valued<S, A> {
+                      @Wither("withId")
+                      Lens<S, A> id();
+                  }
+
+                  interface CustomerValued<A> extends Valued<Customer, A> {}
+
                   interface Focused<A> {
                       @Wither("withId")
                       Lens<Customer, A> first();
@@ -1754,6 +1891,19 @@ class SpecMixinTest {
                   interface BetweenOpticsSpec extends OpticsSpec<Order>, Customers {}
 
                   @ImportOptics
+                  interface BeyondOpticsSpec extends OpticsSpec<Order>, MoreCustomers {}
+
+                  @ImportOptics
+                  interface PassingOpticsSpec extends OpticsSpec<Order>, Passing<Customer> {}
+
+                  @ImportOptics
+                  interface ValuedOpticsSpec extends OpticsSpec<Order>, CustomerValued<Long> {}
+
+                  @ImportOptics
+                  interface TwoWaysOpticsSpec
+                      extends OpticsSpec<Order>, Passing<Customer>, Customers {}
+
+                  @ImportOptics
                   interface FocusedOpticsSpec extends OpticsSpec<Order>, Focused<Long> {}
 
                   @ImportOptics
@@ -1768,9 +1918,22 @@ class SpecMixinTest {
       assertThat(compilation).failed();
       assertThat(compilation)
           .hadErrorContaining(
-              "Have 'Customers', which 'BetweenOpticsSpec' inherits 'Identified' through, extend it"
-                  + " with the type arguments that make its source type 'Order', or leave"
-                  + " 'Customers' off 'BetweenOpticsSpec'.");
+              "Name the type arguments that make its source type 'Order' where 'Customers' extends"
+                  + " 'Identified', or leave 'Customers' off 'BetweenOpticsSpec'.");
+      assertThat(compilation)
+          .hadErrorContaining(
+              "where 'Customers' extends 'Identified', or leave 'MoreCustomers' off"
+                  + " 'BeyondOpticsSpec'.");
+      // An interface that passes its own type parameter on is right: the spec's clause is not.
+      assertThat(compilation)
+          .hadErrorContaining(
+              "where 'PassingOpticsSpec' extends 'Passing', or leave 'Passing' off"
+                  + " 'PassingOpticsSpec'.");
+      // Nor does passing another one on make the spec's clause the one that names the source.
+      assertThat(compilation).hadErrorContaining("where 'CustomerValued' extends 'Valued',");
+      // Leaving off one of two interfaces that bring the optic in would leave it inherited.
+      assertThat(compilation)
+          .hadErrorContaining("or leave 'Passing' and 'Customers' off 'TwoWaysOpticsSpec'.");
       // No type argument changes a source type the mix-in fixes, or a wildcard into a type.
       assertThat(compilation)
           .hadErrorContaining("the optic method 'first' from 'Focused' for 'Customer'");
@@ -1779,8 +1942,32 @@ class SpecMixinTest {
       assertThat(compilation)
           .hadErrorContaining("Give 'Focused' a type parameter for the source type");
       assertThat(compilation).hadErrorContaining("Give 'Any' a type parameter for the source type");
-      assertThat(compilation).hadErrorContaining("Extend 'HasId' with the type arguments");
-      assertThat(compilation).hadErrorCount(5);
+      assertThat(compilation).hadErrorContaining("where 'WholeOpticsSpec' extends 'HasId',");
+      assertThat(compilation).hadErrorCount(9);
+    }
+
+    @Test
+    @DisplayName("another source type of the same simple name, written in full")
+    void anotherSourceOfTheSameName() {
+      var elsewhere =
+          JavaFileObjects.forSourceString(
+              "com.elsewhere.Order", "package com.elsewhere;\n\npublic record Order(long id) {}\n");
+      var specs =
+          app(
+              "Specs",
+              IDENTIFIED
+                  + """
+
+                  @ImportOptics
+                  interface OrderOpticsSpec
+                      extends OpticsSpec<Order>, Identified<com.elsewhere.Order> {}
+                  """);
+
+      assertRefused(
+          compile(ORDER, elsewhere, specs),
+          specs,
+          "interface OrderOpticsSpec",
+          "for 'com.elsewhere.Order', not for its source type 'com.external.Order'.");
     }
 
     @Test
@@ -1820,6 +2007,15 @@ class SpecMixinTest {
                   @ImportOptics
                   @SuppressWarnings("rawtypes")
                   interface RawTwiceOpticsSpec extends OpticsSpec<Order>, RawTwice {}
+
+                  interface TwoOptics<S> extends Identified<S> {
+                      @Wither("withTotal")
+                      Lens<S, BigDecimal> total();
+                  }
+
+                  @ImportOptics
+                  @SuppressWarnings("rawtypes")
+                  interface RawTwoOpticsSpec extends OpticsSpec<Order>, TwoOptics {}
                   """);
 
       var compilation = compile(ORDER, specs);
@@ -1841,7 +2037,9 @@ class SpecMixinTest {
       // The first raw clause is the one to correct: it erases what lies beyond it.
       assertThat(compilation).hadErrorContaining("'RawBeyondOpticsSpec' extends 'Beyond' raw.");
       assertThat(compilation).hadErrorContaining("'RawTwiceOpticsSpec' extends 'RawTwice' raw.");
-      assertThat(compilation).hadErrorCount(5);
+      // One clause is reported once, however many optics it erases.
+      assertThat(compilation).hadErrorContaining("'RawTwoOpticsSpec' extends 'TwoOptics' raw.");
+      assertThat(compilation).hadErrorCount(6);
     }
 
     @Test
@@ -1888,16 +2086,35 @@ class SpecMixinTest {
                   Lens id();
               }
 
+              interface HasId<L> {
+                  @Wither("withId")
+                  L id();
+              }
+
               @ImportOptics
               interface OrderOpticsSpec extends OpticsSpec<Order>, RawId {}
+
+              @ImportOptics
+              @SuppressWarnings("rawtypes")
+              interface WholeOpticsSpec extends OpticsSpec<Order>, HasId<Lens> {}
               """);
 
-      assertRefused(
-          compile(ORDER, specs),
-          specs,
-          "interface OrderOpticsSpec",
-          "@ImportOptics: 'OrderOpticsSpec' inherits the optic method 'id' from 'RawId'. Cannot determine"
-              + " focus type for method 'id'.");
+      var compilation = compile(ORDER, specs);
+
+      assertThat(compilation).failed();
+      assertThat(compilation)
+          .hadErrorContaining(
+              "@ImportOptics: 'OrderOpticsSpec' inherits the optic method 'id' from 'RawId', which"
+                  + " returns a raw 'Lens'. An optic is generated from the source and focus types"
+                  + " its method names, and a raw type names neither. Write 'Lens' with both its"
+                  + " type arguments in 'RawId', or declare 'id()' on 'OrderOpticsSpec' with them,"
+                  + " which replaces the one it inherits.")
+          .inFile(specs)
+          .onLineContaining("interface OrderOpticsSpec");
+      assertThat(compilation)
+          .hadErrorContaining(
+              "Write 'Lens' with both its type arguments where 'WholeOpticsSpec' extends 'HasId',");
+      assertThat(compilation).hadErrorCount(2);
     }
   }
 

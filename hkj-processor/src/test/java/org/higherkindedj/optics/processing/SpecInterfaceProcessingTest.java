@@ -3152,7 +3152,11 @@ class SpecInterfaceProcessingTest {
                   + " for, in place of the class.");
       // A type variable names no source type to offer either.
       assertThat(compilation)
-          .hadErrorContaining("'OpenOptics' implements OpticsSpec but is not an interface.");
+          .hadErrorContaining(
+              "'OpenOptics' implements OpticsSpec but is not an interface. A spec is an interface:"
+                  + " its abstract methods are the optics to generate, and the generated class"
+                  + " stands in for it rather than extending it. Declare it as an interface"
+                  + " extending OpticsSpec<S>, naming the type its optics are for,");
       assertThat(compilation).hadErrorCount(6);
     }
   }

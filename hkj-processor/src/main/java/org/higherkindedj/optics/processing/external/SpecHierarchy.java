@@ -10,6 +10,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Predicate;
+import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
@@ -97,16 +98,19 @@ public final class SpecHierarchy {
   }
 
   /**
-   * The interface a type's own {@code extends} clause names on the shortest way to one it inherits:
-   * the inherited interface itself, or the one that brings it in. Read off the declarations, as the
+   * The interfaces a type's own {@code extends} clause names that lead to one it inherits: the
+   * inherited interface itself, and each that extends it in turn. Read off the declarations, as the
    * class description says.
    *
    * @param type the type whose clause is wanted
    * @param inherited one of its {@link #superInterfaces}
-   * @return the interface the clause names (non-null)
+   * @return the interfaces the clause names, in its order (non-null)
    */
-  public static TypeElement extendedToReach(TypeElement type, TypeElement inherited) {
-    return waysTo(type, inherited).findFirst().orElseThrow().getFirst().named();
+  public static List<TypeElement> extendedToReach(TypeElement type, TypeElement inherited) {
+    return clausesOf(new Reached(type, List.of())).stream()
+        .map(Reached::type)
+        .filter(named -> named.equals(inherited) || superInterfaces(named).contains(inherited))
+        .toList();
   }
 
   /**
@@ -146,12 +150,38 @@ public final class SpecHierarchy {
     return clauseTo(spec, inherited, written -> ProcessorUtils.firstRawIn(written) != null);
   }
 
+  /**
+   * The clause that decides what a type an inherited interface declares is on a spec. Following the
+   * type parameters it names from that interface towards the spec, it is the first clause whose
+   * arguments for them name no type parameter in turn, or the spec's own, whose type parameters
+   * nothing binds. {@code Lens<S, Long>} on an {@code Identified<S>} is decided where {@code
+   * Customers} extends {@code Identified<Customer>}, and by the spec where a {@code Between<S>}
+   * passes its own {@code S} on.
+   *
+   * @param spec the spec interface, whose every super-interface resolves
+   * @param inherited an interface it inherits, reached through no raw clause
+   * @param declared a type that interface declares, naming one of its type parameters
+   * @return the clause, with the interface that writes it (non-null)
+   */
+  static ExtendsClause clauseDeciding(
+      TypeElement spec, TypeElement inherited, TypeMirror declared) {
+    List<Clause> way = waysTo(spec, inherited).findFirst().orElseThrow();
+    List<? extends TypeMirror> read = List.of(declared);
+    for (Clause clause : way.reversed()) {
+      read = clause.argumentsFor(read);
+      if (read.stream().noneMatch(ProcessorUtils::namesTypeVariable)) {
+        return clause.ends();
+      }
+    }
+    return way.getFirst().ends();
+  }
+
   private static Optional<ExtendsClause> clauseTo(
       TypeElement spec, TypeElement inherited, Predicate<DeclaredType> wanted) {
     return waysTo(spec, inherited)
         .flatMap(List::stream)
         .filter(clause -> wanted.test(clause.written()))
-        .map(clause -> new ExtendsClause(clause.extender(), clause.named()))
+        .map(Clause::ends)
         .findFirst();
   }
 
@@ -175,6 +205,25 @@ public final class SpecHierarchy {
 
     TypeElement named() {
       return (TypeElement) written.asElement();
+    }
+
+    ExtendsClause ends() {
+      return new ExtendsClause(extender, named());
+    }
+
+    /** The clause's arguments for the type parameters of the interface it names that types name. */
+    List<? extends TypeMirror> argumentsFor(List<? extends TypeMirror> types) {
+      List<? extends TypeMirror> arguments = written.getTypeArguments();
+      return IntStream.range(0, arguments.size())
+          .filter(
+              index ->
+                  types.stream()
+                      .anyMatch(
+                          type ->
+                              ProcessorUtils.mentions(
+                                  type, named().getTypeParameters().get(index))))
+          .mapToObj(arguments::get)
+          .toList();
     }
   }
 
