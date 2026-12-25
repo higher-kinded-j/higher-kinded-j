@@ -5,7 +5,7 @@
 - When to use fixed, exponential, linear, or jittered delays
 - How to filter retries by exception type
 - How a failure such as a server's `Retry-After` can choose the wait before the next attempt
-- How to monitor retry attempts with `RetryEvent`
+- How to monitor retry attempts with `RetryEvent`, and every policy's with a `RetryObserver`
 - How retry integrates with `VTask` and every Path carrier (`IOPath`, `VTaskPath`, `VResultPath`, and the eager `EitherPath`)
 - Why a business `Left` is never retried, and how to opt selected transient errors into retry
 ~~~
@@ -319,7 +319,7 @@ sealed interface OrderError {
 }
 ```
 
-A policy given `delayFrom(RetryAfterHint::read)` then reads such a `Left` on the plain typed `withRetry`, as it reads a failure. The `Left` reaches the policy's hint as an internal exception that implements `RetryAfterHint`, so a hint of your own should test with `instanceof` rather than cast:
+A policy given `delayFrom(RetryAfterHint::read)` then reads such a `Left` on the plain typed `withRetry`, as it reads a failure. The `Left` reaches the policy's hint as an exception that implements `RetryAfterHint` and `RetrySignal`, so a hint of your own should test with `instanceof` rather than cast:
 
 <!-- verify -->
 ```java
@@ -384,6 +384,34 @@ RetryPolicy monitored = RetryPolicy.exponentialBackoff(5, Duration.ofSeconds(1))
 | `timestamp()` | `Instant` | When this event occurred |
 | `delaySource()` | `DelaySource` | `BACKOFF` when the schedule set the wait, `HINT` when the failure's hint did |
 
+A selected `Left` reaches the listener as an exception that implements `RetrySignal`, whose `selected()` gives the typed error.
+
+### Watching Every Retry {#watching-every-retry}
+
+A listener belongs to one policy, and nobody tells it that the attempts ran out. For metrics, register a `RetryObserver` once at start-up. It sees the retries of every policy in the JVM:
+
+<!-- verify -->
+```java
+Retry.Observation observation = Retry.observe(new RetryObserver() {
+    @Override
+    public void onRetry(RetryEvent event) {
+        metrics.incrementRetryCount(event.attemptNumber());
+    }
+
+    @Override
+    public void onExhausted(int attempts, Throwable lastException) {
+        log.error("Gave up after {} attempts: {}", attempts, lastException.getMessage());
+    }
+});
+
+// At shutdown
+observation.close();
+```
+
+`onExhausted` runs when the last attempt fails in a way the policy retries, even when the caller then gets a `Left` or a fallback. A retry stopped with attempts left, by an interrupt or an open circuit, does not count. An open circuit's rejection on the last attempt does. An exception an observer throws is dropped, so it does not change the retry. But an `InterruptedException`, thrown or among the causes, stops the retry with the interrupt status set, and an `Error` reaches the retry's caller. An observer must not itself retry through the library, or it is told of its own retries.
+
+With Spring Boot Actuator on the classpath, the starter registers one for you, and [counts retries in Micrometer](../spring/spring_boot_integration.md#monitoring-with-spring-boot-actuator).
+
 ---
 
 ## Composing Retry with Other Patterns
@@ -423,6 +451,7 @@ VTask<Data> robust = Retry.retryTask(
 | Custom predicate | `.retryIf(ex -> ...)` |
 | Let the failure choose the wait | `.delayFrom(RetryAfterHint::read)` |
 | Monitor retries | `.onRetry(event -> ...)` |
+| Watch every policy's retries | `Retry.observe(observer)` |
 | Apply to VTask | `Retry.retryTask(task, policy)` |
 | Apply to IOPath / VTaskPath / VResultPath | `path.withRetry(policy)` |
 | Wrap an eager EitherPath step | `EitherPath.withRetry(() -> step(), policy)` |

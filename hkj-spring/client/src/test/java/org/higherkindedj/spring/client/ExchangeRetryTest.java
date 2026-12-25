@@ -18,6 +18,7 @@ import org.higherkindedj.hkt.resilience.RetryAfterHint;
 import org.higherkindedj.hkt.resilience.RetryEvent;
 import org.higherkindedj.hkt.resilience.RetryExhaustedException;
 import org.higherkindedj.hkt.resilience.RetryPolicy;
+import org.higherkindedj.hkt.resilience.RetrySignal;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -190,7 +191,10 @@ class ExchangeRetryTest {
                 assertThat(event.nextDelay()).isEqualTo(Duration.ofMillis(1));
                 assertThat(event.lastException())
                     .hasMessage("error response selected for retry: 503 SERVICE_UNAVAILABLE")
-                    .hasCause(unavailable);
+                    .hasCause(unavailable)
+                    .isInstanceOfSatisfying(
+                        RetrySignal.class,
+                        signal -> assertThat(signal.selected()).isSameAs(unavailable));
                 assertThat(RetryAfterHint.read(event.lastException()))
                     .contains(Duration.ofSeconds(30));
               });

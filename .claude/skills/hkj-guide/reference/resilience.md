@@ -147,7 +147,7 @@ should stop at the circuit names what it retries with `retryOn`.
 
 A policy given `delayFrom(RetryAfterHint::read)` also reads a typed `Left` that implements
 `RetryAfterHint`, on the plain `withRetry(retryOn, policy)`; without `delayFrom`, that retry follows
-the backoff schedule. The `Left` reaches the hint as an internal exception, so a custom hint tests
+the backoff schedule. The `Left` reaches the hint as an exception that implements `RetrySignal`, so a custom hint tests
 with `instanceof`, never casts.
 
 <!-- verify -->
@@ -156,6 +156,10 @@ RetryPolicy hinted = RetryPolicy.exponentialBackoffWithJitter(3, Duration.ofMill
     .delayFrom(RetryAfterHint::read)          // CircuitOpenException, ResponseErrorDecodeException, ...
     .withMaxDelay(Duration.ofMinutes(1));   // never longer, whatever the server asks
 ```
+
+For metrics over every policy, register one `RetryObserver` with `Retry.observe(observer)`: it sees
+each retry and each time the attempts run out, and closing the returned `Observation` stops it. The
+Spring Boot starter does this when Actuator is on the classpath, as `hkj.retry.retries` and `hkj.retry.exhausted`.
 
 Builder for full control:
 <!-- verify -->
