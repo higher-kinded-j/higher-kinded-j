@@ -51,12 +51,13 @@ import javax.tools.Diagnostic;
  * searched for here: the processor holds it where it would refuse it, and refuses it in the last
  * round.
  *
- * <p>Nothing is written in the last round. There a client still waiting is reported with what never
- * resolved, and refused for each such type a class file names too, unless an error ended the rounds
- * early: javac makes the round after one with an error the last, and then the client is not
- * generated for that error, which javac reports. hkj-processor's mapping specs stay silent in the
- * last round instead, unless one waits for another spec's Impl; this processor reports, as it takes
- * an element it cannot place as source (see {@link ClassFiles#readFrom}).
+ * <p>Nothing is written in the last round. There a client still waiting for a type source names is
+ * reported with what never resolved, and refused for each type a class file names that never
+ * resolved either, unless an error ended the rounds early: javac makes the round after one with an
+ * error the last, and then the client is not generated for that error, which javac reports.
+ * hkj-processor's mapping specs stay silent in the last round instead, unless one waits for another
+ * spec's Impl; this processor reports, as it takes an element it cannot place as source (see {@link
+ * ClassFiles#readFrom}).
  */
 final class WaitingClients {
 

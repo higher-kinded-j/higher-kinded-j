@@ -214,10 +214,11 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
    * Processes each client this round can: one whose annotations, interfaces or signatures name in
    * source a type javac could not resolve waits for the round that brings it, as {@link
    * WaitingClients} says, and one refused only for such a type a class file names waits too, as
-   * {@link Restating.Refuse} says. Nothing is written in the last round, where a client still
-   * waiting is reported for the types source names that no round brought, and refused for those a
-   * class file names. A client javac hides, or one that reads more than the name of a type javac
-   * hides, is refused with the cause, as {@link HiddenTypes} says.
+   * {@link Restating.Refuse} says. Nothing is written in the last round. Where the rounds ran out,
+   * a client still waiting is reported for the types source names that no round brought, and
+   * refused for those a class file names. Where an error ended them, only a client waiting for no
+   * type source names is refused so. A client javac hides, or one that reads more than the name of
+   * a type javac hides, is refused with the cause, as {@link HiddenTypes} says.
    */
   @Override
   public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
@@ -228,8 +229,8 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
     }
     List<TypeElement> waited = waiting.resume(processingEnv);
     if (roundEnv.processingOver()) {
-      // After an error too, for a client held only for a type a class file names: javac says
-      // nothing of one.
+      // After an error too, for a client that waits for no type source names: javac says nothing of
+      // one only a class file names.
       waited.forEach(client -> settle(client, roundEnv));
       if (!roundEnv.errorRaised()) {
         WaitingClients.reportStillWaiting(waited, processingEnv, hidden);

@@ -618,7 +618,7 @@ class HkjHttpClientProcessorHiddenTypesTest {
         "extends BaseApi { @GetExchange EitherPath<UserError, LaterDto> other(); }";
 
     @Test
-    @DisplayName("is refused as missing, and reported, where the client names it too")
+    @DisplayName("is refused as missing, and reported as unresolved, where the client names it too")
     void theClientNamesItToo() throws IOException {
       Rebuilding.Run run = noLongerWritten(List.of(client(NAMES_IT_TOO)));
 
