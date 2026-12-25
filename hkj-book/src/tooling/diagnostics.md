@@ -30,7 +30,7 @@ mvn hkj:diagnostics
 
 ## Reading the Output
 
-With default configuration, the task prints:
+With default configuration, the Gradle task prints:
 
 ```
 HKJ Configuration:
@@ -44,12 +44,16 @@ HKJ Configuration:
   Dependencies added:
     implementation:          io.github.higher-kinded-j:hkj-core:0.7.0
     annotationProcessor:     io.github.higher-kinded-j:hkj-processor-plugins:0.7.0
+    testAnnotationProcessor: io.github.higher-kinded-j:hkj-processor-plugins:0.7.0
     annotationProcessor:     io.github.higher-kinded-j:hkj-checker:0.7.0
+    testAnnotationProcessor: io.github.higher-kinded-j:hkj-checker:0.7.0
   Compiler args added:
     -parameters
     -implicit:class (where a task sets no -implicit policy)
     -Xplugin:HKJChecker
 ```
+
+The Maven goal prints the same settings under "Dependencies found" and "Compiler args configured". It has no `-implicit:class` line, because only the Gradle plugin adds that flag.
 
 ### Sections Explained
 
