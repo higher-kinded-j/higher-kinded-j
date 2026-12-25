@@ -445,9 +445,6 @@ public class HKJPlugin implements Plugin<Project> {
     for (String configuration : processorConfigurations) {
       width = Math.max(width, configuration.length() + 1);
     }
-    if (testAssertions) {
-      width = Math.max(width, "testImplementation:".length());
-    }
 
     List<String> depsAdded = new ArrayList<>();
     depsAdded.add(padLabel("implementation:", width) + GROUP_ID + ":hkj-core:" + version);
