@@ -345,7 +345,7 @@ interface CartonOpticsSpec extends OpticsSpec<Carton<String>> {
 
 ---
 
-## Sharing Optics Between Specs
+## Sharing Optics Between Specs {#sharing-optics-between-specs}
 
 External types often have a property in common. Say a carrier's client library has a `Parcel` and a `Pallet`, each with a `reference()` and a builder. Declare that lens once, on a generic interface of your own:
 
