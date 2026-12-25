@@ -60,7 +60,7 @@ class VTaskMonadTest {
     TypeClassContract.<VTaskKind.Witness, Throwable>monadError(VTaskMonad.class)
         .<Integer>instance(monad)
         .<String>withKind(validKind)
-        .withMonadOperations(validMapper, validFlatMapper, validFunctionKind)
+        .withMonadOperations(validMapper, validFlatMapper, validFunctionKind, VTaskLawFixtures.EQ)
         .withErrorHandling(validHandler, validFallback)
         .verifyOnly(Category.OPERATIONS, Category.VALIDATIONS);
   }

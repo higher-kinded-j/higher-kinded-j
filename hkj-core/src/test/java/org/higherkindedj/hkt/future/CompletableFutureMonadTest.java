@@ -116,7 +116,7 @@ class CompletableFutureMonadTest {
             CompletableFutureMonad.class)
         .<Integer>instance(futureMonad)
         .<String>withKind(validKind)
-        .withMonadOperations(validMapper, validFlatMapper, validFunctionKind)
+        .withMonadOperations(validMapper, validFlatMapper, validFunctionKind, FutureLawFixtures.EQ)
         .withErrorHandling(validHandler, validFallback)
         .verifyOnly(Category.OPERATIONS, Category.VALIDATIONS);
   }

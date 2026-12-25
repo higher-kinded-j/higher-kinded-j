@@ -30,7 +30,7 @@ mvn hkj:diagnostics
 
 ## Reading the Output
 
-With default configuration, the task prints:
+With default configuration, the Gradle task prints:
 
 ```
 HKJ Configuration:
@@ -38,18 +38,23 @@ HKJ Configuration:
   Preview features:   disabled
   Scope engine:       built in (the default)
   Spring integration: disabled
+  Test assertions:    disabled
   HKJ skills:         disabled
   Compile-time checks:
     Path type mismatch: enabled
   Dependencies added:
     implementation:          io.github.higher-kinded-j:hkj-core:0.7.0
     annotationProcessor:     io.github.higher-kinded-j:hkj-processor-plugins:0.7.0
+    testAnnotationProcessor: io.github.higher-kinded-j:hkj-processor-plugins:0.7.0
     annotationProcessor:     io.github.higher-kinded-j:hkj-checker:0.7.0
+    testAnnotationProcessor: io.github.higher-kinded-j:hkj-checker:0.7.0
   Compiler args added:
     -parameters
     -implicit:class (where a task sets no -implicit policy)
     -Xplugin:HKJChecker
 ```
+
+The Maven goal prints the same settings under "Dependencies found" and "Compiler args configured". It has no `-implicit:class` line, because only the Gradle plugin adds that flag.
 
 ### Sections Explained
 
@@ -59,6 +64,7 @@ HKJ Configuration:
 | **Preview features** | Whether `preview` is on: `hkj-structured-jdk25` and `--enable-preview` added to the compiler and the tests, and in Gradle to exec and javadoc tasks |
 | **Scope engine** | What runs `Par` and `Scope`: the library's own engine, or `StructuredTaskScope` when the build has `hkj-structured-jdk25`, through `preview` or added by hand. It reads the dependencies the build declares, so it shows neither a module that only another library brings in nor a JVM run with `-Dhkj.scope.engine=virtual` |
 | **Spring integration** | Whether `hkj-spring-boot-starter` and the `@HkjHttpClient` processor are included |
+| **Test assertions** | Whether `testAssertions` is on, so that `hkj-test` is added to `testImplementation` |
 | **Compile-time checks** | Which compile-time checks are active |
 | **Dependencies added** | The exact Maven coordinates added to each configuration |
 | **Compiler args added** | Additional arguments passed to `javac` |

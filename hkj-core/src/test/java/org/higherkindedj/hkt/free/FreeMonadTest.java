@@ -66,7 +66,12 @@ class FreeMonadTest extends FreeTestBase {
         .<Integer>instance(monad)
         .<String>withKind(validKind)
         .withMonadOperations(
-            validKind2, validMapper, validFlatMapper, validFunctionKind, validCombiningFunction)
+            validKind2,
+            validMapper,
+            validFlatMapper,
+            validFunctionKind,
+            validCombiningFunction,
+            FreeLawFixtures.EQ)
         .verifyOnly(Category.OPERATIONS, Category.VALIDATIONS);
   }
 

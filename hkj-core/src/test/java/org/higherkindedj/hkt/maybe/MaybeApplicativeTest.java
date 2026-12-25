@@ -66,6 +66,20 @@ class MaybeApplicativeTest extends MaybeTestBase {
       Kind<MaybeKind.Witness, Function<Integer, String>> v = MAYBE.widen(Maybe.just(i -> "v" + i));
       ApplicativeLaws.assertComposition(applicative, u, v, w, equalityChecker);
     }
+
+    @ParameterizedTest(name = "lazy map2 holds on {0}")
+    @MethodSource("org.higherkindedj.hkt.maybe.MaybeLawFixtures#kinds")
+    void lazyMap2(String label, Kind<MaybeKind.Witness, Integer> fa) {
+      MaybeLawFixtures.kinds()
+          .forEach(
+              fixture -> {
+                @SuppressWarnings("unchecked") // every fixture is a kind of this type
+                Kind<MaybeKind.Witness, Integer> fb =
+                    (Kind<MaybeKind.Witness, Integer>) fixture.get()[1];
+                ApplicativeLaws.assertLazyMap2(
+                    applicative, fa, fb, (a, b) -> a + "," + b, equalityChecker);
+              });
+    }
   }
 
   @Nested

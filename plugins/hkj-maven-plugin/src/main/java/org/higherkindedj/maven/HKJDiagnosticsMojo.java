@@ -44,7 +44,7 @@ public class HKJDiagnosticsMojo extends AbstractHKJMojo {
       }
     }
 
-    List<String> compilerArgs = new ArrayList<>();
+    List<String> compilerArgs = new ArrayList<>(List.of("-parameters"));
     if (config.preview()) {
       compilerArgs.add("--enable-preview");
     }
@@ -89,11 +89,9 @@ public class HKJDiagnosticsMojo extends AbstractHKJMojo {
       }
     }
 
-    if (!compilerArgs.isEmpty()) {
-      sb.append("  Compiler args configured:\n");
-      for (String arg : compilerArgs) {
-        sb.append("    ").append(arg).append("\n");
-      }
+    sb.append("  Compiler args configured:\n");
+    for (String arg : compilerArgs) {
+      sb.append("    ").append(arg).append("\n");
     }
 
     getLog().info(sb.toString().stripTrailing());

@@ -139,7 +139,7 @@ class MaybeTMonadTest
     TypeClassContract.<MaybeTKind.Witness<OptionalKind.Witness>, Unit>monadError(MaybeTMonad.class)
         .<Integer>instance(maybeTMonad)
         .<String>withKind(validKind)
-        .withMonadOperations(validMapper, validFlatMapper, validFunctionKind)
+        .withMonadOperations(validMapper, validFlatMapper, validFunctionKind, equalityChecker)
         .withErrorHandling(validHandler, validFallback)
         .verifyOnly(Category.OPERATIONS, Category.VALIDATIONS, Category.EXCEPTIONS);
   }

@@ -130,7 +130,7 @@ To use more than one recovery, chain the narrowest first. `recover` gives a succ
   ```
 
 - **`Path.tryOf` takes a `Supplier`**, which may not throw a checked exception. `Try.attempt` takes a call that may.
-- **An `Error` is held by `via` and `then` alone.** `Path.tryOf`, `Try.attempt`, `map`, `zipWith` and `recover` catch an `Exception`, so an `Error`, such as a `StackOverflowError`, is thrown out of them as the chain is built. One thrown inside the function given to `via` or `then` becomes the failure.
+- **No step holds an `Error`.** `Path.tryOf`, `Try.attempt`, `map`, `via`, `then`, `zipWith` and `recover` catch an `Exception`, so an `Error`, such as a `StackOverflowError`, is thrown out of them as the chain is built. `peek` alone hides one: it ignores whatever its function throws.
 - **The failure is whatever exception was thrown.** Nothing narrows the exception to a type, so a caller that must tell failures apart tests the exception's class, as `recoverWith` does under [Error Handling](#error-handling), or leaves for a typed error with `mapError`.
 
 ~~~admonish tip title="See Also"
