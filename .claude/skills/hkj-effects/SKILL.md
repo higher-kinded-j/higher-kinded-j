@@ -117,17 +117,20 @@ The processor takes the record name and appends `Support` (e.g., `AppEffects` ->
 
 ## Step 3: Write Programs
 
-Programs use the `Bound` instance of each effect, obtained from `{Op}Ops.boundTo(inject, functor)`. Pass `Function.identity()` as the continuation to get the natural result type. The composed witness type has no name in Java, so use `var`:
+Programs use the `Bound` instance of each effect, held by the `BoundSet`. `@ComposeEffects` generates the `BoundSet` record but no factory for it, so build one from the generated `inject` methods, the composed functor and each algebra's `{Op}Ops.boundTo(inject, functor)`. Pass `Function.identity()` as the continuation to get the natural result type. The composed witness type is long to spell, so use `var`:
 
 <!-- verify -->
 ```java
 var functor =
-    EitherFFunctor.of(
-        ConsoleOpFunctor.instance(),
-        EitherFFunctor.of(DbOpFunctor.instance(), LogOpFunctor.instance()));
-
-var console = ConsoleOpOps.boundTo(InjectInstances.injectLeft(), functor);
-var db = DbOpOps.boundTo(InjectInstances.injectRightThen(InjectInstances.injectLeft()), functor);
+    AppEffectsSupport.functor(
+        ConsoleOpFunctor.instance(), DbOpFunctor.instance(), LogOpFunctor.instance());
+var bounds =
+    new AppEffectsSupport.BoundSet(
+        ConsoleOpOps.boundTo(AppEffectsSupport.injectConsole(), functor),
+        DbOpOps.boundTo(AppEffectsSupport.injectDb(), functor),
+        LogOpOps.boundTo(AppEffectsSupport.injectLog(), functor));
+var console = bounds.console();
+var db = bounds.db();
 
 var program =
     console.printLine("Enter name:", Function.identity())

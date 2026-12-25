@@ -52,9 +52,9 @@ final class Nothing<T> implements Maybe<T> {
   }
 
   @Override
-  public T orElseGet(Supplier<? extends T> other) {
-    Validation.function().require(other, "otherSupplier", OR_ELSE_GET);
-    return Objects.requireNonNull(other.get(), "otherSupplier must not return null");
+  public T orElseGet(Supplier<? extends T> otherSupplier) {
+    Validation.function().require(otherSupplier, "otherSupplier", OR_ELSE_GET);
+    return Objects.requireNonNull(otherSupplier.get(), "otherSupplier must not return null");
   }
 
   @Override
@@ -70,7 +70,7 @@ final class Nothing<T> implements Maybe<T> {
   }
 
   @Override
-  public boolean equals(Object obj) {
+  public boolean equals(@Nullable Object obj) {
     return obj instanceof Nothing<?>;
   }
 

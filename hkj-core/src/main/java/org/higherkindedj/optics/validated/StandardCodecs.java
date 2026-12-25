@@ -230,7 +230,7 @@ public final class StandardCodecs {
         @Override
         protected Map<String, Object> computeValue(Class<?> enumType) {
           Map<String, Object> byName = new HashMap<>();
-          for (Object constant : enumType.getEnumConstants()) {
+          for (Object constant : Objects.requireNonNull(enumType.getEnumConstants())) {
             byName.put(((Enum<?>) constant).name(), constant);
           }
           return Map.copyOf(byName);
@@ -292,7 +292,7 @@ public final class StandardCodecs {
   public static ValidatedPrism<String, LocalDate> localDate(DateTimeFormatter formatter) {
     Objects.requireNonNull(formatter, "formatter must not be null");
     String example = formatter.format(SAMPLE_DATE);
-    Function<String, LocalDate> parse = source -> LocalDate.parse(source, formatter);
+    Function<String, @Nullable LocalDate> parse = source -> LocalDate.parse(source, formatter);
     requireParsesOwnSample(formatter, example, parse);
     return codec("not a date (expected e.g. " + example + ")", parse, formatter::format);
   }
@@ -347,7 +347,8 @@ public final class StandardCodecs {
   public static ValidatedPrism<String, OffsetDateTime> offsetDateTime(DateTimeFormatter formatter) {
     Objects.requireNonNull(formatter, "formatter must not be null");
     String example = formatter.format(SAMPLE_DATE_TIME);
-    Function<String, OffsetDateTime> parse = source -> OffsetDateTime.parse(source, formatter);
+    Function<String, @Nullable OffsetDateTime> parse =
+        source -> OffsetDateTime.parse(source, formatter);
     requireParsesOwnSample(formatter, example, parse);
     return codec("not a date-time (expected e.g. " + example + ")", parse, formatter::format);
   }

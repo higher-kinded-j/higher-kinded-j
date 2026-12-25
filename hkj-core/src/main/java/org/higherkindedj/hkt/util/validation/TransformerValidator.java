@@ -9,6 +9,7 @@ import org.higherkindedj.hkt.Functor;
 import org.higherkindedj.hkt.Monad;
 import org.higherkindedj.hkt.TypeArity;
 import org.higherkindedj.hkt.WitnessArity;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Handles domain-specific validations for transformers, witnesses, etc.
@@ -44,7 +45,7 @@ public enum TransformerValidator {
    * </pre>
    */
   public <F extends WitnessArity<TypeArity.Unary>> Monad<F> requireOuterMonad(
-      Monad<F> monad, Class<?> transformerClass, Operation operation) {
+      @Nullable Monad<F> monad, Class<?> transformerClass, Operation operation) {
 
     Objects.requireNonNull(transformerClass, "transformerClass cannot be null");
     Objects.requireNonNull(operation, "operation cannot be null");
@@ -66,7 +67,7 @@ public enum TransformerValidator {
    * @throws NullPointerException if applicative is null
    */
   public <F extends WitnessArity<TypeArity.Unary>> Applicative<F> requireOuterApplicative(
-      Applicative<F> applicative, Class<?> transformerClass, Operation operation) {
+      @Nullable Applicative<F> applicative, Class<?> transformerClass, Operation operation) {
 
     Objects.requireNonNull(transformerClass, "transformerClass cannot be null");
     Objects.requireNonNull(operation, "operation cannot be null");
@@ -89,7 +90,7 @@ public enum TransformerValidator {
    * @throws NullPointerException if functor is null
    */
   public <F extends WitnessArity<TypeArity.Unary>> Functor<F> requireOuterFunctor(
-      Functor<F> functor, Class<?> transformerClass, Operation operation) {
+      @Nullable Functor<F> functor, Class<?> transformerClass, Operation operation) {
 
     Objects.requireNonNull(transformerClass, "transformerClass cannot be null");
     Objects.requireNonNull(operation, "operation cannot be null");
@@ -133,7 +134,7 @@ public enum TransformerValidator {
    * </pre>
    */
   public <T> T requireTransformerComponent(
-      T component, String componentName, Class<?> transformerClass, Operation operation) {
+      @Nullable T component, String componentName, Class<?> transformerClass, Operation operation) {
 
     Objects.requireNonNull(transformerClass, "transformerClass cannot be null");
     Objects.requireNonNull(operation, "operation cannot be null");

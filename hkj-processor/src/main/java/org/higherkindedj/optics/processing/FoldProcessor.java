@@ -5,6 +5,7 @@ package org.higherkindedj.optics.processing;
 import com.google.auto.service.AutoService;
 import com.palantir.javapoet.*;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
 import javax.annotation.processing.AbstractProcessor;
@@ -19,6 +20,7 @@ import javax.lang.model.element.RecordComponentElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.TypeParameterElement;
 import javax.lang.model.type.DeclaredType;
+import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
@@ -26,6 +28,7 @@ import javax.tools.Diagnostic;
 import org.higherkindedj.optics.Fold;
 import org.higherkindedj.optics.annotations.GenerateFolds;
 import org.higherkindedj.optics.processing.internal.GeneratedNames;
+import org.higherkindedj.optics.processing.internal.HiddenTypes;
 import org.higherkindedj.optics.processing.internal.NestedOptic;
 import org.higherkindedj.optics.processing.internal.NestedTypeNames;
 import org.higherkindedj.optics.processing.internal.Reachability;
@@ -40,6 +43,11 @@ public class FoldProcessor extends AbstractProcessor {
       ClassName.get("org.higherkindedj.optics.annotations", "Generated");
   private static final ClassName MONOID = ClassName.get("org.higherkindedj.hkt", "Monoid");
   private static final ClassName FUNCTION = ClassName.get("java.util.function", "Function");
+
+  /**
+   * The method a fold of a type javac hides passes its value through (see {@link #notIterable}).
+   */
+  private static final String NOT_ITERABLE = "notIterable";
 
   @Override
   public SourceVersion getSupportedSourceVersion() {
@@ -61,13 +69,13 @@ public class FoldProcessor extends AbstractProcessor {
         continue;
       }
       if (round.ready(element)) {
-        generateFoldsFile((TypeElement) element);
+        generateFoldsFile((TypeElement) element, round);
       }
     }
     return true;
   }
 
-  private void generateFoldsFile(TypeElement recordElement) {
+  private void generateFoldsFile(TypeElement recordElement, WaitingOptics.Round round) {
     String recordName = recordElement.getSimpleName().toString();
     String defaultPackage =
         processingEnv.getElementUtils().getPackageOf(recordElement).getQualifiedName().toString();
@@ -92,7 +100,9 @@ public class FoldProcessor extends AbstractProcessor {
             .addOriginatingElement(recordElement)
             .addAnnotation(GENERATED)
             .addJavadoc(
-                "Generated optics for {@link $T}. Do not edit.", ClassName.get(recordElement))
+                "Generated optics for $L. Do not edit.",
+                Reachability.javadocName(
+                    processingEnv.getElementUtils(), recordElement, packageName))
             .addModifiers(Modifier.PUBLIC, Modifier.FINAL)
             .addMethod(MethodSpec.constructorBuilder().addModifiers(Modifier.PRIVATE).build());
 
@@ -101,7 +111,13 @@ public class FoldProcessor extends AbstractProcessor {
 
     final NestedTypeNames names = new NestedTypeNames(foldsClassName);
     for (RecordComponentElement component : components) {
-      createFold(component, recordElement, recordTypeName, names, packageName)
+      createFold(
+              component,
+              recordElement,
+              recordTypeName,
+              names,
+              packageName,
+              round.hiding(component.asType()))
           .addTo(foldsClassBuilder);
     }
 
@@ -146,7 +162,8 @@ public class FoldProcessor extends AbstractProcessor {
       TypeElement recordElement,
       TypeName recordTypeName,
       NestedTypeNames names,
-      String packageName) {
+      String packageName,
+      Optional<TypeElement> hiding) {
 
     String componentName = component.getSimpleName().toString();
     TypeName componentTypeName =
@@ -201,6 +218,15 @@ public class FoldProcessor extends AbstractProcessor {
       // package cannot see (a Grid extends ArrayList<Sku> with Sku private beside it).
       foldMap.addStatement(
           "return monoid.<$T>combineMapped(source.$L(), f)", targetType, componentName);
+    } else if (hiding.isPresent()) {
+      // javac hides whether this type is an Iterable, and the fold must not take one as a single
+      // value, so its own compile, which reads the type as written, is made to refuse one.
+      foldMap
+          .addComment(
+              "javac does not show HKJ whether this type is an Iterable. Where it is one, this does"
+                  + " not compile.")
+          .addComment("$L", HiddenTypes.fix("the fold", hiding.get()))
+          .addStatement("return f.apply($L(source.$L()))", NOT_ITERABLE, componentName);
     } else {
       // For non-Iterable types, just apply function to the single value
       foldMap.addStatement("return f.apply(source.$L())", componentName);
@@ -222,6 +248,9 @@ public class FoldProcessor extends AbstractProcessor {
             .addModifiers(Modifier.PRIVATE, Modifier.STATIC, Modifier.FINAL)
             .addSuperinterface(foldTypeName)
             .addMethod(foldMap.build());
+    if (hiding.isPresent()) {
+      notIterable().forEach(implementation::addMethod);
+    }
 
     MethodSpec.Builder factory =
         MethodSpec.methodBuilder(componentName)
@@ -259,8 +288,34 @@ public class FoldProcessor extends AbstractProcessor {
         factory.addStatement("return new $L$L()", implementationName, typeArguments).build());
   }
 
+  /**
+   * The two overloads a fold of a type javac hides passes its value through. One hands the value
+   * back. The other takes an {@code Iterable}, which javac prefers for one, and returns nothing, so
+   * the call does not compile there.
+   */
+  private static List<MethodSpec> notIterable() {
+    TypeVariableName value = TypeVariableName.get("A");
+    return List.of(
+        MethodSpec.methodBuilder(NOT_ITERABLE)
+            .addModifiers(Modifier.PRIVATE, Modifier.STATIC)
+            .addTypeVariable(value)
+            .returns(value)
+            .addParameter(value, "value")
+            .addStatement("return value")
+            .build(),
+        MethodSpec.methodBuilder(NOT_ITERABLE)
+            .addModifiers(Modifier.PRIVATE, Modifier.STATIC)
+            .addParameter(
+                ParameterizedTypeName.get(
+                    ClassName.get(Iterable.class), WildcardTypeName.subtypeOf(Object.class)),
+                "value")
+            .build());
+  }
+
   private boolean isIterableType(TypeMirror type) {
-    if (!(type instanceof DeclaredType)) {
+    // A kind test, not instanceof: javac's error type for a class not written yet, as another
+    // element's companion is, is a DeclaredType too, and passes for a subtype of anything.
+    if (type.getKind() != TypeKind.DECLARED) {
       return false;
     }
     Types typeUtils = processingEnv.getTypeUtils();

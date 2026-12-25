@@ -5,8 +5,12 @@ package org.higherkindedj.example.book.foundations;
 import java.util.UUID;
 
 // ANCHOR: order_error
-/** Why the order service refused a request. */
-public sealed interface OrderError {
+/**
+ * Why the order service refused a request. {@link CheckoutError} groups the errors that checking
+ * out an order adds.
+ */
+public sealed interface OrderError
+    permits OrderError.NotFound, OrderError.AlreadyShipped, CheckoutError {
 
   /** No order has this id. */
   record NotFound(UUID orderId) implements OrderError {}

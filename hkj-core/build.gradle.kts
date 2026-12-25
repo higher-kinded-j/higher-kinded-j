@@ -30,7 +30,6 @@ dependencies {
   testImplementation(libs.pcollections)
 }
 
-
 tasks.javadoc {
   // Ensure annotation processing runs first so generated classes (Tuple2-12,
   // MonadicSteps2-12, FilterableSteps2-12, *PathSteps2, etc.) are available.

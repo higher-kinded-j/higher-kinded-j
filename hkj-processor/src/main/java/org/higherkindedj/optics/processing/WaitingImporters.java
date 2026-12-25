@@ -53,18 +53,18 @@ import org.higherkindedj.optics.processing.util.ProcessorUtils;
  *       carry.
  * </ul>
  *
- * <p>A missing type named like a class this processor generates for an importer met so far does not
- * count: it is written once that importer is read, so waiting for it would never end. Static
- * members are not read, and only source declarations are asked: a type the compiler cannot place in
- * a source file is taken for a class file, which would wait for a type missing from the classpath
- * that never comes, and a source declaration that never resolves is javac's own error. A class
- * literal is the exception: one an importer read from a class file lists, or sets on a member, that
- * javac could not find waits for the round that brings it, as Gradle's incremental build hands over
- * an importer whose literal another processor writes. javac then hides the type (see {@link
- * HiddenTypes}), and it is read as javac shows it. One the classpath lacks waits to the end, and
- * nothing is imported for it, as javac reports nothing for a class file. A supertype a class file
- * names is another, of a type a spec reads, but only a spec that cannot be read without it waits
- * for it, which {@link ImportOpticsProcessor} asks, as it reads specs.
+ * <p>A missing type named like a class this processor generates for an importer not yet processed
+ * does not count: it is written once that importer is read, so waiting for it would never end.
+ * Static members are not read, and only source declarations are asked: a type the compiler cannot
+ * place in a source file is taken for a class file, which would wait for a type missing from the
+ * classpath that never comes, and a source declaration that never resolves is javac's own error. A
+ * class literal is the exception: one an importer read from a class file lists, or sets on a
+ * member, that javac could not find waits for the round that brings it, as Gradle's incremental
+ * build hands over an importer whose literal another processor writes. javac then hides the type
+ * (see {@link HiddenTypes}), and it is read as javac shows it. One the classpath lacks waits to the
+ * end, and nothing is imported for it, as javac reports nothing for a class file. A supertype a
+ * class file names is another, of a type a spec reads, but only a spec that cannot be read without
+ * it waits for it, which {@link ImportOpticsProcessor} asks, as it reads specs.
  */
 final class WaitingImporters {
 
@@ -81,8 +81,8 @@ final class WaitingImporters {
    *
    * @param elements the element utilities of the compilation
    * @param types the type utilities of the compilation
-   * @param companions the classes the importers met so far generate, by qualified and by simple
-   *     name, as a type that does not resolve yet may be written either way
+   * @param companions the classes the importers not yet processed generate, by qualified and by
+   *     simple name, as a type that does not resolve yet may be written either way
    * @param hidden whether javac hides a type from the processors though a round brought it, which
    *     no later round resolves
    */

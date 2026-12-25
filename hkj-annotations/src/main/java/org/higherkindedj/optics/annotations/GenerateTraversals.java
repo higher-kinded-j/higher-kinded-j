@@ -13,8 +13,8 @@ import java.lang.annotation.Target;
  *
  * <p>A non-null {@code List} of the record's own type also gets a traversal named after the
  * component with {@code Nested} appended. It visits the root and its descendants, parents first.
- * The processor skips that method with a note if the name is taken, the list is nullable or {@code
- * TreeTraversals} is missing from the compilation classpath.
+ * The processor skips that method with a note if the name is taken, if the list or its nodes are
+ * nullable, or if {@code TreeTraversals} is missing from the compilation classpath.
  *
  * <p>By default, the generated class is placed in the same package as the annotated record. Use the
  * {@link #targetPackage()} element to specify a different package for the generated class.

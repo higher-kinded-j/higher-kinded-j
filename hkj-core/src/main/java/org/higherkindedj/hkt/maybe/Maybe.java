@@ -161,10 +161,11 @@ public sealed interface Maybe<T> extends MaybeKind<T> permits Just, Nothing {
    * and must produce a non-null value.
    *
    * @param otherSupplier a {@link Supplier} whose result is returned if no value is present. Must
-   *     not be {@code null}, and must not return {@code null}.
+   *     not be {@code null}, and must not return {@code null}. Checked even when this is a {@link
+   *     Just}, but not called then.
    * @return the value if present, otherwise the non-null result of {@code otherSupplier.get()}.
-   * @throws NullPointerException if no value is present and {@code otherSupplier} is {@code null},
-   *     or returns {@code null}.
+   * @throws NullPointerException if {@code otherSupplier} is {@code null}, or if no value is
+   *     present and it returns {@code null}.
    */
   T orElseGet(Supplier<? extends T> otherSupplier);
 

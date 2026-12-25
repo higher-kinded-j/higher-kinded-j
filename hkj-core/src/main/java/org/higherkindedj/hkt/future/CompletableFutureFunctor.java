@@ -74,6 +74,7 @@ public class CompletableFutureFunctor implements Functor<CompletableFutureKind.W
     Validation.function().validateMap(f, fa);
 
     CompletableFuture<A> futureA = FUTURE.narrow(fa);
+    @SuppressWarnings("NullAway") // f may return null, and the future holds it
     CompletableFuture<B> futureB = futureA.thenApply(f);
     return FUTURE.widen(futureB);
   }

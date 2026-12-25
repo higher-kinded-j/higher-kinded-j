@@ -14,6 +14,7 @@ import org.springframework.core.MethodParameter;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.context.request.NativeWebRequest;
 import org.springframework.web.method.support.ModelAndViewContainer;
+import tools.jackson.core.json.JsonWriteFeature;
 import tools.jackson.databind.ObjectWriter;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -49,6 +50,13 @@ public class EitherOrBothPathReturnValueHandler implements BodyWritingHandler {
   public static final String WARNINGS_HEADER = "X-Hkj-Warnings";
 
   private final ObjectWriter objectWriter;
+
+  /**
+   * Writes the warnings header. A header carries only ISO-8859-1, and Tomcat drops one holding any
+   * other character, so each character outside ASCII is written as its JSON escape.
+   */
+  private final ObjectWriter headerWriter;
+
   private final int defaultErrorStatus;
   private final ErrorStatusCodeStrategy errorStatusCodeStrategy;
 
@@ -75,6 +83,7 @@ public class EitherOrBothPathReturnValueHandler implements BodyWritingHandler {
       int defaultErrorStatus,
       ErrorStatusCodeStrategy errorStatusCodeStrategy) {
     this.objectWriter = jsonMapper.writer();
+    this.headerWriter = objectWriter.with(JsonWriteFeature.ESCAPE_NON_ASCII);
     this.defaultErrorStatus = defaultErrorStatus;
     this.errorStatusCodeStrategy = errorStatusCodeStrategy;
   }
@@ -189,7 +198,7 @@ public class EitherOrBothPathReturnValueHandler implements BodyWritingHandler {
     try {
       response.setStatus(status);
       // Warnings are surfaced as a header so the success body stays the bare value.
-      response.setHeader(WARNINGS_HEADER, objectWriter.writeValueAsString(warnings));
+      response.setHeader(WARNINGS_HEADER, headerWriter.writeValueAsString(warnings));
       if (JsonResponses.hasSuccessBody(status, value)) {
         JsonResponses.setJsonContentType(response);
         objectWriter.writeValue(response.getWriter(), value);

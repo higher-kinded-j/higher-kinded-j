@@ -20,6 +20,7 @@ import org.higherkindedj.hkt.trymonad.Try;
 import org.higherkindedj.hkt.tuple.Tuple2;
 import org.higherkindedj.hkt.vtask.VTask;
 import org.higherkindedj.hkt.vtask.VTaskExecutionException;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A fluent path wrapper for {@link CompletableFuture} async computations.
@@ -468,6 +469,7 @@ public final class CompletableFuturePath<A>
   @Override
   public <E2> VResultPath<E2, A> mapError(Function<? super Exception, ? extends E2> mapper) {
     Objects.requireNonNull(mapper, "mapper must not be null");
+    @SuppressWarnings("NullAway") // Either.right refuses the null a future may complete with
     CompletableFuture<Either<Exception, A>> settled =
         future.handle((a, ex) -> ex == null ? Either.right(a) : Either.left(unwrapException(ex)));
     return new VResultPath<>(
@@ -588,7 +590,8 @@ public final class CompletableFuturePath<A>
     AtomicInteger failureCount = new AtomicInteger(0);
     AtomicReference<Throwable> lastFailure = new AtomicReference<>();
 
-    BiConsumer<A, Throwable> handler =
+    @SuppressWarnings("NullAway") // a null the winning future completes with is handed on
+    BiConsumer<@Nullable A, @Nullable Throwable> handler =
         (value, ex) -> {
           if (ex == null) {
             result.complete(value);
@@ -625,7 +628,8 @@ public final class CompletableFuturePath<A>
    * }</pre>
    *
    * @param supplier the supplier for the value; called on each retry attempt; must not be null, and
-   *     must not return null
+   *     must not return null: a null result fails that attempt, and the policy retries it as any
+   *     other failure
    * @param policy the retry policy; must not be null
    * @param <A> the value type
    * @return a CompletableFuturePath that retries the supplier on failure
@@ -636,7 +640,7 @@ public final class CompletableFuturePath<A>
     Objects.requireNonNull(supplier, "supplier must not be null");
     Objects.requireNonNull(policy, "policy must not be null");
     return new CompletableFuturePath<>(
-        CompletableFuture.supplyAsync(nonNullResult(() -> Retry.execute(policy, supplier))));
+        CompletableFuture.supplyAsync(() -> Retry.execute(policy, supplier)));
   }
 
   /**
@@ -651,7 +655,9 @@ public final class CompletableFuturePath<A>
    *     CompletableFuturePath.supplyAsyncWithRetry(() -> httpClient.get(url), 3, Duration.ofMillis(100));
    * }</pre>
    *
-   * @param supplier the supplier for the value; called on each retry attempt; must not be null
+   * @param supplier the supplier for the value; called on each retry attempt; must not be null, and
+   *     must not return null: a null result fails that attempt, and the policy retries it as any
+   *     other failure
    * @param maxAttempts maximum number of attempts (must be at least 1)
    * @param initialDelay initial delay between attempts; must not be null
    * @param <A> the value type
@@ -792,10 +798,13 @@ public final class CompletableFuturePath<A>
    *
    * <p>{@code join} throws a new {@link CancellationException} whose message is {@code join} and
    * whose cause is the future's own {@link CancellationException}. {@link #recover(Function)} is
-   * given that cause, so this returns it. Any other throwable is returned as it is.
+   * given that cause, so this returns it. Any other throwable is returned as it is, as is a
+   * cancellation with no cause.
    */
   private static Throwable withoutJoinCancellation(Throwable thrown) {
-    return thrown instanceof CancellationException cancelled ? cancelled.getCause() : thrown;
+    return thrown instanceof CancellationException cancelled
+        ? Objects.requireNonNullElse(cancelled.getCause(), cancelled)
+        : thrown;
   }
 
   /**
@@ -816,7 +825,7 @@ public final class CompletableFuturePath<A>
   // ===== Object methods =====
 
   @Override
-  public boolean equals(Object obj) {
+  public boolean equals(@Nullable Object obj) {
     if (this == obj) return true;
     if (!(obj instanceof CompletableFuturePath<?> other)) return false;
     return future.equals(other.future);

@@ -324,6 +324,17 @@ class VResultPathTest {
     }
 
     @Test
+    @DisplayName("getOrElse() rejects a null default when called, before the task runs")
+    void getOrElseRejectsNullDefault() {
+      assertThatNullPointerException()
+          .isThrownBy(() -> Path.<String, Integer>vresultRight(TEST_INT).getOrElse(null))
+          .withMessage("defaultValue must not be null");
+      assertThatNullPointerException()
+          .isThrownBy(() -> Path.<String, Integer>vresultLeft(TEST_ERROR).getOrElse(null))
+          .withMessage("defaultValue must not be null");
+    }
+
+    @Test
     @DisplayName("getOrElseGet() does not invoke the supplier on success")
     void getOrElseGetDoesNotInvokeSupplierOnSuccess() {
       AtomicBoolean invoked = new AtomicBoolean(false);

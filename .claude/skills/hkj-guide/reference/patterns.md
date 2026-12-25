@@ -119,19 +119,18 @@ public EitherPath<ConfigError, Config> loadConfig() {
 
 ### Resource Management
 
-Acquire, use, release. Cleanup runs via `guarantee` regardless of outcome.
+`withResource` closes an `AutoCloseable` resource after use, even if the use fails.
 
 ```java
 public IOPath<Result> withConnection(Function<Connection, Result> action) {
-    return Path.io(() -> dataSource.getConnection())
-        .via(conn -> Path.io(() -> action.apply(conn))
-            .guarantee(() -> { try { conn.close(); } catch (SQLException e) { log.warn("Close failed", e); } }));
+    return IOPath.withResource(dataSource::getConnection, action);
 }
 ```
 
-`Path.io` takes a `Supplier`, so an acquire that throws a *checked* exception (`getConnection()`
-does) must be wrapped by you. `IOPath.bracket` / `IOPath.withResource` are the same shape with the
-release built in.
+The acquire is a `Callable`. If `getConnection()` throws a `SQLException`, the
+path keeps the original exception. For a checked call in the use, return
+`Path.ioCallable` from the use function of `withResourceIO`. `IOPath.bracket`
+and `IOPath.bracketIO` take the same kind of acquire and a custom release.
 
 ### Composing Deferred Pipelines
 

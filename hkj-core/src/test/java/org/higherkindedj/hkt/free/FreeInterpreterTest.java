@@ -810,6 +810,85 @@ class FreeInterpreterTest {
   }
 
   @Nested
+  @DisplayName("A step that gives no program to run next")
+  class WhenAStepGivesNoProgram {
+
+    private static final String FLAT_MAP_MESSAGE = "f must not return null";
+    private static final String HANDLER_MESSAGE = "handler must not return null";
+    private static final String PROGRAM_MESSAGE =
+        "natural transformation must not give a null program";
+
+    /** Gives every instruction's next program as null. */
+    private static final Natural<IdKind.Witness, IdKind.Witness> NULL_PROGRAM =
+        new Natural<>() {
+          @Override
+          public <A> Kind<IdKind.Witness, A> apply(Kind<IdKind.Witness, A> fa) {
+            return ID.widen(Id.of(null));
+          }
+        };
+
+    /** Gives a null next program for the instruction labelled "stub", and its own otherwise. */
+    private static final Natural<IdKind.Witness, IdKind.Witness> NULL_PROGRAM_FOR_STUB =
+        new Natural<>() {
+          @Override
+          public <A> Kind<IdKind.Witness, A> apply(Kind<IdKind.Witness, A> fa) {
+            return label(ID.narrow(fa).value()).equals("stub") ? ID.widen(Id.of(null)) : fa;
+          }
+        };
+
+    @Test
+    @DisplayName("a flatMap function that returns null, into Id: foldMap throws naming it")
+    void flatMapIntoId() {
+      Free<IdKind.Witness, String> program = step("a").flatMap(_ -> null);
+
+      assertThatThrownBy(() -> program.foldMap(TO_ID, Instances.monad(id())))
+          .isInstanceOf(NullPointerException.class)
+          .hasMessage(FLAT_MAP_MESSAGE);
+    }
+
+    @Test
+    @DisplayName("a flatMap function that returns null, into Try: a Failure holding the exception")
+    void flatMapIntoTry() {
+      Free<IdKind.Witness, String> program = step("a").flatMap(_ -> null);
+
+      assertThatTry(program.foldMap(TO_TRY, Instances.monadError(try_())))
+          .isFailure()
+          .hasExceptionOfType(NullPointerException.class)
+          .hasExceptionSatisfying(e -> assertThat(e).hasMessage(FLAT_MAP_MESSAGE));
+    }
+
+    @Test
+    @DisplayName("a handleError handler that returns null, into Try: a Failure naming the handler")
+    void handlerIntoTry() {
+      Free<IdKind.Witness, String> program =
+          step("a").flatMap(_ -> step("boom")).handleError(IllegalStateException.class, _ -> null);
+
+      assertThatTry(program.foldMap(TO_TRY, Instances.monadError(try_())))
+          .isFailure()
+          .hasExceptionOfType(NullPointerException.class)
+          .hasExceptionSatisfying(e -> assertThat(e).hasMessage(HANDLER_MESSAGE));
+    }
+
+    @Test
+    @DisplayName("an interpreter whose value holds a null program, into Id: foldMap throws")
+    void nullProgramIntoId() {
+      assertThatThrownBy(() -> step("a").foldMap(NULL_PROGRAM, Instances.monad(id())))
+          .isInstanceOf(NullPointerException.class)
+          .hasMessage(PROGRAM_MESSAGE);
+    }
+
+    @Test
+    @DisplayName("a null program after a step, into Id: foldMap throws")
+    void nullProgramAfterAStepIntoId() {
+      Free<IdKind.Witness, String> program = step("a").flatMap(_ -> step("stub"));
+
+      assertThatThrownBy(() -> program.foldMap(NULL_PROGRAM_FOR_STUB, Instances.monad(id())))
+          .isInstanceOf(NullPointerException.class)
+          .hasMessage(PROGRAM_MESSAGE);
+    }
+  }
+
+  @Nested
   @DisplayName("StepInspectors fast path, fallback, and edge cases")
   class StepInspectorsIntegration {
 

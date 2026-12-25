@@ -3,6 +3,7 @@
 package org.higherkindedj.hkt.effect;
 
 import static org.assertj.core.api.Assertions.*;
+import static org.higherkindedj.hkt.assertions.TryAssert.assertThatTry;
 
 import java.io.Closeable;
 import java.io.IOException;
@@ -422,7 +423,7 @@ class IOPathTest {
   }
 
   @Nested
-  @DisplayName("Stack Safety (map, via, then, zipWith)")
+  @DisplayName("Stack Safety (map, via, then, zipWith, handlers)")
   class StackSafetyTests {
 
     private static final int STEPS = 100_000;
@@ -481,6 +482,65 @@ class IOPathTest {
       }
 
       assertThat(path.unsafeRun()).isEqualTo(2 * STEPS);
+    }
+
+    @Test
+    @DisplayName("a long chain of handleError() keeps a successful value")
+    void longHandleErrorChainKeepsTheValue() {
+      IOPath<Integer> path = Path.ioPure(0);
+      for (int i = 0; i < STEPS; i++) {
+        path = path.map(n -> n).handleError(e -> -1);
+      }
+
+      assertThat(path.unsafeRun()).isZero();
+    }
+
+    @Test
+    @DisplayName("a long chain of handleErrorWith() keeps a successful value")
+    void longHandleErrorWithChainKeepsTheValue() {
+      IOPath<Integer> path = Path.ioPure(0);
+      for (int i = 0; i < STEPS; i++) {
+        path = path.map(n -> n).handleErrorWith(e -> Path.ioPure(-1));
+      }
+
+      assertThat(path.unsafeRun()).isZero();
+    }
+
+    @Test
+    @DisplayName("a handler passes a hand-written IO's null on, to fail where it is received")
+    @SuppressWarnings("DataFlowIssue") // the null breaks the IO's contract on purpose
+    void aHandlerPassesANullOn() {
+      IO<Integer> handWritten = () -> null;
+      IOPath<Integer> handled = new IOPath<>(handWritten).handleError(e -> -1);
+
+      assertThatNullPointerException()
+          .isThrownBy(handled::unsafeRun)
+          .withMessage("the IO returned null, and an IOPath always gives a value");
+    }
+
+    @Test
+    @DisplayName("a failure at the bottom of a long chain reaches a handler at the top as thrown")
+    void aDeepFailureReachesTheTopHandler() {
+      IllegalStateException bottom = new IllegalStateException("bottom");
+      IOPath<Integer> path =
+          Path.io(
+              () -> {
+                throw bottom;
+              });
+      for (int i = 0; i < STEPS; i++) {
+        path = path.map(n -> n + 1);
+      }
+      AtomicReference<Throwable> seen = new AtomicReference<>();
+
+      assertThat(
+              path.handleError(
+                      e -> {
+                        seen.set(e);
+                        return -1;
+                      })
+                  .unsafeRun())
+          .isEqualTo(-1);
+      assertThat(seen.get()).isSameAs(bottom);
     }
   }
 
@@ -674,7 +734,7 @@ class IOPathTest {
       TryPath<Integer> failureResult = failurePath.toTryPath();
 
       assertThat(successResult.run().isSuccess()).isTrue();
-      assertThat(successResult.getOrElse(null)).isEqualTo(TEST_INT);
+      assertThatTry(successResult.run()).hasValue(TEST_INT);
       assertThat(failureResult.run().isFailure()).isTrue();
     }
   }

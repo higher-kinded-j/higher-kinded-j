@@ -87,10 +87,17 @@ public final class EitherOrBothPath<L, A>
   /**
    * Returns the success value (present for {@code Right} and {@code Both}), otherwise the default.
    *
-   * @param defaultValue the value to return if this path is a {@code Left}
-   * @return the success value or the default
+   * <p>A {@code null} is not a default: {@code getOrElse(null)} throws. To leave the path for code
+   * that takes {@code null}, use {@link #fold(Function, Function, BiFunction)}, as in {@code
+   * path.<@Nullable String>fold(_ -> null, value -> value, (_, value) -> value)}.
+   *
+   * @param defaultValue the non-null value to return if this path is a {@code Left}. Checked even
+   *     when the path holds a success value.
+   * @return the success value or the default. Never null.
+   * @throws NullPointerException if {@code defaultValue} is null.
    */
   public A getOrElse(A defaultValue) {
+    Objects.requireNonNull(defaultValue, "defaultValue must not be null");
     return value.fold(l -> defaultValue, r -> r, (l, r) -> r);
   }
 
@@ -534,15 +541,14 @@ public final class EitherOrBothPath<L, A>
     Objects.requireNonNull(errorIfAbsent, "errorIfAbsent must not be null");
     return via(
         a ->
-            path.getOptional(a)
-                .<EitherOrBothPath<L, @NonNull B>>map(b -> Path.right(b, semigroup))
-                .orElseGet(() -> Path.left(errorIfAbsent, semigroup)));
+            Maybe.fromOptional(path.getOptional(a))
+                .fold(() -> Path.left(errorIfAbsent, semigroup), b -> Path.right(b, semigroup)));
   }
 
   // ===== Object methods =====
 
   @Override
-  public boolean equals(Object obj) {
+  public boolean equals(@Nullable Object obj) {
     if (this == obj) return true;
     if (!(obj instanceof EitherOrBothPath<?, ?> other)) return false;
     return value.equals(other.value);

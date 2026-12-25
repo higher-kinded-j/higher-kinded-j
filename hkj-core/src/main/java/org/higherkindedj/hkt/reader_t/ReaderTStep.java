@@ -5,7 +5,6 @@ package org.higherkindedj.hkt.reader_t;
 import static org.higherkindedj.hkt.reader_t.ReaderTKindHelper.READER_T;
 import static org.higherkindedj.hkt.util.validation.Operation.FLAT_MAP;
 
-import java.util.Arrays;
 import java.util.Objects;
 import java.util.function.Function;
 import org.higherkindedj.hkt.Kind;
@@ -78,7 +77,9 @@ abstract sealed class ReaderTStep<F extends WitnessArity<TypeArity.Unary>, R, A>
           next = (Function<R, ? extends Kind<?, ?>>) applied.argument;
           int needed = size + depth(next);
           if (needed > stack.length) {
-            stack = Arrays.copyOf(stack, Math.max(needed, 2 * stack.length));
+            Object[] grown = new Object[Math.max(needed, 2 * stack.length)];
+            System.arraycopy(stack, 0, grown, 0, size);
+            stack = grown;
           }
         }
       }

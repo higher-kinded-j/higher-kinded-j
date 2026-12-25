@@ -39,6 +39,7 @@ import org.higherkindedj.hkt.vtask.VTask;
 import org.higherkindedj.hkt.vtask.VTaskExecutionException;
 import org.higherkindedj.hkt.vtask.internal.Interrupts;
 import org.higherkindedj.hkt.vtask.internal.TypedFailures;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A fluent path wrapper for asynchronous computations that may fail with a typed, domain error.
@@ -280,12 +281,20 @@ public final class VResultPath<E, A>
   /**
    * Produces the success value, or the provided default if this path produces an error.
    *
-   * <p>The returned VTask is lazy; nothing executes until it is run.
+   * <p>The returned VTask is lazy; nothing executes until it is run. The default is checked before
+   * that, when this method is called.
    *
-   * @param defaultValue the value to produce if this path produces an error
-   * @return a VTask producing the success value or the default
+   * <p>A {@code null} is not a default: {@code getOrElse(null)} throws. To leave the path for code
+   * that takes {@code null}, run it and fold the {@link Either}, as in {@code
+   * path.unsafeRun().<@Nullable String>fold(_ -> null, value -> value)}.
+   *
+   * @param defaultValue the non-null value to produce if this path produces an error. Checked even
+   *     when the path would produce a success value.
+   * @return a VTask producing the success value or the default, never null.
+   * @throws NullPointerException if {@code defaultValue} is null.
    */
   public VTask<A> getOrElse(A defaultValue) {
+    Objects.requireNonNull(defaultValue, "defaultValue must not be null");
     return task.map(either -> either.fold(_ -> defaultValue, a -> a));
   }
 
@@ -652,7 +661,7 @@ public final class VResultPath<E, A>
   // ===== Object methods =====
 
   @Override
-  public boolean equals(Object obj) {
+  public boolean equals(@Nullable Object obj) {
     if (this == obj) return true;
     if (!(obj instanceof VResultPath<?, ?> other)) return false;
     return task.equals(other.task);
@@ -781,15 +790,10 @@ public final class VResultPath<E, A>
                   List<E> errors = new ArrayList<>();
                   List<A> values = new ArrayList<>();
                   for (Either<E, A> outcome : outcomes) {
-                    outcome.fold(
-                        error -> {
-                          errors.add(error);
-                          return null;
-                        },
-                        value -> {
-                          values.add(value);
-                          return null;
-                        });
+                    switch (outcome) {
+                      case Either.Left<E, A>(var error) -> errors.add(error);
+                      case Either.Right<E, A>(var value) -> values.add(value);
+                    }
                   }
                   return errors.isEmpty()
                       ? Either.<NonEmptyList<E>, List<A>>right(List.copyOf(values))

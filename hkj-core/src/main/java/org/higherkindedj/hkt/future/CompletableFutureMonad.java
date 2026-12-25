@@ -56,6 +56,9 @@ public class CompletableFutureMonad extends CompletableFutureApplicative
    * Kind<CompletableFutureKind.Witness, B>}, which represents another {@code CompletableFuture<B>}.
    * The result of this {@code flatMap} operation is this new {@code CompletableFuture<B>}.
    *
+   * <p>A future can complete successfully with {@code null}, as one from {@code of(null)} does, and
+   * {@code f} is then given that {@code null}. Where that can happen, {@code f} must allow for it.
+   *
    * <p>If {@code ma} completes exceptionally, or if the application of {@code f} throws an
    * exception, or if {@code f} returns a {@code Kind} that unwraps to a {@code CompletableFuture}
    * that later completes exceptionally, then the resulting {@code CompletableFuture} will also
@@ -80,7 +83,7 @@ public class CompletableFutureMonad extends CompletableFutureApplicative
    */
   @Override
   public <A, B> Kind<CompletableFutureKind.Witness, B> flatMap(
-      Function<? super @Nullable A, ? extends Kind<CompletableFutureKind.Witness, B>> f,
+      Function<? super A, ? extends Kind<CompletableFutureKind.Witness, B>> f,
       Kind<CompletableFutureKind.Witness, A> ma) {
 
     Validation.function().require(f, "f", FLAT_MAP);

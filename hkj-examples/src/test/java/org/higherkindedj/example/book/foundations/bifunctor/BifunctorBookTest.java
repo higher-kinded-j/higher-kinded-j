@@ -18,6 +18,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.function.Function;
+import org.higherkindedj.example.book.foundations.CheckoutError;
 import org.higherkindedj.example.book.foundations.OrderError;
 import org.higherkindedj.example.book.foundations.TypeClassInstances;
 import org.higherkindedj.example.book.optics.cast.Order;
@@ -61,6 +62,14 @@ class BifunctorBookTest {
                     EITHER.widen2(
                         Either.<OrderError, Order>left(OrderError.alreadyShipped(ORDER.id()))))))
         .isEqualTo(Either.left("the order has shipped"));
+    assertThat(
+            EITHER.narrow2(
+                forCaller(
+                    EitherBifunctor.INSTANCE,
+                    EITHER.widen2(
+                        Either.<OrderError, Order>left(
+                            CheckoutError.paymentUnavailable(ORDER.id()))))))
+        .isEqualTo(Either.left("the order could not be checked out"));
   }
 
   @Test

@@ -469,7 +469,7 @@ The band of cards under the badges on the home page shows what a version brings.
 - **"New in X.Y.Z"** shows the newest release. Step 8 of "At release" sets it on that release's page, so the tag freezes it into that release's copy of the book. `/latest/` keeps showing it until `main` gains a headline of its own. On the home page its head link reads "All changes in X.Y.Z".
 - **"Coming in X.Y.Z"** shows what `main` adds for the next release, from `unreleased.md`, so only `/latest/` ever shows it. A second class on the section, `hkj-spotlight-snapshot`, turns the band's accent teal and dashes the lead card. On the home page its head link reads "All changes so far".
 
-A band holds a lead card, which spans the band and always shows, and up to six others. `hkj-book/theme/spotlight.js` shows two of the others at a time, with a "Show two more" button for the next two. It shuffles their order once per visit, so the home page and the release page show the same pair. Without the script a reader sees the first two, so put the strongest there.
+A band holds a lead card, which spans the band and always shows, and up to six others. `hkj-book/theme/spotlight.js` shows two of the others at a time, with a "Show two more" button for the next two. It shuffles their order once per visit, so the home page and the release page show the same pair, and a reload moves on to the next two. Without the script a reader sees the first two, so put the strongest there.
 
 A headline is a change a reader would upgrade for, rather than a fix or a refinement. When `main` gains one, the pull request that adds it, or one soon after, gives it a card in `unreleased.md`'s band:
 
@@ -718,9 +718,9 @@ code that does not build. Prefer, in this order:
    the real annotation processor. Use this only when the snippet cannot be runnable code (a shape
    written against abstract type variables, for instance).
 3. **Mark a refused shape `<!-- verify:rejects "quoted diagnostic" -->`**, or `verify:reports` where
-   the code builds and the processor raises a note or a warning about it. A page that says "the
-   processor rejects this" is making a claim, and this is what holds it to one; the quoted fragment
-   is what rots when a diagnostic is reworded.
+   the code builds and the processor or the HKJ checker raises a note or a warning about it. A page
+   that says "the processor rejects this" is making a claim, and this is what holds it to one; the
+   quoted fragment is what rots when a diagnostic is reworded.
 4. A plain fence, verified by nothing, is a last resort. Three ratchets fail the build if the number
    of includes, verified snippets or quoted diagnostics falls, so it cannot become the default by
    accident.

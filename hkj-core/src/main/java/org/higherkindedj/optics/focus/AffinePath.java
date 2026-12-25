@@ -457,7 +457,7 @@ public sealed interface AffinePath<S extends @Nullable Object, A extends @Nullab
    * @see FocusPaths#nullable()
    */
   default AffinePath<S, @NonNull A> nullable() {
-    return via(FocusPaths.<@NonNull A>nullable());
+    return via(Affine.<A, @NonNull A>of(Optional::ofNullable, (_, value) -> value));
   }
 
   // ===== List Decomposition Methods =====
@@ -559,9 +559,8 @@ public sealed interface AffinePath<S extends @Nullable Object, A extends @Nullab
    * @see FocusPath#traverseWith for guaranteed single-element traversal
    */
   default <B> VTaskPath<Optional<B>> traverseWith(Function<@NonNull A, VTaskPath<B>> f, S source) {
-    return getOptional(source)
-        .<VTaskPath<Optional<B>>>map(a -> f.apply(a).map(Optional::of))
-        .orElseGet(() -> Path.vtaskPure(Optional.empty()));
+    return toOptionalPath(source)
+        .fold(() -> Path.vtaskPure(Optional.empty()), a -> f.apply(a).map(Optional::of));
   }
 
   /**
@@ -587,7 +586,7 @@ public sealed interface AffinePath<S extends @Nullable Object, A extends @Nullab
    * @return a MaybePath that is Just if the affine matches, Nothing otherwise
    */
   default MaybePath<@NonNull A> toMaybePath(S source) {
-    return getOptional(source).map(Path::just).orElseGet(Path::nothing);
+    return Path.maybe(getOptional(source));
   }
 
   /**
@@ -616,9 +615,7 @@ public sealed interface AffinePath<S extends @Nullable Object, A extends @Nullab
    */
   default <E> EitherPath<E, @NonNull A> toEitherPath(S source, E errorIfAbsent) {
     Objects.requireNonNull(errorIfAbsent, "errorIfAbsent must not be null");
-    return getOptional(source)
-        .<EitherPath<E, @NonNull A>>map(Path::right)
-        .orElseGet(() -> Path.left(errorIfAbsent));
+    return toOptionalPath(source).toEitherPath(errorIfAbsent);
   }
 
   /**
@@ -655,14 +652,7 @@ public sealed interface AffinePath<S extends @Nullable Object, A extends @Nullab
   default <E> EitherPath<E, @NonNull A> toEitherPath(
       S source, Supplier<? extends E> errorSupplier) {
     Objects.requireNonNull(errorSupplier, "errorSupplier must not be null");
-    return getOptional(source)
-        .<EitherPath<E, @NonNull A>>map(Path::right)
-        .orElseGet(() -> Path.left(suppliedError(errorSupplier)));
-  }
-
-  /** Holds a supplied error to the non-null contract the eager conversion enforces. */
-  private static <E> E suppliedError(Supplier<? extends E> errorSupplier) {
-    return Objects.requireNonNull(errorSupplier.get(), "errorSupplier must not return null");
+    return toOptionalPath(source).toEitherPath(errorSupplier);
   }
 
   /**
@@ -693,13 +683,13 @@ public sealed interface AffinePath<S extends @Nullable Object, A extends @Nullab
    */
   default TryPath<@NonNull A> toTryPath(S source, Supplier<? extends Throwable> exceptionIfAbsent) {
     Objects.requireNonNull(exceptionIfAbsent, "exceptionIfAbsent must not be null");
-    return getOptional(source)
-        .map(Path::success)
-        .orElseGet(
+    return toOptionalPath(source)
+        .fold(
             () ->
                 Path.failure(
                     Objects.requireNonNull(
-                        exceptionIfAbsent.get(), "exceptionIfAbsent must not return null")));
+                        exceptionIfAbsent.get(), "exceptionIfAbsent must not return null")),
+            Path::success);
   }
 
   /**

@@ -59,7 +59,7 @@ final class FreeInterpreter {
 
   /** A {@code flatMap} continuation still to run. */
   private record Then<F extends WitnessArity<TypeArity.Unary>>(
-      Function<Object, Free<F, ?>> continuation,
+      Function<@Nullable Object, Free<F, ?>> continuation,
       @Nullable Frame<F> rest,
       @Nullable Recover<F> handler)
       implements Frame<F> {}
@@ -245,7 +245,8 @@ final class FreeInterpreter {
         if (direct && rest instanceof Then<F> then) {
           rest = then.rest();
           try {
-            current = then.continuation().apply(value);
+            current =
+                Objects.requireNonNull(then.continuation().apply(value), "f must not return null");
             bound = true;
             boundRest = rest;
             boundContext = context;
@@ -265,7 +266,7 @@ final class FreeInterpreter {
       } else if (current instanceof Free.FlatMapped<F, ?, ?> flatMapped) {
         rest =
             new Then<>(
-                (Function<Object, Free<F, ?>>) (Function<?, ?>) flatMapped.continuation(),
+                (Function<@Nullable Object, Free<F, ?>>) (Function<?, ?>) flatMapped.continuation(),
                 rest,
                 rest == null ? null : rest.handler());
         current = flatMapped.sub();
@@ -279,7 +280,11 @@ final class FreeInterpreter {
         // A Suspend or an Ap, which the natural transformation gives a value in the monad
         stepIsProgram = current instanceof Free.Suspend;
         try {
-          step = instruction(current, target);
+          step =
+              instruction(
+                  Objects.requireNonNull(
+                      current, "natural transformation must not give a null program"),
+                  target);
         } catch (Throwable failure) {
           if (!bound) {
             throw failure;
@@ -367,7 +372,13 @@ final class FreeInterpreter {
         result,
         error ->
             node.errorType().isInstance(error)
-                ? interpret(node.handler().apply(error), null, null, true, target)
+                ? interpret(
+                    Objects.requireNonNull(
+                        node.handler().apply(error), "handler must not return null"),
+                    null,
+                    null,
+                    true,
+                    target)
                 : monadError.raiseError(error));
   }
 

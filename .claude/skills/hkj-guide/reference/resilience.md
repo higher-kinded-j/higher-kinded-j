@@ -103,7 +103,8 @@ VResultPath<ApiError, List<Response>> all = VResultPath.allSucceed(tasks);      
 VResultPath<NonEmptyList<ApiError>, List<Response>> every =
     VResultPath.allSucceedAccumulating(tasks);                                        // every typed error
 
-VResultPath.bracketOutcome(acquire, use, release, onDefect);  // release sees Either<Maybe<E>, B>
+VResultPath<ApiError, Response> guarded =
+    VResultPath.bracketOutcome(acquire, use, release, onDefect);  // release sees Either<Maybe<E>, B>
 ```
 
 Both `firstSuccess` and `allSucceedAccumulating` widen the error to `NonEmptyList<E>`: if nothing

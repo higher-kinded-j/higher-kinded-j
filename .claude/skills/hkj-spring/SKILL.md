@@ -702,8 +702,11 @@ UserClientApi users =
             .delayFrom(RetryAfterHint::read)              // reads a selected response's Retry-After
             .withMaxDelay(Duration.ofSeconds(30)));       // an EitherPath method waits on the caller
 
-users.getUser("42");   // a GET: repeated after a transport failure or a selected 503
-users.create(body);    // a POST: sent once
+// A GET: sent now, and repeated after a transport failure or a selected 429 or 503
+EitherPath<ApiError, UserDto> found = users.getUser("42");
+
+// A POST: sent once, when its VTaskPath runs
+Either<ApiError, UserDto> created = users.create(body).unsafeRun();
 ```
 
 - **The processor decides which methods are safe to repeat.** GET, HEAD, OPTIONS, TRACE, PUT and DELETE are. POST, PATCH, and a method whose HTTP method it cannot read are not: one naming none, taking `HttpMethod` (or an `Optional` of one), or redefining it in a composed annotation.

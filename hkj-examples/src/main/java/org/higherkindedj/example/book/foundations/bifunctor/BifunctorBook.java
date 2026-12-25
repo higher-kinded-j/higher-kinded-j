@@ -10,6 +10,7 @@ import java.time.Instant;
 import java.util.Currency;
 import java.util.List;
 import java.util.UUID;
+import org.higherkindedj.example.book.foundations.CheckoutError;
 import org.higherkindedj.example.book.foundations.OrderError;
 import org.higherkindedj.example.book.optics.cast.Customer;
 import org.higherkindedj.example.book.optics.cast.EmailAddress;
@@ -58,6 +59,7 @@ public final class BifunctorBook {
     return switch (error) {
       case OrderError.NotFound _ -> "no such order";
       case OrderError.AlreadyShipped _ -> "the order has shipped";
+      case CheckoutError _ -> "the order could not be checked out";
     };
   }
 

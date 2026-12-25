@@ -205,18 +205,12 @@ class MaybeTest extends MaybeTestBase {
     }
 
     @Test
-    @DisplayName("orElseGet() validates null supplier using ValidationTestBuilder")
-    void orElseGetValidatesNullSupplier() {
+    @DisplayName("orElseGet() rejects a null supplier on a Just and on a Nothing")
+    void orElseGetRejectsNullSupplier() {
       ValidationTestBuilder.create()
+          .assertFunctionNull(() -> justInstance.orElseGet(null), "otherSupplier", OR_ELSE_GET)
           .assertFunctionNull(() -> nothingInstance.orElseGet(null), "otherSupplier", OR_ELSE_GET)
           .execute();
-    }
-
-    @Test
-    @DisplayName("orElseGet() doesn't validate null supplier for Just")
-    void orElseGetDoesNotValidateNullSupplierForJust() {
-      assertThatCode(() -> justInstance.orElseGet(null)).doesNotThrowAnyException();
-      assertThat(justInstance.orElseGet(null)).isEqualTo(justValue);
     }
   }
 

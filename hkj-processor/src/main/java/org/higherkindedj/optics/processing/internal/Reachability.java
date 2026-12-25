@@ -2,6 +2,8 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.optics.processing.internal;
 
+import com.palantir.javapoet.ClassName;
+import com.palantir.javapoet.CodeBlock;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -207,6 +209,22 @@ public final class Reachability {
    */
   public static String name(TypeElement type) {
     return ProcessorUtils.declaredHead((DeclaredType) type.asType());
+  }
+
+  /**
+   * A type as the Javadoc of a class generated into {@code packageName} names it: a link where that
+   * package can see the type, and its name in {@code @code} where it cannot. JavaPoet imports every
+   * type a link names, and an import of a hidden type does not compile.
+   *
+   * @param elements the round's element utilities
+   * @param type the type
+   * @param packageName the package the generated class is written into
+   * @return the Javadoc tag
+   */
+  public static CodeBlock javadocName(Elements elements, TypeElement type, String packageName) {
+    return ProcessorUtils.reachableFrom(elements, type, packageName)
+        ? CodeBlock.of("{@link $T}", ClassName.get(type))
+        : CodeBlock.of("{@code $L}", name(type));
   }
 
   /**

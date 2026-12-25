@@ -15,6 +15,7 @@ import java.util.List;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.function.UnaryOperator;
+import org.higherkindedj.example.book.foundations.CheckoutError;
 import org.higherkindedj.example.book.foundations.InMemoryOrderRepository;
 import org.higherkindedj.example.book.foundations.OrderError;
 import org.higherkindedj.example.book.foundations.OrderRepository;
@@ -336,7 +337,7 @@ public class TutorialCapstone_OneLineSixLayersGrowsUp_Solution {
 
   /**
    * Why this is idiomatic: the {@code switch} over the sealed {@code OrderError} handles the one
-   * error it can put right and hands the other back unchanged, and the compiler checks that every
+   * error it can put right and hands the others back unchanged, and the compiler checks that every
    * kind of error has a case: a new one fails to compile until it is handled.
    *
    * <p>Alternative: {@code error instanceof OrderError.NotFound(UUID id) ? Path.right(...) :
@@ -360,7 +361,7 @@ public class TutorialCapstone_OneLineSixLayersGrowsUp_Solution {
         error ->
             switch (error) {
               case OrderError.NotFound(UUID id) -> Path.right(order(id, OrderStatus.NEW));
-              case OrderError.AlreadyShipped shipped -> Path.left(shipped);
+              case OrderError.AlreadyShipped _, CheckoutError _ -> Path.left(error);
             };
 
     assertThatEither(missing.recoverWith(startAfresh).run())

@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.BiConsumer;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 import org.higherkindedj.hkt.Semigroup;
@@ -317,16 +318,11 @@ public final class PathOps {
 
     List<A> results = new ArrayList<>(paths.size());
     for (TryPath<A> path : paths) {
-      Try<A> tryValue = path.run();
-      TryPath<List<A>> maybeFailure =
-          tryValue.fold(
-              ex -> new TryPath<>(Try.failure(ex)),
-              a -> {
-                results.add(a);
-                return null; // continue processing
-              });
-      if (maybeFailure != null) {
-        return maybeFailure;
+      switch (path.run()) {
+        case Try.Success<A>(var a) -> results.add(a);
+        case Try.Failure<A>(var cause) -> {
+          return new TryPath<>(Try.failure(cause));
+        }
       }
     }
     return new TryPath<>(Try.success(Collections.unmodifiableList(results)));
@@ -350,16 +346,11 @@ public final class PathOps {
     List<B> results = new ArrayList<>(items.size());
     for (A item : items) {
       TryPath<B> path = f.apply(item);
-      Try<B> tryValue = path.run();
-      TryPath<List<B>> maybeFailure =
-          tryValue.fold(
-              ex -> new TryPath<>(Try.failure(ex)),
-              b -> {
-                results.add(b);
-                return null; // continue processing
-              });
-      if (maybeFailure != null) {
-        return maybeFailure;
+      switch (path.run()) {
+        case Try.Success<B>(var b) -> results.add(b);
+        case Try.Failure<B>(var cause) -> {
+          return new TryPath<>(Try.failure(cause));
+        }
       }
     }
     return new TryPath<>(Try.success(Collections.unmodifiableList(results)));
@@ -1054,21 +1045,23 @@ public final class PathOps {
     CompletableFuture<A> result = new CompletableFuture<>();
     List<Throwable> failures = new ArrayList<>();
 
+    @SuppressWarnings("NullAway") // a null the winning future completes with is handed on
+    BiConsumer<@Nullable A, @Nullable Throwable> handler =
+        (value, ex) -> {
+          if (ex == null && !result.isDone()) {
+            result.complete(value);
+          } else if (ex != null) {
+            synchronized (failures) {
+              failures.add(ex);
+              if (failures.size() == paths.size()) {
+                result.completeExceptionally(failures.getLast());
+              }
+            }
+          }
+        };
+
     for (CompletableFuturePath<A> path : paths) {
-      path.toCompletableFuture()
-          .whenComplete(
-              (value, ex) -> {
-                if (ex == null && !result.isDone()) {
-                  result.complete(value);
-                } else if (ex != null) {
-                  synchronized (failures) {
-                    failures.add(ex);
-                    if (failures.size() == paths.size()) {
-                      result.completeExceptionally(failures.getLast());
-                    }
-                  }
-                }
-              });
+      path.toCompletableFuture().whenComplete(handler);
     }
 
     return CompletableFuturePath.fromFuture(result);

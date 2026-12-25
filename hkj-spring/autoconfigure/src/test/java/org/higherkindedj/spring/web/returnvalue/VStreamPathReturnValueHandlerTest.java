@@ -24,6 +24,7 @@ import org.higherkindedj.hkt.effect.VStreamPath;
 import org.higherkindedj.hkt.propagation.ContextPropagation;
 import org.higherkindedj.hkt.vstream.VStream;
 import org.higherkindedj.hkt.vtask.VTask;
+import org.higherkindedj.hkt.vtask.VTaskExecutionException;
 import org.higherkindedj.spring.actuator.HkjMetricsService;
 import org.higherkindedj.spring.http.ErrorStatus;
 import org.junit.jupiter.api.BeforeEach;
@@ -156,6 +157,21 @@ class VStreamPathReturnValueHandlerTest {
     @DisplayName("A checked failure before the first element takes the status its type declares")
     void preCommitCheckedFailureTakesDeclaredStatus() throws Exception {
       VStreamPath<Integer> path = Path.vstream(VStream.<Integer>fail(new CheckedUnavailable()));
+
+      handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+
+      await()
+          .atMost(Duration.ofSeconds(2))
+          .pollInterval(Duration.ofMillis(10))
+          .untilAsserted(() -> assertThat(mockResponse.getStatus()).isEqualTo(503));
+    }
+
+    @Test
+    @DisplayName(
+        "Before the first element, a task wrapper that gives no cause takes the status its own type"
+            + " declares")
+    void preCommitCauselessWrapperTakesItsOwnStatus() throws Exception {
+      VStreamPath<Integer> path = Path.vstream(VStream.<Integer>fail(new CauselessUnavailable()));
 
       handler.handleReturnValue(path, returnType, mavContainer, webRequest);
 
@@ -679,6 +695,19 @@ class VStreamPathReturnValueHandlerTest {
         brokenWriter = new PrintWriter(failing, false);
       }
       return brokenWriter;
+    }
+  }
+
+  /** A task wrapper that declares its own status and, overriding {@code getCause()}, gives none. */
+  @ErrorStatus(503)
+  static class CauselessUnavailable extends VTaskExecutionException {
+    CauselessUnavailable() {
+      super(new IOException("unavailable"));
+    }
+
+    @Override
+    public Throwable getCause() {
+      return null;
     }
   }
 

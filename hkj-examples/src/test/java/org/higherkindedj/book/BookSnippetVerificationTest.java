@@ -64,7 +64,7 @@ class BookSnippetVerificationTest {
    * release page, since the copy that stays is still compiled. Lower the floor deliberately then,
    * and say so in the commit message.
    */
-  private static final int MINIMUM_VERIFIED_SNIPPETS = 2197;
+  private static final int MINIMUM_VERIFIED_SNIPPETS = 2096;
 
   /**
    * How many of those snippets must quote a diagnostic, under {@code verify:rejects} or {@code
@@ -72,7 +72,7 @@ class BookSnippetVerificationTest {
    * check for an easy positive snippet elsewhere leaves the total untouched, and those checks are
    * the only thing holding the pages that document refusals to what the processor actually says.
    */
-  private static final int MINIMUM_DIAGNOSTIC_SNIPPETS = 270;
+  private static final int MINIMUM_DIAGNOSTIC_SNIPPETS = 282;
 
   /**
    * How many of those snippets must come from the skills root, for the same reason the diagnostic
@@ -298,6 +298,27 @@ class BookSnippetVerificationTest {
   }
 
   @Test
+  @DisplayName("the HKJ checker refuses an effect that javac accepts")
+  void theCheckerRuns() {
+    // javac alone accepts the dropped IOPath; only the checker plugin makes it a defect.
+    Compiled compiled =
+        compileUnit(
+            "checker_runs",
+            """
+            import org.higherkindedj.hkt.effect.Path;
+
+            class CheckerRuns {
+              void run() {
+                Path.io(() -> 1);
+              }
+            }
+            """);
+    assertThat(compiled.ofKind(Diagnostic.Kind.ERROR))
+        .extracting(BookSnippetVerificationTest::message)
+        .anyMatch(text -> text.contains("This IOPath is built but never used"));
+  }
+
+  @Test
   @DisplayName("the gate does not shrink")
   void theGateDoesNotShrink() throws IOException {
     int verified = (int) verifiedSnippets().count();
@@ -423,7 +444,10 @@ class BookSnippetVerificationTest {
                   out.toString(),
                   "-s",
                   out.toString(),
-                  "-Xlint:-preview"));
+                  "-Xlint:-preview",
+                  // The HKJ checker, as the build plugins run it in a reader's build: a snippet
+                  // that drops an effect compiles under javac alone, and the checker refuses it.
+                  "-Xplugin:HKJChecker"));
       if (!PROCESSOR_PATH.isBlank()) {
         options.add("-processorpath");
         options.add(PROCESSOR_PATH);

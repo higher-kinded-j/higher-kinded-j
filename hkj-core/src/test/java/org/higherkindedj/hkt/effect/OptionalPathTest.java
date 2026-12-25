@@ -117,6 +117,17 @@ class OptionalPathTest {
     }
 
     @Test
+    @DisplayName("getOrElse() rejects a null default for present and for absent")
+    void getOrElseRejectsNullDefault() {
+      assertThatNullPointerException()
+          .isThrownBy(() -> Path.present(TEST_VALUE).getOrElse(null))
+          .withMessage("defaultValue must not be null");
+      assertThatNullPointerException()
+          .isThrownBy(() -> Path.<String>absent().getOrElse(null))
+          .withMessage("defaultValue must not be null");
+    }
+
+    @Test
     @DisplayName("getOrElseGet() returns value for present without calling supplier")
     void getOrElseGetReturnsValueForPresentWithoutCallingSupplier() {
       OptionalPath<String> path = Path.present(TEST_VALUE);
@@ -462,6 +473,16 @@ class OptionalPathTest {
       OptionalPath<String> result = first.zipWith3(second, third, (a, b, c) -> a + b + c);
 
       assertThat(result.run().get()).isEqualTo("hello world");
+    }
+
+    @Test
+    @DisplayName("zipWith() and zipWith3() give an empty path when the combiner returns null")
+    void zipWithGivesAnEmptyPathForANullResult() {
+      OptionalPath<String> path = Path.present("a");
+
+      assertThat(path.map(a -> null).run()).isEmpty();
+      assertThat(path.zipWith(path, (a, b) -> null).run()).isEmpty();
+      assertThat(path.zipWith3(path, path, (a, b, c) -> null).run()).isEmpty();
     }
   }
 

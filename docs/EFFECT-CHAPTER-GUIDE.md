@@ -13,7 +13,7 @@ whose reader needs it.
 
 | Lane | Pages | Reader and job |
 |---|---|---|
-| Ship | `ch_intro`, `quickstart`, `effect_path_overview`, `path_either`, `path_validation`, `forpath_comprehension`, `path_vtask`, `path_vresult` | Reads in order, then stops and writes a service method with typed errors. |
+| Ship | `ch_intro`, `quickstart`, `effect_path_overview`, `path_either`, `path_validation`, `forpath_comprehension`, `path_vtask`, `path_vresult`, `capstone`, `self_check` | Reads in order, then stops and writes a service method with typed errors. |
 | On demand | Four groups, each under its first page: the other Path types (`path_types`), composition (`composition`, with `migration_cookbook` and `patterns`), Effects with Optics (`focus_integration`), and Advanced Paths (`advanced_topics`, with `advanced_effects` and the three request-context pages under it, the effect handlers and `resilience/`) | Reads one page when a task needs it. |
 | Look it up | Look It Up (`look_it_up`) and its pages: `capabilities`, `conversions`, `compiler_errors`, `production_readiness` | Arrives holding a question or a compiler message. |
 
@@ -75,7 +75,7 @@ its furniture when it is next rewritten.
 | Chapter intro | description line, title, italic subtitle, epigraph, a routing table, the lanes, Next | an Example Code box per lane |
 | Group intro | italic subtitle, at most 400 words, one compiled example, "Pages in this group", Previous and Next | "What You'll Learn", "Key Takeaways", teaching sections |
 | Ship page | subtitle, "What You'll Learn" of at most five outcomes, the payoff code first, a railway where the track changes, two checkpoints, "See Also" of at most four links, Previous and Next | "Key Takeaways", which the checkpoints replace |
-| Path page | subtitle, the Path card, the Path in use, Creation and the methods, "The fine print" last, "See Also", Previous and Next | an epigraph, "Key Takeaways" |
+| Path page | subtitle, the Path card, the Path in use, Creation and the methods, "The fine print" last, "See Also", Previous and Next | "Key Takeaways" |
 | Look it up page, Look It Up itself included | subtitle, a table for finding the answer first | an epigraph, "What You'll Learn", "Key Takeaways" |
 
 - **A group's introduction is a file of its own**, as the Style Guide's
@@ -83,6 +83,10 @@ its furniture when it is next rewritten.
   own content. A group whose first page still teaches gets its introduction when that page is next
   rewritten.
 - **"Key Takeaways" stays only on a page with no checkpoints.**
+- **An epigraph that bridges into its page's subject stays**, whatever kind of page it is on. On a
+  Path page it comes after the card, with its bridge, as on the IOPath page, whose "Buy the ticket"
+  names the moment `unsafeRun()` is called. Propose removing one only when it has no bridge, and
+  then offer a replacement.
 - **A Path page whose type a controller can return carries an "At the Spring boundary" tip**, as
   the Style Guide's rule for signposting integrations says.
 
@@ -110,6 +114,10 @@ The Path in use comes next, then Creation and the methods table. `## The fine pr
   what an interrupt or a timeout does, or what crosses to another thread, a test proves it, and the
   page includes the region beside the sentence. The snippet gate proves that code compiles, which
   says nothing of when it runs.
+- **When a Path runs has one home.** The "When Does It Run, and Where?" table on Path Types Overview
+  (`path_types.md#when-does-it-run`) says it for the everyday Paths, and `EffectBehaviourClaims`
+  holds each row. A Path card's "Runs when" row links that section when the card is written, and a
+  page that says more adds its own test.
 - **A copyable chain is a recommendation.** A resilience chain follows the Style Guide's
   [Resilience Chains](STYLE-GUIDE.md#resilience-chains) order, which `BookResilienceOrderTest`
   checks. A page that warns against a practice shows no unmarked example of it: the refused shape
@@ -135,9 +143,82 @@ The Path in use comes next, then Creation and the methods table. `## The fine pr
   the cast, each for the reason given: `@PathSource`'s own types; the `GenericPath` and
   `OptionalPath` sections; a compiler-error reproducer; and the pages on how `Free` works.
 - **A stand-in call returns what the reader's framework returns.** On a new or rewritten page a
-  repository's `findById` gives an `Optional`, as Spring Data's does.
+  repository's `findById` gives an `Optional`, as Spring Data's does. `JpaOrders` is that
+  repository.
 - **A fixture never gives a JDK, logging or library method a signature the real one lacks.** A
   reader copies the call, not the fixture.
+
+### The Cast Sheet
+
+The order service takes an order through six steps, in the order the capstone runs them. A Ship page teaches its Path on the step this
+table gives it, when it is next rewritten.
+
+| Step | What happens | The page that teaches on it |
+|---|---|---|
+| validate | the request's name, email address and each line are checked, and every fault is kept under its field | ValidationPath |
+| find | `jpaOrders.findById(id)` gives an `Optional`, and a missing order becomes `NotFound`; the capstone also refuses one that has shipped or been paid for | Quickstart, The Railway |
+| price | the rate and the courier's quote are fetched at the same time; a courier that cannot be reached leaves the standard delivery charge | VTaskPath; ForPath, for `par()` over the same two calls; The Railway, for the courier's quote alone and its fallback |
+| pay | the gateway is charged, and its refusal becomes the service's error; the charge has a time limit and is never retried; the ForPath page's version needs the order, its total and the receipt together | EitherPath for the typed errors, VResultPath for the time limit, ForPath for the three values |
+| save | the Quickstart's save refuses an order whose record has shipped, with `AlreadyShipped`; the capstone's stores the order as paid, having refused earlier | Quickstart |
+| notify | the customer is told, and a failed notice does not fail the order | Capstone: Placing an Order (`capstone.md`), which also runs all six in one method |
+
+The roles those steps call live in `org.higherkindedj.example.book.effect`, the parent of the page
+packages, so every page shares them:
+
+- `JpaOrders`, with `InMemoryJpaOrders`: a repository shaped like Spring Data's, whose search gives
+  an `Optional` and whose save refuses nothing. Foundations' `OrderRepository` fills the same role
+  with Paths for return types, which is what a reader has once this chapter is read, not before.
+- `Rates` and `Courier`: two remote services whose calls block and may throw an `IOException`. They
+  have the shape the Foundations VTask page declares for the same roles. `StubRates`
+  and `StubCourier` have the ones the ForPath and VTaskPath pages and the capstone call.
+- `Notifier`, with `StubNotifier`: the service that tells a customer their order is paid for. Its
+  call blocks and may throw, and the stub counts what it was asked to send.
+- `PaymentGateway`, with `PaymentReceipt` and `GatewayDeclined`: a charge that answers with a
+  receipt or the gateway's own refusal. `StubGateway` stands in for it and counts its charges, so a
+  test can say when a card was charged and how many times.
+- `OrderError`, in `org.higherkindedj.example.book.foundations`: the service's errors, which the
+  Foundations chapter shares. `CheckoutError`, beside it, is an `OrderError` that groups the cases
+  checking out adds, so a Foundations switch handles them in one arm: `PaymentDeclined` and
+  `PaymentUnavailable` from paying, and `Rejected` and `AlreadyPaid`, which the capstone adds for a
+  refused request and for an order that has been paid for. The Mapping chapter's Merge and Envelopes page keeps an `OrderError` of its own, shaped
+  for its envelope.
+
+**An On demand page takes a job of its own from the same service**, so a reader who arrives from a
+search meets the cast the lane uses:
+
+| Page | Its job | Code |
+|---|---|---|
+| MaybePath | how many of an item an order holds, where no order and no line are both "none" | `maybe/MaybePathBook` |
+| TryPath | a price parsed from a supplier's feed, where reading and parsing can each throw | `trypath/TryPathBook` |
+| EitherOrBothPath | a line sent as ordered, sent as its replacement with a warning, or refused | `EitherOrBothPathBook` |
+| IOPath | a payment written to the ledger with `bracket`, described first and run later | `io/IOPathBook` |
+| VStreamPath | the nightly walk through stored orders, a page at a time | `vstream/VStreamPathBook` |
+| Composition Patterns | two orders' totals joined, and the rate and the courier asked at the same time | `composition/CompositionBook` |
+| Effects with Optics, and its worked example | a stored order reached through an effect, and one line's quantity changed | `focus/FocusEffectBook`, `focus/SetQuantityBook`, with `EditError` for the change's own errors |
+
+FreePath, FreeApPath and Custom Paths with `@PathSource` stay off the cast, since each teaches
+machinery that a small language of its own shows with nothing else in the way. The Free pages point
+to Effect Handlers, where an instruction set meets the order service.
+
+**The lane closes with a self-check.** `self_check.md` is all checkpoints, as the Style Guide's
+Checkpoints section describes, and is the one Ship page with no "What You'll Learn", no Path card and no railway. Its code is
+`SelfCheckBook` and `SelfCheckBookTest` in `org.higherkindedj.example.book.effect.selfcheck`. A
+question there asks about a Ship page only, so a page that leaves the lane takes its question with it.
+
+**The chapter has one Spring endpoint.** `OrderController` sits with the capstone's tests in
+`org.higherkindedj.example.book.effect.capstone`, in test scope, so the examples' own artifact stays
+free of Spring. `effect-capstone-statuses.properties` gives each `OrderError` its status, except
+`NotFound`, which the starter answers with 404 from its name. `OrderControllerTest` holds each
+status, and holds the page's transcript against a golden file.
+
+**A railway that shows one run is drawn by the run.** `RailTrace` names each step as a chain is
+built and marks the track each one left its value on. When a page first uses it, add a test that
+compares its `html()` form with a golden file, and include that file in the railway's `<pre>`, so
+the figure cannot drift from the code. A chain whose later steps are reached only when it runs,
+such as a `ForPath` comprehension, names them ahead with `expecting`, so a step the run skips is
+still drawn. `RailTrace` refuses a line wider than the 44 columns
+[Railway Diagrams](#railway-diagrams) allows. A railway that shows a rule, such as what `recover`
+does, is still drawn by hand.
 
 ## Railway Diagrams
 

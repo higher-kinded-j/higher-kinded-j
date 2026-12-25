@@ -2,12 +2,14 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.hkt.optional_t;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.higherkindedj.hkt.assertions.OptionalTAssert.assertThatOptionalT;
 import static org.higherkindedj.hkt.instances.Witnesses.*;
 import static org.higherkindedj.hkt.optional.OptionalKindHelper.OPTIONAL;
 import static org.higherkindedj.hkt.optional_t.OptionalTKindHelper.OPTIONAL_T;
 
+import java.util.List;
 import java.util.Optional;
 import java.util.function.BiPredicate;
 import java.util.function.Function;
@@ -237,6 +239,37 @@ class OptionalTMonadTest {
       Kind<OptionalTKind.Witness<OptionalKind.Witness>, String> result =
           optionalTMonad.ap(funcKindSome, valKindOuterEmpty);
       assertThatOptionalT(result, OptionalTMonadTest.this::unwrapOuterOptional).isEmpty();
+    }
+
+    @Test
+    @DisplayName("map2 with an Optional result, then map, gives what ap gives in every case")
+    void map2ThenMapAgreesWithAp() {
+      Function<Integer, String> toNull = _ -> null;
+      var functions =
+          List.of(
+              someT((Function<Integer, String>) Object::toString),
+              someT(toNull),
+              OptionalTMonadTest.this.<Function<Integer, String>>noneT(),
+              OptionalTMonadTest.this.<Function<Integer, String>>outerEmptyT());
+      var arguments =
+          List.of(
+              someT(initialValue),
+              OptionalTMonadTest.this.<Integer>noneT(),
+              OptionalTMonadTest.this.<Integer>outerEmptyT());
+
+      assertThat(functions)
+          .allSatisfy(
+              ff ->
+                  assertThat(arguments)
+                      .allSatisfy(
+                          fa -> {
+                            Kind<OptionalTKind.Witness<OptionalKind.Witness>, String> replacement =
+                                optionalTMonad.map(
+                                    o -> o.orElse(null),
+                                    optionalTMonad.map2(
+                                        ff, fa, (f, a) -> Optional.ofNullable(f.apply(a))));
+                            assertThat(eq.test(replacement, optionalTMonad.ap(ff, fa))).isTrue();
+                          }));
     }
   }
 

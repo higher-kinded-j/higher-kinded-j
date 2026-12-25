@@ -1,7 +1,7 @@
 plugins {
     `java-library`
     id("com.vanniktech.maven.publish")
-    id("info.solidsoft.pitest") version "1.19.0-rc.3"
+    alias(libs.plugins.pitest)
     jacoco
     alias(libs.plugins.protobuf)
 }
@@ -56,7 +56,7 @@ protobuf {
 // What the plugin guide's build gives a generator author: this module's API and the api
 // dependencies it brings, which the published POM gives compile scope, with the Avaje SPI
 // annotation, as their module path; and Avaje's SPI processor as their processor path.
-val pluginAuthorModulePath by configurations.creating {
+val pluginAuthorModulePath = configurations.create("pluginAuthorModulePath") {
     isCanBeConsumed = false
     isCanBeResolved = true
     attributes {
@@ -65,7 +65,7 @@ val pluginAuthorModulePath by configurations.creating {
         attribute(LibraryElements.LIBRARY_ELEMENTS_ATTRIBUTE, objects.named(LibraryElements.JAR))
     }
 }
-val pluginAuthorProcessorPath by configurations.creating {
+val pluginAuthorProcessorPath = configurations.create("pluginAuthorProcessorPath") {
     isCanBeConsumed = false
     isCanBeResolved = true
     attributes {
@@ -258,10 +258,11 @@ tasks.check {
 // =============================================================================
 //
 // Compiles fixtures with NullAway in JSpecify mode, as a consumer who runs a nullness checker
-// does, over hand-written optics and the code the processors generate. No nullness checker runs
-// over the library itself, so without this suite a declaration that rejects a nullable type
-// argument is invisible to the build. It also pins which nulls NullAway reports through the core
-// types' factories, in the two configurations the book's "What a nullness checker sees" names.
+// does, over hand-written optics and the code the processors generate. nullnessCheck, which the
+// root build registers for hkj-api and hkj-core, reads the library's own code; without this suite a
+// declaration that rejects a nullable type argument is invisible to the build. It also pins which
+// nulls NullAway reports through the core types' factories, in the two configurations the book's
+// "What a nullness checker sees" names.
 //
 // Its own suite for two reasons: Error Prone needs jdk.compiler opened to the test JVM, and its
 // dependencies (Guava, protobuf-java and the rest) resolve on a classpath of their own rather than
@@ -442,7 +443,7 @@ mavenPublishing {
 // Fine-tuning individual settings (these override the profile):
 //   -Ppitest.threads=N         Override thread count
 //   -Ppitest.mutators=GROUP    Override mutator group (DEFAULTS, STRONGER, ALL)
-//   -Ppitest.heap=SIZE         Override per-fork heap (e.g. 768m, 1g)
+//   -Ppitest.heap=SIZE         Override per-fork heap (e.g. 1536m, 2g)
 //
 // Reports: hkj-processor/build/reports/pitest/
 //
@@ -453,7 +454,9 @@ val isFull = pitestProfile == "full"
 val cpuCount = Runtime.getRuntime().availableProcessors()
 val profileThreads = if (isFull) cpuCount else maxOf(1, cpuCount / 2)
 val profileMutators = if (isFull) "STRONGER" else "DEFAULTS"
-val profileHeap = if (isFull) "1g" else "512m"
+// At 512m the workers run out of memory on MappingProcessor, and each replacement takes over a
+// minute to start: a run was still going after 11 hours
+val profileHeap = "1g"
 
 // Allow per-setting overrides via project properties
 val effectiveThreads = (project.findProperty("pitest.threads") as String?)?.toInt() ?: profileThreads
@@ -461,8 +464,7 @@ val effectiveMutators = (project.findProperty("pitest.mutators") as String?) ?: 
 val effectiveHeap = (project.findProperty("pitest.heap") as String?) ?: profileHeap
 
 pitest {
-    // Use PIT version 1.22.1 as specified in project requirements
-    pitestVersion.set("1.22.1")
+    pitestVersion.set(libs.versions.pitest.asProvider())
 
     // Target classes for mutation
     targetClasses.set(setOf(
@@ -489,7 +491,7 @@ pitest {
     mutationThreshold.set(70)
 
     // JUnit 6 support
-    junit5PluginVersion.set("1.2.3")
+    junit5PluginVersion.set(libs.versions.pitest.junit5.plugin)
 
     // Thread count: half CPUs (conservative) or all CPUs (full)
     threads.set(effectiveThreads)
@@ -515,4 +517,11 @@ pitest {
     excludedClasses.set(setOf(
         "org.higherkindedj.optics.processing.RuntimeCompilationHelper*"
     ))
+}
+
+// PIT gives each class to one worker, so the largest, MappingProcessor, would hold up the run long
+// after the others are done. A limit on the mutants in a batch spreads it over the workers. The
+// Gradle plugin has no setting for it. A smaller limit costs more worker starts.
+tasks.named<JavaExec>("pitest") {
+    argumentProviders.add(CommandLineArgumentProvider { listOf("--mutationUnitSize=200") })
 }

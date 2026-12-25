@@ -6,6 +6,7 @@ import java.time.Duration;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.IdentityHashMap;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
@@ -78,7 +79,7 @@ final class CallerTimeout {
         new ScheduledThreadPoolExecutor(
             1,
             runnable -> {
-              Thread thread = platform.newThread(runnable);
+              Thread thread = Objects.requireNonNull(platform.newThread(runnable));
               thread.setContextClassLoader(library);
               return thread;
             });
@@ -220,7 +221,7 @@ final class CallerTimeout {
      */
     @Override
     public void run() {
-      EXPIRY.newThread(this::expire).start();
+      Objects.requireNonNull(EXPIRY.newThread(this::expire)).start();
     }
 
     /** The time has run out: interrupts the task, unless it has ended. */

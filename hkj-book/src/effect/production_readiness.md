@@ -160,6 +160,8 @@ EitherPath<AppError, String> chain =
 
 Each step executes and returns immediately. The chain does not recurse. Even a chain with 50 steps uses only a handful of stack frames at any point; the depth is constant, not proportional to chain length.
 
+That holds for a chain built in a loop too. `IOPath` and `VTaskPath` run their steps, error handlers included, in one loop, so a chain of 100,000 runs.
+
 ### When Recursion Causes Problems
 
 The risk arises when a Path chain calls itself recursively:

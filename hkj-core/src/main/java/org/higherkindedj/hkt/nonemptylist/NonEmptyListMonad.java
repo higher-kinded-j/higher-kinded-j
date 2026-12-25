@@ -40,6 +40,7 @@ public class NonEmptyListMonad implements Monad<NonEmptyListKind.Witness> {
    * @throws NullPointerException if {@code value} is {@code null}
    */
   @Override
+  @SuppressWarnings("NullableProblems") // NonEmptyList forbids null
   public <A> Kind<NonEmptyListKind.Witness, A> of(A value) {
     return NON_EMPTY_LIST.widen(NonEmptyList.single(value));
   }

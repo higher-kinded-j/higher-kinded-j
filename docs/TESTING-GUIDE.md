@@ -1284,13 +1284,21 @@ apiProject.sourceSets.main.get().output.classesDirs.map { dir ->
 
 Coverage reports: `build/reports/jacoco/test/html/index.html`
 
+### Run the Nullness Checker Over hkj-api and hkj-core
+
+```bash
+./gradlew nullnessCheck
+```
+
+This compiles `hkj-api`'s and `hkj-core`'s sources, and the sources `hkj-core`'s annotation processor generates, with NullAway in JSpecify mode and the two options the book tells a consumer to add, and fails on any finding. It checks the library's code against the nullness annotations it declares, so run it after changing a signature's nullness or code that hands on a `null`. Where a `null` is deliberate, such as the one `IdMonad.of` hands to `Id`, put `@SuppressWarnings("NullAway")` on the narrowest declaration with its reason in a trailing comment. The task counts IntelliJ's `"NullableProblems"` as the same suppression, wherever it is: the `of` and `recover` overrides that refuse `null` carry it, so add it elsewhere only where a `null` is meant. `./gradlew check` and `build` run it.
+
 ### Run the Nullness Checker Over Optic Signatures
 
 ```bash
 ./gradlew :hkj-processor:nullnessTest
 ```
 
-No nullness checker runs over the library's own sources. This suite compiles fixtures with NullAway in JSpecify mode, as a consumer would, over hand-written optics and the code the processors generate. It is the only check that catches an optic or Focus path signature rejecting a nullable type argument, so run it after changing one in `hkj-api` or `hkj-core`. Every fixture runs twice, in JSpecify mode alone and with the two options the book's "What a nullness checker sees" section in [Core Concepts](../hkj-book/src/hkts/core-concepts.md) tells a consumer to add. `JdkFunctionalInterfaceNullnessTest` pins which nulls NullAway reports through a factory taking a JDK `Supplier`, `Callable` or `BiFunction`, so run the suite after changing such a parameter's type. When a NullAway upgrade fails it, the book's table and its version line change too. `./gradlew build` runs it; `./gradlew test` does not.
+The task above reads the library's own code. This suite compiles fixtures with NullAway in JSpecify mode, as a consumer would, over hand-written optics and the code the processors generate. It is the only check that catches an optic or Focus path signature rejecting a nullable type argument, so run it after changing one in `hkj-api` or `hkj-core`. Every fixture runs twice, in JSpecify mode alone and with the two options the book's "What a nullness checker sees" section in [Core Concepts](../hkj-book/src/hkts/core-concepts.md) tells a consumer to add. `JdkFunctionalInterfaceNullnessTest` pins which nulls NullAway reports through a factory taking a JDK `Supplier`, `Callable` or `BiFunction`, so run the suite after changing such a parameter's type. `FocusInferenceNullnessTest` pins where NullAway reads a nullable focus as non-null, which the same section describes. When a NullAway upgrade fails either, the book's table, that paragraph and its version line change too. `./gradlew build` runs it; `./gradlew test` does not.
 
 ### Run Benchmarks
 
@@ -1455,7 +1463,7 @@ Mutation testing measures test quality by introducing small changes (mutants) to
 |---------|--------------------------|--------|
 | Threads | Half available CPUs | All available CPUs |
 | Mutators | `DEFAULT` | `STRONGER` |
-| Heap per fork | `512m` | `1g` |
+| Heap per fork | `1g` | `1g` |
 | Mutation threshold | 70% | 70% |
 
 The **conservative** profile is the default and is suitable for laptops, CI runners, or machines where you want to keep resources available for other work. The **full** profile uses all available CPU cores and the more comprehensive `STRONGER` mutator set for thorough analysis.
@@ -1478,8 +1486,8 @@ Each profile setting can be overridden independently via project properties. The
 # Use conservative profile but with 4 threads
 ./gradlew :hkj-processor:pitest -Ppitest.threads=4
 
-# Use full profile but cap heap at 768m
-./gradlew :hkj-processor:pitest -Ppitest.profile=full -Ppitest.heap=768m
+# Use full profile with a larger heap
+./gradlew :hkj-processor:pitest -Ppitest.profile=full -Ppitest.heap=1536m
 
 # Use STRONGER mutators with only 2 threads (constrained machine)
 ./gradlew :hkj-processor:pitest -Ppitest.mutators=STRONGER -Ppitest.threads=2
@@ -1490,7 +1498,7 @@ Each profile setting can be overridden independently via project properties. The
 | `pitest.profile` | `conservative`, `full` | Selects the base profile |
 | `pitest.threads` | Any positive integer | Overrides thread count |
 | `pitest.mutators` | `DEFAULT`, `STRONGER`, `ALL` | Overrides mutator group |
-| `pitest.heap` | e.g. `512m`, `1g` | Overrides per-fork JVM heap |
+| `pitest.heap` | e.g. `1536m`, `2g` | Overrides per-fork JVM heap |
 
 #### Tuning Guidance
 
@@ -1499,9 +1507,9 @@ Each profile setting can be overridden independently via project properties. The
 - Switch to `full` when you want a comprehensive analysis before merging, or on a dedicated build machine with resources to spare.
 
 **Thread count considerations:**
-- Each PIT thread forks a separate JVM, so memory usage scales linearly with thread count. On an 8-core machine with 16GB RAM, `full` (8 threads) will consume roughly 8GB of heap for PIT alone.
-- If you see `OutOfMemoryError` or heavy swapping, reduce threads: `-Ppitest.threads=2`.
-- A good rule of thumb: allow ~1GB of total system RAM per PIT thread (heap + JVM overhead).
+- Each PIT thread forks a separate JVM, so memory usage scales linearly with thread count. At up to 2GB per thread, `full` on an 8-core machine (8 threads) can take 16GB, so set fewer threads on a machine with 16GB of RAM.
+- If the machine starts swapping, reduce threads: `-Ppitest.threads=2`.
+- A good rule of thumb: allow ~2GB of total system RAM per PIT thread (heap + JVM overhead).
 
 **Mutator groups:**
 - `DEFAULT` — Standard mutators (conditionals, math, return values). Fast; catches the majority of test weaknesses.
@@ -1509,8 +1517,8 @@ Each profile setting can be overridden independently via project properties. The
 - `ALL` — Every available mutator. Generates the most mutants, takes the longest. Rarely needed; useful for one-off deep audits.
 
 **Heap sizing:**
-- `512m` is sufficient for most annotation processor mutations since the generated code is relatively small.
-- Increase to `768m` or `1g` if you see `OutOfMemoryError` in PIT output, especially when using `STRONGER` or `ALL` mutators.
+- Keep to `1g` or more. At `512m` the workers run out of memory on `MappingProcessor`, and each replacement takes over a minute to start, so a run was still going after 11 hours.
+- Increase it if PIT's output repeats `Minion exited abnormally due to MEMORY_ERROR`. A few in a run are harmless: PIT counts those mutants as detected.
 
 **Persisting preferences in `gradle.properties`:**
 

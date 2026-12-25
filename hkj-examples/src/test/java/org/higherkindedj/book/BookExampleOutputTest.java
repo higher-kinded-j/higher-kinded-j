@@ -152,12 +152,21 @@ class BookExampleOutputTest {
           Map.entry("EitherBook", 5),
           Map.entry("EitherFBook", 4),
           Map.entry("EitherOrBothBook", 12),
-          Map.entry("EitherOrBothPathBook", 6),
+          Map.entry("EitherPathBook", 14),
+          Map.entry("EitherOrBothPathBook", 9),
+          Map.entry("CompositionBook", 9),
+          Map.entry("FocusEffectBook", 6),
+          Map.entry("IOPathBook", 3),
+          Map.entry("MaybePathBook", 12),
+          Map.entry("SetQuantityBook", 4),
+          Map.entry("TryPathBook", 8),
+          Map.entry("VStreamPathBook", 13),
           Map.entry("EncodingBook", 2),
           Map.entry("FoldableBook", 10),
           Map.entry("ForBook", 11),
           Map.entry("ForMtlBook", 5),
           Map.entry("ForOpticsBook", 7),
+          Map.entry("ForPathBook", 10),
           Map.entry("ForStateBook", 5),
           Map.entry("FoundationsIntroBook", 3),
           Map.entry("FreeApplicativeBook", 8),
@@ -183,7 +192,10 @@ class BookExampleOutputTest {
           Map.entry("OrderErrorBook", 1),
           Map.entry("OwnTypeBook", 4),
           Map.entry("PathSourceBook", 6),
+          Map.entry("PlacingAnOrderBook", 5),
           Map.entry("ProfunctorBook", 4),
+          Map.entry("QuickstartBook", 3),
+          Map.entry("RailwayBook", 15),
           Map.entry("ReaderBook", 2),
           Map.entry("ResourceBook", 12),
           Map.entry("ResourceSafetyBook", 3),
@@ -201,6 +213,8 @@ class BookExampleOutputTest {
           Map.entry("TryBook", 10),
           Map.entry("ValidatedAssemblyBook", 3),
           Map.entry("ValidatedBook", 10),
+          Map.entry("ValidationPathBook", 10),
+          Map.entry("VResultPathBook", 4),
           Map.entry("VStreamAdvancedBook", 11),
           Map.entry("VStreamBook", 12),
           Map.entry("VStreamHktBook", 10),
@@ -208,6 +222,7 @@ class BookExampleOutputTest {
           Map.entry("VStreamParBook", 10),
           Map.entry("VStreamResourcesBook", 18),
           Map.entry("VTaskBook", 10),
+          Map.entry("VTaskPathBook", 13),
           Map.entry("WhyHktBook", 3),
           Map.entry("WorkingWithKindBook", 3),
           Map.entry("WriterBook", 3));
@@ -314,7 +329,7 @@ class BookExampleOutputTest {
    * The number of runnable examples must never fall below this. Deleting a {@code main}, or moving
    * an example out of the book package, would otherwise quietly shrink what this gate covers.
    */
-  private static final int MINIMUM_RUNNABLE_EXAMPLES = 80;
+  private static final int MINIMUM_RUNNABLE_EXAMPLES = 96;
 
   private static Example exampleOf(Path source) {
     String text = read(source);

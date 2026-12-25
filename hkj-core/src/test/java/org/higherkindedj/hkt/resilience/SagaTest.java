@@ -16,6 +16,7 @@ import org.higherkindedj.hkt.Unit;
 import org.higherkindedj.hkt.either.Either;
 import org.higherkindedj.hkt.maybe.Maybe;
 import org.higherkindedj.hkt.vtask.VTask;
+import org.higherkindedj.hkt.vtask.VTaskExecutionException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -1020,6 +1021,22 @@ class SagaTest {
     }
 
     @Test
+    @DisplayName("A named step keeps its name when its task wrapper gives no cause")
+    void namedStepKeepsItsNameForACauselessWrapper() {
+      VTaskExecutionException causeless = causelessWrapper();
+
+      Saga<String> saga =
+          SagaBuilder.start().<String>step("causeless", VTask.fail(causeless), v -> {}).build();
+
+      Either<SagaError, String> result = saga.runSafe().run();
+
+      assertThat(result.isLeft()).isTrue();
+      SagaError error = result.getLeft();
+      assertThat(error.failedStep()).isEqualTo("causeless");
+      assertThat(error.originalError()).isSameAs(causeless);
+    }
+
+    @Test
     @DisplayName("namedStep failure triggers compensation of prior steps")
     void namedStepFailureCompensatesPriorSteps() {
       CopyOnWriteArrayList<String> compensated = new CopyOnWriteArrayList<>();
@@ -1146,5 +1163,33 @@ class SagaTest {
       // The failed step name should use the "step-N" fallback format
       assertThat(error.failedStep()).startsWith("step-");
     }
+
+    @Test
+    @DisplayName("A failure outside any step keeps a task wrapper that gives no cause")
+    void failureOutsideAStepKeepsACauselessWrapper() {
+      VTaskExecutionException causeless = causelessWrapper();
+
+      Saga<String> saga =
+          Saga.of(VTask.of(() -> "ok"), (Consumer<String>) v -> {})
+              .map(
+                  s -> {
+                    throw causeless;
+                  });
+
+      assertThatThrownBy(() -> saga.run().run()).isSameAs(causeless);
+      SagaError error = saga.runSafe().run().getLeft();
+      assertThat(error.originalError()).isSameAs(causeless);
+      assertThat(error.failedStep()).isEqualTo("step-2");
+    }
+  }
+
+  /** A task wrapper whose subclass overrides {@code getCause()} to give none. */
+  private static VTaskExecutionException causelessWrapper() {
+    return new VTaskExecutionException(new Exception("wrapped")) {
+      @Override
+      public Throwable getCause() {
+        return null;
+      }
+    };
   }
 }

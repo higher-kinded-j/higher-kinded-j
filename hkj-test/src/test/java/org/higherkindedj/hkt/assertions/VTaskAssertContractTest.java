@@ -11,6 +11,7 @@ import java.util.function.Supplier;
 import java.util.stream.Stream;
 import org.assertj.core.api.Assertions;
 import org.higherkindedj.hkt.vtask.VTask;
+import org.higherkindedj.hkt.vtask.VTaskExecutionException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -203,6 +204,23 @@ class VTaskAssertContractTest
             });
     VTaskAssert<Integer> a = VTaskAssert.assertThatVTask(VTask.of(inner::run));
     Assertions.assertThat(a.getException()).isSameAs(original);
+  }
+
+  @Test
+  void whenRun_reports_a_wrapper_that_gives_no_cause_as_the_failure() {
+    // A subclass can override getCause() and give none; the task still fails, with the wrapper.
+    VTaskExecutionException causeless =
+        new VTaskExecutionException(new IOException("wrapped")) {
+          @Override
+          public Throwable getCause() {
+            return null;
+          }
+        };
+    VTaskAssert<Integer> a = VTaskAssert.assertThatVTask(VTask.<Integer>fail(causeless));
+    Assertions.assertThat(a.getException()).isSameAs(causeless);
+    Assertions.assertThatThrownBy(
+            () -> VTaskAssert.assertThatVTask(VTask.<Integer>fail(causeless)).succeeds())
+        .isInstanceOf(AssertionError.class);
   }
 
   @Test

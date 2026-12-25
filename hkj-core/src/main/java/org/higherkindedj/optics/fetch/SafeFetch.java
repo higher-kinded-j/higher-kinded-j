@@ -115,11 +115,8 @@ public final class SafeFetch {
   /** Moves a run's exceptional completion onto the value channel as {@code Either.left}. */
   private static <K, V, A> CompletableFuture<Either<Throwable, Fetch.RunResult<K, A>>> railwayify(
       CompletableFuture<Fetch.RunResult<K, A>> run) {
-    return run.handle(
-        (result, failure) ->
-            failure == null
-                ? Either.<Throwable, Fetch.RunResult<K, A>>right(result)
-                : Either.<Throwable, Fetch.RunResult<K, A>>left(unwrap(failure)));
+    return run.<Either<Throwable, Fetch.RunResult<K, A>>>thenApply(Either::right)
+        .exceptionally(failure -> Either.left(unwrap(failure)));
   }
 
   /** Unwraps the {@link CompletionException} a failed stage wraps its cause in. */

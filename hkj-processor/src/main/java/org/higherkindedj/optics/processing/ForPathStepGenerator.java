@@ -456,6 +456,11 @@ final class ForPathStepGenerator {
       appendMonadKindHelperImports(sb, desc);
     }
 
+    // match() reads its matcher's Optional through a Maybe
+    if (desc.filterable && !terminal) {
+      sb.append("import org.higherkindedj.hkt.maybe.Maybe;\n");
+    }
+
     // Function imports
     if (n >= 3) {
       sb.append("import org.higherkindedj.hkt.function.Function").append(n).append(";\n");
@@ -800,9 +805,10 @@ final class ForPathStepGenerator {
     sb.append(">> newComp =\n");
     sb.append("        ").append(m).append(".flatMap(\n");
     sb.append("            t ->\n");
-    sb.append("                matcher\n");
-    sb.append("                    .apply(t)\n");
-    sb.append("                    .map(")
+    sb.append("                Maybe.fromOptional(matcher.apply(t))\n");
+    sb.append("                    .fold(")
+        .append(m)
+        .append("::zero, ")
         .append(nextType.toLowerCase(Locale.ROOT))
         .append(" -> ")
         .append(m)
@@ -810,8 +816,7 @@ final class ForPathStepGenerator {
     for (int i = 0; i < n; i++) {
       sb.append("t._").append(i + 1).append("(), ");
     }
-    sb.append(nextType.toLowerCase(Locale.ROOT)).append(")))\n");
-    sb.append("                    .orElseGet(").append(m).append("::zero),\n");
+    sb.append(nextType.toLowerCase(Locale.ROOT)).append("))),\n");
     sb.append("            this.computation);\n");
 
     sb.append("    return new ").append(nextClassName).append("<>(");

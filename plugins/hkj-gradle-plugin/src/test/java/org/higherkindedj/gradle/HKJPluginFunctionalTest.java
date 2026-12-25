@@ -5,6 +5,7 @@ package org.higherkindedj.gradle;
 import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -570,6 +571,50 @@ class HKJPluginFunctionalTest {
     assertThat(reused.getOutput()).contains("Configuration cache entry reused");
     // The JDK check the plugin adds to the compile task does not put it out of date
     assertThat(reused.task(":compileJava").getOutcome()).isEqualTo(TaskOutcome.UP_TO_DATE);
+  }
+
+  @Test
+  @DisplayName("tests run with preview on from a stored configuration cache entry")
+  void previewTests_runWithConfigurationCache() throws IOException {
+    // JUnit from this test's own classpath, as the build has no repository to fetch it from
+    String junit =
+        Stream.of(System.getProperty("java.class.path").split(File.pathSeparator))
+            .map(Path::of)
+            .filter(jar -> jar.getFileName().toString().matches("(junit|opentest4j|apiguardian).*"))
+            .map(jar -> "'" + jar.toUri() + "'")
+            .collect(Collectors.joining(", "));
+    writeDocumentedProject(
+        """
+
+        dependencies {
+            testImplementation files(%s)
+        }
+
+        tasks.named('test') {
+            useJUnitPlatform()
+        }
+        """
+            .formatted(junit));
+    Files.writeString(
+        Files.createDirectories(testProjectDir.resolve("src/test/java/test"))
+            .resolve("AppTest.java"),
+        """
+        package test;
+
+        class AppTest {
+          @org.junit.jupiter.api.Test
+          void runs() {}
+        }
+        """);
+
+    // Cleaned first, so that both builds run the JDK checks the plugin adds to the tasks
+    BuildResult stored = buildWithConfigurationCache("clean", "test");
+    BuildResult reused = buildWithConfigurationCache("clean", "test");
+
+    assertThat(stored.getOutput()).contains("Configuration cache entry stored");
+    assertThat(reused.getOutput()).contains("Configuration cache entry reused");
+    assertThat(outcomes(reused, ":compileJava", ":compileTestJava", ":test"))
+        .containsOnly(TaskOutcome.SUCCESS);
   }
 
   @Test

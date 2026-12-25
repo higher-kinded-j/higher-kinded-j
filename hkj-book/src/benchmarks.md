@@ -71,6 +71,7 @@ The `hkj-benchmarks` module's benchmark classes cover every major type in the li
 | `ConcurrencyScalingBenchmark` | Thread scaling under concurrent load |
 | `MemoryFootprintBenchmark` | Allocation rates for VTask, IO, CompletableFuture |
 | `ColdStartBenchmark` | The first VTask, IO and CompletableFuture values a fresh JVM builds, class loading included |
+| `FocusPathCostBenchmark` | A Focus path's `get`, `set` and `modify`, stored and built where it is used, and `getAll` and `modifyAll` over 1,000 elements, against the same code written by hand |
 | `PCollectionsHktBenchmark` | PCollections `PVector` against `ArrayList` through `ListMonad` and `ListTraverse` |
 
 ### Mapping
@@ -345,7 +346,7 @@ They run only when asked for: by that path, or through `benchmarkValidation` or 
 
 ## Release Quality Gate
 
-The `releaseReadiness` task is a single-command quality gate that runs the build's verification steps and the two checks CI runs before its build, ordered from fastest to slowest so failures surface early. The book's own checks are separate: run `hkj-book/check.sh`.
+The `releaseReadiness` task is a single-command quality gate that runs the build's verification steps and two more checks that CI runs, ordered from fastest to slowest so failures surface early. The book's own checks are separate: run `hkj-book/check.sh`.
 
 ```bash
 ./gradlew releaseReadiness

@@ -3,6 +3,7 @@
 package org.higherkindedj.hkt.effect;
 
 import static org.assertj.core.api.Assertions.*;
+import static org.higherkindedj.hkt.assertions.TryAssert.assertThatTry;
 
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -529,6 +530,17 @@ class MaybePathTest {
     }
 
     @Test
+    @DisplayName(
+        "zipWith() and zipWith3() give Nothing when the combiner returns null, as map() does")
+    void zipWithGivesNothingForANullResult() {
+      MaybePath<String> path = Path.just("a");
+
+      assertThat(path.map(a -> null).run().isNothing()).isTrue();
+      assertThat(path.zipWith(path, (a, b) -> null).run().isNothing()).isTrue();
+      assertThat(path.zipWith3(path, path, (a, b, c) -> null).run().isNothing()).isTrue();
+    }
+
+    @Test
     @DisplayName("zipWith() throws when given non-MaybePath")
     @SuppressWarnings("path-type-mismatch") // the mismatch is the behaviour under test
     void zipWithThrowsWhenGivenNonMaybePath() {
@@ -798,7 +810,7 @@ class MaybePathTest {
       TryPath<String> result = path.toTryPath(() -> new RuntimeException("error"));
 
       assertThat(result.run().isSuccess()).isTrue();
-      assertThat(result.getOrElse(null)).isEqualTo(TEST_VALUE);
+      assertThatTry(result.run()).hasValue(TEST_VALUE);
     }
 
     @Test

@@ -1,53 +1,108 @@
+<!-- description: Return a value together with non-fatal warnings from a chain of Java steps with EitherOrBothPath: a refusal stops the chain, and a warning travels with the value. -->
+
 # EitherOrBothPath
 
-~~~admonish example title="See Example Code"
-**The code on this page is [EitherOrBothPathBook.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/book/effect/EitherOrBothPathBook.java)** - the page includes it directly, so it is compiled and run by the build.
+_A chain of steps that can succeed, refuse, or succeed with warnings._
+
+~~~admonish abstract title="EitherOrBothPath at a glance"
+| | |
+|---|---|
+| **Holds** | an `EitherOrBoth<L, A>`: a `Right` with the value, a `Left` with what stopped it, or a `Both` with the value and its warnings |
+| **Replaces** | a result object with a `List<String> warnings` field, and the logging that loses a warning nobody returned |
+| **Fails with** | a `Left`, which skips the later steps; a `Both` is a success, and its warnings travel on |
+| **Runs when** | at once, on the thread that builds the chain, as the eager Paths in [When Does It Run, and Where?](path_types.md#when-does-it-run) do |
+| **Type page** | [EitherOrBoth](../monads/either_or_both_monad.md) |
+| **Choose it when** | the work can finish and still have something to tell the caller. For errors alone, with no partial value, choose [ValidationPath](path_validation.md); [Path Types Overview](path_types.md) compares the rest |
 ~~~
-
-
-`EitherOrBothPath<L, A>` wraps [`EitherOrBoth<L, A>`](../monads/either_or_both_monad.md) for
-computations that succeed but may also carry **non-fatal warnings**. It is the railway companion to
-`ValidationPath`: where `ValidationPath` is success *or* accumulated errors, `EitherOrBothPath` adds a
-third outcome: a value *and* warnings.
 
 ~~~admonish info title="What You'll Learn"
-- Creating EitherOrBothPath instances, including the `rightNel` / `leftNel` / `bothNel` shortcuts
-- Short-circuit sequencing with `via` (Left stops; Both carries warnings forward)
-- Parallel, collect-everything accumulation with `zipWithAccum` / `andAlso`
-- Open-arity tolerant assembly with `EitherOrBoth.accumulate()` / `fields()`
-- Recovering from a fatal `Left` at the boundary
-- Converting to other paths, deciding what happens to warnings
+- Return a value with a warning beside it
+- Chain steps so that a refusal stops them and a warning travels on
+- Collect every warning from results that do not depend on each other
+- Recover from a refusal
+- Decide what happens to warnings when you leave for another Path
 ~~~
 
-~~~admonish example title="See Example Code:"
-[EitherOrBothPathExample.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/effect/EitherOrBothPathExample.java)
+~~~admonish example title="See Example Code"
+**The code on this page is [EitherOrBothPathBook.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/book/effect/EitherOrBothPathBook.java) and its [EitherOrBothPathBookTest.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/test/java/org/higherkindedj/example/book/effect/EitherOrBothPathBookTest.java)** - the page includes them directly, so they are compiled and tested with the library. A longer program: [EitherOrBothPathExample.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/effect/EitherOrBothPathExample.java).
 ~~~
 
----
+## In use: an item sent in place of another {#in-use}
+
+The order service checks each line of an order against stock. Most lines are sent as ordered. A discontinued item is sent as its replacement, and the customer should be told. An item the service has never heard of cannot be sent at all.
+
+The page's code needs these imports from the library:
+
+<!-- verify -->
+```java
+import org.higherkindedj.hkt.effect.EitherOrBothPath;
+import org.higherkindedj.hkt.effect.Path;
+import org.higherkindedj.hkt.eitherorboth.EitherOrBoth;
+import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
+```
+
+There are three outcomes, and the middle one is neither a clean success nor a failure:
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/EitherOrBothPathBook.java:stocked}}
+```
+
+Here is one line of each kind:
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/EitherOrBothPathBook.java:outcomes}}
+```
+
+The `Both` is a success: `map`, `via` and `getOrElse` see its value, and `warnings()` hands back what came with it. A step after it adds its own warnings to the ones it carries, and a step after a `Left` does not run:
+
+```java
+{{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/EitherOrBothPathBookTest.java:via_stops}}
+```
+
+~~~admonish tip title="At the Spring boundary"
+With the [Spring Boot starter](../spring/spring_boot_integration.md), a controller method returns the `EitherOrBothPath` as it is. A `Right` becomes a 200 with the value as its body. A `Both` becomes the same 200, with its warnings in the `X-Hkj-Warnings` response header. A `Left` becomes an error response whose status is chosen by the starter's [error type to HTTP status mapping](../spring/spring_boot_integration.md#error-type-http-status-mapping).
+~~~
+
+~~~admonish tip title="You can ship now"
+`Path.rightNel`, `Path.bothNel` and `Path.leftNel` to make the three outcomes, and `via` to chain them, are enough to return a value with its warnings. The rest of the page lists the other operations, then the fine print.
+~~~
+
+## The methods {#the-methods}
+
+| Method | What it does | Shown in |
+|---|---|---|
+| `Path.rightNel`, `Path.bothNel`, `Path.leftNel`, `Path.both` | make the three outcomes, with a `NonEmptyList` of warnings or a `Semigroup` of your own | [Creation](#creation) |
+| `via`, `zipWith` | chain a step; a `Left` stops the chain | [Short-circuit](#short-circuit-via) |
+| `zipWithAccum`, `andAlso`, `andThen` | join results that do not depend on each other, keeping every warning | [Accumulating](#accumulating-zipwithaccum) |
+| `EitherOrBoth.accumulate()` | the same for any number of fields | [Open-arity assembly](#open-arity-assembly-eitherorbothaccumulate) |
+| `recover`, `recoverWith`, `orElse`, `mapErrorWith` | replace a `Left`, or change the warning type | [Recovery](#recovery) |
+| `toEitherPathDroppingWarnings` and the other conversions | leave for another Path | [Conversions](#conversions) |
+| `run`, `getOrElse`, `warnings` | take the value out, and what came with it | [In use](#in-use) |
+
+### When another Path fits better {#when-to-use-it}
+
+| Need | Use |
+|------|-----|
+| Every error, and no partial value | [ValidationPath](path_validation.md) |
+| Success or one failure, stopping at the first | [EitherPath](path_either.md) |
 
 ## Creation
 
-The `rightNel` / `leftNel` / `bothNel` factories bake in `NonEmptyList.semigroup()`, so the common
-case needs no `Semigroup` argument and no manual single-warning wrapping:
+The `rightNel`, `leftNel` and `bothNel` factories keep warnings in a [`NonEmptyList`](../monads/nonemptylist_monad.md), so the common case needs no `Semigroup`, the rule for joining two warnings:
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/EitherOrBothPathBook.java:create}}
 ```
 
-When you need a custom warning channel, supply the `Semigroup` explicitly:
+For a warning type of your own, give the `Semigroup` that combines two of them:
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/EitherOrBothPathBook.java:custom_semigroup}}
 ```
 
----
-
 ## The Railway View
 
-`via` runs a dependent step on the success track. A `Right` flows straight through; a `Both` carries its
-warnings forward and accumulates any the next step adds; a `Left` derails and short-circuits the rest of
-the chain. `recover` can switch a `Left` back onto the success track. (The accumulating `zipWithAccum`
-mode, which collects every warning even across a `Left`, is covered below.)
+`via` runs a step on the success track. A `Right` passes straight through. A `Both` carries its warnings forward and adds any the next step gives. A `Left` leaves the track and skips the rest of the chain, and `recover` can bring it back.
 
 <pre class="hkj-railway-diagram">
     <span class="hkj-rail-ok"><b>Right</b>  ═══●═══════════════●═══▶  value</span>
@@ -62,16 +117,13 @@ mode, which collects every warning even across a `Left`, is covered below.)
     <span class="hkj-rail-ok">                                ●═══▶  recovered Right</span>
 </pre>
 
----
-
 ## Two Modes of Composition
 
-Like `ValidationPath`, `EitherOrBothPath` offers both short-circuit and accumulating composition.
+Like `ValidationPath`, `EitherOrBothPath` can stop at the first refusal or collect from every side.
 
 ### Short-circuit (`via`)
 
-`via` sequences dependent steps. A `Left` stops the chain; a `Both` carries its warnings forward and
-accumulates any the next step produces:
+`via` chains steps where each needs the one before. A `Left` stops the chain, and a `Both` carries its warnings forward:
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/EitherOrBothPathBook.java:via}}
@@ -79,28 +131,27 @@ accumulates any the next step produces:
 
 ### Accumulating (`zipWithAccum`)
 
-`zipWithAccum` combines *independent* results and collects **every** warning, even across a fatal
-`Left` (the `Validated`-style accumulation that the monadic operations deliberately do not do):
+`zipWithAccum` joins results that do not depend on each other, and keeps every warning, even when one side is a `Left`:
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/EitherOrBothPathBook.java:zip_accum}}
 ```
 
-`andAlso` / `andThen` are conveniences over `zipWithAccum` that keep one side's value while still
-accumulating both sides' warnings.
+A test holds the case with a `Left`: the result is a `Left`, and it holds the swapped lamp's warning beside the refusal:
 
-~~~admonish warning title="`via`/`zipWith` short-circuit; `zipWithAccum` accumulates"
-The Chainable combinators (`via`, `zipWith`) follow the monad: a `Left` short-circuits and the other
-side's warnings are dropped. The Accumulating combinators (`zipWithAccum`, `andAlso`) collect every
-warning regardless. Choose by intent: sequential dependency → `via`; independent validations →
-`zipWithAccum`.
+```java
+{{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/EitherOrBothPathBookTest.java:accum_across_left}}
+```
+
+`andAlso` and `andThen` do the same and keep one side's value.
+
+~~~admonish warning title="`via` and `zipWith` stop at a `Left`; `zipWithAccum` collects"
+`via` and `zipWith` stop at the first `Left`, and the other side's warnings are dropped. `zipWithAccum` and `andAlso` collect every warning. Choose by what the steps need: `via` where one step uses another's result, `zipWithAccum` where they are independent.
 ~~~
-
----
 
 ### Open-arity assembly (`EitherOrBoth.accumulate()`)
 
-For N independent fields, the staged assembly on the core type extends `zipWithAccum` to open arity: warnings accumulate while the value keeps flowing, and the result wraps back into a path with `Path.eitherOrBoth` when railway composition should continue.
+For any number of independent fields, the staged assembly on the type itself does what `zipWithAccum` does for two. `Path.eitherOrBoth` wraps its result when the chain should go on.
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/EitherOrBothPathBook.java:accumulate}}
@@ -108,21 +159,15 @@ For N independent fields, the staged assembly on the core type extends `zipWithA
 
 See [Accumulating Assembly](../monads/validated_assembly.md).
 
----
-
 ## Recovery
 
-`recover` / `recoverWith` / `orElse` act on a fatal `Left` only; a `Both` is already a success and is
-passed through unchanged:
+`recover`, `recoverWith` and `orElse` act on a `Left` only. A `Both` is already a success, and passes through unchanged:
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/EitherOrBothPathBook.java:recover}}
 ```
 
-To transform the warning type, use `mapErrorWith(mapper, newSemigroup)` (a new `Semigroup` is needed
-for the new type).
-
----
+To change the warning type, use `mapErrorWith(mapper, newSemigroup)`, which takes the `Semigroup` for the new type.
 
 ## Conversions
 
@@ -134,32 +179,16 @@ for the new type).
 | `toMaybePath()` / `toOptionalPath()` | keep the success value, discard the left channel |
 | `toTryPath(errorToException)` | `Left` becomes a failure; `Right`/`Both` a success |
 
----
+## The fine print {#the-fine-print}
 
-## At the HTTP Boundary (hkj-spring)
-
-When returned from a Spring controller, `EitherOrBothPath` maps to:
-
-- `Right` → `200 OK` with the value as the body.
-- `Both` → `200 OK` with the value as the body, and the warnings surfaced (never silently dropped) in
-  the `X-Hkj-Warnings` response header.
-- `Left` → a 4xx/5xx response whose status is resolved [as for an `EitherPath` `Left`](../spring/spring_boot_integration.md#error-type-http-status-mapping), so warnings that all declare one status with `@ErrorStatus` are written with it.
-
----
-
-## When To Use It
-
-| Need | Use |
-|------|-----|
-| Success that may carry non-fatal warnings | **`EitherOrBothPath`** |
-| Pure error accumulation, no partial value | [ValidationPath](path_validation.md) |
-| Clean success-or-failure, short-circuit | [EitherPath](path_either.md) |
+- **Only the two `toEitherPath` conversions say in their names what happens to warnings.** `toValidationPath`, `toMaybePath`, `toOptionalPath` and `toTryPath` keep a `Both`'s value and drop its warnings, as the [Conversions](#conversions) table lists.
+- **`via` after a `Left` does not run its step**, so a warning that step would have given is never made. Where every warning matters, join the results with `zipWithAccum`.
+- **The warning type needs a `Semigroup`**, which says how two warnings become one. The `Nel` factories use a `NonEmptyList`'s; [NonEmptyList](../monads/nonemptylist_monad.md) is its page.
 
 ~~~admonish tip title="See Also"
-- [EitherOrBoth](../monads/either_or_both_monad.md) - the underlying type and its `flatMap` contract
-- [ValidationPath](path_validation.md) - pure accumulating validation
-- [EitherPath](path_either.md) - short-circuit success-or-failure
-- [NonEmptyList](../monads/nonemptylist_monad.md) - the warning channel
+- [EitherOrBoth](../monads/either_or_both_monad.md): the type an `EitherOrBothPath` holds
+- [ValidationPath](path_validation.md): every error, with no partial value
+- [EitherPath](path_either.md): one error, stopping at the first
 ~~~
 
 ---

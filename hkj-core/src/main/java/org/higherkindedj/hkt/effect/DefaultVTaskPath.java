@@ -42,6 +42,9 @@ import org.jspecify.annotations.Nullable;
  */
 final class DefaultVTaskPath<A> implements VTaskPath<A> {
 
+  private static final String NULL_RESULT =
+      "the task returned null, and a VTask always gives a value";
+
   private final VTask<A> value;
 
   /**
@@ -85,8 +88,7 @@ final class DefaultVTaskPath<A> implements VTaskPath<A> {
    */
   private static <T> T execute(VTask<T> task) throws Throwable {
     try {
-      return Objects.requireNonNull(
-          task.execute(), "the task returned null, and a VTask always gives a value");
+      return Objects.requireNonNull(task.execute(), NULL_RESULT);
     } catch (InterruptedException e) {
       Thread.currentThread().interrupt();
       throw e;
@@ -156,21 +158,22 @@ final class DefaultVTaskPath<A> implements VTaskPath<A> {
       Function<? super A, ? extends Chainable<? extends VTaskPath<?>, B>> mapper) {
     Objects.requireNonNull(mapper, "mapper must not be null");
 
-    VTask<B> chained =
-        () -> {
-          A a = execute(value);
-          Chainable<? extends VTaskPath<?>, B> result = mapper.apply(a);
-          Objects.requireNonNull(result, "mapper must not return null");
+    // Use VTask's run loop for a long chain of via steps.
+    return new DefaultVTaskPath<>(
+        value.flatMap(
+            a -> {
+              Objects.requireNonNull(a, NULL_RESULT);
+              Chainable<? extends VTaskPath<?>, B> result = mapper.apply(a);
+              Objects.requireNonNull(result, "mapper must not return null");
 
-          if (!(result instanceof VTaskPath<?> vtaskPath)) {
-            throw PathTypeMismatch.VIA.exception(VTaskPath.class, result);
-          }
+              if (!(result instanceof VTaskPath<?> vtaskPath)) {
+                throw PathTypeMismatch.VIA.exception(VTaskPath.class, result);
+              }
 
-          @SuppressWarnings("unchecked")
-          VTaskPath<B> typedResult = (VTaskPath<B>) vtaskPath;
-          return execute(typedResult.run());
-        };
-    return new DefaultVTaskPath<>(chained);
+              @SuppressWarnings("unchecked")
+              VTaskPath<B> typedResult = (VTaskPath<B>) vtaskPath;
+              return typedResult.run();
+            }));
   }
 
   @Override
@@ -183,23 +186,23 @@ final class DefaultVTaskPath<A> implements VTaskPath<A> {
   public <B> VTaskPath<B> then(Supplier<? extends Chainable<? extends VTaskPath<?>, B>> supplier) {
     Objects.requireNonNull(supplier, "supplier must not be null");
 
-    VTask<B> sequenced =
-        () -> {
-          // Execute this VTask for its side effects
-          execute(value);
+    // Use VTask's run loop for a long chain of then steps.
+    return new DefaultVTaskPath<>(
+        value.flatMap(
+            a -> {
+              // Validate the preceding result before discarding it.
+              Objects.requireNonNull(a, NULL_RESULT);
+              Chainable<? extends VTaskPath<?>, B> result = supplier.get();
+              Objects.requireNonNull(result, "supplier must not return null");
 
-          Chainable<? extends VTaskPath<?>, B> result = supplier.get();
-          Objects.requireNonNull(result, "supplier must not return null");
+              if (!(result instanceof VTaskPath<?> vtaskPath)) {
+                throw PathTypeMismatch.THEN.exception(VTaskPath.class, result);
+              }
 
-          if (!(result instanceof VTaskPath<?> vtaskPath)) {
-            throw PathTypeMismatch.THEN.exception(VTaskPath.class, result);
-          }
-
-          @SuppressWarnings("unchecked")
-          VTaskPath<B> typedResult = (VTaskPath<B>) vtaskPath;
-          return execute(typedResult.run());
-        };
-    return new DefaultVTaskPath<>(sequenced);
+              @SuppressWarnings("unchecked")
+              VTaskPath<B> typedResult = (VTaskPath<B>) vtaskPath;
+              return typedResult.run();
+            }));
   }
 
   // ===== Error handling =====
@@ -273,16 +276,16 @@ final class DefaultVTaskPath<A> implements VTaskPath<A> {
     Objects.requireNonNull(exceptionIfAbsent, "exceptionIfAbsent must not be null");
     return via(
         a ->
-            path.getOptional(a)
-                .<VTaskPath<@NonNull B>>map(Path::vtaskPure)
-                .orElseGet(
+            Maybe.fromOptional(path.getOptional(a))
+                .fold(
                     () ->
                         Path.vtask(
                             () -> {
                               throw Objects.requireNonNull(
                                   exceptionIfAbsent.get(),
                                   "exceptionIfAbsent must not return null");
-                            })));
+                            }),
+                    Path::vtaskPure));
   }
 
   // ===== Retry Operations =====
@@ -403,7 +406,7 @@ final class DefaultVTaskPath<A> implements VTaskPath<A> {
   // ===== Object methods =====
 
   @Override
-  public boolean equals(Object obj) {
+  public boolean equals(@Nullable Object obj) {
     // VTask equality is based on reference since VTask represents a computation
     return this == obj;
   }

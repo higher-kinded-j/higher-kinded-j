@@ -42,8 +42,7 @@ val testJdk: Int? = providers.gradleProperty("testJdk").orNull?.let { given ->
 // Tests run under a fixed English locale, so their results do not depend on the machine's default
 // locale: javac translates its messages, and a comma-decimal or Turkish locale changes %.2f and
 // toUpperCase output. To run a module's tests under another locale by hand:
-// ./gradlew :hkj-core:test --rerun -PtestLocale=tr_TR
-// Gradle does not count the locale as an input, so without --rerun it may skip the tests.
+// ./gradlew :hkj-core:test -PtestLocale=tr_TR
 // A test run from an IDE with its own runner bypasses this setting; IntelliJ should delegate test
 // runs to Gradle.
 val testLocale = providers.gradleProperty("testLocale").orElse("en_GB").get()
@@ -52,6 +51,11 @@ val testCountry = testLocale.substringAfter('_', "")
 
 // The modules compiled with preview features, each an opt-in add-on
 val previewModules = setOf("hkj-structured-jdk25")
+
+// The modules whose code nullnessCheck reads against their own nullness annotations, and the
+// checker it runs, taken from the version catalog here, outside subprojects
+val nullnessCheckedModules = setOf("hkj-api", "hkj-core")
+val nullnessCheckerDependencies = listOf(libs.errorprone.core, libs.nullaway)
 
 // Configure all submodules
 subprojects {
@@ -100,6 +104,13 @@ subprojects {
 
     tasks.withType<Test>().configureEach {
         jvmArgs("-Duser.language=$testLanguage", "-Duser.country=$testCountry")
+        // Gradle counts neither the locale nor the JDK's vendor and update as an input, so without
+        // these it could skip the tests, or reuse a cached result, when one of them changes.
+        inputs.property("testLocale", testLocale)
+        inputs.property(
+            "testJvm",
+            javaLauncher.map { "${it.metadata.vendor} ${it.metadata.javaRuntimeVersion}" }
+        )
     }
 
     tasks.withType<JavaCompile>().configureEach {
@@ -135,12 +146,13 @@ subprojects {
         // The JMH source set compiles against its own processor path, so it needs its own
         // entry; the -Xplugin flag below is added to every JavaCompile.
         plugins.withId("me.champeau.jmh") {
-            dependencies.add("jmhAnnotationProcessor", project(":hkj-checker"))
+            dependencies.add("jmhAnnotationProcessor", dependencies.project(":hkj-checker"))
         }
         tasks.withType<JavaCompile>().configureEach {
             // JMH's generated benchmark wrappers are harness code compiled on their own
-            // processor path, with nothing of ours to check.
-            if (name == "jmhCompileGeneratedClasses") return@configureEach
+            // processor path, with nothing of ours to check. nullnessCheck compiles sources
+            // compileJava has already checked, on a processor path of its own.
+            if (name == "jmhCompileGeneratedClasses" || name == "nullnessCheck") return@configureEach
             options.compilerArgs.add("-Xplugin:HKJChecker severity=warn")
             // The checker reads jdk.compiler internals, which the compiler JVM must export.
             options.isFork = true
@@ -152,6 +164,72 @@ subprojects {
                     "--add-exports", "jdk.compiler/com.sun.tools.javac.util=ALL-UNNAMED"
                 )
             )
+        }
+    }
+
+    // Compiles the module's sources, and the sources its annotation processor generates, once more
+    // with NullAway in JSpecify mode, so the nullness annotations the module declares are checked
+    // against the code behind them. hkj-processor's nullnessTest reads the same annotations from a
+    // consumer's side; this reads the library's own code. compileJava still builds the classes that
+    // ship: this compile stops after flow analysis and writes nothing. It sets the two options the
+    // book's "What a nullness checker sees" asks of a consumer: the JDK's nullness models, and
+    // wildcard handling.
+    //
+    // A finding fails the build. A deliberate exception is spelled @SuppressWarnings("NullAway") on
+    // the narrowest declaration, with its reason in a trailing comment. IntelliJ's
+    // "NullableProblems", which the of and recover overrides that refuse null carry, suppresses a
+    // finding too.
+    //
+    // Error Prone and NullAway resolve on a configuration of their own, as in nullnessTest.
+    if (project.name in nullnessCheckedModules) {
+        val nullnessChecker = configurations.create("nullnessChecker") {
+            isCanBeConsumed = false
+            isCanBeResolved = true
+        }
+        dependencies {
+            nullnessCheckerDependencies.forEach { add(nullnessChecker.name, it) }
+        }
+        val main = the<SourceSetContainer>()["main"]
+        // Registered by hand, a JavaCompile runs on the JVM running Gradle: this one takes the
+        // toolchain
+        val toolchainCompiler = extensions.getByType<JavaToolchainService>()
+            .compilerFor(the<JavaPluginExtension>().toolchain)
+        val nullnessCheck = tasks.register<JavaCompile>("nullnessCheck") {
+            group = "verification"
+            description = "Checks ${project.name}'s code against its nullness annotations with NullAway"
+            source(main.java)
+            source(
+                tasks.named<JavaCompile>("compileJava")
+                    .flatMap { it.options.generatedSourceOutputDirectory })
+            classpath = main.compileClasspath
+            destinationDirectory = layout.buildDirectory.dir("nullness-check")
+            javaCompiler = toolchainCompiler
+            options.annotationProcessorPath = nullnessChecker
+            options.isIncremental = false
+            options.compilerArgs.addAll(
+                listOf(
+                    "-proc:none",
+                    "-XDcompilePolicy=simple",
+                    "--should-stop=ifError=FLOW",
+                    "--should-stop=ifNoError=FLOW",
+                    "-Xplugin:ErrorProne -XepDisableAllChecks -Xep:NullAway:ERROR" +
+                        " -XepOpt:NullAway:OnlyNullMarked=true -XepOpt:NullAway:JSpecifyMode=true" +
+                        " -XepOpt:NullAway:JSpecifyJDKModels=true" +
+                        " -XepOpt:NullAway:HandleWildcardGenerics=true" +
+                        " -XepOpt:NullAway:SuppressionNameAliases=NullableProblems",
+                    // javac stops printing at 100 errors by default
+                    "-Xmaxerrs",
+                    "1000"))
+            // Error Prone reads jdk.compiler internals, which the compiler JVM must export
+            options.isFork = true
+            val exported = listOf("api", "file", "main", "model", "parser", "processing", "tree", "util")
+            val opened = listOf("code", "comp")
+            options.forkOptions.jvmArgs?.addAll(
+                exported.map { "--add-exports=jdk.compiler/com.sun.tools.javac.$it=ALL-UNNAMED" } +
+                    opened.map { "--add-opens=jdk.compiler/com.sun.tools.javac.$it=ALL-UNNAMED" })
+        }
+        tasks.named("check") {
+            dependsOn(nullnessCheck)
         }
     }
 
@@ -197,6 +275,10 @@ subprojects {
                 }
             tasks.named("check") { dependsOn(verifyNoPreviewClassFiles) }
         }
+    }
+
+    plugins.withId("jacoco") {
+        the<JacocoPluginExtension>().toolVersion = libs.versions.jacoco.get()
     }
 
     // Central does not require snapshots to be signed. A disabled Sign task drops its .asc files
@@ -269,8 +351,8 @@ tasks.register("benchmarkValidation") {
 }
 
 /**
- * British spelling check over the repository's prose, as docs/STYLE-GUIDE.md asks and CI runs
- * before its build. It needs Node.js. To rewrite the spellings it reports, run the script
+ * British spelling check over the repository's prose, as docs/STYLE-GUIDE.md asks. CI
+ * runs it too. It needs Node.js. To rewrite the spellings it reports, run the script
  * itself: node .github/scripts/british-spelling-check.cjs --fix
  *
  * Usage: ./gradlew britishSpellingCheck
@@ -298,8 +380,8 @@ tasks.register<Exec>("britishSpellingCheck") {
  * 6. benchmark tests      — benchmark assertion tests (seconds, requires jmh)
  * 7. pitest (full)        — mutation testing with STRONGER mutators (slowest)
  *
- * Steps 1 and 3 are the checks CI runs before its build, with the same script and task. Step 3
- * refuses to start while a golden file has uncommitted changes, which it would overwrite, and
+ * CI runs steps 1 and 3 too, with the same script and task. Step 3 refuses to start while a
+ * golden file has uncommitted changes, which it would overwrite, and
  * fails on a golden file git does not track. Steps 2 and 4 name every module's task by path.
  * In dependsOn, a bare task name means this root project's own task, which checks nothing;
  * only on the command line does a name select the task in every project. hkj-benchmarks is

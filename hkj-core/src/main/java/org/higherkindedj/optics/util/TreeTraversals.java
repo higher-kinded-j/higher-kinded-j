@@ -15,17 +15,22 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
+import java.util.function.BiFunction;
 import java.util.function.Function;
-import java.util.stream.IntStream;
 import org.higherkindedj.hkt.Applicative;
 import org.higherkindedj.hkt.Kind;
 import org.higherkindedj.hkt.Monoid;
 import org.higherkindedj.hkt.TypeArity;
 import org.higherkindedj.hkt.WitnessArity;
+import org.higherkindedj.hkt.list.ListKindHelper;
+import org.higherkindedj.hkt.list.ListTraverse;
 import org.higherkindedj.optics.Fold;
 import org.higherkindedj.optics.Lens;
 import org.higherkindedj.optics.Traversal;
+import org.higherkindedj.optics.indexed.IndexedFold;
+import org.higherkindedj.optics.indexed.IndexedTraversal;
 import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 
 /**
  * A final utility class providing static factory methods for optics over trees: structures whose
@@ -47,8 +52,15 @@ import org.jspecify.annotations.NullMarked;
  * <p>The third is a {@code Fold} and not a {@code Traversal} because a lookup can read a node's
  * children and has nowhere to write them back.
  *
+ * <p>Each factory has an indexed form, {@link #nestedIndexed(Lens)}, {@link #rowsIndexed(Function,
+ * Function)} and {@link #reachableIndexed(Function, Function)}, which walks in the same order and
+ * gives the function each node's {@link Trail} beside the node: its depth and its ancestors.
+ *
  * <p>{@link #transform(Lens, Function, Object)} is not an optic. It rewrites a nested tree from the
  * leaves up, for the rewrite in which a parent must see its rewritten children.
+ *
+ * <p>Each walk throws a {@code NullPointerException} when it meets a null child or row, and when a
+ * function that rewrites a node returns null.
  *
  * <p>Example usage:
  *
@@ -71,6 +83,9 @@ public final class TreeTraversals {
 
   /** Private constructor to prevent instantiation. */
   private TreeTraversals() {}
+
+  /** Marks a row the walk started from, rather than reached from its parent. */
+  private static final int NO_PARENT = -1;
 
   /**
    * Creates a {@code Traversal} that focuses on every node of a tree whose children are a component
@@ -97,8 +112,8 @@ public final class TreeTraversals {
    * applicative that is stack-safe over a long list is stack-safe here. The children of each
    * rebuilt node are an unmodifiable list.
    *
-   * @param children A lens onto a node's immediate children: an empty list, never null, for a node
-   *     with none.
+   * @param children A lens onto a node's immediate children, none of them null: an empty list,
+   *     never null, for a node with none.
    * @param <A> The node type.
    * @return A {@code Traversal} over a node and all of its descendants.
    * @throws NullPointerException if {@code children} is null.
@@ -116,6 +131,50 @@ public final class TreeTraversals {
         return applicative.map(
             modified -> rebuild(modified, childCounts, children, Function.identity()),
             inOrder.modifyF(f, parentsFirst, applicative));
+      }
+    };
+  }
+
+  /**
+   * Creates an {@code IndexedTraversal} that focuses on every node of a tree, as {@link
+   * #nested(Lens)} does, with each node's {@link Trail} as its index: the node's depth, and its
+   * ancestors as the source holds them.
+   *
+   * <p>With the index dropped, this is {@code nested(children)}: see it for the order, the laws and
+   * what the walk asks of the tree.
+   *
+   * <p>Example:
+   *
+   * <pre>{@code
+   * // a listing with each name indented by its depth
+   * IndexedTraversals.toIndexedList(TreeTraversals.nestedIndexed(children), root)
+   *     .forEach(
+   *         found ->
+   *             System.out.println("  ".repeat(found.first().depth()) + found.second().name()));
+   * }</pre>
+   *
+   * @param children A lens onto a node's immediate children, none of them null: an empty list,
+   *     never null, for a node with none.
+   * @param <A> The node type.
+   * @return An {@code IndexedTraversal} over a node and all of its descendants, each with its
+   *     trail.
+   * @throws NullPointerException if {@code children} is null.
+   */
+  public static <A> IndexedTraversal<Trail<A>, A, A> nestedIndexed(
+      final Lens<A, List<A>> children) {
+    Objects.requireNonNull(children, "children must not be null");
+    return new IndexedTraversal<>() {
+      @Override
+      public <F extends WitnessArity<TypeArity.Unary>> Kind<F, A> imodifyF(
+          final BiFunction<Trail<A>, A, Kind<F, A>> f,
+          final A source,
+          final Applicative<F> applicative) {
+        final List<A> parentsFirst = new ArrayList<>();
+        final List<Integer> childCounts = new ArrayList<>();
+        collect(source, children, parentsFirst, childCounts);
+        return applicative.map(
+            modified -> rebuild(modified, childCounts, children, Function.identity()),
+            traverseTrails(trails(parentsFirst, childCounts), f, applicative));
       }
     };
   }
@@ -154,8 +213,8 @@ public final class TreeTraversals {
    *         root);
    * }</pre>
    *
-   * @param children A lens onto a node's immediate children: an empty list, never null, for a node
-   *     with none.
+   * @param children A lens onto a node's immediate children, none of them null: an empty list,
+   *     never null, for a node with none.
    * @param f Rewrites a node whose children have been rewritten, never to null.
    * @param root The root of the tree to rewrite.
    * @param <A> The node type.
@@ -194,9 +253,40 @@ public final class TreeTraversals {
       parentsFirst.add(node);
       childCounts.add(kids.size());
       for (final A kid : kids.reversed()) {
-        pending.push(kid);
+        pending.push(Objects.requireNonNull(kid, "children must not contain null"));
       }
     }
+  }
+
+  /**
+   * Gives each node listed by {@link #collect} its trail. The walk lists a node's children after
+   * it, so the parent of each node is the most recent one still owed a child.
+   */
+  private static <A> List<Trail<A>> trails(
+      final List<A> parentsFirst, final List<Integer> childCounts) {
+    final List<Trail<A>> trails = new ArrayList<>(parentsFirst.size());
+    final Deque<Trail<A>> parents = new ArrayDeque<>();
+    for (int index = 0; index < parentsFirst.size(); index++) {
+      final Trail<A> trail = new Trail<>(parentsFirst.get(index), parents.poll());
+      trails.add(trail);
+      for (int child = 0; child < childCounts.get(index); child++) {
+        parents.push(trail);
+      }
+    }
+    return trails;
+  }
+
+  /** Traverses the nodes of a list of trails, combining effects as {@code forList()} does. */
+  private static <F extends WitnessArity<TypeArity.Unary>, A> Kind<F, List<A>> traverseTrails(
+      final List<Trail<A>> trails,
+      final BiFunction<Trail<A>, A, Kind<F, A>> f,
+      final Applicative<F> applicative) {
+    return applicative.map(
+        ListKindHelper.LIST::narrow,
+        ListTraverse.INSTANCE.traverse(
+            applicative,
+            (Trail<A> trail) -> f.apply(trail, trail.node()),
+            ListKindHelper.LIST.widen(trails)));
   }
 
   /**
@@ -217,8 +307,9 @@ public final class TreeTraversals {
       for (int child = 0; child < count; child++) {
         kids.add(built.pop());
       }
-      built.push(
-          rebuilt.apply(children.set(Collections.unmodifiableList(kids), parentsFirst.get(index))));
+      // For nested and nestedIndexed, the nodes are what the caller's function returned
+      final A node = Objects.requireNonNull(parentsFirst.get(index), "f must not return null");
+      built.push(rebuilt.apply(children.set(Collections.unmodifiableList(kids), node)));
     }
     return built.pop();
   }
@@ -232,8 +323,9 @@ public final class TreeTraversals {
    * in the list. The second case is what makes a loaded subtree work: its top row still names the
    * parent it has in the table, and is treated as a root here.
    *
-   * <p>Every row is focused exactly once, whatever the list holds. Rows that no root reaches, which
-   * happens when parent keys form a cycle, are visited after the trees, in list order, each
+   * <p>Every row is focused exactly once, whatever keys and parent keys the rows hold, and a null
+   * row throws a {@code NullPointerException} before any is focused. Rows that no root reaches,
+   * which happens when parent keys form a cycle, are visited after the trees, in list order, each
    * followed by those of its descendants not yet visited, so among them a row can come before its
    * parent. When two rows share a key, the first to be visited is followed by the rows naming that
    * key as their parent.
@@ -290,18 +382,80 @@ public final class TreeTraversals {
       public <F extends WitnessArity<TypeArity.Unary>> Kind<F, List<A>> modifyF(
           final Function<A, Kind<F, A>> f, final List<A> source, final Applicative<F> applicative) {
         final List<A> rows = new ArrayList<>(source);
-        final int[] order = depthFirstOrder(rows, key, parentKey);
-        final int[] visitOf = new int[order.length];
-        for (int visit = 0; visit < order.length; visit++) {
-          visitOf[order[visit]] = visit;
-        }
+        final int[] order = depthFirstOrder(rows, key, parentKey, null);
+        final int[] visitOf = visitOf(order);
         final List<A> depthFirst = Arrays.stream(order).mapToObj(rows::get).toList();
         return applicative.map(
-            modified ->
-                IntStream.range(0, visitOf.length)
-                    .mapToObj(position -> modified.get(visitOf[position]))
-                    .toList(),
+            modified -> inSourceOrder(modified, visitOf),
             inOrder.modifyF(f, depthFirst, applicative));
+      }
+    };
+  }
+
+  /**
+   * Creates an {@code IndexedTraversal} that focuses on every row of a flat list in which each row
+   * names its parent, as {@link #rows(Function, Function)} does, with each row's {@link Trail} as
+   * its index: the row's depth, and its ancestors as the source holds them.
+   *
+   * <p>A row that starts a tree has depth zero and no ancestors. Among rows that no root reaches,
+   * the one the walk starts from has depth zero and no ancestors too, although its parent is in the
+   * list. The rows visited below it count their depth from there.
+   *
+   * <p>With the index dropped, this is {@code rows(key, parentKey)}: see it for the order, the laws
+   * and what the walk does with a cycle or a shared key.
+   *
+   * <p>Example:
+   *
+   * <pre>{@code
+   * record Row(String id, Optional<String> parentId, String label) {}
+   *
+   * IndexedTraversal<Trail<Row>, List<Row>, Row> depthFirst =
+   *     TreeTraversals.rowsIndexed(Row::id, Row::parentId);
+   *
+   * // each label indented by its row's depth, in a list that keeps its order
+   * List<Row> indented =
+   *     IndexedTraversals.imodify(
+   *         depthFirst,
+   *         (trail, row) ->
+   *             new Row(row.id(), row.parentId(), "  ".repeat(trail.depth()) + row.label()),
+   *         rows);
+   * }</pre>
+   *
+   * @param key Gives the key that identifies a row, never null.
+   * @param parentKey Gives the key of a row's parent, or empty, never null, for a row that has
+   *     none.
+   * @param <K> The key type, compared with {@code equals} and {@code hashCode}, and inferred as for
+   *     {@code rows}.
+   * @param <A> The row type.
+   * @return An {@code IndexedTraversal} over the rows of a list, in depth-first order, each with
+   *     its trail.
+   * @throws NullPointerException if {@code key} or {@code parentKey} is null.
+   */
+  public static <K, A> IndexedTraversal<Trail<A>, List<A>, A> rowsIndexed(
+      final Function<? super A, ? extends K> key,
+      final Function<? super A, ? extends Optional<K>> parentKey) {
+    Objects.requireNonNull(key, "key must not be null");
+    Objects.requireNonNull(parentKey, "parentKey must not be null");
+    return new IndexedTraversal<>() {
+      @Override
+      public <F extends WitnessArity<TypeArity.Unary>> Kind<F, List<A>> imodifyF(
+          final BiFunction<Trail<A>, A, Kind<F, A>> f,
+          final List<A> source,
+          final Applicative<F> applicative) {
+        final List<A> rows = new ArrayList<>(source);
+        final int[] parentOf = new int[rows.size()];
+        Arrays.fill(parentOf, NO_PARENT);
+        final int[] order = depthFirstOrder(rows, key, parentKey, parentOf);
+        final int[] visitOf = visitOf(order);
+        final List<Trail<A>> trails = new ArrayList<>(order.length);
+        for (final int position : order) {
+          final int parent = parentOf[position];
+          trails.add(
+              new Trail<>(
+                  rows.get(position), parent == NO_PARENT ? null : trails.get(visitOf[parent])));
+        }
+        return applicative.map(
+            modified -> inSourceOrder(modified, visitOf), traverseTrails(trails, f, applicative));
       }
     };
   }
@@ -313,7 +467,8 @@ public final class TreeTraversals {
    * a walk follows.
    *
    * @param key Gives the key that identifies a node, never null.
-   * @param children Looks up a node's immediate children: empty, never null, for a node with none.
+   * @param children Looks up a node's immediate children, none of them null: empty, never null, for
+   *     a node with none.
    * @param <K> The key type, compared with {@code equals} and {@code hashCode}.
    * @param <A> The node type.
    * @return A {@code Fold} over the start node and every node reachable from it.
@@ -336,7 +491,8 @@ public final class TreeTraversals {
    * compares that list in full each time the node is met; pass a key function instead when that
    * cost matters.
    *
-   * @param children Looks up a node's immediate children: empty, never null, for a node with none.
+   * @param children Looks up a node's immediate children, none of them null: empty, never null, for
+   *     a node with none.
    * @param <A> The node type, which is also its key.
    * @return A {@code Fold} over the start node and every node reachable from it.
    * @throws NullPointerException if {@code children} is null.
@@ -357,7 +513,8 @@ public final class TreeTraversals {
    * compares that list in full each time the node is met; pass a key function instead when that
    * cost matters.
    *
-   * @param children Looks up a node's immediate children: empty, never null, for a node with none.
+   * @param children Looks up a node's immediate children, none of them null: empty, never null, for
+   *     a node with none.
    * @param maxDepth The greatest number of steps from the start node at which a node is visited.
    * @param <A> The node type, which is also its key.
    * @return A {@code Fold} over the start node and the nodes reachable from it within the limit.
@@ -408,7 +565,8 @@ public final class TreeTraversals {
    * }</pre>
    *
    * @param key Gives the key that identifies a node, never null.
-   * @param children Looks up a node's immediate children: empty, never null, for a node with none.
+   * @param children Looks up a node's immediate children, none of them null: empty, never null, for
+   *     a node with none.
    * @param maxDepth The greatest number of steps from the start node at which a node is visited.
    * @param <K> The key type, compared with {@code equals} and {@code hashCode}.
    * @param <A> The node type.
@@ -420,51 +578,207 @@ public final class TreeTraversals {
       final Function<? super A, ? extends K> key,
       final Function<? super A, ? extends Iterable<? extends A>> children,
       final int maxDepth) {
-    Objects.requireNonNull(key, "key must not be null");
-    Objects.requireNonNull(children, "children must not be null");
-    if (maxDepth < 0) {
-      throw new IllegalArgumentException("maxDepth must not be negative: " + maxDepth);
-    }
+    checkReachable(key, children, maxDepth);
     return new Fold<>() {
       @Override
       public <M> M foldMap(
           final Monoid<M> monoid, final Function<? super A, ? extends M> f, final A source) {
-        final Set<K> visited = new HashSet<>();
-        final Deque<Iterator<? extends A>> path = new ArrayDeque<>();
-        path.push(List.of(source).iterator());
-        M result = monoid.empty();
-        while (!path.isEmpty()) {
-          final Iterator<? extends A> siblings = path.peek();
-          if (!siblings.hasNext()) {
-            path.pop();
-          } else {
-            final A node = siblings.next();
-            if (visited.add(Objects.requireNonNull(key.apply(node), "key must not return null"))) {
-              result = monoid.combine(result, f.apply(node));
-              if (path.size() <= maxDepth) {
-                path.push(
-                    Objects.requireNonNull(children.apply(node), "children must not return null")
-                        .iterator());
-              }
-            }
-          }
-        }
-        return result;
+        return walk(key, children, maxDepth, new ArrayDeque<>(), monoid, f, source);
       }
     };
   }
 
   /**
+   * Creates a read-only {@code IndexedFold} that focuses on a node and every node reachable from it
+   * through a lookup of children, with no limit on depth, each with its {@link Trail}. Equivalent
+   * to {@link #reachableIndexed(Function, Function, int)} with a depth of {@link
+   * Integer#MAX_VALUE}: see it for what the trail holds.
+   *
+   * @param key Gives the key that identifies a node, never null.
+   * @param children Looks up a node's immediate children, none of them null: empty, never null, for
+   *     a node with none.
+   * @param <K> The key type, compared with {@code equals} and {@code hashCode}.
+   * @param <A> The node type.
+   * @return An {@code IndexedFold} over the start node and every node reachable from it.
+   * @throws NullPointerException if {@code key} or {@code children} is null.
+   */
+  public static <K, A> IndexedFold<Trail<A>, A, A> reachableIndexed(
+      final Function<? super A, ? extends K> key,
+      final Function<? super A, ? extends Iterable<? extends A>> children) {
+    return reachableIndexed(key, children, Integer.MAX_VALUE);
+  }
+
+  /**
+   * Creates a read-only {@code IndexedFold} that focuses on a node and every node reachable from it
+   * through a lookup of children, with no limit on depth, each with its {@link Trail}, where each
+   * node is its own key. Equivalent to {@link #reachableIndexed(Function, Function)} with {@code
+   * Function.identity()} for the key: see {@link #reachable(Function)} for when to pass a key.
+   *
+   * @param children Looks up a node's immediate children, none of them null: empty, never null, for
+   *     a node with none.
+   * @param <A> The node type, which is also its key.
+   * @return An {@code IndexedFold} over the start node and every node reachable from it.
+   * @throws NullPointerException if {@code children} is null.
+   */
+  public static <A> IndexedFold<Trail<A>, A, A> reachableIndexed(
+      final Function<? super A, ? extends Iterable<? extends A>> children) {
+    return reachableIndexed(Function.identity(), children);
+  }
+
+  /**
+   * Creates a read-only {@code IndexedFold} that focuses on a node and every node reachable from it
+   * through a lookup of children, no more than {@code maxDepth} steps away, each with its {@link
+   * Trail}, where each node is its own key. Equivalent to {@link #reachableIndexed(Function,
+   * Function, int)} with {@code Function.identity()} for the key: see {@link #reachable(Function,
+   * int)} for when to pass a key.
+   *
+   * @param children Looks up a node's immediate children, none of them null: empty, never null, for
+   *     a node with none.
+   * @param maxDepth The greatest number of steps from the start node at which a node is visited.
+   * @param <A> The node type, which is also its key.
+   * @return An {@code IndexedFold} over the start node and the nodes reachable from it within the
+   *     limit.
+   * @throws NullPointerException if {@code children} is null.
+   * @throws IllegalArgumentException if {@code maxDepth} is negative.
+   */
+  public static <A> IndexedFold<Trail<A>, A, A> reachableIndexed(
+      final Function<? super A, ? extends Iterable<? extends A>> children, final int maxDepth) {
+    return reachableIndexed(Function.identity(), children, maxDepth);
+  }
+
+  /**
+   * Creates a read-only {@code IndexedFold} that focuses on a node and every node reachable from it
+   * through a lookup of children, no more than {@code maxDepth} steps away, as {@link
+   * #reachable(Function, Function, int)} does, with each node's {@link Trail} as its index: the
+   * node's depth, and the nodes the walk came through to reach it.
+   *
+   * <p>The trail follows the path the walk takes, whose depth is the one {@code maxDepth} limits.
+   * When a node can be reached by two paths, it has the trail of the first, in depth-first order,
+   * even where the other is shorter.
+   *
+   * <p>With the index dropped, this is {@code reachable(key, children, maxDepth)}: see it for the
+   * order, the visited keys and when the lookup is called. A search such as {@code findWithIndex}
+   * or {@code exists} stops the walk, and the lookups, at its answer.
+   *
+   * <p>Example:
+   *
+   * <pre>{@code
+   * record Folder(String id, boolean hidden) {}
+   *
+   * IndexedFold<Trail<Folder>, Folder, Folder> subtree =
+   *     TreeTraversals.reachableIndexed(Folder::id, folder -> childrenOf(folder.id()), 5);
+   *
+   * // the first folder found inside a hidden one, however far down
+   * Optional<Pair<Trail<Folder>, Folder>> buried =
+   *     subtree.findWithIndex(
+   *         (trail, folder) -> trail.ancestors().stream().anyMatch(Folder::hidden), root);
+   * }</pre>
+   *
+   * @param key Gives the key that identifies a node, never null.
+   * @param children Looks up a node's immediate children, none of them null: empty, never null, for
+   *     a node with none.
+   * @param maxDepth The greatest number of steps from the start node at which a node is visited.
+   * @param <K> The key type, compared with {@code equals} and {@code hashCode}.
+   * @param <A> The node type.
+   * @return An {@code IndexedFold} over the start node and the nodes reachable from it within the
+   *     limit.
+   * @throws NullPointerException if {@code key} or {@code children} is null.
+   * @throws IllegalArgumentException if {@code maxDepth} is negative.
+   */
+  public static <K, A> IndexedFold<Trail<A>, A, A> reachableIndexed(
+      final Function<? super A, ? extends K> key,
+      final Function<? super A, ? extends Iterable<? extends A>> children,
+      final int maxDepth) {
+    checkReachable(key, children, maxDepth);
+    return new IndexedFold<>() {
+      @Override
+      public <M> M ifoldMap(
+          final Monoid<M> monoid,
+          final BiFunction<? super Trail<A>, ? super A, ? extends M> f,
+          final A source) {
+        final Deque<Iterator<? extends A>> path = new ArrayDeque<>();
+        final Deque<Trail<A>> trails = new ArrayDeque<>();
+        return walk(
+            key,
+            children,
+            maxDepth,
+            path,
+            monoid,
+            node -> {
+              while (trails.size() >= path.size()) {
+                trails.pop();
+              }
+              final Trail<A> trail = new Trail<>(node, trails.peek());
+              trails.push(trail);
+              return f.apply(trail, node);
+            },
+            source);
+      }
+    };
+  }
+
+  /** Refuses the arguments neither {@code reachable} nor {@code reachableIndexed} can walk with. */
+  private static void checkReachable(
+      final Function<?, ?> key, final Function<?, ?> children, final int maxDepth) {
+    Objects.requireNonNull(key, "key must not be null");
+    Objects.requireNonNull(children, "children must not be null");
+    if (maxDepth < 0) {
+      throw new IllegalArgumentException("maxDepth must not be negative: " + maxDepth);
+    }
+  }
+
+  /**
+   * Visits a node and every node its lookup reaches, parents before children, each key once. A
+   * node's children are looked up only after {@code f} returns, so one that throws ends the walk
+   * with no further lookup.
+   *
+   * <p>The caller passes in {@code path}, empty. While {@code f} runs it holds one entry for each
+   * level down to the node, which is how the indexed form knows the node's depth.
+   */
+  private static <K, A, M> M walk(
+      final Function<? super A, ? extends K> key,
+      final Function<? super A, ? extends Iterable<? extends A>> children,
+      final int maxDepth,
+      final Deque<Iterator<? extends A>> path,
+      final Monoid<M> monoid,
+      final Function<? super A, ? extends M> f,
+      final A source) {
+    final Set<K> visited = new HashSet<>();
+    path.push(List.of(source).iterator());
+    M result = monoid.empty();
+    while (!path.isEmpty()) {
+      final Iterator<? extends A> siblings = path.element();
+      if (!siblings.hasNext()) {
+        path.pop();
+      } else {
+        final A node = Objects.requireNonNull(siblings.next(), "children must not contain null");
+        if (visited.add(Objects.requireNonNull(key.apply(node), "key must not return null"))) {
+          result = monoid.combine(result, f.apply(node));
+          if (path.size() <= maxDepth) {
+            path.push(
+                Objects.requireNonNull(children.apply(node), "children must not return null")
+                    .iterator());
+          }
+        }
+      }
+    }
+    return result;
+  }
+
+  /**
    * Orders the positions of a list of rows depth-first: each root and its descendants in turn, then
-   * whatever no root reaches. Every position appears exactly once.
+   * whatever no root reaches. Every position appears exactly once. Where {@code parentOf} is given,
+   * the position of its parent is written there for each row reached from one.
    */
   private static <K, A> int[] depthFirstOrder(
       final List<A> rows,
       final Function<? super A, ? extends K> key,
-      final Function<? super A, ? extends Optional<K>> parentKey) {
+      final Function<? super A, ? extends Optional<K>> parentKey,
+      final int @Nullable [] parentOf) {
     final int size = rows.size();
     final List<K> keys = new ArrayList<>(size);
     for (final A row : rows) {
+      Objects.requireNonNull(row, "rows must not contain null");
       keys.add(Objects.requireNonNull(key.apply(row), "key must not return null"));
     }
     final Set<K> present = new HashSet<>(keys);
@@ -497,11 +811,30 @@ public final class TreeTraversals {
           if (children != null) {
             for (final Integer child : children.reversed()) {
               pending.push(child);
+              if (parentOf != null && !visited[child]) {
+                parentOf[child] = position;
+              }
             }
           }
         }
       }
     }
     return order;
+  }
+
+  /** Inverts an order: for each position in the source, when it is visited. */
+  private static int[] visitOf(final int[] order) {
+    final int[] visitOf = new int[order.length];
+    for (int visit = 0; visit < order.length; visit++) {
+      visitOf[order[visit]] = visit;
+    }
+    return visitOf;
+  }
+
+  /** Puts rows listed as they were visited back in the positions they were read from. */
+  private static <A> List<A> inSourceOrder(final List<A> visited, final int[] visitOf) {
+    return Arrays.stream(visitOf)
+        .mapToObj(visit -> Objects.requireNonNull(visited.get(visit), "f must not return null"))
+        .toList();
   }
 }

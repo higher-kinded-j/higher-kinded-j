@@ -18,6 +18,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.*;
 import java.util.stream.Stream;
 import org.higherkindedj.hkt.Unit;
+import org.higherkindedj.hkt.maybe.Maybe;
 import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
 import org.higherkindedj.hkt.trymonad.Try;
 import org.higherkindedj.hkt.util.Cleanup;
@@ -463,8 +464,10 @@ public interface VStream<A> extends VStreamKind<A> {
             .flatMap(task -> task)
             .map(
                 opt ->
-                    opt.<Step<A>>map(seed -> new Step.Emit<>(seed.value(), unfold(seed.next(), f)))
-                        .orElseGet(Step.Done::new));
+                    Maybe.fromOptional(opt)
+                        .fold(
+                            Step.Done::new,
+                            seed -> new Step.Emit<>(seed.value(), unfold(seed.next(), f))));
   }
 
   /**

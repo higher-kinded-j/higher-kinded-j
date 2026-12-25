@@ -80,11 +80,22 @@ public final class TryPath<A> implements Recoverable<TryPath<?>, Throwable, A> {
   /**
    * Returns the success value if present, otherwise returns the provided default.
    *
-   * @param defaultValue the value to return if this path contains a failure
-   * @return the success value or the default
+   * <p>A {@code null} is not a default: {@code getOrElse(null)} throws. To leave the path for code
+   * that takes {@code null}, use {@link #fold(Function, Function)}, as in {@code path.<@Nullable
+   * String>fold(_ -> null, value -> value)}. Unlike {@link Try#orElse(Object)}, which takes a
+   * {@code null}, this method does not.
+   *
+   * @param defaultValue the non-null value to return if this path contains a failure. Checked even
+   *     when the path holds a success value.
+   * @return the success value or the default. Never null.
+   * @throws NullPointerException if {@code defaultValue} is null.
    */
   public A getOrElse(A defaultValue) {
-    return value.orElse(defaultValue);
+    Objects.requireNonNull(defaultValue, "defaultValue must not be null");
+    return switch (value) {
+      case Try.Success<A>(var success) -> success;
+      case Try.Failure<A> _ -> defaultValue;
+    };
   }
 
   /**
@@ -536,20 +547,19 @@ public final class TryPath<A> implements Recoverable<TryPath<?>, Throwable, A> {
     Objects.requireNonNull(exceptionIfAbsent, "exceptionIfAbsent must not be null");
     return via(
         a ->
-            path.getOptional(a)
-                .map(Path::success)
-                .orElseGet(
+            Maybe.fromOptional(path.getOptional(a))
+                .fold(
                     () ->
                         Path.failure(
                             Objects.requireNonNull(
-                                exceptionIfAbsent.get(),
-                                "exceptionIfAbsent must not return null"))));
+                                exceptionIfAbsent.get(), "exceptionIfAbsent must not return null")),
+                    Path::success));
   }
 
   // ===== Object methods =====
 
   @Override
-  public boolean equals(Object obj) {
+  public boolean equals(@Nullable Object obj) {
     if (this == obj) return true;
     if (!(obj instanceof TryPath<?> other)) return false;
     return value.equals(other.value);
