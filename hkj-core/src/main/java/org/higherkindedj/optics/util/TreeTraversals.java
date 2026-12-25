@@ -59,7 +59,8 @@ import org.jspecify.annotations.Nullable;
  * <p>{@link #transform(Lens, Function, Object)} is not an optic. It rewrites a nested tree from the
  * leaves up, for the rewrite in which a parent must see its rewritten children.
  *
- * <p>Each walk throws a {@code NullPointerException} when it meets a null child or row.
+ * <p>Each walk throws a {@code NullPointerException} when it meets a null child or row, and when a
+ * function that rewrites a node returns null.
  *
  * <p>Example usage:
  *
@@ -306,8 +307,9 @@ public final class TreeTraversals {
       for (int child = 0; child < count; child++) {
         kids.add(built.pop());
       }
-      built.push(
-          rebuilt.apply(children.set(Collections.unmodifiableList(kids), parentsFirst.get(index))));
+      // For nested and nestedIndexed, the nodes are what the caller's function returned
+      final A node = Objects.requireNonNull(parentsFirst.get(index), "f must not return null");
+      built.push(rebuilt.apply(children.set(Collections.unmodifiableList(kids), node)));
     }
     return built.pop();
   }
@@ -831,6 +833,8 @@ public final class TreeTraversals {
 
   /** Puts rows listed as they were visited back in the positions they were read from. */
   private static <A> List<A> inSourceOrder(final List<A> visited, final int[] visitOf) {
-    return Arrays.stream(visitOf).mapToObj(visited::get).toList();
+    return Arrays.stream(visitOf)
+        .mapToObj(visit -> Objects.requireNonNull(visited.get(visit), "f must not return null"))
+        .toList();
   }
 }

@@ -78,7 +78,7 @@ A row starts a tree when it has no parent, or when its parent is not in the list
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/optics/trees/TreesBook.java:move}}
 ```
 
-A write puts each row back where it was read, so the list keeps its order and size. For a plain `modify` the result is therefore what `Traversals.forList()` gives. The depth-first order shows in `getAll`, in the order effects run under `modifyF`, and in order-sensitive tools such as `Traversals.partsOf`. The move is such a `modify`, so `forList()` would return the same rows. `rows` earns its place when the order matters: when a parent must be read, validated or logged before its children.
+A write puts each row back where it was read, so the list keeps its order and size, and a function that returns null for a row throws a `NullPointerException`. For a plain `modify` the result is therefore what `Traversals.forList()` gives. The depth-first order shows in `getAll`, in the order effects run under `modifyF`, and in order-sensitive tools such as `Traversals.partsOf`. The move is such a `modify`, so `forList()` would return the same rows. `rows` earns its place when the order matters: when a parent must be read, validated or logged before its children.
 
 ---
 
@@ -128,7 +128,7 @@ You can list or rewrite every node of a nested record, indent a listing by depth
 
 - **The function sees each node as the source holds it.** Its children are the original children, not rewritten ones.
 - **To see the rewritten children, use `TreeTraversals.transform(children, f, root)`.** It is a function beside the optics, not an optic: it calls `f` on each node after all its descendants.
-- **The function's answer supplies the node's own data.** The rebuilt node's children are always the traversed originals, so children the function adds or removes are replaced.
+- **The function's answer supplies the node's own data.** The rebuilt node's children are always the traversed originals, so children the function adds or removes are replaced. An answer of null throws a `NullPointerException`.
 - **The laws hold for functions that leave a node's children alone.** That means a function that neither changes the children nor reads them to decide another component. `nested(children).andThen(lens)` onto another component is lawful for every function.
 - **The nodes must form a tree.** `nested` has no guard against children that lead back to an ancestor, and on such input it does not finish. A record whose children list can still change can be added to that list; one that copies the list with `List.copyOf` cannot.
 - **No node may be null.** A null child throws a `NullPointerException`, and `List.copyOf` refuses one when the record is built.

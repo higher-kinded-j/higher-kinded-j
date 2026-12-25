@@ -75,7 +75,7 @@ its furniture when it is next rewritten.
 | Chapter intro | description line, title, italic subtitle, epigraph, a routing table, the lanes, Next | an Example Code box per lane |
 | Group intro | italic subtitle, at most 400 words, one compiled example, "Pages in this group", Previous and Next | "What You'll Learn", "Key Takeaways", teaching sections |
 | Ship page | subtitle, "What You'll Learn" of at most five outcomes, the payoff code first, a railway where the track changes, two checkpoints, "See Also" of at most four links, Previous and Next | "Key Takeaways", which the checkpoints replace |
-| Path page | subtitle, the Path card, the Path in use, Creation and the methods, "The fine print" last, "See Also", Previous and Next | an epigraph, "Key Takeaways" |
+| Path page | subtitle, the Path card, the Path in use, Creation and the methods, "The fine print" last, "See Also", Previous and Next | "Key Takeaways" |
 | Look it up page, Look It Up itself included | subtitle, a table for finding the answer first | an epigraph, "What You'll Learn", "Key Takeaways" |
 
 - **A group's introduction is a file of its own**, as the Style Guide's
@@ -83,6 +83,10 @@ its furniture when it is next rewritten.
   own content. A group whose first page still teaches gets its introduction when that page is next
   rewritten.
 - **"Key Takeaways" stays only on a page with no checkpoints.**
+- **An epigraph that bridges into its page's subject stays**, whatever kind of page it is on. On a
+  Path page it comes after the card, with its bridge, as on the IOPath page, whose "Buy the ticket"
+  names the moment `unsafeRun()` is called. Propose removing one only when it has no bridge, and
+  then offer a replacement.
 - **A Path page whose type a controller can return carries an "At the Spring boundary" tip**, as
   the Style Guide's rule for signposting integrations says.
 
@@ -178,6 +182,23 @@ packages, so every page shares them:
   `PaymentUnavailable` from paying, and `Rejected` and `AlreadyPaid`, which the capstone adds for a
   refused request and for an order that has been paid for. The Mapping chapter's Merge and Envelopes page keeps an `OrderError` of its own, shaped
   for its envelope.
+
+**An On demand page takes a job of its own from the same service**, so a reader who arrives from a
+search meets the cast the lane uses:
+
+| Page | Its job | Code |
+|---|---|---|
+| MaybePath | how many of an item an order holds, where no order and no line are both "none" | `maybe/MaybePathBook` |
+| TryPath | a price parsed from a supplier's feed, where reading and parsing can each throw | `trypath/TryPathBook` |
+| EitherOrBothPath | a line sent as ordered, sent as its replacement with a warning, or refused | `EitherOrBothPathBook` |
+| IOPath | a payment written to the ledger with `bracket`, described first and run later | `io/IOPathBook` |
+| VStreamPath | the nightly walk through stored orders, a page at a time | `vstream/VStreamPathBook` |
+| Composition Patterns | two orders' totals joined, and the rate and the courier asked at the same time | `composition/CompositionBook` |
+| Effects with Optics, and its worked example | a stored order reached through an effect, and one line's quantity changed | `focus/FocusEffectBook`, `focus/SetQuantityBook`, with `EditError` for the change's own errors |
+
+FreePath, FreeApPath and Custom Paths with `@PathSource` stay off the cast, since each teaches
+machinery that a small language of its own shows with nothing else in the way. The Free pages point
+to Effect Handlers, where an instruction set meets the order service.
 
 **The lane closes with a self-check.** `self_check.md` is all checkpoints, as the Style Guide's
 Checkpoints section describes, and is the one Ship page with no "What You'll Learn", no Path card and no railway. Its code is
