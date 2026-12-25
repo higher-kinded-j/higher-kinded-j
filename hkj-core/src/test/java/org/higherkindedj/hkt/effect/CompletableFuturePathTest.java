@@ -3,8 +3,10 @@
 package org.higherkindedj.hkt.effect;
 
 import static org.assertj.core.api.Assertions.*;
+import static org.higherkindedj.hkt.assertions.TryAssert.assertThatTry;
 import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
+import java.sql.SQLTransientException;
 import java.time.Duration;
 import java.time.temporal.ChronoUnit;
 import java.util.concurrent.BrokenBarrierException;
@@ -820,6 +822,143 @@ class CompletableFuturePathTest {
       IOPath<String> result = path.toIOPath();
 
       assertThat(result.unsafeRun()).isEqualTo(TEST_VALUE);
+    }
+
+    @Test
+    @DisplayName("toIOPath() exposes the original checked exception")
+    void toIOPathPreservesCheckedFailure() {
+      var failure = new SQLTransientException("busy");
+      IOPath<String> path = CompletableFuturePath.<String>failed(failure).toIOPath();
+
+      assertThatTry(path.runSafe())
+          .hasExceptionSatisfying(error -> assertThat(error).isSameAs(failure));
+      IOPath<String> recovered =
+          path.handleError(
+              error -> {
+                assertThat(error).isSameAs(failure);
+                return TEST_VALUE;
+              });
+      assertThat(recovered.unsafeRun()).isEqualTo(TEST_VALUE);
+    }
+
+    @Test
+    @DisplayName("toIOPath() exposes the original runtime exception")
+    void toIOPathPreservesRuntimeFailure() {
+      var failure = new IllegalStateException("failed");
+      IOPath<String> path = CompletableFuturePath.<String>failed(failure).toIOPath();
+
+      assertThatTry(path.runSafe())
+          .hasExceptionSatisfying(error -> assertThat(error).isSameAs(failure));
+      IOPath<String> recovered =
+          path.handleError(
+              error -> {
+                assertThat(error).isSameAs(failure);
+                return TEST_VALUE;
+              });
+      assertThat(recovered.unsafeRun()).isEqualTo(TEST_VALUE);
+    }
+
+    @Test
+    @DisplayName("toIOPath() retries the failed future until the matching policy is exhausted")
+    void toIOPathRetriesTheSettledFuture() {
+      var failure = new SQLTransientException("busy");
+      IOPath<String> path = CompletableFuturePath.<String>failed(failure).toIOPath();
+      RetryPolicy policy =
+          RetryPolicy.fixed(3, Duration.ZERO).retryIf(SQLTransientException.class::isInstance);
+
+      assertThatThrownBy(path.withRetry(policy)::unsafeRun)
+          .isInstanceOfSatisfying(
+              RetryExhaustedException.class,
+              exhausted -> {
+                assertThat(exhausted.getAttempts()).isEqualTo(3);
+                assertThat(exhausted.getCause()).isSameAs(failure);
+              });
+    }
+
+    @Test
+    @DisplayName("toIOPath() keeps an interrupt from the future recoverable")
+    void toIOPathKeepsFutureInterruptWrapped() {
+      var interrupt = new InterruptedException("future interrupted");
+      IOPath<String> path = CompletableFuturePath.<String>failed(interrupt).toIOPath();
+
+      try {
+        assertThatTry(path.runSafe())
+            .hasExceptionSatisfying(
+                error ->
+                    assertThat(error)
+                        .isInstanceOf(CompletionException.class)
+                        .hasCauseReference(interrupt));
+        assertThat(Thread.currentThread().isInterrupted()).isFalse();
+
+        IOPath<String> recovered =
+            path.handleError(
+                error -> {
+                  assertThat(error)
+                      .isInstanceOf(CompletionException.class)
+                      .hasCauseReference(interrupt);
+                  return TEST_VALUE;
+                });
+        assertThat(recovered.unsafeRun()).isEqualTo(TEST_VALUE);
+        assertThat(Thread.currentThread().isInterrupted()).isFalse();
+      } finally {
+        Thread.interrupted();
+      }
+    }
+
+    @Test
+    @DisplayName("toIOPath() reports the future's own cancellation exception")
+    void toIOPathPreservesCancellation() {
+      var failure = new CancellationException("cancelled");
+      IOPath<String> path = CompletableFuturePath.<String>failed(failure).toIOPath();
+
+      assertThatTry(path.runSafe())
+          .hasExceptionSatisfying(error -> assertThat(error).isSameAs(failure));
+    }
+
+    @Test
+    @DisplayName("toIOPath() preserves a CompletionException with no cause")
+    void toIOPathPreservesCauselessCompletionException() {
+      var failure = new CompletionException(null);
+      IOPath<String> path = CompletableFuturePath.<String>failed(failure).toIOPath();
+
+      assertThatThrownBy(path::unsafeRun).isSameAs(failure);
+    }
+
+    @Test
+    @DisplayName("toIOPath() unwraps any other cause, including a bare Throwable")
+    void toIOPathUnwrapsBareThrowable() {
+      var failure = new Throwable("raw");
+      var future = CompletableFuture.<String>failedFuture(failure);
+      IOPath<String> path = CompletableFuturePath.fromFuture(future).toIOPath();
+
+      assertThatThrownBy(path::unsafeRun).isSameAs(failure);
+    }
+
+    @Test
+    @DisplayName("toIOPath() keeps the diagnostic for a future that completes with null")
+    void toIOPathPreservesNullDiagnostic() {
+      var future = new CompletableFuture<String>();
+      IOPath<String> path = CompletableFuturePath.fromFuture(future).toIOPath();
+      future.complete(null);
+
+      assertThatNullPointerException()
+          .isThrownBy(path::unsafeRun)
+          .withMessage(
+              "the future completed with null: map a future with nothing to return to Unit,"
+                  + " with thenApply(_ -> Unit.INSTANCE), before wrapping it");
+    }
+
+    @Test
+    @DisplayName(
+        "toIOPath() keeps the IOPath diagnostic if the exposed future is completed with null")
+    void toIOPathPreservesNullDiagnosticForExposedFuture() {
+      var future = CompletableFuturePath.fromFuture(new CompletableFuture<String>());
+      IOPath<String> path = future.toIOPath();
+      future.run().complete(null);
+
+      assertThatNullPointerException()
+          .isThrownBy(path::unsafeRun)
+          .withMessage("the IO returned null, and an IOPath always gives a value");
     }
 
     @Test

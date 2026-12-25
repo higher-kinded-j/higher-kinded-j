@@ -22,6 +22,7 @@ import org.higherkindedj.hkt.resilience.CircuitOpenException;
 import org.higherkindedj.hkt.resilience.RetryPolicy;
 import org.higherkindedj.hkt.trymonad.Try;
 import org.higherkindedj.hkt.vtask.VTask;
+import org.higherkindedj.hkt.vtask.VTaskExecutionException;
 import org.higherkindedj.hkt.vtask.VTaskKind;
 import org.higherkindedj.optics.focus.AffinePath;
 import org.higherkindedj.optics.focus.FocusPath;
@@ -543,9 +544,9 @@ public sealed interface VTaskPath<A> extends VTaskKind<A>, Effectful<VTaskPath<?
    *   <li>Use IOPath-specific features like {@code bracket} or {@code withResource}
    * </ul>
    *
-   * <p><b>Note:</b> an {@code IO} cannot throw a checked exception, so one that the computation
-   * throws reaches the IOPath wrapped in a {@link
-   * org.higherkindedj.hkt.vtask.VTaskExecutionException}.
+   * <p>The task's checked exceptions reach the IOPath as thrown. An {@link InterruptedException}
+   * also sets the calling thread's interrupt status. A throwable outside {@link Exception} and
+   * {@link Error} is wrapped in a {@link VTaskExecutionException}.
    *
    * <p>Example:
    *
