@@ -3,11 +3,17 @@
 package org.higherkindedj.hkt.effect;
 
 import static org.assertj.core.api.Assertions.*;
+import static org.higherkindedj.hkt.assertions.TryAssert.assertThatTry;
 
 import java.io.IOException;
+import java.sql.SQLTransientException;
+import java.time.Duration;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.higherkindedj.hkt.lazy.Lazy;
+import org.higherkindedj.hkt.resilience.RetryExhaustedException;
+import org.higherkindedj.hkt.resilience.RetryPolicy;
+import org.higherkindedj.hkt.vtask.VTaskExecutionException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -485,6 +491,106 @@ class LazyPathTest {
       assertThat(evaluated).isFalse();
       assertThat(result.unsafeRun()).isEqualTo(TEST_VALUE);
       assertThat(evaluated).isTrue();
+    }
+
+    @Test
+    @DisplayName("toIOPath() exposes the original checked exception")
+    void toIOPathPreservesCheckedFailure() {
+      var failure = new SQLTransientException("busy");
+      IOPath<String> path =
+          LazyPath.<String>deferThrowable(
+                  () -> {
+                    throw failure;
+                  })
+              .toIOPath();
+
+      assertThatTry(path.runSafe())
+          .hasExceptionSatisfying(error -> assertThat(error).isSameAs(failure));
+      IOPath<String> recovered =
+          path.handleError(
+              error -> {
+                assertThat(error).isSameAs(failure);
+                return TEST_VALUE;
+              });
+      assertThat(recovered.unsafeRun()).isEqualTo(TEST_VALUE);
+    }
+
+    @Test
+    @DisplayName("toIOPath() retries a cached checked failure without rerunning the supplier")
+    void toIOPathRetriesTheMemoisedFailure() {
+      AtomicInteger evaluations = new AtomicInteger();
+      var failure = new SQLTransientException("busy");
+      IOPath<String> path =
+          LazyPath.<String>deferThrowable(
+                  () -> {
+                    evaluations.incrementAndGet();
+                    throw failure;
+                  })
+              .toIOPath();
+      RetryPolicy policy =
+          RetryPolicy.fixed(3, Duration.ZERO).retryIf(SQLTransientException.class::isInstance);
+
+      assertThatThrownBy(path.withRetry(policy)::unsafeRun)
+          .isInstanceOfSatisfying(
+              RetryExhaustedException.class,
+              exhausted -> {
+                assertThat(exhausted.getAttempts()).isEqualTo(3);
+                assertThat(exhausted.getCause()).isSameAs(failure);
+              });
+      assertThat(evaluations.get()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("toIOPath() preserves a supplier interrupt and skips recovery")
+    void toIOPathPreservesLocalInterrupt() {
+      var interrupt = new InterruptedException("stop");
+      IOPath<String> path =
+          LazyPath.<String>deferThrowable(
+                  () -> {
+                    throw interrupt;
+                  })
+              .toIOPath();
+
+      try {
+        assertThatTry(path.runSafe())
+            .hasExceptionSatisfying(error -> assertThat(error).isSameAs(interrupt));
+        assertThat(Thread.interrupted()).isTrue();
+
+        IOPath<String> recovered = path.handleError(_ -> TEST_VALUE);
+        assertThatThrownBy(recovered::unsafeRun)
+            .isInstanceOf(VTaskExecutionException.class)
+            .hasCauseReference(interrupt);
+        assertThat(Thread.interrupted()).isTrue();
+      } finally {
+        Thread.interrupted();
+      }
+    }
+
+    @Test
+    @DisplayName("toIOPath() wraps a throwable outside Exception and Error")
+    void toIOPathWrapsBareThrowable() {
+      var failure = new Throwable("raw");
+      IOPath<String> path =
+          LazyPath.<String>deferThrowable(
+                  () -> {
+                    throw failure;
+                  })
+              .toIOPath();
+
+      assertThatThrownBy(path::unsafeRun)
+          .isExactlyInstanceOf(RuntimeException.class)
+          .hasMessage("LazyPath computation failed")
+          .hasCauseReference(failure);
+    }
+
+    @Test
+    @DisplayName("toIOPath() keeps the diagnostic for a supplier that returns null")
+    void toIOPathPreservesNullDiagnostic() {
+      IOPath<String> path = Path.<String>lazyDefer(() -> null).toIOPath();
+
+      assertThatNullPointerException()
+          .isThrownBy(path::unsafeRun)
+          .withMessage("supplier must not return null");
     }
 
     @Test

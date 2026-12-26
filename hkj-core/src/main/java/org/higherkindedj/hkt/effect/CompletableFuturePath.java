@@ -13,6 +13,7 @@ import org.higherkindedj.hkt.effect.capability.Combinable;
 import org.higherkindedj.hkt.effect.capability.Recoverable;
 import org.higherkindedj.hkt.either.Either;
 import org.higherkindedj.hkt.function.Function3;
+import org.higherkindedj.hkt.io.IO;
 import org.higherkindedj.hkt.maybe.Maybe;
 import org.higherkindedj.hkt.resilience.Retry;
 import org.higherkindedj.hkt.resilience.RetryPolicy;
@@ -20,6 +21,7 @@ import org.higherkindedj.hkt.trymonad.Try;
 import org.higherkindedj.hkt.tuple.Tuple2;
 import org.higherkindedj.hkt.vtask.VTask;
 import org.higherkindedj.hkt.vtask.VTaskExecutionException;
+import org.higherkindedj.hkt.vtask.internal.Interrupts;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -719,12 +721,36 @@ public final class CompletableFuturePath<A>
   /**
    * Converts to an IOPath (blocking).
    *
-   * <p>The IOPath will block on the future when run.
+   * <p>The IOPath waits with {@link #join()} when run. A failed future gives its original exception
+   * or error, including its own {@link CancellationException} if cancelled. An {@link
+   * InterruptedException} from the future, bare or wrapped in a {@link VTaskExecutionException},
+   * stays inside its {@link CompletionException} so the caller can recover from it. A cause outside
+   * {@link Exception} and {@link Error} also stays wrapped so {@link IOPath#runSafe()} can capture
+   * the failure.
    *
    * @return an IOPath that blocks on this future
    */
   public IOPath<A> toIOPath() {
-    return new IOPath<>(this::join);
+    return new IOPath<>(IO.fromCallable(this::joinForIO));
+  }
+
+  private <X extends Throwable> A joinForIO() throws X {
+    try {
+      return Objects.requireNonNull(join(), IOPath.NULL_RESULT);
+    } catch (CompletionException | CancellationException thrown) {
+      Throwable failure = withoutJoinCancellation(thrown);
+      if (failure instanceof CompletionException completion) {
+        Throwable cause = completion.getCause();
+        // A future's interrupt stays recoverable on the calling thread.
+        if (cause instanceof Error
+            || (cause instanceof Exception && !Interrupts.isInterrupt(cause))) {
+          failure = cause;
+        }
+      }
+      @SuppressWarnings("unchecked") // X is erased, so the original failure reaches the caller.
+      X original = (X) failure;
+      throw original;
+    }
   }
 
   /**
