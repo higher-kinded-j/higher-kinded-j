@@ -1757,11 +1757,13 @@ interface DashboardAssembly {
   Dashboard assemble(Customer customer, Account account, Settings settings);
 }"""),
         dict(id="merge-element-mapped",
-             heading="@GenerateMerge: target component 'x' would fill through the element-mapped 'Y', which a merge does not compose (not supported yet)",
-             fragment="which a merge does not compose",
-             meaning="The only spec that maps the pair takes its element prisms through `of(...)`, and a merge does not compose one, as a mapping would from the element pairs' own specs.",
-             fix="Add the leaf the message spells out, which builds the composition with `of(...)` and names each prism the registry maps, or declare a spec for exactly the pair.",
-             rule=("How a merge fills", "rules.md#how-a-merge-fills"),
+             heading="@GenerateMerge: target component 'x' nests the element-mapped 'Y', but the element pair (A, B) for its leaf 'z' has no mapping",
+             fragment="nests the element-mapped 'Y', but the element pair",
+             display="nests the element-mapped '…', but the element pair",
+             marker="nests the element-mapped 'CodecPageMapping', but the element pair",
+             meaning="The spec for the pair takes a prism for its elements through `of(...)`, and nothing here converts them. A mapping's component is refused the same way, beginning `field 'x' nests the element-mapped`.",
+             fix="Add the leaf the message spells out, over one element, or over the whole pair where one leaf cannot supply every element, or declare a spec for the element pair.",
+             rule=("How an element-mapped spec nests", "rules.md#element-mapped-nesting"),
              code="""record Page<T>(List<T> items, int total) {}
 
 record PageDto<T>(List<T> items, int total) {}

@@ -160,7 +160,7 @@ When the processor cannot write correct code for a spec, it refuses at compile t
 | The message says | What it means |
 |---|---|
 | [`both carry it`](#merge-component-ambiguous) | Several merge sources carry one component |
-| [`which a merge does not compose`](#merge-element-mapped) | A merge would fill through an element-mapped spec |
+| [`nests the element-mapped '…', but the element pair`](#merge-element-mapped) | Nothing maps the elements of a generic pair |
 | [`uses fallible fills but declares a plain`](#merge-plain-return) | A fallible merge declares a plain return |
 | [`declares a Validated return but every fill is an identity copy`](#merge-validated-identity) | A merge of copies declares a Validated return |
 | [`and the merge copies it to`](#merge-nullable-into-non-null) | A plain merge copies a `@Nullable` source into a non-null target |
@@ -3279,28 +3279,25 @@ interface DashboardAssembly {
 ```
 ~~~
 
-### `@GenerateMerge: target component 'x' would fill through the element-mapped 'Y', which a merge does not compose (not supported yet)` {#merge-element-mapped}
+### `@GenerateMerge: target component 'x' nests the element-mapped 'Y', but the element pair (A, B) for its leaf 'z' has no mapping` {#merge-element-mapped}
 
-The only spec that maps the pair takes its element prisms through `of(...)`, and a merge does not compose one, as a mapping would from the element pairs' own specs.
+The spec for the pair takes a prism for its elements through `of(...)`, and nothing here converts them. A mapping's component is refused the same way, beginning `field 'x' nests the element-mapped`.
 
-**Fix.** Add the leaf the message spells out, which builds the composition with `of(...)` and names each prism the registry maps, or declare a spec for exactly the pair.
+**Fix.** Add the leaf the message spells out, over one element, or over the whole pair where one leaf cannot supply every element, or declare a spec for the element pair.
 
 ```
-@GenerateMerge: target component 'Leaderboard.scores' would fill through the element-mapped
-'CodecPageMapping', which a merge does not compose (not supported yet). An element-mapped Impl
-is built by of(...), from one ValidatedPrism per abstract leaf, and a merge builds no such Impl
-itself. Add 'default ValidatedPrism<com.example.PageDto<java.lang.String>,
-com.example.Page<java.lang.Integer>> scores()' to the spec (source first, target second),
-returning 'com.example.CodecPageMappingImpl.<java.lang.Integer,
-java.lang.String>of(...).asValidatedPrism()' with one ValidatedPrism per leaf, in the order
-'items'. Or declare a @GenerateMapping spec for exactly the pair, here or in a dependency
-compiled with hkj-processor on its processor path.
+@GenerateMerge: target component 'scores' nests the element-mapped 'CodecPageMapping', but the
+element pair (java.lang.Integer, java.lang.String) for its leaf 'items' has no mapping. An
+element-mapped Impl is built by of(...), one ValidatedPrism per abstract leaf. The prism must
+come from a leaf on this spec or another mapping, here or in a dependency compiled with
+hkj-processor on its processor path. Add 'default ValidatedPrism<java.lang.String,
+java.lang.Integer> scores()' to the spec (source first, target second).
 ```
 
-The rule: [How a merge fills](rules.md#how-a-merge-fills).
+The rule: [How an element-mapped spec nests](rules.md#element-mapped-nesting).
 
 ~~~admonish example title="A declaration that produces it" collapsible=true
-<!-- verify:rejects "which a merge does not compose" -->
+<!-- verify:rejects "nests the element-mapped 'CodecPageMapping', but the element pair" -->
 ```java
 record Page<T>(List<T> items, int total) {}
 

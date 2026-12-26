@@ -57,10 +57,11 @@ import org.higherkindedj.optics.processing.util.ProcessorUtils;
  *
  * <p>Each target component is filled from the one source with a same-named component: identity when
  * the types match, through a zero-parameter {@code default} leaf method returning {@code
- * ValidatedPrism<SourceComponent, TargetComponent>} when they differ. Ambiguous and unfilled
- * components are compile errors. The declared return type follows the fills: with any fill that can
- * fail, through a leaf or a nested spec, it must be {@code Validated<NonEmptyList<FieldError>,
- * Target>}, and without one it must be the plain target.
+ * ValidatedPrism<SourceComponent, TargetComponent>} when they differ, or through the mapping spec
+ * {@link SpecNesting} resolves for the pair. Ambiguous and unfilled components are compile errors.
+ * The declared return type follows the fills: with any fill that can fail, through a leaf or a
+ * nested spec, it must be {@code Validated<NonEmptyList<FieldError>, Target>}, and without one it
+ * must be the plain target.
  *
  * <p>The fallible path carries the mapper family's null doctrine: every reference-typed
  * source-component read is null-guarded through the shared {@code hkj$ifPresent} helper, so a null
@@ -470,8 +471,9 @@ public class MergeProcessor extends AbstractProcessor {
   }
 
   /**
-   * The types each fill crosses: the target component, the source component it reads, and, where a
-   * fallible merge guards its reads, the element types their null scans infer.
+   * The types each fill crosses: the target component, the source component it reads, the types the
+   * type witnesses of its nested specs write, some of which only a leaf of such a spec names, and,
+   * where a fallible merge guards its reads, the element types their null scans infer.
    */
   private Stream<Crossing> fillCrossings(
       ExecutableElement mergeMethod, TypeElement target, List<Fill> fills) {
@@ -486,12 +488,19 @@ public class MergeProcessor extends AbstractProcessor {
                       .findFirst()
                       .orElseThrow();
               Crossing targetSide = componentCrossing("target component", target, fill.component());
-              return Stream.concat(
-                  Stream.of(
-                      targetSide, componentCrossing("source component", source, fill.component())),
-                  scanned
-                      ? MappingProcessor.inferredCrossings(targetSide, fill.scan())
-                      : Stream.empty());
+              return Stream.of(
+                      Stream.of(
+                          targetSide,
+                          componentCrossing("source component", source, fill.component())),
+                      fill.witnessed().stream()
+                          .map(
+                              type ->
+                                  Crossing.member(
+                                      "the mapping filling " + targetSide.subject(), type)),
+                      scanned
+                          ? MappingProcessor.inferredCrossings(targetSide, fill.scan())
+                          : Stream.<Crossing>empty())
+                  .flatMap(Function.identity());
             });
   }
 
@@ -620,15 +629,27 @@ public class MergeProcessor extends AbstractProcessor {
    * a container carries there, and the {@link ContainerCopy} it reads its source through on either
    * path. The scan and the copy are the ones the mapping tiers give the same type, so the two
    * processors cannot answer a null element differently, and a target never shares a container with
-   * a source.
+   * a source. {@code witnessed} are the types a nested spec's prism writes out as type arguments.
    */
   private record Fill(
       String component,
       String sourceParam,
       CodeBlock prism,
+      List<TypeMirror> witnessed,
       boolean guardedRead,
       NullScan scan,
       ContainerCopy copy) {
+
+    Fill {
+      witnessed = List.copyOf(witnessed);
+    }
+
+    /** A fill converted by {@code prism}, a leaf or a mapping spec's Impl. */
+    static Fill converted(
+        String component, String sourceParam, CodeBlock prism, List<TypeMirror> witnessed) {
+      return new Fill(component, sourceParam, prism, witnessed, true, null, null);
+    }
+
     boolean fallible() {
       return prism != null;
     }
@@ -706,6 +727,7 @@ public class MergeProcessor extends AbstractProcessor {
                 name,
                 holder.getSimpleName().toString(),
                 null,
+                List.of(),
                 !sourceComponent.asType().getKind().isPrimitive(),
                 NullScan.of(
                     sourceComponent.asType(),
@@ -716,92 +738,28 @@ public class MergeProcessor extends AbstractProcessor {
       }
       if (leaf != null) {
         fills.add(
-            new Fill(
+            Fill.converted(
                 name,
                 holder.getSimpleName().toString(),
                 leafCache.call(processingEnv.getElementUtils(), spec, leaf.getSimpleName()),
-                true,
-                null,
-                null));
+                List.of()));
         continue;
       }
-      // A fill reaches the specs a mapping's nest reaches, by the same rule: a concrete spec for
-      // the pair, or a threaded one whose pair unifies with it and whose bounds admit each
-      // argument, the most specific chosen. A merge composes no element-mapped spec, so one is no
-      // candidate, and is named below only where nothing else covers the pair.
-      Types types = processingEnv.getTypeUtils();
+      // A fill goes through the specs a mapping's nest goes through, by the same rule.
       TypeMirror sourceType = sourceComponent.asType();
       TypeMirror targetType = targetComponent.asType();
-      List<MappingProcessor.RegisteredSpec> covering =
-          registry.stream()
-              .filter(r -> r.serves(MappingProcessor.Need.PARSE))
-              .filter(r -> MappingProcessor.covers(types, spec, r, targetType, sourceType))
-              .toList();
-      MappingProcessor.Candidates candidates =
-          MappingProcessor.Candidates.nearest(
-              types,
-              covering.stream()
-                  .filter(r -> !MappingProcessor.elementMapped(processingEnv, r))
-                  .toList());
-      List<MappingProcessor.RegisteredSpec> nested = candidates.chosen();
-      if (nested.size() > 1) {
-        reportAmbiguous(spec, registry, mergeMethod, name, sourceType, targetType, candidates);
+      FillNest nest = new FillNest(spec, mergeMethod, target, holder, name);
+      SpecNesting.PrismResolution nested =
+          new SpecNesting(processingEnv, spec, registry, nest)
+              .resolve(sourceType, targetType, MappingProcessor.Need.PARSE);
+      if (nested.reported()) {
         return null;
       }
-      if (nested.size() == 1) {
-        String keep =
-            "Keep it, or delegate explicitly with the leaf "
-                + leafDeclaration(name, sourceType, targetType);
-        MappingProcessor.noteShadowed(
-            processingEnv,
-            mergeMethod,
-            TAG,
-            "target component '" + name + "'",
-            keep + " if the classpath spec is the one meant.",
-            candidates);
-        MappingProcessor.notePassedOver(
-            processingEnv,
-            mergeMethod,
-            TAG,
-            "target component '" + name + "'",
-            keep
-                + ", returning "
-                + MappingProcessor.delegations(
-                    processingEnv,
-                    spec,
-                    registry,
-                    candidates.passedOver(),
-                    MappingProcessor.Need.PARSE,
-                    targetType,
-                    sourceType)
-                + ", if a less specific spec is the one meant.",
-            candidates);
+      if (nested.accessor() != null) {
         fills.add(
-            new Fill(
-                name,
-                holder.getSimpleName().toString(),
-                fillPrism(spec, target, holder, name, sourceType, targetType, nested.getFirst()),
-                true,
-                null,
-                null));
+            Fill.converted(
+                name, holder.getSimpleName().toString(), nested.accessor(), nested.witnessed()));
         continue;
-      }
-      MappingProcessor.Candidates composed = MappingProcessor.Candidates.nearest(types, covering);
-      if (composed.chosen().size() > 1) {
-        reportAmbiguous(spec, registry, mergeMethod, name, sourceType, targetType, composed);
-        return null;
-      }
-      if (composed.chosen().size() == 1) {
-        reportElementMapped(
-            spec,
-            registry,
-            mergeMethod,
-            target,
-            name,
-            sourceType,
-            targetType,
-            composed.chosen().getFirst());
-        return null;
       }
       boolean primitiveInvolved =
           sourceType.getKind().isPrimitive() || targetType.getKind().isPrimitive();
@@ -809,9 +767,7 @@ public class MergeProcessor extends AbstractProcessor {
       String fix =
           primitiveInvolved
               ? primitiveFix(spec, asRecord(holder.asType()), target, name, sourceType, targetType)
-              : ProcessorUtils.capitalise(
-                      leafLine(spec, name, leafDeclaration(name, sourceType, targetType)))
-                  + " (source first, target second)"
+              : nest.declareLeaf(sourceType, targetType, false)
                   + (Stream.of(sourceType, targetType).allMatch(type -> asRecord(type) != null)
                       ? ", or declare a @GenerateMapping spec mapping those records,"
                           + MappingProcessor.declarationSites(processingEnv, spec)
@@ -830,7 +786,7 @@ public class MergeProcessor extends AbstractProcessor {
               + leafNearMissHint(spec, name, sourceType, targetType)
               + (primitiveInvolved ? MappingProcessor.PRIMITIVE_REASON : "")
               + MappingProcessor.unusableSpecHint(
-                  types,
+                  processingEnv.getTypeUtils(),
                   spec,
                   registry,
                   sourceType,
@@ -935,117 +891,96 @@ public class MergeProcessor extends AbstractProcessor {
   }
 
   /**
-   * The prism a fill parses through, on the one spec chosen for its pair: a concrete spec's
-   * surface, or a threaded spec's {@code instance()}, its witness named from the target's and the
-   * source's components.
+   * A merge's fill as the place a spec is nested. The source's component is the pair's wire side
+   * and the target's its domain side, both of one name, since a merge has no renames.
    */
-  private CodeBlock fillPrism(
-      TypeElement spec,
-      TypeElement target,
-      VariableElement holder,
-      String name,
-      TypeMirror sourceType,
-      TypeMirror targetType,
-      MappingProcessor.RegisteredSpec match) {
-    if (match.spec().getTypeParameters().isEmpty()) {
-      return match.nestingPrism(MappingProcessor.Need.PARSE);
+  private final class FillNest implements SpecNesting.Site {
+
+    private final TypeElement spec;
+    private final ExecutableElement mergeMethod;
+    private final TypeElement target;
+    private final VariableElement holder;
+    private final String name;
+
+    FillNest(
+        TypeElement spec,
+        ExecutableElement mergeMethod,
+        TypeElement target,
+        VariableElement holder,
+        String name) {
+      this.spec = spec;
+      this.mergeMethod = mergeMethod;
+      this.target = target;
+      this.holder = holder;
+      this.name = name;
     }
-    return MappingProcessor.threadedNestingPrism(
-        processingEnv.getTypeUtils(),
-        processingEnv.getElementUtils(),
-        spec,
-        match,
-        targetType,
-        sourceType,
-        MappingProcessor.PairSites.of(
-            (DeclaredType) target.asType(),
-            name,
-            targetType,
-            (DeclaredType) holder.asType(),
-            name,
-            sourceType));
-  }
 
-  /**
-   * Refuses a fill whose pair only an element-mapped spec covers: its Impl is built by {@code
-   * of(...)}, which a merge does not compose. The fix line is the leaf over the whole pair that
-   * builds it, with the prisms the registry knows ({@link MappingProcessor#compositionClause}), or
-   * a spec for exactly the pair, which a merge fills through directly.
-   */
-  private void reportElementMapped(
-      TypeElement spec,
-      List<MappingProcessor.RegisteredSpec> registry,
-      ExecutableElement mergeMethod,
-      TypeElement target,
-      String name,
-      TypeMirror sourceType,
-      TypeMirror targetType,
-      MappingProcessor.RegisteredSpec match) {
-    Diagnostics.error(
-        processingEnv.getMessager(),
-        mergeMethod,
-        TAG,
-        "target component '"
-            + target.getSimpleName()
-            + "."
-            + name
-            + "' would fill through the element-mapped '"
-            + match.describe()
-            + "', which a merge does not compose (not supported yet).",
-        "An element-mapped Impl is built by of(...), from one ValidatedPrism per abstract leaf, and a"
-            + " merge builds no such Impl itself.",
-        ProcessorUtils.capitalise(
-                leafLine(spec, name, leafDeclaration(name, sourceType, targetType)))
-            + " (source first, target second), "
-            + MappingProcessor.compositionClause(
-                processingEnv, spec, registry, match, targetType, sourceType)
-            + ". Or declare a @GenerateMapping spec for exactly the pair,"
-            + MappingProcessor.declarationSites(processingEnv, spec)
-            + ".");
-  }
+    @Override
+    public Element at() {
+      return mergeMethod;
+    }
 
-  /**
-   * Refuses a fill whose pair several specs cover, none more specific than the others, with the
-   * leaf that delegates to the one meant and what it returns ({@link
-   * MappingProcessor#delegatingCalls}), or the declaration that settles it.
-   */
-  private void reportAmbiguous(
-      TypeElement spec,
-      List<MappingProcessor.RegisteredSpec> registry,
-      ExecutableElement mergeMethod,
-      String name,
-      TypeMirror sourceType,
-      TypeMirror targetType,
-      MappingProcessor.Candidates candidates) {
-    Diagnostics.error(
-        processingEnv.getMessager(),
-        mergeMethod,
-        TAG,
-        "target component '"
-            + name
-            + "' matches more than one mapping spec: "
-            + candidates.names()
-            + ".",
-        "A nested fill resolves to the single spec mapping ("
-            + ProcessorUtils.qualifiedTypeName(targetType)
-            + ", "
-            + ProcessorUtils.qualifiedTypeName(sourceType)
-            + "); with several, the choice would be arbitrary.",
-        ProcessorUtils.capitalise(
-                leafLine(spec, name, leafDeclaration(name, sourceType, targetType)))
-            + " (source first, target second), delegating to the spec you want"
-            + MappingProcessor.delegatingCalls(
-                    processingEnv,
-                    spec,
-                    registry,
-                    candidates,
-                    MappingProcessor.Need.PARSE,
-                    targetType,
-                    sourceType)
-                .map(calls -> ", returning " + calls)
-                .orElse("")
-            + ", or "
-            + candidates.settle(targetType, sourceType));
+    @Override
+    public String tag() {
+      return TAG;
+    }
+
+    @Override
+    public String subject() {
+      return "target component '" + name + "'";
+    }
+
+    @Override
+    public String kind() {
+      return "fill";
+    }
+
+    @Override
+    public SpecNesting.PairSites sides(TypeMirror sourceType, TypeMirror targetType) {
+      return SpecNesting.PairSites.of(
+          (DeclaredType) target.asType(),
+          name,
+          targetType,
+          (DeclaredType) holder.asType(),
+          name,
+          sourceType);
+    }
+
+    @Override
+    public Optional<CodeBlock> leafCall(TypeMirror sourceType, TypeMirror targetType) {
+      return Optional.ofNullable(findLeaf(spec, name, sourceType, targetType))
+          .map(leaf -> leafCache.call(processingEnv.getElementUtils(), spec, leaf.getSimpleName()));
+    }
+
+    @Override
+    public boolean hasLeaf() {
+      return ElementFilter.methodsIn(spec.getEnclosedElements()).stream()
+          .filter(method -> method.getSimpleName().contentEquals(name))
+          .anyMatch(
+              method -> MappingProcessor.isLeafShaped(processingEnv.getTypeUtils(), spec, method));
+    }
+
+    @Override
+    public boolean takesLeaf() {
+      return true;
+    }
+
+    /** A merge names no type variable, so its leaf always has a body, whatever {@code open}. */
+    @Override
+    public String leaf(TypeMirror sourceType, TypeMirror targetType, boolean open) {
+      return leafDeclaration(name, sourceType, targetType);
+    }
+
+    @Override
+    public String addDelegatingLeaf(TypeMirror sourceType, TypeMirror targetType) {
+      return declareLeaf(sourceType, targetType, false) + ",";
+    }
+
+    @Override
+    public String declareLeaf(TypeMirror sourceType, TypeMirror targetType, boolean open) {
+      return ProcessorUtils.capitalise(leafLine(spec, name, leaf(sourceType, targetType, open)))
+          + " (source first, target second)";
+    }
   }
 
   /** The leaf a fix line offers for a fill, quoted: named after the component, source first. */
@@ -1146,10 +1081,11 @@ public class MergeProcessor extends AbstractProcessor {
     ClassName implName = MappingProcessor.implClassName(spec);
     TypeName targetName = TypeName.get(shape.target().asType());
     // The fill infers the target's component types, and the null scans and copies the element
-    // types their lambdas take.
+    // types their lambdas take. A fill through a generic spec writes its type witnesses' types.
     List<TypeMirror> inferred =
         Stream.of(
                 shape.target().getRecordComponents().stream().map(Element::asType),
+                fills.stream().map(Fill::witnessed).flatMap(List::stream),
                 fills.stream().map(Fill::scan).filter(Objects::nonNull).flatMap(NullScan::inferred),
                 fills.stream()
                     .map(Fill::copy)

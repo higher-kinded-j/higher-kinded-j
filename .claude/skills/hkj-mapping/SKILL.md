@@ -886,11 +886,11 @@ public interface SummaryMerge {
 ```
 
 A component can also resolve through a sibling `@GenerateMapping` spec; nested failures then locate
-themselves as dotted paths, e.g. `"customer.email"`. A threaded generic spec fills by the same rule a
-mapping nests it by (`PageMappingImpl.<Integer>instance()`). A merge leaves an element-mapped one
-out, and only where nothing else covers the pair refuses the fill, offering a leaf over the whole
-pair returning `XImpl.<A, ...>of(prisms).asValidatedPrism()` or a spec for
-exactly the pair (composing one in a merge is not supported yet).
+themselves as dotted paths, e.g. `"customer.email"`. A generic spec fills by the same rule a mapping
+nests it by: a threaded one through `PageMappingImpl.<Integer>instance()`, an element-mapped one
+composed from what maps each element pair. For an element-mapped spec with one abstract leaf, a leaf
+on the merge interface named after the component and typed at the **element** pair supplies the
+prism (`default ValidatedPrism<String, Integer> scores()` for a `Page<Integer> scores`).
 
 ---
 

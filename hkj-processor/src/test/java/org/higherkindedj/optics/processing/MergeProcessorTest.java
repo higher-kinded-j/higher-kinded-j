@@ -6,6 +6,7 @@ import static com.google.testing.compile.CompilationSubject.assertThat;
 import static com.google.testing.compile.Compiler.javac;
 import static org.higherkindedj.hkt.assertions.ValidatedAssert.assertThatValidated;
 import static org.higherkindedj.optics.processing.RuntimeCompilationHelper.invoke;
+import static org.junit.jupiter.api.Named.named;
 
 import com.google.testing.compile.Compilation;
 import com.google.testing.compile.JavaFileObjects;
@@ -20,6 +21,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
+import java.util.stream.Stream;
 import javax.tools.JavaFileObject;
 import javax.tools.StandardLocation;
 import org.assertj.core.api.Assertions;
@@ -27,8 +29,11 @@ import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
 import org.higherkindedj.hkt.validated.FieldError;
 import org.higherkindedj.hkt.validated.Validated;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
 @DisplayName("MergeProcessor - @GenerateMerge, one target from N sources")
 class MergeProcessorTest {
@@ -716,8 +721,8 @@ class MergeProcessorTest {
     }
 
     @Test
-    @DisplayName("an element-mapped spec gives way to a spec the merge can call whole")
-    void elementMappedSpecGivesWay() {
+    @DisplayName("a threaded spec takes precedence over an element-mapped one on a same-typed pair")
+    void threadedSpecTakesPrecedenceOverElementMapped() {
       Compilation compilation = compileStrict(feeds(THREADED + ELEMENT_MAPPED + VIEW_MERGE));
       assertThat(compilation).succeededWithoutWarnings();
       Assertions.assertThat(generatedSource(compilation, "com.example.ViewMergeImpl"))
@@ -725,28 +730,124 @@ class MergeProcessorTest {
           .doesNotContain("CodecPageMappingImpl");
     }
 
-    private static final String ELEMENT_LEAF =
-        "default ValidatedPrism<com.example.PageDto<java.lang.String>,"
-            + " com.example.Page<java.lang.Integer>> results()";
-
     @Test
-    @DisplayName("an element-mapped spec alone is refused with the leaf that builds it")
-    void elementMappedSpecIsRefused() {
-      Compilation compilation = compileStrict(feeds(ELEMENT_MAPPED + TEXT_VIEW_MERGE));
+    @DisplayName("a threaded and an element-mapped spec, neither more specific, are ambiguous")
+    void threadedAndFixedWireSpecsAreAmbiguous() {
+      Compilation compilation =
+          compileStrict(
+              feeds(
+                  THREADED
+                      + """
+                      @GenerateMapping
+                      interface TextPageMapping<T> extends MappingSpec<Page<T>, PageDto<String>> {
+                        ValidatedPrism<String, T> items();
+                      }
+
+                      record TextView(String id, Page<String> results) {}
+
+                      @GenerateMerge
+                      interface TextViewMerge {
+                        Validated<NonEmptyList<FieldError>, TextView> merge(Meta meta, TextFeed feed);
+                      }
+                      """));
       assertThat(compilation).failed();
       assertThat(compilation)
           .hadErrorContaining(
-              "target component 'View.results' would fill through the element-mapped"
-                  + " 'CodecPageMapping', which a merge does not compose (not supported yet).");
+              "target component 'results' matches more than one mapping spec: [PageMapping,"
+                  + " TextPageMapping].");
+    }
+
+    private static final String WHOLE_LEAF =
+        "default ValidatedPrism<com.example.PageDto<java.lang.String>,"
+            + " com.example.Page<java.lang.Integer>> results()";
+
+    /** What the merge below reads where the element pair itself has a leaf. */
+    private static final String TEXT_PROBE =
+        """
+        final class Probe {
+          static Object merged() {
+            return TextViewMergeImpl.INSTANCE.merge(
+                new Meta("m1"), new TextFeed(new PageDto<>(List.of("4", "2"), 2)));
+          }
+
+          static Object malformed() {
+            return TextViewMergeImpl.INSTANCE.merge(
+                new Meta("m1"), new TextFeed(new PageDto<>(Arrays.asList("4", "x", null), 2)));
+          }
+
+          static View expected() {
+            return new View("m1", new Page<>(List.of(4, 2), 2));
+          }
+        }
+        """;
+
+    @Test
+    @DisplayName("an element pair nothing maps is refused, with the leaf that supplies its prism")
+    void unmappedElementPairIsRefused() throws ReflectiveOperationException {
+      Compilation refused = compileStrict(feeds(ELEMENT_MAPPED + TEXT_VIEW_MERGE));
+      assertThat(refused).failed();
+      assertThat(refused)
+          .hadErrorContaining(
+              "@GenerateMerge: target component 'results' nests the element-mapped"
+                  + " 'CodecPageMapping', but the element pair (java.lang.Integer,"
+                  + " java.lang.String) for its leaf 'items' has no mapping.");
+      assertThat(refused)
+          .hadErrorContaining(
+              "Add 'default ValidatedPrism<java.lang.String, java.lang.Integer> results()' to the"
+                  + " spec (source first, target second).");
+      Assertions.assertThat(refused.errors()).hasSize(1);
+
+      Compilation followed =
+          compileStrict(
+              feeds(
+                  ELEMENT_MAPPED
+                      + """
+                      @GenerateMerge
+                      interface TextViewMerge {
+                        Validated<NonEmptyList<FieldError>, View> merge(Meta meta, TextFeed feed);
+
+                        default ValidatedPrism<java.lang.String, java.lang.Integer> results() {
+                          return StandardCodecs.intFromString();
+                        }
+                      }
+                      """
+                      + TEXT_PROBE));
+      assertThat(followed).succeededWithoutWarnings();
+      Assertions.assertThat(generatedSource(followed, "com.example.TextViewMergeImpl"))
+          .contains(
+              ".field(\"results\", hkj$ifPresent(feed.results(), CodecPageMappingImpl.<Integer,"
+                  + " String>of(results()).asValidatedPrism()::parse))");
+      var result = new RuntimeCompilationHelper.CompiledResult(followed);
+      assertThatValidated(probe(result, "merged"))
+          .hasValue(result.invokeStatic("com.example.Probe", "expected"));
+      assertThatValidated(probe(result, "malformed"))
+          .hasFieldErrors(
+              "results.items.1: not a 32-bit integer (expected e.g. 42)",
+              "results.items.2: must not be null");
+    }
+
+    @Test
+    @DisplayName("a same-named leaf over another pair is replaced by the one the element needs")
+    void nearMissLeafIsReplaced() {
+      Compilation compilation =
+          compileStrict(
+              feeds(
+                  ELEMENT_MAPPED
+                      + """
+                      @GenerateMerge
+                      interface TextViewMerge {
+                        Validated<NonEmptyList<FieldError>, View> merge(Meta meta, TextFeed feed);
+
+                        default ValidatedPrism<String, Long> results() {
+                          return StandardCodecs.longFromString();
+                        }
+                      }
+                      """));
+      assertThat(compilation).failed();
       assertThat(compilation)
           .hadErrorContaining(
-              "Add '"
-                  + ELEMENT_LEAF
-                  + "' to the spec (source first, target second), returning"
-                  + " 'com.example.CodecPageMappingImpl.<java.lang.Integer,"
-                  + " java.lang.String>of(...).asValidatedPrism()' with one ValidatedPrism per"
-                  + " leaf, in the order 'items'. Or declare a @GenerateMapping spec for exactly"
-                  + " the pair,");
+              "Replace 'results()' with 'default ValidatedPrism<java.lang.String,"
+                  + " java.lang.Integer> results()' (source first, target second).");
     }
 
     @Test
@@ -775,7 +876,7 @@ class MergeProcessorTest {
                   + " leaf, in the order 'items' or");
     }
 
-    private static final String BASKETS =
+    private static final String ITEMS =
         """
         record Item(String sku, int quantity) {}
 
@@ -783,56 +884,570 @@ class MergeProcessorTest {
 
         @GenerateMapping
         interface ItemMapping extends MappingSpec<Item, ItemDto> {}
-
-        // a projection maps the item too, but cannot stand for an element, so it is passed by
-        record ItemLabel(String sku) {}
-
-        @GenerateMapping
-        interface ItemLabelMapping extends MappingSpec<Item, ItemLabel> {}
-
-        record ItemFeed(PageDto<ItemDto> results) {}
-
-        record Basket(String id, Page<Item> results) {}
-
-        @GenerateMerge
-        interface BasketMerge {
-          Validated<NonEmptyList<FieldError>, Basket> merge(Meta meta, ItemFeed feed);
-          %s
-        }
         """;
 
-    private static final String BASKET_CALL =
-        "com.example.CodecPageMappingImpl.<com.example.Item, com.example.ItemDto>of("
-            + "com.example.ItemMappingImpl.INSTANCE.asValidatedPrism()).asValidatedPrism()";
+    /** An item whose bean has no setter, so that its spec is parse-only. */
+    private static final String PARSED_ITEM =
+        """
+        record Item(String sku) {}
+
+        class ItemBean {
+          public String getSku() {
+            return "pear";
+          }
+        }
+
+        @GenerateMapping
+        interface ItemBeanMapping extends MappingSpec<Item, ItemBean> {}
+        """;
+
+    /** A feed of {@code source} merged into a basket of {@code target}, beside {@code members}. */
+    private static String basketMerge(String source, String target, String members) {
+      return """
+          record ItemFeed(%s results) {}
+
+          record Basket(String id, %s results) {}
+
+          @GenerateMerge
+          interface BasketMerge {
+            Validated<NonEmptyList<FieldError>, Basket> merge(Meta meta, ItemFeed feed);
+            %s
+          }
+          """
+          .formatted(source, target, members);
+    }
 
     @Test
-    @DisplayName("the refusal spells the prisms the registry maps each element pair through")
-    void elementMappedRefusalSpellsKnownPrisms() {
-      Compilation refused = compileStrict(feeds(ELEMENT_MAPPED + BASKETS.formatted("")));
+    @DisplayName(
+        "an ambiguity's composition is spelt with the prisms the registry maps each pair to")
+    void ambiguousCompositionSpellsKnownPrisms() {
+      String other =
+          """
+          @GenerateMapping
+          interface OtherCodecPageMapping<T, TDto> extends MappingSpec<Page<T>, PageDto<TDto>> {
+            ValidatedPrism<TDto, T> items();
+          }
+          """;
+      String specs = ELEMENT_MAPPED + other + ITEMS;
+      String leaf =
+          "default ValidatedPrism<com.example.PageDto<com.example.ItemDto>,"
+              + " com.example.Page<com.example.Item>> results()";
+      String call =
+          "com.example.CodecPageMappingImpl.<com.example.Item, com.example.ItemDto>of("
+              + "com.example.ItemMappingImpl.INSTANCE.asValidatedPrism()).asValidatedPrism()";
+      Compilation refused =
+          compileStrict(feeds(specs + basketMerge("PageDto<ItemDto>", "Page<Item>", "")));
       assertThat(refused).failed();
       assertThat(refused)
           .hadErrorContaining(
-              "Add 'default ValidatedPrism<com.example.PageDto<com.example.ItemDto>,"
-                  + " com.example.Page<com.example.Item>> results()' to the spec (source first,"
-                  + " target second), returning '"
-                  + BASKET_CALL
-                  + "'. Or declare a @GenerateMapping spec for exactly the pair,");
+              "Add '"
+                  + leaf
+                  + "' to the spec (source first, target second), delegating to the spec you want,"
+                  + " returning '"
+                  + call
+                  + "' or 'com.example.OtherCodecPageMappingImpl.<");
+
+      Compilation followed =
+          compileStrict(
+              feeds(
+                  specs
+                      + basketMerge(
+                          "PageDto<ItemDto>", "Page<Item>", leaf + " { return " + call + "; }")));
+      assertThat(followed).succeededWithoutWarnings();
+
+      // a pair only another composition maps is left to the author, one prism per leaf
+      Compilation nested =
+          compileStrict(
+              feeds(specs + basketMerge("PageDto<PageDto<ItemDto>>", "Page<Page<Item>>", "")));
+      assertThat(nested).failed();
+      assertThat(nested)
+          .hadErrorContaining(
+              "com.example.PageDto<com.example.ItemDto>>of(...).asValidatedPrism()' with one"
+                  + " ValidatedPrism per leaf, in the order 'items' or");
+
+      // and so is one whose only spec parses alone, which of(...) takes no prism from
+      Compilation parsed =
+          compileStrict(
+              feeds(
+                  ELEMENT_MAPPED
+                      + other
+                      + PARSED_ITEM
+                      + basketMerge("PageDto<ItemBean>", "Page<Item>", "")));
+      assertThat(parsed).failed();
+      assertThat(parsed)
+          .hadErrorContaining(
+              "com.example.ItemBean>of(...).asValidatedPrism()' with one ValidatedPrism per leaf,");
+    }
+
+    @Test
+    @DisplayName("an element-mapped spec composes from the spec that maps its element pair")
+    void elementMappedSpecComposes() throws ReflectiveOperationException {
+      Compilation compilation =
+          compileStrict(
+              feeds(
+                  ELEMENT_MAPPED
+                      + ITEMS
+                      + basketMerge("PageDto<ItemDto>", "Page<Item>", "")
+                      + """
+                      final class Probe {
+                        static Object merged() {
+                          return BasketMergeImpl.INSTANCE.merge(
+                              new Meta("b1"),
+                              new ItemFeed(new PageDto<>(List.of(new ItemDto("pear", 3)), 1)));
+                        }
+
+                        static Object withNull() {
+                          return BasketMergeImpl.INSTANCE.merge(
+                              new Meta(null),
+                              new ItemFeed(
+                                  new PageDto<>(
+                                      List.of(new ItemDto("pear", 3), new ItemDto(null, 1)), 2)));
+                        }
+
+                        static Basket expected() {
+                          return new Basket("b1", new Page<>(List.of(new Item("pear", 3)), 1));
+                        }
+                      }
+                      """));
+      assertThat(compilation).succeededWithoutWarnings();
+      Assertions.assertThat(generatedSource(compilation, "com.example.BasketMergeImpl"))
+          .contains(
+              "hkj$ifPresent(feed.results(), CodecPageMappingImpl.<Item, ItemDto>of("
+                  + "ItemMappingImpl.INSTANCE.asValidatedPrism()).asValidatedPrism()::parse)");
+      var result = new RuntimeCompilationHelper.CompiledResult(compilation);
+      assertThatValidated(probe(result, "merged"))
+          .hasValue(result.invokeStatic("com.example.Probe", "expected"));
+      assertThatValidated(probe(result, "withNull"))
+          .hasFieldErrors("id: must not be null", "results.items.1.sku: must not be null");
+    }
+
+    @Test
+    @DisplayName("an element pair that is itself a generic pair composes in turn")
+    void compositionRecurses() {
+      Compilation compilation =
+          compileStrict(
+              feeds(
+                  ELEMENT_MAPPED
+                      + ITEMS
+                      + basketMerge("PageDto<PageDto<ItemDto>>", "Page<Page<Item>>", "")
+                      + """
+                      record GridFeed(PageDto<PageDto<String>> results) {}
+
+                      record Grid(String id, Page<Page<Integer>> results) {}
+
+                      @GenerateMerge
+                      interface GridMerge {
+                        Validated<NonEmptyList<FieldError>, Grid> merge(Meta meta, GridFeed feed);
+
+                        default ValidatedPrism<String, Integer> results() {
+                          return StandardCodecs.intFromString();
+                        }
+                      }
+                      """));
+      assertThat(compilation).succeededWithoutWarnings();
+      Assertions.assertThat(generatedSource(compilation, "com.example.BasketMergeImpl"))
+          .contains(
+              "CodecPageMappingImpl.<Page<Item>, PageDto<ItemDto>>of("
+                  + "CodecPageMappingImpl.<Item, ItemDto>of("
+                  + "ItemMappingImpl.INSTANCE.asValidatedPrism()).asValidatedPrism())"
+                  + ".asValidatedPrism()::parse");
+      // the leaf serves the innermost element pair, the only one it converts
+      Assertions.assertThat(generatedSource(compilation, "com.example.GridMergeImpl"))
+          .contains(
+              "CodecPageMappingImpl.<Page<Integer>, PageDto<String>>of("
+                  + "CodecPageMappingImpl.<Integer, String>of(results()).asValidatedPrism())"
+                  + ".asValidatedPrism()::parse");
+    }
+
+    @Test
+    @DisplayName("the composition's witness names each side's elements as its record declares them")
+    void witnessKeepsTheElementsNullness() {
+      Compilation compilation =
+          compileStrict(
+              feeds(
+                  ELEMENT_MAPPED
+                      + ITEMS
+                      + basketMerge(
+                          "PageDto<@org.jspecify.annotations.Nullable ItemDto>",
+                          "Page<@org.jspecify.annotations.Nullable Item>",
+                          "")));
+      assertThat(compilation).succeededWithoutWarnings();
+      Assertions.assertThat(generatedSource(compilation, "com.example.BasketMergeImpl"))
+          .contains("CodecPageMappingImpl.<@Nullable Item, @Nullable ItemDto>of(");
+    }
+
+    private static final String DUO =
+        """
+        record Duo<A, B>(A first, B second) {}
+
+        record DuoDto<A, B>(A first, B second) {}
+
+        @GenerateMapping
+        interface DuoMapping<A, AD, B, BD> extends MappingSpec<Duo<A, B>, DuoDto<AD, BD>> {
+          ValidatedPrism<AD, A> first();
+
+          ValidatedPrism<BD, B> second();
+        }
+        """;
+
+    @Test
+    @DisplayName("each leaf of a spec with several takes its prism from the registry")
+    void severalLeavesCompose() {
+      Compilation compilation =
+          compileStrict(
+              feeds(
+                  ELEMENT_MAPPED
+                      + ITEMS
+                      + DUO
+                      + basketMerge(
+                          "DuoDto<PageDto<ItemDto>, ItemDto>", "Duo<Page<Item>, Item>", "")));
+      assertThat(compilation).succeededWithoutWarnings();
+      Assertions.assertThat(generatedSource(compilation, "com.example.BasketMergeImpl"))
+          .contains(
+              "DuoMappingImpl.<Page<Item>, PageDto<ItemDto>, Item, ItemDto>of("
+                  + "CodecPageMappingImpl.<Item, ItemDto>of("
+                  + "ItemMappingImpl.INSTANCE.asValidatedPrism()).asValidatedPrism(),"
+                  + " ItemMappingImpl.INSTANCE.asValidatedPrism()).asValidatedPrism()::parse");
+    }
+
+    @Test
+    @DisplayName("an unmapped pair among several leaves is offered the leaf that builds the whole")
+    void severalLeavesAreOfferedTheWholeLeaf() {
+      String leaf =
+          "default ValidatedPrism<com.example.DuoDto<com.example.ItemDto, java.lang.String>,"
+              + " com.example.Duo<com.example.Item, java.lang.Integer>> results()";
+      String source = "DuoDto<ItemDto, String>";
+      String target = "Duo<Item, Integer>";
+      Compilation refused = compileStrict(feeds(ITEMS + DUO + basketMerge(source, target, "")));
+      assertThat(refused).failed();
+      assertThat(refused)
+          .hadErrorContaining(
+              "the element pair (java.lang.Integer, java.lang.String) for its leaf 'second' has no"
+                  + " mapping.");
+      assertThat(refused)
+          .hadErrorContaining(
+              "Add '"
+                  + leaf
+                  + "' to the spec (source first, target second), returning"
+                  + " 'com.example.DuoMappingImpl.<com.example.Item, com.example.ItemDto,"
+                  + " java.lang.Integer, java.lang.String>of(...).asValidatedPrism()' with one"
+                  + " ValidatedPrism per leaf, in the order 'first', 'second'.");
+
+      Compilation followed =
+          compileStrict(
+              feeds(
+                  ITEMS
+                      + DUO
+                      + basketMerge(
+                          source,
+                          target,
+                          leaf
+                              + """
+                               {
+                                return com.example.DuoMappingImpl.<com.example.Item,
+                                        com.example.ItemDto, java.lang.Integer, java.lang.String>of(
+                                        ItemMappingImpl.INSTANCE.asValidatedPrism(),
+                                        StandardCodecs.intFromString())
+                                    .asValidatedPrism();
+                              }
+                              """)));
+      assertThat(followed).succeededWithoutWarnings();
+    }
+
+    @Test
+    @DisplayName("an element pair two specs map is ambiguous, settled by a leaf over that pair")
+    void ambiguousElementPair() {
+      String duplicate =
+          """
+          @GenerateMapping
+          interface OtherItemMapping extends MappingSpec<Item, ItemDto> {}
+          """;
+      String leaf = "default ValidatedPrism<com.example.ItemDto, com.example.Item> results()";
+      Compilation refused =
+          compileStrict(
+              feeds(
+                  ELEMENT_MAPPED
+                      + ITEMS
+                      + duplicate
+                      + basketMerge("PageDto<ItemDto>", "Page<Item>", "")));
+      assertThat(refused).failed();
+      assertThat(refused)
+          .hadErrorContaining(
+              "target component 'results' matches more than one mapping spec: [ItemMapping,"
+                  + " OtherItemMapping]. A nested fill resolves to the single spec mapping"
+                  + " (com.example.Item, com.example.ItemDto);");
+      assertThat(refused)
+          .hadErrorContaining(
+              "Add '"
+                  + leaf
+                  + "' to the spec (source first, target second), delegating to the spec you want,"
+                  + " or remove the duplicate spec.");
 
       Compilation followed =
           compileStrict(
               feeds(
                   ELEMENT_MAPPED
-                      + BASKETS.formatted(
-                          "default ValidatedPrism<com.example.PageDto<com.example.ItemDto>,"
-                              + " com.example.Page<com.example.Item>> results() { return "
-                              + BASKET_CALL
-                              + "; }")));
+                      + ITEMS
+                      + duplicate
+                      + basketMerge(
+                          "PageDto<ItemDto>",
+                          "Page<Item>",
+                          leaf + " { return OtherItemMappingImpl.INSTANCE.asValidatedPrism(); }")));
       assertThat(followed).succeededWithoutWarnings();
     }
 
     @Test
-    @DisplayName("the leaf it offers composes the element-mapped Impl and merges through it")
-    void elementMappedSpecFollowed() throws ReflectiveOperationException {
+    @DisplayName("a parse-only element spec is named as no of(...) argument, though a merge parses")
+    void parseOnlyElementSpecIsNamed() {
+      Compilation compilation =
+          compileStrict(
+              feeds(
+                  ELEMENT_MAPPED
+                      + PARSED_ITEM
+                      + basketMerge("PageDto<ItemBean>", "Page<Item>", "")));
+      assertThat(compilation).failed();
+      assertThat(compilation)
+          .hadErrorContaining(
+              "'ItemBeanMapping' maps this pair but is parse-only (no build), so it cannot be an"
+                  + " of(...) argument of an element-mapped spec, which takes a whole"
+                  + " ValidatedPrism. Add 'default ValidatedPrism<com.example.ItemBean,"
+                  + " com.example.Item> results()' to the spec (source first, target second).");
+    }
+
+    /** A type that names {@code leaf} twice for each level of {@code Duo} around it. */
+    private static String duos(int levels, String leaf) {
+      return Stream.iterate(leaf, wrapped -> "Duo<" + wrapped + ", " + wrapped + ">")
+          .skip(levels)
+          .findFirst()
+          .orElseThrow();
+    }
+
+    static Stream<Named<String>> wrappers() {
+      return Stream.of(
+          named("one wrapper", "Box<%s>"),
+          named("wrappers eight levels deep", "Box<".repeat(8) + "%s" + ">".repeat(8)),
+          named("an inner class of a wrapper", "Outer<%s>.Inner"),
+          named("wrappers that name the variable 32 times", duos(5, "%1$s")));
+    }
+
+    @ParameterizedTest
+    @MethodSource("wrappers")
+    @DisplayName("a spec whose leaf comes back to it ever larger is refused, not composed for ever")
+    void growingRecursionIsRefused(String wrapped) {
+      String specs =
+          """
+          record Box<T>(T value) {}
+
+          class Outer<T> {
+            class Inner {}
+          }
+
+          record Duo<A, B>(A left, B right) {}
+
+          record Nest<T>(Nest<%1$s> next) {}
+
+          record NestDto<T>(NestDto<%1$s> next) {}
+
+          @GenerateMapping
+          interface NestMapping<T, TDto> extends MappingSpec<Nest<T>, NestDto<TDto>> {
+            ValidatedPrism<NestDto<%2$s>, Nest<%1$s>> next();
+          }
+          """
+              .formatted(wrapped.formatted("T"), wrapped.formatted("TDto"));
+      String leaf =
+          "default ValidatedPrism<com.example.NestDto<java.lang.String>,"
+              + " com.example.Nest<int[]>> results()";
+      Compilation refused =
+          compileStrict(feeds(specs + basketMerge("NestDto<String>", "Nest<int[]>", "")));
+      assertThat(refused).failed();
+      assertThat(refused)
+          .hadErrorContaining(
+              "target component 'results' nests the element-mapped 'NestMapping', which maps"
+                  + " itself: resolving its leaf for the pair (com.example.Nest<int[]>,"
+                  + " com.example.NestDto<java.lang.String>) comes back to it with a larger pair"
+                  + " every time.");
+      assertThat(refused)
+          .hadErrorContaining(
+              "Add '"
+                  + leaf
+                  + "' to the spec (source first, target second), which breaks the cycle");
+
+      Compilation followed =
+          compileStrict(
+              feeds(
+                  specs
+                      + basketMerge(
+                          "NestDto<String>",
+                          "Nest<int[]>",
+                          leaf + " { throw new UnsupportedOperationException(); }")));
+      assertThat(followed).succeededWithoutWarnings();
+    }
+
+    @Test
+    @DisplayName("a pair of over a hundred types is composed where it is the spec's first")
+    void widePairIsComposed() {
+      String wide = duos(6, "String");
+      Compilation compilation =
+          compileStrict(
+              feeds(
+                  ELEMENT_MAPPED
+                      + "record Duo<A, B>(A left, B right) {}\n"
+                      + basketMerge(
+                          "PageDto<String>",
+                          "Page<" + wide + ">",
+                          "default ValidatedPrism<String, "
+                              + wide
+                              + "> results() { throw new UnsupportedOperationException(); }")));
+      assertThat(compilation).succeededWithoutWarnings();
+    }
+
+    @Test
+    @DisplayName("a finite nest that comes back larger only once, after six of one size, compiles")
+    void growingOnceIsComposed() {
+      String layers =
+          IntStream.rangeClosed(1, 6)
+              .mapToObj(
+                  i -> {
+                    String inner =
+                        i < 6
+                            ? "Page%1$s<Layer" + (i + 1) + "%1$s<%2$s>>"
+                            : "Page%1$s<Page%1$s<Page%1$s<%2$s>>>";
+                    return """
+                        record Layer%1$d<T>(%2$s inner) {}
+
+                        record Layer%1$dDto<T>(%3$s inner) {}
+
+                        @GenerateMapping
+                        interface Layer%1$dMapping<T, TDto>
+                            extends MappingSpec<Layer%1$d<T>, Layer%1$dDto<TDto>> {
+                          ValidatedPrism<%4$s, %2$s> inner();
+                        }
+                        """
+                        .formatted(
+                            i,
+                            inner.formatted("", "T"),
+                            inner.formatted("Dto", "T"),
+                            inner.formatted("Dto", "TDto"));
+                  })
+              .collect(Collectors.joining());
+      Compilation compilation =
+          compileStrict(
+              feeds(
+                  ELEMENT_MAPPED
+                      + ITEMS
+                      + layers
+                      + basketMerge("PageDto<Layer1Dto<ItemDto>>", "Page<Layer1<Item>>", "")));
+      assertThat(compilation).succeededWithoutWarnings();
+    }
+
+    @Test
+    @DisplayName("a spec that grows beside a leaf taking the pair apart is refused as promptly")
+    void growingRecursionThatFansOutIsRefused() {
+      String specs =
+          """
+          record Node<T>(T left, T right) {}
+
+          record NodeDto<T>(T left, T right) {}
+
+          @GenerateMapping
+          interface NodeMapping<T, TDto> extends MappingSpec<Node<T>, NodeDto<TDto>> {
+            ValidatedPrism<TDto, T> left();
+
+            ValidatedPrism<TDto, T> right();
+          }
+
+          record Perfect<T>(T value, Perfect<Node<T>> next) {}
+
+          record PerfectDto<T>(T value, PerfectDto<NodeDto<T>> next) {}
+
+          @GenerateMapping
+          interface PerfectMapping<T, TDto> extends MappingSpec<Perfect<T>, PerfectDto<TDto>> {
+            ValidatedPrism<TDto, T> value();
+
+            ValidatedPrism<PerfectDto<NodeDto<TDto>>, Perfect<Node<T>>> next();
+          }
+          """;
+      Compilation compilation =
+          compileStrict(
+              feeds(ITEMS + specs + basketMerge("PerfectDto<ItemDto>", "Perfect<Item>", "")));
+      assertThat(compilation).failed();
+      assertThat(compilation)
+          .hadErrorContaining(
+              "target component 'results' nests the element-mapped 'PerfectMapping', which maps"
+                  + " itself: resolving its leaf for the pair (com.example.Perfect<com.example.Item>,"
+                  + " com.example.PerfectDto<com.example.ItemDto>) comes back to it with a larger"
+                  + " pair every time.");
+    }
+
+    @Test
+    @DisplayName("two element pairs that want a leaf each are offered one over them both")
+    void oneLeafForTwoElementPairs() {
+      String specs = ELEMENT_MAPPED + DUO;
+      String source = "DuoDto<PageDto<String>, PageDto<String>>";
+      String target = "Duo<Page<Integer>, Page<Long>>";
+      Compilation refused = compileStrict(feeds(specs + basketMerge(source, target, "")));
+      assertThat(refused).failed();
+      String elementLeaf = "default ValidatedPrism<java.lang.String, java.lang.Integer> results()";
+      assertThat(refused).hadErrorContaining("Add '" + elementLeaf + "' to the spec");
+
+      // one leaf cannot supply the longs' pair too, so the next is over the whole of both
+      Compilation followed =
+          compileStrict(
+              feeds(
+                  specs
+                      + basketMerge(
+                          source,
+                          target,
+                          elementLeaf + " { return StandardCodecs.intFromString(); }")));
+      assertThat(followed).failed();
+      String wholeLeaf =
+          "default ValidatedPrism<com.example.DuoDto<com.example.PageDto<java.lang.String>,"
+              + " com.example.PageDto<java.lang.String>>,"
+              + " com.example.Duo<com.example.Page<java.lang.Integer>,"
+              + " com.example.Page<java.lang.Long>>> results()";
+      assertThat(followed)
+          .hadErrorContaining(
+              "Replace 'results()' with '"
+                  + wholeLeaf
+                  + "' (source first, target second), returning 'com.example.DuoMappingImpl.<");
+
+      Compilation followedAgain =
+          compileStrict(
+              feeds(
+                  specs
+                      + basketMerge(
+                          source,
+                          target,
+                          wholeLeaf + " { throw new UnsupportedOperationException(); }")));
+      assertThat(followedAgain).succeededWithoutWarnings();
+    }
+
+    @Test
+    @DisplayName("a composed fill can fail, so a plain return is refused")
+    void composedFillDemandsValidatedReturn() {
+      Compilation compilation =
+          compileStrict(
+              feeds(
+                  ELEMENT_MAPPED
+                      + ITEMS
+                      + """
+                      record ItemFeed(PageDto<ItemDto> results) {}
+
+                      record Basket(String id, Page<Item> results) {}
+
+                      @GenerateMerge
+                      interface BasketMerge {
+                        Basket merge(Meta meta, ItemFeed feed);
+                      }
+                      """));
+      assertThat(compilation).failed();
+      assertThat(compilation)
+          .hadErrorContaining("'merge' uses fallible fills but declares a plain 'Basket' return.");
+    }
+
+    @Test
+    @DisplayName("a leaf over the whole pair wins over the composition")
+    void wholePairLeafWins() throws ReflectiveOperationException {
       Compilation compilation =
           compileStrict(
               feeds(
@@ -856,7 +1471,7 @@ class MergeProcessorTest {
                         }
                       }
                       """
-                          .formatted(ELEMENT_LEAF)));
+                          .formatted(WHOLE_LEAF)));
       assertThat(compilation).succeededWithoutWarnings();
       assertThatValidated(probe(new RuntimeCompilationHelper.CompiledResult(compilation), "merged"))
           .hasFieldErrors("results.items.1: not a 32-bit integer (expected e.g. 42)");

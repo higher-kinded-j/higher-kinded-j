@@ -114,8 +114,7 @@ Each question links to its rule. *By design* means the behaviour or the refusal 
 | **Merge and error envelopes** | | |
 | [Can a merge rename a component, or choose its source?](#how-a-merge-fills) | No: a target name must match exactly one source component. | not supported yet |
 | [Can a merge fill a component through a spec's `build`?](#how-a-merge-fills) | No: a merge runs a spec's `parse` only. | not supported yet |
-| [Can a merge fill a component through a threaded spec?](#how-a-merge-fills) | Yes, by the rule a mapping nests it by. | by design |
-| [Can a merge fill a component through an element-mapped spec?](#how-a-merge-fills) | No: a leaf over the whole pair builds it with `of(...)`. | not supported yet |
+| [Can a merge fill a component through a generic spec?](#how-a-merge-fills) | Yes, a threaded or an element-mapped one, by the rule a mapping nests it by. | by design |
 | [Does an incremental build need `-parameters` for a merge?](../tooling/manual_setup.md#incremental-compilation) | Yes: a merge's null checks name its sources, so the processor refuses a spec whose class file records no parameter names. | by design |
 | [Can an error envelope hierarchy be generic?](#error-envelope-rules) | No: the hierarchy, its variants and the context are non-generic. | by design |
 | [Can an error envelope hierarchy compile at Java 17 to 20?](#java-level) | No: its companion dispatches with a pattern `switch`, which javac accepts from Java 21, so the processor refuses the hierarchy. | by design |
@@ -369,7 +368,7 @@ A spec with any derived field never emits `asIso()`: the wire round trip recompu
 
 ### Every type a mapping crosses is visible from the spec's package {#visible-from-the-spec-package}
 
-**The processor refuses a type the spec's package cannot see wherever the mapping crosses it.** It generates the Impl as a top-level class in the spec's package, and the Impl names every type the mapping crosses, so each one has to be visible from there. That covers the spec and the bounds of its type parameters, its domain and wire types with their type arguments, a sealed pair's subtypes, and each component the wire carries, on both sides. It covers a bean wire's builder, a rename's, leaf's or marker's type, and a merge's target, sources and the components it fills. Where the reads are null-checked, it also covers the element types a container component's own class declares, as `Sku` in `class ShelfLayout extends ArrayList<List<Sku>>`. A type fails when it, or a class enclosing it, is `private`, or when it comes from another package and it, or a class enclosing it, is not `public`. The refusal names where the mapping meets the type, `record component 'sku' of 'Item' names 'Sku', which cannot be reached from 'com.example'`, and its fix names the class to change. Every such type is reported in the one compilation.
+**The processor refuses a type the spec's package cannot see wherever the mapping crosses it.** It generates the Impl as a top-level class in the spec's package, and the Impl names every type the mapping crosses, so each one has to be visible from there. That covers the spec and the bounds of its type parameters, its domain and wire types with their type arguments, a sealed pair's subtypes, and each component the wire carries, on both sides. It covers a bean wire's builder, a rename's, leaf's or marker's type, and a merge's target, its sources, the components it fills and the type arguments of the mappings that fill them. Where the reads are null-checked, it also covers the element types a container component's own class declares, as `Sku` in `class ShelfLayout extends ArrayList<List<Sku>>`. A type fails when it, or a class enclosing it, is `private`, or when it comes from another package and it, or a class enclosing it, is not `public`. The refusal names where the mapping meets the type, `record component 'sku' of 'Item' names 'Sku', which cannot be reached from 'com.example'`, and its fix names the class to change. Every such type is reported in the one compilation.
 
 A domain component the wire does not carry needs no visibility. A projection or a PATCH carries it over from the domain untouched, and the Impl never names its type.
 
@@ -939,21 +938,23 @@ interface TagSearchMapping extends MappingSpec<TagSearch, TagSearchDto> {}
 
 ### How an element-mapped spec nests {#element-mapped-nesting}
 
-**An [element-mapped](generics.md#element-mapped-specs) mapping nests as a composition.** Where a record's component matches the spec's pair, the processor resolves each element pair in turn and composes the Impl in place, `CodecPageMappingImpl.<EmailAddress, String>of(entries()).asValidatedPrism()` for a single leaf:
+**An [element-mapped](generics.md#element-mapped-specs) mapping nests as a composition.** Where a record's component matches the spec's pair, the processor resolves each element pair in turn and composes the Impl in place, `CodecPageMappingImpl.<EmailAddress, String>of(entries()).asValidatedPrism()` for a single leaf. A [`@GenerateMerge`](#how-a-merge-fills) fill composes one the same way, and there the using spec is the merge interface:
 
 | The element-mapped spec has | Each prism comes from |
 |---|---|
 | one abstract leaf | a leaf on the using spec, named after the component and typed at the **element** pair (for `record MailingList(Page<EmailAddress> entries)`, `default ValidatedPrism<String, EmailAddress> entries()`), and otherwise another registered mapping for the element pair |
 | several abstract leaves | another registered mapping for each element pair, in this module or a dependency: one leaf on the using spec cannot say which of them it replaces |
 
-The registered mapping may itself be a composition, resolved the same way. A failure locates through the whole path, `entries.items.1: not an email address`. When nothing supplies an element pair, the processor refuses the use site:
+The registered mapping may itself be a composition, resolved the same way. A failure locates through the whole path, `entries.items.1: not an email address`. When nothing supplies an element pair, the processor refuses the use site ([`nests the element-mapped`](compiler_errors.md#merge-element-mapped)):
 
 ```
 @GenerateMapping: field 'x' nests the element-mapped 'Y', but the element pair (A, B) for its leaf
 'z' has no mapping.
 ```
 
-The message goes on to offer the ways to supply it. For several leaves those are another registered mapping, or a leaf over the whole pair. That leaf builds the composition itself with `of(...)`, its type arguments written, or is abstract where an element pair names the using spec's own variables, which no body could convert.
+The message goes on to offer the ways to supply it. For several leaves, or where the component's one leaf supplies another pair, those are another registered mapping, or a leaf over the whole pair. That leaf builds the composition itself with `of(...)`, its type arguments written, or is abstract where an element pair names the using spec's own variables, which no body could convert.
+
+A spec whose leaf leads back to the spec itself has no composition to write, whether the pair repeats or grows each time, as `Nest<T>` over a `Nest<Box<T>>` does. The processor refuses it, `which maps itself`, and offers the leaf that breaks the cycle. A growing pair that a leaf or a spec for exactly the pair ends sooner is composed, for up to five returns, or fewer where each makes the pair much larger.
 
 The processor writes the spec's type arguments into the composition, as the use site binds them. Java infers `of(...)`'s arguments from the prisms alone, so a type variable that no leaf names would otherwise fall to its bound. Here only `TaggedPage`'s elements convert, and its `tag` is an `Integer` on both sides. `Newsletters` writes the same call by hand, and binds the Impl to a variable typed as the Impl:
 
@@ -1135,7 +1136,7 @@ interface SearchMapping<U extends Number> extends MappingSpec<Search<U>, SearchD
 - **A leaf converts a fill.** It is a zero-parameter `default` method on the merge interface, named after the target component, returning `ValidatedPrism<SourceComponent, TargetComponent>`, source first. An explicit leaf wins even when the types match.
 - **A `@GenerateMapping` spec fills a component as `parse`.** The source component must be the spec's wire and the target component its domain, in this module or a dependency. A merge never runs a spec's `build`, so an outbound view cannot fill through one yet.
 - **A threaded spec fills by the rule a mapping nests it by.** It fills where its pair has the components' shape and its bounds admit each argument, through `PageMappingImpl.<Integer>instance()`, and [the most specific spec is used](#generic-spec-precedence), your own specs before a dependency's.
-- **An element-mapped spec does not fill a merge, not supported yet.** A mapping composes one from its element pairs' specs, and a merge leaves it out. Where it is the only spec for the pair, the fill is refused ([`which a merge does not compose`](compiler_errors.md#merge-element-mapped)). Add the leaf the message spells, which builds it with `of(...)`, or a spec for exactly the pair.
+- **An element-mapped spec fills by the same rule, as a composition.** Each element pair's prism comes from another registered mapping, or, for a spec with one abstract leaf, from a leaf on the merge interface, as [How an element-mapped spec nests](#element-mapped-nesting) says. An element pair nothing maps is refused ([`nests the element-mapped`](compiler_errors.md#merge-element-mapped)).
 - **The return type follows the fills.** A fill that can fail demands `Validated<NonEmptyList<FieldError>, Target>`, and a merge whose every fill is a copy must declare the plain target ([`every fill is an identity copy`](compiler_errors.md#merge-validated-identity)).
 
 Here a feed's page parses through the threaded `PageMapping`:
@@ -1169,39 +1170,7 @@ interface LeaderboardMerge {
 }
 ```
 
-An element-mapped spec in its place is refused, `which a merge does not compose`, and the leaf the message offers declares the prisms:
-
-<!-- verify:rejects "which a merge does not compose" -->
-```java
-import java.util.List;
-import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
-import org.higherkindedj.hkt.validated.FieldError;
-import org.higherkindedj.hkt.validated.Validated;
-import org.higherkindedj.optics.annotations.GenerateMapping;
-import org.higherkindedj.optics.annotations.GenerateMerge;
-import org.higherkindedj.optics.annotations.MappingSpec;
-import org.higherkindedj.optics.validated.ValidatedPrism;
-
-record Page<T>(List<T> items, int total) {}
-
-record PageDto<T>(List<T> items, int total) {}
-
-@GenerateMapping
-interface CodecPageMapping<T, TDto> extends MappingSpec<Page<T>, PageDto<TDto>> {
-  ValidatedPrism<TDto, T> items();
-}
-
-record Ranking(String board) {}
-
-record RawScoreFeed(PageDto<String> scores) {}
-
-record Leaderboard(String board, Page<Integer> scores) {}
-
-@GenerateMerge
-interface LeaderboardMerge {
-  Validated<NonEmptyList<FieldError>, Leaderboard> merge(Ranking ranking, RawScoreFeed feed);
-}
-```
+Here two pages compose an element-mapped spec. A score's prism is the merge's own leaf, named after the component and typed at the element pair, and a player's is `PlayerMapping`:
 
 <!-- verify -->
 ```java
@@ -1224,22 +1193,30 @@ interface CodecPageMapping<T, TDto> extends MappingSpec<Page<T>, PageDto<TDto>> 
   ValidatedPrism<TDto, T> items();
 }
 
+record Player(String name) {}
+
+record PlayerDto(String name) {}
+
+@GenerateMapping
+interface PlayerMapping extends MappingSpec<Player, PlayerDto> {}
+
 record Ranking(String board) {}
 
-record RawScoreFeed(PageDto<String> scores) {}
+record RawScoreFeed(PageDto<String> scores, PageDto<PlayerDto> players) {}
 
-record Leaderboard(String board, Page<Integer> scores) {}
+record Leaderboard(String board, Page<Integer> scores, Page<Player> players) {}
 
 @GenerateMerge
 interface LeaderboardMerge {
   Validated<NonEmptyList<FieldError>, Leaderboard> merge(Ranking ranking, RawScoreFeed feed);
 
-  default ValidatedPrism<PageDto<String>, Page<Integer>> scores() {
-    return CodecPageMappingImpl.<Integer, String>of(StandardCodecs.intFromString())
-        .asValidatedPrism();
+  default ValidatedPrism<String, Integer> scores() {
+    return StandardCodecs.intFromString();
   }
 }
 ```
+
+Failures locate through both: a second score that is no number at `scores.items.1`, and a first player with no name at `players.items.0.name`.
 
 ### Nulls and guards in a merge {#nulls-and-guards-in-a-merge}
 

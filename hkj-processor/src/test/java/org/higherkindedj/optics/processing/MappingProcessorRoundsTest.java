@@ -503,6 +503,43 @@ class MappingProcessorRoundsTest {
   }
 
   @Test
+  @DisplayName("a merge composing a mapping that waits, as an element, waits too")
+  void aMergeComposingAWaitingElementWaits() {
+    Compilation compilation =
+        compile(
+            Map.of("ContactVocabulary", CONTACT_VOCABULARY),
+            CONTACT,
+            CONTACT_DTO,
+            WAITING_CONTACT_MAPPING,
+            PAGE,
+            PAGE_DTO,
+            NAMED,
+            source(
+                "PageMapping",
+                """
+                @GenerateMapping
+                public interface PageMapping<T, D> extends MappingSpec<Page<T>, PageDto<D>> {
+                  ValidatedPrism<D, T> items();
+                }
+                """),
+            source("Listed", "public record Listed(PageDto<ContactDto> contacts) {}"),
+            source("Roster", "public record Roster(String id, Page<Contact> contacts) {}"),
+            source(
+                "RosterAssembly",
+                """
+                @GenerateMerge
+                public interface RosterAssembly {
+                  Validated<NonEmptyList<FieldError>, Roster> assemble(Named named, Listed listed);
+                }
+                """));
+    assertThat(compilation).succeededWithoutWarnings();
+    Assertions.assertThat(generatedSource(compilation, "RosterAssemblyImpl"))
+        .contains(
+            "PageMappingImpl.<Contact, ContactDto>of("
+                + "ContactMappingImpl.INSTANCE.asValidatedPrism()).asValidatedPrism()::parse");
+  }
+
+  @Test
   @DisplayName("a merge another processor writes nests through a mapping that waited before it")
   void aWrittenMergeNestsThroughAWaitingMapping() {
     Compilation compilation =

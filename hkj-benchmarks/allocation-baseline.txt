@@ -46,7 +46,9 @@ EachRebuildBenchmark.focusEach elements=10000 727058
 EachRebuildBenchmark.arrayEach elements=10000 1096299
 NavigatorPathBenchmark.setNavigator - 24
 NavigatorPathBenchmark.modifyNavigator - 24
-FoldPlusBenchmark.plusTwoGetAll collectionSize=100 3064
+# This runs 10,000 elements, not 100: in some JVMs the JIT compiler keeps 128 more bytes of objects
+# for the whole run, which at 100 elements is over the tolerance.
+FoldPlusBenchmark.plusTwoGetAll collectionSize=10000 253338
 PCollectionsHktBenchmark.traversePVector size=100 10336
 AccumulationBenchmark.editsAccumulate failures=10000 449154
 AccumulationBenchmark.traverseValidated failures=10000 3790635
