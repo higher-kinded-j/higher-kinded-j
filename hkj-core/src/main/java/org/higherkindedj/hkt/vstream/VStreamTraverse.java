@@ -14,7 +14,7 @@ import org.higherkindedj.hkt.Monoid;
 import org.higherkindedj.hkt.Traverse;
 import org.higherkindedj.hkt.TypeArity;
 import org.higherkindedj.hkt.WitnessArity;
-import org.higherkindedj.hkt.util.FList;
+import org.higherkindedj.hkt.internal.BalancedTraverse;
 import org.higherkindedj.hkt.util.validation.Validation;
 import org.jspecify.annotations.NullMarked;
 
@@ -84,8 +84,8 @@ public enum VStreamTraverse implements Traverse<VStreamKind.Witness> {
    *
    * <ol>
    *   <li>Materialise the VStream to a list by running all VTasks
-   *   <li>Start with an empty list wrapped in the applicative context
-   *   <li>For each element, apply the effectful function and combine with the accumulator
+   *   <li>Apply the effectful function to each element, in order, and join the effects as {@link
+   *       org.higherkindedj.hkt.list.ListTraverse#traverse} does
    *   <li>Convert the result list back to a VStream
    * </ol>
    *
@@ -120,24 +120,15 @@ public enum VStreamTraverse implements Traverse<VStreamKind.Witness> {
     // Materialise the stream to a list
     List<A> elements = stream.toList().run();
 
-    // Use an immutable cons-list for O(1) prepend per step.
-    // This is safe with multi-branch applicatives (e.g., List) since FList is immutable.
-    Kind<G, FList<B>> result = applicative.of(new FList.Nil<>());
-
-    for (A a : elements) {
-      // O(1) prepend; a stream never holds null, whatever the applicative allows
-      result =
-          applicative.map2Lazy(
-              result,
-              () -> f.apply(a),
-              (flist, b) ->
-                  flist.cons(
-                      Objects.requireNonNull(
-                          b, "VStreamTraverse.traverse element cannot be null")));
-    }
-
-    // Reverse the cons-list to restore original order, convert to List, then to VStream
-    return applicative.map(flist -> VSTREAM.widen(VStream.fromList(flist.toList())), result);
+    // A stream never holds null, whatever the applicative allows
+    return applicative.map(
+        list -> {
+          for (B b : list) {
+            Objects.requireNonNull(b, "VStreamTraverse.traverse element cannot be null");
+          }
+          return VSTREAM.widen(VStream.fromList(list));
+        },
+        BalancedTraverse.<G, A, B>traverse(elements, f, applicative));
   }
 
   /**

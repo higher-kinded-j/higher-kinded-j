@@ -9,6 +9,7 @@ import org.higherkindedj.hkt.Applicative;
 import org.higherkindedj.hkt.Kind;
 import org.higherkindedj.hkt.TypeArity;
 import org.higherkindedj.hkt.WitnessArity;
+import org.higherkindedj.hkt.internal.BalancedTraverse;
 import org.higherkindedj.optics.internal.MapEntries;
 import org.jspecify.annotations.Nullable;
 
@@ -226,6 +227,11 @@ public interface Setter<S extends @Nullable Object, A extends @Nullable Object>
    * // doubled = [2, 4, 6]
    * }</pre>
    *
+   * <p>{@code modifyF} applies {@code f} to the elements in order and joins the effects as {@code
+   * ListTraverse.traverse} does: runs of 32 left to right, and the runs as a balanced tree. Under
+   * an applicative whose {@link Applicative#map2Lazy} stops at a failure, such as {@code Either}'s,
+   * it does not apply {@code f} after the first one that fails.
+   *
    * @param <A> The element type.
    * @return A Setter for list elements.
    */
@@ -239,13 +245,7 @@ public interface Setter<S extends @Nullable Object, A extends @Nullable Object>
       @Override
       public <F extends WitnessArity<TypeArity.Unary>> Kind<F, List<A>> modifyF(
           Function<A, Kind<F, A>> f, List<A> s, Applicative<F> app) {
-        // Collect all effectful results first
-        List<Kind<F, A>> effects = new ArrayList<>(s.size());
-        for (A a : s) {
-          effects.add(f.apply(a));
-        }
-
-        return ConsList.sequence(effects, app);
+        return BalancedTraverse.traverse(s, f, app);
       }
     };
   }
@@ -270,6 +270,11 @@ public interface Setter<S extends @Nullable Object, A extends @Nullable Object>
    * equals} cannot tell apart would lose an entry there, so it is refused with an {@link
    * IllegalArgumentException} naming the key, as {@code Map.copyOf} refuses it.
    *
+   * <p>{@code modifyF} applies {@code f} to the values in order and joins the effects as {@code
+   * ListTraverse.traverse} does: runs of 32 left to right, and the runs as a balanced tree. Under
+   * an applicative whose {@link Applicative#map2Lazy} stops at a failure, such as {@code Either}'s,
+   * it does not apply {@code f} after the first one that fails.
+   *
    * @param <K> The key type.
    * @param <V> The value type.
    * @return A Setter for map values.
@@ -289,11 +294,7 @@ public interface Setter<S extends @Nullable Object, A extends @Nullable Object>
           Function<V, Kind<F, V>> f, Map<K, V> s, Applicative<F> app) {
         // Read the entries once, apply f to each value in that order, and build the map at the end
         MapEntries<K, V> entries = MapEntries.of(s);
-        List<Kind<F, V>> effects = new ArrayList<>(entries.values().size());
-        for (V value : entries.values()) {
-          effects.add(f.apply(value));
-        }
-        return app.map(entries::rebuild, ConsList.sequence(effects, app));
+        return app.map(entries::rebuild, BalancedTraverse.traverse(entries.values(), f, app));
       }
     };
   }

@@ -15,7 +15,7 @@ import org.higherkindedj.hkt.Monoid;
 import org.higherkindedj.hkt.Traverse;
 import org.higherkindedj.hkt.TypeArity;
 import org.higherkindedj.hkt.WitnessArity;
-import org.higherkindedj.hkt.util.FList;
+import org.higherkindedj.hkt.internal.BalancedTraverse;
 import org.higherkindedj.hkt.util.validation.Validation;
 import org.jspecify.annotations.NullMarked;
 
@@ -183,31 +183,16 @@ public enum StreamTraverse implements Traverse<StreamKind.Witness> {
    * <p>The traversal proceeds as follows:
    *
    * <ol>
-   *   <li>Start with an empty stream wrapped in the applicative context
-   *   <li>For each element in the input stream (left to right):
-   *       <ul>
-   *         <li>Apply the effectful function {@code f} to get {@code Kind<G, B>}
-   *         <li>Combine with the accumulator using the applicative's {@code map2}
-   *         <li>Append the new element to the result stream
-   *       </ul>
-   *   <li>Return the final accumulated result
+   *   <li>Collect the input stream into a list
+   *   <li>Apply the effectful function {@code f} to each element, left to right, joining the
+   *       effects with the applicative's {@code map2Lazy}
+   *   <li>Wrap the results, in order, as a new stream
    * </ol>
    *
-   * <p><b>Stack Safety Considerations:</b>
-   *
-   * <p>This implementation uses an iterative loop with {@code applicative.map2()}, which is
-   * generally stack-safe for most standard {@code Applicative} instances. However, stack safety
-   * ultimately depends on the {@code Applicative} instance provided:
-   *
-   * <ul>
-   *   <li><b>Stack-Safe Applicatives:</b> If {@code map2} is implemented iteratively or uses
-   *       trampolining internally (as in {@code Id}, {@code Optional}, {@code Either}), this
-   *       traversal is stack-safe for arbitrarily large streams.
-   *   <li><b>Potentially Unsafe Applicatives:</b> If {@code map2} is implemented in terms of {@code
-   *       flatMap} without stack-safety measures, traversing very large streams (>10,000 elements)
-   *       may cause {@code StackOverflowError}. In such cases, ensure your {@code Applicative}
-   *       instance uses {@link org.higherkindedj.hkt.trampoline.Trampoline} or similar techniques.
-   * </ul>
+   * <p><b>Stack Safety:</b> The effects are joined as {@link
+   * org.higherkindedj.hkt.list.ListTraverse#traverse} joins them, runs of 32 left to right and the
+   * runs as a balanced tree, so nothing nests deeper than about log<sub>2</sub>(n / 32) + 32 calls,
+   * under any {@code Applicative}.
    *
    * <p><b>Effect Sequencing:</b> The behaviour depends on the applicative instance:
    *
@@ -278,16 +263,9 @@ public enum StreamTraverse implements Traverse<StreamKind.Witness> {
     // Stream's single-use nature prevents iterating multiple times.
     var elements = streamA.toList();
 
-    // Use an immutable cons-list for O(1) prepend per step.
-    // This is safe with multi-branch applicatives (e.g., List) since FList is immutable.
-    Kind<G, FList<B>> result = applicative.of(new FList.Nil<>());
-
-    for (A a : elements) {
-      result = applicative.map2Lazy(result, () -> f.apply(a), FList::cons); // O(1) prepend
-    }
-
-    // Reverse the cons-list to restore original order, convert to Stream, and widen
-    return applicative.map(flist -> STREAM.widen(flist.toStream()), result);
+    return applicative.map(
+        list -> STREAM.widen(list.stream()),
+        BalancedTraverse.<G, A, B>traverse(elements, f, applicative));
   }
 
   /**
