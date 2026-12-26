@@ -1896,6 +1896,33 @@ public final class ProcessorUtils {
   }
 
   /**
+   * Whether a type argument of a member's type, read under an owner, carries an annotation: one
+   * written on the argument, or, where a type variable stands there, on its use, or on what a
+   * supertype clause between the member and the owner binds it to. It is asked of the annotations
+   * that {@link #typeNameOf(Types, Elements, TypeMirror, TypeMirror, DeclaredType, String)} finds
+   * for the argument's name, those a file could not write included.
+   *
+   * @param type the member's type as the owner has it, {@code asMemberOf}'s answer; must not be
+   *     null
+   * @param declared the same type as the member declares it; must not be null
+   * @param owner the instantiation the member was read under; must not be null
+   * @param index which of the type's arguments to ask about, from zero
+   * @param wanted the annotation asked for; must not be null
+   * @return whether the argument carries one, false for a type with no arguments
+   * @since 0.7.0
+   */
+  public static boolean argumentCarries(
+      TypeMirror type,
+      TypeMirror declared,
+      DeclaredType owner,
+      int index,
+      Predicate<? super AnnotationMirror> wanted) {
+    return new Naming(clausesOf(owner), wanted).name(type, declared)
+            instanceof ParameterizedTypeName named
+        && named.typeArguments().get(index).isAnnotated();
+  }
+
+  /**
    * Whether some generated file can write this annotation cleanly: its type, and every class, enum
    * constant and annotation its arguments name, resolved, and neither private nor deprecated
    * anywhere in its nesting, with no member it sets deprecated, and written against the version of
@@ -2439,7 +2466,12 @@ public final class ProcessorUtils {
    *
    * <p>hkj-spring's client processor keeps a copy of this walk and of the {@code typeNameOf} forms
    * that name a type for a target package, in its {@code TypeNames}, and of which annotations a
-   * file can write, in its {@code AnnotationSpecs}; a change here belongs there too.
+   * file can write, in its {@code AnnotationSpecs}; a change here belongs there too. Two steps have
+   * no counterpart there. Reading what the last clause wrote on the type it binds matters to a type
+   * read with {@link Types#directSupertypes}, which drops it, and the client processor reads its
+   * types with {@link Types#asMemberOf}, which does not. That one also reads a type off the clause
+   * this walk meets first, so no wildcard there pairs with one another clause writes without its
+   * bound.
    */
   private record Naming(
       Map<Element, TypeMirror> clauses, Predicate<? super AnnotationMirror> writable) {
@@ -2460,7 +2492,8 @@ public final class ProcessorUtils {
               annotation ->
                   annotations.putIfAbsent(annotation.getAnnotationType().asElement(), annotation));
       // A variable's use keeps what was written on it, and so does each clause binding it on the
-      // way to the owner; the last of them is what the substituted type stands in for. A type that
+      // way to the owner. The last of them binds it to the type substituted for it, which may have
+      // lost what that clause wrote, so its annotations are read once the loop ends. A type that
       // implements its own spec binds each way round - the domain pattern binds the record's
       // variable to the spec's, the record's own clause binds it back - so each variable is
       // followed once and a cycle stops where it closes. What the closing clause wrote is not
@@ -2480,6 +2513,13 @@ public final class ProcessorUtils {
           break;
         }
         twin = bound;
+      }
+      if (twin.getKind() != TypeKind.TYPEVAR) {
+        twin.getAnnotationMirrors()
+            .forEach(
+                annotation ->
+                    annotations.putIfAbsent(
+                        annotation.getAnnotationType().asElement(), annotation));
       }
       List<AnnotationSpec> specs =
           annotations.values().stream().filter(writable).map(AnnotationSpec::get).toList();
@@ -2561,16 +2601,21 @@ public final class ProcessorUtils {
 
     private TypeName wildcardNameOf(WildcardType wildcard, TypeMirror declared) {
       // A substituted wildcard keeps the declared one's kind, so an extends bound pairs with an
-      // extends bound and a super bound with a super bound.
+      // extends bound and a super bound with a super bound. But javac takes '?' and '? extends' its
+      // parameter's own bound for one type, so where two clauses lead to a type and write it each
+      // way, the declared one may have no bound to pair with. Nor may it where they write two types
+      // that differ in a super bound, which javac refuses only once the processors are done.
       WildcardType twin = (WildcardType) sameKindOr(declared, wildcard);
       TypeMirror extendsBound = wildcard.getExtendsBound();
       if (extendsBound != null) {
-        return WildcardTypeName.subtypeOf(name(extendsBound, twin.getExtendsBound()));
+        return WildcardTypeName.subtypeOf(
+            name(extendsBound, Objects.requireNonNullElse(twin.getExtendsBound(), extendsBound)));
       }
       TypeMirror superBound = wildcard.getSuperBound();
       return superBound == null
           ? WildcardTypeName.subtypeOf(ClassName.OBJECT)
-          : WildcardTypeName.supertypeOf(name(superBound, twin.getSuperBound()));
+          : WildcardTypeName.supertypeOf(
+              name(superBound, Objects.requireNonNullElse(twin.getSuperBound(), superBound)));
     }
   }
 

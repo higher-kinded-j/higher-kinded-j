@@ -11,6 +11,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import javax.annotation.processing.Messager;
+import javax.annotation.processing.ProcessingEnvironment;
 import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.AnnotationValue;
 import javax.lang.model.element.Element;
@@ -177,6 +178,18 @@ class DiagnosticsTest {
   }
 
   @Test
+  @DisplayName("tellApart names things briefly, once each, unless two of them share a brief name")
+  void tellApartUsesFullNamesOnlyWhereNeeded() {
+    assertThat(tellApart("a.One", "b.Two", "a.One")).containsExactly("One", "Two");
+    assertThat(tellApart("a.One", "b.One", "b.Two")).containsExactly("a.One", "b.One", "b.Two");
+  }
+
+  private static List<String> tellApart(String... names) {
+    return Diagnostics.tellApart(
+        List.of(names), name -> name.substring(name.indexOf('.') + 1), name -> name);
+  }
+
+  @Test
   @DisplayName("format trims and guarantees sentence-ending punctuation")
   void formatNormalisesSloppyInput() {
     assertThat(Diagnostics.format("@A", "  what without stop  ", "why?", "fix!"))
@@ -219,11 +232,28 @@ class DiagnosticsTest {
         .isThrownBy(() -> Diagnostics.mayWarn(elements, element, null))
         .withMessage("id must not be null");
     assertThatNullPointerException()
+        .isThrownBy(() -> Diagnostics.mayWarn(null, null, null, "id"))
+        .withMessage("env must not be null");
+    assertThatNullPointerException()
+        .isThrownBy(
+            () ->
+                Diagnostics.mayWarn(fake(ProcessingEnvironment.class, Map.of()), null, null, "id"))
+        .withMessage("member must not be null");
+    assertThatNullPointerException()
         .isThrownBy(() -> Diagnostics.joinNames(null, "and"))
         .withMessage("names must not be null");
     assertThatNullPointerException()
         .isThrownBy(() -> Diagnostics.joinNames(List.of("a"), null))
         .withMessage("conjunction must not be null");
+    assertThatNullPointerException()
+        .isThrownBy(() -> Diagnostics.tellApart(null, Object::toString, Object::toString))
+        .withMessage("named must not be null");
+    assertThatNullPointerException()
+        .isThrownBy(() -> Diagnostics.tellApart(List.of("a"), null, Object::toString))
+        .withMessage("briefly must not be null");
+    assertThatNullPointerException()
+        .isThrownBy(() -> Diagnostics.tellApart(List.of("a"), Object::toString, null))
+        .withMessage("inFull must not be null");
   }
 
   /** A fake of {@code type} answering each method named in {@code answers}, by name. */
