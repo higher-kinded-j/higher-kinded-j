@@ -38,7 +38,7 @@ In short, with the method that decides each named in its own subsection:
 
 Every `set` or `modify` call on a `Lens` over a record allocates one new record per layer of nesting touched. A composed lens through three layers allocates three new records, plus any intermediate captures. There is no in-place mutation; that is the cost of immutability and not specific to optics. Everything off the path keeps its reference: a generated lens passes the record's other components to its constructor as they are.
 
-A stored path allocates exactly what a hand-written `with*` cascade does for the same update. Built where it is used, a path's read allocates nothing more, and a write about one record more.
+A stored path allocates exactly what a hand-written `with*` cascade does for the same update. Built where it is used, a path's read allocates nothing more, but a write does: for a path of three steps, as much again.
 
 For a single update on a small record, the cost is unlikely to matter. For tight inner loops, see [Caching optics](#caching-optics).
 
@@ -104,7 +104,7 @@ A Focus path holds the optic it was built from, and its reads and writes delegat
 
 ## Caching optics
 
-A lens or focus path is a value, not a function, and building one costs little. In `FocusPathCostBenchmark`, a three-step path built where it is used reads as fast as a stored one and allocates nothing; a write through it allocates about one record more than a stored path's. Applying a path still allocates the rebuilt structure, which nothing removes.
+A lens or focus path is a value, not a function, and building one costs little. In `FocusPathCostBenchmark`, a three-step path built where it is used reads as fast as a stored one and allocates nothing; a write through it allocates 144 bytes, twice what a stored path's does. Applying a path still allocates the rebuilt structure, which nothing removes.
 
 Storing a path in a constant is still worth it when more than one method uses it, because the path is then named and written once:
 

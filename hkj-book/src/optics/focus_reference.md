@@ -171,7 +171,7 @@ Swap `direct()` for `logging()` or `validating()` to run the same program anothe
 
 ## Common Pitfalls
 
-**Hoist a path that a loop writes through.** A path built inside the loop reads as fast as a stored one, but each write through it allocates a little more, as [Caching optics](production_readiness.md#caching-optics) says.
+**Hoist a path that a loop writes through.** A path built inside the loop reads as fast as a stored one, but each write through it allocates more, as [Caching optics](production_readiness.md#caching-optics) says.
 
 **Do not reach for `get` on a path that may miss.** Use the operation the path type guarantees:
 
