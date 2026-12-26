@@ -9,6 +9,7 @@ import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import java.sql.SQLTransientException;
 import java.time.Duration;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.concurrent.BrokenBarrierException;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
@@ -27,6 +28,8 @@ import org.higherkindedj.hkt.vtask.VTaskExecutionException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 
 /**
  * Comprehensive test suite for CompletableFuturePath.
@@ -875,10 +878,10 @@ class CompletableFuturePathTest {
               });
     }
 
-    @Test
+    @ParameterizedTest(name = "{0}")
+    @MethodSource("futureInterrupts")
     @DisplayName("toIOPath() keeps an interrupt from the future recoverable")
-    void toIOPathKeepsFutureInterruptWrapped() {
-      var interrupt = new InterruptedException("future interrupted");
+    void toIOPathKeepsFutureInterruptWrapped(Exception interrupt) {
       IOPath<String> path = CompletableFuturePath.<String>failed(interrupt).toIOPath();
 
       try {
@@ -905,6 +908,12 @@ class CompletableFuturePathTest {
       }
     }
 
+    private static List<Exception> futureInterrupts() {
+      return List.of(
+          new InterruptedException("future interrupted"),
+          new VTaskExecutionException(new InterruptedException("future task interrupted")));
+    }
+
     @Test
     @DisplayName("toIOPath() reports the future's own cancellation exception")
     void toIOPathPreservesCancellation() {
@@ -925,13 +934,28 @@ class CompletableFuturePathTest {
     }
 
     @Test
-    @DisplayName("toIOPath() unwraps any other cause, including a bare Throwable")
-    void toIOPathUnwrapsBareThrowable() {
+    @DisplayName("toIOPath() propagates the original Error")
+    void toIOPathPropagatesError() {
+      var failure = new AssertionError("future failed");
+      var future = CompletableFuture.<String>failedFuture(failure);
+      IOPath<String> path = CompletableFuturePath.fromFuture(future).toIOPath();
+
+      assertThatThrownBy(path::runSafe).isSameAs(failure);
+    }
+
+    @Test
+    @DisplayName("toIOPath() lets runSafe() capture a wrapped bare Throwable")
+    void toIOPathKeepsBareThrowableWrapped() {
       var failure = new Throwable("raw");
       var future = CompletableFuture.<String>failedFuture(failure);
       IOPath<String> path = CompletableFuturePath.fromFuture(future).toIOPath();
 
-      assertThatThrownBy(path::unsafeRun).isSameAs(failure);
+      assertThatTry(path.runSafe())
+          .hasExceptionSatisfying(
+              error ->
+                  assertThat(error)
+                      .isInstanceOf(CompletionException.class)
+                      .hasCauseReference(failure));
     }
 
     @Test

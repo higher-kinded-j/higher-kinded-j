@@ -21,6 +21,7 @@ import org.higherkindedj.hkt.trymonad.Try;
 import org.higherkindedj.hkt.tuple.Tuple2;
 import org.higherkindedj.hkt.vtask.VTask;
 import org.higherkindedj.hkt.vtask.VTaskExecutionException;
+import org.higherkindedj.hkt.vtask.internal.Interrupts;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -720,10 +721,12 @@ public final class CompletableFuturePath<A>
   /**
    * Converts to an IOPath (blocking).
    *
-   * <p>The IOPath waits with {@link #join()} when run. A failed future gives its original failure,
-   * including its own {@link CancellationException} if cancelled. An {@link InterruptedException}
-   * from the future stays inside its {@link CompletionException} so an IOPath handler can recover
-   * it without interrupting the calling thread.
+   * <p>The IOPath waits with {@link #join()} when run. A failed future gives its original exception
+   * or error, including its own {@link CancellationException} if cancelled. An {@link
+   * InterruptedException} from the future, bare or wrapped in a {@link VTaskExecutionException},
+   * stays inside its {@link CompletionException} so the caller can recover from it. A cause outside
+   * {@link Exception} and {@link Error} also stays wrapped so {@link IOPath#runSafe()} can capture
+   * the failure.
    *
    * @return an IOPath that blocks on this future
    */
@@ -738,7 +741,9 @@ public final class CompletableFuturePath<A>
       Throwable failure = withoutJoinCancellation(thrown);
       if (failure instanceof CompletionException completion) {
         Throwable cause = completion.getCause();
-        if (cause != null && !(cause instanceof InterruptedException)) {
+        // A future's interrupt stays recoverable on the calling thread.
+        if (cause instanceof Error
+            || (cause instanceof Exception && !Interrupts.isInterrupt(cause))) {
           failure = cause;
         }
       }
