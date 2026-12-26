@@ -1386,7 +1386,7 @@ management:
         enabled: true
 ```
 
-The Micrometer meter names are `hkj.either.invocations`, `hkj.validated.invocations`, `hkj.either_t.invocations`, `hkj.either_t.async.duration`, `hkj.vtask.invocations`, `hkj.vtask.duration`, and `hkj.vstream.invocations` (Prometheus renders the dots as underscores):
+The main Micrometer meters are `hkj.either.invocations`, `hkj.validated.invocations`, `hkj.vtask.invocations`, `hkj.vtask.duration` and `hkj.vstream.invocations` for the handlers, and `hkj.retry.retries` and `hkj.retry.exhausted` for retries. Prometheus renders the dots as underscores:
 
 ```promql
 # EitherPath error rate

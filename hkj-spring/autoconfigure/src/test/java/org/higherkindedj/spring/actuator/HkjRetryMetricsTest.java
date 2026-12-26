@@ -134,6 +134,22 @@ class HkjRetryMetricsTest {
     }
 
     @Test
+    @DisplayName("names the failure inside a typed error that is a wrapped exception")
+    void namesTheFailureInsideATypedError() {
+      MeterRegistry registry = new SimpleMeterRegistry();
+      try (HkjRetryMetrics metrics = new HkjRetryMetrics()) {
+        metrics.bindTo(registry);
+        EitherPath.withRetry(
+                () -> Path.<Throwable, String>left(new CompletionException(new RemoteDown())),
+                _ -> true,
+                RetryPolicy.fixed(3, Duration.ZERO))
+            .run();
+      }
+
+      assertThat(count(registry, "hkj.retry.exhausted", "RemoteDown")).isEqualTo(1);
+    }
+
+    @Test
     @Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
     @DisplayName("counts a failure whose causes loop")
     void countsAFailureWhoseCausesLoop() {
