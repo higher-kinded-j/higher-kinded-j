@@ -16,6 +16,7 @@ import java.util.function.Function;
 import java.util.function.Supplier;
 import java.util.stream.Stream;
 import org.higherkindedj.hkt.Unit;
+import org.higherkindedj.hkt.util.Cleanup;
 import org.higherkindedj.hkt.util.InterruptedWaitReports;
 import org.higherkindedj.hkt.vtask.VTask;
 import org.higherkindedj.hkt.vtask.VTaskExecutionException;
@@ -124,19 +125,15 @@ public final class Retry {
     }
   }
 
-  // An observer only watches, so what it throws does not change the retry
-  private static void tell(List<Observation> observations, Consumer<RetryObserver> what) {
-    boolean interrupted = Thread.currentThread().isInterrupted();
-    for (Observation observation : observations) {
+  // An observer only watches. An interrupt status already set is cleared while it runs and then set
+  // again, so it neither hides the interrupt nor is cut short by it
+  private static void tell(Consumer<RetryObserver> what) {
+    for (Observation observation : OBSERVATIONS.get()) {
       try {
-        what.accept(observation.observer);
+        Cleanup.withInterruptCleared(() -> what.accept(observation.observer));
       } catch (Exception e) {
         // Dropped, as RetryObserver says, but not an interrupt it reports, which stops the retry
-        interrupted |= reportsInterrupt(e);
-      } finally {
-        // An observer that clears the status does not hide an interrupt that came before it
-        interrupted |= Thread.currentThread().isInterrupted();
-        if (interrupted) {
+        if (reportsInterrupt(e)) {
           Thread.currentThread().interrupt();
         }
       }
@@ -364,7 +361,7 @@ public final class Retry {
             Thread.currentThread().interrupt();
           }
           int made = attempts;
-          tell(OBSERVATIONS.get(), observer -> observer.onExhausted(made, t));
+          tell(observer -> observer.onExhausted(made, t));
           // An open circuit's rejection reaches the caller as thrown, not as a retry that ran out
           if (t instanceof CircuitOpenException) {
             throw t;
@@ -386,8 +383,7 @@ public final class Retry {
         }
         Duration delay = hint.isPresent() ? hint.get() : policy.delayForAttempt(attempts);
         @Nullable Consumer<RetryEvent> listener = policy.retryListener();
-        List<Observation> observations = OBSERVATIONS.get();
-        if (listener != null || !observations.isEmpty()) {
+        if (listener != null || !OBSERVATIONS.get().isEmpty()) {
           RetryEvent event =
               new RetryEvent(
                   attempts,
@@ -399,11 +395,11 @@ public final class Retry {
           if (listener != null) {
             listener.accept(event);
           }
-          tell(observations, observer -> observer.onRetry(event));
+          tell(observer -> observer.onRetry(event));
         }
 
         // Wait before the next attempt; an interrupt while waiting stops the retry, and so does
-        // one that arrived while the listener ran when there is no wait
+        // one that arrived while the listener or an observer ran when there is no wait
         if (!delay.isZero() && !delay.isNegative()) {
           try {
             Thread.sleep(delay);

@@ -353,7 +353,11 @@ public final class RetryPolicy {
    *
    * <p>The listener is called before each retry attempt with a {@link RetryEvent} containing
    * details about the failed attempt: attempt number, exception, next delay, and whether that delay
-   * came from the backoff schedule or the failure's {@linkplain #delayFrom hint}.
+   * came from the backoff schedule or the failure's {@linkplain #delayFrom hint}. A typed retry's
+   * selected error reaches the listener as a {@link RetrySignal}, which gives the error.
+   *
+   * <p>The listener hears this policy's retries only, and not that the attempts ran out. {@link
+   * Retry#observe} hears both, for every policy.
    *
    * @param listener the listener to notify on each retry; must not be null
    * @return a new RetryPolicy with the retry listener

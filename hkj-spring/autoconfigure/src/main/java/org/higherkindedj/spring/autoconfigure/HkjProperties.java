@@ -1001,7 +1001,10 @@ public class HkjProperties {
 
   /** Actuator configuration properties. */
   public static class Actuator {
-    /** Enable Micrometer metrics for HKJ handlers. Default: true */
+    /**
+     * Enable the Micrometer metrics for HKJ handlers, effect boundaries, circuit breakers,
+     * bulkheads and retries. Default: true
+     */
     private boolean metricsEnabled = true;
 
     /**

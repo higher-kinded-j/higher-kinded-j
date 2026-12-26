@@ -167,9 +167,9 @@ Counts the retries of every `RetryPolicy`, whether it is a bean or built in code
 | `hkj.retry.retries` | Counter | Attempts that failed and were to be tried again (tagged: error_type) |
 | `hkj.retry.exhausted` | Counter | Retries that ran out of attempts (tagged: error_type) |
 
-`error_type` is the simple class name of the failure. For a retry that selects typed errors it is the error's class, and for an HTTP error response the class of the exception that carries it, such as `ServiceUnavailable`. A failure wrapped in a `CompletionException`, an `ExecutionException` or a `VTaskExecutionException` is tagged as the failure inside. An anonymous class has no simple name, so its full class name is used. An enum constant is tagged with its enum's name, even when the constant has a body. A counter appears once it has something to count.
+`error_type` is the simple class name of the failure. For a retry that selects typed errors it is the error's class, and for an HTTP error response the class of the exception that carries it, such as `ServiceUnavailable`. A failure, or a typed error, wrapped in a `CompletionException`, an `ExecutionException` or a `VTaskExecutionException` is tagged as the failure inside. An anonymous class has no simple name, so its full class name is used. An enum constant is tagged with its enum's name, even when the constant has a body. A counter appears once it has something to count.
 
-`hkj.retry.exhausted` counts whatever the caller then received, a fallback value or a `Left` included. A policy of one attempt, such as `RetryPolicy.fixed(1, delay)`, counts too, though nothing was retried. A failure the policy does not retry is not counted, so an exception under `RetryPolicy.noRetry()` never is. A typed error or HTTP error response that `retryOn` selects is counted even then, since `retryOn` decides it, not the policy. A retry stopped with attempts left, by an interrupt or an open circuit, is not counted, but an open circuit's rejection on the last attempt is. For the rejections of a `CircuitBreaker` bean, read `hkj.circuit_breaker.calls`.
+`hkj.retry.exhausted` counts whatever the caller then received, a fallback value or a `Left` included. A policy of one attempt, such as `RetryPolicy.fixed(1, delay)`, counts too, though nothing was retried. A failure the policy does not retry is not counted, so an exception under `RetryPolicy.noRetry()` never is. A typed error or HTTP error response is counted even then when the `retryOn` predicate given to `withRetry` selects it, since that predicate decides it, not the policy. A retry stopped with attempts left, by an interrupt or an open circuit, is not counted, but an open circuit's rejection on the last attempt is. For the rejections of a `CircuitBreaker` bean, read `hkj.circuit_breaker.calls`.
 
 The counts cover the whole JVM, so two application contexts in one JVM each count the other's retries. Closing a context stops its counting.
 
@@ -377,7 +377,7 @@ Disable metrics if not needed:
 ```yaml
 hkj:
   actuator:
-    metrics-enabled: false  # Metrics service will not be created
+    metrics-enabled: false  # No HKJ meter will be registered
 ```
 
 Disable async health checks:
@@ -463,6 +463,8 @@ histogram_quantile(0.95,
 # VTask error type distribution
 sum by (error_type) (hkj_vtask_errors_total)
 ```
+
+The p95 query needs `percentiles-histogram` on for `hkj.vtask.duration`, as [Configure Endpoint](#2-configure-endpoint) shows.
 
 ### VStream Metrics
 
@@ -591,11 +593,17 @@ management:
     web:
       exposure:
         include: health,info,metrics,prometheus,hkj
+  metrics:
+    distribution:
+      percentiles-histogram:
+        hkj.vtask.duration: true
   prometheus:
     metrics:
       export:
         enabled: true
 ```
+
+The p95 queries, the dashboard panel and the slow-VTask alert need histogram buckets, which a timer publishes only where `percentiles-histogram` is on for it. Without them, the alert never fires.
 
 #### 3. Scrape Configuration
 

@@ -180,18 +180,13 @@ class RetryObserverTest {
   @Test
   @DisplayName("tells of a wrapped interrupt on the last attempt, whose status an Error leaves set")
   void wrappedInterruptOnTheLastAttempt() {
-    Thread testThread = Thread.currentThread();
     IllegalStateException wrapping =
         new IllegalStateException("stopped", new InterruptedException());
     RetryObserver broken =
-        new RetryObserver() {
-          @Override
-          public void onExhausted(int attempts, Throwable lastException) {
-            if (Thread.currentThread() == testThread) {
+        onTestThread(
+            () -> {
               throw new NoClassDefFoundError("missing");
-            }
-          }
-        };
+            });
 
     try (Retry.Observation _ = Retry.observe(broken)) {
       assertThatThrownBy(
@@ -247,6 +242,17 @@ class RetryObserverTest {
   }
 
   @Test
+  @DisplayName("tells nothing to an observer the policy's listener closed")
+  void observerTheListenerClosed() {
+    RetryPolicy closing = THREE_TIMES.onRetry(_ -> observation.close());
+
+    assertThatThrownBy(() -> Retry.execute(closing, failing))
+        .isInstanceOf(RetryExhaustedException.class);
+    assertThat(recorder.retries).isEmpty();
+    assertThat(recorder.exhausted).isEmpty();
+  }
+
+  @Test
   @DisplayName("tells nothing of a retry the policy's listener stopped by throwing")
   void listenerThatStopsTheRetry() {
     RetryPolicy stopping =
@@ -263,25 +269,11 @@ class RetryObserverTest {
   @Test
   @DisplayName("drops what an observer throws, and still tells the next")
   void throwingObserverChangesNothing() {
-    Thread testThread = Thread.currentThread();
     RetryObserver throwing =
-        new RetryObserver() {
-          @Override
-          public void onRetry(RetryEvent event) {
-            fail();
-          }
-
-          @Override
-          public void onExhausted(int attempts, Throwable lastException) {
-            fail();
-          }
-
-          private void fail() {
-            if (Thread.currentThread() == testThread) {
+        onTestThread(
+            () -> {
               throw new IllegalArgumentException("broken observer");
-            }
-          }
-        };
+            });
     observation.close();
 
     try (Retry.Observation _ = Retry.observe(throwing);
@@ -294,38 +286,49 @@ class RetryObserverTest {
     assertThat(recorder.exhausted).containsExactly(failure);
   }
 
-  /**
-   * Throws, on this test's thread, an exception that reports an interrupt whose status is clear.
-   */
-  private static final class Interrupted implements RetryObserver {
-    private final Thread testThread = Thread.currentThread();
-
-    @Override
-    public void onRetry(RetryEvent event) {
-      report();
-    }
-
-    @Override
-    public void onExhausted(int attempts, Throwable lastException) {
-      report();
-    }
-
-    private void report() {
-      if (Thread.currentThread() == testThread) {
-        throw new IllegalStateException(new InterruptedException("stop"));
+  /** Runs {@code action} each time it is told, on this test's thread only. */
+  private static RetryObserver onTestThread(Runnable action) {
+    Thread testThread = Thread.currentThread();
+    return new RetryObserver() {
+      @Override
+      public void onRetry(RetryEvent event) {
+        run();
       }
-    }
+
+      @Override
+      public void onExhausted(int attempts, Throwable lastException) {
+        run();
+      }
+
+      private void run() {
+        if (Thread.currentThread() == testThread) {
+          action.run();
+        }
+      }
+    };
+  }
+
+  // Reports an interrupt whose status is clear
+  private static RetryObserver reportingAnInterrupt() {
+    return onTestThread(
+        () -> {
+          throw new IllegalStateException(new InterruptedException("stop"));
+        });
+  }
+
+  private void assertStoppedAfterOneAttempt(RetryPolicy policy) {
+    assertThatThrownBy(() -> Retry.execute(policy, failing))
+        .isInstanceOfSatisfying(
+            RetryExhaustedException.class, e -> assertThat(e.getAttempts()).isEqualTo(1))
+        .hasCause(failure);
+    assertThat(Thread.currentThread().isInterrupted()).isTrue();
   }
 
   @Test
   @DisplayName("stops the retry at an interrupt an observer's exception reports")
   void observerInterruptedBeforeTheNextAttempt() {
-    try (Retry.Observation _ = Retry.observe(new Interrupted())) {
-      assertThatThrownBy(() -> Retry.execute(THREE_TIMES, failing))
-          .isInstanceOfSatisfying(
-              RetryExhaustedException.class, e -> assertThat(e.getAttempts()).isEqualTo(1))
-          .hasCause(failure);
-      assertThat(Thread.currentThread().isInterrupted()).isTrue();
+    try (Retry.Observation _ = Retry.observe(reportingAnInterrupt())) {
+      assertStoppedAfterOneAttempt(THREE_TIMES);
     } finally {
       Thread.interrupted();
     }
@@ -334,22 +337,51 @@ class RetryObserverTest {
   @Test
   @DisplayName("stops the retry at an interrupt one observer reports and the next one clears")
   void laterObserverClearsTheInterrupt() {
-    Thread testThread = Thread.currentThread();
-    RetryObserver clearing =
-        new RetryObserver() {
-          @Override
-          public void onRetry(RetryEvent event) {
-            if (Thread.currentThread() == testThread) {
-              Thread.interrupted();
-            }
-          }
-        };
+    try (Retry.Observation _ = Retry.observe(reportingAnInterrupt());
+        Retry.Observation _ = Retry.observe(onTestThread(Thread::interrupted))) {
+      assertStoppedAfterOneAttempt(THREE_TIMES);
+    } finally {
+      Thread.interrupted();
+    }
+  }
 
-    try (Retry.Observation _ = Retry.observe(new Interrupted());
-        Retry.Observation _ = Retry.observe(clearing)) {
-      assertThatThrownBy(() -> Retry.execute(THREE_TIMES, failing))
-          .isInstanceOfSatisfying(
-              RetryExhaustedException.class, e -> assertThat(e.getAttempts()).isEqualTo(1));
+  @Test
+  @DisplayName("stops the retry at an interrupt one observer sets itself and the next one clears")
+  void laterObserverClearsTheStatusAnObserverSet() {
+    RetryObserver interrupting = onTestThread(() -> Thread.currentThread().interrupt());
+
+    try (Retry.Observation _ = Retry.observe(interrupting);
+        Retry.Observation _ = Retry.observe(onTestThread(Thread::interrupted))) {
+      assertStoppedAfterOneAttempt(THREE_TIMES);
+    } finally {
+      Thread.interrupted();
+    }
+  }
+
+  @Test
+  @DisplayName("stops the retry at an interrupt the policy's listener sets and an observer clears")
+  void observerClearsTheStatusTheListenerSet() {
+    try (Retry.Observation _ = Retry.observe(onTestThread(Thread::interrupted))) {
+      assertStoppedAfterOneAttempt(THREE_TIMES.onRetry(_ -> Thread.currentThread().interrupt()));
+    } finally {
+      Thread.interrupted();
+    }
+  }
+
+  @Test
+  @DisplayName("runs an observer with the status clear, and starts no recovery after the interrupt")
+  void observerRunsWithTheStatusClear() {
+    VTask<String> cancelled =
+        VTask.fail(new IllegalStateException("stopped", new InterruptedException()));
+    VTask<String> task =
+        Retry.retryTaskWithRecovery(
+            cancelled, RetryPolicy.fixed(1, Duration.ZERO), _ -> VTask.succeed("recovered"));
+    List<Boolean> statusesFound = new ArrayList<>();
+    RetryObserver clearing = onTestThread(() -> statusesFound.add(Thread.interrupted()));
+
+    try (Retry.Observation _ = Retry.observe(clearing)) {
+      assertThatThrownBy(task::execute).isInstanceOf(RetryExhaustedException.class);
+      assertThat(statusesFound).containsExactly(false);
       assertThat(Thread.currentThread().isInterrupted()).isTrue();
     } finally {
       Thread.interrupted();
@@ -365,7 +397,7 @@ class RetryObserverTest {
             RetryPolicy.fixed(1, Duration.ZERO),
             _ -> VTask.succeed("recovered"));
 
-    try (Retry.Observation _ = Retry.observe(new Interrupted())) {
+    try (Retry.Observation _ = Retry.observe(reportingAnInterrupt())) {
       assertThatThrownBy(task::execute).isInstanceOf(RetryExhaustedException.class);
       assertThat(Thread.currentThread().isInterrupted()).isTrue();
     } finally {
