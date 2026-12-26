@@ -127,7 +127,7 @@ So on an eager Path, such as `EitherPath`, both sides of a `zipWith` have run be
 
 `zipWith` says two steps are independent, and on an `IOPath` it still runs them one after the other. When the steps are calls to other services, running them at the same time takes as long as the slower one, not as long as both. The two meet only where the function joins their results.
 
-### Expressing Parallelism with parZipWith
+### Expressing Parallelism with parZipWith {#expressing-parallelism-with-parzipwith}
 
 `parZipWith` is `zipWith` that runs both sides at once. The order service prices delivery from an exchange rate and a courier's quote, which come from two services:
 
@@ -147,7 +147,7 @@ but no other plain `ThreadLocal`, and the first failure cancels the other.
 
 `VTaskPath` has the same method, as [VTaskPath](path_vtask.md) shows on this pair of calls, and `VResultPath` runs calls with typed errors at once through [`ForPath.par`](forpath_comprehension.md#forpath-parallel-composition).
 
-### N-ary Parallel Composition
+### N-ary Parallel Composition {#n-ary-parallel-composition}
 
 For three or four `IOPath`s, use `PathOps.parZip3` and `parZip4`:
 
@@ -155,7 +155,7 @@ For three or four `IOPath`s, use `PathOps.parZip3` and `parZip4`:
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/composition/CompositionBook.java:par_three}}
 ```
 
-### List Parallelism with parSequenceIO
+### List Parallelism with parSequenceIO {#list-parallelism-with-parsequenceio}
 
 For a number of calls known only when the code runs:
 
@@ -165,14 +165,14 @@ For a number of calls known only when the code runs:
 
 `PathOps` has no sequential `sequenceIO`: an `IOPath` is a description, so running a list one after another is a fold over `via`.
 
-`PathOps.parSequenceFuture` gathers a list of `CompletableFuturePath`s into one. They are already running, so a failure fails the result and cancels none of the others:
+`PathOps.parSequenceFuture` gathers a list of `CompletableFuturePath`s into one. They are already running, so a failure cancels none of the others, and the result waits for every one of them before it fails:
 
 <!-- verify -->
 ```java
 CompletableFuturePath<List<Data>> all = PathOps.parSequenceFuture(futures);
 ```
 
-### Racing Computations
+### Racing Computations {#racing-computations}
 
 `race` starts both and gives the first to succeed:
 
@@ -194,7 +194,9 @@ limit: the race waits for the other path. Use `withTimeout` for a limit. If both
 fail, the first failure is thrown. To take the first to finish, even a failure,
 use [`Scope.firstComplete()`](../monads/vtask_scope.md#choosing-a-joiner). The
 loser is interrupted, and the race returns once it has stopped, so a loser that
-ignores interrupts holds the race until it finishes.
+ignores interrupts holds the race until it finishes. It holds up `withTimeout`
+in the same way, unless you put `detachOnCancel()` before it, as
+[Timeouts](path_vtask.md#timeouts) on the VTaskPath page explains.
 ~~~
 
 ~~~admonish question title="Checkpoint: one side of a race fails first" id="check-composition-race-failure"
@@ -243,7 +245,7 @@ The other race methods on `PathOps` take a `NonEmptyList` too: `firstSuccess`,
 when the code runs, `NonEmptyList.fromList(list).map(PathOps::raceIO)` races it
 only when it has an element.
 
-### Sequential vs Parallel: The Decision
+### Sequential vs Parallel: The Decision {#sequential-vs-parallel-the-decision}
 
 [Find your pattern](#summary) says which of these fits. In `parZipWith`, `parZip3`, `parZip4`
 and `parSequenceIO`, the first failure interrupts the others partway through and

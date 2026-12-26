@@ -30,7 +30,7 @@ With the [Spring Boot starter](../spring/spring_boot_integration.md), a controll
 
 ---
 
-## The Idea
+## The Idea {#the-idea}
 
 Free monads let you:
 1. **Describe** operations as data structures
@@ -42,7 +42,7 @@ reasoning about programs as data.
 
 ---
 
-## Defining a DSL
+## Defining a DSL {#defining-a-dsl}
 
 First, define your operations as a sum type (algebra):
 
@@ -84,7 +84,7 @@ instruction set, at the cost of an extra wrapper.
 
 ---
 
-## Creating Programs
+## Creating Programs {#creating-programs}
 
 Lift operations into `FreePath`:
 
@@ -127,7 +127,7 @@ FreePath<ConsoleOp.Witness, Integer> chained = pure.via(n ->
 
 ---
 
-## Interpreters
+## Interpreters {#interpreters}
 
 An interpreter is a natural transformation from your algebra to a target monad:
 

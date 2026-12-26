@@ -136,7 +136,7 @@ Internally both typed carriers are backed by one shared railway-aware retry impl
 Retry re-invokes the whole step. Wrapping a step with side effects that must happen at most once (a payment, an email, an inventory *commit*) risks performing them twice: an attempt can succeed remotely and still throw on the way back. Confine retry to idempotent steps (reads, validations, reservations that can safely be re-issued) and give everything else a single attempt. See [Combined Patterns](combined.md#path-native-resilience-per-step-protection) for a worked per-step example. A generated HTTP client knows which of its calls are idempotent, and [repeats only those](../spring/declarative_http_clients.md#retrying-what-is-safe-to-repeat).
 ~~~
 
-## RetryPolicy
+## RetryPolicy {#retrypolicy}
 
 `RetryPolicy` is an immutable configuration object that describes how to retry: how many times, how long to wait, and which failures are worth retrying.
 
@@ -166,7 +166,7 @@ RetryPolicy linear = RetryPolicy.linear(5, Duration.ofMillis(200));
 RetryPolicy none = RetryPolicy.noRetry();
 ```
 
-### Choosing a Backoff Strategy
+### Choosing a Backoff Strategy {#choosing-a-backoff-strategy}
 
 ```
     Fixed           Exponential        Exponential         Linear
@@ -186,7 +186,7 @@ RetryPolicy none = RetryPolicy.noRetry();
 | Exponential + Jitter | Multiple clients retrying the same service | Slightly less predictable |
 | Linear | Gentle ramp-up, moderate recovery times | Slower backoff than exponential |
 
-### Configuration
+### Configuration {#configuration}
 
 Policies are immutable. Configuration methods return new instances:
 
@@ -197,7 +197,7 @@ RetryPolicy policy = RetryPolicy.exponentialBackoff(5, Duration.ofMillis(100))
     .retryOn(IOException.class);             // Only retry I/O errors
 ```
 
-#### Custom Retry Predicates
+#### Custom Retry Predicates {#custom-retry-predicates}
 
 <!-- verify -->
 ```java
@@ -435,7 +435,7 @@ VTask<Data> robust = Retry.retryTask(
     });
 ```
 
-## Quick Reference
+## Quick Reference {#quick-reference}
 
 | Pattern | Code |
 |---------|------|

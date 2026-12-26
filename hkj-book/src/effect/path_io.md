@@ -133,9 +133,9 @@ not scattered throughout your business logic.
 
 `handleError` gives a value for every failure, so a `handleErrorWith` after it sees only a failure of the recovery function itself. `guarantee` combines with either, and its cleanup still runs when chained after one.
 
-## Resource Management
+## Resource Management {#resource-management}
 
-### bracket
+### bracket {#bracket}
 
 `bracket` takes three functions: one opens the resource, one uses it, and one releases it. The release runs whether the use returned or threw. [The first example](#in-use) is a `bracket`, and a test holds that its writer is closed when the write throws:
 
@@ -166,7 +166,7 @@ IOPath<List<String>> processFile = IOPath.bracketIO(
 );
 ```
 
-### withResource
+### withResource {#withresource}
 
 For an `AutoCloseable`, `withResource` closes it for you:
 

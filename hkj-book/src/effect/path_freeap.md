@@ -27,7 +27,7 @@ This page builds a small configuration language, since it shows the machinery wi
 
 ---
 
-## The Key Difference
+## The Key Difference {#the-key-difference}
 
 `FreePath` (monadic): Each operation can depend on previous results.
 `FreeApPath` (applicative): Operations are independent; results combine at the end.
@@ -75,7 +75,7 @@ FreeApPath<ConfigOp.Witness, String> dbUrl =
 
 ---
 
-## Core Operations
+## Core Operations {#core-operations}
 
 <!-- verify -->
 ```java

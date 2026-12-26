@@ -386,7 +386,7 @@ or any combinable data.
 
 ### In use: an order fulfilled, with its audit trail {#writerpath-in-use}
 
-Fulfilling an order takes several steps, and the service keeps a line for the audit trail at each. A `WriterPath` carries the lines beside the result and joins them itself. `pay`, `ship` and `emailCustomer` each return a `Writer` holding the order and one audit entry, and `AUDIT` is the `Monoid` that joins the entries:
+Fulfilling an order takes several steps, and the service keeps a line for the audit trail at each. A `WriterPath` carries the lines beside the result and joins them itself. `pay` and `ship` each return a `Writer` holding the order and one audit entry. `emailCustomer` has only an entry to add, so its `Writer` holds `Unit`, and the last `map` puts the shipped order back as the result. `AUDIT` is the `Monoid` that joins the entries:
 
 ```java
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/writer/WriterBook.java:path}}

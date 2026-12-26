@@ -50,7 +50,7 @@ Assumes comfort with the everyday path types and the ForPath comprehension API.
 
 ---
 
-## Stack-Safe Recursion with TrampolinePath
+## Stack-Safe Recursion with TrampolinePath {#stack-safe-recursion-with-trampolinepath}
 
 > *"Randy had learned that the science of secrecy was really about recursion.
 > Even after you'd encrypted something, you had to worry about whether the
@@ -195,7 +195,7 @@ The order service asks two couriers for a delivery quote, and takes whichever an
 
 ---
 
-## Resilience Patterns
+## Resilience Patterns {#resilience-patterns}
 
 > *"The protocol specified exponential backoff: wait one second, try again;
 > wait two seconds, try again; wait four seconds..."*

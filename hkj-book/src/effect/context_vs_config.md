@@ -1,4 +1,4 @@
-<!-- description: Choose between Context, which binds a value to the running thread, and ConfigContext, which passes an environment explicitly through a transformer. -->
+<!-- description: Choose between Context, which reads a value bound to the running thread, and ConfigContext, which passes an environment explicitly through a transformer. -->
 
 # Context vs ConfigContext: Choosing the Right Tool
 
