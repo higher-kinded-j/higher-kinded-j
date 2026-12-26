@@ -118,7 +118,7 @@ public sealed interface PaymentGatewayOp<A>
 
 Each record carries its parameters (the data the operation needs) and a *continuation function* `k` that transforms the result. When you chain these operations together using `flatMap`, you build a tree:
 
-<pre class="hkj-ascii-diagram" role="img" aria-label="A program as a tree of three nested FlatMapped nodes. Each holds a Suspend with one operation, and a function that takes its answer and builds the rest. The operations are CheckTransaction, whose answer is the risk, then GetBalance, whose answer is the balance, then Charge, whose answer is the result. The last function gives Pure of the result.">
+<pre class="hkj-ascii-diagram" role="img" aria-label="A program as a tree of three nested FlatMapped nodes, for a payment that goes through. Each holds a Suspend with one operation, and a function that takes its answer and builds the rest. The operations are CheckTransaction, whose answer is the risk, then GetBalance, whose answer is the balance, then Charge, whose answer is the result. The last function gives Pure of the result.">
 FlatMapped
 ├─ Suspend: CheckTransaction
 └─ risk ->
@@ -130,7 +130,7 @@ FlatMapped
       └─ result -> Pure(result)
 </pre>
 
-In words: a `Suspend` holds one operation, and `Pure` a finished result. A `FlatMapped` joins an operation to the function that builds the rest from its answer. These are the first three calls of `processPayment`. Until an answer arrives, only the first can be seen.
+In words: a `Suspend` holds one operation, and `Pure` a finished result. A `FlatMapped` joins an operation to the function that builds the rest from its answer. These are the first three calls of `processPayment`, for a payment that goes through. After a high risk or a low balance, that function builds a different rest, with no `Charge` in it. Until an answer arrives, only the first call can be seen.
 
 This tree is the program. It is an ordinary Java data structure. No side effect has occurred. The tree records *what* the program intends to do, not *how* to do it.
 

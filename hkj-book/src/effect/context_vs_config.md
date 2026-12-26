@@ -200,7 +200,7 @@ In words: a forked task sees a registered key with nothing passed to it. A confi
 ```mermaid
 flowchart TD
     accTitle: Context or ConfigContext
-    accDescr: A value that is the same for every call goes in a ConfigContext, or a plain parameter. A value that varies per request goes in a Context if the code forks tasks that need it. If it forks none, either works.
+    accDescr: A value that is the same for every call goes in a ConfigContext, or a plain parameter. A value that varies per request goes in a Context if forked tasks need it. If none do, either works.
     K{"Does the value vary<br/>per request?"} -->|"no: the same<br/>for every call"| C(["ConfigContext,<br/>or a plain parameter"])
     K -->|yes| F{"Do forked tasks<br/>need it?"}
     F -->|yes| X(["Context"])

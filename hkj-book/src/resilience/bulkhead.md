@@ -42,13 +42,13 @@ A test holds it with a bulkhead of one and a gateway that is slow to answer. Whi
 ```mermaid
 flowchart TD
     accTitle: What a bulkhead does with a call
-    accDescr: A call that finds a permit free runs, then gives the permit back. If none is free, maxWait is set, and that many callers are already waiting, the call is turned away at once with a BulkheadFullException. Otherwise it waits, for up to waitTimeout. If a permit is freed in that time the call runs, and if not it is turned away with the same exception.
+    accDescr: A call that finds a permit free runs, then gives the permit back. If none is free, maxWait is set, and that many callers are already waiting, the call is turned away at once with a BulkheadFullException. Otherwise it waits, for up to waitTimeout. If it gets a permit in that time the call runs, and if not it is turned away with the same exception.
     C["a call arrives"] --> P{"permit<br/>free?"}
     P -->|yes| R(["runs, then gives<br/>the permit back"])
     P -->|no| M{"maxWait set,<br/>and reached?"}
     M -->|yes| X(["BulkheadFullException"])
     M -->|no| W["waits, for up to<br/>waitTimeout"]
-    W -->|"a permit is freed"| R
+    W -->|"it gets a permit"| R
     W -->|"time runs out"| X
 
     classDef process fill:#8caaee,stroke:#1e66f5,color:#232634
@@ -61,7 +61,7 @@ flowchart TD
     class X error
 ```
 
-In words: a call runs as soon as it has a permit. One that gets none is turned away, at once when the queue is full, or when `waitTimeout` runs out.
+In words: a call runs as soon as it has a permit. One that gets none is turned away, at once when the queue is full, or when `waitTimeout` runs out. A call that reaches the same bulkhead again, on its own thread, runs on the permit it already holds, as [One Call, One Permit](#one-call-one-permit) explains.
 
 ## A Bulkhead on a Path {#path-native-bulkheads}
 
