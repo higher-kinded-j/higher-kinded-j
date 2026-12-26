@@ -132,7 +132,7 @@ These two run in memory: one prices from a catalogue and records each cancellati
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/eitherf/EitherFBook.java:run}}
 ```
 
-A production interpreter extends the same generated class and targets `IO` or `VTask` in place of `Id`. The program does not change, which is what makes the in-memory pair a test of it with no mocking library.
+A production interpreter extends the same generated class and targets `IO` or `VTask` in place of `Id`. An `IO<A>` already is a `Kind<IOKind.Witness, A>`, so a handler can declare it as its return type, with no widening. The program does not change, which is what makes the in-memory pair a test of it with no mocking library.
 
 ~~~admonish note title="What foldMap Keeps"
 `foldMap` hands each instruction's whole value to the target monad: a `Writer`'s log, a `List`'s

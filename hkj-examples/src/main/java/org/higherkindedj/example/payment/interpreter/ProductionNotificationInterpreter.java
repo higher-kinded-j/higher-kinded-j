@@ -5,11 +5,9 @@ package org.higherkindedj.example.payment.interpreter;
 import java.util.Objects;
 import org.higherkindedj.example.payment.effect.NotificationOp;
 import org.higherkindedj.example.payment.effect.NotificationOpInterpreter;
-import org.higherkindedj.hkt.Kind;
 import org.higherkindedj.hkt.Unit;
 import org.higherkindedj.hkt.io.IO;
 import org.higherkindedj.hkt.io.IOKind;
-import org.higherkindedj.hkt.io.IOKindHelper;
 import org.jspecify.annotations.NullMarked;
 
 /**
@@ -23,29 +21,27 @@ public final class ProductionNotificationInterpreter
     extends NotificationOpInterpreter<IOKind.Witness> {
 
   @Override
-  protected <A> Kind<IOKind.Witness, A> handleSendReceipt(NotificationOp.SendReceipt<A> op) {
+  protected <A> IO<A> handleSendReceipt(NotificationOp.SendReceipt<A> op) {
     Objects.requireNonNull(op, "op cannot be null");
-    return IOKindHelper.IO_OP.widen(
-        IO.delay(
-            () -> {
-              System.out.println("  [Notification] Receipt sent to " + op.customer().email());
-              return op.k().apply(Unit.INSTANCE);
-            }));
+    return IO.delay(
+        () -> {
+          System.out.println("  [Notification] Receipt sent to " + op.customer().email());
+          return op.k().apply(Unit.INSTANCE);
+        });
   }
 
   @Override
-  protected <A> Kind<IOKind.Witness, A> handleAlertFraudTeam(NotificationOp.AlertFraudTeam<A> op) {
+  protected <A> IO<A> handleAlertFraudTeam(NotificationOp.AlertFraudTeam<A> op) {
     Objects.requireNonNull(op, "op cannot be null");
-    return IOKindHelper.IO_OP.widen(
-        IO.delay(
-            () -> {
-              System.out.println(
-                  "  [Notification] Fraud alert for customer "
-                      + op.customer().id()
-                      + " (score: "
-                      + op.riskScore().score()
-                      + ")");
-              return op.k().apply(Unit.INSTANCE);
-            }));
+    return IO.delay(
+        () -> {
+          System.out.println(
+              "  [Notification] Fraud alert for customer "
+                  + op.customer().id()
+                  + " (score: "
+                  + op.riskScore().score()
+                  + ")");
+          return op.k().apply(Unit.INSTANCE);
+        });
   }
 }

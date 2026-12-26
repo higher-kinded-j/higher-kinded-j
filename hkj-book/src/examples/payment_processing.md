@@ -243,24 +243,21 @@ public final class ProductionGatewayInterpreter
     extends PaymentGatewayOpInterpreter<IOKind.Witness> {
 
   @Override
-  protected <A> Kind<IOKind.Witness, A> handleAuthorise(PaymentGatewayOp.Authorise<A> op) {
-    return IOKindHelper.IO_OP.widen(
-        IO.delay(() -> op.k().apply(
-            new AuthorisationToken("auth-" + System.nanoTime(), op.amount()))));
+  protected <A> IO<A> handleAuthorise(PaymentGatewayOp.Authorise<A> op) {
+    return IO.delay(() -> op.k().apply(
+        new AuthorisationToken("auth-" + System.nanoTime(), op.amount())));
   }
 
   @Override
-  protected <A> Kind<IOKind.Witness, A> handleCharge(PaymentGatewayOp.Charge<A> op) {
-    return IOKindHelper.IO_OP.widen(
-        IO.delay(() -> op.k().apply(
-            ChargeResult.success(TransactionId.generate(), op.amount()))));
+  protected <A> IO<A> handleCharge(PaymentGatewayOp.Charge<A> op) {
+    return IO.delay(() -> op.k().apply(
+        ChargeResult.success(TransactionId.generate(), op.amount())));
   }
 
   @Override
-  protected <A> Kind<IOKind.Witness, A> handleRefund(PaymentGatewayOp.Refund<A> op) {
-    return IOKindHelper.IO_OP.widen(
-        IO.delay(() -> op.k().apply(
-            ChargeResult.success(op.transactionId(), op.amount()))));
+  protected <A> IO<A> handleRefund(PaymentGatewayOp.Refund<A> op) {
+    return IO.delay(() -> op.k().apply(
+        ChargeResult.success(op.transactionId(), op.amount())));
   }
 }
 ```

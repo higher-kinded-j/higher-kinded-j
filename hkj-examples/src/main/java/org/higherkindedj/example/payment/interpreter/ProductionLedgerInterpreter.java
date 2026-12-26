@@ -6,10 +6,8 @@ import java.util.Objects;
 import org.higherkindedj.example.payment.effect.LedgerOp;
 import org.higherkindedj.example.payment.effect.LedgerOpInterpreter;
 import org.higherkindedj.example.payment.model.Money;
-import org.higherkindedj.hkt.Kind;
 import org.higherkindedj.hkt.io.IO;
 import org.higherkindedj.hkt.io.IOKind;
-import org.higherkindedj.hkt.io.IOKindHelper;
 import org.jspecify.annotations.NullMarked;
 
 /**
@@ -22,14 +20,14 @@ import org.jspecify.annotations.NullMarked;
 public final class ProductionLedgerInterpreter extends LedgerOpInterpreter<IOKind.Witness> {
 
   @Override
-  protected <A> Kind<IOKind.Witness, A> handleRecordEntry(LedgerOp.RecordEntry<A> op) {
+  protected <A> IO<A> handleRecordEntry(LedgerOp.RecordEntry<A> op) {
     Objects.requireNonNull(op, "op cannot be null");
-    return IOKindHelper.IO_OP.widen(IO.delay(() -> op.k().apply(op.entry())));
+    return IO.delay(() -> op.k().apply(op.entry()));
   }
 
   @Override
-  protected <A> Kind<IOKind.Witness, A> handleGetBalance(LedgerOp.GetBalance<A> op) {
+  protected <A> IO<A> handleGetBalance(LedgerOp.GetBalance<A> op) {
     Objects.requireNonNull(op, "op cannot be null");
-    return IOKindHelper.IO_OP.widen(IO.delay(() -> op.k().apply(Money.gbp("5000.00"))));
+    return IO.delay(() -> op.k().apply(Money.gbp("5000.00")));
   }
 }
