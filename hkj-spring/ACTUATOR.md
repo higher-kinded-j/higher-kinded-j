@@ -13,6 +13,7 @@ This guide covers the Spring Boot Actuator integration for higher-kinded-j, prov
   - [HkjMetricsEndpoint](#hkjmetricsendpoint)
   - [HkjAsyncHealthIndicator](#hkjasynchealthindicator)
   - [HkjCircuitBreakerHealthIndicator](#hkjcircuitbreakerhealthindicator)
+  - [HkjVirtualThreadHealthIndicator](#hkjvirtualthreadhealthindicator)
 - [Configuration](#configuration)
 - [Metrics Details](#metrics-details)
 - [Health Checks](#health-checks)
@@ -113,6 +114,7 @@ The `HkjMetricsService` tracks metrics for all functional constructs using Micro
 | `hkj.vtask.duration` | Timer | VTask virtual thread operation duration |
 | `hkj.vstream.invocations` | Counter | VStream invocations (tagged: success/error) |
 | `hkj.vstream.errors` | Counter | VStream errors (tagged: error_type) |
+| `hkj.vstream.aborted` | Counter | VStream errors where the request ended and the stream did not fail |
 | `hkj.vstream.elements` | Summary | Number of elements emitted per VStream |
 
 #### Usage
@@ -229,7 +231,8 @@ GET /actuator/hkj
       "successCount": 120,
       "errorCount": 5,
       "totalCount": 125,
-      "successRate": 0.960
+      "successRate": 0.960,
+      "abortedCount": 2
     }
   }
 }
@@ -327,6 +330,45 @@ An open breaker is guarding against a dependency that is failing, which restarti
 }
 ```
 
+### HkjVirtualThreadHealthIndicator
+
+Reports the error rates of `VTaskPath` and `VStreamPath` responses, read from the metrics. It is registered whenever `HkjMetricsService` is.
+
+#### Health Statuses
+
+| Status | Condition |
+|--------|-----------|
+| `UP` | Neither error rate is above the threshold |
+| `DOWN` | The error rate of the tasks, or of the streams, is above the threshold |
+
+The threshold is `hkj.virtual-threads.health-error-threshold`, 0.5 by default.
+
+A stream cut off once its response had started, by its timeout or by its client going away, did not fail: an endless stream ends no other way. It counts neither as a success nor as an error here, and shows as `vstream.abortedCount`. The `vstream` figures at `/actuator/hkj` still include it in `errorCount`. A stream that answered 504 is an error in both, as a `VTaskPath` that did is.
+
+#### Health Response
+
+```json
+{
+  "status": "UP",
+  "components": {
+    "hkjVirtualThread": {
+      "status": "UP",
+      "details": {
+        "vtask.successCount": 340.0,
+        "vtask.errorCount": 15.0,
+        "vtask.totalCount": 355.0,
+        "vtask.successRate": 0.958,
+        "vstream.successCount": 120.0,
+        "vstream.errorCount": 5.0,
+        "vstream.abortedCount": 12.0,
+        "vstream.totalCount": 125.0,
+        "vstream.successRate": 0.96
+      }
+    }
+  }
+}
+```
+
 ## Configuration
 
 ### Complete Configuration Options
@@ -356,6 +398,8 @@ management:
       enabled: true   # Requires a user-defined "hkjAsyncExecutor" bean
     hkj-circuit-breakers:
       enabled: true   # Registers only when there is a CircuitBreaker bean
+    hkj-virtual-threads:
+      enabled: true   # Registers when HKJ metrics are enabled
   endpoints:
     web:
       exposure:
@@ -475,6 +519,14 @@ Track SSE streaming operations on virtual threads with element counts.
 - Track VStream error rates
 - Measure average elements per stream
 
+`error_type` is the simple class name of the exception that ended the stream. A checked exception arrives wrapped, so its type is `VTaskExecutionException`. Three types are not exceptions:
+
+- `timeout`: the stream timed out before its response started, and the client got a 504.
+- `StreamAborted`: the request timed out later, or completed, before the stream ended.
+- `ClientDisconnected`: the client had gone when the stream wrote.
+
+A healthy endless stream ends in one of the last two, which `hkj.vstream.aborted` counts as well. Leave them out of an alert, as the last query below does.
+
 **Example Queries:**
 
 ```promql
@@ -490,6 +542,9 @@ rate(hkj_vstream_elements_count[5m])
 
 # VStream error type distribution
 sum by (error_type) (hkj_vstream_errors_total)
+
+# Streams that failed, without those that only ended with their request
+sum(rate(hkj_vstream_errors_total{error_type!~"StreamAborted|ClientDisconnected"}[5m]))
 ```
 
 ## Health Checks

@@ -682,7 +682,9 @@ public VStreamPath<User> streamUsers() {
 3. Each element is written as an SSE `data:` event with JSON payload
 4. A completion event is sent when the stream ends
 5. On error, an SSE error event is sent
-6. If the client disconnects, the request times out or an element fails to serialise, the stream is closed, so its finalisers run
+6. If the request times out, the client disconnects or an element fails to serialise, the stream is closed, so its finalisers run
+
+A timeout interrupts a pull still waiting for the next element. Let that interrupt end the pull: one that catches it and waits on keeps the stream open. A client that leaves a quiet stream is noticed only when the stream next writes, so without a timeout the stream stays open until then.
 
 #### Parameterised Streams
 
@@ -1286,6 +1288,8 @@ management:
       enabled: true                     # Async executor health indicator (default: true)
     hkj-circuit-breakers:
       enabled: true                     # Circuit breaker health indicator (default: true)
+    hkj-virtual-threads:
+      enabled: true                     # VTaskPath and VStreamPath error rates (default: true)
   endpoints:
     web:
       exposure:
@@ -1295,6 +1299,8 @@ management:
 The `hkj-async` health indicator only registers when your application defines an `Executor` bean named `hkjAsyncExecutor` (see [Async Executor Configuration](#async-executor-configuration)); without that bean there is nothing to monitor. Any `Executor` is accepted: a `ThreadPoolTaskExecutor` reports full pool statistics, while other types (e.g. a virtual-thread executor) report `UP` with a `type` detail (or `DOWN` if shut down).
 
 The `hkj-circuit-breakers` indicator registers when your application defines a `CircuitBreaker` bean. It lists each breaker under its bean name, with its status and its call counts. An open breaker leaves the indicator `UP`. The breaker is guarding against a dependency that is failing, and Spring Boot answers both `DOWN` and `OUT_OF_SERVICE` with a 503, which would take this instance out of service too. To report an open breaker as another status, set `hkj.actuator.circuit-breaker-open-status`.
+
+The `hkj-virtual-threads` indicator reports `DOWN` when more than half of the `VTaskPath` responses, or of the `VStreamPath` ones, failed. Set `hkj.virtual-threads.health-error-threshold` to change that share.
 
 ### Available Metrics
 
@@ -1368,7 +1374,8 @@ Response (metric keys are `either`, `validated`, `eitherT`, `vtask`, and `vstrea
       "successCount": 120,
       "errorCount": 5,
       "totalCount": 125,
-      "successRate": 0.960
+      "successRate": 0.960,
+      "abortedCount": 2
     }
   }
 }
