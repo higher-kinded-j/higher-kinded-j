@@ -185,6 +185,13 @@ public class HkjProperties {
     /** Enable EitherOrBothPath return value handler. Default: true */
     private boolean eitherOrBothPathEnabled = true;
 
+    /**
+     * The most bytes the {@code X-Hkj-Warnings} header may hold. Warnings that do not fit are left
+     * out and counted in {@code X-Hkj-Warnings-Omitted}. Keep it below the server's own limit on
+     * response headers, and that of any proxy in front of it. Default: 4096
+     */
+    private int warningsHeaderMaxBytes = 4096;
+
     /** Enable IOPath return value handler. Default: true */
     private boolean ioPathEnabled = true;
 
@@ -389,6 +396,24 @@ public class HkjProperties {
      */
     public void setEitherOrBothPathEnabled(boolean eitherOrBothPathEnabled) {
       this.eitherOrBothPathEnabled = eitherOrBothPathEnabled;
+    }
+
+    /**
+     * Returns the most bytes the {@code X-Hkj-Warnings} header may hold.
+     *
+     * @return the most bytes the warnings header may hold
+     */
+    public int getWarningsHeaderMaxBytes() {
+      return warningsHeaderMaxBytes;
+    }
+
+    /**
+     * Sets the most bytes the {@code X-Hkj-Warnings} header may hold.
+     *
+     * @param warningsHeaderMaxBytes the most bytes the warnings header may hold
+     */
+    public void setWarningsHeaderMaxBytes(int warningsHeaderMaxBytes) {
+      this.warningsHeaderMaxBytes = warningsHeaderMaxBytes;
     }
 
     /**

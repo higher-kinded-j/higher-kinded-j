@@ -350,7 +350,9 @@ public final class HkjOperationCustomizer implements GlobalOperationComponentsCu
       Header header = new Header();
       header.setDescription(
           "The warnings of a result that carries them beside its value, as JSON."
-              + " Absent when there are none.");
+              + " Absent when there are none. Those that do not fit are left out, and counted in "
+              + EitherOrBothPathReturnValueHandler.WARNINGS_OMITTED_HEADER
+              + ".");
       header.setSchema(schemas.string());
       success.addHeaderObject(EitherOrBothPathReturnValueHandler.WARNINGS_HEADER, header);
     }

@@ -522,6 +522,22 @@ class HkjWebMvcAutoConfigurationTest {
     }
 
     @Test
+    @DisplayName("hkj.web.warnings-header-max-bytes reaches the EitherOrBothPath handler")
+    void warningsLimitReachesTheEitherOrBothHandler() {
+      contextRunner
+          .withPropertyValues("hkj.web.warnings-header-max-bytes=5")
+          .run(
+              context ->
+                  assertThat(
+                          written(
+                                  context,
+                                  EitherOrBothPathReturnValueHandler.class,
+                                  EitherOrBoth.both("abcd", 7))
+                              .getHeader("X-Hkj-Warnings-Omitted"))
+                      .isEqualTo("1"));
+    }
+
+    @Test
     @DisplayName("A status the Left declares for itself wins over every resolver")
     void declaredStatusWinsOverResolvers() {
       contextRunner
@@ -532,7 +548,7 @@ class HkjWebMvcAutoConfigurationTest {
 
   /** Writes {@code Left(error)} through the registered Either handler and returns its status. */
   private static int statusWritten(ApplicationContext context, Object error) throws Exception {
-    return statusWritten(context, EitherPathReturnValueHandler.class, Path.left(error));
+    return written(context, EitherPathReturnValueHandler.class, Path.left(error)).getStatus();
   }
 
   /**
@@ -540,8 +556,8 @@ class HkjWebMvcAutoConfigurationTest {
    */
   private static int eitherOrBothStatusWritten(ApplicationContext context, Object error)
       throws Exception {
-    return statusWritten(
-        context, EitherOrBothPathReturnValueHandler.class, EitherOrBoth.left(error));
+    return written(context, EitherOrBothPathReturnValueHandler.class, EitherOrBoth.left(error))
+        .getStatus();
   }
 
   /** Returns the resolvers Spring MVC consults for an exception, in order. */
@@ -552,7 +568,7 @@ class HkjWebMvcAutoConfigurationTest {
   }
 
   /** Writes {@code returnValue} through the registered handler of type {@code handlerType}. */
-  private static int statusWritten(
+  private static MockHttpServletResponse written(
       ApplicationContext context,
       Class<? extends HandlerMethodReturnValueHandler> handlerType,
       Object returnValue)
@@ -568,7 +584,7 @@ class HkjWebMvcAutoConfigurationTest {
         new MethodParameter(Endpoints.class.getMethod("left"), -1),
         new ModelAndViewContainer(),
         new ServletWebRequest(new MockHttpServletRequest(), response));
-    return response.getStatus();
+    return response;
   }
 
   record MissingError(String id) {}

@@ -233,7 +233,10 @@ public class HkjWebMvcAutoConfiguration {
             if (webConfig.isEitherOrBothPathEnabled()) {
               newHandlers.add(
                   new EitherOrBothPathReturnValueHandler(
-                      jsonMapper, webConfig.getDefaultErrorStatus(), statusStrategy));
+                      jsonMapper,
+                      webConfig.getDefaultErrorStatus(),
+                      statusStrategy,
+                      webConfig.getWarningsHeaderMaxBytes()));
             }
 
             if (webConfig.isIoPathEnabled()) {
