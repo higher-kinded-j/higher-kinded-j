@@ -140,7 +140,8 @@ Free<EitherFKind.Witness<ConsoleOpKind.Witness, DbOpKind.Witness>, String> progr
 
 Each interpreter is a *natural transformation*: a function that converts DSL instructions into
 actions in a target monad. Interpreters extend the generated abstract skeleton and apply the
-operation's continuation `op.k()` to the computed result:
+operation's continuation `op.k()` to the computed result. An `IO<A>` already is a
+`Kind<IOKind.Witness, A>`, so a handler can declare it as its return type, with no widening:
 
 <!-- verify -->
 ```java
@@ -148,18 +149,16 @@ public class IOConsoleInterpreter extends ConsoleOpInterpreter<IOKind.Witness> {
   private final Scanner scanner = new Scanner(System.in);
 
   @Override
-  protected <A> Kind<IOKind.Witness, A> handleReadLine(ConsoleOp.ReadLine<A> op) {
-    return IOKindHelper.IO_OP.widen(
-        IO.delay(() -> op.k().apply(scanner.nextLine())));
+  protected <A> IO<A> handleReadLine(ConsoleOp.ReadLine<A> op) {
+    return IO.delay(() -> op.k().apply(scanner.nextLine()));
   }
 
   @Override
-  protected <A> Kind<IOKind.Witness, A> handlePrintLine(ConsoleOp.PrintLine<A> op) {
-    return IOKindHelper.IO_OP.widen(
-        IO.delay(() -> {
-          System.out.println(op.message());
-          return op.k().apply(Unit.INSTANCE);
-        }));
+  protected <A> IO<A> handlePrintLine(ConsoleOp.PrintLine<A> op) {
+    return IO.delay(() -> {
+      System.out.println(op.message());
+      return op.k().apply(Unit.INSTANCE);
+    });
   }
 }
 ```
