@@ -40,6 +40,7 @@ import java.util.concurrent.TimeUnit;
  * hkj.vtask.duration - Timer for VTask execution times
  * hkj.vstream.invocations{result="success"} - Count of successful VStream completions
  * hkj.vstream.invocations{result="error"} - Count of failed VStream completions
+ * hkj.vstream.aborted - Count of VStream errors where the request ended, not the stream
  * hkj.vstream.elements - Distribution summary of elements emitted per stream
  * </pre>
  */
@@ -68,6 +69,7 @@ public class HkjMetricsService {
   // VStream metrics
   private final Counter vstreamSuccessCounter;
   private final Counter vstreamErrorCounter;
+  private final Counter vstreamAbortedCounter;
 
   // Effect boundary metrics
   private final Counter effectBoundarySuccessCounter;
@@ -156,6 +158,12 @@ public class HkjMetricsService {
         Counter.builder("hkj.vstream.invocations")
             .description("Number of VStream return value handler invocations")
             .tag("result", "error")
+            .register(meterRegistry);
+
+    this.vstreamAbortedCounter =
+        Counter.builder("hkj.vstream.aborted")
+            .description(
+                "Number of VStream errors where the request ended and the stream did not fail")
             .register(meterRegistry);
 
     // Initialise effect boundary counters and timer
@@ -291,7 +299,8 @@ public class HkjMetricsService {
   /**
    * Records a failed VStream completion.
    *
-   * @param errorType the class name of the exception
+   * @param errorType the class name of the exception, or {@code timeout} for a stream answered with
+   *     a 504
    */
   public void recordVStreamError(String errorType) {
     vstreamErrorCounter.increment();
@@ -300,6 +309,18 @@ public class HkjMetricsService {
         .tag("error_type", errorType)
         .register(meterRegistry)
         .increment();
+  }
+
+  /**
+   * Records a VStream cut off as its request ended, by a timeout after its response had started or
+   * by its client going away. It counts as an error, as {@link #recordVStreamError} does, and in
+   * {@link #getVStreamAbortedCount()} as well, since the stream itself did not fail.
+   *
+   * @param errorType what ended the request: {@code StreamAborted} or {@code ClientDisconnected}
+   */
+  public void recordVStreamAborted(String errorType) {
+    recordVStreamError(errorType);
+    vstreamAbortedCounter.increment();
   }
 
   /**
@@ -391,6 +412,16 @@ public class HkjMetricsService {
    */
   public double getVStreamErrorCount() {
     return vstreamErrorCounter.count();
+  }
+
+  /**
+   * Gets the current count of VStream error invocations where the request ended and the stream
+   * itself did not fail. {@link #getVStreamErrorCount()} includes them.
+   *
+   * @return the count
+   */
+  public double getVStreamAbortedCount() {
+    return vstreamAbortedCounter.count();
   }
 
   /**

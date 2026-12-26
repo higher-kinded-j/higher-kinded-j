@@ -176,7 +176,11 @@ public class HkjMetricsEndpoint {
   }
 
   private Map<String, Object> getVStreamMetrics() {
-    return getSuccessErrorMetrics(
-        metricsService::getVStreamSuccessCount, metricsService::getVStreamErrorCount);
+    Map<String, Object> vstream =
+        getSuccessErrorMetrics(
+            metricsService::getVStreamSuccessCount, metricsService::getVStreamErrorCount);
+    // Among the errors above, as in the meters
+    vstream.put("abortedCount", (long) metricsService.getVStreamAbortedCount());
+    return vstream;
   }
 }

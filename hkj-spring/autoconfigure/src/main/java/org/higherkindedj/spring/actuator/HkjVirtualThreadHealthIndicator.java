@@ -11,6 +11,11 @@ import org.springframework.boot.health.contributor.HealthIndicator;
  * <p>Monitors error rates for virtual thread based computations to ensure system stability. Health
  * is determined by comparing the failure rate against a configurable threshold.
  *
+ * <p>A VStream cut off once its response had started, by its timeout or by its client going away,
+ * did not fail. A healthy endless stream ends no other way, so such a stream counts neither as a
+ * success nor as an error here, though {@code hkj.vstream.errors} records it. One whose timeout
+ * answered with a 504 is an error, as it is for a VTask.
+ *
  * <p>Example health response:
  *
  * <pre>{@code
@@ -23,6 +28,7 @@ import org.springframework.boot.health.contributor.HealthIndicator;
  * "vtask.successRate": 1.0,
  * "vstream.successCount": 50.0,
  * "vstream.errorCount": 5.0,
+ * "vstream.abortedCount": 12.0,
  * "vstream.totalCount": 55.0,
  * "vstream.successRate": 0.909
  * }
@@ -64,7 +70,10 @@ public class HkjVirtualThreadHealthIndicator implements HealthIndicator {
       double vTaskSuccess = metricsService.getVTaskSuccessCount();
       double vTaskError = metricsService.getVTaskErrorCount();
       double vStreamSuccess = metricsService.getVStreamSuccessCount();
-      double vStreamError = metricsService.getVStreamErrorCount();
+      double vStreamAborted = metricsService.getVStreamAbortedCount();
+      // The errors include the aborted streams, though one recorded across a registry's step may
+      // show in only one of the two
+      double vStreamError = Math.max(0, metricsService.getVStreamErrorCount() - vStreamAborted);
 
       double vTaskSuccessRate = calculateSuccessRate(vTaskSuccess, vTaskError);
       double vStreamSuccessRate = calculateSuccessRate(vStreamSuccess, vStreamError);
@@ -81,6 +90,7 @@ public class HkjVirtualThreadHealthIndicator implements HealthIndicator {
           .withDetail("vtask.successRate", vTaskSuccessRate)
           .withDetail("vstream.successCount", vStreamSuccess)
           .withDetail("vstream.errorCount", vStreamError)
+          .withDetail("vstream.abortedCount", vStreamAborted)
           .withDetail("vstream.totalCount", vStreamSuccess + vStreamError)
           .withDetail("vstream.successRate", vStreamSuccessRate)
           .build();

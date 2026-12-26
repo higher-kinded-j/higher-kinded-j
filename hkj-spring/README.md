@@ -487,6 +487,7 @@ The handler:
 2. Runs the stream on a virtual thread, with the request's registered `ScopedValue` keys and thread-locals there
 3. Emits each element as an SSE `data:` event with JSON payload
 4. Sends a completion or error event when the stream ends
+5. If the request times out or ends first: interrupts a pull still waiting and closes the stream, so its finalisers run
 
 ### Structured Concurrency with Scope
 

@@ -12,12 +12,18 @@ import jakarta.servlet.AsyncEvent;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.PrintWriter;
+import java.io.UncheckedIOException;
+import java.nio.channels.spi.AbstractInterruptibleChannel;
 import java.time.Duration;
 import java.util.Map;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
+import org.higherkindedj.hkt.Unit;
 import org.higherkindedj.hkt.context.RequestContext;
 import org.higherkindedj.hkt.effect.Path;
 import org.higherkindedj.hkt.effect.VStreamPath;
@@ -32,6 +38,8 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.core.MethodParameter;
@@ -352,7 +360,7 @@ class VStreamPathReturnValueHandlerTest {
       handler.handleReturnValue(path, returnType, mavContainer, brokenWebRequest);
 
       // Without checkError() detection this would pull (and leak a virtual thread) forever
-      verify(metricsService, timeout(2000)).recordVStreamError("ClientDisconnected");
+      verify(metricsService, timeout(2000)).recordVStreamAborted("ClientDisconnected");
       verify(metricsService, never()).recordVStreamSuccess();
     }
 
@@ -371,7 +379,7 @@ class VStreamPathReturnValueHandlerTest {
 
       handler.handleReturnValue(path, returnType, mavContainer, brokenWebRequest);
 
-      verify(metricsService, timeout(2000)).recordVStreamError("ClientDisconnected");
+      verify(metricsService, timeout(2000)).recordVStreamAborted("ClientDisconnected");
       await().atMost(Duration.ofSeconds(2)).untilTrue(finalised);
     }
 
@@ -397,85 +405,8 @@ class VStreamPathReturnValueHandlerTest {
 
       handler.handleReturnValue(path, returnType, mavContainer, brokenWebRequest);
 
-      verify(metricsService, timeout(2000)).recordVStreamError("ClientDisconnected");
+      verify(metricsService, timeout(2000)).recordVStreamAborted("ClientDisconnected");
       await().atMost(Duration.ofSeconds(2)).untilTrue(finalised);
-    }
-
-    @Test
-    @DisplayName("A timeout during the first pull closes the stream once that pull returns")
-    void timeoutDuringFirstPullClosesTheStream() throws Exception {
-      CountDownLatch pulling = new CountDownLatch(1);
-      CountDownLatch proceed = new CountDownLatch(1);
-      AtomicBoolean finalised = new AtomicBoolean(false);
-      VStreamPath<Integer> path =
-          Path.vstream(
-              VStream.iterate(0, n -> n + 1)
-                  .onFinalize(VTask.exec(() -> finalised.set(true)))
-                  .mapTask(
-                      n ->
-                          VTask.of(
-                              () -> {
-                                pulling.countDown();
-                                proceed.await();
-                                return n;
-                              })));
-      StandardServletAsyncWebRequest asyncWebRequest =
-          new StandardServletAsyncWebRequest(mockRequest, mockResponse);
-      WebAsyncUtils.getAsyncManager(webRequest).setAsyncWebRequest(asyncWebRequest);
-
-      handler.handleReturnValue(path, returnType, mavContainer, webRequest);
-      assertThat(pulling.await(2, TimeUnit.SECONDS)).isTrue();
-      // Simulate the container's async timeout event while the first pull is still running
-      asyncWebRequest.onTimeout(new AsyncEvent(mockRequest.getAsyncContext()));
-      proceed.countDown();
-
-      await().atMost(Duration.ofSeconds(2)).untilTrue(finalised);
-      assertThat(mockResponse.getStatus()).isEqualTo(HttpStatus.GATEWAY_TIMEOUT.value());
-    }
-
-    @Test
-    @DisplayName("The timeout response is written with the request's registered keys")
-    void theTimeoutResponseIsWrittenWithTheKeys() throws Exception {
-      CountDownLatch pulling = new CountDownLatch(1);
-      CountDownLatch proceed = new CountDownLatch(1);
-      AtomicBoolean finalised = new AtomicBoolean(false);
-      VStreamPath<Integer> path =
-          Path.vstream(
-              VStream.iterate(0, n -> n + 1)
-                  .onFinalize(VTask.exec(() -> finalised.set(true)))
-                  .mapTask(
-                      n ->
-                          VTask.of(
-                              () -> {
-                                pulling.countDown();
-                                proceed.await();
-                                return n;
-                              })));
-      StandardServletAsyncWebRequest asyncWebRequest =
-          new StandardServletAsyncWebRequest(mockRequest, mockResponse);
-      WebAsyncUtils.getAsyncManager(webRequest).setAsyncWebRequest(asyncWebRequest);
-      VStreamPathReturnValueHandler tracing =
-          new VStreamPathReturnValueHandler(
-              TraceIdMapper.create(),
-              HttpStatus.INTERNAL_SERVER_ERROR.value(),
-              true,
-              30000,
-              metricsService);
-
-      ScopedValue.where(RequestContext.TRACE_ID, "req-7")
-          .call(
-              () -> {
-                tracing.handleReturnValue(path, returnType, mavContainer, webRequest);
-                return mavContainer;
-              });
-      assertThat(pulling.await(2, TimeUnit.SECONDS)).isTrue();
-      // The test's own thread stands in for the container's, outside the request's binding
-      asyncWebRequest.onTimeout(new AsyncEvent(mockRequest.getAsyncContext()));
-      proceed.countDown();
-
-      await().atMost(Duration.ofSeconds(2)).untilTrue(finalised);
-      assertThat(mockResponse.getStatus()).isEqualTo(HttpStatus.GATEWAY_TIMEOUT.value());
-      assertThat(mockResponse.getContentAsString()).contains("\"success\":\"req-7\"");
     }
 
     @Test
@@ -497,6 +428,381 @@ class VStreamPathReturnValueHandlerTest {
       noTimeout.handleReturnValue(Path.vstreamOf(1), returnType, mavContainer, webRequest);
 
       assertThat(mockRequest.getAsyncContext().getTimeout()).isZero();
+    }
+  }
+
+  /**
+   * The request is timed out, or completed, by the test's own thread in place of the container's.
+   */
+  @Nested
+  @DisplayName("A request that ends before its stream")
+  class RequestEndTests {
+
+    /** Opens as a stream from {@link #waitingAt} starts to wait. */
+    private final CountDownLatch waiting = new CountDownLatch(1);
+
+    private final CountDownLatch never = new CountDownLatch(1);
+    private final CountDownLatch finalised = new CountDownLatch(1);
+
+    private StandardServletAsyncWebRequest asyncWebRequest;
+
+    @BeforeEach
+    void setUpContainerRequest() {
+      asyncWebRequest = new StandardServletAsyncWebRequest(mockRequest, mockResponse);
+      WebAsyncUtils.getAsyncManager(webRequest).setAsyncWebRequest(asyncWebRequest);
+    }
+
+    /** Counts up from 0, and waits for good in the pull of element {@code n}. */
+    private VStreamPath<Integer> waitingAt(int n) {
+      return Path.vstream(
+          VStream.iterate(0, i -> i + 1)
+              .onFinalize(VTask.exec(finalised::countDown))
+              .mapTask(i -> VTask.of(() -> i == n ? waitForGood() : i)));
+    }
+
+    /** Waits for good in its first pull, and takes an interrupt as the end of the stream. */
+    private VStreamPath<Integer> endingOnInterrupt() {
+      return Path.vstream(
+          VStream.unfold(
+              0,
+              _ ->
+                  VTask.of(
+                      () -> {
+                        try {
+                          waitForGood();
+                        } catch (InterruptedException e) {
+                          // The end of the stream
+                        }
+                        return Optional.empty();
+                      })));
+    }
+
+    private int waitForGood() throws InterruptedException {
+      waiting.countDown();
+      never.await();
+      return 0;
+    }
+
+    private void timeOut() {
+      try {
+        asyncWebRequest.onTimeout(new AsyncEvent(mockRequest.getAsyncContext()));
+      } catch (IOException e) {
+        throw new UncheckedIOException(e);
+      }
+    }
+
+    /** Completes the request, as a container does once it notices that the client has gone. */
+    private void complete() {
+      try {
+        asyncWebRequest.onComplete(new AsyncEvent(mockRequest.getAsyncContext()));
+      } catch (IOException e) {
+        throw new UncheckedIOException(e);
+      }
+    }
+
+    /** Ends the request on the stream's thread, as its context is set there. */
+    private ContextPropagation.Registration beforeTheStreamRuns(Runnable ending) {
+      AtomicBoolean ended = new AtomicBoolean(false);
+      return heldHereOnly(
+          _ -> {
+            // The timeout's own answer sets the context too
+            if (ended.compareAndSet(false, true)) {
+              ending.run();
+            }
+          });
+    }
+
+    private MethodParameter bodiless() throws NoSuchMethodException {
+      return new MethodParameter(BodilessController.class.getDeclaredMethod("gone"), -1);
+    }
+
+    private void assertOpens(CountDownLatch latch) throws InterruptedException {
+      assertThat(latch.await(2, TimeUnit.SECONDS)).isTrue();
+    }
+
+    private void verifyAborted(long elements) {
+      verify(metricsService, timeout(2000)).recordVStreamElements(elements);
+      verify(metricsService).recordVStreamAborted("StreamAborted");
+      verifyNoMoreInteractions(metricsService);
+    }
+
+    private void verifyAnswered504() throws IOException {
+      verify(metricsService, timeout(2000)).recordVStreamElements(0);
+      verify(metricsService).recordVStreamError("timeout");
+      verifyNoMoreInteractions(metricsService);
+      assertThat(mockResponse.getStatus()).isEqualTo(HttpStatus.GATEWAY_TIMEOUT.value());
+      assertThat(mockResponse.getContentAsString()).contains("VStream request timed out");
+    }
+
+    @Test
+    @DisplayName("A timeout during the first pull ends the pull, answers 504 and closes the stream")
+    void timeoutDuringFirstPullClosesTheStream() throws Exception {
+      handler.handleReturnValue(waitingAt(0), returnType, mavContainer, webRequest);
+      assertOpens(waiting);
+
+      timeOut();
+
+      assertOpens(finalised);
+      verifyAnswered504();
+    }
+
+    @Test
+    @DisplayName(
+        "A timeout during a later pull ends the pull, writes nothing more and closes the stream")
+    void timeoutDuringALaterPullClosesTheStream() throws Exception {
+      handler.handleReturnValue(waitingAt(1), returnType, mavContainer, webRequest);
+      assertOpens(waiting);
+
+      timeOut();
+
+      assertOpens(finalised);
+      verifyAborted(1);
+      assertThat(mockResponse.getContentAsString()).isEqualTo("data: 0\n\n");
+    }
+
+    @Test
+    @DisplayName("The request completing during a pull ends the pull and closes the stream")
+    void completionDuringAPullClosesTheStream() throws Exception {
+      handler.handleReturnValue(waitingAt(1), returnType, mavContainer, webRequest);
+      assertOpens(waiting);
+
+      complete();
+
+      assertOpens(finalised);
+      verifyAborted(1);
+      assertThat(mockResponse.getContentAsString()).isEqualTo("data: 0\n\n");
+    }
+
+    @Test
+    @DisplayName("A timeout before the first pull pulls nothing and closes the stream")
+    void timeoutBeforeTheFirstPullClosesTheStream() throws Exception {
+      try (ContextPropagation.Registration _ = beforeTheStreamRuns(this::timeOut)) {
+        handler.handleReturnValue(waitingAt(0), returnType, mavContainer, webRequest);
+
+        assertOpens(finalised);
+      }
+      verifyAnswered504();
+      assertThat(waiting.getCount()).as("the stream was not pulled").isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("A status without a body gives way to the 504 of a timeout that came first")
+    void timeoutBeforeABodilessStatusKeepsThe504() throws Exception {
+      try (ContextPropagation.Registration _ = beforeTheStreamRuns(this::timeOut)) {
+        handler.handleReturnValue(waitingAt(0), bodiless(), mavContainer, webRequest);
+
+        verifyAnswered504();
+      }
+    }
+
+    @Test
+    @DisplayName("A status without a body is not written once the request has completed")
+    void completionBeforeABodilessStatusWritesNothing() throws Exception {
+      try (ContextPropagation.Registration _ = beforeTheStreamRuns(this::complete)) {
+        handler.handleReturnValue(waitingAt(0), bodiless(), mavContainer, webRequest);
+
+        verifyAborted(0);
+      }
+      assertThat(mockResponse.getStatus()).isEqualTo(HttpStatus.OK.value());
+    }
+
+    @Test
+    @DisplayName("A timeout answers 504 when the interrupted pull ends the stream")
+    void timeoutEndingTheStreamAnswers504() throws Exception {
+      handler.handleReturnValue(endingOnInterrupt(), returnType, mavContainer, webRequest);
+      assertOpens(waiting);
+
+      timeOut();
+
+      verifyAnswered504();
+    }
+
+    @Test
+    @DisplayName("Nothing is written once the request completes, when its first pull then ends")
+    void completionEndingTheStreamWritesNothing() throws Exception {
+      handler.handleReturnValue(endingOnInterrupt(), returnType, mavContainer, webRequest);
+      assertOpens(waiting);
+
+      complete();
+
+      verifyAborted(0);
+      assertThat(mockResponse.isCommitted()).isFalse();
+    }
+
+    @Test
+    @DisplayName("The 504 does not wait for a pull whose I/O is slow to be interrupted")
+    void theTimeoutResponseDoesNotWaitForTheInterrupt() throws Exception {
+      SlowToCloseChannel channel = new SlowToCloseChannel();
+      VStreamPath<Integer> path = Path.vstream(VStream.of(0).mapTask(_ -> VTask.of(channel::read)));
+      handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+      assertOpens(channel.reading);
+
+      Thread container = Thread.ofVirtual().start(this::timeOut);
+
+      try {
+        assertOpens(channel.closing);
+        assertThat(container.join(Duration.ofSeconds(2))).as("the timeout was answered").isTrue();
+        verifyAnswered504();
+      } finally {
+        channel.closed.complete(null);
+      }
+    }
+
+    @Test
+    @DisplayName("A timeout during a write leaves the write uninterrupted, and closes the stream")
+    void timeoutDuringAWriteDoesNotInterruptIt() throws Exception {
+      // An interrupt in a socket's write closes the connection, cutting the response short
+      HeldWriteResponse heldResponse = new HeldWriteResponse();
+      ServletWebRequest heldWebRequest = new ServletWebRequest(mockRequest, heldResponse);
+      asyncWebRequest = new StandardServletAsyncWebRequest(mockRequest, heldResponse);
+      WebAsyncUtils.getAsyncManager(heldWebRequest).setAsyncWebRequest(asyncWebRequest);
+      handler.handleReturnValue(waitingAt(1), returnType, mavContainer, heldWebRequest);
+      assertOpens(heldResponse.writing);
+
+      timeOut();
+      assertThat(heldResponse.interrupted.await(50, TimeUnit.MILLISECONDS)).isFalse();
+      heldResponse.proceed.countDown();
+
+      assertOpens(finalised);
+      verifyAborted(1);
+    }
+
+    @Test
+    @DisplayName("The interrupt that ends a pull is cleared before the stream is closed")
+    void theStreamIsClosedUninterrupted() throws Exception {
+      CompletableFuture<Boolean> interruptedInClose = new CompletableFuture<>();
+      // Written by hand, as onFinalize clears an interrupt for its own finaliser
+      VStream<Integer> source =
+          new VStream<>() {
+            @Override
+            public VTask<VStream.Step<Integer>> pull() {
+              return VTask.of(() -> new VStream.Step.Emit<>(waitForGood(), VStream.empty()));
+            }
+
+            @Override
+            public VTask<Unit> close() {
+              return VTask.exec(
+                  () -> interruptedInClose.complete(Thread.currentThread().isInterrupted()));
+            }
+          };
+      handler.handleReturnValue(Path.vstream(source), returnType, mavContainer, webRequest);
+      assertOpens(waiting);
+
+      timeOut();
+
+      assertThat(interruptedInClose.get(2, TimeUnit.SECONDS)).isFalse();
+    }
+
+    @Test
+    @DisplayName("The request completing after its timeout does not interrupt the pull's cleanup")
+    void completionAfterATimeoutInterruptsNothing() throws Exception {
+      CountDownLatch cleaning = new CountDownLatch(1);
+      CompletableFuture<Boolean> cleaned = new CompletableFuture<>();
+      VTask<Integer> cleaningUp =
+          VTask.of(
+              () -> {
+                try {
+                  return waitForGood();
+                } finally {
+                  cleaning.countDown();
+                  cleaned.complete(!never.await(50, TimeUnit.MILLISECONDS));
+                }
+              });
+      handler.handleReturnValue(
+          Path.vstream(VStream.of(0).mapTask(_ -> cleaningUp)),
+          returnType,
+          mavContainer,
+          webRequest);
+      assertOpens(waiting);
+
+      timeOut();
+      assertOpens(cleaning);
+      complete();
+
+      assertThat(cleaned.get(2, TimeUnit.SECONDS)).isTrue();
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    @DisplayName("A finaliser failing in the interrupted pull is logged at WARN")
+    void aFinaliserFailingInTheInterruptedPullIsLogged(boolean waitsInANestedRun) throws Exception {
+      VTask<Integer> wait = VTask.of(this::waitForGood);
+      VStreamPath<Integer> path =
+          Path.vstream(
+              VStream.of(0)
+                  .onFinalize(VTask.fail(new IllegalStateException("still subscribed")))
+                  .mapTask(_ -> waitsInANestedRun ? VTask.of(wait::run) : wait));
+
+      try (CapturedLog log = CapturedLog.of(VStreamPathReturnValueHandler.class)) {
+        handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+        assertOpens(waiting);
+
+        timeOut();
+
+        await()
+            .atMost(Duration.ofSeconds(2))
+            .pollInterval(Duration.ofMillis(5))
+            .untilAsserted(
+                () ->
+                    assertThat(log.events())
+                        .singleElement()
+                        .satisfies(
+                            event -> {
+                              assertThat(event.getLevel()).isEqualTo(Level.WARN);
+                              assertThat(event.getThrowableProxy().getMessage())
+                                  .isEqualTo("still subscribed");
+                            }));
+      }
+    }
+
+    @Test
+    @DisplayName("A pull failing with a wrapper that is its own cause still closes the stream")
+    void aLoopingCauseStillClosesTheStream() throws Exception {
+      VTask<Integer> looping =
+          VTask.of(
+              () -> {
+                try {
+                  return waitForGood();
+                } catch (InterruptedException e) {
+                  throw new SelfCaused();
+                }
+              });
+      VStreamPath<Integer> path =
+          Path.vstream(
+              VStream.of(0).mapTask(_ -> looping).onFinalize(VTask.exec(finalised::countDown)));
+      handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+      assertOpens(waiting);
+
+      complete();
+
+      verifyAborted(0);
+      assertOpens(finalised);
+    }
+
+    @Test
+    @DisplayName("The timeout response is written with the request's registered keys")
+    void theTimeoutResponseIsWrittenWithTheKeys() throws Exception {
+      VStreamPathReturnValueHandler tracing =
+          new VStreamPathReturnValueHandler(
+              TraceIdMapper.create(),
+              HttpStatus.INTERNAL_SERVER_ERROR.value(),
+              true,
+              30000,
+              metricsService);
+
+      ScopedValue.where(RequestContext.TRACE_ID, "req-7")
+          .call(
+              () -> {
+                tracing.handleReturnValue(waitingAt(0), returnType, mavContainer, webRequest);
+                return mavContainer;
+              });
+      assertOpens(waiting);
+      // The test's own thread stands in for the container's, outside the request's binding
+      timeOut();
+
+      assertThat(mockResponse.getStatus()).isEqualTo(HttpStatus.GATEWAY_TIMEOUT.value());
+      assertThat(mockResponse.getContentAsString()).contains("\"success\":\"req-7\"");
+      assertOpens(finalised);
     }
   }
 
@@ -589,7 +895,8 @@ class VStreamPathReturnValueHandlerTest {
     void answeredAsAFailedFirstPull() throws Exception {
       VStreamPath<Integer> path = Path.vstream(VStream.of(1));
 
-      try (ContextPropagation.Registration _ = heldHereOnly();
+      try (ContextPropagation.Registration _ =
+              heldHereOnly(VStreamPathReturnValueHandlerTest::cannotSet);
           CapturedLog log = CapturedLog.of(VStreamPathReturnValueHandler.class)) {
         handler.handleReturnValue(path, returnType, mavContainer, webRequest);
 
@@ -618,7 +925,8 @@ class VStreamPathReturnValueHandlerTest {
       when(returnType.getMethod()).thenReturn(BodilessController.class.getDeclaredMethod("gone"));
       VStreamPath<Integer> path = Path.vstream(VStream.of(1));
 
-      try (ContextPropagation.Registration _ = heldHereOnly();
+      try (ContextPropagation.Registration _ =
+              heldHereOnly(VStreamPathReturnValueHandlerTest::cannotSet);
           CapturedLog log = CapturedLog.of(VStreamPathReturnValueHandler.class)) {
         handler.handleReturnValue(path, returnType, mavContainer, webRequest);
 
@@ -642,18 +950,20 @@ class VStreamPathReturnValueHandlerTest {
         assertThat(mockResponse.getContentAsString()).isEmpty();
       }
     }
+  }
 
-    // A value only this thread holds, as the request's thread would, which no other thread can be
-    // given
-    private ContextPropagation.Registration heldHereOnly() {
-      Thread holder = Thread.currentThread();
-      return ContextPropagation.registerThreadLocal(
-          () -> Thread.currentThread() == holder ? "held" : null,
-          value -> {
-            throw new IllegalStateException("cannot set " + value);
-          },
-          () -> {});
-    }
+  /**
+   * Registers a value that only the calling thread holds, as the request's thread would, and that
+   * {@code setter} is to give the others.
+   */
+  private static ContextPropagation.Registration heldHereOnly(Consumer<String> setter) {
+    Thread holder = Thread.currentThread();
+    return ContextPropagation.registerThreadLocal(
+        () -> Thread.currentThread() == holder ? "held" : null, setter, () -> {});
+  }
+
+  private static void cannotSet(String value) {
+    throw new IllegalStateException("cannot set " + value);
   }
 
   @SuppressWarnings("unused")
@@ -698,6 +1008,62 @@ class VStreamPathReturnValueHandlerTest {
     }
   }
 
+  /** Holds the first event in its write until told to proceed, noting an interrupt meanwhile. */
+  static final class HeldWriteResponse extends MockHttpServletResponse {
+    final CountDownLatch writing = new CountDownLatch(1);
+    final CountDownLatch proceed = new CountDownLatch(1);
+    final CountDownLatch interrupted = new CountDownLatch(1);
+    private final PrintWriter heldWriter =
+        new PrintWriter(
+            new OutputStream() {
+              @Override
+              public void write(int b) {}
+
+              @Override
+              public void flush() throws IOException {
+                writing.countDown();
+                try {
+                  proceed.await();
+                } catch (InterruptedException e) {
+                  interrupted.countDown();
+                  throw new IOException("Closed by interrupt", e);
+                }
+              }
+            },
+            false);
+
+    @Override
+    public PrintWriter getWriter() {
+      return heldWriter;
+    }
+  }
+
+  /**
+   * Reads for good. An interrupt closes it on the interrupting thread, which waits to be let go.
+   */
+  static final class SlowToCloseChannel extends AbstractInterruptibleChannel {
+    final CountDownLatch reading = new CountDownLatch(1);
+    final CountDownLatch closing = new CountDownLatch(1);
+    final CompletableFuture<Void> closed = new CompletableFuture<>();
+
+    int read() throws IOException {
+      begin();
+      try {
+        reading.countDown();
+        closed.join();
+        return 0;
+      } finally {
+        end(true);
+      }
+    }
+
+    @Override
+    protected void implCloseChannel() {
+      closing.countDown();
+      closed.join();
+    }
+  }
+
   /** A task wrapper that declares its own status and, overriding {@code getCause()}, gives none. */
   @ErrorStatus(503)
   static class CauselessUnavailable extends VTaskExecutionException {
@@ -708,6 +1074,18 @@ class VStreamPathReturnValueHandlerTest {
     @Override
     public Throwable getCause() {
       return null;
+    }
+  }
+
+  /** A task wrapper that gives itself as its cause. */
+  static class SelfCaused extends VTaskExecutionException {
+    SelfCaused() {
+      super(new IOException("unavailable"));
+    }
+
+    @Override
+    public Throwable getCause() {
+      return this;
     }
   }
 

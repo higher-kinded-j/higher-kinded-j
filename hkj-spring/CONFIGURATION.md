@@ -601,7 +601,7 @@ Default timeout for VStreamPath streaming responses in milliseconds.
 
 - **Type:** `long`
 - **Default:** `60000` (60 seconds)
-- **Effect:** Maximum time for the entire SSE stream before it is terminated. Set to 0 for no timeout.
+- **Effect:** Maximum time for the entire SSE stream before it is terminated: with HTTP 504 if the response has not started, and by ending the response if it has. The starter then interrupts a pull still waiting for an element and closes the stream, so its finalisers run. A pull that catches the interrupt and carries on keeps the stream open. Set to 0 for no timeout.
 
 **Example:**
 ```yaml
@@ -609,6 +609,14 @@ hkj:
   virtual-threads:
     stream-timeout-ms: 120000  # 2 minutes
 ```
+
+### `hkj.virtual-threads.health-error-threshold`
+
+The error rate above which the `hkjVirtualThread` health component reports `DOWN`.
+
+- **Type:** `double`, from `0.0` to `1.0`
+- **Default:** `0.5`
+- **Effect:** Applies to `VTaskPath` and `VStreamPath` responses separately. See [ACTUATOR.md](ACTUATOR.md#hkjvirtualthreadhealthindicator).
 
 ## Effect Boundary Configuration
 
