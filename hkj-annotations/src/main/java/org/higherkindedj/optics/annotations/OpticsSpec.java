@@ -7,8 +7,7 @@ package org.higherkindedj.optics.annotations;
  *
  * <p>Extend this interface to define custom optics for an external type {@code S}. The processor
  * will analyse abstract methods and generate implementations based on their return types and
- * annotations. A spec interface extends {@code OpticsSpec<S>} directly and declares each of its
- * optic methods itself: reading either through another interface is not supported yet.
+ * annotations, those the spec declares and those it inherits.
  *
  * <h2>Generated Class Naming</h2>
  *
@@ -81,6 +80,33 @@ package org.higherkindedj.optics.annotations;
  *     public static Lens<Customer, EmailAddress> email() { ... }
  * }
  * }</pre>
+ *
+ * <h2>Sharing Optics</h2>
+ *
+ * <p>A spec also generates the optics it inherits from the interfaces it extends, and may reach
+ * {@code OpticsSpec<S>} through one of them. An optic several external types share is then declared
+ * once, on a generic interface each spec extends for its own source type:
+ *
+ * <pre>{@code
+ * public interface Named<S> {
+ *     @ViaBuilder
+ *     Lens<S, String> name();
+ * }
+ *
+ * @ImportOptics
+ * public interface CustomerOpticsSpec extends OpticsSpec<Customer>, Named<Customer> {}
+ *
+ * @ImportOptics
+ * public interface SupplierOpticsSpec extends OpticsSpec<Supplier>, Named<Supplier> {}
+ * }</pre>
+ *
+ * <p>An optic the spec declares replaces one it inherits under the same name. Two interfaces that
+ * declare an optic with the same type and the same strategy or hint annotations declare it once;
+ * where they differ and neither extends the other, the spec has to declare it, or one is to be
+ * renamed where no one method could return both types. An inherited {@code default} optic is
+ * rejected, as the spec's own is. What is wrong with an inherited optic is reported at the spec.
+ *
+ * <h2>Type Parameters</h2>
  *
  * <p>Each generated method declares the type parameters its own source and focus types reach, so a
  * spec parameter neither reaches is dropped, and one only the focus reaches is kept: {@code

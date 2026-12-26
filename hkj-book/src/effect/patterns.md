@@ -533,8 +533,8 @@ Data runOrFallBack() {
 | `.delayFrom(RetryAfterHint::read)` | Wait as long as a failure that carries a `RetryAfterHint` asks, up to `maxDelay` |
 
 ~~~admonish tip title="See Also"
-See [Advanced Effect Topics](advanced_topics.md) for comprehensive coverage of
-resilience patterns including resource management with `bracket` and `guarantee`.
+See [Resource Management](path_io.md#resource-management) for `bracket` and `guarantee`,
+and [Resilience Patterns](../resilience/ch_intro.md) for retry, circuit breaker, bulkhead and saga.
 ~~~
 
 ---

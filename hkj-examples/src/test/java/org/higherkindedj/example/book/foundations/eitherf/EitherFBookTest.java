@@ -115,6 +115,19 @@ class EitherFBookTest {
     }
 
     @Test
+    @DisplayName("a BoundSet holds each set's constructors as one value")
+    void boundSetHoldsBothSetsOfConstructors() {
+      // ANCHOR: bound_set
+      // One value to pass to code that builds programs from both sets
+      var bounds = new OrderEffectsSupport.BoundSet(EitherFBook.ORDERS, EitherFBook.NOTICES);
+
+      var price = bounds.orders().priceOf("LAMP", Function.identity());
+      // ANCHOR_END: bound_set
+      assertThat(bounds.notices()).isSameAs(EitherFBook.NOTICES);
+      assertThat(price).isNotNull();
+    }
+
+    @Test
     @DisplayName("an instruction in the pair folds to the side it is on")
     void foldsToItsSide() {
       String orderSide =
