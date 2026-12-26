@@ -5,6 +5,7 @@ package org.higherkindedj.optics.fetch;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.higherkindedj.optics.fetch.FetchKindHelper.FETCH;
 
+import java.io.IOException;
 import java.time.Duration;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -125,6 +126,60 @@ class SafeFetchTest {
 
       assertThat(outcome.isLeft()).isTrue();
       assertThat(outcome.getLeft()).isInstanceOf(IllegalStateException.class);
+    }
+
+    @Test
+    @DisplayName("a loader failure that has a cause is surfaced itself, not its cause")
+    void loaderFailureKeepsItsCause() {
+      IllegalStateException failure =
+          new IllegalStateException("loader down", new IOException("reset"));
+      CompletableFuture<Map<String, String>> pending = new CompletableFuture<>();
+
+      CompletableFuture<Either<Throwable, Fetch.RunResult<String, String>>> alreadyFailed =
+          SafeFetch.runAsync(
+              Fetch.fetch("k"),
+              keys -> CompletableFuture.failedFuture(failure),
+              new ConcurrentHashMap<>());
+      CompletableFuture<Either<Throwable, Fetch.RunResult<String, String>>> failsLater =
+          SafeFetch.runAsync(Fetch.fetch("k"), keys -> pending, new ConcurrentHashMap<>());
+      pending.completeExceptionally(failure);
+
+      assertThat(alreadyFailed.join().getLeft()).isSameAs(failure);
+      assertThat(failsLater.join().getLeft()).isSameAs(failure);
+    }
+
+    /**
+     * A loader's own future type, which its derived stages share, and which hands a recovery the
+     * failure without the {@link CompletionException} a JDK stage wraps it in.
+     */
+    private static final class UnwrappingFuture<T> extends CompletableFuture<T> {
+      @Override
+      public <U> CompletableFuture<U> newIncompleteFuture() {
+        return new UnwrappingFuture<>();
+      }
+
+      @Override
+      public CompletableFuture<T> exceptionally(Function<Throwable, ? extends T> recovery) {
+        return super.exceptionally(failure -> recovery.apply(failure.getCause()));
+      }
+    }
+
+    @Test
+    @DisplayName("a failure that arrives unwrapped is surfaced itself, not its cause")
+    void unwrappedFailureKeepsItsCause() {
+      IllegalStateException failure =
+          new IllegalStateException("loader down", new IOException("reset"));
+      BatchLoader<String, String> loader =
+          keys -> {
+            CompletableFuture<Map<String, String>> failed = new UnwrappingFuture<>();
+            failed.completeExceptionally(failure);
+            return failed;
+          };
+
+      CompletableFuture<Either<Throwable, Fetch.RunResult<String, String>>> outcome =
+          SafeFetch.runAsync(Fetch.fetch("k"), loader, new ConcurrentHashMap<>());
+
+      assertThat(outcome.join().getLeft()).isSameAs(failure);
     }
 
     @Test

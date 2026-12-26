@@ -3,9 +3,11 @@
 /**
  * A Thymeleaf dialect for the Higher-Kinded-J types a template receives.
  *
- * <p>{@link org.higherkindedj.spring.thymeleaf.HkjDialect} gives every template expression objects
- * that read a Higher-Kinded-J type without unwrapping it in the controller first: {@code #maybe}
- * reads a {@link org.higherkindedj.hkt.maybe.Maybe} through {@link
+ * <p>{@link org.higherkindedj.spring.thymeleaf.HkjDialect} gives every template attributes that
+ * render an element for one branch of a value, such as {@code hkj:just} for a {@link
+ * org.higherkindedj.hkt.maybe.Maybe} and {@code hkj:right} for an {@link
+ * org.higherkindedj.hkt.either.Either}. It also gives expression objects that read a value inside
+ * an expression: {@code #maybe} reads a {@code Maybe} through {@link
  * org.higherkindedj.spring.thymeleaf.MaybeExpressions}. {@link
  * org.higherkindedj.spring.thymeleaf.autoconfigure.HkjThymeleafAutoConfiguration} registers the
  * dialect with Spring Boot's template engine.

@@ -55,7 +55,8 @@ class ConstApplicativeTest extends ConstTestBase {
     TypeClassContract.<ConstKind.Witness<Integer>>applicative(ConstApplicative.class)
         .<String>instance(applicativeTyped)
         .<Integer>withKind(validKind)
-        .withOperations(validKind2, validMapper, validFunctionKind, validCombiningFunction)
+        .withOperations(
+            validKind2, validMapper, validFunctionKind, validCombiningFunction, ConstLawFixtures.EQ)
         .verifyOnly(Category.OPERATIONS, Category.VALIDATIONS);
   }
 

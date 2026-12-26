@@ -11,6 +11,7 @@ import org.thymeleaf.context.ExpressionContext;
 import org.thymeleaf.context.IExpressionContext;
 import org.thymeleaf.expression.IExpressionObjectFactory;
 import org.thymeleaf.spring6.SpringTemplateEngine;
+import org.thymeleaf.standard.StandardDialect;
 
 @DisplayName("HkjDialect")
 class HkjDialectTest {
@@ -25,6 +26,16 @@ class HkjDialectTest {
   @DisplayName("Is named for Thymeleaf's list of an engine's dialects")
   void name() {
     assertThat(new HkjDialect().getName()).isEqualTo(HkjDialect.NAME).isEqualTo("Higher-Kinded-J");
+  }
+
+  @Test
+  @DisplayName("Takes the hkj prefix, and runs its attributes among Thymeleaf's own")
+  void prefixAndPrecedence() {
+    HkjDialect dialect = new HkjDialect();
+
+    assertThat(dialect.getPrefix()).isEqualTo(HkjDialect.PREFIX).isEqualTo("hkj");
+    assertThat(dialect.getDialectProcessorPrecedence())
+        .isEqualTo(StandardDialect.PROCESSOR_PRECEDENCE);
   }
 
   @Test

@@ -382,6 +382,37 @@ class TryPathTest {
     }
 
     @Test
+    @DisplayName("via() throws on an Error thrown by the mapper")
+    void viaThrowsOnAnError() {
+      StackOverflowError error = new StackOverflowError("too deep");
+      TryPath<String> path = Path.success(TEST_VALUE);
+
+      assertThatThrownBy(
+              () ->
+                  path.<Integer>via(
+                      _ -> {
+                        throw error;
+                      }))
+          .isSameAs(error);
+    }
+
+    @Test
+    @DisplayName("via() captures an InterruptedException with the interrupt status set again")
+    void viaCapturesInterruptAndSetsStatus() {
+      InterruptedException cancelled = new InterruptedException("cancelled");
+      TryPath<String> path = Path.success(TEST_VALUE);
+
+      try {
+        var result = path.<Integer>via(_ -> sneakyThrow(cancelled));
+
+        assertThat(result.run()).isEqualTo(Try.failure(cancelled));
+        assertThat(Thread.currentThread().isInterrupted()).isTrue();
+      } finally {
+        Thread.interrupted();
+      }
+    }
+
+    @Test
     @DisplayName("via() validates null mapper")
     void viaValidatesNullMapper() {
       TryPath<String> path = Path.success(TEST_VALUE);
@@ -450,6 +481,37 @@ class TryPathTest {
               });
 
       assertThat(result.run().isFailure()).isTrue();
+    }
+
+    @Test
+    @DisplayName("then() throws on an Error thrown by the supplier")
+    void thenThrowsOnAnError() {
+      StackOverflowError error = new StackOverflowError("too deep");
+      TryPath<String> path = Path.success(TEST_VALUE);
+
+      assertThatThrownBy(
+              () ->
+                  path.<Integer>then(
+                      () -> {
+                        throw error;
+                      }))
+          .isSameAs(error);
+    }
+
+    @Test
+    @DisplayName("then() captures an InterruptedException with the interrupt status set again")
+    void thenCapturesInterruptAndSetsStatus() {
+      InterruptedException cancelled = new InterruptedException("cancelled");
+      TryPath<String> path = Path.success(TEST_VALUE);
+
+      try {
+        var result = path.<Integer>then(() -> sneakyThrow(cancelled));
+
+        assertThat(result.run()).isEqualTo(Try.failure(cancelled));
+        assertThat(Thread.currentThread().isInterrupted()).isTrue();
+      } finally {
+        Thread.interrupted();
+      }
     }
 
     @Test
@@ -983,5 +1045,11 @@ class TryPathTest {
 
       assertThat(failure.run().isFailure()).isTrue();
     }
+  }
+
+  /** Throws a checked exception from a lambda that cannot declare it. */
+  @SuppressWarnings("unchecked") // the cast is erased, so the exception is thrown as it is
+  private static <R, E extends Throwable> R sneakyThrow(Throwable thrown) throws E {
+    throw (E) thrown;
   }
 }

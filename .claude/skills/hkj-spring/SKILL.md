@@ -1,6 +1,6 @@
 ---
 name: hkj-spring
-description: "Higher-Kinded-J Spring Boot integration (hkj-spring-boot-starter). Use PROACTIVELY for: (1) a @RestController, or a @Controller rendering views or htmx fragments, that returns Either, Validated, EitherOrBoth or an Effect Path such as EitherPath, VTaskPath or FreePath, takes a @Valid parameter, or applies a sparse PATCH via an UpdateSpec; (2) a sealed DomainError, *Error or *Failure hierarchy as the Left of an Either; (3) Jackson 3 serialisation of HKJ types; (4) an hkj.* configuration key such as hkj.web.* or hkj.client.*; (5) mapping a domain error to an HTTP status (409, 422, 429, 503); (6) @ErrorStatus, HttpStatusCarrier, ErrorStatusResolver or HttpHeaderCarrier (Retry-After); (7) @WebMvcTest or @JsonTest slices; (8) EffectBoundary, @Interpreter or @EffectTest; (9) the starter's auto-configuration, or its OpenAPI or Thymeleaf (#maybe) module; (10) calling another service over HTTP with @HkjHttpClient, @OnStatus, ResponseErrorDecoder, ClientErrorResponse or spring.http.serviceclient.*."
+description: "Higher-Kinded-J Spring Boot integration (hkj-spring-boot-starter). Use PROACTIVELY for: (1) a @RestController, or a @Controller rendering views or htmx fragments, that returns Either, Validated, EitherOrBoth or an Effect Path such as EitherPath, VTaskPath or FreePath, takes a @Valid parameter, or applies a sparse PATCH via an UpdateSpec; (2) a sealed DomainError, *Error or *Failure hierarchy as the Left of an Either; (3) Jackson 3 serialisation of HKJ types; (4) an hkj.* configuration key such as hkj.web.* or hkj.client.*; (5) mapping a domain error to an HTTP status (409, 422, 429, 503); (6) @ErrorStatus, HttpStatusCarrier, ErrorStatusResolver or HttpHeaderCarrier (Retry-After); (7) @WebMvcTest or @JsonTest slices; (8) EffectBoundary, @Interpreter or @EffectTest; (9) the starter's auto-configuration, or its OpenAPI or Thymeleaf (hkj:just, #maybe) module; (10) calling another service over HTTP with @HkjHttpClient, @OnStatus, ResponseErrorDecoder, ClientErrorResponse or spring.http.serviceclient.*."
 ---
 
 # Higher-Kinded-J Spring Boot Integration
@@ -564,12 +564,28 @@ table in the Jackson section. A view-returning method is left to springdoc.
 
 A template that receives a `Maybe` has `isJust()` and `get()`, and `get()` on an empty one throws
 mid-render, so templates guard and repeat the expression, or controllers unwrap to `null` first.
-Add the optional module beside Spring Boot's Thymeleaf starter, and every template gets `#maybe`:
+Add the optional module beside Spring Boot's Thymeleaf starter, and every template gets `hkj:just`,
+its siblings and `#maybe`:
 
 ```gradle
 implementation("io.github.higher-kinded-j:hkj-spring-boot-thymeleaf")   // version from hkj-bom
 implementation("org.springframework.boot:spring-boot-starter-thymeleaf")
 ```
+
+Render an element for one branch of a value, with what it holds bound to a name:
+
+```html
+<a hkj:just="prev : ${page.previous}" th:href="@{/steps/{n}(n=${prev.number})}" th:text="${prev.title}">Back</a>
+<span hkj:nothing="${page.previous}">start</span>
+<p hkj:right="user : ${result}" th:text="${user.name}">Ada</p>
+<p hkj:left="error : ${result}" th:text="${error.message}">What went wrong</p>
+```
+
+Leave out the name and its colon to bind nothing. `hkj:nothing` never takes one. A `Validated` goes
+through `#validated`, as in `hkj:just="problems : ${#validated.error(v)}"`. Show a failed `Try` with
+`th:if="${#try.isFailure(t)}"` and a fallback message, since an exception may have none.
+
+Read a value inside an expression with an expression object:
 
 | Method | Answers |
 |---|---|
@@ -577,27 +593,23 @@ implementation("org.springframework.boot:spring-boot-starter-thymeleaf")
 | `#maybe.orNull(m)` | The value, or `null`, for SpEL's `?.` and a `th:if` |
 | `#maybe.orElse(m, fallback)` | The value, or `fallback` (never `null`: use `orNull`) |
 | `#try.isSuccess(t)` / `#try.isFailure(t)` | Whether `t` is a `Success` or a `Failure` |
-| `#try.value(t)` / `#try.message(t)` | The success's value or the failure's message, as a `Maybe` for `#maybe` to read |
+| `#try.value(t)` / `#try.message(t)` | The success's value or the failure's message, as a `Maybe`; `message` is empty for an exception with none |
 | `#validated.isValid(v)` / `#validated.isInvalid(v)` | Whether `v` is valid or invalid |
-| `#validated.value(v)` / `#validated.error(v)` | The valid value or validation error, as a `Maybe` for `#maybe` to read |
+| `#validated.value(v)` / `#validated.error(v)` | The valid value or validation error, as a `Maybe` for `hkj:just` or `#maybe` to read |
 
-Bind the value once on an enclosing `th:block`, then test it:
-
-```html
-<th:block th:with="prev=${#maybe.orNull(page.previous)}">
-  <a th:if="${prev != null}" th:href="@{/steps/{n}(n=${prev.number})}" th:text="${prev.title}">Back</a>
-</th:block>
-```
-
-- **Never put `th:with` and `th:if` on one element.** Thymeleaf runs `th:if` first, so the
+- **Never put `th:replace` beside `hkj:just`.** Thymeleaf runs it first, so the fragment renders even
+  for a `Nothing`. Put `hkj:just` on an enclosing `th:block`. `th:each` and `th:insert` run first too,
+  so neither can use a name bound on its own element, and a `th:each` over it renders nothing.
+- **Use `hkj:just`, not `th:with` and `th:if` on one element.** Thymeleaf runs `th:if` first, so the
   variable is unbound and the element never renders, even for a `Just`.
-- **Test the bound value with `!= null`.** A bare `th:if="${v}"` takes `0`, `false` or `"off"`
-  for no value.
+- **Test a value from `#maybe.orNull` with `!= null`.** A bare `th:if="${v}"` takes `0`, `false` or
+  `"off"` for no value.
 - **There is no `map` or `fold`.** SpEL has no lambdas; read into a value with
   `#maybe.orNull(m)?.field`.
-- **Reading an `Either` in a template is not supported yet.**
-- **A `null` in place of the `Maybe` fails the template**, naming the method and the line.
-- **`hkj.thymeleaf.enabled=false` registers no dialect.** An application that builds its own
+- **An expression object for an `Either` is not supported yet.** Use `hkj:right` and `hkj:left`.
+- **A `null` in place of the `Maybe` fails the template**, naming the attribute or method and the line.
+- **`hkj.thymeleaf.enabled=false` registers no dialect.** `hkj:just` then neither guards nor
+  binds. An application that builds its own
   template engine calls `engine.addDialect(new HkjDialect())`.
 - **htmx fragments pair with view-returning controllers.** Return `Either<E, String>` or
   `Either<E, ModelAndView>` with the fragment as the view (`"tour :: panel"`), and give the `Left`
@@ -748,7 +760,7 @@ Consume an SSE endpoint with `HkjClientExchange.vstream(source, ElementType.clas
 - The error type a client passes a generic base must be a concrete class.
 - A client's own type-level `@HttpExchange` replaces its base's, with nothing merged: `@HttpExchange("/users")` on the client over `@HttpExchange("/api")` on the base sends to `/users/...`, not `/api/users/...`. A client with none takes the one Spring would read from its bases.
 - The generated `…HttpExchange` lives in the client's package, so the processor refuses a base's run-time annotation (type-level, method or parameter) that package cannot write: one not public, one a base's class file names with a type the compile classpath lacks (a member left to its default counts, unless the default names enum constants), or one written against another version of a type that javac would not take as written (`on this compilation's classpath`), such as a class a `Class` member's bound no longer takes or a `@Target` that no longer admits the copy, or one whose `@Target` names an `ElementType` constant the compiling JDK lacks (`in its @Target`). Redeclare the method on the client for a method or parameter annotation, declare `@HttpExchange` on it for a type-level one, or fix the dependency. A base method whose class file names a type the compile classpath lacks is refused too: as its error type (`error type … is not on this compilation's classpath`), or at any depth in its success type, a parameter's type or a bound (`cannot restate the success type`, say). Only the dependency fixes it, as a redeclared method could not name the type either. `cannot tell whether ChildApi inherits a type-level @HttpExchange` means a base carries a missing run-time annotation and no `@HttpExchange` the processor can see; a bare `@HttpExchange` on the client settles it where nothing is needed at type level. An annotation retained for the compiler alone is left off where it cannot be written. `generated nothing for X, as no round … resolved what it names` lists what never resolved, beside javac's own errors: correct each name, or add the dependency or the processor that writes it. A deprecated one, such as Spring 7's `org.springframework.lang.Nullable`, is copied with `@SuppressWarnings` on the generated declaration. A client cannot name its own generated class (`…Client`, `…HttpExchange`, `…ClientConfiguration`), nor can two clients name each other's: where it can tell, the report says which client the class would come from, so name a hand-written type in its place.
-- In Gradle's incremental build, `cannot generate the client for '…' in this compilation` means javac hides a type another processor writes, once an unchanged class file names it, and the client is that type, extends it, carries or names it in an annotation, or binds a parameter of it with a bare `@PathVariable`: build from clean, declare that type in source, or name the binding. A client naming it in a signature of its own is generated as usual, bar one thing: where the signature names it raw, the generated files lack the `rawtypes` suppression a clean build writes, so `-Xlint:rawtypes -Werror` fails there. One that meets it only through a method inherited from an unchanged base is refused as naming a type `not on this compilation's classpath`.
+- In Gradle's incremental build, `cannot generate the client for '…' in this compilation` means javac hides a type another processor writes, once an unchanged class file names it, and the client is that type, extends it, carries or names it in an annotation, inherits an unchanged base's annotation that needs it (one on a type in a signature is left off instead), or binds a parameter of it with a bare `@PathVariable`: build from clean, declare that type in source, or name the binding. A client naming it in a signature of its own is generated as usual, bar one thing: where the signature names it raw, the generated files lack the `rawtypes` suppression a clean build writes, so `-Xlint:rawtypes -Werror` fails there. One that meets it only in a signature inherited from an unchanged base is generated the same way: the client waits for the round that writes the type, and is refused as naming a type `not on this compilation's classpath` where no round does, or where another error stops the wait.
 - A deprecated method the client declares or inherits, or a deprecated type in its signature (parameter, success, error or `@OnStatus` error type, type argument, bound), needs no suppression from you in generated code: each generated declaration that would draw the warning suppresses `deprecation`, or `removal`, itself (the facade's method; the `…HttpExchange` method, which also carries a copied `@Deprecated`; the decoder field; the constructor), the facade and the `…HttpExchange` suppress a deprecated bound of a generic client's type parameter, and the facade and its configuration suppress a deprecated client. A type-use annotation deprecated by `@Deprecated` or by a javadoc `@deprecated` tag alone is left off the restated types, as is one written against another version of its jar that javac would not take as written. Suppress the deprecation in your own source, where javac reports it, and the client builds under `-Werror`.
 - A varargs parameter is restated as varargs on the facade and the `…HttpExchange`, and a method two bases declare, one varargs and one with an array, takes varargs. Generated code suppresses what restating a signature draws: `rawtypes` for a raw type in a signature, a client type parameter's bound or an error type (but not for a type javac hides in Gradle's incremental build, as above); `unchecked` for a varargs parameter of a type javac does not reify (`List<String>...`, or a method's own `<X> X...`); and `overrides`, on the facade class, where its method and one it overrides differ in varargs (for an interface's method javac reads that suppression from the class alone, so a client that redeclares a base's method with or without `...` suppresses `overrides` on the interface, not on the method).
 - The processor refuses a method the client inherits from two declarations it would write differently, such as two interfaces declaring `getUser(String)` on different paths, since the client implements it once. A parameter's name counts only where it names the binding, as an unnamed `@PathVariable String id` binds `id`, and the order of attributes does not count. Redeclare the method on the client as it should be.
