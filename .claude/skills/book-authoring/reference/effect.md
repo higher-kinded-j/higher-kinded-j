@@ -40,7 +40,7 @@ the claim, since the library can change under it.
   to the table and the test together.
 - **Every `race` takes the first success.** `IOPath.race`, `VTaskPath.race`, `PathOps.raceIO` and
   `raceVTask` all wait past a failure, so a timer path that throws sets no time limit:
-  `withTimeout` does. (`advanced_topics.md#race-first-to-succeed`)
+  `withTimeout` does. (`composition.md#racing-computations`)
 - **`IOPath`'s parallel operators wait for the paths they cancel.** A path that ignores interrupts
   holds the result back, even under `withTimeout`; `detachOnCancel()` lets the caller go on.
 - **On `IOPath`, `VTaskPath` and `VResultPath`, a recovery does not see an interrupt.** `recover`,

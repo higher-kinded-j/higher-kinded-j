@@ -111,7 +111,7 @@ All three capabilities share the same building blocks: records, sealed interface
 
 ## The Idea: Programs as Data Structures
 
-If you have used sealed interfaces and records in Java 21+, you already know the foundation.
+If you have used sealed interfaces and records, you already know the foundation.
 
 An *effect algebra* is a sealed interface where each permitted record represents an operation. This is standard Data Oriented Programming:
 
@@ -170,7 +170,7 @@ Java's evolution toward Data Oriented Programming provides exactly the building 
 | **Sealed interfaces** | Exhaustive type hierarchies | Closed sets of operations (effect algebras) |
 | **Pattern matching** | Deconstructing data | Interpreting operations in handlers |
 
-This is not exotic functional programming imported from Haskell. It is standard Java 25+ patterns applied to domain workflows. A `switch` expression over a sealed interface is how you write an interpreter:
+This is not exotic functional programming imported from Haskell. It is standard Java patterns applied to domain workflows. A `switch` expression over a sealed interface is how you write an interpreter:
 
 <!-- verify -->
 ```java

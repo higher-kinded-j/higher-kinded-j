@@ -19,7 +19,6 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
-import java.util.Comparator;
 import java.util.Deque;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -79,6 +78,7 @@ import org.higherkindedj.optics.processing.NullnessReading.NullableLevel;
 import org.higherkindedj.optics.processing.NullnessReading.Written;
 import org.higherkindedj.optics.processing.internal.Diagnostics;
 import org.higherkindedj.optics.processing.internal.GeneratedNames;
+import org.higherkindedj.optics.processing.internal.InterfaceMembers;
 import org.higherkindedj.optics.processing.internal.NamingConvention;
 import org.higherkindedj.optics.processing.internal.Reachability;
 import org.higherkindedj.optics.processing.internal.Reachability.Crossing;
@@ -1361,47 +1361,16 @@ public class MappingProcessor extends AbstractProcessor {
 
   /**
    * The spec's vocabulary members: its own declared methods plus everything inherited from mix-in
-   * interfaces, with Java's own precedence — an override hides its parents, and javac itself
-   * rejects genuinely conflicting parents before the processor runs. Interface statics and privates
-   * are not inherited, and {@code Object}'s members are filtered by kind.
-   *
-   * <p>In declaration order: the spec's own members as it declares them, then each superinterface's
-   * in the order the {@code extends} clause names them, depth first, so everything one clause
-   * brings in comes before the next clause's, and an interface reached twice is read where it is
-   * first reached. The order reaches the generated Impl, most visibly as the parameter order of the
-   * {@code of(...)} factory, and {@code getAllMembers} does not specify one, so it is imposed
-   * rather than relied upon.
+   * interfaces, with Java's own precedence and in declaration order, as {@link InterfaceMembers}
+   * lists them. The order reaches the generated Impl, most visibly as the parameter order of the
+   * {@code of(...)} factory.
    */
   private static List<ExecutableElement> specMembers(Elements elements, TypeElement spec) {
-    Map<ExecutableElement, Integer> positions = new HashMap<>();
-    numberDeclarations(spec, new HashSet<>(), positions);
-    return ElementFilter.methodsIn(elements.getAllMembers(spec)).stream()
-        .filter(method -> method.getEnclosingElement().getKind() == ElementKind.INTERFACE)
-        .sorted(Comparator.comparing(positions::get))
-        .toList();
+    return InterfaceMembers.methodsOf(elements, spec);
   }
 
   private List<ExecutableElement> specMembers(TypeElement spec) {
     return specMembers(processingEnv.getElementUtils(), spec);
-  }
-
-  /**
-   * Numbers the methods {@code type} declares, then those of each superinterface in turn, in the
-   * order {@link #specMembers} lists them. Every member {@code getAllMembers} returns is declared
-   * somewhere on this walk: a spec is an interface, whichever route it arrives by, and an interface
-   * acquires members only from its superinterfaces.
-   */
-  private static void numberDeclarations(
-      TypeElement type, Set<TypeElement> visited, Map<ExecutableElement, Integer> positions) {
-    if (!visited.add(type)) {
-      return;
-    }
-    for (ExecutableElement method : ElementFilter.methodsIn(type.getEnclosedElements())) {
-      positions.put(method, positions.size());
-    }
-    for (TypeMirror parent : type.getInterfaces()) {
-      numberDeclarations((TypeElement) ((DeclaredType) parent).asElement(), visited, positions);
-    }
   }
 
   /**

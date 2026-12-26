@@ -2,10 +2,13 @@
 // Licensed under the MIT License. See LICENSE.md in the project root for license information.
 package org.higherkindedj.optics.processing.external;
 
+import com.palantir.javapoet.ParameterizedTypeName;
 import java.util.*;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.annotation.processing.Messager;
+import javax.annotation.processing.ProcessingEnvironment;
 import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
@@ -32,6 +35,7 @@ import org.higherkindedj.optics.processing.external.SpecAnalysis.PrismHintKind;
 import org.higherkindedj.optics.processing.external.SpecAnalysis.TraversalHintInfo;
 import org.higherkindedj.optics.processing.external.SpecAnalysis.TraversalHintKind;
 import org.higherkindedj.optics.processing.internal.Diagnostics;
+import org.higherkindedj.optics.processing.internal.InterfaceMembers;
 import org.higherkindedj.optics.processing.internal.NamingConvention;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
 
@@ -46,6 +50,12 @@ import org.higherkindedj.optics.processing.util.ProcessorUtils;
  *   <li>Annotations and their parsed values for each method
  * </ul>
  *
+ * <p>A spec has the optic methods of every interface it extends, its mix-ins, as well as its own,
+ * and may reach {@code OpticsSpec<S>} through one (see {@link SpecHierarchy}). An inherited method
+ * is read as the spec has it, under the type arguments the spec extends its interface with, and
+ * Java's own precedence decides which is read: one the spec redeclares is the spec's. What is wrong
+ * with an inherited one is reported at the spec (see {@link InheritedOpticMessager}).
+ *
  * <p>A {@code default} method is rejected: its body cannot be read during annotation processing, so
  * it has no home in the generated class. Composition belongs in a static method or an ordinary
  * utility class that calls the generated statics.
@@ -56,7 +66,6 @@ public class SpecInterfaceAnalyser {
   private static final List<String> CONTAINER_INTERFACE_FQNS =
       List.of("java.util.List", "java.util.Set", "java.util.Map", "java.util.Collection");
 
-  private static final String OPTICS_SPEC_FQN = "org.higherkindedj.optics.annotations.OpticsSpec";
   private static final String OBJECT_FQN = "java.lang.Object";
   private static final String LENS_FQN = "org.higherkindedj.optics.Lens";
   private static final String PRISM_FQN = "org.higherkindedj.optics.Prism";
@@ -73,6 +82,14 @@ public class SpecInterfaceAnalyser {
   private static final String THROUGH_FIELD_FQN =
       "org.higherkindedj.optics.annotations.ThroughField";
 
+  /** The annotations that say how an optic is generated, which two declarations of one share. */
+  private static final Set<String> HINT_FQNS =
+      Stream.concat(
+              CopyStrategyChecks.STRATEGY_FQNS.stream(),
+              Stream.of(INSTANCE_OF_FQN, MATCH_WHEN_FQN, TRAVERSE_WITH_FQN, THROUGH_FIELD_FQN))
+          .collect(Collectors.toUnmodifiableSet());
+
+  private final ProcessingEnvironment env;
   private final Types typeUtils;
   private final Elements elementUtils;
   private final Messager messager;
@@ -82,55 +99,58 @@ public class SpecInterfaceAnalyser {
   /**
    * Creates a new SpecInterfaceAnalyser.
    *
-   * @param typeUtils the type utilities from the processing environment
-   * @param elementUtils the element utilities from the processing environment
-   * @param messager the messager for reporting diagnostics
+   * @param env the processing environment, whose messager reports diagnostics
    */
-  public SpecInterfaceAnalyser(Types typeUtils, Elements elementUtils, Messager messager) {
-    this.typeUtils = typeUtils;
-    this.elementUtils = elementUtils;
+  public SpecInterfaceAnalyser(ProcessingEnvironment env) {
+    this(env, env.getMessager());
+  }
+
+  /** The analyser that reports to {@code messager} in place of the environment's own. */
+  private SpecInterfaceAnalyser(ProcessingEnvironment env, Messager messager) {
+    this.env = env;
+    this.typeUtils = env.getTypeUtils();
+    this.elementUtils = env.getElementUtils();
     this.messager = messager;
     this.instanceOfNarrowing = new InstanceOfNarrowing(typeUtils);
-    this.copyStrategyChecks = new CopyStrategyChecks(typeUtils, elementUtils, messager);
+    this.copyStrategyChecks = new CopyStrategyChecks(env, messager);
   }
 
   /**
    * Analyses a spec interface to determine what optics to generate.
    *
    * @param specInterface the type carrying {@code @ImportOptics} that reaches {@code
-   *     OpticsSpec<S>}; one that is not an interface is refused. Its clause, supertypes and
-   *     abstract methods resolve, and so does its source type's declaration where it is in source:
-   *     the processor holds an importer back until they do
+   *     OpticsSpec<S>}; one that is not an interface is refused. Its clauses, supertypes and
+   *     abstract methods resolve, those of the interfaces it extends included, and so does its
+   *     source type's declaration where it is in source: the processor holds an importer back until
+   *     they do
    * @param targetPackage the package the optics class is generated into, which decides what the
    *     generated code is allowed to name
    * @return the analysis result, or empty if the interface is invalid
    */
   public Optional<SpecAnalysis> analyse(TypeElement specInterface, String targetPackage) {
+    Optional<DeclaredType> reached = SpecHierarchy.opticsSpecOf(typeUtils, specInterface);
     if (specInterface.getKind() != ElementKind.INTERFACE) {
-      String clause = pinnedClause(opticsSpecReachedFrom(typeUtils, specInterface.asType()));
-      Diagnostics.error(
-          messager,
-          specInterface,
-          "@ImportOptics",
-          "'" + specInterface.getSimpleName() + "' implements OpticsSpec but is not an interface.",
-          "A spec is an interface: its abstract methods are the optics to generate, and the"
-              + " generated class stands in for it rather than extending it.",
-          clause == null
-              ? "Declare it as an interface extending OpticsSpec<S>, naming the type its optics are"
-                  + " for, in place of the class."
-              : "Declare it as an interface extending " + clause + ", in place of the class.");
+      reportNotAnInterface(specInterface, reached);
+      return Optional.empty();
+    }
+    if (reached.isEmpty()) {
+      reportNoOpticsSpec(specInterface);
+      return Optional.empty();
+    }
+    DeclaredType clause = reached.get();
+
+    List<ExecutableElement> methods = InterfaceMembers.methodsOf(elementUtils, specInterface);
+    List<ExecutableElement> inherited =
+        methods.stream()
+            .filter(method -> !declaredBy(specInterface, method))
+            .filter(method -> inheritsAsOptic(specInterface, method))
+            .toList();
+    if (reportRawClause(specInterface, clause, inherited)) {
       return Optional.empty();
     }
 
-    DeclaredType clause = declaredOpticsSpec(specInterface);
-    if (clause == null) {
-      // Reported together, so moving everything onto the spec takes one round.
-      reportIndirectSpec(specInterface);
-      reportInheritedOptics(specInterface);
-      return Optional.empty();
-    }
-
-    // A raw clause names no source type.
+    // Only a clause of the spec's own is raw here: one reached through a raw clause is refused
+    // above, and it names no source type.
     TypeMirror sourceType =
         clause.getTypeArguments().isEmpty() ? null : clause.getTypeArguments().getFirst();
     if (sourceType == null) {
@@ -149,7 +169,7 @@ public class SpecInterfaceAnalyser {
     // TypeParameterElement for the first and null for the second. The pattern match covers both,
     // and keeps a source type that is not a declared type out of the analysis that follows.
     if (!(typeUtils.asElement(sourceType) instanceof TypeElement sourceTypeElement)) {
-      reportUnusableSourceType(specInterface, sourceType);
+      reportUnusableSourceType(specInterface, clause, sourceType);
       return Optional.empty();
     }
 
@@ -162,255 +182,614 @@ public class SpecInterfaceAnalyser {
     if (rawNamed != null) {
       // The element gate above proves the source is a declared type: nothing else resolves to
       // a TypeElement.
-      reportRawSourceType(specInterface, (DeclaredType) sourceType, rawNamed);
+      reportRawSourceType(specInterface, clause, rawNamed);
       return Optional.empty();
     }
-
-    List<ExecutableElement> methods = ElementFilter.methodsIn(specInterface.getEnclosedElements());
 
     // A default method has no home in the generated class: a body cannot be read during
     // annotation processing, so reject it here rather than generating a stub that throws.
     boolean rejected = false;
-    for (ExecutableElement method : methods) {
-      if (method.isDefault()) {
-        reportDefaultMethod(specInterface, method);
+    for (ExecutableElement method : inherited) {
+      if (!returnsAnOptic(specInterface, method)) {
+        reportHintOnNoOptic(specInterface, method);
+        rejected = true;
+      } else if (opticOn(specInterface, method).getTypeArguments().isEmpty()) {
+        reportRawOptic(specInterface, method);
         rejected = true;
       }
-    }
-    if (reportInheritedOptics(specInterface)) {
-      rejected = true;
     }
     if (rejected) {
       return Optional.empty();
     }
-
-    List<OpticMethodInfo> opticMethods = new ArrayList<>();
     for (ExecutableElement method : methods) {
-      // Static methods are left alone: they stay on the interface and can call the generated
-      // statics, so they are a home for composition rather than something to generate.
-      if (method.getModifiers().contains(Modifier.ABSTRACT)) {
-        Optional<OpticMethodInfo> opticInfo =
-            analyseOpticMethod(method, sourceType, sourceTypeElement, specInterface, targetPackage);
-        if (opticInfo.isPresent()) {
-          opticMethods.add(opticInfo.get());
-        } else {
-          // Error already reported in analyseOpticMethod
-          return Optional.empty();
-        }
+      if (declaredBy(specInterface, method) && method.isDefault()) {
+        reportDefaultMethod(specInterface, method);
+        rejected = true;
       }
+    }
+    for (ExecutableElement method : inherited) {
+      if (method.isDefault()) {
+        reportInheritedDefault(specInterface, method);
+        rejected = true;
+      }
+    }
+    if (rejected
+        || reportConflicts(specInterface, inherited, targetPackage)
+        || reportOtherSources(specInterface, inherited, (DeclaredType) sourceType)) {
+      return Optional.empty();
+    }
+
+    // Static methods are left alone: they stay on the interface and can call the generated
+    // statics, so they are a home for composition rather than something to generate. Two mix-ins
+    // declaring one optic alike declare it once, where the first of them does.
+    Map<String, ExecutableElement> shared = new LinkedHashMap<>();
+    inherited.forEach(method -> shared.putIfAbsent(method.getSimpleName().toString(), method));
+    List<ExecutableElement> optics =
+        Stream.concat(
+                methods.stream()
+                    .filter(method -> declaredBy(specInterface, method))
+                    .filter(method -> method.getModifiers().contains(Modifier.ABSTRACT)),
+                shared.values().stream())
+            .toList();
+    List<OpticMethodInfo> opticMethods = new ArrayList<>();
+    for (ExecutableElement method : optics) {
+      Optional<OpticMethodInfo> opticInfo =
+          readerOf(specInterface, method)
+              .analyseOpticMethod(
+                  method, sourceType, sourceTypeElement, specInterface, targetPackage);
+      if (opticInfo.isEmpty()) {
+        // Error already reported in analyseOpticMethod
+        return Optional.empty();
+      }
+      opticMethods.add(opticInfo.get());
     }
 
     return Optional.of(
         new SpecAnalysis(specInterface, sourceType, sourceTypeElement, opticMethods));
   }
 
+  /** Whether a spec declares a method itself, rather than inheriting it from a mix-in. */
+  private static boolean declaredBy(TypeElement specInterface, ExecutableElement method) {
+    return method.getEnclosingElement().equals(specInterface);
+  }
+
   /**
-   * The {@code OpticsSpec} clause an interface declares among its own super-interfaces, or null
-   * where it declares none.
+   * The analyser that reads one optic method of a spec: this one for a method the spec declares,
+   * which is reported at the method, and one reporting at the spec for a method it inherits.
+   */
+  private SpecInterfaceAnalyser readerOf(TypeElement specInterface, ExecutableElement method) {
+    return declaredBy(specInterface, method)
+        ? this
+        : new SpecInterfaceAnalyser(
+            env,
+            new InheritedOpticMessager(
+                messager, specInterface, method, declarationOn(specInterface, method)));
+  }
+
+  /**
+   * Whether an inherited method is an optic as the spec has it, or is annotated as one. Any other
+   * declares no optic, and leaves the spec as it is.
+   */
+  private boolean inheritsAsOptic(TypeElement specInterface, ExecutableElement method) {
+    return returnsAnOptic(specInterface, method) || hintsOn(method).findAny().isPresent();
+  }
+
+  /**
+   * Whether a method is an optic as the spec has it: one taking no arguments and declaring no type
+   * parameters, whose return type, under the spec's own type arguments, is an optic. One with
+   * arguments or type parameters could not be an optic the spec declares either.
+   */
+  private boolean returnsAnOptic(TypeElement specInterface, ExecutableElement method) {
+    return takesNothing(method) && isOptic(returnTypeOn(specInterface, method));
+  }
+
+  /**
+   * Whether a method has the signature an optic method has: no parameters and no type parameters.
    *
-   * @param type the type to read
-   * @return the clause as written, or null
+   * @param method the method to ask about
+   * @return true for one an optic could be declared by
    */
-  public static DeclaredType declaredOpticsSpec(TypeElement type) {
-    for (TypeMirror superInterface : type.getInterfaces()) {
-      // Super-interfaces returned by getInterfaces() are always declared types.
-      DeclaredType declared = (DeclaredType) superInterface;
-      if (((TypeElement) declared.asElement()).getQualifiedName().contentEquals(OPTICS_SPEC_FQN)) {
-        return declared;
-      }
-    }
-    return null;
+  public static boolean takesNothing(ExecutableElement method) {
+    return method.getParameters().isEmpty() && method.getTypeParameters().isEmpty();
   }
 
   /**
-   * Whether a type is a spec interface: an interface declaring {@code OpticsSpec<S>} among its own
-   * super-interfaces.
+   * Whether a method declares an optic by its declaration alone, read under no type arguments: it
+   * returns one, or carries an annotation saying how to generate one, as a method returning a type
+   * variable that stands for the optic does.
    *
-   * @param type the type to ask about
-   * @return true for a spec interface
+   * @param method the method to ask about, such as a mix-in's
+   * @return true for an optic method
    */
-  public static boolean isSpecInterface(TypeElement type) {
-    return type.getKind() == ElementKind.INTERFACE && declaredOpticsSpec(type) != null;
+  public static boolean declaresOptic(ExecutableElement method) {
+    return takesNothing(method) && isOptic(method.getReturnType())
+        || hintsOn(method).findAny().isPresent();
   }
 
   /**
-   * Whether a type reaches {@code OpticsSpec} through its supertypes, and so is read as a spec:
-   * analysed where it declares {@code OpticsSpec<S>} itself, and refused where it cannot be one.
+   * The annotations on a method that say how its optic is generated: a lens's copy strategy, or a
+   * prism's or traversal's hint.
    *
-   * @param typeUtils the type utilities from the processing environment
-   * @param type the type to ask about
-   * @return true where a supertype of the type is {@code OpticsSpec}
+   * @param method the method to read
+   * @return its strategy and hint annotations (non-null)
    */
-  public static boolean reachesOpticsSpec(Types typeUtils, TypeElement type) {
-    return opticsSpecReachedFrom(typeUtils, type.asType()) != null;
+  public static Stream<? extends AnnotationMirror> hintsOn(ExecutableElement method) {
+    return method.getAnnotationMirrors().stream()
+        .filter(annotation -> HINT_FQNS.contains(nameOf(annotation)));
+  }
+
+  /** A method's return type as the spec has it, under the type arguments it is inherited with. */
+  private TypeMirror returnTypeOn(TypeElement specInterface, ExecutableElement method) {
+    return ProcessorUtils.returnTypeIn(typeUtils, (DeclaredType) specInterface.asType(), method);
+  }
+
+  /** An optic method's declaration as the spec has it, for a message to offer or compare. */
+  private String declarationOn(TypeElement specInterface, ExecutableElement method) {
+    return ProcessorUtils.simpleTypeName(returnTypeOn(specInterface, method))
+        + " "
+        + method.getSimpleName()
+        + "()";
+  }
+
+  /** An optic method's declaration as {@link #declarationOn} gives it, in quotes. */
+  private String quotedOn(TypeElement specInterface, ExecutableElement method) {
+    return "'" + declarationOn(specInterface, method) + "'";
   }
 
   /**
-   * The {@code OpticsSpec} a type reaches through its supertypes, under the type arguments it is
-   * reached with, or null where it reaches none. The type itself is not asked, and each supertype
-   * is walked once however many paths lead to it.
+   * Reports an inherited method that a strategy or hint annotation says is an optic and that is
+   * none as the spec has it. Left alone, as any other method that is no optic is, it would be
+   * missing from the generated class with nothing said.
    */
-  private static DeclaredType opticsSpecReachedFrom(Types typeUtils, TypeMirror type) {
-    Deque<TypeMirror> pending = new ArrayDeque<>(List.of(type));
-    Set<Element> walked = new HashSet<>();
-    while (!pending.isEmpty()) {
-      for (TypeMirror supertype : typeUtils.directSupertypes(pending.pop())) {
-        // The supertypes of a class or interface are classes or interfaces.
-        DeclaredType declared = (DeclaredType) supertype;
-        TypeElement element = (TypeElement) declared.asElement();
-        if (element.getQualifiedName().contentEquals(OPTICS_SPEC_FQN)) {
-          return declared;
-        }
-        if (walked.add(element)) {
-          pending.add(declared);
-        }
-      }
-    }
-    return null;
-  }
-
-  /**
-   * {@code OpticsSpec<X>} for the clause a type reaches, where it names a class or interface as the
-   * source type, or null where it names none: a raw clause, a type variable, or no clause at all.
-   */
-  private static String pinnedClause(DeclaredType reached) {
-    List<? extends TypeMirror> arguments = reached == null ? List.of() : reached.getTypeArguments();
-    return arguments.size() == 1 && arguments.getFirst().getKind() == TypeKind.DECLARED
-        ? ProcessorUtils.simpleTypeName(reached)
-        : null;
-  }
-
-  /**
-   * Reports an interface declaring no {@code OpticsSpec} clause of its own. One reaching it through
-   * another interface is told which, and the fix names the clause to declare where the interface in
-   * between names the source type, and otherwise asks for one in place of that interface, since the
-   * two clauses would disagree. The processor sends an interface here only when it reaches {@code
-   * OpticsSpec}, so one reaching none comes from a direct caller of the analyser.
-   */
-  private void reportIndirectSpec(TypeElement specInterface) {
-    String name = specInterface.getSimpleName().toString();
-    record Path(TypeMirror through, DeclaredType reached) {}
-    Optional<Path> found =
-        specInterface.getInterfaces().stream()
-            .map(
-                superInterface ->
-                    new Path(superInterface, opticsSpecReachedFrom(typeUtils, superInterface)))
-            .filter(candidate -> candidate.reached() != null)
-            .findFirst();
-    if (found.isEmpty()) {
-      Diagnostics.error(
-          messager,
-          specInterface,
-          "@ImportOptics",
-          "'" + name + "' does not extend OpticsSpec.",
-          "A spec interface is read from the OpticsSpec<S> it declares, whose argument names the"
-              + " type its optics are for.",
-          "Declare OpticsSpec<S> on '" + name + "', naming the type its optics are for.");
-      return;
-    }
-    Path path = found.get();
-    String through = ProcessorUtils.simpleTypeName(path.through());
-    String clause = pinnedClause(path.reached());
+  private void reportHintOnNoOptic(TypeElement specInterface, ExecutableElement method) {
+    String from = method.getEnclosingElement().getSimpleName().toString();
+    String hint =
+        Diagnostics.joinNames(
+            hintsOn(method)
+                .map(annotation -> "@" + annotation.getAnnotationType().asElement().getSimpleName())
+                .toList(),
+            "and");
     Diagnostics.error(
         messager,
         specInterface,
         "@ImportOptics",
-        "'" + name + "' extends OpticsSpec only through '" + through + "'.",
-        "A spec interface is read from the OpticsSpec<S> it declares itself, and reaching it"
-            + " through another interface is not supported yet, so it is not read as a spec.",
-        clause == null
-            ? "Declare OpticsSpec on '"
-                + name
-                + "' itself, naming the type its optics are for, in place of '"
-                + through
-                + "'."
-            : "Declare " + clause + " on '" + name + "' itself, beside '" + through + "'.");
+        "'"
+            + specInterface.getSimpleName()
+            + "' inherits the optic method '"
+            + method.getSimpleName()
+            + "' from '"
+            + from
+            + "', which is no optic though it carries "
+            + hint
+            + ".",
+        "An optic method returns a Lens, Prism, Traversal, Affine, Iso, Getter or Fold, and has no"
+            + " parameters or type parameters of its own. "
+            + (takesNothing(method)
+                ? "This one returns '"
+                    + ProcessorUtils.simpleTypeName(returnTypeOn(specInterface, method))
+                    + "'."
+                : "This one has some."),
+        (takesNothing(method)
+                ? returnTypeFrom(specInterface, method, "Name an optic")
+                : "Remove them in '" + from + "'")
+            + ", or remove "
+            + hint
+            + " from the method.");
+  }
+
+  /** Reports an inherited optic written raw, whose source and focus types nothing names. */
+  private void reportRawOptic(TypeElement specInterface, ExecutableElement method) {
+    String spec = specInterface.getSimpleName().toString();
+    String name = method.getSimpleName().toString();
+    String optic = ProcessorUtils.simpleTypeName(opticOn(specInterface, method));
+    Diagnostics.error(
+        messager,
+        specInterface,
+        "@ImportOptics",
+        "'"
+            + spec
+            + "' inherits the optic method '"
+            + name
+            + "' from '"
+            + method.getEnclosingElement().getSimpleName()
+            + "', which returns a raw '"
+            + optic
+            + "'.",
+        "An optic is generated from the source and focus types its method names, and a raw type"
+            + " names neither.",
+        returnTypeFrom(specInterface, method, "Write '" + optic + "' with both its type arguments")
+            + ", or declare '"
+            + name
+            + "()' on '"
+            + spec
+            + "' with them, annotated as it should be generated, which replaces the one it"
+            + " inherits.");
   }
 
   /**
-   * Reports each optic method a spec inherits, and returns whether there was one. A member counts
-   * as the spec sees it: an abstract or {@code default} method another interface declares, taking
-   * no arguments and declaring no type parameters, whose return type, under the spec's own type
-   * arguments, is an optic. A method with arguments or type parameters could not be an optic the
-   * spec declares either, so it is left alone. The generated class carries only what the spec
-   * declares, so an inherited optic would be missing from it, and a {@code ThroughField} traversal
-   * composing through one would call a method that is not there.
+   * A fix to what an inherited method returns, ending with where it is made: in the interface
+   * declaring the method, or, where that returns a type variable, in the clauses that say what the
+   * variable stands for.
    */
-  private boolean reportInheritedOptics(TypeElement specInterface) {
-    DeclaredType specType = (DeclaredType) specInterface.asType();
+  private static String returnTypeFrom(
+      TypeElement specInterface, ExecutableElement method, String fix) {
+    TypeElement mixin = (TypeElement) method.getEnclosingElement();
+    return method.getReturnType().getKind() == TypeKind.TYPEVAR
+        ? "Its return type comes from " + argumentsOf(mixin, specInterface) + ". " + fix + " there"
+        : fix + " in '" + mixin.getSimpleName() + "'";
+  }
+
+  /**
+   * The clauses an inherited interface's type arguments come from, as they are written. Which of
+   * several is wrong is for the reader, who knows what each interface is for: any of them can be.
+   */
+  private static String argumentsOf(TypeElement inherited, TypeElement specInterface) {
+    return Diagnostics.joinNames(
+        Diagnostics.tellApart(
+            SpecHierarchy.clausesNamingArgumentsTo(specInterface, inherited),
+            clause -> quoted(clause, ProcessorUtils::simpleTypeName),
+            clause -> quoted(clause, ProcessorUtils::qualifiedTypeName)),
+        "and");
+  }
+
+  private static String quoted(SpecHierarchy.Clause clause, Function<TypeMirror, String> name) {
+    return "'"
+        + name.apply(clause.extender().asType())
+        + " extends "
+        + name.apply(clause.written())
+        + "'";
+  }
+
+  /**
+   * How a fix offers leaving a mix-in off a spec, as the last of its choices: naming each interface
+   * the spec would stop extending, or nothing where it would then be no spec.
+   *
+   * @param spec the spec interface
+   * @param mixin an interface it inherits
+   * @return the choice, from its comma on, or the empty string (non-null)
+   */
+  public static String orLeaveOff(TypeElement spec, TypeElement mixin) {
+    List<TypeElement> removable = SpecHierarchy.removableToLose(spec, mixin);
+    return removable.isEmpty()
+        ? ""
+        : ", or leave " + Diagnostics.joinTypes(removable) + " off '" + spec.getSimpleName() + "'";
+  }
+
+  /** An inherited method's return type as the spec has it, where that is an optic. */
+  private DeclaredType opticOn(TypeElement specInterface, ExecutableElement method) {
+    return (DeclaredType) returnTypeOn(specInterface, method);
+  }
+
+  /** Reports a class written as a spec, naming the clause to declare where its supertypes do. */
+  private void reportNotAnInterface(TypeElement type, Optional<DeclaredType> reached) {
+    Optional<String> clause = reached.flatMap(SpecInterfaceAnalyser::pinnedClause);
+    Diagnostics.error(
+        messager,
+        type,
+        "@ImportOptics",
+        "'" + type.getSimpleName() + "' implements OpticsSpec but is not an interface.",
+        "A spec is an interface: its abstract methods are the optics to generate, and the"
+            + " generated class stands in for it rather than extending it.",
+        "Declare it as an interface extending "
+            + clause.orElse("OpticsSpec<S>, naming the type its optics are for")
+            + ", in place of the class.");
+  }
+
+  /**
+   * {@code OpticsSpec<X>} for the clause a type reaches, where it names a class or interface as the
+   * source type, or empty where it names none: a raw clause, or a type variable.
+   */
+  private static Optional<String> pinnedClause(DeclaredType reached) {
+    return reached.getTypeArguments().stream()
+        .filter(source -> source.getKind() == TypeKind.DECLARED)
+        .map(source -> ProcessorUtils.simpleTypeName(reached))
+        .findFirst();
+  }
+
+  /**
+   * Reports an interface that does not reach {@code OpticsSpec}. The processor sends an interface
+   * here only when it does, so this answers a direct caller of the analyser.
+   */
+  private void reportNoOpticsSpec(TypeElement specInterface) {
+    String name = specInterface.getSimpleName().toString();
+    Diagnostics.error(
+        messager,
+        specInterface,
+        "@ImportOptics",
+        "'" + name + "' does not extend OpticsSpec.",
+        "A spec interface is read from the OpticsSpec<S> it extends, whose argument names the"
+            + " type its optics are for.",
+        "Declare OpticsSpec<S> on '" + name + "', naming the type its optics are for.");
+  }
+
+  /**
+   * Reports a raw {@code extends} clause that erases something the spec reads, and returns whether
+   * there was one: the {@code OpticsSpec} its source type comes from, or an optic method a generic
+   * mix-in declares. Everything read through such a clause is erased, a {@code Lens<S, String>} to
+   * a bare {@code Lens} among it. A raw clause on the way to neither carries nothing in, and may
+   * name an interface the author does not own, so it is left alone, as is one on the way to a
+   * mix-in with no type parameters, whose members it does not erase.
+   */
+  private boolean reportRawClause(
+      TypeElement specInterface, DeclaredType clause, List<ExecutableElement> inherited) {
+    Stream<TypeElement> source =
+        SpecHierarchy.declaresOpticsSpec(specInterface)
+            ? Stream.empty()
+            : Stream.of((TypeElement) clause.asElement());
+    Stream<TypeElement> generic =
+        inherited.stream()
+            .map(method -> (TypeElement) method.getEnclosingElement())
+            .filter(mixin -> !mixin.getTypeParameters().isEmpty());
+    List<SpecHierarchy.ExtendsClause> raw =
+        Stream.concat(source, generic)
+            .flatMap(read -> SpecHierarchy.rawClauseTo(specInterface, read).stream())
+            .distinct()
+            .toList();
+    for (SpecHierarchy.ExtendsClause written : raw) {
+      String spec = specInterface.getSimpleName().toString();
+      String extender = written.extender().getSimpleName().toString();
+      String named = written.named().getSimpleName().toString();
+      Diagnostics.error(
+          messager,
+          specInterface,
+          "@ImportOptics",
+          (specInterface.equals(written.extender())
+                  ? "'" + spec + "' extends '"
+                  : "'" + spec + "' inherits from '" + extender + "', which extends '")
+              + named
+              + "' raw.",
+          "A spec reads its source type and the optics it inherits under the type arguments its"
+              + " interfaces are extended with, and a raw clause erases them: a 'Lens<S, String>'"
+              + " arrives as a bare 'Lens'.",
+          "Name the type arguments where '"
+              + extender
+              + "' extends '"
+              + named
+              + "', as 'extends "
+              + named
+              + "<...>'.");
+    }
+    return !raw.isEmpty();
+  }
+
+  /**
+   * Reports an optic a spec inherits as a {@code default} method, whose body the generated class
+   * could not carry.
+   */
+  private void reportInheritedDefault(TypeElement specInterface, ExecutableElement method) {
+    String spec = specInterface.getSimpleName().toString();
+    String name = method.getSimpleName().toString();
+    String from = method.getEnclosingElement().getSimpleName().toString();
+    Diagnostics.error(
+        messager,
+        specInterface,
+        "@ImportOptics",
+        "'"
+            + spec
+            + "' inherits the optic method '"
+            + name
+            + "' from '"
+            + from
+            + "', where it is a default method.",
+        "A method body cannot be read during annotation processing, so '"
+            + name
+            + "' would be missing from the generated class.",
+        "Declare "
+            + quotedOn(specInterface, method)
+            + " on '"
+            + spec
+            + "' itself as an abstract method carrying a copy strategy or hint annotation, or"
+            + " move the default out of '"
+            + from
+            + "' into a static method that calls the generated statics.");
+  }
+
+  /**
+   * Reports each optic that two mix-ins, neither extending the other, declare differently, and
+   * returns whether there was one. The generated class has one method for the name, and nothing
+   * says which declaration it follows. Two that agree, in type and in annotations, declare one
+   * optic.
+   */
+  private boolean reportConflicts(
+      TypeElement specInterface, List<ExecutableElement> inherited, String targetPackage) {
+    Map<String, List<ExecutableElement>> byName =
+        inherited.stream()
+            .collect(
+                Collectors.groupingBy(
+                    method -> method.getSimpleName().toString(),
+                    LinkedHashMap::new,
+                    Collectors.toList()));
+    List<List<ExecutableElement>> conflicts =
+        byName.values().stream()
+            .filter(
+                declarations ->
+                    declarations.stream()
+                            .map(method -> meaningOn(specInterface, method, targetPackage))
+                            .distinct()
+                            .count()
+                        > 1)
+            .toList();
+    conflicts.forEach(declarations -> reportConflict(specInterface, declarations));
+    return !conflicts.isEmpty();
+  }
+
+  /**
+   * What an optic method declares of the optic generated for it.
+   *
+   * @param type its kind, and its focus with the annotations written on it, as the generated class
+   *     writes them; the source type there is the spec's own, whatever the method writes on it
+   * @param hints the values of each annotation saying how it is generated, defaults included, by
+   *     the annotation's name
+   */
+  private record Meaning(String type, Map<String, Map<String, String>> hints) {}
+
+  private Meaning meaningOn(
+      TypeElement specInterface, ExecutableElement method, String targetPackage) {
+    // Every inherited optic names its type arguments: one that does not is refused before this.
+    ParameterizedTypeName optic =
+        (ParameterizedTypeName)
+            ProcessorUtils.typeNameOf(
+                typeUtils,
+                elementUtils,
+                returnTypeOn(specInterface, method),
+                method.getReturnType(),
+                (DeclaredType) specInterface.asType(),
+                targetPackage);
+    return new Meaning(
+        optic.rawType().withoutAnnotations() + " of " + optic.typeArguments().getLast(),
+        hintsOn(method).collect(Collectors.toMap(SpecInterfaceAnalyser::nameOf, this::valuesOf)));
+  }
+
+  private static String nameOf(AnnotationMirror annotation) {
+    return ((TypeElement) annotation.getAnnotationType().asElement()).getQualifiedName().toString();
+  }
+
+  private Map<String, String> valuesOf(AnnotationMirror annotation) {
+    return elementUtils.getElementValuesWithDefaults(annotation).entrySet().stream()
+        .collect(
+            Collectors.toMap(
+                value -> value.getKey().getSimpleName().toString(),
+                value -> value.getValue().toString()));
+  }
+
+  private void reportConflict(TypeElement specInterface, List<ExecutableElement> declarations) {
+    String spec = specInterface.getSimpleName().toString();
+    ExecutableElement first = declarations.getFirst();
+    String name = first.getSimpleName().toString();
+    // A method that overrides them all returns the narrowest of their types, where one is.
+    Optional<ExecutableElement> narrowest =
+        declarations.stream()
+            .filter(
+                method ->
+                    declarations.stream()
+                        .allMatch(
+                            other ->
+                                typeUtils.isSubtype(
+                                    returnTypeOn(specInterface, method),
+                                    returnTypeOn(specInterface, other))))
+            .findFirst();
+    Diagnostics.error(
+        messager,
+        specInterface,
+        "@ImportOptics",
+        "'"
+            + spec
+            + "' inherits the optic method '"
+            + name
+            + "' from "
+            + Diagnostics.joinTypes(
+                declarations.stream()
+                    .map(method -> (TypeElement) method.getEnclosingElement())
+                    .toList())
+            + ", which declare it differently.",
+        "The generated class has one '"
+            + name
+            + "()', and nothing says which declaration it follows. Declarations of one optic agree"
+            + " where their types, annotations such as @Nullable on the focus included, and their"
+            + " copy strategy or hint annotations are the same.",
+        narrowest
+            .map(
+                method ->
+                    "Declare "
+                        + quotedOn(specInterface, method)
+                        + " on '"
+                        + spec
+                        + "' itself, annotated as it should be generated, which replaces them, or"
+                        + " make the declarations the same.")
+            .orElseGet(
+                () ->
+                    "Give each optic a name of its own: no one method returns both "
+                        + Diagnostics.joinNames(
+                            typesToldApart(
+                                declarations.stream()
+                                    .map(method -> returnTypeOn(specInterface, method))
+                                    .toList()),
+                            "and")
+                        + "."));
+  }
+
+  private static List<String> typesToldApart(List<? extends TypeMirror> types) {
+    return Diagnostics.tellApart(
+        types,
+        type -> "'" + ProcessorUtils.simpleTypeName(type) + "'",
+        type -> "'" + ProcessorUtils.qualifiedTypeName(type) + "'");
+  }
+
+  /**
+   * Reports each optic a spec inherits for a source type other than its own, and returns whether
+   * there was one, such as the {@code Lens<Customer, Long>} of an {@code Identified<Customer>} on a
+   * spec over {@code Order}. Every generated optic is over the spec's source type, so this one
+   * would read an {@code Order} under a declaration that says it reads a {@code Customer}.
+   */
+  private boolean reportOtherSources(
+      TypeElement specInterface, List<ExecutableElement> inherited, DeclaredType sourceType) {
     boolean reported = false;
-    for (ExecutableElement member :
-        ElementFilter.methodsIn(elementUtils.getAllMembers(specInterface))) {
-      // An interface's static methods are not members of the interfaces extending it, so every
-      // member declared elsewhere is inherited.
-      if (!member.getEnclosingElement().equals(specInterface)
-          && member.getParameters().isEmpty()
-          && member.getTypeParameters().isEmpty()
-          && ((ExecutableType) typeUtils.asMemberOf(specType, member)).getReturnType()
-              instanceof DeclaredType returned
-          && determineOpticKind(returned) != null) {
-        reportInheritedOptic(specInterface, member, returned);
+    for (ExecutableElement method : inherited) {
+      TypeMirror declaredSource = opticOn(specInterface, method).getTypeArguments().getFirst();
+      if (!typeUtils.isSameType(declaredSource, sourceType)) {
+        reportOtherSource(specInterface, method, declaredSource, sourceType);
         reported = true;
       }
     }
     return reported;
   }
 
-  /**
-   * Reports one optic method a spec inherits, asking for it on the spec under the spec's own type
-   * arguments where the spec's view of it has them.
-   *
-   * @param specInterface the spec interface inheriting the method
-   * @param method the inherited optic method
-   * @param returned its return type as the spec sees it
-   */
-  private void reportInheritedOptic(
-      TypeElement specInterface, ExecutableElement method, DeclaredType returned) {
+  private void reportOtherSource(
+      TypeElement specInterface,
+      ExecutableElement method,
+      TypeMirror declaredSource,
+      DeclaredType sourceType) {
     String spec = specInterface.getSimpleName().toString();
-    String name = method.getSimpleName().toString();
-    String from = method.getEnclosingElement().getSimpleName().toString();
-    // A raw clause on the way erases what the spec sees; the declaration still has it, and serves
-    // where it names none of its interface's own type parameters, which the spec cannot see.
-    TypeMirror declared = method.getReturnType();
-    TypeMirror written =
-        ProcessorUtils.firstRawIn(returned) != null
-                && ProcessorUtils.firstRawIn(declared) == null
-                // A method's enclosing element is the class or interface declaring it.
-                && ((TypeElement) method.getEnclosingElement())
-                    .getTypeParameters().stream()
-                        .noneMatch(parameter -> ProcessorUtils.mentions(declared, parameter))
-            ? declared
-            : returned;
-    // A raw view has no type arguments to paste, so the fix asks for them instead.
-    String declaration =
-        ProcessorUtils.firstRawIn(written) == null
-            ? "'" + ProcessorUtils.simpleTypeName(written) + " " + name + "()'"
-            : "'" + name + "' with its type arguments";
+    List<String> sources = typesToldApart(List.of(declaredSource, sourceType));
+    String source = sources.getLast();
+    TypeElement mixin = (TypeElement) method.getEnclosingElement();
+    String from = mixin.getSimpleName().toString();
     Diagnostics.error(
         messager,
         specInterface,
         "@ImportOptics",
-        "'" + spec + "' inherits the optic method '" + name + "' from '" + from + "'.",
-        "A spec generates optics from the methods it declares itself, and reading them from"
-            + " another interface is not supported yet, so '"
-            + name
-            + "' would be missing from the generated class.",
-        method.isDefault()
-            ? "Declare "
-                + declaration
-                + " on '"
-                + spec
-                + "' itself as an abstract method carrying a copy strategy or hint annotation, or"
-                + " move the default out of '"
-                + from
-                + "' into a static method that calls the generated statics."
-            : "Declare "
-                + declaration
-                + " on '"
-                + spec
-                + "' itself, annotated as it is on '"
-                + from
-                + "'.");
+        "'"
+            + spec
+            + "' inherits the optic method '"
+            + method.getSimpleName()
+            + "' from '"
+            + from
+            + "' for "
+            + sources.getFirst()
+            + ", not for its source type "
+            + source
+            + ".",
+        "Every optic a spec generates is over the source type its OpticsSpec<S> names, so this one"
+            + " would read a value it was not declared for.",
+        (takesItsSourceFromAClause(method, sourceType)
+                ? "Its type arguments come from "
+                    + argumentsOf(mixin, specInterface)
+                    + ". Make its source type "
+                    + source
+                    + " there"
+                : "Give '"
+                    + from
+                    + "' a type parameter for the source type, name it in each of its optics, and"
+                    + " extend it for "
+                    + source)
+            + orLeaveOff(specInterface, mixin)
+            + ".");
+  }
+
+  /**
+   * Whether the type arguments an interface is extended with can make the source type of an optic
+   * it declares the one wanted: it returns a type variable that stands for the whole optic, or
+   * names as the source type a type variable, or the wanted class with one among its arguments.
+   */
+  private boolean takesItsSourceFromAClause(ExecutableElement method, DeclaredType sourceType) {
+    // An optic as the spec has it, so it is declared as one or as a type variable.
+    TypeMirror source =
+        method.getReturnType() instanceof DeclaredType optic
+            ? optic.getTypeArguments().getFirst()
+            : method.getReturnType();
+    return source.getKind() == TypeKind.TYPEVAR
+        || sourceType.asElement().equals(typeUtils.asElement(source))
+            && ProcessorUtils.namesTypeVariable(source);
   }
 
   /**
@@ -441,24 +820,28 @@ public class SpecInterfaceAnalyser {
    * Reports a source type naming a raw type, which is a perfectly good source missing its
    * arguments; the remedy is to supply them, not to change the type.
    *
-   * @param specInterface the spec interface declaring the source type
-   * @param sourceType the offending type argument to {@code OpticsSpec}
+   * @param specInterface the spec interface whose source type it is
+   * @param clause the {@code OpticsSpec} clause it reaches, whose argument is a declared type
    * @param rawNamed the element of the first raw type named in the source type
    */
   private void reportRawSourceType(
-      TypeElement specInterface, DeclaredType sourceType, TypeElement rawNamed) {
+      TypeElement specInterface, DeclaredType clause, TypeElement rawNamed) {
+    TypeMirror sourceType = clause.getTypeArguments().getFirst();
     String rawName = rawNamed.getSimpleName().toString();
     // The generic-spec example only answers the source type itself being raw; a raw enclosing
     // type or argument has its arguments named in place. Asked of the root type, not by element:
     // OpticsSpec<Box<Box>> names the raw inner Box, whose element is the outer's too.
-    boolean sourceItself = ProcessorUtils.isRaw(sourceType);
+    boolean sourceItself = ProcessorUtils.isRaw((DeclaredType) sourceType);
+    boolean declared = SpecHierarchy.declaresOpticsSpec(specInterface);
     Diagnostics.error(
         messager,
         specInterface,
         "@ImportOptics",
         "'"
             + specInterface.getSimpleName()
-            + "' declares OpticsSpec<"
+            + "' "
+            + reaches(specInterface)
+            + " OpticsSpec<"
             + ProcessorUtils.simpleTypeName(sourceType)
             + ">, which names the raw type '"
             + rawName
@@ -466,9 +849,15 @@ public class SpecInterfaceAnalyser {
         "Every generated optic repeats the source type verbatim, and a raw type in generated"
             + " source is a [rawtypes] warning that the suppression on your own declaration does"
             + " not cover; a constructor read under a raw type erases its parameters besides.",
-        "Name '"
+        (declared
+                ? ""
+                : "It comes from "
+                    + argumentsOf((TypeElement) clause.asElement(), specInterface)
+                    + ". ")
+            + "Name '"
             + rawName
-            + "'s type arguments in the OpticsSpec clause"
+            + "'s type arguments "
+            + (declared ? "in the OpticsSpec clause" : "there")
             + (sourceItself
                 ? "; a spec whose optics should stay generic declares its own type parameters"
                     + " and passes them on (OpticsSpec<"
@@ -477,14 +866,21 @@ public class SpecInterfaceAnalyser {
                 : "."));
   }
 
+  /** How a refusal of a spec's source type says the spec comes by its {@code OpticsSpec}. */
+  private static String reaches(TypeElement specInterface) {
+    return SpecHierarchy.declaresOpticsSpec(specInterface) ? "declares" : "inherits";
+  }
+
   /**
    * Reports a source type that no optic can be generated against, naming the kind it turned out to
    * be so that a bare {@code S} does not read as a class name.
    *
    * @param specInterface the spec interface declaring the source type
+   * @param clause the {@code OpticsSpec} clause it reaches
    * @param sourceType the offending type argument to {@code OpticsSpec}
    */
-  private void reportUnusableSourceType(TypeElement specInterface, TypeMirror sourceType) {
+  private void reportUnusableSourceType(
+      TypeElement specInterface, DeclaredType clause, TypeMirror sourceType) {
     // A type variable and an array are the only two kinds that reach here. OpticsSpec takes a
     // reference type, so a wildcard or primitive argument never compiles; an unresolvable one never
     // arrives, since the processor holds the spec back until it resolves; and an intersection
@@ -496,7 +892,9 @@ public class SpecInterfaceAnalyser {
         "@ImportOptics",
         "'"
             + specInterface.getSimpleName()
-            + "' declares OpticsSpec<"
+            + "' "
+            + reaches(specInterface)
+            + " OpticsSpec<"
             + ProcessorUtils.simpleTypeName(sourceType)
             + ">, which is "
             + kind
@@ -504,7 +902,11 @@ public class SpecInterfaceAnalyser {
         "An optic reads the members of its source type and rebuilds it through a constructor,"
             + " wither or setter, so that type has to be a class, record or interface named at the"
             + " declaration.",
-        "Name the type the optics are for as the type argument" + boundHint(sourceType) + ".");
+        SpecHierarchy.declaresOpticsSpec(specInterface)
+            ? "Name the type the optics are for as the type argument" + boundHint(sourceType) + "."
+            : "It comes from "
+                + argumentsOf((TypeElement) clause.asElement(), specInterface)
+                + ". Name the type the optics are for there.");
   }
 
   /**
@@ -538,9 +940,9 @@ public class SpecInterfaceAnalyser {
   }
 
   /**
-   * Analyses an abstract method to determine what optic it defines.
+   * Analyses an abstract method to determine what optic it defines, read as the spec has it.
    *
-   * @param method the abstract method
+   * @param method the abstract method, the spec's own or one it inherits
    * @param sourceType the source type S
    * @param sourceTypeElement the resolved element for the source type
    * @param specInterface the spec interface (for error reporting)
@@ -588,7 +990,7 @@ public class SpecInterfaceAnalyser {
     }
 
     // Validate return type is an optic type
-    TypeMirror returnType = method.getReturnType();
+    TypeMirror returnType = returnTypeOn(specInterface, method);
     if (!(returnType instanceof DeclaredType declaredReturn)) {
       error(
           "Optic method '"
@@ -634,7 +1036,7 @@ public class SpecInterfaceAnalyser {
       case LENS -> {
         var copyResult =
             copyStrategyChecks.parse(
-                method, sourceType, sourceTypeElement, focusType, targetPackage);
+                method, specInterface, sourceType, sourceTypeElement, focusType, targetPackage);
         if (copyResult.isEmpty()) {
           // The checks have reported why: either no strategy annotation at all, or one whose
           // values were rejected.
@@ -695,12 +1097,22 @@ public class SpecInterfaceAnalyser {
   }
 
   /**
+   * Whether a type is one of the optics a spec's method may return.
+   *
+   * @param type the type to ask about, such as a method's return type
+   * @return true for an optic
+   */
+  private static boolean isOptic(TypeMirror type) {
+    return type instanceof DeclaredType declared && determineOpticKind(declared) != null;
+  }
+
+  /**
    * Determines the optic kind from a return type.
    *
    * @param declaredType the declared return type
    * @return the optic kind, or null if not an optic type
    */
-  private OpticKind determineOpticKind(DeclaredType declaredType) {
+  private static OpticKind determineOpticKind(DeclaredType declaredType) {
     TypeElement typeElement = (TypeElement) declaredType.asElement();
     String qualifiedName = typeElement.getQualifiedName().toString();
 
@@ -1594,11 +2006,12 @@ public class SpecInterfaceAnalyser {
   private record LensMember(DeclaredType type, TypeMirror declared, ExecutableElement method) {}
 
   /**
-   * The spec's own lens for {@code fieldName}, or null when the spec declares no lens by that name.
-   * A raw one is answered as it is declared; it has no focus, and the caller says so. Inherited
-   * optics are refused before this is asked, so the lens found is the spec's own: generated when
-   * abstract, and left on the spec when it has a body. A method taking arguments or declaring type
-   * parameters is not a lens for a field, whatever it returns.
+   * The spec's lens for {@code fieldName}, its own or one it inherits, or null when it has no lens
+   * by that name. A raw one is answered as it is declared; it has no focus, and the caller says so.
+   * An inherited lens is abstract, as an inherited {@code default} is refused before this is asked,
+   * and two mix-ins that declare one agree on it, so the lens found is the one the generated class
+   * carries: generated when abstract, and left on the spec when it has a body. A method taking
+   * arguments or declaring type parameters is not a lens for a field, whatever it returns.
    */
   private LensMember declaredLens(TypeElement specInterface, String fieldName) {
     DeclaredType specType = (DeclaredType) specInterface.asType();
@@ -1699,9 +2112,10 @@ public class SpecInterfaceAnalyser {
   /**
    * Whether the field a {@code @ThroughField} traversal composes through may hold null: the spec's
    * lens for it declares a nullable focus, or the getter that lens calls on the source is declared
-   * nullable, each with a recognised {@code @Nullable}. The composition then steps past a null
-   * before the container's traversal, so a null container has no elements, as it has for a record's
-   * traversal.
+   * nullable, each with a recognised {@code @Nullable}. The lens's focus is read as its generated
+   * signature names it, through each clause between the spec and the lens. The composition then
+   * steps past a null before the container's traversal, so a null container has no elements, as it
+   * has for a record's traversal.
    *
    * <p>A lens declared non-null over a getter declared nullable already disagrees with it under a
    * nullness checker, which reports the lens. The step keeps a build without one from throwing.
@@ -1719,12 +2133,13 @@ public class SpecInterfaceAnalyser {
       // class lacks, which javac reports; there is no getter to read.
       return false;
     }
-    // A lens with both its type arguments names its focus second; a raw one says nothing.
-    boolean focusNullable =
-        lens.type().getTypeArguments().size() == 2
-            && NullableAnnotations.isNullable(
-                ((DeclaredType) lens.declared()).getTypeArguments().get(1));
-    return focusNullable
+    // A lens names its focus second; a raw one names none, and says nothing.
+    return ProcessorUtils.argumentCarries(
+            lens.type(),
+            lens.declared(),
+            (DeclaredType) specInterface.asType(),
+            1,
+            NullableAnnotations::isNullable)
         || getterReadsNullable(
             (DeclaredType) sourceType, CopyStrategyChecks.getterOf(lens.method()));
   }

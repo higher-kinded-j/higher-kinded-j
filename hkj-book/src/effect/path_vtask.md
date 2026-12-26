@@ -184,7 +184,8 @@ Neither sees an interrupt, so a cancelled request stays cancelled, as [An interr
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/vtask/VTaskPathBook.java:converting}}
 ```
 
-A failure that reaches `unsafeRun()` on the `IOPath` from `toIOPath()` arrives as `unsafeRun()` throws it: a checked exception is wrapped in a `VTaskExecutionException`.
+A checked exception from the task reaches the `IOPath` from `toIOPath()` as thrown.
+A `retryIf` predicate can match its type directly.
 
 ## VTaskPath vs IOPath {#vtaskpath-vs-iopath}
 

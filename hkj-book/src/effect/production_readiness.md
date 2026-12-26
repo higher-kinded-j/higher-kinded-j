@@ -208,7 +208,7 @@ Integer result = countdown(1_000_000).run();  // completes without overflow
 
 ~~~admonish tip title="See Also"
 - [TrampolinePath](../monads/trampoline_monad.md) - Creation, usage, and conversion
-- [Advanced Topics: Stack-Safe Recursion](advanced_topics.md#stack-safe-recursion-with-trampolinepath) - Deep dive with fibonacci, mutual recursion, and integration patterns
+- [Advanced Paths: Stack-Safe Recursion](advanced_topics.md#stack-safe-recursion-with-trampolinepath) - Where trampolining sits among the advanced Paths
 - [Safe Recursion Stack archetype](../transformers/archetypes.md#the-safe-recursion-stack) - When to reach for `TrampolinePath` in enterprise applications
 ~~~
 

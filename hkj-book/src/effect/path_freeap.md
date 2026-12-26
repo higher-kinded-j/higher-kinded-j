@@ -27,7 +27,7 @@ This page builds a small configuration language, since it shows the machinery wi
 
 ---
 
-## The Key Difference
+## The Key Difference {#the-key-difference}
 
 `FreePath` (monadic): Each operation can depend on previous results.
 `FreeApPath` (applicative): Operations are independent; results combine at the end.
@@ -46,6 +46,18 @@ FreeApPath<ConfigOp.Witness, DbConfig> applicative =
         DbConfig::new);  // Parallel-safe!
 ```
 
+### FreePath vs FreeApPath {#freepath-vs-freeappath}
+
+The two side by side:
+
+| Feature | FreePath | FreeApPath |
+|---------|----------|------------|
+| Sequencing (`via`) | Yes | No |
+| Combining (`zipWith`) | Yes | Yes |
+| Static analysis | No (depends on runtime values) | Yes (structure fixed) |
+| Parallel-friendly | No | Yes |
+| Use case | Sequential DSLs | Validation, queries, parallel DSLs |
+
 ---
 
 ## Creation
@@ -63,7 +75,7 @@ FreeApPath<ConfigOp.Witness, String> dbUrl =
 
 ---
 
-## Core Operations
+## Core Operations {#core-operations}
 
 <!-- verify -->
 ```java

@@ -1,3 +1,5 @@
+<!-- description: Carry the signed-in user through a Java request with SecurityContext, check roles and permissions where the work is done, and know which forked work sees the principal. -->
+
 # SecurityContext: Authentication and Authorisation Patterns
 
 > *"The thing about a shark, it's got lifeless eyes, black eyes, like a doll's eyes. When it comes at you it doesn't seem to be livin'... until he bites you."*

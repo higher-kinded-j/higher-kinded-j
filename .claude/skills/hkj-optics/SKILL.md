@@ -33,7 +33,7 @@ You are helping a developer use HKJ's optics system for type-safe immutable data
 | `@GenerateFolds` | `record` | `{Record}Folds` class with `Fold<S, A>` for each field |
 | `@GenerateForComprehensions` | `package-info.java`, in higher-kinded-j's own build only | the `TupleN` and For-comprehension step classes, in fixed packages |
 | `@ImportOptics` | `package-info.java` or `interface extends OpticsSpec<S>` | Lenses for external types (JDK, Jackson, etc.) via auto-detection |
-| `OpticsSpec<S>` | Interface an `@ImportOptics` spec interface extends directly | Fine-grained optics for external types with custom copy strategies |
+| `OpticsSpec<S>` | Interface an `@ImportOptics` spec interface extends, itself or through another | Fine-grained optics for external types with custom copy strategies |
 
 ### Copy Strategy Annotations (for `OpticsSpec`)
 
@@ -394,7 +394,7 @@ Generates `LocalDateLenses` with `year()`, `dayOfMonth()` and `dayOfYear()` by a
 
 ### Full Control: `OpticsSpec`
 
-`OpticsSpec<S>` is a marker interface. Declare an interface that extends it directly, annotate the interface with `@ImportOptics`, and declare the optics you want via abstract methods with `@InstanceOf` prisms:
+`OpticsSpec<S>` is a marker interface. Declare an interface that extends it, annotate the interface with `@ImportOptics`, and declare the optics you want via abstract methods with `@InstanceOf` prisms:
 
 <!-- verify -->
 ```java
@@ -414,6 +414,24 @@ public interface JsonNodeOpticSpec extends OpticsSpec<JsonNode> {
 (Jackson 3 renamed `TextNode` to `StringNode`, and moved to the `tools.jackson` packages.)
 
 The processor generates a companion class with the requested prisms and lenses.
+
+Specs for several external types can share an optic. Declare it on a generic interface with no `@ImportOptics`, and extend that interface from each spec with its own source type:
+
+<!-- verify -->
+```java
+interface Labelled<S> {
+    @Wither("withLabel")
+    Lens<S, String> label();
+}
+
+@ImportOptics
+interface CrateOpticsSpec extends OpticsSpec<Crate>, Labelled<Crate> {}
+
+@ImportOptics
+interface DrumOpticsSpec extends OpticsSpec<Drum>, Labelled<Drum> {}
+```
+
+An optic the spec declares itself replaces one it inherits. Two interfaces, neither extending the other, may declare the same optic only with the same type and the same strategy or hint annotations. An inherited `default` optic and a raw `extends Labelled` are refused, and every refusal of an inherited optic is reported at the spec.
 
 ---
 

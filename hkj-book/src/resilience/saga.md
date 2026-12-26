@@ -285,7 +285,7 @@ blocking call is not cut short.
 
 ~~~admonish tip title="See Also"
 - [Combined Patterns](combined.md) - using saga alongside retry and circuit breaker
-- [Resource Management](../effect/advanced_topics.md#resource-management) - bracket pattern for infrastructure cleanup
+- [Resource Management](../effect/path_io.md#resource-management) - bracket pattern for infrastructure cleanup
 ~~~
 
 ---

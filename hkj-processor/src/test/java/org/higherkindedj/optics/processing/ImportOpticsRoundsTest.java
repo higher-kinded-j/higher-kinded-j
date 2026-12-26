@@ -4,23 +4,31 @@ package org.higherkindedj.optics.processing;
 
 import static com.google.testing.compile.CompilationSubject.assertThat;
 import static com.google.testing.compile.Compiler.javac;
+import static org.higherkindedj.optics.processing.GeneratorTestHelper.assertGeneratedCodeContains;
 
 import com.google.testing.compile.Compilation;
 import com.google.testing.compile.JavaFileObjects;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.io.Writer;
+import java.nio.file.Path;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.function.Predicate;
 import javax.annotation.processing.AbstractProcessor;
 import javax.annotation.processing.RoundEnvironment;
 import javax.lang.model.SourceVersion;
 import javax.lang.model.element.TypeElement;
+import javax.lang.model.util.Elements;
 import javax.tools.JavaFileObject;
+import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 /**
  * {@code @ImportOptics} over types another annotation processor writes in the same build: an
@@ -54,16 +62,23 @@ class ImportOpticsRoundsTest {
       """;
 
   /**
-   * Writes the given sources in its first round, standing in for any processor whose output an
-   * importer names.
+   * Writes the given sources in its first round, or once a type they are written from exists,
+   * standing in for any processor whose output an importer names.
    */
   private static final class TypeWriter extends AbstractProcessor {
 
     private final Map<String, String> sources;
+    private final Predicate<Elements> ready;
     private boolean written;
 
     TypeWriter(Map<String, String> sources) {
       this.sources = sources;
+      this.ready = elements -> true;
+    }
+
+    TypeWriter(Map<String, String> sources, String writtenFrom) {
+      this.sources = sources;
+      this.ready = elements -> elements.getTypeElement(writtenFrom) != null;
     }
 
     @Override
@@ -78,7 +93,7 @@ class ImportOpticsRoundsTest {
 
     @Override
     public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
-      if (!written) {
+      if (!written && ready.test(processingEnv.getElementUtils())) {
         written = true;
         new TreeMap<>(sources).forEach(this::write);
       }
@@ -101,6 +116,18 @@ class ImportOpticsRoundsTest {
   private static Compilation compile(Map<String, String> written, JavaFileObject... sources) {
     return javac()
         .withProcessors(new TypeWriter(written), new ImportOpticsProcessor())
+        .withOptions("-Xlint:unchecked,rawtypes", "-Werror")
+        .compile(sources);
+  }
+
+  /**
+   * {@link #compile}, with the given sources written once {@code writtenFrom} exists, as by a
+   * processor that reads what an importer generates.
+   */
+  private static Compilation compileWritingFrom(
+      String writtenFrom, Map<String, String> written, JavaFileObject... sources) {
+    return javac()
+        .withProcessors(new TypeWriter(written, writtenFrom), new ImportOpticsProcessor())
         .withOptions("-Xlint:unchecked,rawtypes", "-Werror")
         .compile(sources);
   }
@@ -636,19 +663,20 @@ class ImportOpticsRoundsTest {
     }
 
     @Test
-    @DisplayName("an interface extending a written spec base is refused once it resolves")
-    void interfaceExtendingAWrittenSpecBaseIsRefused() {
-      // Read in the first round, its supertype would not resolve, and nothing would be said.
+    @DisplayName("an interface extending a written spec base is a spec once it resolves")
+    void interfaceExtendingAWrittenSpecBaseIsReadAsASpec() {
+      // Read in the first round, its supertype would not resolve, and it would be told that it
+      // lists no classes.
       var importer =
           source(
-              "com.myapp.BarOptics",
+              "com.myapp.BarOpticsSpec",
               """
               package com.myapp;
 
               import org.higherkindedj.optics.annotations.ImportOptics;
 
               @ImportOptics
-              interface BarOptics extends com.gen.GeneratedBase {}
+              interface BarOpticsSpec extends com.gen.GeneratedBase {}
               """);
 
       var compilation =
@@ -660,19 +688,393 @@ class ImportOpticsRoundsTest {
                   """
                   package com.gen;
 
-                  public interface GeneratedBase
-                      extends org.higherkindedj.optics.annotations.OpticsSpec<ImmutableFoo> {}
+                  import org.higherkindedj.optics.Lens;
+                  import org.higherkindedj.optics.annotations.OpticsSpec;
+                  import org.higherkindedj.optics.annotations.Wither;
+
+                  public interface GeneratedBase extends OpticsSpec<ImmutableFoo> {
+                      @Wither(value = "withX", getter = "getX")
+                      Lens<ImmutableFoo, Integer> x();
+                  }
                   """),
               importer);
 
+      assertThat(compilation).succeededWithoutWarnings();
+      assertGeneratedCodeContains(
+          compilation, "com.myapp.BarOptics", "Lens<ImmutableFoo, Integer> x()");
+    }
+
+    @Test
+    @DisplayName("a spec waits for a type its mix-in names in an optic, an annotation or a clause")
+    void aSpecWaitsForWhatItsMixinNames() {
+      // Each spec resolves in full; only the interface it extends, or one above that, does not.
+      var mixins =
+          source(
+              "com.myapp.Mixins",
+              """
+              package com.myapp;
+
+              import org.higherkindedj.optics.Lens;
+              import org.higherkindedj.optics.Prism;
+              import org.higherkindedj.optics.annotations.InstanceOf;
+              import org.higherkindedj.optics.annotations.Wither;
+
+              interface Foos<S> {
+                  @Wither("withFoo")
+                  Lens<S, com.gen.ImmutableFoo> foo();
+              }
+
+              interface Dots<S> {
+                  @InstanceOf(com.gen.Dot.class)
+                  Prism<S, Figure> dot();
+              }
+
+              interface Above<S> extends com.gen.GeneratedMixin<S> {}
+
+              interface Below<S> extends Above<S> {}
+
+              interface Figure {}
+
+              record Holder(com.gen.ImmutableFoo foo) {
+                  public Holder withFoo(com.gen.ImmutableFoo foo) { return new Holder(foo); }
+              }
+              """);
+      var specs =
+          source(
+              "com.myapp.Specs",
+              """
+              package com.myapp;
+
+              import org.higherkindedj.optics.annotations.ImportOptics;
+              import org.higherkindedj.optics.annotations.OpticsSpec;
+
+              @ImportOptics
+              interface HolderOpticsSpec extends OpticsSpec<Holder>, Foos<Holder> {}
+
+              @ImportOptics
+              interface FigureOpticsSpec extends OpticsSpec<Figure>, Dots<Figure> {}
+
+              @ImportOptics
+              interface BelowOpticsSpec extends OpticsSpec<Holder>, Below<Holder> {}
+              """);
+
+      var compilation =
+          compile(
+              Map.of(
+                  "com.gen.ImmutableFoo",
+                  IMMUTABLE_FOO,
+                  "com.gen.Dot",
+                  "package com.gen;\n\npublic interface Dot extends com.myapp.Seen {}\n",
+                  "com.myapp.Seen",
+                  "package com.myapp;\n\npublic interface Seen extends Figure {}\n",
+                  "com.gen.GeneratedMixin",
+                  """
+                  package com.gen;
+
+                  import org.higherkindedj.optics.Lens;
+                  import org.higherkindedj.optics.annotations.Wither;
+
+                  public interface GeneratedMixin<S> {
+                      @Wither(value = "withFoo", getter = "foo")
+                      Lens<S, ImmutableFoo> renamed();
+                  }
+                  """),
+              mixins,
+              specs);
+
+      assertThat(compilation).succeededWithoutWarnings();
+      assertGeneratedCodeContains(
+          compilation, "com.myapp.HolderOptics", "Lens<Holder, ImmutableFoo> foo()");
+      assertGeneratedCodeContains(compilation, "com.myapp.FigureOptics", "source instanceof Dot");
+      assertGeneratedCodeContains(
+          compilation, "com.myapp.BelowOptics", "Lens<Holder, ImmutableFoo> renamed()");
+    }
+
+    @Test
+    @DisplayName("a spec waits for a class a compiled mix-in's annotation names to resolve in full")
+    void aSpecWaitsForTheStructureOfWhatACompiledMixinNames(@TempDir Path tmp) throws IOException {
+      // Circle is compiled again and Circles is not. Asked before Round is written, javac would say
+      // for the rest of the compilation that the Circle a class file names is no Figure.
+      var circle =
+          source(
+              "com.myapp.Circle",
+              "package com.myapp;\n\npublic record Circle(double r) implements Round {}\n");
+      String round = "package com.myapp;\n\npublic interface Round extends Figure {}\n";
+      Compilation upstream =
+          javac()
+              .compile(
+                  circle,
+                  source("com.myapp.Round", round),
+                  source("com.myapp.Figure", "package com.myapp;\n\npublic interface Figure {}\n"),
+                  source(
+                      "com.myapp.Circles",
+                      """
+                      package com.myapp;
+
+                      import org.higherkindedj.optics.Prism;
+                      import org.higherkindedj.optics.annotations.InstanceOf;
+
+                      public interface Circles<S> {
+                          @InstanceOf(Circle.class)
+                          Prism<S, Circle> circle();
+                      }
+                      """));
+      assertThat(upstream).succeeded();
+
+      var compilation =
+          javac()
+              .withProcessors(
+                  new TypeWriter(Map.of("com.myapp.Round", round)), new ImportOpticsProcessor())
+              .withClasspath(
+                  GeneratorTestHelper.classpathWith(
+                      GeneratorTestHelper.classDirectoryWithout(
+                          upstream, tmp, "com.myapp.Circle", "com.myapp.Round")))
+              .compile(
+                  circle,
+                  source(
+                      "com.myapp.FigureOpticsSpec",
+                      """
+                      package com.myapp;
+
+                      import org.higherkindedj.optics.annotations.ImportOptics;
+                      import org.higherkindedj.optics.annotations.OpticsSpec;
+
+                      @ImportOptics
+                      interface FigureOpticsSpec extends OpticsSpec<Figure>, Circles<Figure> {}
+                      """));
+
+      assertThat(compilation).succeeded();
+      assertGeneratedCodeContains(
+          compilation, "com.myapp.FigureOptics", "source instanceof Circle");
+    }
+
+    @Test
+    @DisplayName("an interface listing classes waits to know whether it is a spec")
+    void anInterfaceListingClassesWaitsForWhatItExtends() {
+      var importer =
+          source(
+              "com.myapp.Imports",
+              """
+              package com.myapp;
+
+              import org.higherkindedj.optics.annotations.ImportOptics;
+
+              interface Between<S> extends com.gen.SpecBase<S> {}
+
+              record Point(int x) {}
+
+              @ImportOptics({Point.class})
+              interface Imports extends Between<Point> {}
+              """);
+
+      var compilation =
+          compile(
+              Map.of(
+                  "com.gen.SpecBase",
+                  """
+                  package com.gen;
+
+                  public interface SpecBase<S>
+                      extends org.higherkindedj.optics.annotations.OpticsSpec<S> {}
+                  """),
+              importer);
+
+      // Read a round early, it would import Point and say nothing of being a spec.
       assertThat(compilation).failed();
       assertThat(compilation)
           .hadErrorContaining(
-              "'BarOptics' extends OpticsSpec only through 'GeneratedBase'. A spec interface is"
-                  + " read from the OpticsSpec<S> it declares itself, and reaching it through"
-                  + " another interface is not supported yet, so it is not read as a spec. Declare"
-                  + " OpticsSpec<ImmutableFoo> on 'BarOptics' itself, beside 'GeneratedBase'.");
+              "'Imports' extends OpticsSpec<Point> and also lists classes to import.");
+    }
+
+    @Test
+    @DisplayName("a type naming a spec's optics does not wait for the interface that makes it one")
+    void aSpecIsNamedBeforeItsBaseIsWritten() {
+      // Row waits for NoteOptics unless the spec is known to write it, and the spec's base, once
+      // written, names RowLenses: each would wait for the other.
+      var sources =
+          source(
+              "com.myapp.Note",
+              """
+              package com.myapp;
+
+              import org.higherkindedj.optics.annotations.GenerateLenses;
+              import org.higherkindedj.optics.annotations.ImportOptics;
+
+              public record Note(RowLenses lenses) {
+                  public Note withLenses(RowLenses lenses) { return new Note(lenses); }
+              }
+
+              @GenerateLenses
+              record Row(NoteOptics optics) {}
+
+              @ImportOptics
+              interface NoteOpticsSpec extends com.gen.NoteBase {}
+              """);
+
+      var compilation =
+          javac()
+              .withProcessors(
+                  new TypeWriter(
+                      Map.of(
+                          "com.gen.NoteBase",
+                          """
+                          package com.gen;
+
+                          import com.myapp.Note;
+                          import com.myapp.RowLenses;
+                          import org.higherkindedj.optics.Lens;
+                          import org.higherkindedj.optics.annotations.OpticsSpec;
+                          import org.higherkindedj.optics.annotations.Wither;
+
+                          public interface NoteBase extends OpticsSpec<Note> {
+                              @Wither("withLenses")
+                              Lens<Note, RowLenses> lenses();
+                          }
+                          """)),
+                  new ImportOpticsProcessor(),
+                  new LensProcessor())
+              .compile(sources);
+
+      assertThat(compilation).succeeded();
+      assertThat(compilation).generatedSourceFile("com.myapp.RowLenses").isNotNull();
+      assertThat(compilation).generatedSourceFile("com.myapp.NoteOptics").isNotNull();
+    }
+
+    @Test
+    @DisplayName("a mix-in's @ViaBuilder lens waits for a base of the builder it rebuilds through")
+    void aMixinsBuilderWaitsForAWrittenBase() {
+      var note =
+          source(
+              "com.myapp.Note",
+              """
+              package com.myapp;
+
+              public record Note(String text) {
+                  public Builder toBuilder() { return new Builder(); }
+
+                  public static final class Builder extends com.gen.NoteBase<Builder> {
+                      public Note build() { return new Note(text); }
+                  }
+              }
+              """);
+      var spec =
+          source(
+              "com.myapp.NoteOpticsSpec",
+              """
+              package com.myapp;
+
+              import org.higherkindedj.optics.Lens;
+              import org.higherkindedj.optics.annotations.ImportOptics;
+              import org.higherkindedj.optics.annotations.OpticsSpec;
+              import org.higherkindedj.optics.annotations.ViaBuilder;
+
+              interface Texts<S> {
+                  @ViaBuilder(setter = "setTxet")
+                  Lens<S, String> text();
+              }
+
+              @ImportOptics
+              interface NoteOpticsSpec extends OpticsSpec<Note>, Texts<Note> {}
+              """);
+
+      var compilation =
+          compile(
+              Map.of(
+                  "com.gen.NoteBase",
+                  """
+                  package com.gen;
+
+                  public class NoteBase<B> {
+                      protected String text;
+
+                      @SuppressWarnings("unchecked")
+                      public B setText(String text) { this.text = text; return (B) this; }
+                  }
+                  """),
+              note,
+              spec);
+
+      // Read before the base arrived, the chain could not be checked, and the misspelling would be
+      // javac's error in the generated class.
+      assertThat(compilation).failed();
+      assertThat(compilation)
+          .hadErrorContaining("no method 'setTxet'")
+          .inFile(spec)
+          .onLineContaining("interface NoteOpticsSpec");
+      assertThat(compilation).hadErrorContaining("Did you mean 'setText'?");
       assertThat(compilation).hadErrorCount(1);
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock =
+            """
+            static int circle() { return 0; }  | overriding method is static
+            private int circle() { return 0; } | attempting to assign weaker access privileges
+            <T> T circle();                    | name clash
+            """)
+    @DisplayName("a mix-in's optic is waited for beside a namesake that overrides nothing")
+    void aNamesakeThatOverridesNothingReplacesNothing(String namesake, String clash) {
+      var compilation = compileCirclesBeside(namesake);
+
+      // javac refuses the pair. Read before Circle arrived, the optic would be refused too, for
+      // lacking the @InstanceOf it has.
+      assertThat(compilation).failed();
+      assertThat(compilation).hadErrorContaining(clash);
+      Assertions.assertThat(compilation.errors())
+          .noneMatch(error -> error.getMessage(null).contains("requires a prism hint annotation"));
+    }
+
+    @Test
+    @DisplayName("a mix-in's optic is waited for beside an overload that takes an argument")
+    void anOverloadReplacesNothing() {
+      var compilation = compileCirclesBeside("int circle(String name);");
+
+      assertThat(compilation).succeededWithoutWarnings();
+      assertGeneratedCodeContains(
+          compilation, "com.myapp.ShapeOptics", "Prism<Shape, Circle> circle()");
+    }
+
+    /**
+     * Compiles a spec inheriting the optic {@code circle()} of a type written in the first round,
+     * through an interface that declares {@code member} beside it.
+     */
+    private Compilation compileCirclesBeside(String member) {
+      var spec =
+          source(
+              "com.myapp.ShapeOpticsSpec",
+              """
+              package com.myapp;
+
+              import org.higherkindedj.optics.Prism;
+              import org.higherkindedj.optics.annotations.ImportOptics;
+              import org.higherkindedj.optics.annotations.InstanceOf;
+              import org.higherkindedj.optics.annotations.OpticsSpec;
+
+              interface Circles<S> {
+                  @InstanceOf(com.gen.Circle.class)
+                  Prism<S, com.gen.Circle> circle();
+              }
+
+              interface Nearer<S> extends Circles<S> {
+                  %s
+              }
+
+              @ImportOptics
+              interface ShapeOpticsSpec extends OpticsSpec<Shape>, Nearer<Shape> {}
+              """
+                  .formatted(member));
+      return compile(
+          Map.of(
+              "com.gen.Circle",
+              """
+              package com.gen;
+
+              public final class Circle implements com.myapp.Shape {}
+              """),
+          source("com.myapp.Shape", "package com.myapp;\n\npublic interface Shape {}\n"),
+          spec);
     }
 
     @Test
@@ -1160,6 +1562,121 @@ class ImportOpticsRoundsTest {
 
       assertThat(compilation).succeededWithoutWarnings();
       assertThat(compilation).generatedSourceFile("com.myapp.PersonOptics").isNotNull();
+    }
+
+    @Test
+    @DisplayName("a mix-in's @ViaBuilder lens the spec replaces does not hold it back")
+    void aReplacedBuilderLensDoesNotHoldItBack() {
+      // The builder's base is written from the class the spec generates. No lens of the spec
+      // rebuilds through that builder, so waiting for its base would wait for itself.
+      var note =
+          source(
+              "com.myapp.Note",
+              """
+              package com.myapp;
+
+              public record Note(String text) {
+                  public Note withText(String text) { return new Note(text); }
+
+                  public Builder toBuilder() { return new Builder(); }
+
+                  public static final class Builder extends com.gen.NoteBase {}
+              }
+              """);
+      var spec =
+          source(
+              "com.myapp.NoteOpticsSpec",
+              """
+              package com.myapp;
+
+              import org.higherkindedj.optics.Lens;
+              import org.higherkindedj.optics.annotations.ImportOptics;
+              import org.higherkindedj.optics.annotations.OpticsSpec;
+              import org.higherkindedj.optics.annotations.ViaBuilder;
+              import org.higherkindedj.optics.annotations.Wither;
+
+              interface Texts<S> {
+                  @ViaBuilder
+                  Lens<S, String> text();
+              }
+
+              @ImportOptics
+              interface NoteOpticsSpec extends OpticsSpec<Note>, Texts<Note> {
+                  @Wither("withText")
+                  Lens<Note, String> text();
+              }
+              """);
+
+      var compilation =
+          compileWritingFrom(
+              "com.myapp.NoteOptics",
+              Map.of(
+                  "com.gen.NoteBase",
+                  """
+                  package com.gen;
+
+                  public abstract class NoteBase {}
+                  """),
+              note,
+              spec);
+
+      assertThat(compilation).succeededWithoutWarnings();
+      assertGeneratedCodeContains(compilation, "com.myapp.NoteOptics", "source.withText(newValue)");
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        textBlock =
+            """
+            an optic the spec replaces  | @InstanceOf(com.gen.Circle.class) Prism<S, A> part();
+            a method returning no optic | com.gen.Circle circle();
+            a method taking an argument | Prism<S, com.gen.Circle> at(String key);
+            """)
+    @DisplayName("a type a mix-in names where the spec has no optic of it does not hold it back")
+    void aTypeNamedOutsideTheInheritedOpticsDoesNotHoldItBack(String shape, String member) {
+      // Here too the type is written from the class the spec generates.
+      var spec =
+          source(
+              "com.myapp.ShapeOpticsSpec",
+              """
+              package com.myapp;
+
+              import org.higherkindedj.optics.Prism;
+              import org.higherkindedj.optics.annotations.ImportOptics;
+              import org.higherkindedj.optics.annotations.InstanceOf;
+              import org.higherkindedj.optics.annotations.OpticsSpec;
+
+              interface Shape {}
+
+              final class Square implements Shape {}
+
+              interface Parts<S, A> {
+                  %s
+              }
+
+              @ImportOptics
+              interface ShapeOpticsSpec extends OpticsSpec<Shape>, Parts<Shape, Square> {
+                  @InstanceOf(Square.class)
+                  Prism<Shape, Square> part();
+              }
+              """
+                  .formatted(member));
+
+      var compilation =
+          compileWritingFrom(
+              "com.myapp.ShapeOptics",
+              Map.of(
+                  "com.gen.Circle",
+                  """
+                  package com.gen;
+
+                  public class Circle {}
+                  """),
+              spec);
+
+      assertThat(compilation).succeededWithoutWarnings();
+      assertGeneratedCodeContains(compilation, "com.myapp.ShapeOptics", "source instanceof Square");
     }
 
     @Test
