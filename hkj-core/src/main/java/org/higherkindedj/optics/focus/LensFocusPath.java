@@ -28,7 +28,7 @@ record LensFocusPath<S extends @Nullable Object, A extends @Nullable Object>(
   LensFocusPath {
     Objects.requireNonNull(lens, "lens must not be null");
     Objects.requireNonNull(segments, "segments must not be null");
-    segments = List.copyOf(segments);
+    segments = Segments.immutable(segments);
   }
 
   @Override

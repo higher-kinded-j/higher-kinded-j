@@ -29,7 +29,7 @@ record AffineFocusPath<S extends @Nullable Object, A extends @Nullable Object>(
   AffineFocusPath {
     Objects.requireNonNull(affine, "affine must not be null");
     Objects.requireNonNull(segments, "segments must not be null");
-    segments = List.copyOf(segments);
+    segments = Segments.immutable(segments);
   }
 
   @Override

@@ -38,7 +38,7 @@ In short, with the method that decides each named in its own subsection:
 
 Every `set` or `modify` call on a `Lens` over a record allocates one new record per layer of nesting touched. A composed lens through three layers allocates three new records, plus any intermediate captures. There is no in-place mutation; that is the cost of immutability and not specific to optics. Everything off the path keeps its reference: a generated lens passes the record's other components to its constructor as they are.
 
-Compared to a hand-written `with*` cascade for the same nested update, generated optics typically incur the same allocation count. The difference is the two or three anonymous `Lens` and `FocusPath` objects the composition allocates.
+A stored path allocates exactly what a hand-written `with*` cascade does for the same update. Built where it is used, a path's read allocates nothing more, but a write does: for a path of three steps, as much again.
 
 For a single update on a small record, the cost is unlikely to matter. For tight inner loops, see [Caching optics](#caching-optics).
 
@@ -98,13 +98,15 @@ A read through a traversal or a fold rebuilds nothing, and a query that looks fo
 
 `contramap`, `map` and `dimap` each return one optic that runs your conversion functions around the wrapped optic's `modifyF`, as `Optic.dimap` shows, and add nothing else. An adapter therefore costs what your functions cost, on every call.
 
-A Focus path holds the optic it was built from, and its reads and writes delegate to that optic. Each `via` composes the two optics with `andThen` into a new path. A `via` with another path also joins the two label lists, and a `via` with a bare optic keeps this path's list, as `FocusPath.via` shows. That is a building cost, which [Caching optics](#caching-optics) removes.
+A Focus path holds the optic it was built from, and its reads and writes delegate to that optic. Each `via` composes the two optics with `andThen` into a new path. A `via` with another path also joins the two label lists, without copying either, and a `via` with a bare optic keeps this path's list, as `FocusPath.via` shows. So building a path costs little, as [Caching optics](#caching-optics) says.
 
 ---
 
 ## Caching optics
 
-A lens or focus path is a value, not a function. Building the path has a one-off allocation cost, which caching removes; applying it still allocates the rebuilt structure, which nothing removes. For paths used repeatedly, store them as `static final`:
+A lens or focus path is a value, not a function, and building one costs little. In `FocusPathCostBenchmark`, a three-step path built where it is used reads as fast as a stored one and allocates nothing; a write through it allocates 144 bytes, twice what a stored path's does. Applying a path still allocates the rebuilt structure, which nothing removes.
+
+Storing a path in a constant is still worth it when more than one method uses it, because the path is then named and written once:
 
 <!-- verify -->
 ```java
@@ -115,9 +117,7 @@ private static final TraversalPath<Order, BigDecimal> ALL_PRICES =
     OrderFocus.lines().price();
 ```
 
-This matters most for paths constructed by `andThen` chains, where the whole composition is rebuilt on every call. The saving is smaller but real for a single accessor too, because a generated accessor is a factory rather than a constant: `CompanyLenses.name()` calls `Lens.of(...)` and allocates a fresh `Lens` every time, and `CompanyFocus.name()` allocates a `Lens` and a `FocusPath`.
-
-Both cases assume the path is used more than once. A path used once has no allocation to amortise, which is why [When to extract optics](#when-to-extract-optics) still says to inline it at the call site.
+A generated accessor is a factory rather than a constant: `CompanyLenses.name()` calls `Lens.of(...)` each time it is called. That is a reason to name a path you use in several places, not a cost to avoid. A path used once needs no constant, which is why [When to extract optics](#when-to-extract-optics) says to inline it at the call site.
 
 ---
 

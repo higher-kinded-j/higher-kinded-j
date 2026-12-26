@@ -4,9 +4,13 @@ package org.higherkindedj.optics.focus;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.RandomAccess;
+import java.util.stream.IntStream;
 import org.higherkindedj.optics.Lens;
 import org.higherkindedj.optics.each.EachInstances;
 import org.junit.jupiter.api.DisplayName;
@@ -168,6 +172,74 @@ class PathSegmentsTest {
     @DisplayName("filter keeps the path's own segments")
     void filterPreserves() {
       assertThat(BRANCHES.filter(a -> true).segments()).containsExactly("branches");
+    }
+  }
+
+  @Nested
+  @DisplayName("Joined label lists")
+  class JoinedLabels {
+
+    private static final Lens<String, String> SAME = Lens.of(s -> s, (s, v) -> v);
+
+    @Test
+    @DisplayName("read as the two lists in order, and equal any list of the same labels")
+    void readAsTheTwoListsInOrder() {
+      List<String> labels = ADDRESS.via(ZIP).segments();
+
+      assertThat(labels)
+          .containsExactly("address", "zip")
+          .isEqualTo(List.of("address", "zip"))
+          .hasSameHashCodeAs(List.of("address", "zip"))
+          .isInstanceOf(RandomAccess.class);
+      assertThatThrownBy(() -> labels.get(2)).isInstanceOf(IndexOutOfBoundsException.class);
+      assertThatThrownBy(() -> labels.get(-1)).isInstanceOf(IndexOutOfBoundsException.class);
+    }
+
+    @Test
+    @DisplayName("cannot be changed")
+    void cannotBeChanged() {
+      List<String> labels = ADDRESS.via(ZIP).segments();
+
+      assertThatThrownBy(() -> labels.add("city"))
+          .isInstanceOf(UnsupportedOperationException.class);
+      assertThatThrownBy(() -> labels.set(0, "city"))
+          .isInstanceOf(UnsupportedOperationException.class);
+      assertThatThrownBy(() -> labels.remove(0)).isInstanceOf(UnsupportedOperationException.class);
+    }
+
+    @Test
+    @DisplayName("a path keeps a joined list as it is, and copies any other list it is given")
+    void aPathKeepsAJoinedList() {
+      List<String> joined = Segments.concat(List.of("address"), List.of("zip"));
+      List<String> mutable = new ArrayList<>(List.of("address"));
+
+      FocusPath<Address, String> kept = new LensFocusPath<>(ZIP_LENS, joined);
+      FocusPath<Address, String> copied = new LensFocusPath<>(ZIP_LENS, mutable);
+      mutable.add("zip");
+
+      assertThat(kept.segments()).isSameAs(joined);
+      assertThat(copied.segments()).containsExactly("address");
+    }
+
+    @Test
+    @DisplayName("a long chain keeps every label in order, built from either end")
+    void aLongChainKeepsEveryLabel() {
+      List<String> expected = IntStream.range(0, 20).mapToObj(i -> "step" + i).toList();
+      FocusPath<String, String> fromTheLeft = FocusPath.of(SAME, expected.get(0));
+      for (String label : expected.subList(1, expected.size())) {
+        fromTheLeft = fromTheLeft.via(FocusPath.of(SAME, label));
+      }
+      FocusPath<String, String> fromTheRight = FocusPath.of(SAME, expected.getLast());
+      for (String label : expected.subList(0, expected.size() - 1).reversed()) {
+        fromTheRight = FocusPath.of(SAME, label).via(fromTheRight);
+      }
+
+      for (FocusPath<String, String> path : List.of(fromTheLeft, fromTheRight)) {
+        assertThat(path.segments()).containsExactlyElementsOf(expected);
+        assertThat(IntStream.range(0, expected.size()).mapToObj(path.segments()::get))
+            .containsExactlyElementsOf(expected);
+        assertThat(path.pathString()).isEqualTo(String.join(".", expected));
+      }
     }
   }
 }
