@@ -22,6 +22,12 @@ import java.lang.annotation.Target;
  *       — generated code rewrites it to {@code A}, the name those methods declare for themselves
  * </ul>
  *
+ * <p>An operation that gives a result carries a <em>continuation</em>, a {@code Function<X, A>}
+ * from the operation's own result {@code X} to {@code A}, and the interface declares {@code mapK},
+ * which composes a function onto it. An interpreter passes the operation's result to the
+ * continuation. Without the two, a program that uses the operation compiles, and fails with a
+ * {@link ClassCastException} when it is interpreted.
+ *
  * <h2>Generated Classes</h2>
  *
  * <p>For an annotated interface {@code FooOp<A>}, the processor generates:
@@ -41,8 +47,21 @@ import java.lang.annotation.Target;
  * <pre>{@code
  * @EffectAlgebra
  * public sealed interface ConsoleOp<A> {
- *     record ReadLine<A>() implements ConsoleOp<A> {}
- *     record PrintLine<A>(String message) implements ConsoleOp<A> {}
+ *     <B> ConsoleOp<B> mapK(Function<? super A, ? extends B> f);
+ *
+ *     record ReadLine<A>(Function<String, A> k) implements ConsoleOp<A> {
+ *         @Override
+ *         public <B> ConsoleOp<B> mapK(Function<? super A, ? extends B> f) {
+ *             return new ReadLine<>(k.andThen(f));
+ *         }
+ *     }
+ *
+ *     record PrintLine<A>(String message, Function<Unit, A> k) implements ConsoleOp<A> {
+ *         @Override
+ *         public <B> ConsoleOp<B> mapK(Function<? super A, ? extends B> f) {
+ *             return new PrintLine<>(message, k.andThen(f));
+ *         }
+ *     }
  * }
  * }</pre>
  *

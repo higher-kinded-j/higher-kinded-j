@@ -13,10 +13,12 @@
 import static org.higherkindedj.hkt.instances.Witnesses.list;
 
 import java.util.List;
+import java.util.function.Function;
 import org.higherkindedj.example.book.effect.pathsource.*;
 import org.higherkindedj.hkt.Kind;
 import org.higherkindedj.hkt.Monad;
 import org.higherkindedj.hkt.TypeArity;
+import org.higherkindedj.hkt.Unit;
 import org.higherkindedj.hkt.WitnessArity;
 import org.higherkindedj.hkt.effect.GenericPath;
 import org.higherkindedj.hkt.effect.Path;
