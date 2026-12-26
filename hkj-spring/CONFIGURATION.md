@@ -190,6 +190,26 @@ hkj:
     either-or-both-path-enabled: false  # Disable EitherOrBothPath handler
 ```
 
+### `hkj.web.warnings-header-max-bytes`
+
+The most bytes the `X-Hkj-Warnings` header may hold.
+
+- **Type:** `int`
+- **Default:** `4096`
+- **Effect:** When the warnings are a JSON array that is too long, the header holds the leading ones that fit, and `X-Hkj-Warnings-Omitted` holds how many were left out. A warning that is not an array cannot be shortened, so it is left out and counted as one. The status and the body do not change.
+
+A server fails the whole response when its headers are too large: Tomcat allows 8 KB for all of them together. To send more, raise the server's limit as well (`server.tomcat.max-http-response-header-size`). A proxy in front of the server may allow less.
+
+**Example:**
+```yaml
+hkj:
+  web:
+    warnings-header-max-bytes: 16000
+server:
+  tomcat:
+    max-http-response-header-size: 32KB
+```
+
 ### `hkj.web.free-path-enabled`
 
 Enable or disable the `FreePathReturnValueHandler` (Free-monad programs interpreted through the `EffectBoundary` bean). See [EFFECT_BOUNDARY.md](EFFECT_BOUNDARY.md) for the companion keys `free-path-failure-status` and `free-path-include-exception-details`.

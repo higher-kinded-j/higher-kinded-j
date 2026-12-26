@@ -735,6 +735,8 @@ X-Hkj-Warnings: [{"row":17,"message":"duplicate SKU skipped"}]
 {"imported": 240, "skipped": 1}
 ```
 
+A server limits the size of its response headers, so `X-Hkj-Warnings` holds at most 4096 bytes. Past that it keeps the leading warnings that fit, and a second header, `X-Hkj-Warnings-Omitted`, says how many were left out. Change the limit with `hkj.web.warnings-header-max-bytes`. If a caller needs every warning, put them in the body.
+
 Disable the handler with `hkj.web.either-or-both-path-enabled: false` (default: `true`).
 
 See [EitherOrBoth](../monads/either_or_both_monad.md) for the type itself, including `zipWithAccum` for combining independent checks whilst accumulating warnings.

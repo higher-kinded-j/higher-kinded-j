@@ -10,10 +10,14 @@ import org.higherkindedj.spring.http.ErrorStatus;
 import org.higherkindedj.spring.http.HttpHeaderCarrier;
 import org.higherkindedj.spring.http.HttpStatusCarrier;
 import org.jspecify.annotations.Nullable;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.core.MethodParameter;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.context.request.NativeWebRequest;
 import org.springframework.web.method.support.ModelAndViewContainer;
+import tools.jackson.core.JsonParser;
+import tools.jackson.core.JsonToken;
 import tools.jackson.core.json.JsonWriteFeature;
 import tools.jackson.databind.ObjectWriter;
 import tools.jackson.databind.json.JsonMapper;
@@ -49,6 +53,18 @@ public class EitherOrBothPathReturnValueHandler implements BodyWritingHandler {
   /** Response header carrying the JSON-encoded warnings of a {@code Both} result. */
   public static final String WARNINGS_HEADER = "X-Hkj-Warnings";
 
+  /**
+   * Response header carrying how many warnings of a {@code Both} result did not fit in {@value
+   * #WARNINGS_HEADER}. Absent when they all did.
+   */
+  public static final String WARNINGS_OMITTED_HEADER = "X-Hkj-Warnings-Omitted";
+
+  /** The default for the most bytes {@value #WARNINGS_HEADER} may hold: 4096. */
+  public static final int DEFAULT_WARNINGS_HEADER_MAX_BYTES = 4096;
+
+  private static final Logger log =
+      LoggerFactory.getLogger(EitherOrBothPathReturnValueHandler.class);
+
   private final ObjectWriter objectWriter;
 
   /**
@@ -57,6 +73,8 @@ public class EitherOrBothPathReturnValueHandler implements BodyWritingHandler {
    */
   private final ObjectWriter headerWriter;
 
+  private final JsonMapper jsonMapper;
+  private final int warningsHeaderMaxBytes;
   private final int defaultErrorStatus;
   private final ErrorStatusCodeStrategy errorStatusCodeStrategy;
 
@@ -82,6 +100,25 @@ public class EitherOrBothPathReturnValueHandler implements BodyWritingHandler {
       JsonMapper jsonMapper,
       int defaultErrorStatus,
       ErrorStatusCodeStrategy errorStatusCodeStrategy) {
+    this(
+        jsonMapper, defaultErrorStatus, errorStatusCodeStrategy, DEFAULT_WARNINGS_HEADER_MAX_BYTES);
+  }
+
+  /**
+   * Creates a new handler with the specified settings and limit on the warnings header.
+   *
+   * @param jsonMapper the Jackson 3.x JsonMapper for JSON serialisation
+   * @param defaultErrorStatus the default HTTP status code for a {@code Left} when no rule matches
+   * @param errorStatusCodeStrategy the strategy that resolves the status code for a {@code Left}
+   * @param warningsHeaderMaxBytes the most bytes the {@value #WARNINGS_HEADER} value may hold
+   */
+  public EitherOrBothPathReturnValueHandler(
+      JsonMapper jsonMapper,
+      int defaultErrorStatus,
+      ErrorStatusCodeStrategy errorStatusCodeStrategy,
+      int warningsHeaderMaxBytes) {
+    this.jsonMapper = jsonMapper;
+    this.warningsHeaderMaxBytes = warningsHeaderMaxBytes;
     this.objectWriter = jsonMapper.writer();
     this.headerWriter = objectWriter.with(JsonWriteFeature.ESCAPE_NON_ASCII);
     this.defaultErrorStatus = defaultErrorStatus;
@@ -198,7 +235,7 @@ public class EitherOrBothPathReturnValueHandler implements BodyWritingHandler {
     try {
       response.setStatus(status);
       // Warnings are surfaced as a header so the success body stays the bare value.
-      response.setHeader(WARNINGS_HEADER, headerWriter.writeValueAsString(warnings));
+      writeWarnings(headerWriter.writeValueAsString(warnings), response);
       if (JsonResponses.hasSuccessBody(status, value)) {
         JsonResponses.setJsonContentType(response);
         objectWriter.writeValue(response.getWriter(), value);
@@ -206,5 +243,50 @@ public class EitherOrBothPathReturnValueHandler implements BodyWritingHandler {
     } catch (Exception e) {
       throw new RuntimeException("Failed to write success-with-warnings response", e);
     }
+  }
+
+  /**
+   * Writes the warnings header, within its limit: a server fails the whole response when its
+   * headers are too large. Of an array that is too long, the leading elements that fit are kept,
+   * and {@value #WARNINGS_OMITTED_HEADER} counts the rest. Any other JSON cannot be shortened, so
+   * it counts as one warning left out.
+   *
+   * @param json the warnings, as ASCII, so that each character is one byte
+   */
+  private void writeWarnings(String json, HttpServletResponse response) {
+    if (json.length() <= warningsHeaderMaxBytes) {
+      response.setHeader(WARNINGS_HEADER, json);
+      return;
+    }
+    int end = 0;
+    int kept = 0;
+    int total = 0;
+    try (JsonParser parser = jsonMapper.createParser(json)) {
+      if (parser.nextToken() == JsonToken.START_ARRAY) {
+        while (parser.nextToken() != JsonToken.END_ARRAY) {
+          parser.skipChildren();
+          parser.finishToken();
+          total++;
+          int elementEnd = (int) parser.currentLocation().getCharOffset();
+          // One byte more, for the closing bracket.
+          if (elementEnd < warningsHeaderMaxBytes) {
+            end = elementEnd;
+            kept = total;
+          }
+        }
+      } else {
+        total = 1;
+      }
+    }
+    if (kept > 0) {
+      response.setHeader(WARNINGS_HEADER, json.substring(0, end) + "]");
+    }
+    response.setHeader(WARNINGS_OMITTED_HEADER, Integer.toString(total - kept));
+    log.warn(
+        "Left {} of {} warnings out of the {} header, which may hold {} bytes",
+        total - kept,
+        total,
+        WARNINGS_HEADER,
+        warningsHeaderMaxBytes);
   }
 }
