@@ -24,9 +24,8 @@ public class Tour {
           new Step(
               2,
               "Reading a Maybe in a template",
-              "The links on this page come from #maybe.orNull, bound once on a th:block, so a"
-                  + " link appears only where there is a step to go to. #maybe also reads a value"
-                  + " with a fallback:",
+              "#maybe reads a Maybe inside an expression. It answers the value or a fallback, and"
+                  + " says whether there is a value:",
               Maybe.just("maybe")),
           new Step(
               3,
@@ -48,6 +47,14 @@ public class Tour {
               Maybe.just("validated")),
           new Step(
               6,
+              "Rendering one branch of a value",
+              "hkj:just reads a Maybe once, binds what it holds, and renders its element only"
+                  + " when there is something to bind. The links below are written with it."
+                  + " hkj:right and hkj:left do the same for an Either. Each value here is offered"
+                  + " to two elements, and one of them renders:",
+              Maybe.just("branches")),
+          new Step(
+              7,
               "Asking for a step that is not there",
               "Ask for the step after the last one, below. The controller's Either is a Left,"
                   + " which the starter renders at 404, and htmx 4 swaps that in too.",

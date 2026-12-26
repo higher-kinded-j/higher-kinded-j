@@ -278,37 +278,28 @@ failure.
 
 ### Resource Management
 
-Acquire, use, release, regardless of success or failure:
+`withResource` opens a resource, uses it and closes it, whether the use succeeds or fails:
 
 <!-- verify -->
 ```java
-// The parameter is a File, not a java.nio.file.Path: that name is taken here by the
-// effect Path this very snippet calls.
 IOPath<ProcessResult> process(File file) {
-    return Path.io(() -> openReader(file))
-        .via(reader -> Path.io(() -> processContent(reader)))
-        .guarantee(() -> {
-            // Cleanup runs regardless of outcome
-            log.debug("Processing complete: {}", file);
-        });
+    return IOPath.withResource(() -> openReader(file), reader -> processContent(reader))
+        .guarantee(() -> log.debug("Processing complete: {}", file));
 }
 ```
 
-For true resource safety with acquisition and release:
+`guarantee` adds a step of your own that runs however the path ends. It closes nothing itself.
+
+A JDBC connection takes the same shape:
 
 <!-- verify -->
 ```java
 public IOPath<Result> withConnection(Function<Connection, Result> action) {
-    return Path.ioCallable(() -> dataSource.getConnection())
-        .via(conn -> Path.io(() -> action.apply(conn))
-            .guarantee(() -> {
-                try { conn.close(); }
-                catch (SQLException e) { log.warn("Close failed", e); }
-            }));
+    return IOPath.withResource(() -> dataSource.getConnection(), action);
 }
 ```
 
-`getConnection()` throws the checked `SQLException`, so it needs [`Path.ioCallable`](path_io.md#creation), which takes a `Callable`. `Path.io` takes a `Supplier`, which cannot throw one.
+`getConnection()` throws the checked `SQLException`. `withResource` takes a `Callable` to open the resource, so the call goes in as it is, and the path fails with the original exception. If `close()` throws after `action` has succeeded, the path fails too, as [When the release throws](path_io.md#when-the-release-throws) explains.
 
 ### Composing Effect Pipelines
 
@@ -533,8 +524,8 @@ Data runOrFallBack() {
 | `.delayFrom(RetryAfterHint::read)` | Wait as long as a failure that carries a `RetryAfterHint` asks, up to `maxDelay` |
 
 ~~~admonish tip title="See Also"
-See [Advanced Effect Topics](advanced_topics.md) for comprehensive coverage of
-resilience patterns including resource management with `bracket` and `guarantee`.
+See [Resource Management](path_io.md#resource-management) for `bracket` and `guarantee`,
+and [Resilience Patterns](../resilience/ch_intro.md) for retry, circuit breaker, bulkhead and saga.
 ~~~
 
 ---

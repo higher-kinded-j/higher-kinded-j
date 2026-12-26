@@ -13,6 +13,7 @@ import javax.lang.model.element.Element;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeKind;
+import javax.lang.model.type.TypeMirror;
 import javax.lang.model.util.Elements;
 import javax.lang.model.util.Types;
 import org.higherkindedj.spring.client.HkjHttpClient;
@@ -79,8 +80,9 @@ record Copying(String targetPackage, Elements elements, Types types, HiddenTypes
 
   /**
    * The annotation is not written, and changes nothing Spring sends: the processor reads it in
-   * place of copying it, or has no use for a copy, as for an {@code @Override}; or it is one Spring
-   * never reads that the package cannot write, kept for the compiler alone.
+   * place of copying it, or has no use for a copy, as for an {@code @Override}; or the package
+   * cannot write it and leaving it off changes no request, as it is kept for the compiler alone or
+   * is written on a type the client restates.
    */
   record LeaveOff() implements Decision {}
 
@@ -109,8 +111,15 @@ record Copying(String targetPackage, Elements elements, Types types, HiddenTypes
    * that it belongs to, as {@link HiddenTypes} says. No round shows what a copy has to be checked
    * against: the members, retention and target of an annotation type, or the supertypes of a class
    * a value names.
+   *
+   * @param written the top-level type a processor wrote
+   * @param name the hidden type, as javac names it
+   * @param annotation the annotation, as a refusal names it
+   * @param where how the annotation reaches the type, as {@link AnnotationSpecs.Missing} says it,
+   *     where it neither is the type nor names it in a value it sets
    */
-  record Hidden(TypeElement written, String name, String annotation) implements Decision {}
+  record Hidden(TypeElement written, String name, String annotation, Optional<String> where)
+      implements Decision {}
 
   /** The refusal of an annotation that is, or names, a type javac hides, if it is one. */
   private Optional<Hidden> hides(AnnotationMirror annotation) {
@@ -121,7 +130,28 @@ record Copying(String targetPackage, Elements elements, Types types, HiddenTypes
                 new Hidden(
                     found.written(),
                     found.type().asElement().toString(),
-                    "@" + annotation.getAnnotationType()));
+                    "@" + annotation.getAnnotationType(),
+                    Optional.empty()));
+  }
+
+  /**
+   * The refusal of an annotation Spring could read that the package cannot write, for {@code
+   * reason}: where that is a type it reaches through a default, a bound or a supertype, and javac
+   * hides the type, no dependency supplies it.
+   */
+  private Decision refusalOf(AnnotationMirror annotation, AnnotationSpecs.Refusable reason) {
+    return reason instanceof AnnotationSpecs.Missing(TypeMirror type, Optional<String> where)
+        ? hidden
+            .hiding(type)
+            .<Decision>map(
+                written ->
+                    new Hidden(
+                        written,
+                        ((DeclaredType) type).asElement().toString(),
+                        "@" + annotation.getAnnotationType(),
+                        where))
+            .orElseGet(() -> new Refuse(reason))
+        : new Refuse(reason);
   }
 
   /**
@@ -132,7 +162,9 @@ record Copying(String targetPackage, Elements elements, Types types, HiddenTypes
    * is copied; and one it cannot is refused where Spring could read it, and otherwise left off. The
    * reading stops at the first part it cannot write, in the order {@link
    * AnnotationSpecs#writabilityIn} reads them. Before any of that, one that is a type javac hides,
-   * or names one in a value it sets, is refused, whether source or a class file carries it.
+   * or names one in a value it sets, is refused, whether source or a class file carries it. One a
+   * class file carries that reaches such a type another way is decided in its turn: refused for it
+   * where Spring could read it, and left off on a type the client restates.
    *
    * <p>A type missing from the classpath, or another version of one, is the processor's to refuse
    * only where a class file names it. So is a {@code @Target} constant this JDK lacks, which javac
@@ -157,15 +189,16 @@ record Copying(String targetPackage, Elements elements, Types types, HiddenTypes
       // holds what it names, resolved or not.
       case AnnotationSpecs.Unresolved(String annotationType, String member, boolean takesClass) ->
           new Await("a value of @" + annotationType + "'s " + member, takesClass);
-      case AnnotationSpecs.Missing(String named, Optional<String> _) when fromSource ->
-          new Await(named, false);
+      case AnnotationSpecs.Missing missing when fromSource -> new Await(missing.named(), false);
       case AnnotationSpecs.Skewed(String type, String _) when fromSource -> new Await(type, false);
       // javac refuses this one itself where the source carries it, and no round brings a constant.
       case AnnotationSpecs.UnknownTargetKind _ when fromSource -> LEAVE_OFF;
       case AnnotationSpecs.Writability _ when readInPlace(annotation, place) -> LEAVE_OFF;
       case AnnotationSpecs.Writable(Set<Lint> warnings) -> new Copy(warnings);
+      // Of those on a type, Spring reads only jspecify's @Nullable, so no request changes.
+      case AnnotationSpecs.Refusable _ when place == AnnotationSpecs.Place.TYPE_USE -> LEAVE_OFF;
       case AnnotationSpecs.Refusable reason ->
-          seenBySpring(annotation, writer) ? new Refuse(reason) : LEAVE_OFF;
+          seenBySpring(annotation, writer) ? refusalOf(annotation, reason) : LEAVE_OFF;
     };
   }
 

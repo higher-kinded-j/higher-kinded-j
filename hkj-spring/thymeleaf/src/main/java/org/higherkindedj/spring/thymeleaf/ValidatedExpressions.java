@@ -19,9 +19,9 @@ import org.jspecify.annotations.Nullable;
  * </ul>
  * }</pre>
  *
- * <p>{@link #value} and {@link #error} answer a {@link Maybe}, so a template reads them with {@code
- * #maybe}. Where the error is a list, {@code th:each} walks it through {@code #maybe.orNull}, and
- * walks nothing for a valid value, since Thymeleaf iterates nothing for {@code null}.
+ * <p>{@link #value} and {@link #error} answer a {@link Maybe}, which {@code hkj:just} and {@code
+ * #maybe} read. Where the error is a list, {@code th:each} walks it through {@code #maybe.orNull},
+ * and walks nothing for a valid value, since Thymeleaf iterates nothing for {@code null}.
  *
  * <p>Thymeleaf evaluates expressions with SpEL under Spring, and SpEL has no lambda syntax, so a
  * template cannot pass a function to {@code map} or {@code fold}.

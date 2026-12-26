@@ -87,8 +87,7 @@ import org.jspecify.annotations.Nullable;
  */
 public final class IOPath<A> implements Effectful<IOPath<?>, A>, Deferred<A> {
 
-  private static final String NULL_RESULT =
-      "the IO returned null, and an IOPath always gives a value";
+  static final String NULL_RESULT = "the IO returned null, and an IOPath always gives a value";
 
   private final IO<A> value;
 

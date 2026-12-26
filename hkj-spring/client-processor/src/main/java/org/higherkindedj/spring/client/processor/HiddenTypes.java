@@ -39,9 +39,9 @@ import javax.lang.model.type.TypeMirror;
  * where it is generated: javac does not show whether such a type is generic, so one named raw is
  * not known to be, and the generated declarations do not suppress the {@code rawtypes} warning a
  * clean build suppresses there. A client nested in such a type is never met, as javac's annotation
- * scan passes over its members. And a type only a method inherited from a base read from a class
- * file names is decided in the client's first round, before any round has brought it, so the client
- * is refused there as naming a type the classpath lacks, as {@link Restating} decides.
+ * scan passes over its members. Before a round has brought it, a type only a base read from a class
+ * file names looks like one the classpath lacks, so the client waits for the last round before it
+ * is refused for one, as {@link Restating.Refuse} says.
  *
  * <p>A hidden type is told from a name javac could not find by the round that brought it: javac
  * hands each round the types it met as root elements, and one of those that reads as an error type

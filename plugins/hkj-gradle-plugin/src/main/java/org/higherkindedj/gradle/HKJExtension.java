@@ -16,6 +16,7 @@ import org.gradle.api.provider.Property;
  *     version = "0.3.7-SNAPSHOT"
  *     preview = false
  *     spring = false
+ *     testAssertions = false
  *     skills = false
  *     skillsDirs = listOf(".claude/skills")
  *     checks {
@@ -63,6 +64,17 @@ public abstract class HKJExtension {
    * @return the spring integration property
    */
   public abstract Property<Boolean> getSpring();
+
+  /**
+   * Whether to add hkj-test, the AssertJ assertions for HKJ types such as {@code assertThatEither},
+   * to {@code testImplementation}, at the same version as the library. Defaults to false: hkj-test
+   * brings AssertJ with it, which can change the AssertJ version a build already uses. Only the
+   * {@code test} source set gets it; a test suite the build adds, such as {@code integrationTest},
+   * does not.
+   *
+   * @return the test assertions property
+   */
+  public abstract Property<Boolean> getTestAssertions();
 
   /**
    * Whether to install the HKJ skills into each folder {@link #getSkillsDirs()} names, at the root

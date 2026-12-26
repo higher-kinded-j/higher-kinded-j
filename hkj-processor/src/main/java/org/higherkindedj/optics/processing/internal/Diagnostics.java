@@ -5,14 +5,18 @@ package org.higherkindedj.optics.processing.internal;
 import java.util.List;
 import java.util.Objects;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.annotation.processing.Messager;
+import javax.annotation.processing.ProcessingEnvironment;
 import javax.lang.model.SourceVersion;
 import javax.lang.model.element.AnnotationMirror;
 import javax.lang.model.element.AnnotationValue;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ElementKind;
+import javax.lang.model.element.ExecutableElement;
+import javax.lang.model.element.TypeElement;
 import javax.lang.model.util.Elements;
 import javax.tools.Diagnostic;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
@@ -149,6 +153,39 @@ public final class Diagnostics {
     Objects.requireNonNull(declaration, "declaration must not be null");
     Objects.requireNonNull(id, "id must not be null");
     return !suppressed(declaration, id) && !ProcessorUtils.readFromClassFile(elements, declaration);
+  }
+
+  /**
+   * Whether a processor may report a suppressible warning about a member of a type it is generating
+   * for, one the type declares or one it inherits. {@link #mayWarn(Elements, Element, String)} is
+   * to say so of the type, and nothing is to suppress the warning at the member, whose enclosing
+   * declarations are another type's where it is inherited.
+   *
+   * <p>A supertype of this source set that Gradle's incremental build did not recompile has lost
+   * any {@code @SuppressWarnings} it was written with. Its members draw no warning, as one the
+   * author suppressed there would come back with each such build. So a type that begins to inherit
+   * the member in one draws its warning in the next build that compiles the supertype too. A
+   * dependency's supertype has lost the annotation as well, but this project compiles it in no
+   * build, so its members draw the warning, which the type can suppress.
+   *
+   * @param env the processing environment; must not be null
+   * @param type the type the processor is generating for; must not be null
+   * @param member the member the warning is about; must not be null
+   * @param id the warning's suppression id; must not be null
+   * @return whether the warning may be reported
+   * @since 0.7.0
+   */
+  public static boolean mayWarn(
+      ProcessingEnvironment env, TypeElement type, ExecutableElement member, String id) {
+    Objects.requireNonNull(env, "env must not be null");
+    Objects.requireNonNull(member, "member must not be null");
+    Elements elements = env.getElementUtils();
+    // A method's enclosing element is the class or interface declaring it.
+    TypeElement declaring = (TypeElement) member.getEnclosingElement();
+    return mayWarn(elements, type, id)
+        && !suppressed(member, id)
+        && (ProcessorUtils.compiledFromSource(elements, declaring)
+            || !ProcessorUtils.ofThisSourceSet(env, declaring));
   }
 
   /**
@@ -380,6 +417,43 @@ public final class Diagnostics {
             + conjunction
             + " "
             + names.getLast();
+  }
+
+  /**
+   * What a message calls each of several things: a short name, or the full one for all where two of
+   * them share a short one. Each name is given once.
+   *
+   * @param named the things to name, in order; must not be null
+   * @param briefly the short name; must not be null
+   * @param inFull the name no two different things share; must not be null
+   * @return the names, in order (non-null)
+   * @param <T> what is named
+   * @since 0.7.0
+   */
+  public static <T> List<String> tellApart(
+      List<T> named, Function<? super T, String> briefly, Function<? super T, String> inFull) {
+    Objects.requireNonNull(named, "named must not be null");
+    Objects.requireNonNull(briefly, "briefly must not be null");
+    Objects.requireNonNull(inFull, "inFull must not be null");
+    List<String> brief = named.stream().map(briefly).distinct().toList();
+    List<String> full = named.stream().map(inFull).distinct().toList();
+    return brief.size() == full.size() ? brief : full;
+  }
+
+  /**
+   * Types in quotes, listed as a sentence does and told apart as {@link #tellApart} says.
+   *
+   * @param types the types to name, in order; must not be null or empty
+   * @return their names as one phrase (non-null)
+   * @since 0.7.0
+   */
+  public static String joinTypes(List<TypeElement> types) {
+    return joinNames(
+        tellApart(
+            types,
+            type -> "'" + type.getSimpleName() + "'",
+            type -> "'" + type.getQualifiedName() + "'"),
+        "and");
   }
 
   /**

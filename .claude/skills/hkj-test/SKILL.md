@@ -17,6 +17,17 @@ You are helping a developer write tests against Higher-Kinded-J types. The `hkj-
 
 ## Adding the Dependency
 
+With the HKJ Gradle plugin, one setting adds it on `testImplementation` at the plugin's version:
+
+```kotlin
+// build.gradle.kts
+hkj {
+    testAssertions = true
+}
+```
+
+Without the plugin, or with Maven, add it by hand:
+
 ```kotlin
 // build.gradle.kts
 dependencies {

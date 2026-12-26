@@ -243,24 +243,21 @@ public final class ProductionGatewayInterpreter
     extends PaymentGatewayOpInterpreter<IOKind.Witness> {
 
   @Override
-  protected <A> Kind<IOKind.Witness, A> handleAuthorise(PaymentGatewayOp.Authorise<A> op) {
-    return IOKindHelper.IO_OP.widen(
-        IO.delay(() -> op.k().apply(
-            new AuthorisationToken("auth-" + System.nanoTime(), op.amount()))));
+  protected <A> IO<A> handleAuthorise(PaymentGatewayOp.Authorise<A> op) {
+    return IO.delay(() -> op.k().apply(
+        new AuthorisationToken("auth-" + System.nanoTime(), op.amount())));
   }
 
   @Override
-  protected <A> Kind<IOKind.Witness, A> handleCharge(PaymentGatewayOp.Charge<A> op) {
-    return IOKindHelper.IO_OP.widen(
-        IO.delay(() -> op.k().apply(
-            ChargeResult.success(TransactionId.generate(), op.amount()))));
+  protected <A> IO<A> handleCharge(PaymentGatewayOp.Charge<A> op) {
+    return IO.delay(() -> op.k().apply(
+        ChargeResult.success(TransactionId.generate(), op.amount())));
   }
 
   @Override
-  protected <A> Kind<IOKind.Witness, A> handleRefund(PaymentGatewayOp.Refund<A> op) {
-    return IOKindHelper.IO_OP.widen(
-        IO.delay(() -> op.k().apply(
-            ChargeResult.success(op.transactionId(), op.amount()))));
+  protected <A> IO<A> handleRefund(PaymentGatewayOp.Refund<A> op) {
+    return IO.delay(() -> op.k().apply(
+        ChargeResult.success(op.transactionId(), op.amount())));
   }
 }
 ```
@@ -284,7 +281,8 @@ PaymentResult result = io.unsafeRunSync();
 
 ## Testing Without Mocks
 
-Test interpreters target the `Id` monad for pure, synchronous execution without mock frameworks:
+Test interpreters target the `Id` monad for pure, synchronous execution without mock frameworks.
+`TestBoundary` runs the program with them and gives the plain result:
 
 <!-- verify -->
 ```java
@@ -297,9 +295,7 @@ void processPayment_highRisk_declines() {
 
     var interpreter = Interpreters.combine(gateway, fraud, ledger, notification);
 
-    PaymentResult result = IdKindHelper.ID.<PaymentResult>narrow(
-        PaymentEffectsWiring.interpret(program, interpreter, Instances.monad(id())))
-        .value();
+    PaymentResult result = TestBoundary.of(interpreter).run(program);
 
     assertThat(result.isDeclined()).isTrue();
     assertThat(gateway.calls()).isEmpty();

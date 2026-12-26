@@ -3,6 +3,9 @@
 // The page runs a service call and a pooled connection through the IOPath operations. The pool
 // shows bracket with a custom release. Opening a file shows a checked acquire with withResource.
 //
+// The JDBC stand-ins declare SQLException, so the nested-resource snippets compile with the same
+// checked exceptions as JDBC.
+//
 // java.nio.file.Path is deliberately not imported: it would collide with the effect Path the
 // whole page is about.
 //
@@ -10,10 +13,16 @@
 // src/test/resources/fixtures so an "unused import" cleanup cannot break fixtures
 // (see build.gradle.kts).
 
+import java.io.BufferedReader;
+import java.io.ByteArrayInputStream;
+import java.io.File;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.StringReader;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Paths;
+import java.sql.SQLException;
 import java.time.Duration;
 import java.util.List;
 import java.util.stream.Collectors;
@@ -48,6 +57,36 @@ final class Connection {
   }
 }
 
+record Row(String value) {}
+
+final class JdbcResultSet implements AutoCloseable {
+  Row next() throws SQLException {
+    return new Row("row");
+  }
+
+  public void close() throws SQLException {}
+}
+
+final class JdbcStatement implements AutoCloseable {
+  JdbcResultSet executeQuery() throws SQLException {
+    return new JdbcResultSet();
+  }
+
+  public void close() throws SQLException {}
+}
+
+final class JdbcConnection implements AutoCloseable {
+  JdbcStatement prepareStatement(String sql) throws SQLException {
+    return new JdbcStatement();
+  }
+
+  Result execute(String query) {
+    return new Result(query);
+  }
+
+  public void close() throws SQLException {}
+}
+
 final class ConnectionPool {
 
   Connection borrow() {
@@ -62,6 +101,8 @@ class Fixture {
   static final String url = "https://example.test/api";
 
   static final String sql = "select 1";
+  static final String query = "select 1";
+  static final File path = new File("data.txt");
 
   static final ConnectionPool pool = new ConnectionPool();
 
@@ -127,5 +168,35 @@ class Fixture {
 
   static String callFlakyService() {
     return "flaky";
+  }
+
+  // ---- resource helpers ----------------------------------------------------------------------
+
+  static BufferedReader openReader(File file) {
+    return new BufferedReader(new StringReader(""));
+  }
+
+  static InputStream openStream(String name) {
+    return new ByteArrayInputStream(new byte[0]);
+  }
+
+  static void closeQuietly(AutoCloseable closeable) {
+    try {
+      closeable.close();
+    } catch (Exception e) {
+      // Nothing useful to do while unwinding.
+    }
+  }
+
+  static Config parseConfig(InputStream stream) {
+    return new Config("parsed");
+  }
+
+  static JdbcConnection acquireConnection() throws SQLException {
+    return new JdbcConnection();
+  }
+
+  static List<Row> processResults(JdbcResultSet resultSet) throws SQLException {
+    return List.of(resultSet.next());
   }
 }

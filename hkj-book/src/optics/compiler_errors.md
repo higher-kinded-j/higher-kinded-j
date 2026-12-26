@@ -62,9 +62,10 @@ Rows below and headings on the page say which, wherever it is not an error.
 | [`which has no optics to import`](#importoptics-literal-names-no-type) | The class list holds a primitive, an array or `void` |
 | [`cannot be imported in this compilation`, `cannot be read in this compilation`](#importoptics-cannot-in-this-compilation) | An incremental build hides the importer, or a type it reads, which another processor writes |
 | [`and also lists classes to import`](#importoptics-spec-lists-classes) | A spec interface carries a class list it does not read |
-| [`extends OpticsSpec only through`](#importoptics-indirect-spec) | A spec reaches `OpticsSpec<S>` through another interface |
 | [`implements OpticsSpec but is not an interface`](#importoptics-spec-not-an-interface) | A class is written as a spec |
-| [`inherits the optic method`](#importoptics-inherited-optic) | A spec's optic method is declared on another interface |
+| [`inherits the optic method`](#importoptics-inherited-optic) | An optic a spec inherits does not suit it |
+| [`extends '...' raw`](#importoptics-raw-mixin) | A generic interface is extended without type arguments |
+| [`a type this compilation cannot find`](#importoptics-mixin-names-a-missing-type) | A dependency's interface names a missing type |
 | [`carries no copy strategy annotation`](#importoptics-lens-method-x-carries-no-copy-strategy-annotation) | A spec `Lens` method names none of the four copy strategies |
 | [`is a default method`](#xopticsspecfoo-is-a-default-method) | A spec interface method has a body |
 | [`which is a type variable`](#xopticsspec-declares-opticsspecs-which-is-a-type-variable) | `OpticsSpec<S>` names a type parameter rather than a type |
@@ -1081,7 +1082,7 @@ class CountImports {}
 
 ### "@ImportOptics: '...' extends OpticsSpec<...> and also lists classes to import" {#importoptics-spec-lists-classes}
 
-A spec interface also carries a class list. A spec generates the optics its own methods declare, for the type its `OpticsSpec<S>` names, and does not read a class list.
+A spec interface also carries a class list. A spec generates the optics it declares and inherits, for the type its `OpticsSpec<S>` names, and does not read a class list. An interface is a spec whether it extends `OpticsSpec<S>` itself or through another interface.
 
 **Fix.** Move the class list to a `package-info.java` or to another class or interface, or remove it.
 
@@ -1108,26 +1109,6 @@ interface SessionOpticsSpec extends OpticsSpec<Session> {
 ```
 ~~~
 
-### "@ImportOptics: '...' extends OpticsSpec only through '...'" {#importoptics-indirect-spec}
-
-An interface that lists no classes reaches `OpticsSpec<S>` through another interface rather than declaring it itself. Reading a spec that way is not supported yet.
-
-**Fix.** Declare `OpticsSpec<S>` on the spec itself. Where the interface in between names the source type, the message gives the clause to add beside it, `extends OpticsSpec<Session>, SessionBase`. Where it does not, because it is raw or passes on a type parameter, name the source type in its place: `extends OpticsSpec<Session>`.
-
-An interface that lists classes, and does not declare `OpticsSpec<S>` itself, imports them instead, whatever it extends.
-
-~~~admonish example title="A declaration that produces it" collapsible=true
-<!-- verify:rejects "extends OpticsSpec only through" -->
-```java
-final class Session {}
-
-interface SessionBase extends OpticsSpec<Session> {}
-
-@ImportOptics
-interface SessionOpticsSpec extends SessionBase {}
-```
-~~~
-
 ### "@ImportOptics: '...' implements OpticsSpec but is not an interface" {#importoptics-spec-not-an-interface}
 
 A class that lists no classes reaches `OpticsSpec<S>`, directly, through an interface or through a superclass. A spec is an interface: its abstract methods are the optics to generate, and the generated class stands in for it rather than extending it.
@@ -1146,38 +1127,75 @@ abstract class SessionOpticsSpec implements OpticsSpec<Session> {}
 
 ### "@ImportOptics: '...' inherits the optic method '...' from '...'" {#importoptics-inherited-optic}
 
-A spec interface inherits a method that returns an optic, abstract or `default`, from another interface. A spec generates optics from the methods it declares itself, and reading them from another interface is not supported yet, so the generated class would be missing that optic.
+An optic a spec inherits from an interface it extends cannot be generated for this spec.
 
-**Fix.** Declare the method on the spec itself, annotated as it is on the interface it comes from. The message writes the signature for the spec's own source type, `Lens<Order, UUID> id()` for a mix-in's `Lens<S, UUID> id()`; reached through a raw clause, it asks for the type arguments instead. For a `default` method, redeclare it on the spec as an abstract method with its copy strategy or hint annotation, which replaces the inherited one. Or move the default out of the mix-in into a static method that calls the generated statics. A method the spec redeclares is its own, and the one it inherits is no longer read.
+**Fix.** Read on in the message, which says what is wrong, and take the fix from this table:
 
-~~~admonish note title="Why" collapsible=true
-Leaving the method out would be quieter and worse: code calling it would fail with `cannot find symbol`, and a `@ThroughField` traversal composing through an inherited lens would fail inside the generated file. A spec extending another `@ImportOptics` spec draws it too, since its own generated class would lack the other's optics. An inherited method that returns something other than an optic, such as `int count()`, is not a declaration of an optic and leaves the spec as it is. So does one taking arguments or declaring type parameters of its own, which a spec could not declare as an optic either.
-~~~
+| The message goes on | What it means | Fix |
+|---|---|---|
+| The message of another entry on this page, such as [`@Wither: 'Session' has no method 'withId'`](#wither--has-no-method--for-the-generated-lens-to-call) | The optic's annotation does not suit this source type | As that entry says, or declare the optic on the spec with the strategy this type needs. Where the focus type is what differs, give the interface a type parameter for it too: `Identified<S, A>` |
+| `where it is a default method` | The optic has a body, which annotation processing cannot read | Declare it on the spec as an abstract method, with its annotation. Or make the default a `static` method that calls the generated statics |
+| `which declare it differently` | Two interfaces declare the optic with different types or annotations, and neither extends the other | Declare it on the spec, annotated as it should be generated. Rename one of the two where the message says no one method returns both types |
+| `which is no optic though it carries @Wither` | The method returns something else, or has parameters or type parameters of its own, though a strategy or hint annotation is on it | Return an optic from it and remove its parameters and type parameters. Or remove the annotation, where it is not meant as an optic |
+| `which returns a raw 'Lens'` | The optic names no source or focus type | Write both type arguments, as `Lens<S, Long>` |
+| `for 'Customer', not for its source type 'Session'` | The optic is for another type, which an `extends` clause or the interface itself names | Name the spec's source type in the clauses the message quotes, as `Identified<Session>`. Give an interface that fixes the type a type parameter for it |
+
+The processor reports each of these at the spec, since the interface may serve other specs, or come from a dependency. An optic the spec declares itself replaces the one it inherits, which is then no longer read.
+
+The [`dropped-result`](#viacopyandset-dropped-result) and [`shorter-constructor`](#viaconstructor-shorter-constructor) warnings arrive this way too. `@SuppressWarnings` keeps one quiet on the inherited method, on the interface declaring it, or on the spec for that spec alone. An interface read from a dependency's class file has lost its `@SuppressWarnings`, so put one on the spec.
 
 ~~~admonish example title="A declaration that produces it" collapsible=true
 <!-- verify:rejects "inherits the optic method" -->
 ```java
-final class Session {
+record Session(long id) {}
 
-    public String user() {
-        return "";
-    }
+interface Identified<S> {
 
-    public Session withUser(String user) {
-        return this;
-    }
-}
-
-interface UserOptics {
-
-    @Wither(value = "withUser", getter = "user")
-    Lens<Session, String> user();
+    @Wither("withId")
+    Lens<S, Long> id();
 }
 
 @ImportOptics
-interface SessionOpticsSpec extends OpticsSpec<Session>, UserOptics {}
+interface SessionOpticsSpec extends OpticsSpec<Session>, Identified<Session> {}
 ```
 ~~~
+
+### "@ImportOptics: '...' extends '...' raw" or "'...' inherits from '...', which extends '...' raw" {#importoptics-raw-mixin}
+
+A spec reaches `OpticsSpec<S>`, or an optic it inherits, through an `extends` clause that leaves out the type arguments. Java erases every member read through such a clause, so a `Lens<S, Long>` arrives as a bare `Lens` with no source or focus type. The message names the clause, as `'SessionOpticsSpec' extends 'Identified' raw` does.
+
+**Fix.** Name the type arguments where the message says the clause is, as `extends Identified<Session>`. A raw clause that brings in no optic, such as a raw `Comparable`, is left alone.
+
+~~~admonish example title="A declaration that produces it" collapsible=true
+<!-- verify:rejects "extends 'Identified' raw" -->
+```java
+record Session(long id) {
+
+    Session withId(long id) {
+        return new Session(id);
+    }
+}
+
+interface Identified<S> {
+
+    @Wither("withId")
+    Lens<S, Long> id();
+}
+
+@ImportOptics
+interface SessionOpticsSpec extends OpticsSpec<Session>, Identified {}
+```
+~~~
+
+### "@ImportOptics: '...' extends '...', which names '...', a type this compilation cannot find" {#importoptics-mixin-names-a-missing-type}
+
+A spec inherits from a dependency's interface, which names a type that is not on the compile classpath. The name is in an optic the spec inherits, or in that optic's annotation, where javac reports nothing for it. It may also be among the type arguments of an `extends` clause, where javac can report `cannot access` as well. Where the interface extends the missing type itself, javac says `cannot access` in place of this message.
+
+```
+error: @ImportOptics: 'SessionOpticsSpec' extends 'Identified', which names 'com.example.ids.SessionId', a type this compilation cannot find. A spec has the optics of each interface it extends, and 'Identified' is read from a class file, so the types it names have to be on the compile classpath too. Add the dependency that has 'com.example.ids.SessionId' to the compile classpath, or leave 'Identified' off 'SessionOpticsSpec'.
+```
+
+**Fix.** Add the dependency that holds the type to the compile classpath, or take the interface off the spec.
 
 ### "@ImportOptics: Lens method 'x' carries no copy strategy annotation"
 
@@ -1231,9 +1249,9 @@ interface SessionOpticsSpec extends OpticsSpec<Session> {
 
 ### "'XOpticsSpec' declares `OpticsSpec<S>`, which is a type variable"
 
-The spec interface is generic, and its own type parameter is the source type: `interface SessionOpticsSpec<S extends Session> extends OpticsSpec<S>`.
+The spec interface is generic, and its own type parameter is the source type: `interface SessionOpticsSpec<S extends Session> extends OpticsSpec<S>`. Where the spec reaches `OpticsSpec` through another interface, the message says `inherits` in place of `declares`.
 
-**Fix.** Name the type the optics are for as the type argument, with its own type arguments where it has any: `OpticsSpec<Session>`. Where the bound names a single type that is not raw, the message suggests it for you.
+**Fix.** Name the type the optics are for as the type argument, with its own type arguments where it has any: `OpticsSpec<Session>`. Where the spec declares `OpticsSpec` itself and the bound names a single type that is not raw, the message suggests that type. Where the spec inherits it, the message quotes the `extends` clauses to change instead.
 A source type that is itself generic is supported, and the spec names its own type parameters: `interface BoxOpticsSpec<U> extends OpticsSpec<Box<U>>` generates `static <U> Lens<Box<U>, U> value()`. See [Spec Interfaces](optics_spec_interfaces.md#generic-spec-interfaces) for which parameters a generated method declares. It is only a bare type variable, standing for the whole source type, that has no source to read.
 
 ~~~admonish note title="Why" collapsible=true
@@ -1256,9 +1274,9 @@ interface SessionOpticsSpec<S extends Session> extends OpticsSpec<S> {
 
 ### "'XOpticsSpec' declares `OpticsSpec<Box>`, which names the raw type 'Box'"
 
-The source type names a generic type without its arguments.
+The source type names a generic type without its arguments. Where the spec reaches `OpticsSpec` through another interface, the message says `inherits` in place of `declares`, and quotes the clauses the source type comes from.
 
-**Fix.** Name the raw type's arguments in the `OpticsSpec` clause: `OpticsSpec<Box<String>>`, `OpticsSpec<Outer<String>.Holder>`, `OpticsSpec<Box<List<String>>>`. A spec whose optics should stay generic declares its own type parameters and passes them on, `interface BoxOpticsSpec<U> extends OpticsSpec<Box<U>>`. See [Spec Interfaces](optics_spec_interfaces.md#generic-spec-interfaces).
+**Fix.** Name the raw type's arguments in the `OpticsSpec` clause, or in the quoted one that names it raw: `OpticsSpec<Box<String>>`, `OpticsSpec<Outer<String>.Holder>`, `OpticsSpec<Box<List<String>>>`. A spec whose optics should stay generic declares its own type parameters and passes them on, `interface BoxOpticsSpec<U> extends OpticsSpec<Box<U>>`. See [Spec Interfaces](optics_spec_interfaces.md#generic-spec-interfaces).
 
 ~~~admonish note title="Why" collapsible=true
 Every generated optic repeats the source type verbatim, so the generated file, which you cannot edit, would carry a `[rawtypes]` warning that the `@SuppressWarnings` on your own spec does not cover, and a `@ViaConstructor` rebuild read under a raw type erases its parameters into an `[unchecked]` call besides. Three shapes draw the error: the source type itself written bare (`OpticsSpec<Box>` for a `Box<X>`), a member type behind a generic outer written bare (`OpticsSpec<Outer.Holder>`, raw by JLS 4.8 even though `Holder` declares nothing of its own), and a raw type argument (`OpticsSpec<Box<List>>`). Raw is not the same as bare: a non-generic source type, or a static nested type of a generic outer, has no arguments to supply and is accepted as written. A record component is different, and the optics generated for one carry that suppression for you: a component is the declared shape of your data, while an `OpticsSpec` clause is a signature written for the generator, where the type arguments are yours to supply. The focus type a spec method declares is the same kind of thing as a component, and its optic method carries the suppression too.
@@ -1361,7 +1379,7 @@ interface ShelfOpticsSpec extends OpticsSpec<Shelf> {
 
 ### "@ThroughField: '...' composes through a lens named 'items', which the spec does not declare"
 
-A `@ThroughField` traversal is generated as the spec's own lens for the field composed with the container traversal, `Spec.items().andThen(...)`. The spec has to declare that `Lens<S, F> items()` alongside it, with its copy strategy, and this one does not. Without the lens the generated file could only fail with `cannot find symbol`, so the processor refuses the declaration instead.
+A `@ThroughField` traversal is generated as the spec's own lens for the field composed with the container traversal, `Spec.items().andThen(...)`. The spec has to declare that `Lens<S, F> items()` with its copy strategy, or inherit it, and this one does neither. Without the lens the generated file could only fail with `cannot find symbol`, so the processor refuses the declaration instead.
 
 **Fix.** Declare the lens method for the field on the spec, or use `@TraverseWith` to name a traversal over the source type that stands on its own.
 
@@ -1725,7 +1743,7 @@ interface SlotOpticsSpec extends OpticsSpec<Slot<?>> {
 
 The setter is spelt as a wither, `withTitle`, and may return the source type, but not every method of that name the new value can be passed to returns it. One returns a supertype, a raw type, `void`, or a type that holds the source type, such as an `Optional`. So the lens calls it for its effect and hands back the copy. A wither leaves the copy as it was, and then `set` changes nothing.
 
-**Fix.** Name a setter that sets the copy, or rebuild the source type with `@ViaBuilder` or `@ViaConstructor`. Where `@Wither` would rebuild through the method the focus binds, the warning offers it in place of naming another setter. Where the method does set the copy it is called on, as a fluent `withTitle` returning its base type does, annotate the lens method `@SuppressWarnings("dropped-result")`, or the spec interface to cover each lens it declares.
+**Fix.** Name a setter that sets the copy, or rebuild the source type with `@ViaBuilder` or `@ViaConstructor`. Where `@Wither` would rebuild through the method the focus binds, the warning offers it in place of naming another setter. Where the method does set the copy it is called on, as a fluent `withTitle` returning its base type does, annotate the lens method `@SuppressWarnings("dropped-result")`. On the spec interface, the annotation covers each lens it declares or inherits.
 
 ~~~admonish note title="Why" collapsible=true
 A setter spelt as a wither is taken at its word, and the lens hands back what it returns. That needs the result to be the source type whichever method of that name the call binds, so every method the new value can be passed to counts. A call that binds one returning no source type drops nothing, and does not warn. So a `void withTitle(Object)` beside a `withTitle(String)` that returns the source type warns, though a `String` binds the second. So does a retag whose type the call infers from its argument, such as `<U> Memo<U> withId(U)`. A `set` method is never taken at its word, since one that returns the source type may hand back the value it replaced, so it never warns.
@@ -2409,7 +2427,7 @@ interface SumOpticsSpec extends OpticsSpec<Sum> {
 
 A written order rebuilds through the constructor its call binds, even one that takes fewer values than the source holds. Beside `Fee(long amount, String currency)`, `{"amount"}` binds `Fee(long amount)`, and every set then hands back a `Fee` in that constructor's default currency. The warning names every value a longer constructor takes that the order passes nothing for, from each longer constructor; for a record, every component.
 
-**Fix.** Pass it: where a constructor's names give an order that passes it, the warning offers that order, ready to paste, `@ViaConstructor(parameterOrder = {"amount", "currency"})`. A shorter constructor can work the value out on purpose: a `Rect(int w, int h)` works out the `area` a `Rect(int w, int h, int area)` record holds. Then annotate the lens method `@SuppressWarnings("shorter-constructor")`, or the spec interface to cover each lens it declares. Where no one constructor takes all the values, as `Knot(int x, int y)` and `Knot(int x, long z)` take one each, no order passes them all, and the warning says so rather than offer one.
+**Fix.** Pass it: where a constructor's names give an order that passes it, the warning offers that order, ready to paste, `@ViaConstructor(parameterOrder = {"amount", "currency"})`. A shorter constructor can work the value out on purpose: a `Rect(int w, int h)` works out the `area` a `Rect(int w, int h, int area)` record holds. Then annotate the lens method `@SuppressWarnings("shorter-constructor")`, or the spec interface to cover each lens it declares or inherits. Where no one constructor takes all the values, as `Knot(int x, int y)` and `Knot(int x, long z)` take one each, no order passes them all, and the warning says so rather than offer one.
 
 ~~~admonish note title="Why" collapsible=true
 After every set, a value the order leaves out reads what the shorter constructor gives it, not what the source held. Setting `amount` to 9 on a `Fee(100, "EUR")` gives a `Fee(9, "GBP")`, so setting a value the lens has just read changes the source, which a lens may not do. A variable-arity constructor passed nothing for its array is shorter in the same way: `{"label"}` for `Sticker(String label, String... parts)` leaves `parts` empty.
@@ -2583,7 +2601,7 @@ interface PaymentOpticsSpec extends OpticsSpec<Payment> {
 
 ### "@ImportOptics: the optics of 'X' cannot be imported in this compilation", "the spec 'Y' cannot be read" or "the importer 'Z' cannot be read" {#importoptics-cannot-in-this-compilation}
 
-The importer, or a type it reads, is one another annotation processor writes, and a class file this build read names it, so javac shows the processors only part of it. Only an incremental build, such as Gradle's, compiles beside class files that way. `cannot be imported` names a listed class that is not a record, or a record whose components name a type parameter. `the spec '…' cannot be read` names a spec whose source type or `@InstanceOf` target is such a type, or has such a supertype and is read through it, and `the importer '…' cannot be read` an interface carrying `@ImportOptics` that is one.
+The importer, or a type it reads, is one another annotation processor writes, and a class file this build read names it, so javac shows the processors only part of it. Only an incremental build, such as Gradle's, compiles beside class files that way. `cannot be imported` names a listed class that is not a record, or a record whose components name a type parameter. `the spec '…' cannot be read` names a spec that extends such a type, whose source type or `@InstanceOf` target is one, or that reads one of those through such a supertype. `the importer '…' cannot be read` names an interface carrying `@ImportOptics` that is one.
 
 ```
 error: @ImportOptics: the spec 'com.example.LaterLineOpticsSpec' cannot be read in this compilation. javac shows annotation processors none of the methods or constructors of its source type 'com.example.LaterLine'. A class file this compilation read, such as one Gradle did not recompile, names it, and another processor writes it. javac looked the name up as the file was written, found nothing, and keeps that answer for every processor until the compilation ends. Build from clean, which compiles every type from source; each incremental build after a change refuses the spec again. To build incrementally, declare 'LaterLine' in source rather than have a processor write it.
@@ -2592,7 +2610,7 @@ error: @ImportOptics: the spec 'com.example.LaterLineOpticsSpec' cannot be read 
 **Fix.** Build from clean, which compiles every type from source. To build incrementally instead, declare in source the type the message's last sentence names. Or have the processor that writes it run in a source set of its own, so this build reads it from the classpath. Where that type, or one nested in it, carries an HKJ annotation, run `hkj-processor` there too. [Incremental compilation](../tooling/manual_setup.md#incremental-compilation) lists what each processor does in that build.
 
 ~~~admonish note title="Why" collapsible=true
-javac shows annotation processors such a type's name, kind, modifiers, annotations, permitted subtypes and record components, and none of its type parameters, supertypes or other members. A listed record is imported from its components, as a clean build imports it, raw where a type parameter no component names leaves no trace. A sealed interface, an enum or a class with withers is read from what javac hides. So is a spec, from its source type's methods or constructors and its `@InstanceOf` targets' supertypes, and an interface that may be one, from the `OpticsSpec` it extends. A spec whose source type only extends such a type is refused where it reads an inherited member, and generated where it reads none. A class is read as from source, whatever it lists. An importer that is such a type has no position, so the message may have no file or line, and names it in full.
+javac shows annotation processors such a type's name, kind, modifiers, annotations, permitted subtypes and record components, and none of its type parameters, supertypes or other members. A listed record is imported from its components, as a clean build imports it, raw where a type parameter no component names leaves no trace. A sealed interface, an enum or a class with withers is read from what javac hides. So is a spec, from its source type's methods or constructors, its `@InstanceOf` targets' supertypes, and the methods and supertypes of the interfaces it extends. An interface that may be a spec is read from the `OpticsSpec` it extends. A spec whose source type only extends such a type is refused where it reads an inherited member, and generated where it reads none. A class is read as from source, whatever it lists. An importer that is such a type has no position, so the message may have no file or line, and names it in full.
 ~~~
 
 ---

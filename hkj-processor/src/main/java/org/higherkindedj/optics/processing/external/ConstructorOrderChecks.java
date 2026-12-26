@@ -13,6 +13,7 @@ import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import javax.annotation.processing.Messager;
+import javax.annotation.processing.ProcessingEnvironment;
 import javax.lang.model.element.ElementKind;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.RecordComponentElement;
@@ -59,6 +60,7 @@ final class ConstructorOrderChecks {
    * One lens's rebuild through a constructor: what each check of its order reads.
    *
    * @param method the annotated lens method, named after its getter
+   * @param spec the spec the lens is generated for, which declares the method or inherits it
    * @param source the source type {@code S}, as the spec names it
    * @param focus the lens's focus
    * @param members the methods of {@code S} the generated class can call
@@ -69,6 +71,7 @@ final class ConstructorOrderChecks {
    */
   record Rebuild(
       ExecutableElement method,
+      TypeElement spec,
       DeclaredType source,
       TypeMirror focus,
       List<ExecutableElement> members,
@@ -83,7 +86,8 @@ final class ConstructorOrderChecks {
 
     /** The same rebuild with another focus, as a fix that names one would make it. */
     Rebuild withFocus(TypeMirror another) {
-      return new Rebuild(method, source, another, members, constructors, targetPackage, unboxing);
+      return new Rebuild(
+          method, spec, source, another, members, constructors, targetPackage, unboxing);
     }
 
     /** The lens method's own name, which an order writes where the new value goes. */
@@ -114,6 +118,7 @@ final class ConstructorOrderChecks {
    */
   private record LeftOut(List<ExecutableElement> constructors, List<String> accessors) {}
 
+  private final ProcessingEnvironment env;
   private final Types typeUtils;
   private final Elements elementUtils;
   private final Messager messager;
@@ -121,13 +126,13 @@ final class ConstructorOrderChecks {
   /**
    * Creates the checks over a round's utilities.
    *
-   * @param typeUtils the round's type utilities; must not be null
-   * @param elementUtils the round's element utilities; must not be null
-   * @param messager where refusals are reported; must not be null
+   * @param env the round's processing environment; must not be null
+   * @param messager where refusals are reported, in place of the environment's; must not be null
    */
-  ConstructorOrderChecks(Types typeUtils, Elements elementUtils, Messager messager) {
-    this.typeUtils = typeUtils;
-    this.elementUtils = elementUtils;
+  ConstructorOrderChecks(ProcessingEnvironment env, Messager messager) {
+    this.env = env;
+    this.typeUtils = env.getTypeUtils();
+    this.elementUtils = env.getElementUtils();
     this.messager = messager;
   }
 
@@ -347,12 +352,13 @@ final class ConstructorOrderChecks {
    * constructor takes: rebuilt through the shorter one, that value comes back after every set as
    * the shorter one gives it. A constructor may derive it on purpose, as a record's convenience
    * constructor computes a component from the others, so {@code @SuppressWarnings} with {@link
-   * #SHORTER_CONSTRUCTOR} on the lens method, or a declaration enclosing it, keeps it quiet.
+   * #SHORTER_CONSTRUCTOR} on the lens method, a declaration enclosing it, or the spec that inherits
+   * it, keeps it quiet.
    */
   private void warnOfValuesLeftOut(Rebuild rebuild, List<String> order) {
     Optional<LeftOut> leftOut = leftOut(rebuild, order);
     if (leftOut.isEmpty()
-        || !Diagnostics.mayWarn(elementUtils, rebuild.method(), SHORTER_CONSTRUCTOR)) {
+        || !Diagnostics.mayWarn(env, rebuild.spec(), rebuild.method(), SHORTER_CONSTRUCTOR)) {
       return;
     }
     List<String> accessors = leftOut.get().accessors();

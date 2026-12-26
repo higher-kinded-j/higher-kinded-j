@@ -47,7 +47,7 @@ mavenPublishing {
     name.set("Higher-Kinded-J Spring Boot Thymeleaf")
     description.set(
       "A Thymeleaf dialect that lets Spring Boot templates read Higher-Kinded-J types, such as " +
-        "a Maybe through #maybe")
+        "a Maybe through hkj:just and #maybe")
     url.set("https://github.com/higher-kinded-j/higher-kinded-j")
 
     licenses {

@@ -35,6 +35,7 @@ import org.higherkindedj.optics.Prism;
 import org.higherkindedj.optics.annotations.ImportOptics;
 import org.higherkindedj.optics.annotations.InstanceOf;
 import org.higherkindedj.optics.annotations.OpticsSpec;
+import org.higherkindedj.optics.annotations.Wither;
 import org.higherkindedj.optics.validated.ValidatedPrism;
 import org.jspecify.annotations.Nullable;
 import tools.jackson.databind.JsonNode;
@@ -72,6 +73,19 @@ record LineItem(String sku, Integer quantity, BigDecimal price) {}
 
 /** A sparse PATCH of one order line: a null component means "not supplied", not "set to null". */
 record LineItemPatch(@Nullable String sku, @Nullable Integer qtyDelta, @Nullable String price) {}
+
+/** Two types of one library with a wither in common, for the optic two specs share. */
+record Crate(String label, int bottles) {
+  Crate withLabel(String label) {
+    return new Crate(label, bottles);
+  }
+}
+
+record Drum(String label, int litres) {
+  Drum withLabel(String label) {
+    return new Drum(label, litres);
+  }
+}
 
 /** The boundary parser the PATCH hands to {@code parseIfPresent}. */
 final class PriceParser {

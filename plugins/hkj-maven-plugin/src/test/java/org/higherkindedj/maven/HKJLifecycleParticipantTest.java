@@ -8,6 +8,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -25,6 +26,7 @@ import org.apache.maven.model.Plugin;
 import org.apache.maven.model.PluginExecution;
 import org.apache.maven.project.MavenProject;
 import org.codehaus.plexus.util.xml.Xpp3Dom;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -47,6 +49,17 @@ class HKJLifecycleParticipantTest {
     project = new MavenProject();
     project.setBuild(new Build());
     previewConfig = new HKJConfiguration("0.3.7", true, false, false, true);
+  }
+
+  /** Links {@code link} to {@code target}, skipping the test where the system refuses. */
+  private static Path link(Path link, Path target) throws IOException {
+    try {
+      return Files.createSymbolicLink(link, target);
+    } catch (UnsupportedOperationException | FileSystemException refused) {
+      return Assumptions.abort(
+          "no symbolic link can be made here (Windows needs Developer Mode or an administrator): "
+              + refused);
+    }
   }
 
   private Plugin compilerPlugin() {
@@ -867,7 +880,7 @@ class HKJLifecycleParticipantTest {
       @DisplayName("at the root, reached through a symbolic link, are not a copy in a module")
       void atTheRoot_throughALink_areNotAStrayCopy(@TempDir Path dir) throws IOException {
         Path repo = Files.createDirectory(dir.resolve("repo"));
-        Path link = Files.createSymbolicLink(dir.resolve("link"), repo);
+        Path link = link(dir.resolve("link"), repo);
         Files.createDirectories(repo.resolve(".claude/skills/hkj-guide"));
 
         HKJLifecycleParticipant.reportStrayCopies(

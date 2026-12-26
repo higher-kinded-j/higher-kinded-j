@@ -26,6 +26,7 @@ import org.higherkindedj.hkt.trymonad.Try;
 import org.higherkindedj.hkt.util.Cleanup;
 import org.higherkindedj.hkt.vtask.Par;
 import org.higherkindedj.hkt.vtask.VTask;
+import org.higherkindedj.hkt.vtask.VTaskExecutionException;
 import org.higherkindedj.hkt.vtask.internal.Interrupts;
 import org.higherkindedj.optics.focus.AffinePath;
 import org.higherkindedj.optics.focus.FocusPath;
@@ -400,7 +401,17 @@ final class DefaultVTaskPath<A> implements VTaskPath<A> {
 
   @Override
   public IOPath<A> toIOPath() {
-    return new IOPath<>(IO.delay(this::unsafeRun));
+    return new IOPath<>(
+        IO.fromCallable(
+            () -> {
+              try {
+                return execute(value);
+              } catch (Exception | Error failure) {
+                throw failure;
+              } catch (Throwable failure) {
+                throw new VTaskExecutionException(failure);
+              }
+            }));
   }
 
   // ===== Object methods =====
