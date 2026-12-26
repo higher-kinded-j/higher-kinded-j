@@ -157,6 +157,8 @@ The order's total needs the order and the courier's quote, and uses the standard
 
 **What you gain:** the same method names as every other Path, and a `recover` that is given the exception itself. `exceptionally` is often given a `CompletionException` wrapped round it, depending on which stage failed. `run()` gives the `CompletableFuture` back to a caller that needs one. [CompletableFuture](../monads/cf_monad.md#on-a-completablefuturepath) shows `withTimeout`, `parZipWith` and `toEitherPath()`. To make two independent calls at the same time, see [Parallel Composition](composition.md#parallel-composition).
 
+One answer differs. A Path takes a `null` answer as a failure, so if the courier answers `null` the After uses the standard charge. The Before throws a `NullPointerException`.
+
 ### When a later step needs two earlier answers {#when-a-later-step-needs-two-earlier-answers}
 
 The charge needs the order and the quote, so each step nests inside the one before, and a `CompletableFuturePath` would nest in the same way:
@@ -171,7 +173,7 @@ A [`ForPath`](forpath_comprehension.md) keeps every earlier answer in reach, so 
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/migration/MigrationBook.java:future_three_after}}
 ```
 
-The caller chooses the thread that waits. `pay(calls, id).runAsync()` waits on a virtual thread, which is cheap to block, and gives a future back. `unsafeRun()` waits on the thread that calls it. A failed call arrives as it does in the Before, because `waitFor` takes the real exception out of the `ExecutionException` that `get()` throws.
+The caller chooses the thread that waits. `pay(calls, id).runAsync()` waits on a virtual thread, which is cheap to block, and gives a future back. `unsafeRun()` waits on the thread that calls it. A failed call arrives as it does in the Before, because `waitFor` takes what the call threw out of the `ExecutionException` that `get()` throws.
 
 A time limit then goes on the whole path:
 

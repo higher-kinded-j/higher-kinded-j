@@ -235,6 +235,39 @@ class MigrationBookTest {
   }
 
   @Test
+  @DisplayName("4: a courier that answers null fails the Before, and the After recovers from it")
+  void aNullQuoteIsAFailureToAPath() {
+    Calls calls =
+        new StubCalls(false) {
+          @Override
+          public CompletableFuture<BigDecimal> quote(Order order) {
+            return CompletableFuture.completedFuture(null);
+          }
+        };
+
+    assertThatThrownBy(() -> totalBefore(calls, PLACED).join())
+        .hasCauseInstanceOf(NullPointerException.class);
+    assertThat(total(calls, PLACED).join()).isEqualTo(new BigDecimal("84.99"));
+  }
+
+  @Test
+  @DisplayName("4: an Error from a call comes out of both as itself")
+  void anErrorIsNotWrappedTwice() {
+    AssertionError bug = new AssertionError("a bug in the client");
+    Calls calls =
+        new StubCalls(false) {
+          @Override
+          public CompletableFuture<BigDecimal> quote(Order order) {
+            return CompletableFuture.failedFuture(bug);
+          }
+        };
+
+    assertThatThrownBy(() -> payBefore(calls, PLACED).join()).hasCause(bug);
+    assertThatThrownBy(() -> pay(calls, PLACED).runAsync().join()).hasCause(bug);
+    assertThatThrownBy(() -> pay(calls, PLACED).runSafe()).isSameAs(bug);
+  }
+
+  @Test
   @DisplayName("4: recover is given the exception itself, though it comes from an earlier stage")
   void recoverIsGivenTheCause() {
     List<Throwable> before = new ArrayList<>();

@@ -250,8 +250,12 @@ public final class MigrationBook {
         () -> {
           try {
             return call.get().get();
-          } catch (ExecutionException failed) { // the real exception is its cause
-            throw failed.getCause() instanceof Exception cause ? cause : failed;
+          } catch (ExecutionException failed) {
+            switch (failed.getCause()) { // what the call threw
+              case Exception thrown -> throw thrown;
+              case Error error -> throw error;
+              case null, default -> throw failed;
+            }
           }
         });
   }
