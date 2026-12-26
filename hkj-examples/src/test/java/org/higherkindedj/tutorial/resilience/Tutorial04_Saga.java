@@ -17,7 +17,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
 /**
- * Tutorial 02: Saga Pattern for Distributed Compensation.
+ * Tutorial 04: Saga Pattern for Distributed Compensation.
  *
  * <p>Pain → Promise. Long-running multi-service workflows cannot use database transactions — if
  * step 3 fails, we have to undo steps 1 and 2 by issuing compensating calls. Hand-rolled sagas are
@@ -49,12 +49,14 @@ import org.junit.jupiter.api.Test;
  *   <li>SagaError captures the original error and compensation results
  * </ul>
  *
+ * <p>Each exercise has a Nudge, a Strategy and a Spoiler. Stop reading once you have enough.
+ *
  * <p>Requirements: Java 25 or later
  *
  * <p>Replace each {@code answerRequired()} call with the correct code to make the tests pass.
  */
-@DisplayName("Tutorial 02: Saga Pattern")
-public class Tutorial02_Saga {
+@DisplayName("Tutorial 04: Saga Pattern")
+public class Tutorial04_Saga {
 
   /** Helper method for incomplete exercises that throws a clear exception. */
   private static <T> T answerRequired() {
@@ -73,10 +75,10 @@ public class Tutorial02_Saga {
      * Exercise 1: Build a Saga with a compensation.
      *
      * <pre>
-     *   // Nudge:    Saga.of takes a forward VTask and a Consumer compensation.
-     *   // Strategy: Saga.of(VTask.succeed("payment-123"),
-     *   //                   (Consumer&lt;String&gt;) s -&gt; compensated.set(true))
-     *   // Spoiler:  exactly that. The cast disambiguates the overload.
+     *   // Nudge:    A step is something to do, and how to undo it.
+     *   // Strategy: Saga.of takes the task and the compensation. Write the type of the compensation's
+     *   //           parameter, since a bare lambda here fits more than one overload.
+     *   // Spoiler:  Saga.of(VTask.succeed("payment-123"), (String _) -&gt; compensated.set(true))
      * </pre>
      */
     @Test
@@ -84,10 +86,8 @@ public class Tutorial02_Saga {
     void exercise1_createSimpleSaga() {
       AtomicBoolean compensated = new AtomicBoolean(false);
 
-      // TODO: Create a Saga<String> using Saga.of() with:
-      //       - forward action: VTask.succeed("payment-123")
-      //       - compensation: a Consumer<String> that sets compensated.set(true)
-      //       Hint: cast the lambda as (Consumer<String>) to disambiguate the overload.
+      // TODO: Make a saga whose action gives "payment-123" and whose compensation sets
+      //       `compensated` to true
       Saga<String> saga = answerRequired();
 
       // Execute the saga - since it succeeds, compensation should NOT be called
@@ -100,20 +100,18 @@ public class Tutorial02_Saga {
      * Exercise 2: Chain saga steps with {@code andThen}.
      *
      * <pre>
-     *   // Nudge:    andThen takes a function from the previous result to a new Saga.
-     *   // Strategy: Saga.of(VTask.succeed("step1-result"), (String _) -&gt; {})
-     *   //               .andThen(prev -&gt; Saga.of(VTask.succeed(prev + ":step2-result"),
-     *   //                                         (String _) -&gt; {}))
-     *   // Spoiler:  exactly that.
+     *   // Nudge:    The second step needs the first one's result.
+     *   // Strategy: andThen takes a function from that result to the next Saga. Saga.of takes a
+     *   //           compensation even when there is nothing to undo, and here it can be an empty lambda.
+     *   // Spoiler:  Saga.of(VTask.succeed("step1-result"), (String _) -&gt; {})
+     *   //               .andThen(prev -&gt; Saga.of(VTask.succeed(prev + ":step2-result"), (String _) -&gt; {}))
      * </pre>
      */
     @Test
     @DisplayName("Exercise 2: Chain saga steps with andThen")
     void exercise2_chainSagaSteps() {
-      // TODO: Build a Saga<String> by chaining two steps with andThen:
-      //       Step 1: Saga.of(VTask.succeed("step1-result"), (String _) -> {})
-      //       Step 2 (depends on prev): Saga.of(VTask.succeed(prev + ":step2-result"),
-      //                                          (String _) -> {})
+      // TODO: Chain two steps. The first gives "step1-result", and the second adds
+      //       ":step2-result" to it. Neither has anything to undo.
       Saga<String> saga = answerRequired();
 
       String result = saga.run().run();
@@ -133,12 +131,15 @@ public class Tutorial02_Saga {
      * Exercise 3: Compensation runs on failure.
      *
      * <pre>
-     *   // Nudge:    Step 1 succeeds with a compensation that flips the flag; step 2 fails.
-     *   // Strategy: Saga.of(VTask.succeed("step1"),
-     *   //                   (String _) -&gt; step1Compensated.set(true))
-     *   //               .andThen(_ -&gt; Saga.of(VTask.&lt;String&gt;fail(new RuntimeException("step2 failed")),
-     *   //                                      (String _) -&gt; {}))
-     *   // Spoiler:  exactly that.
+     *   // Nudge:    Only a step that finished is undone, so the failure belongs in the second.
+     *   // Strategy: Saga.of and andThen again. VTask.fail makes a task that fails with the exception
+     *   //           you give it.
+     *   // Spoiler:  Saga.of(VTask.succeed("step1"), (String _) -&gt; step1Compensated.set(true))
+     *   //               .andThen(
+     *   //                   _ -&gt;
+     *   //                       Saga.of(
+     *   //                           VTask.&lt;String&gt;fail(new RuntimeException("step2 failed")),
+     *   //                           (String _) -&gt; {}))
      * </pre>
      */
     @Test
@@ -146,10 +147,8 @@ public class Tutorial02_Saga {
     void exercise3_compensationOnFailure() {
       AtomicBoolean step1Compensated = new AtomicBoolean(false);
 
-      // TODO: Build a Saga<String> where:
-      //       Step 1 succeeds and its compensation sets step1Compensated to true
-      //       Step 2 fails with VTask.<String>fail(new RuntimeException("step2 failed"))
-      //       The failure of step 2 should cause step 1's compensation to run.
+      // TODO: Build a saga of two steps. The first succeeds, and its compensation sets
+      //       step1Compensated to true. The second fails with a RuntimeException.
       Saga<String> saga = answerRequired();
 
       // Execute safely - the saga should fail, triggering compensation
@@ -172,21 +171,20 @@ public class Tutorial02_Saga {
      * Exercise 4: SagaBuilder fluent multi-step.
      *
      * <pre>
-     *   // Nudge:    SagaBuilder.start().step(...).step(...).build().
-     *   // Strategy: SagaBuilder.start()
+     *   // Nudge:    Each step has a name, an action and a compensation.
+     *   // Strategy: SagaBuilder.start() begins the saga, step adds one, and build finishes it. After
+     *   //           the first step, the action can be a function of the result before it.
+     *   // Spoiler:  SagaBuilder.start()
      *   //               .step("charge", VTask.succeed("payment-456"), _ -&gt; {})
      *   //               .step("reserve", prev -&gt; VTask.succeed(prev + ":reserved"), _ -&gt; {})
      *   //               .build()
-     *   // Spoiler:  exactly that.
      * </pre>
      */
     @Test
     @DisplayName("Exercise 4: Use SagaBuilder for multi-step saga")
     void exercise4_sagaBuilder() {
-      // TODO: Build a Saga<String> using SagaBuilder.start() with two named steps:
-      //       .step("charge", VTask.succeed("payment-456"), _ -> {})
-      //       .step("reserve", prev -> VTask.succeed(prev + ":reserved"), _ -> {})
-      //       and finally .build()
+      // TODO: Build a saga of two named steps. "charge" gives "payment-456", and "reserve"
+      //       adds ":reserved" to it. Neither has anything to undo.
       Saga<String> saga = answerRequired();
 
       String result = saga.run().run();
@@ -197,9 +195,9 @@ public class Tutorial02_Saga {
      * Exercise 5: {@code runSafe} returns Either&lt;SagaError, A&gt;.
      *
      * <pre>
-     *   // Nudge:    runSafe gives a VTask; .run() unwraps the Either.
-     *   // Strategy: failingSaga.runSafe().run()
-     *   // Spoiler:  exactly that.
+     *   // Nudge:    Ask for the failure as a value.
+     *   // Strategy: runSafe gives a task that holds an Either, and run runs that task.
+     *   // Spoiler:  failingSaga.runSafe().run()
      * </pre>
      */
     @Test
@@ -213,7 +211,7 @@ public class Tutorial02_Saga {
                           VTask.<String>fail(new RuntimeException("Network timeout")),
                           (String s) -> {}));
 
-      // TODO: Use failingSaga.runSafe().run() to obtain Either<SagaError, String>
+      // TODO: Run the saga, holding its outcome as an Either
       Either<SagaError, String> result = answerRequired();
 
       // The result should be a Left containing the SagaError
@@ -281,7 +279,7 @@ public class Tutorial02_Saga {
   }
 
   /**
-   * Congratulations! You've completed Tutorial 02: Saga Pattern
+   * Congratulations! You've completed Tutorial 04: Saga Pattern
    *
    * <p>You now understand:
    *
@@ -293,6 +291,7 @@ public class Tutorial02_Saga {
    *   <li>How to use runSafe() for structured error handling with SagaError
    * </ul>
    *
-   * <p>Next: Tutorial 03 - Retry, Bulkhead, and Resilience composition
+   * <p>You have completed the resilience tutorials. Next: the capstone, which puts a circuit
+   * breaker around the save in one order pipeline.
    */
 }

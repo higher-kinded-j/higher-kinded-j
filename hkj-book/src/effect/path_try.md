@@ -133,6 +133,10 @@ To use more than one recovery, chain the narrowest first. `recover` gives a succ
 - **No step holds an `Error`.** `Path.tryOf`, `Try.attempt`, `map`, `via`, `then`, `zipWith` and `recover` catch an `Exception`, so an `Error`, such as a `StackOverflowError`, is thrown out of them as the chain is built. `peek` alone hides one: it ignores whatever its function throws.
 - **The failure is whatever exception was thrown.** Nothing narrows the exception to a type, so a caller that must tell failures apart tests the exception's class, as `recoverWith` does under [Error Handling](#error-handling), or leaves for a typed error with `mapError`.
 
+~~~admonish info title="Hands-On Learning"
+Practise capturing an exception in a `TryPath` in [Tutorial 01: Effect Path Basics](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/test/java/org/higherkindedj/tutorial/effect/Tutorial01_EffectPathBasics.java) (9 exercises).
+~~~
+
 ~~~admonish tip title="See Also"
 - [Try](../monads/try_monad.md): the type a `TryPath` holds
 - [EitherPath](path_either.md): typed errors in place of exceptions

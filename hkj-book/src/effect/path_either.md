@@ -196,6 +196,10 @@ A time limit that runs out gives the error you name, as a `Left`. The gateway wa
 
 That is why the retry here is on the courier's quote and not on the charge: a payment is never retried without a key that makes the second charge safe. `withRetry` also takes a predicate that names which `Left`s to try again, and `withCircuitBreaker` and `withBulkhead` follow the same shape. [Resilience Patterns](../resilience/ch_intro.md) covers all four, and the order to combine them in.
 
+~~~admonish info title="Hands-On Learning"
+Practise chaining an `EitherPath` and recovering from its errors in [Tutorial 01: Effect Path Basics](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/test/java/org/higherkindedj/tutorial/effect/Tutorial01_EffectPathBasics.java) (9 exercises).
+~~~
+
 ~~~admonish tip title="See Also"
 - [Either](../monads/either_monad.md): the type this Path holds
 - [ValidationPath](path_validation.md): every error, where this Path keeps the first

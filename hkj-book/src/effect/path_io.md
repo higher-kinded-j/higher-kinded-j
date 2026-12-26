@@ -352,6 +352,10 @@ IOPath has dedicated JMH benchmarks measuring wrapper overhead on top of raw IO.
 See [Benchmarks & Performance](../benchmarks.md) for full details, comparison benchmarks, and how to interpret results.
 ~~~
 
+~~~admonish info title="Hands-On Learning"
+Practise deferring a side effect with an `IOPath` in [Tutorial 01: Effect Path Basics](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/test/java/org/higherkindedj/tutorial/effect/Tutorial01_EffectPathBasics.java) (9 exercises).
+~~~
+
 ~~~admonish tip title="See Also"
 - [IO](../monads/io_monad.md): the type an `IOPath` holds
 - [VTaskPath](path_vtask.md): deferred work on virtual threads

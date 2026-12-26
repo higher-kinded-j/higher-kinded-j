@@ -489,6 +489,10 @@ When `withTimeout` stops a retry during back-off, the `TimeoutException` keeps t
 * **Only idempotent steps earn retry**: an attempt can succeed remotely and still throw on the way back, so keep payments and other one-shot effects out of retry
 ~~~
 
+~~~admonish info title="Hands-On Learning"
+Practise retry policies in [Tutorial 03: Retry, Bulkhead, and Resilience Composition](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/test/java/org/higherkindedj/tutorial/resilience/Tutorial03_RetryBulkheadResilience.java) (5 exercises).
+~~~
+
 ~~~admonish tip title="See Also"
 - [Circuit Breaker](circuit_breaker.md) - protecting against persistent failures
 - [Combined Patterns](combined.md) - composing retry with circuit breaker and bulkhead

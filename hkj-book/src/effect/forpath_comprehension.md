@@ -709,7 +709,7 @@ See [Benchmarks & Performance](../benchmarks.md) for full details and how to int
 ~~~
 
 ~~~admonish info title="Hands-On Learning"
-Practise parallel composition with ForPath in [Tutorial 02: ForPath Parallel Composition](../tutorials/expression/forpath_parallel_journey.md) (9 exercises).
+Practise `ForPath` steps in the [Effect API journey](../tutorials/effect/effect_journey.md#part-2-advanced), and parallel composition with ForPath in [Tutorial 02: ForPath Parallel Composition](../tutorials/expression/forpath_parallel_journey.md) (9 exercises).
 ~~~
 
 ---

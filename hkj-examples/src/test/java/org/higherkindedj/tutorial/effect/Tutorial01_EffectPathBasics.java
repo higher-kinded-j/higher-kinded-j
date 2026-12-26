@@ -65,6 +65,8 @@ import org.junit.jupiter.api.Test;
  *       diagnostic.
  * </ol>
  *
+ * <p>Each exercise has a Nudge, a Strategy and a Spoiler. Stop reading once you have enough.
+ *
  * <p>This is the one journey we should complete first if we want to be productive day-to-day. The
  * Foundations chapter explains <em>why</em> the operations behave the way they do; this journey
  * teaches the operations themselves.
@@ -97,7 +99,7 @@ public class Tutorial01_EffectPathBasics {
    *
    * <pre>
    *   // Nudge:    Three different ways to build a MaybePath.
-   *   // Strategy: Path.just(...), Path.nothing(), Path.maybe(...).
+   *   // Strategy: Path.just and Path.maybe each take a value, and Path.nothing takes none.
    *   // Spoiler:  Path.just("hello") / Path.nothing() / Path.maybe(nullable)
    * </pre>
    */
@@ -163,10 +165,15 @@ public class Tutorial01_EffectPathBasics {
    * cornerstone of the "pure core, impure shell" pattern.
    *
    * <pre>
-   *   // Nudge:    Path.tryOf wraps a Supplier that may throw; Path.io defers a side effect.
-   *   // Strategy: Path.tryOf(() -&gt; Integer.parseInt("42"))
-   *   //           Path.io(() -&gt; { counter[0]++; return counter[0]; })
-   *   // Spoiler:  see hint above.
+   *   // Nudge:    The work in one of these may throw. The work in the other must not run until it is
+   *   //           asked for.
+   *   // Strategy: Path.tryOf and Path.io each take a lambda that does the work.
+   *   // Spoiler:  Path.tryOf(() -&gt; Integer.parseInt("42"))
+   *   //           Path.io(
+   *   //               () -&gt; {
+   *   //                 counter[0]++;
+   *   //                 return counter[0];
+   *   //               })
    * </pre>
    */
   @Test
@@ -203,9 +210,10 @@ public class Tutorial01_EffectPathBasics {
    * (Nothing, Left, Failure) pass through untouched.
    *
    * <pre>
-   *   // Nudge:    map applies a Function&lt;A, B&gt; to the success channel.
-   *   // Strategy: name.map(String::toUpperCase) / success.map(n -&gt; n * 2)
-   *   // Spoiler:  name.map(String::toUpperCase) and success.map(n -&gt; n * 2)
+   *   // Nudge:    The value changes and the shape around it does not.
+   *   // Strategy: map, on the path, takes a function from the value to the new one.
+   *   // Spoiler:  name.map(String::toUpperCase)
+   *   //           success.map(n -&gt; n * 2)
    * </pre>
    */
   @Test
@@ -238,9 +246,9 @@ public class Tutorial01_EffectPathBasics {
    * downstream steps are never invoked.
    *
    * <pre>
-   *   // Nudge:    Three dependent steps -&gt; three via calls.
-   *   // Strategy: input.via(parseNumber).via(validatePositive).via(divideHundredBy)
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    Three steps, and each can fail, so each gives a path of its own.
+   *   // Strategy: via takes a function that returns a path. Call it once for each step, in order.
+   *   // Spoiler:  input.via(parseNumber).via(validatePositive).via(divideHundredBy)
    * </pre>
    */
   @Test
@@ -292,10 +300,13 @@ public class Tutorial01_EffectPathBasics {
    * </ul>
    *
    * <pre>
-   *   // Nudge:    Each operation is "what to do with the Left".
-   *   // Strategy: failure.recover(err -&gt; -1), failure.recoverWith(err -&gt; Path.right(0)),
-   *   //           primary.orElse(() -&gt; fallback), stringError.mapError(String::length)
-   *   // Spoiler:  see hint above.
+   *   // Nudge:    Ask of each one: does it end in a value, in another path, or in a different error?
+   *   // Strategy: The four methods listed for this exercise, in the order the exercise needs them.
+   *   //           Three take a function from the error, and orElse takes a supplier.
+   *   // Spoiler:  failure.recover(err -&gt; -1)
+   *   //           failure.recoverWith(err -&gt; Path.right(0))
+   *   //           primary.orElse(() -&gt; fallback)
+   *   //           stringError.mapError(String::length)
    * </pre>
    */
   @Test
@@ -336,9 +347,11 @@ public class Tutorial01_EffectPathBasics {
    * Tutorial 03 of the Foundations journey.
    *
    * <pre>
-   *   // Nudge:    Combine name and age with the User constructor.
-   *   // Strategy: namePath.zipWith(agePath, User::new)
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    Neither path needs the other's value, so there is nothing to chain.
+   *   // Strategy: zipWith, on the first path, takes the second path and a function of both values.
+   *   //           A constructor is such a function.
+   *   // Spoiler:  namePath.zipWith(agePath, User::new)
+   *   //           firstName.zipWith(lastName, (f, l) -&gt; f + " " + l)
    * </pre>
    */
   @Test
@@ -375,11 +388,14 @@ public class Tutorial01_EffectPathBasics {
    * recover} for graceful degradation when the user is missing.
    *
    * <pre>
-   *   // Nudge:    Start with a Path containing the id, then via through findUser and
-   *   //           validateEmail, then map to extract and uppercase the email.
-   *   // Strategy: Path.&lt;String, String&gt;right("u1").via(findUser).via(validateEmail)
-   *   //                .map(User::email).map(String::toUpperCase)
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    Start from the id. Two steps can fail, and two only change the value.
+   *   // Strategy: Path.right starts the workflow, and needs its types written out. Use via for the
+   *   //           two functions that return a path, and map for the two that do not.
+   *   // Spoiler:  Path.&lt;String, String&gt;right("u1")
+   *   //               .via(findUser)
+   *   //               .via(validateEmail)
+   *   //               .map(User::email)
+   *   //               .map(String::toUpperCase)
    * </pre>
    */
   @Test
@@ -443,9 +459,9 @@ public class Tutorial01_EffectPathBasics {
    * compiles and produces nested paths; calling it inside {@code .via} flattens.
    *
    * <pre>
-   *   // Nudge:    parseNumber returns a Path; we want a single Path, not nested ones.
-   *   // Strategy: input.via(parseNumber)
-   *   // Spoiler:  exactly that.
+   *   // Nudge:    The function already returns a path, and one path is enough.
+   *   // Strategy: via flattens what the function returns, where map would wrap it again.
+   *   // Spoiler:  input.via(parseNumber)
    * </pre>
    */
   @Test
@@ -462,19 +478,19 @@ public class Tutorial01_EffectPathBasics {
 
     EitherPath<String, String> input = Path.right("42");
 
-    // Wrong: input.map(parseNumber) returns EitherPath&lt;String, EitherPath&lt;String,
-    // Integer&gt;&gt;.
+    // Wrong: input.map(parseNumber) returns
+    //   EitherPath<String, EitherPath<String, Integer>>
     // The outer assertions would still pass (the Right is the inner Path), but every downstream
     // .map / .via would now operate on the wrong shape.
 
-    // TODO: replace answerRequired() with input.via(parseNumber).
+    // TODO: Parse `input`, giving a path of the number and not a path of a path
     EitherPath<String, Integer> flattened = answerRequired();
 
     assertThatEither(flattened.run()).isRight().hasRight(42);
 
     // For comparison: the wrong call shape, kept as a comment because it produces nested paths
     // that the type system cannot tell us are wrong:
-    // EitherPath&lt;String, EitherPath&lt;String, Integer&gt;&gt; nested = input.map(parseNumber);
+    // EitherPath<String, EitherPath<String, Integer>> nested = input.map(parseNumber);
   }
 
   /*

@@ -19,7 +19,7 @@ Each journey covers one topic in a handful of tutorials, and the tables give eac
 ### Effect API Journey (Recommended)
 
 ~~~admonish tip title="Start Here for Practical Use"
-After completing **Core: Foundations** the **Effect API journey** is the recommended next step. It teaches the primary user-facing API of Higher-Kinded-J.
+Begin with the **Effect API journey**. It teaches the primary user-facing API of Higher-Kinded-J, and it needs no other journey first.
 ~~~
 
 | Journey | Exercises | Focus |
@@ -62,7 +62,7 @@ After completing **Core: Foundations** the **Effect API journey** is the recomme
 
 | Journey | Exercises | Focus |
 |---------|-----------|-------|
-| [Resilience Patterns](resilience/resilience_journey.md) | 24 | Circuit breaker, saga, retry, bulkhead |
+| [Resilience Patterns](resilience/resilience_journey.md) | 25 | Circuit breaker, retry, bulkhead, saga |
 
 ### Core Types Journeys (Foundation)
 
@@ -210,8 +210,11 @@ Tutorial tests are **excluded** from `./gradlew test` because they are incomplet
 
 See the full [Learning Paths](learning_paths.md) guide for detailed sequences. A quick overview:
 
+### Effect-First (5 sessions, recommended)
+[Effect API](effect/effect_journey.md) over two sessions → [Optics: Lens & Prism](optics/lens_prism_journey.md) → [Core: Foundations](coretypes/foundations_journey.md) → [Expression: ForState](expression/forstate_journey.md)
+
 ### Quickstart (2 sessions)
-[Core: Foundations](coretypes/foundations_journey.md) → [Effect API](effect/effect_journey.md)
+[Effect API](effect/effect_journey.md) over two sessions
 
 ### Practical FP (5 sessions) {#practical-fp}
 [Core: Foundations](coretypes/foundations_journey.md) → [Error Handling](coretypes/error_handling_journey.md) → [Effect API](effect/effect_journey.md) → [Optics: Lens & Prism](optics/lens_prism_journey.md) → [Expression: ForState](expression/forstate_journey.md)
@@ -220,7 +223,7 @@ See the full [Learning Paths](learning_paths.md) guide for detailed sequences. A
 [Lens & Prism](optics/lens_prism_journey.md) → [Traversals](optics/traversals_journey.md) → [Fluent & Free](optics/fluent_free_journey.md) → [Focus DSL](optics/focus_dsl_journey.md) → [Batching & Coupled Updates](optics/batching_journey.md) → [Boundary Mapping](optics/boundary_mapping_journey.md)
 
 ### Full Curriculum (20 sessions) {#full-curriculum}
-All nineteen journeys in recommended order, with the Effect API over two sessions. See [Learning Paths](learning_paths.md).
+All nineteen journeys, from Foundations up, with the Effect API over two sessions. See [Learning Paths](learning_paths.md).
 
 ## What We Will Build
 
@@ -263,8 +266,8 @@ Choose a starting point:
 
 **Recommended Path:**
 1. [Tutorial00: One Line, Six Layers](../hkts/one_line_six_layers.md) (anchor + setup check)
-2. [Foundations Journey](coretypes/foundations_journey.md) - core concepts
-3. [Effect API Journey](effect/effect_journey.md) - the primary user-facing API
+2. [Effect API Journey](effect/effect_journey.md) - the primary user-facing API
+3. The rest of the Effect-First path in [Learning Paths](learning_paths.md#recommended-paths)
 
 **Core Types Track (Foundation):**
 - [Foundations Journey](coretypes/foundations_journey.md) - HKT basics
@@ -281,7 +284,7 @@ Choose a starting point:
 **Concurrency & Resilience Track:**
 - [VTask Journey](concurrency/vtask_journey.md) - virtual threads and Par combinators
 - [Scope & Resource Journey](concurrency/scope_resource_journey.md) - structured concurrency
-- [Resilience Patterns Journey](resilience/resilience_journey.md) - circuit breaker, saga, retry, bulkhead
+- [Resilience Patterns Journey](resilience/resilience_journey.md) - circuit breaker, retry, bulkhead, saga
 
 **Context Track:**
 - [Context Journey](context/ch_intro.md) - request, security and trace contexts as values

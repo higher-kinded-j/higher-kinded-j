@@ -378,6 +378,10 @@ PaymentResult result = chargePayment.run();
 * **A typed timeout is not a rollback**: the interrupted charge may already have reached the provider, so a payment timeout means *unknown*, and the answer is reconciliation or a [Saga](saga.md), never a blind retry
 ~~~
 
+~~~admonish info title="Hands-On Learning"
+Put the layers in order, and see what the wrong order costs, in [Tutorial 01: Path-Based Resilience](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/test/java/org/higherkindedj/tutorial/resilience/Tutorial01_PathResilience.java) (9 exercises).
+~~~
+
 ~~~admonish tip title="See Also"
 - [Retry](retry.md) - backoff strategies and retry configuration
 - [Circuit Breaker](circuit_breaker.md) - state machine and service protection
