@@ -3115,6 +3115,9 @@ class MappingFixLineTest {
       // a leaf already named after the component is replaced, since the spec cannot hold both
       assertThat(compilation)
           .hadErrorContaining("Replace 'box()' with '" + WHOLE_LEAF + "' on this spec");
+      // the box itself has the several leaves, which the reason has said already
+      Assertions.assertThat(compilation.errors().toString())
+          .doesNotContain("One leaf named after the component");
       // a single leaf takes the leaf named after the component, and a record pair a spec
       assertThat(compilation)
           .hadErrorContaining(
@@ -3227,6 +3230,363 @@ class MappingFixLineTest {
       assertThatValidated(probe(result, "genericHolder"))
           .hasFieldErrors("box.first: " + UUID_ERROR);
       assertThatValidated(probe(result, "taggedHolder")).hasFieldErrors("box.first: " + UUID_ERROR);
+    }
+
+    private static final String DUPLICATED =
+        """
+        @GenerateMapping
+        interface CustomerMapping extends MappingSpec<Customer, CustomerDto> {}
+        @GenerateMapping
+        interface OtherCustomerMapping extends MappingSpec<Customer, CustomerDto> {}
+        """;
+
+    @Test
+    @DisplayName(
+        "an ambiguous element pair is offered a leaf only where the spec's one leaf reads it")
+    void ambiguousElementPair() {
+      Compilation single =
+          compile(
+              BOX
+                  + DUPLICATED
+                  + """
+                  @GenerateMapping
+                  interface AccountMapping extends MappingSpec<Account, AccountDto> {}
+                  record Kit(Box<Wrap<Customer>, Wrap<Customer>, Long> kit) {}
+                  record KitDto(BoxDto<WrapDto<CustomerDto>, WrapDto<CustomerDto>, Long> kit) {}
+                  @GenerateMapping
+                  interface KitMapping extends MappingSpec<Kit, KitDto> {}
+                  """);
+      assertThat(single).failed();
+      // the wrap inside the kit's box has one leaf too, whatever the box has
+      for (String component : List.of("owner", "kit")) {
+        assertThat(single)
+            .hadErrorContaining(
+                "Add the leaf 'default ValidatedPrism<com.example.CustomerDto,"
+                    + " com.example.Customer> "
+                    + component
+                    + "()' delegating to the spec you want, or remove the duplicate spec.");
+      }
+
+      // one leaf named 'box' cannot say which of the two it stands in for, so it is not read
+      Compilation several =
+          compile(
+              BOX
+                  + DUPLICATED
+                  + """
+                  record Pair(Box<Customer, Customer, Long> box) {}
+                  record PairDto(BoxDto<CustomerDto, CustomerDto, Long> box) {}
+                  @GenerateMapping
+                  interface PairMapping extends MappingSpec<Pair, PairDto> {}
+                  record Bale(Wrap<Box<Customer, Customer, Long>> bale) {}
+                  record BaleDto(WrapDto<BoxDto<CustomerDto, CustomerDto, Long>> bale) {}
+                  @GenerateMapping
+                  interface BaleMapping extends MappingSpec<Bale, BaleDto> {}
+                  record Kit(Box<Wrap<UUID>, Wrap<Customer>, Long> kit) {}
+                  record KitDto(BoxDto<WrapDto<String>, WrapDto<CustomerDto>, Long> kit) {}
+                  @GenerateMapping
+                  interface KitMapping extends MappingSpec<Kit, KitDto> {
+                    default ValidatedPrism<String, UUID> kit() { return StandardCodecs.uuid(); }
+                  }
+                  """);
+      assertThat(several).failed();
+      // and the kit's leaf supplies its first pair already
+      Assertions.assertThat(several.errors()).hasSize(3);
+      assertThat(several)
+          .hadErrorContaining(
+              "field 'box' matches more than one mapping spec: [CustomerMapping,"
+                  + " OtherCustomerMapping].");
+      assertThat(several)
+          .hadErrorContaining("the choice would be arbitrary. Remove the duplicate spec.");
+      Assertions.assertThat(several.errors().toString()).doesNotContain("Add the leaf");
+    }
+
+    private static final String NESTED_BOXES =
+        """
+        record Crate(Box<Box<UUID, Integer, Long>, Customer, Long> box) {}
+        record CrateDto(BoxDto<BoxDto<String, String, Long>, CustomerDto, Long> box) {}
+        record Parcel(Wrap<Box<UUID, Integer, Long>> box) {}
+        record ParcelDto(WrapDto<BoxDto<String, String, Long>> box) {}
+        @GenerateMapping
+        interface CustomerMapping extends MappingSpec<Customer, CustomerDto> {}
+        """;
+
+    private static final String CRATE_LEAF =
+        "default ValidatedPrism<com.example.BoxDto<com.example.BoxDto<java.lang.String,"
+            + " java.lang.String, java.lang.Long>, com.example.CustomerDto, java.lang.Long>,"
+            + " com.example.Box<com.example.Box<java.util.UUID, java.lang.Integer,"
+            + " java.lang.Long>, com.example.Customer, java.lang.Long>> box()";
+
+    @Test
+    @DisplayName(
+        "a composition within another is offered the leaf over the nearest pair read for it")
+    void refusedWithinAnother() {
+      Compilation compilation =
+          compile(
+              BOX
+                  + NESTED_BOXES
+                  + """
+                  @GenerateMapping
+                  interface CrateMapping extends MappingSpec<Crate, CrateDto> {}
+                  @GenerateMapping
+                  interface ParcelMapping extends MappingSpec<Parcel, ParcelDto> {}
+                  """);
+      assertThat(compilation).failed();
+      // the outer box has two leaves, so only a leaf over the whole of it is read
+      assertThat(compilation)
+          .hadErrorContaining(
+              "Declare '"
+                  + CRATE_LEAF
+                  + "' on this spec, returning 'com.example.CodecBoxImpl.<com.example.Box<"
+                  + "java.util.UUID, java.lang.Integer, java.lang.Long>, com.example.BoxDto<"
+                  + "java.lang.String, java.lang.String, java.lang.Long>, com.example.Customer,"
+                  + " com.example.CustomerDto, java.lang.Long>of(...).asValidatedPrism()' with one"
+                  + " ValidatedPrism per leaf, in the order 'first', 'second'.");
+      // the wrap has one leaf, so a leaf over the box it holds is
+      assertThat(compilation)
+          .hadErrorContaining(
+              "Declare '"
+                  + WHOLE_LEAF
+                  + "' on this spec, returning 'com.example.CodecBoxImpl.<java.util.UUID,");
+      Assertions.assertThat(compilation.errors()).hasSize(2);
+
+      String box =
+          """
+          CodecBoxImpl.<UUID, String, Integer, String, Long>of(
+                  StandardCodecs.uuid(), StandardCodecs.intFromString())
+              .asValidatedPrism()
+          """;
+      compileFollowed(
+          BOX
+              + NESTED_BOXES
+              + """
+                      @GenerateMapping
+                      interface CrateMapping extends MappingSpec<Crate, CrateDto> {
+                        %s {
+                          return CodecBoxImpl
+                              .<Box<UUID, Integer, Long>, BoxDto<String, String, Long>, Customer,
+                                  CustomerDto, Long>of(
+                                  %s, CustomerMappingImpl.INSTANCE.asValidatedPrism())
+                              .asValidatedPrism();
+                        }
+                      }
+                      @GenerateMapping
+                      interface ParcelMapping extends MappingSpec<Parcel, ParcelDto> {
+                        %s {
+                          return %s;
+                        }
+                      }
+                      """
+                  .formatted(CRATE_LEAF, box, WHOLE_LEAF, box));
+    }
+
+    @Test
+    @DisplayName("a spec that maps itself is offered the leaf over the nearest pair read for it")
+    void selfCovering() {
+      Compilation compilation =
+          compile(
+              BOX
+                  + """
+                  record Chain<T>(T value, Chain<T> next) {}
+                  record ChainDto<TD>(TD value, ChainDto<TD> next) {}
+                  @GenerateMapping
+                  interface ChainMapping<T, TD> extends MappingSpec<Chain<T>, ChainDto<TD>> {
+                    ValidatedPrism<TD, T> value();
+                    ValidatedPrism<ChainDto<TD>, Chain<T>> next();
+                  }
+                  @GenerateMapping
+                  interface CustomerMapping extends MappingSpec<Customer, CustomerDto> {}
+                  record Queue(Chain<Customer> head) {}
+                  record QueueDto(ChainDto<CustomerDto> head) {}
+                  @GenerateMapping
+                  interface QueueMapping extends MappingSpec<Queue, QueueDto> {}
+                  record Rack(Box<Chain<Customer>, Customer, Long> box) {}
+                  record RackDto(BoxDto<ChainDto<CustomerDto>, CustomerDto, Long> box) {}
+                  @GenerateMapping
+                  interface RackMapping extends MappingSpec<Rack, RackDto> {}
+                  """);
+      assertThat(compilation).failed();
+      assertThat(compilation)
+          .hadErrorContaining(
+              "field 'head' nests the element-mapped 'ChainMapping', which maps itself: resolving"
+                  + " its leaf returns to the pair (com.example.Chain<com.example.Customer>,"
+                  + " com.example.ChainDto<com.example.CustomerDto>).");
+      assertThat(compilation)
+          .hadErrorContaining(
+              "Declare 'default ValidatedPrism<com.example.ChainDto<com.example.CustomerDto>,"
+                  + " com.example.Chain<com.example.Customer>> head()' on this spec, which breaks the"
+                  + " cycle, or map the element with a non-recursive spec.");
+      // a leaf over the chain is not read inside the box, which has two leaves
+      assertThat(compilation)
+          .hadErrorContaining(
+              "Declare 'default ValidatedPrism<com.example.BoxDto<"
+                  + "com.example.ChainDto<com.example.CustomerDto>, com.example.CustomerDto,"
+                  + " java.lang.Long>, com.example.Box<com.example.Chain<com.example.Customer>,"
+                  + " com.example.Customer, java.lang.Long>> box()' on this spec,");
+      Assertions.assertThat(compilation.errors()).hasSize(2);
+    }
+
+    private static final String GROWING =
+        """
+        record Turn<T>(Turn<T[]> next) {}
+        record TurnDto<TD>(TurnDto<TD[]> next) {}
+        @GenerateMapping
+        interface TurnMapping<T, TD> extends MappingSpec<Turn<T>, TurnDto<TD>> {
+          ValidatedPrism<TurnDto<TD[]>, Turn<T[]>> next();
+        }
+        record Rack(Box<Turn<UUID>, UUID, Long> box) {}
+        record RackDto(BoxDto<TurnDto<String>, String, Long> box) {}
+        record Spool(Turn<UUID> turn) {}
+        record SpoolDto(TurnDto<String> turn) {}
+        """;
+
+    @Test
+    @DisplayName("a spec that maps itself at a larger pair every time is offered the same leaf")
+    void growing() {
+      Compilation compilation =
+          compile(
+              BOX
+                  + GROWING
+                  + """
+                  @GenerateMapping
+                  interface SpoolMapping extends MappingSpec<Spool, SpoolDto> {}
+                  @GenerateMapping
+                  interface RackMapping extends MappingSpec<Rack, RackDto> {}
+                  record Reel(Wrap<Turn<UUID>> reel) {}
+                  record ReelDto(WrapDto<TurnDto<String>> reel) {}
+                  @GenerateMapping
+                  interface ReelMapping extends MappingSpec<Reel, ReelDto> {}
+                  record Coil<A>(Turn<A> coil) {}
+                  record CoilDto<Q>(TurnDto<Q> coil) {}
+                  @GenerateMapping
+                  interface CoilMapping<A, Q> extends MappingSpec<Coil<A>, CoilDto<Q>> {}
+                  record Kit(Box<Wrap<UUID>, Wrap<Turn<UUID>>, Long> kit) {}
+                  record KitDto(BoxDto<WrapDto<String>, WrapDto<TurnDto<String>>, Long> kit) {}
+                  @GenerateMapping
+                  interface KitMapping extends MappingSpec<Kit, KitDto> {
+                    default ValidatedPrism<String, UUID> kit() { return StandardCodecs.uuid(); }
+                  }
+                  """);
+      assertThat(compilation).failed();
+      // the wrap around the turn is smaller too, but it is the turn that comes back
+      assertThat(compilation)
+          .hadErrorContaining(
+              "field 'reel' nests the element-mapped 'TurnMapping', which maps itself");
+      assertThat(compilation)
+          .hadErrorContaining(
+              "field 'turn' nests the element-mapped 'TurnMapping', which maps itself: resolving"
+                  + " its leaf for the pair (com.example.Turn<java.util.UUID>,"
+                  + " com.example.TurnDto<java.lang.String>) comes back to it with a larger pair"
+                  + " every time.");
+      String leaf =
+          "default ValidatedPrism<com.example.TurnDto<java.lang.String>,"
+              + " com.example.Turn<java.util.UUID>> turn()";
+      assertThat(compilation)
+          .hadErrorContaining(
+              "Declare '" + leaf + "' on this spec, which breaks the cycle, or map the element");
+      // a leaf over the turn is not read inside the box, which has two leaves
+      assertThat(compilation)
+          .hadErrorContaining(
+              "Declare 'default ValidatedPrism<com.example.BoxDto<"
+                  + "com.example.TurnDto<java.lang.String>, java.lang.String, java.lang.Long>,"
+                  + " com.example.Box<com.example.Turn<java.util.UUID>, java.util.UUID,"
+                  + " java.lang.Long>> box()' on this spec,");
+      // over the using spec's own variables the leaf is abstract
+      assertThat(compilation)
+          .hadErrorContaining(
+              "Declare 'ValidatedPrism<com.example.TurnDto<Q>, com.example.Turn<A>> coil();' on"
+                  + " this spec, which breaks the cycle,");
+      // the kit's leaf supplies its first pair, so one over the turn cannot take its place
+      assertThat(compilation)
+          .hadErrorContaining(
+              "Replace 'kit()' with 'default ValidatedPrism<com.example.BoxDto<com.example.WrapDto<"
+                  + "java.lang.String>, com.example.WrapDto<com.example.TurnDto<java.lang.String>>,"
+                  + " java.lang.Long>,");
+      Assertions.assertThat(compilation.errors()).hasSize(5);
+
+      compileFollowed(BOX + GROWING + spool(leaf));
+    }
+
+    @Test
+    @DisplayName("a leaf some levels down ends a growing recursion, which is then composed")
+    void growingEndsAtALeaf() {
+      compileFollowed(
+          BOX
+              + GROWING
+              + spool(
+                  "default ValidatedPrism<TurnDto<String%1$s>, Turn<UUID%1$s>> turn()"
+                      .formatted("[]".repeat(6))));
+    }
+
+    @Test
+    @DisplayName("a leaf that supplies another element pair is replaced by one over them all")
+    void oneLeafForSeveralPairs() {
+      Compilation compilation =
+          compile(
+              BOX
+                  + """
+                  record Pack(Box<Wrap<Box<Wrap<UUID>, Wrap<Integer>, Long>>, Wrap<UUID>, Long> box) {}
+                  record PackDto(
+                      BoxDto<WrapDto<BoxDto<WrapDto<String>, WrapDto<String>, Long>>,
+                          WrapDto<String>, Long> box) {}
+                  @GenerateMapping
+                  interface PackMapping extends MappingSpec<Pack, PackDto> {
+                    default String box(String prefix) { return prefix; }
+                    default ValidatedPrism<String, UUID> box() { return StandardCodecs.uuid(); }
+                  }
+                  record Bundle<A>(Box<Wrap<A>, Wrap<Integer>, Long> bundle) {}
+                  record BundleDto<Q>(BoxDto<WrapDto<Q>, WrapDto<String>, Long> bundle) {}
+                  @GenerateMapping
+                  interface BundleMapping<A, Q> extends MappingSpec<Bundle<A>, BundleDto<Q>> {
+                    ValidatedPrism<Q, A> bundle();
+                  }
+                  record Tin(Box<Wrap<Customer>, Wrap<Integer>, Long> tin) {}
+                  record TinDto(BoxDto<WrapDto<CustomerDto>, WrapDto<String>, Long> old) {}
+                  @GenerateMapping
+                  interface TinMapping extends MappingSpec<Tin, TinDto> {
+                    @MapField(to = "old") Box<Wrap<Customer>, Wrap<Integer>, Long> tin();
+                  }
+                  @GenerateMapping
+                  interface CustomerMapping extends MappingSpec<Customer, CustomerDto> {}
+                  """);
+      assertThat(compilation).failed();
+      // the inner box's leaf would leave the outer one's second pair without its prism
+      String inner =
+          "com.example.%s<com.example.%s<java.lang.String>, com.example.%s<java.lang.%s>,"
+              + " java.lang.Long>";
+      assertThat(compilation)
+          .hadErrorContaining(
+              "the element pair (java.lang.Integer, java.lang.String) for its leaf 'value' has no"
+                  + " mapping.");
+      assertThat(compilation)
+          .hadErrorContaining(
+              "One leaf named after the component cannot supply every leaf of 'CodecBox', so a leaf"
+                  + " on this spec has to be over that mapping's whole pair.");
+      assertThat(compilation)
+          .hadErrorContaining(
+              "Replace 'box()' with 'default ValidatedPrism<com.example.BoxDto<com.example.WrapDto<"
+                  + inner.formatted("BoxDto", "WrapDto", "WrapDto", "String")
+                  + ">, com.example.WrapDto<java.lang.String>, java.lang.Long>,");
+      assertThat(compilation)
+          .hadErrorContaining(
+              "Replace 'bundle()' with 'ValidatedPrism<com.example.BoxDto<com.example.WrapDto<Q>,");
+      // a rename supplies no pair, so the leaf that carries it on needs only the one
+      assertThat(compilation)
+          .hadErrorContaining(
+              "Replace 'tin()' with '@MapField(to = \"old\") default"
+                  + " ValidatedPrism<java.lang.String, java.lang.Integer> tin()'");
+      Assertions.assertThat(compilation.errors()).hasSize(3);
+    }
+
+    private static String spool(String leaf) {
+      return """
+          @GenerateMapping
+          interface SpoolMapping extends MappingSpec<Spool, SpoolDto> {
+            %s {
+              throw new UnsupportedOperationException();
+            }
+          }
+          """
+          .formatted(leaf);
     }
   }
 

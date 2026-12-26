@@ -76,6 +76,8 @@ import org.higherkindedj.optics.annotations.Unmapped;
 import org.higherkindedj.optics.processing.NullnessReading.NonNullSite;
 import org.higherkindedj.optics.processing.NullnessReading.NullableLevel;
 import org.higherkindedj.optics.processing.NullnessReading.Written;
+import org.higherkindedj.optics.processing.SpecNesting.PairSites;
+import org.higherkindedj.optics.processing.SpecNesting.PrismResolution;
 import org.higherkindedj.optics.processing.internal.Diagnostics;
 import org.higherkindedj.optics.processing.internal.GeneratedNames;
 import org.higherkindedj.optics.processing.internal.InterfaceMembers;
@@ -363,9 +365,9 @@ public class MappingProcessor extends AbstractProcessor {
   /**
    * Registers the compilation's specs that may register (see {@link WaitingSpecs.Waits}), then the
    * classpath index's specs compiled into dependencies. Shared with {@link MergeProcessor}, whose
-   * nested fills resolve against the same specs, as sites that only parse. A record domain may pair
-   * with a record wire or a bean-shaped wire; each spec registers with the {@link Surface} its Impl
-   * carries.
+   * nested fills resolve against the same specs, as sites that only parse, and the element pairs
+   * within one as sites that need a whole prism. A record domain may pair with a record wire or a
+   * bean-shaped wire; each spec registers with the {@link Surface} its Impl carries.
    *
    * <p>A classpath spec is read from its class file by the same rules as a spec in source; the
    * index only names it (see {@code MappingIndexes}). An entry naming a spec this compilation has
@@ -1286,8 +1288,8 @@ public class MappingProcessor extends AbstractProcessor {
 
   /**
    * Notes, once per use site, that a spec in this compilation was preferred to classpath specs for
-   * the same pair. Shared with {@link MergeProcessor}. A note, not a warning: the choice is the
-   * rule, and the author may well intend it.
+   * the same pair. Shared with {@link SpecNesting}. A note, not a warning: the choice is the rule,
+   * and the author may well intend it.
    */
   static void noteShadowed(
       ProcessingEnvironment env,
@@ -1314,41 +1316,8 @@ public class MappingProcessor extends AbstractProcessor {
         fix);
   }
 
-  /**
-   * Notes, once per use site, that a classpath spec was preferred to the less specific classpath
-   * specs that also cover the pair ({@link Candidates#mostSpecific}). Shared with {@link
-   * MergeProcessor}. A dependency added to the classpath can make the choice, so the note says
-   * which spec it displaced. Sealed dispatch asks for none: its candidates match the pair exactly,
-   * so none is more specific than another.
-   */
-  static void notePassedOver(
-      ProcessingEnvironment env,
-      Element at,
-      String tag,
-      String site,
-      String fix,
-      Candidates candidates) {
-    if (candidates.passedOver().isEmpty()) {
-      return;
-    }
-    Diagnostics.note(
-        env.getMessager(),
-        at,
-        tag,
-        site
-            + " resolves through '"
-            + candidates.chosen().getFirst().describe()
-            + "', the most specific of the specs that cover the pair, not through "
-            + candidates.passedOver().stream().map(RegisteredSpec::describe).toList()
-            + ".",
-        "Of the specs that cover a pair, the processor uses the one whose declared pair is an"
-            + " instance of the others': a spec for exactly the pair is an instance of a generic"
-            + " spec's.",
-        fix);
-  }
-
   /** The package the spec's generated Impl is written into, which names every type it holds. */
-  private static String implPackage(TypeElement spec) {
+  static String implPackage(TypeElement spec) {
     return implClassName(spec).packageName();
   }
 
@@ -3405,8 +3374,7 @@ public class MappingProcessor extends AbstractProcessor {
   }
 
   /** {@link #abstractLeaves(TypeElement)} for a static caller, read through {@code env}. */
-  private static List<ExecutableElement> abstractLeaves(
-      ProcessingEnvironment env, TypeElement spec) {
+  static List<ExecutableElement> abstractLeaves(ProcessingEnvironment env, TypeElement spec) {
     return leafGroups(env, spec).stream()
         .map(group -> narrowestMember(env.getTypeUtils(), spec, group))
         .toList();
@@ -3840,9 +3808,15 @@ public class MappingProcessor extends AbstractProcessor {
    * Zero-parameter {@code default} returning a two-argument {@code ValidatedPrism}: leaf-shaped.
    */
   private boolean isLeafShaped(TypeElement owner, ExecutableElement method) {
+    return isLeafShaped(processingEnv.getTypeUtils(), owner, method);
+  }
+
+  /** {@link #isLeafShaped(TypeElement, ExecutableElement)}, shared with {@link MergeProcessor}. */
+  static boolean isLeafShaped(Types types, TypeElement owner, ExecutableElement method) {
     return method.isDefault()
         && method.getParameters().isEmpty()
-        && memberTypeIn(owner, method) instanceof DeclaredType returnType
+        && ProcessorUtils.returnTypeIn(types, (DeclaredType) owner.asType(), method)
+            instanceof DeclaredType returnType
         && ((TypeElement) returnType.asElement()).getQualifiedName().contentEquals(VALIDATED_PRISM)
         && returnType.getTypeArguments().size() == 2;
   }
@@ -4318,7 +4292,7 @@ public class MappingProcessor extends AbstractProcessor {
     return null;
   }
 
-  private static RecordComponentElement componentNamed(TypeElement record, String name) {
+  static RecordComponentElement componentNamed(TypeElement record, String name) {
     return record.getRecordComponents().stream()
         .filter(c -> c.getSimpleName().contentEquals(name))
         .findFirst()
@@ -5364,7 +5338,7 @@ public class MappingProcessor extends AbstractProcessor {
   }
 
   /** {@link #componentType(DeclaredType, RecordComponentElement)}, for a static caller. */
-  private static TypeMirror componentType(
+  static TypeMirror componentType(
       Types types, DeclaredType owner, RecordComponentElement component) {
     return ((TypeElement) owner.asElement()).getTypeParameters().isEmpty()
         ? component.asType()
@@ -6121,15 +6095,7 @@ public class MappingProcessor extends AbstractProcessor {
       // A nested record patched wholesale through its own full mapping spec's asValidatedPrism().
       PrismResolution nested =
           resolveNestedSpec(
-              spec,
-              registry,
-              domainName,
-              property.name(),
-              wireType,
-              domainType,
-              Need.PARSE,
-              site,
-              List.of());
+              spec, registry, domainName, property.name(), wireType, domainType, Need.PARSE, site);
       if (nested.reported()) {
         return null;
       }
@@ -7903,8 +7869,7 @@ public class MappingProcessor extends AbstractProcessor {
               variantType,
               need,
               // No leaf stands in for a variant's spec.
-              null,
-              List.of());
+              null);
       if (nested.reported()) {
         return null;
       }
@@ -8587,33 +8552,6 @@ public class MappingProcessor extends AbstractProcessor {
   }
 
   /**
-   * How a nested pair resolved: {@code accessor}, the prism a leg calls, null where no spec serves
-   * the pair; {@code built}, the one a build leg calls, which differs only where a mapping that
-   * builds and parses nests a spec with two halves, whose parse half {@code accessor} then is; and
-   * {@code nested}, the spec nested where the mapping builds and parses, which decides whether that
-   * mapping has two halves too, null at any other site. {@code reported} says a refusal was
-   * reported instead: an ambiguous pair, or an element-mapped spec that maps itself.
-   */
-  private record PrismResolution(
-      CodeBlock accessor, CodeBlock built, RegisteredSpec nested, boolean reported) {
-    static final PrismResolution NONE = new PrismResolution(null, null, null, false);
-    static final PrismResolution REPORTED = new PrismResolution(null, null, null, true);
-
-    /** One prism for both directions, nesting no spec that decides the mapping's tier. */
-    static PrismResolution of(CodeBlock prism) {
-      return new PrismResolution(prism, prism, null, false);
-    }
-
-    /**
-     * The same resolution, recording {@code spec} as the one nested where the mapping builds and
-     * parses.
-     */
-    PrismResolution nesting(RegisteredSpec spec) {
-      return new PrismResolution(accessor, built, spec, reported);
-    }
-  }
-
-  /**
    * How a use site's fix lines declare the leaf that would stand in for a nested spec: named after
    * the component, over the pair being resolved. A component carrying an {@code @OptionalBridge}
    * marker needs the leaf to be its only spec method, since a marker and a same-named leaf are one
@@ -8652,14 +8590,6 @@ public class MappingProcessor extends AbstractProcessor {
       return leaf(name, wireType, domainType) + placement();
     }
 
-    /**
-     * The declaration of a leaf that delegates to a spec's Impl, which always has a body: over the
-     * using spec's own variables too, since the call it returns names them in its witness.
-     */
-    String delegatingDeclaration(String name, TypeMirror wireType, TypeMirror domainType) {
-      return leaf(name, wireType, domainType, false) + placement();
-    }
-
     /** The leaf alone, quoted, for a line that says itself where it goes. */
     String leaf(String name, TypeMirror wireType, TypeMirror domainType) {
       return leaf(name, wireType, domainType, opensAbstractLeaf(wireType, domainType));
@@ -8674,40 +8604,45 @@ public class MappingProcessor extends AbstractProcessor {
   /**
    * The specs a use site resolves a pair among: those serving the site's direction whose declared
    * pair covers it, this compilation's first, and of those the most specific ({@link
-   * Candidates#nearest}). Shared by {@link #resolveNestedSpec} and {@link #bridgeOffer}, so the
-   * bridge is offered as a bare marker exactly when resolution would find a single spec.
+   * Candidates#nearest}). Shared by {@link SpecNesting} and {@link #bridgeOffer}, so the bridge is
+   * offered as a bare marker exactly when resolution would find a single spec.
    */
+  static Candidates servingCandidates(
+      Types types,
+      TypeElement user,
+      List<RegisteredSpec> registry,
+      TypeMirror wireType,
+      TypeMirror domainType,
+      Need need) {
+    return Candidates.nearest(
+        types,
+        registry.stream()
+            .filter(r -> r.serves(need))
+            .filter(r -> covers(types, user, r, domainType, wireType))
+            .toList());
+  }
+
+  /** {@link #servingCandidates(Types, TypeElement, List, TypeMirror, TypeMirror, Need)}. */
   private Candidates servingCandidates(
       TypeElement spec,
       List<RegisteredSpec> registry,
       TypeMirror wireType,
       TypeMirror domainType,
       Need need) {
-    return Candidates.nearest(
-        processingEnv.getTypeUtils(),
-        registry.stream()
-            .filter(r -> r.serves(need))
-            .filter(r -> covers(spec, r, domainType, wireType))
-            .toList());
+    return servingCandidates(
+        processingEnv.getTypeUtils(), spec, registry, wireType, domainType, need);
   }
 
   /**
-   * Resolves the prism carrying a (wireType -> domainType) correspondence through a single mapping
-   * spec for the pair that serves the site's direction, {@code need}, through the surface its
-   * generated Impl exposes: {@code asValidatedPrism()} for a full mapping, or the one half a
-   * one-directional mapping has. Explicit leaves are matched by {@link #classify} and {@link
-   * #classifyUpdate} before identity classification ever runs — whole-component leaves directly,
-   * container ELEMENT/VALUE leaves through {@link #containerLeafCorrespondence} — so by the time a
-   * nested spec is consulted no leaf exists for the pair. More than one candidate spec is reported
-   * as an error.
+   * The prism carrying a component's pair through the spec it nests ({@link SpecNesting}). Explicit
+   * leaves are matched by {@link #classify} and {@link #classifyUpdate} before identity
+   * classification ever runs — whole-component leaves directly, container ELEMENT/VALUE leaves
+   * through {@link #containerLeafCorrespondence} — so by the time a nested spec is consulted no
+   * leaf exists for the pair.
    *
-   * <p>{@code name} and {@code wireName} are the component's names on the domain and on the wire:
-   * the leaf a fix line offers is named after the first, and a nested call's type witness reads the
-   * components both name ({@link #pairSites}). {@code site} is how a fix line declares the leaf
-   * that would stand in for the spec, or null where no leaf can, as for a oneof's variant, and
-   * {@code active} carries the (domain, wire) pairs already being composed on the current
-   * element-mapped recursion, so a spec whose leaf pair covers itself is caught instead of
-   * overflowing the stack.
+   * <p>{@code name} and {@code wireName} are the component's names on the domain and on the wire,
+   * and {@code offer} is how a fix line declares the leaf that would stand in for the spec, or null
+   * where no leaf can, as for a oneof's variant.
    */
   private PrismResolution resolveNestedSpec(
       TypeElement spec,
@@ -8717,699 +8652,107 @@ public class MappingProcessor extends AbstractProcessor {
       TypeMirror wireType,
       TypeMirror domainType,
       Need need,
-      LeafSite site,
-      List<DeclaredType> active) {
-    Candidates candidates = servingCandidates(spec, registry, wireType, domainType, need);
-    List<RegisteredSpec> nested = candidates.chosen();
-    // every leaf a message offers here delegates to a candidate, so it has a body
-    Optional<String> leaf =
-        Optional.ofNullable(site)
-            .map(offer -> offer.delegatingDeclaration(name, wireType, domainType));
-    if (nested.size() > 1) {
-      String settle = candidates.settle(domainType, wireType);
-      String calls =
-          delegatingCalls(processingEnv, spec, registry, candidates, need, domainType, wireType)
-              .map(each -> ", returning " + each)
-              .orElse("");
-      Diagnostics.error(
-          processingEnv.getMessager(),
-          spec,
-          TAG,
-          "field '" + name + "' matches more than one mapping spec: " + candidates.names() + ".",
-          "A nested component resolves to the single spec mapping ("
-              + ProcessorUtils.qualifiedTypeName(domainType)
-              + ", "
-              + ProcessorUtils.qualifiedTypeName(wireType)
-              + "); with several, the choice would be arbitrary.",
-          leaf.map(
-                  declaration ->
-                      "Add the leaf "
-                          + declaration
-                          + " delegating to the spec you want"
-                          + calls
-                          + ", or ")
-              .map(offer -> offer + settle)
-              .orElseGet(() -> ProcessorUtils.capitalise(settle)));
-      return PrismResolution.REPORTED;
+      LeafSite offer) {
+    return new SpecNesting(
+            processingEnv, spec, registry, new ComponentNest(spec, name, wireName, offer))
+        .resolve(wireType, domainType, need);
+  }
+
+  /**
+   * A mapping's component as the place a spec is nested: the leaf a fix line offers is named after
+   * the domain's component, and a nested call's type witness reads the components both names pick.
+   */
+  private final class ComponentNest implements SpecNesting.Site {
+
+    private final TypeElement spec;
+    private final String name;
+    private final String wireName;
+    private final LeafSite offer;
+
+    ComponentNest(TypeElement spec, String name, String wireName, LeafSite offer) {
+      this.spec = spec;
+      this.name = name;
+      this.wireName = wireName;
+      this.offer = offer;
     }
-    if (nested.size() == 1) {
-      noteShadowed(
-          processingEnv,
-          spec,
-          TAG,
-          "field '" + name + "'",
-          leaf.map(
-                  declaration ->
-                      "Keep it, or delegate explicitly with the leaf "
-                          + declaration
-                          + " if the classpath spec is the one meant.")
-              .orElse(
-                  "Keep it, or remove the spec in this compilation if the classpath spec is the one"
-                      + " meant."),
-          candidates);
-      notePassedOver(
-          processingEnv,
-          spec,
-          TAG,
-          "field '" + name + "'",
-          leaf.map(
-                  declaration ->
-                      "Keep it, or delegate explicitly with the leaf "
-                          + declaration
-                          + ", returning "
-                          + delegations(
-                              processingEnv,
-                              spec,
-                              registry,
-                              candidates.passedOver(),
-                              need,
-                              domainType,
-                              wireType)
-                          + ", if a less specific spec is the one meant.")
-              .orElse("Keep it, or declare the spec you mean in this compilation."),
-          candidates);
-      RegisteredSpec match = nested.getFirst();
-      // Where the mapping builds and parses, the spec it nests decides whether it has two halves.
-      RegisteredSpec decides = need == Need.BOTH ? match : null;
-      if (match.spec().getTypeParameters().isEmpty()) {
-        if (match.surface() == Surface.HALVES && need == Need.BOTH) {
-          return new PrismResolution(
-              match.nestingPrism(Need.PARSE), match.nestingPrism(Need.BUILD), match, false);
-        }
-        return PrismResolution.of(match.nestingPrism(need)).nesting(decides);
-      }
-      List<ExecutableElement> leaves = abstractLeaves(match.spec());
-      if (leaves.isEmpty()) {
-        return PrismResolution.of(
-                threadedNestingPrism(
-                    processingEnv.getTypeUtils(),
-                    processingEnv.getElementUtils(),
-                    spec,
-                    match,
-                    domainType,
-                    wireType,
-                    pairSites(spec, name, wireName, domainType, wireType)))
-            .nesting(decides);
-      }
-      // The spec passed covers, so its variables are bound to arguments their bounds admit.
-      Map<Element, TypeMirror> bindings =
-          threadedBindings(spec, match, domainType, wireType).orElseThrow();
-      PrismResolution composed =
-          elementMappedComposition(
-              spec,
-              registry,
-              name,
-              wireName,
-              match,
-              bindings,
-              leaves,
-              domainType,
-              wireType,
-              site,
-              active);
-      return composed.accessor() == null ? composed : composed.nesting(decides);
+
+    @Override
+    public Element at() {
+      return spec;
     }
-    return PrismResolution.NONE;
-  }
 
-  /**
-   * Whether a registered spec is element-mapped: generic, with abstract leaves its {@code of(...)}
-   * takes. A merge, which composes none, asks this to leave such a spec out; a fix line asks it to
-   * spell the spec's composition rather than a call.
-   */
-  static boolean elementMapped(ProcessingEnvironment env, RegisteredSpec spec) {
-    return spec.generic() && !abstractLeaves(env, spec.spec()).isEmpty();
-  }
-
-  /**
-   * How a leaf delegating to {@code spec} at a use site calls its Impl, as a fix line spells it:
-   * the surface a concrete spec exposes to {@code need}, and on a threaded spec the type witness a
-   * chained call needs. Asked of a spec that covers the pair, and never of an element-mapped one,
-   * which {@link #compositionCall} spells.
-   */
-  private static String delegatingCall(
-      Types types,
-      TypeElement user,
-      RegisteredSpec spec,
-      Need need,
-      TypeMirror domainType,
-      TypeMirror wireType) {
-    if (!spec.generic()) {
-      return spec.nestingPrism(need).toString();
+    @Override
+    public String tag() {
+      return TAG;
     }
-    Map<Element, TypeMirror> bindings =
-        threadedBindings(types, user, spec, domainType, wireType).orElseThrow();
-    return spec.impl().canonicalName()
-        + ".<"
-        + spec.spec().getTypeParameters().stream()
-            .map(variable -> ProcessorUtils.qualifiedTypeName(bindings.get(variable)))
-            .collect(Collectors.joining(", "))
-        + ">instance().asValidatedPrism()";
-  }
 
-  /**
-   * What a leaf delegating to one of {@code specs} returns, quoted and joined by "or": a concrete
-   * or threaded spec's call ({@link #delegatingCall}), or an element-mapped spec's composition
-   * ({@link #compositionCall}). Shared with {@link MergeProcessor}.
-   */
-  static String delegations(
-      ProcessingEnvironment env,
-      TypeElement user,
-      List<RegisteredSpec> registry,
-      List<RegisteredSpec> specs,
-      Need need,
-      TypeMirror domainType,
-      TypeMirror wireType) {
-    return specs.stream()
-        .map(
-            spec ->
-                elementMapped(env, spec)
-                    ? compositionCall(env, user, registry, spec, domainType, wireType)
-                    : "'"
-                        + delegatingCall(env.getTypeUtils(), user, spec, need, domainType, wireType)
-                        + "'")
-        .collect(Collectors.joining(" or "));
-  }
-
-  /**
-   * What an ambiguity's leaf could return ({@link #delegations}), where every candidate is generic
-   * and so a delegating leaf must write a type witness; empty where they are concrete, as two
-   * duplicates are, whose {@code INSTANCE} needs none.
-   */
-  static Optional<String> delegatingCalls(
-      ProcessingEnvironment env,
-      TypeElement user,
-      List<RegisteredSpec> registry,
-      Candidates candidates,
-      Need need,
-      TypeMirror domainType,
-      TypeMirror wireType) {
-    return candidates.allGeneric()
-        ? Optional.of(
-            delegations(env, user, registry, candidates.chosen(), need, domainType, wireType))
-        : Optional.empty();
-  }
-
-  /**
-   * How a fix line says a leaf over the whole pair builds an element-mapped spec's Impl ({@link
-   * #compositionCall}), after "returning". Shared with {@link MergeProcessor}.
-   */
-  static String compositionClause(
-      ProcessingEnvironment env,
-      TypeElement user,
-      List<RegisteredSpec> registry,
-      RegisteredSpec match,
-      TypeMirror domainType,
-      TypeMirror wireType) {
-    return "returning " + compositionCall(env, user, registry, match, domainType, wireType);
-  }
-
-  /**
-   * An element-mapped spec's {@code of(...)}, quoted, with the type witness written: the prisms
-   * spelt where the registry maps every element pair through a single spec, and otherwise one prism
-   * per leaf in the order the leaves take. Asked of a spec that covers the pair.
-   */
-  private static String compositionCall(
-      ProcessingEnvironment env,
-      TypeElement user,
-      List<RegisteredSpec> registry,
-      RegisteredSpec match,
-      TypeMirror domainType,
-      TypeMirror wireType) {
-    Types types = env.getTypeUtils();
-    Map<Element, TypeMirror> bindings =
-        threadedBindings(types, user, match, domainType, wireType).orElseThrow();
-    DeclaredType instantiated =
-        types.getDeclaredType(
-            match.spec(),
-            match.spec().getTypeParameters().stream()
-                .map(bindings::get)
-                .toArray(TypeMirror[]::new));
-    List<ExecutableElement> leaves = abstractLeaves(env, match.spec());
-    List<Optional<String>> prisms =
-        leaves.stream()
-            .map(
-                leaf -> {
-                  DeclaredType pair =
-                      (DeclaredType) ProcessorUtils.returnTypeIn(types, instantiated, leaf);
-                  TypeMirror elementWire = pair.getTypeArguments().get(0);
-                  TypeMirror elementDomain = pair.getTypeArguments().get(1);
-                  List<RegisteredSpec> mapping =
-                      Candidates.nearest(
-                              types,
-                              registry.stream()
-                                  .filter(r -> r.serves(Need.ELEMENT) && !elementMapped(env, r))
-                                  .filter(r -> covers(types, user, r, elementDomain, elementWire))
-                                  .toList())
-                          .chosen();
-                  return mapping.size() == 1
-                      ? Optional.of(
-                          delegatingCall(
-                              types,
-                              user,
-                              mapping.getFirst(),
-                              Need.ELEMENT,
-                              elementDomain,
-                              elementWire))
-                      : Optional.<String>empty();
-                })
-            .toList();
-    String call =
-        match.impl().canonicalName()
-            + ".<"
-            + instantiated.getTypeArguments().stream()
-                .map(ProcessorUtils::qualifiedTypeName)
-                .collect(Collectors.joining(", "))
-            + ">of(";
-    return prisms.stream().allMatch(Optional::isPresent)
-        ? "'"
-            + call
-            + prisms.stream().map(Optional::orElseThrow).collect(Collectors.joining(", "))
-            + ").asValidatedPrism()'"
-        : "'"
-            + call
-            + "...).asValidatedPrism()' with one ValidatedPrism per leaf, in the order "
-            + leaves.stream()
-                .map(leaf -> "'" + leaf.getSimpleName() + "'")
-                .collect(Collectors.joining(", "));
-  }
-
-  /**
-   * The call a site makes on a threaded spec's Impl to nest it, {@code XImpl.<A, ...>instance()},
-   * then {@code asValidatedPrism()}: the one shape a mapping and a merge both write. Asked only of
-   * a spec that {@link #covers} the pair, so its variables are bound.
-   */
-  static CodeBlock threadedNestingPrism(
-      Types types,
-      Elements elements,
-      TypeElement user,
-      RegisteredSpec match,
-      TypeMirror domainType,
-      TypeMirror wireType,
-      PairSites sites) {
-    return CodeBlock.of(
-        "$T.<$L>instance().asValidatedPrism()",
-        match.impl(),
-        typeWitness(
-            types,
-            elements,
-            implPackage(user),
-            match,
-            threadedBindings(types, user, match, domainType, wireType).orElseThrow(),
-            sites));
-  }
-
-  /**
-   * The type witness a nested call on a generic spec's Impl writes, its variables in declaration
-   * order: each named as the using records name it ({@link #witnessNames}), or else as its binding.
-   * Written for {@code of(...)} as for {@code instance()}, since a variable no leaf's types name is
-   * one javac cannot infer from the prisms, and the chained call gives it no target type.
-   */
-  private static CodeBlock typeWitness(
-      Types types,
-      Elements elements,
-      String implPackage,
-      RegisteredSpec match,
-      Map<Element, TypeMirror> bindings,
-      PairSites sites) {
-    Map<Element, TypeName> witnesses = witnessNames(types, elements, implPackage, match, sites);
-    return match.spec().getTypeParameters().stream()
-        .map(
-            variable ->
-                CodeBlock.of(
-                    "$T",
-                    witnesses.getOrDefault(
-                        variable,
-                        ProcessorUtils.typeNameOf(
-                            types, elements, bindings.get(variable), implPackage))))
-        .collect(CodeBlock.joining(", "));
-  }
-
-  /**
-   * The record components holding a nested pair's two sides, each read under the record as the
-   * using spec instantiates it, with the side's type at the use site: the whole component, or an
-   * element a container lifts. A side lies in no component on a bean wire or in a sealed variant,
-   * and a merge's sides are its target's and its source's components.
-   */
-  record PairSites(Optional<ComponentSite> domain, Optional<ComponentSite> wire) {
-
-    /**
-     * The component of {@code domainOwner} named {@code domainName} holding {@code domainUse}, and
-     * the component of {@code wireOwner} named {@code wireName} holding {@code wireUse}; either is
-     * absent where its owner is no record or has no such component.
-     */
-    static PairSites of(
-        DeclaredType domainOwner,
-        String domainName,
-        TypeMirror domainUse,
-        DeclaredType wireOwner,
-        String wireName,
-        TypeMirror wireUse) {
-      return new PairSites(
-          ComponentSite.of(domainOwner, domainName, domainUse),
-          ComponentSite.of(wireOwner, wireName, wireUse));
+    @Override
+    public String subject() {
+      return "field '" + name + "'";
     }
-  }
 
-  /**
-   * One side of {@link PairSites}: a record component, read under its owner, and the use within it.
-   */
-  record ComponentSite(DeclaredType owner, RecordComponentElement component, TypeMirror use) {
+    @Override
+    public String kind() {
+      return "component";
+    }
 
-    static Optional<ComponentSite> of(DeclaredType owner, String name, TypeMirror use) {
-      return Optional.ofNullable(asRecord(owner))
-          .flatMap(record -> Optional.ofNullable(componentNamed(record, name)))
-          .map(component -> new ComponentSite(owner, component, use));
+    @Override
+    public PairSites sides(TypeMirror wireType, TypeMirror domainType) {
+      DeclaredType clause = findMappingSpec(spec);
+      List<? extends TypeMirror> pair =
+          (clause != null ? clause : findUpdateSpec(spec)).getTypeArguments();
+      return PairSites.of(
+          (DeclaredType) pair.getFirst(),
+          name,
+          domainType,
+          (DeclaredType) pair.get(1),
+          wireName,
+          wireType);
+    }
+
+    @Override
+    public Optional<CodeBlock> leafCall(TypeMirror wireType, TypeMirror domainType) {
+      return Optional.ofNullable(findLeaf(spec, name, wireType, domainType))
+          .map(found -> MappingProcessor.this.leafCall(spec, found.getSimpleName()));
+    }
+
+    @Override
+    public boolean hasLeaf() {
+      return specMembers(spec).stream()
+          .filter(member -> member.getSimpleName().contentEquals(name))
+          .anyMatch(member -> isLeafShaped(spec, member) || isAbstractLeaf(spec, member));
+    }
+
+    @Override
+    public boolean takesLeaf() {
+      return offer != null;
+    }
+
+    @Override
+    public String leaf(TypeMirror wireType, TypeMirror domainType, boolean open) {
+      return offer.leaf(name, wireType, domainType, open) + offer.placement();
+    }
+
+    @Override
+    public String addDelegatingLeaf(TypeMirror wireType, TypeMirror domainType) {
+      return "Add the leaf " + leaf(wireType, domainType, false);
     }
 
     /**
-     * The use site's type as the Impl names it, part for part as the component's declaration wrote
-     * it, or empty where the use site is no part of the component.
+     * The leaf replaces any method the spec has for the component, a marker included, and one
+     * taking the place of an inherited method goes in that method's mix-in, not on this spec.
      */
-    Optional<TypeName> named(Types types, Elements elements, String implPackage) {
-      TypeMirror read = componentType(types, owner, component);
-      return nameAt(
-          types,
-          read,
-          ProcessorUtils.typeNameOf(types, elements, read, component.asType(), owner, implPackage),
-          use);
-    }
-  }
-
-  /**
-   * The sites of a use site's pair in the records the spec maps: its domain's component {@code
-   * name} and its wire's component {@code wireName} ({@link PairSites#of}).
-   */
-  private static PairSites pairSites(
-      TypeElement spec, String name, String wireName, TypeMirror domainType, TypeMirror wireType) {
-    DeclaredType clause = findMappingSpec(spec);
-    List<? extends TypeMirror> pair =
-        (clause != null ? clause : findUpdateSpec(spec)).getTypeArguments();
-    return PairSites.of(
-        (DeclaredType) pair.getFirst(),
-        name,
-        domainType,
-        (DeclaredType) pair.get(1),
-        wireName,
-        wireType);
-  }
-
-  /**
-   * The names a generic spec's variables take in the type witness of a nested call, where the using
-   * records' components can supply them.
-   *
-   * <p>Unification binds each variable from the use site's type, which was read under the using
-   * spec's instantiation, and reading a record component that way drops what its declaration wrote
-   * on a type variable's use: {@code Box<@Nullable T> box} under {@code Outer<String>} reads as
-   * {@code Box<String>}, and the witness would claim a non-null element. So each side's component
-   * is named as the Impl would name it, from its declaration; the use site is found inside it, the
-   * whole component or the element a container lifts; and each variable takes the name at its place
-   * in the registered spec's domain, or, for a variable only the spec's wire names, as an
-   * element-mapped spec's wire element is, at its place in the wire. A variable not reached that
-   * way keeps its binding's name: one whose use site is no component of the using spec's records,
-   * as for a flattened group's inner component, or not a part of one, as for an element pair built
-   * from a leaf's own types.
-   */
-  private static Map<Element, TypeName> witnessNames(
-      Types types, Elements elements, String implPackage, RegisteredSpec match, PairSites sites) {
-    Map<Element, TypeName> witnesses = new HashMap<>();
-    sites
-        .domain()
-        .flatMap(site -> site.named(types, elements, implPackage))
-        .ifPresent(named -> collectWitnesses(match.domain(), named, witnesses));
-    Set<Element> domainVariables = variablesIn(match.domain());
-    Map<Element, TypeName> wireWitnesses = new HashMap<>();
-    sites
-        .wire()
-        .flatMap(site -> site.named(types, elements, implPackage))
-        .ifPresent(named -> collectWitnesses(match.wire(), named, wireWitnesses));
-    wireWitnesses.forEach(
-        (variable, named) -> {
-          if (!domainVariables.contains(variable)) {
-            witnesses.putIfAbsent(variable, named);
-          }
-        });
-    return witnesses;
-  }
-
-  /** The type variables {@code type} names, through arrays and type arguments. */
-  private static Set<Element> variablesIn(TypeMirror type) {
-    return switch (type.getKind()) {
-      case TYPEVAR -> Set.of(((TypeVariable) type).asElement());
-      case ARRAY -> variablesIn(((ArrayType) type).getComponentType());
-      case DECLARED ->
-          ((DeclaredType) type)
-              .getTypeArguments().stream()
-                  .flatMap(argument -> variablesIn(argument).stream())
-                  .collect(Collectors.toUnmodifiableSet());
-      default -> Set.of();
-    };
-  }
-
-  /**
-   * The name of the part of {@code read} that is {@code useSite}, found through type arguments, or
-   * empty when it is no part of it. {@code named} is {@code read} as the Impl names it, part for
-   * part. An array is not searched: a generic element cannot be lifted through one.
-   */
-  private static Optional<TypeName> nameAt(
-      Types types, TypeMirror read, TypeName named, TypeMirror useSite) {
-    if (types.isSameType(read, useSite)) {
-      return Optional.of(named);
-    }
-    if (read.getKind() != TypeKind.DECLARED) {
-      return Optional.empty();
-    }
-    List<? extends TypeMirror> arguments = ((DeclaredType) read).getTypeArguments();
-    for (int index = 0; index < arguments.size(); index++) {
-      Optional<TypeName> found =
-          nameAt(
-              types,
-              arguments.get(index),
-              ((ParameterizedTypeName) named).typeArguments().get(index),
-              useSite);
-      if (found.isPresent()) {
-        return found;
-      }
-    }
-    return Optional.empty();
-  }
-
-  /**
-   * Records, for each variable of one side of the registered spec, its domain or its wire, the name
-   * at its place in {@code named}, which unification has already matched against that side part for
-   * part.
-   *
-   * <p>A variable the side names twice takes its first place: unification reads past the
-   * annotations, so {@code Pair<T, T>} matched against {@code Pair<@Nullable String, String>} is a
-   * match either way round, and the first is the one written.
-   */
-  private static void collectWitnesses(
-      TypeMirror declared, TypeName named, Map<Element, TypeName> witnesses) {
-    switch (declared.getKind()) {
-      case TYPEVAR -> witnesses.putIfAbsent(((TypeVariable) declared).asElement(), named);
-      case ARRAY ->
-          collectWitnesses(
-              ((ArrayType) declared).getComponentType(),
-              ((ArrayTypeName) named).componentType(),
-              witnesses);
-      case DECLARED -> {
-        List<? extends TypeMirror> arguments = ((DeclaredType) declared).getTypeArguments();
-        for (int index = 0; index < arguments.size(); index++) {
-          collectWitnesses(
-              arguments.get(index),
-              ((ParameterizedTypeName) named).typeArguments().get(index),
-              witnesses);
-        }
-      }
-      default -> {}
-    }
-  }
-
-  /**
-   * Composes an element-mapped nested call, {@code XImpl.<A, ...>of(prism, ...)}, then {@code
-   * asValidatedPrism()}: the spec's type witness ({@link #typeWitness}), and one prism per abstract
-   * leaf under the use site's bindings. A single-leaf spec's element pair may resolve through a
-   * leaf on the using spec named after the component (the container-leaf convention generalised);
-   * any pair may resolve through another registered mapping. An unresolvable pair is diagnosed with
-   * both levers.
-   */
-  private PrismResolution elementMappedComposition(
-      TypeElement spec,
-      List<RegisteredSpec> registry,
-      String name,
-      String wireName,
-      RegisteredSpec match,
-      Map<Element, TypeMirror> bindings,
-      List<ExecutableElement> leaves,
-      TypeMirror domainType,
-      TypeMirror wireType,
-      LeafSite site,
-      List<DeclaredType> active) {
-    Types types = processingEnv.getTypeUtils();
-    DeclaredType instantiated =
-        types.getDeclaredType(
-            match.spec(),
-            match.spec().getTypeParameters().stream()
-                .map(bindings::get)
-                .toArray(TypeMirror[]::new));
-    // A self-covering element mapping re-enters composition for the same instantiated spec; the
-    // instantiated type carries both sides, so one isSameType catches the cycle before it
-    // overflows the stack, while a legitimately shrinking recursion (Page<Page<T>>) never repeats.
-    if (active.stream().anyMatch(seen -> types.isSameType(seen, instantiated))) {
-      Diagnostics.error(
-          processingEnv.getMessager(),
-          spec,
-          TAG,
-          "field '"
-              + name
-              + "' nests the element-mapped '"
-              + match.describe()
-              + "', which maps itself: resolving its leaf returns to the pair ("
-              + ProcessorUtils.qualifiedTypeName(domainType)
-              + ", "
-              + ProcessorUtils.qualifiedTypeName(wireType)
-              + ").",
-          "An of(...) composition needs a prism for every leaf; a self-covering element mapping"
-              + " would need its own prism as that input, so the composition never terminates.",
-          "Break the cycle with the leaf "
-              + site.declaration(name, wireType, domainType)
-              + " on this spec, or map the element with a non-recursive spec.");
-      return PrismResolution.REPORTED;
-    }
-    List<DeclaredType> nestedActive = new ArrayList<>(active);
-    nestedActive.add(instantiated);
-    List<CodeBlock> prisms = new ArrayList<>();
-    for (ExecutableElement leaf : leaves) {
-      DeclaredType substituted =
-          (DeclaredType) ProcessorUtils.returnTypeIn(types, instantiated, leaf);
-      TypeMirror elementWire = substituted.getTypeArguments().get(0);
-      TypeMirror elementDomain = substituted.getTypeArguments().get(1);
-      ExecutableElement outerLeaf =
-          leaves.size() == 1 ? findLeaf(spec, name, elementWire, elementDomain) : null;
-      if (outerLeaf != null) {
-        prisms.add(leafCall(spec, outerLeaf.getSimpleName()));
-        continue;
-      }
-      // The element prism goes into of(...), which takes a whole ValidatedPrism, so it needs both
-      // directions whatever the site nesting the outer mapping does.
-      PrismResolution nested =
-          resolveNestedSpec(
-              spec,
-              registry,
-              name,
-              wireName,
-              elementWire,
-              elementDomain,
-              Need.ELEMENT,
-              site,
-              nestedActive);
-      if (nested.reported()) {
-        return nested;
-      }
-      if (nested.accessor() != null) {
-        prisms.add(nested.accessor());
-        continue;
-      }
-      // A leaf on this spec, named after the component, serves only a single-leaf mapping: with
-      // several, one name cannot say which leaf it stands in for. There the leaf offered is over
-      // the whole pair and builds the composition itself, and no spec is offered, since the other
-      // leaves may want theirs too. A leaf already named after the component is replaced, as the
-      // spec cannot declare both; a spec is offered only for a record pair, the one it can map,
-      // and only where no spec of this compilation maps it already, since a second would make the
-      // pair ambiguous, where one declared here takes precedence over a dependency's.
-      boolean single = leaves.size() == 1;
-      boolean records =
-          single
-              && registry.stream()
-                  .noneMatch(
-                      r ->
-                          r.local()
-                              && !r.serves(Need.ELEMENT)
-                              && covers(spec, r, elementDomain, elementWire))
-              && Stream.of(elementWire, elementDomain).allMatch(type -> asRecord(type) != null);
-      // The leaf replaces any method the spec has for the component, a marker included, and one
-      // taking the place of an inherited method goes in that method's mix-in, not on this spec.
+    @Override
+    public String declareLeaf(TypeMirror wireType, TypeMirror domainType, boolean open) {
       Optional<ExecutableElement> replaced = sameNamedMember(spec, name);
-      String declare =
-          replaced
+      return replaced
               .map(existing -> "Replace " + placeOf(existing, spec) + " with ")
-              .orElse("Declare ");
-      String onThisSpec =
-          replaced.filter(existing -> !declaredLocally(existing, spec)).isPresent()
+              .orElse("Declare ")
+          + offer.leaf(name, wireType, domainType, open)
+          + (replaced.filter(existing -> !declaredLocally(existing, spec)).isPresent()
               ? ""
-              : " on this spec";
-      // A leaf over the whole pair converts each element pair through the composition it builds,
-      // so it is abstract only where an element pair names a type variable, which no body could
-      // convert; a variable the elements leave alone passes through the composition's witness.
-      boolean opensElement =
-          !single
-              && leaves.stream()
-                  .map(
-                      each -> (DeclaredType) ProcessorUtils.returnTypeIn(types, instantiated, each))
-                  .anyMatch(
-                      pair ->
-                          opensAbstractLeaf(
-                              pair.getTypeArguments().get(0), pair.getTypeArguments().get(1)));
-      Diagnostics.error(
-          processingEnv.getMessager(),
-          spec,
-          TAG,
-          "field '"
-              + name
-              + "' nests the element-mapped '"
-              + match.describe()
-              + "', but the element pair ("
-              + ProcessorUtils.qualifiedTypeName(elementDomain)
-              + ", "
-              + ProcessorUtils.qualifiedTypeName(elementWire)
-              + ") for its leaf '"
-              + leaf.getSimpleName()
-              + "' has no mapping.",
-          "An element-mapped Impl is built by of(...), one ValidatedPrism per abstract leaf. "
-              + (single
-                  ? "The prism must come from a leaf on this spec or another mapping,"
-                  : "'"
-                      + match.describe()
-                      + "' has "
-                      + leaves.size()
-                      + " leaves, and a leaf on this spec named after the component can stand in"
-                      + " only for a single-leaf mapping, so each prism must come from another"
-                      + " mapping,")
-              + declarationSites(processingEnv, spec)
-              + "."
-              + unusableSpecHint(spec, registry, elementWire, elementDomain, Need.ELEMENT),
-          (single
-                  ? declare + site.leaf(name, elementWire, elementDomain) + onThisSpec
-                  : declare
-                      + site.leaf(name, wireType, domainType, opensElement)
-                      + onThisSpec
-                      // an abstract leaf has no body to return from; the caller's of(...) takes it
-                      + (opensElement
-                          ? ""
-                          : ", "
-                              + compositionClause(
-                                  processingEnv, spec, registry, match, domainType, wireType)))
-              + (records
-                  ? ", or map "
-                      + ProcessorUtils.qualifiedTypeName(elementWire)
-                      + " to "
-                      + ProcessorUtils.qualifiedTypeName(elementDomain)
-                      + " with its own @GenerateMapping spec."
-                  : "."));
-      return PrismResolution.REPORTED;
+              : " on this spec");
     }
-    return PrismResolution.of(
-        CodeBlock.of(
-            "$T.<$L>of($L).asValidatedPrism()",
-            match.impl(),
-            typeWitness(
-                types,
-                processingEnv.getElementUtils(),
-                implPackage(spec),
-                match,
-                bindings,
-                pairSites(spec, name, wireName, domainType, wireType)),
-            CodeBlock.join(prisms, ", ")));
   }
 
   private boolean covers(
@@ -9429,7 +8772,7 @@ public class MappingProcessor extends AbstractProcessor {
    * variable's bounds admit, since the Impl call hands each one over as the variable's type
    * argument, written or inferred. So {@code NumPageMapping<T extends Number>} covers no {@code
    * Page<String>}, just as a type variable never stands for a primitive. Shared with {@link
-   * MergeProcessor}, whose spec, the merge interface, declares no variables of its own.
+   * SpecNesting}, where a merge interface declares no variables of its own.
    */
   static boolean covers(
       Types types,
@@ -9451,7 +8794,7 @@ public class MappingProcessor extends AbstractProcessor {
    * variable bound by unification to an argument the using spec supports, or empty where the pair
    * does not unify so.
    */
-  private static Optional<Map<Element, TypeMirror>> threadedBindings(
+  static Optional<Map<Element, TypeMirror>> threadedBindings(
       Types types,
       TypeElement user,
       RegisteredSpec candidate,
@@ -12735,7 +12078,7 @@ public class MappingProcessor extends AbstractProcessor {
    * Whether the leaf a fix line offers for a pair is abstract, as {@link #leafSpelling} spells it:
    * the pair names a type variable, which no body could convert.
    */
-  private static boolean opensAbstractLeaf(TypeMirror wireType, TypeMirror domainType) {
+  static boolean opensAbstractLeaf(TypeMirror wireType, TypeMirror domainType) {
     return mentionsTypeVariable(wireType) || mentionsTypeVariable(domainType);
   }
 
@@ -12903,8 +12246,7 @@ public class MappingProcessor extends AbstractProcessor {
     TypeMirror[] elements = elementPair(wireType, domainType);
     if (elements != null) {
       PrismResolution lifted =
-          resolveNestedSpec(
-              spec, registry, name, wireName, elements[0], elements[1], need, site, List.of());
+          resolveNestedSpec(spec, registry, name, wireName, elements[0], elements[1], need, site);
       if (lifted.reported()) {
         return PairResolution.REPORTED;
       }
@@ -12926,15 +12268,7 @@ public class MappingProcessor extends AbstractProcessor {
     if (arrayElements != null) {
       PrismResolution lifted =
           resolveNestedSpec(
-              spec,
-              registry,
-              name,
-              wireName,
-              arrayElements[0],
-              arrayElements[1],
-              need,
-              site,
-              List.of());
+              spec, registry, name, wireName, arrayElements[0], arrayElements[1], need, site);
       if (lifted.reported()) {
         return PairResolution.REPORTED;
       }
@@ -12953,8 +12287,7 @@ public class MappingProcessor extends AbstractProcessor {
     TypeMirror domainElement = containerElement(domainType, "java.util.Optional");
     if (wireElement != null && domainElement != null) {
       PrismResolution lifted =
-          resolveNestedSpec(
-              spec, registry, name, wireName, wireElement, domainElement, need, site, List.of());
+          resolveNestedSpec(spec, registry, name, wireName, wireElement, domainElement, need, site);
       if (lifted.reported()) {
         return PairResolution.REPORTED;
       }
@@ -13027,8 +12360,7 @@ public class MappingProcessor extends AbstractProcessor {
               wireMapType.getTypeArguments().get(1),
               domainMapType.getTypeArguments().get(1),
               need,
-              site,
-              List.of());
+              site);
       if (lifted.reported()) {
         return PairResolution.REPORTED;
       }
@@ -13060,8 +12392,7 @@ public class MappingProcessor extends AbstractProcessor {
       // caller's refusal, like List elements.
     }
     PrismResolution direct =
-        resolveNestedSpec(
-            spec, registry, name, wireName, wireType, domainType, need, site, List.of());
+        resolveNestedSpec(spec, registry, name, wireName, wireType, domainType, need, site);
     if (direct.reported()) {
       return PairResolution.REPORTED;
     }
@@ -13994,7 +13325,7 @@ public class MappingProcessor extends AbstractProcessor {
     if (valueLeaf != null) {
       return new Correspondence(
               name, wireName, Kind.MAP_ENTRIES, leafCall(spec, keyLeaf.getSimpleName()))
-          .withValues(PrismResolution.of(leafCall(spec, valueLeaf.getSimpleName())));
+          .withValues(PrismResolution.of(leafCall(spec, valueLeaf.getSimpleName()), List.of()));
     }
     if (!processingEnv.getTypeUtils().isSameType(wireValue, domainValue)) {
       return null;
@@ -17684,7 +17015,7 @@ public class MappingProcessor extends AbstractProcessor {
     return null;
   }
 
-  private static TypeElement asRecord(TypeMirror mirror) {
+  static TypeElement asRecord(TypeMirror mirror) {
     // A DeclaredType's element is always a TypeElement.
     if (mirror instanceof DeclaredType declared) {
       TypeElement type = (TypeElement) declared.asElement();
