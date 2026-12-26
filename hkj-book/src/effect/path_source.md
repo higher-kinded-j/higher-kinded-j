@@ -525,7 +525,14 @@ same, and the processor writes a note at the witness:
 @PathSource(witness = ConsoleOpKind.Witness.class)
 public sealed interface ConsoleOp<A> permits ConsoleOp.PrintLine {
 
-  record PrintLine<A>(String message) implements ConsoleOp<A> {}
+  <B> ConsoleOp<B> mapK(Function<? super A, ? extends B> f);
+
+  record PrintLine<A>(String message, Function<Unit, A> k) implements ConsoleOp<A> {
+    @Override
+    public <B> ConsoleOp<B> mapK(Function<? super A, ? extends B> f) {
+      return new PrintLine<>(message, k.andThen(f));
+    }
+  }
 }
 ```
 
