@@ -492,7 +492,7 @@ When `withTimeout` stops a retry during back-off, the `TimeoutException` keeps t
 ~~~admonish tip title="See Also"
 - [Circuit Breaker](circuit_breaker.md) - protecting against persistent failures
 - [Combined Patterns](combined.md) - composing retry with circuit breaker and bulkhead
-- [Effect Path API: Cookbook](../effect/patterns.md) - retry in the context of IOPath
+- [IOPath: Retry inside a resource](../effect/path_io.md#retry-inside-a-resource) - where the retry goes when a step opens a connection
 ~~~
 
 ---

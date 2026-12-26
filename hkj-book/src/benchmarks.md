@@ -58,6 +58,7 @@ The `hkj-benchmarks` module's benchmark classes cover every major type in the li
 |-----------|------|-------------------|
 | `VTaskPathBenchmark` | `VTaskPath<A>` | Wrapper overhead on top of VTask |
 | `IOPathBenchmark` | `IOPath<A>` | Wrapper overhead on top of IO |
+| `EitherPathBenchmark` | `EitherPath<E, A>` | What each `map`, `via` and `recover` allocates, on a success and on a failure |
 | `ForPathVTaskBenchmark` | ForPath with VTask | For-comprehension tuple allocation cost |
 
 ### Comparisons
@@ -389,13 +390,12 @@ After a successful run, reports are available at:
 
 ## When Overhead Matters (and When It Doesn't)
 
-The benchmarks consistently show that abstraction overhead is measured in **nanoseconds**. Real-world operations (database queries, HTTP calls, file reads) are measured in **milliseconds**. The overhead is three to four orders of magnitude smaller than any I/O operation.
+A step that calls a database or another service costs far more than the wrapper round it. [Production Readiness](effect/production_readiness.md#allocation-overhead) says what each step of a Path allocates.
 
-Abstraction overhead matters in exactly three scenarios:
+The overhead matters in two cases:
 
 1. **Tight computational loops** processing millions of items per second with no I/O. Use primitives directly.
-2. **Very long chains** (hundreds of steps) creating GC pressure. Break into named submethods.
-3. **Reflexive parallelism on trivial work.** `VTaskParBenchmark` shows `par*` variants running thousands of times slower than their sequential equivalents when the per-task work is negligible. Forking, joining, and synchronising all cost more than a few-nanosecond computation. Reach for `Par.zip`, `Par.map2`, or `Scope` only when each branch does enough work to amortise the structured-concurrency cost.
+2. **Reflexive parallelism on trivial work.** `VTaskParBenchmark` shows `par*` variants running thousands of times slower than their sequential equivalents when the per-task work is negligible. Forking, joining, and synchronising all cost more than a few-nanosecond computation. Reach for `Par.zip`, `Par.map2`, or `Scope` only when each branch does enough work to amortise the structured-concurrency cost.
 
 For everything else, the type safety, composability, and testability benefits far outweigh the cost.
 
