@@ -30,7 +30,7 @@ With the [Spring Boot starter](../spring/spring_boot_integration.md), a controll
 
 ---
 
-## The Idea
+## The Idea {#the-idea}
 
 Free monads let you:
 1. **Describe** operations as data structures
@@ -42,7 +42,7 @@ reasoning about programs as data.
 
 ---
 
-## Defining a DSL
+## Defining a DSL {#defining-a-dsl}
 
 First, define your operations as a sum type (algebra):
 
@@ -84,7 +84,7 @@ instruction set, at the cost of an extra wrapper.
 
 ---
 
-## Creating Programs
+## Creating Programs {#creating-programs}
 
 Lift operations into `FreePath`:
 
@@ -127,7 +127,7 @@ FreePath<ConsoleOp.Witness, Integer> chained = pure.via(n ->
 
 ---
 
-## Interpreters
+## Interpreters {#interpreters}
 
 An interpreter is a natural transformation from your algebra to a target monad:
 
@@ -196,7 +196,17 @@ String answered = IOKindHelper.IO_OP.narrow(underTest.runKind()).unsafeRunSync()
 ```
 ~~~
 
-## When another Path fits better {#when-to-use}
+## When to use it, and when another Path fits better {#when-to-use}
+
+A Free structure earns its interpreter when one program must run more than one way:
+
+| Scenario | Recommendation |
+|----------|----------------|
+| Testing with mock interpreters | FreePath or FreeApPath |
+| Multiple interpretation strategies | FreePath or FreeApPath |
+| Sequential operations with dependencies | FreePath |
+| Independent steps, to list or batch before running | FreeApPath |
+| Static analysis or optimisation | FreeApPath |
 
 - When the work runs one way only: [IOPath](path_io.md) or [VTaskPath](path_vtask.md), which have no interpreter to write.
 - When the steps do not depend on each other and could be inspected or batched: [FreeApPath](path_freeap.md).

@@ -1,3 +1,5 @@
+<!-- description: Carry a trace id, a tenant or a deadline through a Java request without passing parameters, using RequestContext's ScopedValue keys, and know which forked work sees them. -->
+
 # RequestContext: Request-Scoped Patterns
 
 > *"Never get out of the boat. Absolutely goddamn right. Unless you were goin' all the way."*
@@ -13,6 +15,16 @@ A request enters your system and begins its journey through layers of services, 
 That small fire is the context you propagate: trace IDs, correlation identifiers, locale preferences, timing information. It may seem like overhead, but when a production incident strikes at 3 AM, that carefully preserved context is the difference between a five-minute diagnosis and a five-hour nightmare.
 
 `RequestContext` provides pre-built patterns for the most common request-scoped values. [`Par`](../monads/vtask_monad.md#parallel-composition-with-par) and [`Scope`](../monads/vtask_scope.md) run tasks at the same time on virtual threads, and the tasks they fork see these values too. [Integration with VTask and Scope](#integration-with-vtask-and-scope) says which threads do not.
+
+~~~admonish note title="Two things are called context"
+This page is about request data bound to the running thread in a `ScopedValue`: a trace id, a tenant, a deadline. `ErrorContext`, `ConfigContext` and their siblings are another thing, most of them a wrapper over a monad transformer, and the [Transformers chapter](../transformers/ch_intro.md) lists them. [Context vs ConfigContext](context_vs_config.md) sets the two side by side.
+~~~
+
+~~~admonish tip title="Coming from the logging MDC or Spring Security?"
+- **The MDC is a `ThreadLocal`, and a `ScopedValue` is not.** `MDC.get("traceId")` does not see `TRACE_ID`. [Bridging to SLF4J MDC](#bridging-to-slf4j-mdc) copies one to the other, and says when the MDC reaches a forked task.
+- **Spring Security's `SecurityContextHolder` is a separate store, and this library's `SecurityContext` does not read it.** [Establishing Security Context](context_security.md#establishing-security-context) shows the servlet filter where you bind the signed-in user.
+- **Does a forked task see it?** [Integration with VTask and Scope](#integration-with-vtask-and-scope) lists, operator by operator, which work sees the request and which does not.
+~~~
 
 ~~~admonish info title="What You'll Learn"
 - Defining and using standard request context values

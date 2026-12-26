@@ -43,6 +43,7 @@ the mistakes a chain invites.
 | Make three or four at the same time | `PathOps.parZip3`, `parZip4` | [N-ary](#n-ary-parallel-composition) |
 | Make a list of calls at the same time | `PathOps.parSequenceIO` | [List Parallelism](#list-parallelism-with-parsequenceio) |
 | Take the first answer of two | `race` | [Racing](#racing-computations) |
+| Take the first answer of a list | `PathOps.raceIO` | [Racing More Than Two](#racing-more-than-two) |
 | Watch a value go by | `peek` | [Debugging with `peek`](#debugging-with-peek) |
 | Fall back from one source to the next | `recoverWith` | [Error Handling Strategies](#error-handling-strategies) |
 | Change to another Path type | `toEitherPath` and others | [Type Conversions](conversions.md) |
@@ -126,7 +127,7 @@ So on an eager Path, such as `EitherPath`, both sides of a `zipWith` have run be
 
 `zipWith` says two steps are independent, and on an `IOPath` it still runs them one after the other. When the steps are calls to other services, running them at the same time takes as long as the slower one, not as long as both. The two meet only where the function joins their results.
 
-### Expressing Parallelism with parZipWith
+### Expressing Parallelism with parZipWith {#expressing-parallelism-with-parzipwith}
 
 `parZipWith` is `zipWith` that runs both sides at once. The order service prices delivery from an exchange rate and a courier's quote, which come from two services:
 
@@ -146,7 +147,7 @@ but no other plain `ThreadLocal`, and the first failure cancels the other.
 
 `VTaskPath` has the same method, as [VTaskPath](path_vtask.md) shows on this pair of calls, and `VResultPath` runs calls with typed errors at once through [`ForPath.par`](forpath_comprehension.md#forpath-parallel-composition).
 
-### N-ary Parallel Composition
+### N-ary Parallel Composition {#n-ary-parallel-composition}
 
 For three or four `IOPath`s, use `PathOps.parZip3` and `parZip4`:
 
@@ -154,7 +155,7 @@ For three or four `IOPath`s, use `PathOps.parZip3` and `parZip4`:
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/composition/CompositionBook.java:par_three}}
 ```
 
-### List Parallelism with parSequenceIO
+### List Parallelism with parSequenceIO {#list-parallelism-with-parsequenceio}
 
 For a number of calls known only when the code runs:
 
@@ -162,7 +163,16 @@ For a number of calls known only when the code runs:
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/composition/CompositionBook.java:par_list}}
 ```
 
-### Racing Computations
+`PathOps` has no sequential `sequenceIO`: an `IOPath` is a description, so running a list one after another is a fold over `via`.
+
+`PathOps.parSequenceFuture` gathers a list of `CompletableFuturePath`s into one. They are already running, so a failure cancels none of the others, and the result waits for every one of them before it fails:
+
+<!-- verify -->
+```java
+CompletableFuturePath<List<Data>> all = PathOps.parSequenceFuture(futures);
+```
+
+### Racing Computations {#racing-computations}
 
 `race` starts both and gives the first to succeed:
 
@@ -178,6 +188,17 @@ Here are all four, run:
 
 In the last line the first courier cannot be reached, and the race still has an answer.
 
+~~~admonish warning title="Race Caveats"
+A failure does not end the race, so a timer path that throws sets no time
+limit: the race waits for the other path. Use `withTimeout` for a limit. If both
+fail, the first failure is thrown. To take the first to finish, even a failure,
+use [`Scope.firstComplete()`](../monads/vtask_scope.md#choosing-a-joiner). The
+loser is interrupted, and the race returns once it has stopped, so a loser that
+ignores interrupts holds the race until it finishes. It holds up `withTimeout`
+in the same way, unless you put `detachOnCancel()` before it, as
+[Timeouts](path_vtask.md#timeouts) on the VTaskPath page explains.
+~~~
+
 ~~~admonish question title="Checkpoint: one side of a race fails first" id="check-composition-race-failure"
 To give a slow courier a time limit, a path that throws after a delay is raced against its quote. The timer throws first, and the courier answers later with 3.50. What does `unsafeRun()` give?
 ~~~
@@ -190,9 +211,41 @@ To give a slow courier a time limit, a path that throws after a delay is raced a
 ```
 ~~~
 
-[race: First to Succeed](advanced_topics.md#race-first-to-succeed) has the detail. For more than two competitors, with `PathOps.raceIO`, and for `CompletableFuturePath`, see [Parallel Execution](advanced_topics.md#parallel-execution).
 
-### Sequential vs Parallel: The Decision
+### Racing More Than Two with raceIO {#racing-more-than-two}
+
+`PathOps.raceIO` races a list of paths, and gives the first to succeed:
+
+<!-- verify -->
+```java
+List<IOPath<Response>> sources = List.of(
+    fetchFromRegionA(),
+    fetchFromRegionB(),
+    fetchFromRegionC()
+);
+
+IOPath<Response> fastest = PathOps.raceIO(sources);
+```
+
+Given an empty `List`, `raceIO` throws an `IllegalArgumentException`. When you
+name the competitors in the code, pass a
+[`NonEmptyList`](../monads/nonemptylist_monad.md) instead. It cannot be empty,
+so there is nothing to catch.
+
+<!-- verify -->
+```java
+NonEmptyList<IOPath<Response>> sources =
+    NonEmptyList.of(fetchFromRegionA(), List.of(fetchFromRegionB(), fetchFromRegionC()));
+
+IOPath<Response> fastest = PathOps.raceIO(sources);
+```
+
+The other race methods on `PathOps` take a `NonEmptyList` too: `firstSuccess`,
+`raceVTask`, `firstVTaskSuccess` and `firstCompletedSuccess`. For a list built
+when the code runs, `NonEmptyList.fromList(list).map(PathOps::raceIO)` races it
+only when it has an element.
+
+### Sequential vs Parallel: The Decision {#sequential-vs-parallel-the-decision}
 
 [Find your pattern](#summary) says which of these fits. In `parZipWith`, `parZip3`, `parZip4`
 and `parSequenceIO`, the first failure interrupts the others partway through and

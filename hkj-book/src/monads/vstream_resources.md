@@ -145,7 +145,7 @@ A `use` such as `connection -> orders(connection).concat(next)` instead keeps th
 - **Several finalisers run in the order they were attached.**
 - **After a recovered failure, the finaliser runs when the stream ends.** When a `recover` reads on after a failed `mapTask` task, the run goes on, and the finaliser waits for its end.
 - **A failing finaliser is reported as a failing release is**, as [When something fails](#when-something-fails) shows. When several fail, the others still run, the first one's exception is thrown, and each later one is suppressed onto it.
-- **A shared exception gathers every run's finaliser failure**, as it does [on a path](../effect/advanced_topics.md#the-bracket-pattern). `VStream.fail(e)` fails each run with the one `e`. Create it inside `defer`, as in `VStream.defer(() -> VStream.fail(new IOException("feed down")))`, to give each run its own.
+- **A shared exception gathers every run's finaliser failure**, as it does [on a path](../effect/path_io.md#when-the-release-throws). `VStream.fail(e)` fails each run with the one `e`. Create it inside `defer`, as in `VStream.defer(() -> VStream.fail(new IOException("feed down")))`, to give each run its own.
 
 `bracket` is built on `onFinalize`: its release is the finaliser of the stream that `use` gives.
 
