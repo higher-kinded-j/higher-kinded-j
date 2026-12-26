@@ -234,11 +234,7 @@ class SpecInterfaceAnalyserTest {
       TypeElement typeElement = processingEnv.getElementUtils().getTypeElement(targetTypeName);
       if (typeElement != null) {
         analysisAttempted = true;
-        SpecInterfaceAnalyser analyser =
-            new SpecInterfaceAnalyser(
-                processingEnv.getTypeUtils(),
-                processingEnv.getElementUtils(),
-                processingEnv.getMessager());
+        SpecInterfaceAnalyser analyser = new SpecInterfaceAnalyser(processingEnv);
         result = analyser.analyse(typeElement, "com.test");
       }
 
@@ -1123,11 +1119,7 @@ class SpecInterfaceAnalyserTest {
         var method = ElementFilter.methodsIn(spec.getEnclosedElements()).get(0);
         var viaBuilderMirror = method.getAnnotationMirrors().get(0);
 
-        SpecInterfaceAnalyser analyser =
-            new SpecInterfaceAnalyser(
-                processingEnv.getTypeUtils(),
-                processingEnv.getElementUtils(),
-                processingEnv.getMessager());
+        SpecInterfaceAnalyser analyser = new SpecInterfaceAnalyser(processingEnv);
 
         // "getter" is present but its value is a String, not a List or TypeMirror
         arrayForStringValue = ProcessorUtils.getAnnotationStringArray(viaBuilderMirror, "getter");

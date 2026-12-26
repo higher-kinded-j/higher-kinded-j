@@ -66,7 +66,7 @@ Leaves, nesting, `List`/`Set`/array/`Optional`/`Map` lifting, sealed dispatch, t
 
 ## 4. Spec-method hints (inside `OpticsSpec` interfaces)
 
-Apply these to abstract methods inside an interface that extends `OpticsSpec<S>`.
+Apply these to abstract methods inside an interface that extends `OpticsSpec<S>`, or inside one it extends to [share optics between specs](optics_spec_interfaces.md#sharing-optics-between-specs).
 
 ### Prism hints, for sum-type-like external types
 

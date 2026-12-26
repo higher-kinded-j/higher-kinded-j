@@ -151,7 +151,7 @@ A clean build and an incremental one refuse alike. A generator takes a class car
 
 A class file keeps no annotation retained in source alone, so what such an annotation decides happens only where Gradle compiles its type from source:
 
-- **A warning is reported by the build compiling its declaration.** An incremental build that reads the declaration from its class file does not report it again, as javac repeats none of its own lint warnings for a class it does not recompile. So a warning `@SuppressWarnings` kept quiet stays quiet.
+- **A warning is reported by the build compiling its declaration.** An incremental build that reads the declaration from its class file does not repeat it, nor does javac repeat its own. So a warning `@SuppressWarnings` kept quiet stays quiet. A new `@ImportOptics` spec draws those of this module's mix-ins in a clean build.
 - **A check reading another library's source-only annotation needs source.** The [`@Singular` refusal](../mapping/rules.md#nullable-where-build-throws) is one, so the next clean build reports what an incremental one let through.
 - **A Lombok bean's class file is read as Lombok's by `lombok.Generated`.** Lombok writes it by default from 1.18.34. With an earlier Lombok, an incremental build reads the bean's methods as hand-written, and can refuse what a clean build accepts. Use Lombok 1.18.34 or later, or set `lombok.addLombokGeneratedAnnotation = true` in `lombok.config`.
 - **A base's source-only annotation reaches a client from source alone.** An annotation such as `@SuppressWarnings` on a base interface's method is copied onto the client's generated interface only where Gradle compiles the base. The client compiles the same either way.
@@ -172,6 +172,7 @@ Where a class file Gradle reads names a type another processor writes, javac sho
 | `@ImportOptics`, listing it | imports a record as a clean build does, raw where a type parameter no component names leaves no trace, and refuses anything else, or a record whose components name a type parameter, `the optics of '…' cannot be imported in this compilation` |
 | `@ImportOptics`, on it | imports what a class lists as a clean build does, and refuses an interface, `the importer '…' cannot be read in this compilation`, as the supertypes that tell a spec apart cannot be read |
 | `@ImportOptics`, on a spec whose source type or `@InstanceOf` target it is | refuses the spec, `the spec '…' cannot be read in this compilation`, as that type's methods, constructors or supertypes cannot be read |
+| `@ImportOptics`, on an interface extending it, at any depth | refuses the spec the same way, as the optics it inherits cannot be read. An interface that lists classes imports them, unless it reaches `OpticsSpec` another way. A clean build refuses that list where the hidden interface makes the importer a spec |
 | `@ImportOptics`, on a spec whose source type or `@InstanceOf` target extends or implements it | generates what a clean build does where the spec reads nothing inherited through it, and otherwise refuses the spec the same way |
 | `@GenerateAssembly` or `@GenerateErrorEnvelope`, on it | generates what a clean build does; one with a type parameter, which a clean build refuses, fails in the generated code, or compiles naming it raw |
 

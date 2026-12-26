@@ -467,6 +467,7 @@
     "optics/compiler_errors.html#traverseover-and-the-higher-kinded-witness-type": "optics/compiler_errors.html#untyped-shortcut-removed",
     "optics/compiler_errors.html#cannot-infer-type-arguments-on-an-intermediate-each": "optics/compiler_errors.html#untyped-shortcut-removed",
     "optics/compiler_errors.html#untyped-shortcut-marked-for-removal": "optics/compiler_errors.html#untyped-shortcut-removed",
+    "optics/compiler_errors.html#importoptics-indirect-spec": "optics/optics_spec_interfaces.html#sharing-optics-between-specs",
     "optics/compiler_errors.html#incompatible-types-when-chaining-eachvia": "optics/compiler_errors.html#no-suitable-method-found-for-each",
     "hkts/core-concepts.html#1-the-hkt-problem-in-java": "hkts/core-concepts.html#why-java-needs-an-encoding",
     "hkts/core-concepts.html#2-the-kindf-a-bridge": "hkts/core-concepts.html#the-witness-and-kind",

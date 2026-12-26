@@ -12,10 +12,11 @@ _Declare the shapes a `JsonNode` can take, and read and write JSON through gener
 - Compose field access and array traversal from the generated prisms in a plain class, not a `default` method
 - Predict which type arguments an `@InstanceOf` prism over a generic target may promise
 - Declare a generic spec interface, and predict which type parameters each generated method carries
+- Share one optic between the specs of several external types
 ~~~
 
 ~~~admonish example title="See Example Code"
-[JsonNodeOpticsSpec.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/book/optics/JsonNodeOpticsSpec.java) | [JsonPaths.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/book/optics/JsonPaths.java) | [JsonApiBook.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/book/optics/JsonApiBook.java)
+[JsonNodeOpticsSpec.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/book/optics/JsonNodeOpticsSpec.java) | [JsonPaths.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/book/optics/JsonPaths.java) | [JsonApiBook.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/book/optics/JsonApiBook.java) | [SpecMixinsBook.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/book/optics/mixins/SpecMixinsBook.java)
 
 The page includes these directly, so the build compiles the code it shows from them. The output comments were produced by running the class.
 ~~~
@@ -73,7 +74,7 @@ Prism<JsonNode, BooleanNode> bool    = JsonNodeOptics.bool();
 An interface whose name ends in `Spec` loses that suffix: `JsonNodeOpticsSpec` generates `JsonNodeOptics`. Any other name gains `Impl` instead, so `JsonOptics` would generate `JsonOpticsImpl`. Naming the interface `...Spec` is the convention worth following: it keeps the name you actually call short.
 ~~~
 
-A spec declares `OpticsSpec<S>` and each of its optic methods itself. Inheriting `OpticsSpec<S>` or an optic method from another interface is not supported yet.
+A spec can also inherit optic methods, so several specs share one declaration: see [Sharing Optics Between Specs](#sharing-optics-between-specs).
 
 ---
 
@@ -344,6 +345,49 @@ interface CartonOpticsSpec extends OpticsSpec<Carton<String>> {
 
 ---
 
+## Sharing Optics Between Specs {#sharing-optics-between-specs}
+
+External types often have a property in common. Say a carrier's client library has a `Parcel` and a `Pallet`, each with a `reference()` and a builder. Declare that lens once, on a generic interface of your own:
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/optics/mixins/Referenced.java:mixin}}
+```
+
+Each spec then extends it for its own source type:
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/optics/mixins/ParcelOpticsSpec.java:spec}}
+```
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/optics/mixins/PalletOpticsSpec.java:spec}}
+```
+
+`ParcelOptics` has `grams()` and `reference()`, and `PalletOptics` has `reference()`. Each `reference()` is a lens over that spec's own type:
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/optics/mixins/SpecMixinsBook.java:use}}
+```
+
+`Referenced` carries no `@ImportOptics`, so nothing is generated for it alone. [Database Records with JOOQ](copy_strategies.md) covers `@ViaBuilder`, and an inherited optic may carry any other strategy or hint annotation too.
+
+The processor reads what a spec inherits like this:
+
+| Where | The processor |
+|---|---|
+| A spec extends `Base<Parcel>`, where `Base<S>` extends `OpticsSpec<S>` | reads a spec over `Parcel` |
+| A spec extends `Identified<Parcel, UUID>`, where `Identified<S, A>` declares a `Lens<S, A>` | gives the optic that focus, so types whose ids differ can share it |
+| A spec extends another `@ImportOptics` spec | generates a class for each, the extending one with the optics of both |
+| The spec declares an optic it also inherits | uses the spec's own, so redeclare one where a type needs another strategy |
+| Two interfaces declare an optic with the same type and the same strategy or hint annotations | generates it once |
+| Two interfaces declare it differently, and neither extends the other | refuses the spec. Declare the optic on the spec, or rename one where no one method could return both types |
+| An inherited optic is a `default` method | refuses the spec, as it does for a `default` of the spec's own |
+| An inherited method returns no optic, or has parameters or type parameters of its own | leaves it alone, or refuses the spec where a strategy or hint annotation is on it |
+
+An optic that suits one source type may not suit the next: `Referenced<Crate>` needs a `Crate` with a builder. The processor reports that at the spec and names the interface, so you see it in your own source even when `Referenced` comes from a dependency. [Its entry in Compiler Errors](compiler_errors.md#importoptics-inherited-optic) shows the message.
+
+---
+
 ## The fine print: error reporting
 
 A raw optic answers "is it there?" and nothing more: a missing field and a field of the wrong type both come back as an empty `Optional`. When you need to know *which* it was, the answer is not a special optic but the surrounding machinery:
@@ -367,6 +411,7 @@ The same pattern fits any external type that resists auto-detection: Protocol Bu
 * **`@InstanceOf` for real subtypes, `@MatchWhen` for check-and-extract APIs.** Both yield prisms.
 * **Composed helpers belong in a plain class**, or in a `static` method on the spec interface. A `default` method is rejected at the declaration, because its body cannot be carried into the generated class.
 * **A `Spec` suffix is stripped from the generated name**, so `JsonNodeOpticsSpec` gives you `JsonNodeOptics`; any other name gains `Impl`.
+* **An interface can share an optic between specs.** Declare it once over a type parameter `S`, and each spec extends it for its own source type.
 * **Name the paths once.** Structure lives in the composition, so an API change is a one-line edit rather than a search.
 ~~~
 
