@@ -38,6 +38,7 @@ import org.higherkindedj.hkt.Unit;
 import org.higherkindedj.hkt.WitnessArity;
 import org.higherkindedj.hkt.effect.annotation.ComposeEffects;
 import org.higherkindedj.hkt.effect.annotation.EffectAlgebra;
+import org.higherkindedj.hkt.effect.boundary.TestBoundary;
 import org.higherkindedj.hkt.eitherf.EitherFKind;
 import org.higherkindedj.hkt.free.Free;
 import org.higherkindedj.hkt.free.ProgramAnalyser;

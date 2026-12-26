@@ -284,7 +284,8 @@ PaymentResult result = io.unsafeRunSync();
 
 ## Testing Without Mocks
 
-Test interpreters target the `Id` monad for pure, synchronous execution without mock frameworks:
+Test interpreters target the `Id` monad for pure, synchronous execution without mock frameworks.
+`TestBoundary` runs the program with them and gives the plain result:
 
 <!-- verify -->
 ```java
@@ -297,9 +298,7 @@ void processPayment_highRisk_declines() {
 
     var interpreter = Interpreters.combine(gateway, fraud, ledger, notification);
 
-    PaymentResult result = IdKindHelper.ID.<PaymentResult>narrow(
-        PaymentEffectsWiring.interpret(program, interpreter, Instances.monad(id())))
-        .value();
+    PaymentResult result = TestBoundary.of(interpreter).run(program);
 
     assertThat(result.isDeclined()).isTrue();
     assertThat(gateway.calls()).isEmpty();

@@ -258,9 +258,7 @@ ledger.setBalance(new CustomerId("acc-001"), Money.gbp("5000.00"));
 var notification = new CapturingNotificationInterpreter();  // captures receipts/alerts
 
 var interpreter = Interpreters.combine(gateway, fraud, ledger, notification);
-Id<PaymentResult> id = IdKindHelper.ID.narrow(
-    PaymentEffectsWiring.interpret(program, interpreter, IdMonad.instance()));
-PaymentResult result = id.value();
+PaymentResult result = TestBoundary.of(interpreter).run(program);
 
 // Assert on captured data
 assertThat(gateway.calls()).containsExactly("charge:GBP 49.99");

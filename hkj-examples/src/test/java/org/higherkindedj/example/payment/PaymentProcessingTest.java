@@ -27,6 +27,7 @@ import org.higherkindedj.example.payment.model.PaymentResult;
 import org.higherkindedj.example.payment.model.RiskScore;
 import org.higherkindedj.example.payment.service.PaymentService;
 import org.higherkindedj.hkt.Pair;
+import org.higherkindedj.hkt.effect.boundary.TestBoundary;
 import org.higherkindedj.hkt.eitherf.Interpreters;
 import org.higherkindedj.hkt.id.IdKind;
 import org.higherkindedj.hkt.id.IdKindHelper;
@@ -70,10 +71,7 @@ class PaymentProcessingTest {
     var service = PaymentService.create();
     var program = service.processPayment(CUSTOMER, TEN_POUNDS, VISA);
     var interpreter = Interpreters.combine(gateway, fraud, ledger, notification);
-    return IdKindHelper.ID
-        .<PaymentResult>narrow(
-            PaymentEffectsWiring.interpret(program, interpreter, Instances.monad(id())))
-        .value();
+    return TestBoundary.of(interpreter).run(program);
   }
 
   @Nested
@@ -266,11 +264,7 @@ class PaymentProcessingTest {
       var notification = new CapturingNotificationInterpreter();
 
       var interpreter = Interpreters.combine(gateway, fraud, ledger, notification);
-      PaymentResult result =
-          IdKindHelper.ID
-              .<PaymentResult>narrow(
-                  PaymentEffectsWiring.interpret(program, interpreter, Instances.monad(id())))
-              .value();
+      PaymentResult result = TestBoundary.of(interpreter).run(program);
 
       assertThat(result).isInstanceOf(PaymentResult.Failed.class);
       if (result instanceof PaymentResult.Failed failed) {
@@ -331,11 +325,7 @@ class PaymentProcessingTest {
       var notification = new CapturingNotificationInterpreter();
 
       var interpreter = Interpreters.combine(gateway, fraud, ledger, notification);
-      PaymentResult result =
-          IdKindHelper.ID
-              .<PaymentResult>narrow(
-                  PaymentEffectsWiring.interpret(program, interpreter, Instances.monad(id())))
-              .value();
+      PaymentResult result = TestBoundary.of(interpreter).run(program);
 
       assertThat(result).isInstanceOf(PaymentResult.Approved.class);
       if (result instanceof PaymentResult.Approved approved) {
@@ -372,16 +362,8 @@ class PaymentProcessingTest {
       var interp1 = Interpreters.combine(recording, fraud, ledger1, notif1);
       var interp2 = Interpreters.combine(quote, fraud, ledger2, notif2);
 
-      PaymentResult result1 =
-          IdKindHelper.ID
-              .<PaymentResult>narrow(
-                  PaymentEffectsWiring.interpret(program, interp1, Instances.monad(id())))
-              .value();
-      PaymentResult result2 =
-          IdKindHelper.ID
-              .<PaymentResult>narrow(
-                  PaymentEffectsWiring.interpret(program, interp2, Instances.monad(id())))
-              .value();
+      PaymentResult result1 = TestBoundary.of(interp1).run(program);
+      PaymentResult result2 = TestBoundary.of(interp2).run(program);
 
       // ...both approve the payment (consistent business logic)
       assertThat(result1.isApproved()).isTrue();
