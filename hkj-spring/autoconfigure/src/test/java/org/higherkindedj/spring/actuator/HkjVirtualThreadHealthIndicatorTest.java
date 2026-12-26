@@ -4,12 +4,17 @@ package org.higherkindedj.spring.actuator;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import io.micrometer.core.instrument.Counter;
+import io.micrometer.core.instrument.Meter;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.MockClock;
 import io.micrometer.core.instrument.config.MeterFilter;
+import io.micrometer.core.instrument.cumulative.CumulativeCounter;
 import io.micrometer.core.instrument.simple.CountingMode;
 import io.micrometer.core.instrument.simple.SimpleConfig;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
+import java.util.ArrayList;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -137,6 +142,59 @@ class HkjVirtualThreadHealthIndicatorTest {
 
       recordVStream(1, 2);
       assertThat(healthIndicator.health().getStatus()).isEqualTo(Status.DOWN);
+    }
+
+    @Test
+    @DisplayName("Should return UP when a stream is aborted between the reads of its two counts")
+    void shouldReturnUpWhenAStreamIsAbortedBetweenTheReads() {
+      metricsService =
+          new HkjMetricsService(meterRegistry) {
+            @Override
+            public double getVStreamErrorCount() {
+              return thenAbortAStream(super.getVStreamErrorCount());
+            }
+
+            @Override
+            public double getVStreamAbortedCount() {
+              return thenAbortAStream(super.getVStreamAbortedCount());
+            }
+
+            private double thenAbortAStream(double count) {
+              recordVStreamAborted("StreamAborted");
+              return count;
+            }
+          };
+      healthIndicator = new HkjVirtualThreadHealthIndicator(metricsService);
+
+      Health health = healthIndicator.health();
+      assertThat(health.getStatus()).isEqualTo(Status.UP);
+      assertThat(health.getDetails())
+          .containsEntry("vstream.errorCount", 0.0)
+          .containsEntry("vstream.abortedCount", 1.0);
+    }
+
+    @Test
+    @DisplayName("Should return UP at every point while an aborted stream is recorded")
+    void shouldReturnUpWhileAnAbortedStreamIsRecorded() {
+      List<Status> statuses = new ArrayList<>();
+      SimpleMeterRegistry checkedAtEachCount =
+          new SimpleMeterRegistry() {
+            @Override
+            protected Counter newCounter(Meter.Id id) {
+              return new CumulativeCounter(id) {
+                @Override
+                public void increment(double amount) {
+                  super.increment(amount);
+                  statuses.add(healthIndicator.health().getStatus());
+                }
+              };
+            }
+          };
+      metricsService = new HkjMetricsService(checkedAtEachCount);
+      healthIndicator = new HkjVirtualThreadHealthIndicator(metricsService);
+
+      recordAborted(1);
+      assertThat(statuses).hasSizeGreaterThan(1).containsOnly(Status.UP);
     }
 
     private void recordAborted(int count) {

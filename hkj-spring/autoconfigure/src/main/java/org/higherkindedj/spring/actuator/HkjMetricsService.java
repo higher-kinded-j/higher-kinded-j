@@ -319,8 +319,10 @@ public class HkjMetricsService {
    * @param errorType what ended the request: {@code StreamAborted} or {@code ClientDisconnected}
    */
   public void recordVStreamAborted(String errorType) {
-    recordVStreamError(errorType);
+    // Before the error, so whoever reads the errors and then this count never takes the stream for
+    // a failure
     vstreamAbortedCounter.increment();
+    recordVStreamError(errorType);
   }
 
   /**
@@ -416,7 +418,8 @@ public class HkjMetricsService {
 
   /**
    * Gets the current count of VStream error invocations where the request ended and the stream
-   * itself did not fail. {@link #getVStreamErrorCount()} includes them.
+   * itself did not fail. {@link #getVStreamErrorCount()} includes them; read it first to subtract
+   * this from it.
    *
    * @return the count
    */

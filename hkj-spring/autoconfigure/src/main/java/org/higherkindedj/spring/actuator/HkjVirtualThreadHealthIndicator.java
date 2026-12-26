@@ -70,10 +70,12 @@ public class HkjVirtualThreadHealthIndicator implements HealthIndicator {
       double vTaskSuccess = metricsService.getVTaskSuccessCount();
       double vTaskError = metricsService.getVTaskErrorCount();
       double vStreamSuccess = metricsService.getVStreamSuccessCount();
+      // The errors include the aborted streams. They are read first, so a stream aborted meanwhile
+      // shows in the second count alone, and never as a failure. A registry that counts by step may
+      // still give the two from different steps, and so show such a stream as a failure for a step
+      double vStreamErrorOrAborted = metricsService.getVStreamErrorCount();
       double vStreamAborted = metricsService.getVStreamAbortedCount();
-      // The errors include the aborted streams, though one recorded across a registry's step may
-      // show in only one of the two
-      double vStreamError = Math.max(0, metricsService.getVStreamErrorCount() - vStreamAborted);
+      double vStreamError = Math.max(0, vStreamErrorOrAborted - vStreamAborted);
 
       double vTaskSuccessRate = calculateSuccessRate(vTaskSuccess, vTaskError);
       double vStreamSuccessRate = calculateSuccessRate(vStreamSuccess, vStreamError);
