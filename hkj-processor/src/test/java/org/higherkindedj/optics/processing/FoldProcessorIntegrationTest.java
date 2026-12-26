@@ -8,9 +8,17 @@ import static org.higherkindedj.optics.processing.GeneratorTestHelper.assertGene
 import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import com.google.testing.compile.JavaFileObjects;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.util.List;
+import java.util.Map;
 import java.util.stream.Stream;
+import javax.tools.Diagnostic;
+import javax.tools.JavaFileObject;
+import org.assertj.core.api.Assertions;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
@@ -386,6 +394,14 @@ public class FoldProcessorIntegrationTest {
         arguments(
             "record Basket(Raw items)",
             "class Raw extends ArrayList {}",
+            "public static Fold<Basket, Object> items()"),
+        arguments(
+            "record Basket(Rows<String> items)",
+            "abstract class Rows<T> implements Iterable<T[]> {}",
+            "public static Fold<Basket, String[]> items()"),
+        arguments(
+            "record Basket(Rows<?> items)",
+            "abstract class Rows<T> implements Iterable<T[]> {}",
             "public static Fold<Basket, Object> items()"));
   }
 
@@ -494,5 +510,74 @@ public class FoldProcessorIntegrationTest {
         compilation,
         "com.example.BasketFolds",
         "public static Fold<Basket, %s> items()".formatted(element));
+  }
+
+  private static final JavaFileObject LIBRARY_NAMES =
+      JavaFileObjects.forSourceString(
+          "com.library.Names",
+          """
+          package com.library;
+
+          import com.library.internal.Thing;
+          import java.util.ArrayList;
+
+          public class Names extends ArrayList<Thing> {}
+          """);
+
+  private static final JavaFileObject LIBRARY_THING =
+      JavaFileObjects.forSourceString(
+          "com.library.internal.Thing", "package com.library.internal; public class Thing {}");
+
+  private static final JavaFileObject LIBRARY_BASKET =
+      JavaFileObjects.forSourceString(
+          "com.example.Basket",
+          """
+          package com.example;
+
+          import com.library.Names;
+          import org.higherkindedj.optics.annotations.GenerateFolds;
+
+          @GenerateFolds
+          public record Basket(Names items) {}
+          """);
+
+  @Test
+  @DisplayName("an element type missing from the classpath is folded as Object")
+  void shouldFoldAnElementMissingFromTheClasspathAsObject(@TempDir Path dir) throws IOException {
+    var library = javac().compile(LIBRARY_NAMES, LIBRARY_THING);
+    assertThat(library).succeeded();
+
+    var compilation =
+        javac()
+            .withProcessors(new FoldProcessor())
+            .withClasspath(
+                GeneratorTestHelper.classpathWith(
+                    GeneratorTestHelper.classDirectoryWithout(
+                        library, dir, "com.library.internal.Thing")))
+            .compile(LIBRARY_BASKET);
+
+    assertThat(compilation).succeeded();
+    assertGeneratedCodeContains(
+        compilation, "com.example.BasketFolds", "public static Fold<Basket, Object> items()");
+  }
+
+  @Test
+  @DisplayName("an element type in a package its module does not export is folded as Object")
+  void shouldFoldAnElementItsModuleDoesNotExportAsObject(@TempDir Path dir) throws IOException {
+    var diagnostics =
+        GeneratorTestHelper.compileModules(
+            dir,
+            List.of(new FoldProcessor()),
+            Map.of(
+                "library", List.of(LIBRARY_NAMES, LIBRARY_THING),
+                "app", List.of(LIBRARY_BASKET)),
+            Map.of("library", List.of("com.library")),
+            List.of("--add-reads", "app=library"));
+
+    Assertions.assertThat(diagnostics)
+        .noneMatch(diagnostic -> diagnostic.getKind() == Diagnostic.Kind.ERROR);
+    Assertions.assertThat(dir.resolve("out/app/com/example/BasketFolds.java"))
+        .content()
+        .contains("Fold<Basket, Object> items()");
   }
 }

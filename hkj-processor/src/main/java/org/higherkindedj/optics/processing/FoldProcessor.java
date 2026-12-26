@@ -19,6 +19,7 @@ import javax.lang.model.element.Modifier;
 import javax.lang.model.element.RecordComponentElement;
 import javax.lang.model.element.TypeElement;
 import javax.lang.model.element.TypeParameterElement;
+import javax.lang.model.type.ArrayType;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.TypeKind;
 import javax.lang.model.type.TypeMirror;
@@ -32,6 +33,7 @@ import org.higherkindedj.optics.processing.internal.HiddenTypes;
 import org.higherkindedj.optics.processing.internal.NestedOptic;
 import org.higherkindedj.optics.processing.internal.NestedTypeNames;
 import org.higherkindedj.optics.processing.internal.Reachability;
+import org.higherkindedj.optics.processing.internal.WrittenType;
 import org.higherkindedj.optics.processing.util.ProcessorUtils;
 
 /** Annotation processor that generates Fold optics for record types. */
@@ -357,7 +359,34 @@ public class FoldProcessor extends AbstractProcessor {
                         processingEnv.getElementUtils(),
                         packageName,
                         Stream.of(Reachability.Crossing.member("the element", element)))
-                    .isEmpty());
+                    .isEmpty())
+        .filter(
+            element -> WrittenType.partsOf(element).allMatch(part -> writable(part, component)));
+  }
+
+  /**
+   * Whether the generated class can write out one part of an element type the component need not
+   * name itself. It cannot write a class its module does not see, as one missing from the classpath
+   * or in a package a library does not export, nor an array of a wildcard, as {@code Rows<?>} hands
+   * out where {@code Rows<T> implements Iterable<T[]>}. A name javac has not resolved is kept where
+   * the component writes it, as {@code List<AddressFocus>} does for a companion this build has yet
+   * to write.
+   */
+  private boolean writable(TypeMirror part, RecordComponentElement component) {
+    Elements elementUtils = processingEnv.getElementUtils();
+    Types typeUtils = processingEnv.getTypeUtils();
+    return switch (part.getKind()) {
+      case ERROR ->
+          WrittenType.partsOf(component.asType())
+              .anyMatch(named -> typeUtils.asElement(part).equals(typeUtils.asElement(named)));
+      case ARRAY -> ((ArrayType) part).getComponentType().getKind() != TypeKind.WILDCARD;
+      case DECLARED ->
+          elementUtils.getTypeElement(
+                  elementUtils.getModuleOf(component),
+                  ((TypeElement) typeUtils.asElement(part)).getQualifiedName())
+              != null;
+      default -> true;
+    };
   }
 
   private TypeName getElementType(Optional<TypeMirror> element, String packageName) {
