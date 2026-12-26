@@ -415,6 +415,10 @@ value). Both `EitherOrBothPath<W, T>` and a bare `EitherOrBoth<W, T>` are accept
 The `Both` case is the interesting one: a partial success still returns 200, but the caller is told
 what was degraded rather than the warnings being silently dropped.
 
+`X-Hkj-Warnings` holds at most 4096 bytes. Past that it keeps the leading warnings that fit, and
+`X-Hkj-Warnings-Omitted` says how many were left out. Change the limit with
+`hkj.web.warnings-header-max-bytes`.
+
 <!-- verify -->
 ```java
 @GetMapping("/{id}/report")
@@ -1076,6 +1080,9 @@ hkj:
     error-status-mappings:
       CardDeclined: 422
       QuotaExceeded: 429
+
+    # ---- Limits ----
+    warnings-header-max-bytes: 4096         # X-Hkj-Warnings; the rest is counted in X-Hkj-Warnings-Omitted
 
     # ---- Handler toggles (all default true) ----
     either-path-enabled: true
