@@ -464,6 +464,8 @@ histogram_quantile(0.95,
 sum by (error_type) (hkj_vtask_errors_total)
 ```
 
+The p95 query needs `percentiles-histogram` on for `hkj.vtask.duration`, as [Configure Endpoint](#2-configure-endpoint) shows.
+
 ### VStream Metrics
 
 Track SSE streaming operations on virtual threads with element counts.
@@ -591,11 +593,17 @@ management:
     web:
       exposure:
         include: health,info,metrics,prometheus,hkj
+  metrics:
+    distribution:
+      percentiles-histogram:
+        hkj.vtask.duration: true
   prometheus:
     metrics:
       export:
         enabled: true
 ```
+
+The p95 queries, the dashboard panel and the slow-VTask alert need histogram buckets, which a timer publishes only where `percentiles-histogram` is on for it. Without them, the alert never fires.
 
 #### 3. Scrape Configuration
 

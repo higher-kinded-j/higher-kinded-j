@@ -1380,11 +1380,17 @@ Export metrics to Prometheus for monitoring and alerting:
 
 ```yaml
 management:
+  metrics:
+    distribution:
+      percentiles-histogram:
+        hkj.vtask.duration: true
   prometheus:
     metrics:
       export:
         enabled: true
 ```
+
+The p95 query needs histogram buckets, which a timer publishes only where `percentiles-histogram` is on for it.
 
 The main Micrometer meters are `hkj.either.invocations`, `hkj.validated.invocations`, `hkj.vtask.invocations`, `hkj.vtask.duration` and `hkj.vstream.invocations` for the handlers, and `hkj.retry.retries` and `hkj.retry.exhausted` for retries. Prometheus renders the dots as underscores:
 
