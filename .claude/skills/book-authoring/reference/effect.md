@@ -61,10 +61,10 @@ the claim, since the library can change under it.
   Path.** Mark that fence `verify:reports "map() here nests the effect"`. The check does not read a
   method reference, nor a lambda returning another kind of Path, so a fence showing either stays a
   plain `verify`. (`compiler_errors.md#map-nests-effect`)
-- **The diagram check does not cover this chapter, so nothing stops a drawing outside an
-  accessible `<pre>`.** Draw to the Style Guide's Diagram Law regardless: a railway goes in
-  `<pre class="hkj-railway-diagram" role="img" aria-label="...">`, with its tracks coloured by the
-  `hkj-rail-*` classes.
+- **No check measures a diagram's width.** Render the page and look: a mermaid diagram over 750px is
+  scaled down until its labels are too small to read. Use `TD`, shorten the labels, and in a
+  subgraph with no edge to the rest write `direction TB`, or its nodes are laid out sideways. A
+  railway is at most 44 columns.
 - **`OrderError` is shared with Foundations, and its switches are exhaustive.** A new case fails to
   compile in `EitherBook`, `BifunctorBook` and the Core Types capstone tutorial until each handles
   it, and two Foundations pages include those switches. A case that only this chapter's steps

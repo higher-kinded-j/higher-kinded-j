@@ -57,31 +57,25 @@ The rows from `CompletableFuturePath` down are taught on the page of the type th
 
 For the everyday Paths, the same choice as a tree:
 
-```
-                             START HERE
-                                 │
-                      Can the operation fail?
-                           /          \
-                         No            Yes
-                         │              │
-                  Is the value      Do you need ALL
-                  optional?          errors at once?
-                   /     \            /          \
-                 Yes      No        Yes           No
-                  │        │         │             │
-              MaybePath  IdPath  ValidationPath    │
-                                              Is the error a
-                                              typed domain error
-                                              or an exception?
-                                               /            \
-                                            Typed        Exception
-                                             │              │
-                                      Is the work        TryPath
-                                      asynchronous?
-                                       /        \
-                                     Yes         No
-                                      │           │
-                                 VResultPath  EitherPath
+```mermaid
+flowchart TD
+    accTitle: Which everyday Path fits
+    accDescr: A value that cannot fail takes MaybePath if it can be empty, and IdPath if not. For one that can fail, collecting every error takes ValidationPath. If the first error is enough, a failure that is an exception takes TryPath. A failure that is an error type of your own takes VResultPath when the work is asynchronous, and EitherPath when it is not.
+    F{"Can the work<br/>fail?"} -->|no| M{"Can the value<br/>be empty?"}
+    M -->|yes| MP(["MaybePath"])
+    M -->|no| ID(["IdPath"])
+    F -->|yes| A{"Need every<br/>error at once?"}
+    A -->|yes| VP(["ValidationPath"])
+    A -->|no| T{"What is<br/>the error?"}
+    T -->|"a type of<br/>your own"| S{"Is the work<br/>asynchronous?"}
+    T -->|"an exception"| TP(["TryPath"])
+    S -->|yes| VR(["VResultPath"])
+    S -->|no| EP(["EitherPath"])
+
+    classDef decision fill:#e5c890,stroke:#df8e1d,color:#232634
+    classDef tier fill:#a6d189,stroke:#40a02b,color:#232634
+    class F,M,A,T,S decision
+    class MP,ID,VP,TP,VR,EP tier
 ```
 
 *The tree covers the everyday Paths that hold a result. [`IOPath`](path_io.md) and [`VTaskPath`](path_vtask.md) are the choice for work that should wait to be run.*

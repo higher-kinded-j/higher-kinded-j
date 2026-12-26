@@ -420,37 +420,19 @@ VTask<ValidationResult> validatePaymentMethod(Order order) {
 }
 ```
 
-```
-┌──────────────────────────────────────────────────────────────────────┐
-│              Security Context Propagation in Scope                   │
-│                                                                      │
-│   Authentication Filter                                              │
-│   ┌──────────────────────────────────────────────────────────────┐   │
-│   │ ScopedValue.where(PRINCIPAL, user)                           │   │
-│   │            .where(ROLES, Set.of("USER", "CUSTOMER"))         │   │
-│   │            .where(AUTH_TOKEN, "jwt-token-xyz")               │   │
-│   └──────────────────────┬───────────────────────────────────────┘   │
-│                          │                                           │
-│                          ▼                                           │
-│   Order Service                                                      │
-│   ┌──────────────────────────────────────────────────────────────┐   │
-│   │ Scope.allSucceed()                                           │   │
-│   │   │                                                          │   │
-│   │   ├── fork(validateInventory)                                │   │
-│   │   │      PRINCIPAL = user ✓                                  │   │
-│   │   │      ROLES = ["USER","CUSTOMER"] ✓                       │   │
-│   │   │                                                          │   │
-│   │   ├── fork(validatePayment)                                  │   │
-│   │   │      PRINCIPAL = user ✓                                  │   │
-│   │   │      AUTH_TOKEN = "jwt-token-xyz" ✓                      │   │
-│   │   │                                                          │   │
-│   │   └── fork(validateShipping)                                 │   │
-│   │          PRINCIPAL = user ✓                                  │   │
-│   │          Can call hasRole("CUSTOMER") ✓                      │   │
-│   │                                                              │   │
-│   └──────────────────────────────────────────────────────────────┘   │
-│                                                                      │
-└──────────────────────────────────────────────────────────────────────┘
+```mermaid
+flowchart TD
+    accTitle: One user, seen by every forked task
+    accDescr: The authentication filter binds PRINCIPAL, ROLES, PERMISSIONS, AUTH_TOKEN and SESSION_ID. The order service, running inside that binding, forks three tasks with Scope: the inventory check, the payment check and the shipping check. Each one sees the same user.
+    A["authentication filter:<br/>binds the user's five keys"] --> S["order service:<br/>Scope.allSucceed()"]
+    S -->|fork| I["inventory check:<br/>same user"]
+    S -->|fork| P["payment check:<br/>same user"]
+    S -->|fork| H["shipping check:<br/>same user"]
+
+    classDef process fill:#8caaee,stroke:#1e66f5,color:#232634
+    classDef domain fill:#a6d189,stroke:#40a02b,color:#232634
+    class A,S process
+    class I,P,H domain
 ```
 
 On an `IOPath`, a `VTaskPath` or a `VResultPath`, a retry, a bulkhead, a timeout and a circuit breaker run their work on the thread that runs the path, so they see its user too. When a controller returns a `VTaskPath` or a `VStreamPath`, the Spring Boot starter runs it on another thread and [carries the user onto it](context_request.md#a-controller-that-returns-a-path).
