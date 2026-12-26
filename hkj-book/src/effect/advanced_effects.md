@@ -2,11 +2,12 @@
 
 # Reader, State and Writer Paths
 
+<!-- source: J. G. Ballard, A User's Guide to the Millennium (1996); the ellipsis drops his list of institutions -->
 > *"We are surrounded by huge institutions we can never penetrate... They've
-> made themselves user-friendly, but they define the tastes to which we conform.
-> They're rather subtle, subservient tyrannies, but no less sinister for that."*
+> made themselves more user-friendly, but they define the tastes to which we
+> conform. They're rather subtle, subservient tyrannies, but no less sinister for that."*
 >
-> — J.G. Ballard
+> — J. G. Ballard, *A User's Guide to the Millennium*
 
 Ballard was describing the modern landscape of invisible systems: banks,
 networks, bureaucracies that shape our choices while remaining opaque. Software
@@ -183,7 +184,7 @@ is unaffected.
 
 If you use Spring Boot, you already have a dependency injection mechanism.
 `ReaderPath` solves a similar problem in a different way. Understanding
-where each approach shines helps you choose the right tool.
+what each does well helps you choose the right tool.
 
 | Aspect | Spring DI (`@Autowired` / constructor) | `ReaderPath<R, A>` |
 |--------|----------------------------------------|---------------------|
@@ -380,9 +381,9 @@ Counter finalState = computation.execState(initial);
 ## WriterPath: Accumulating Output
 
 `WriterPath<W, A>` wraps `Writer<W, A>`, representing a computation that
-produces both a value and accumulated output. The output (type `W`) is
-combined using a `Monoid`, allowing automatic aggregation of logs, metrics,
-or any combinable data.
+produces both a value and accumulated output. Outputs (type `W`) are
+joined by a [`Monoid`](../glossary/type-classes.md#monoid), which says how to
+combine two and what an empty one is.
 
 ### In use: an order fulfilled, with its audit trail {#writerpath-in-use}
 

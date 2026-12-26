@@ -1,6 +1,7 @@
 # Effect Contexts: Taming Transformer Power
 
-> *"Evrything has a shape and so does the nite only you cant see the shape of nite nor you cant think it."*
+<!-- source: Russell Hoban, Riddley Walker (1980); wording checked in the novel -->
+> *"Every thing has a shape and so does the nite only you cant see the shape of nite nor you cant think it."*
 >
 > — Russell Hoban, *Riddley Walker*
 
@@ -8,14 +9,14 @@ Hoban's narrator speaks of invisible shapes: structures that exist whether or no
 
 Effect Contexts give that shape a face you can recognise.
 
-They're a middle layer between the Path types of the [Effect Path API](ch_intro.md) and the raw transformers lurking beneath. When `EitherPath` isn't quite enough, when you need error handling *and* deferred execution, or optional values *and* IO effects, Effect Contexts provide a user-friendly API that hides the transformer machinery while preserving its power.
+They're a middle layer between the Path types of the [Effect Path API](ch_intro.md) and the raw transformers beneath them. When `EitherPath` isn't quite enough, when you need error handling *and* deferred execution, or optional values *and* IO effects, Effect Contexts provide a user-friendly API that hides the transformer machinery while preserving its power.
 
 ~~~admonish note title="Two kinds of context"
 Most contexts on these pages wrap a monad transformer; `VTaskContext` wraps a `VTaskPath`. `RequestContext` and `SecurityContext` are something else: they carry a request's data, such as a trace id or the signed-in user, in a `ScopedValue`. They sit in the Effect Path chapter: see [RequestContext](context_request.md) and [Context vs ConfigContext](context_vs_config.md).
 ~~~
 
 ~~~admonish info title="What You'll Learn"
-- Why monad transformers are powerful but syntactically demanding
+- Why a monad transformer is hard to read in Java
 - The three-layer architecture: Paths, Effect Contexts, Raw Transformers
 - How Effect Contexts wrap transformers with intuitive APIs
 - The six Effect Context types and when to use each
@@ -305,7 +306,7 @@ Use escape hatches sparingly. They're for genuine edge cases, not everyday opera
 | **Layer 2** | Effect Contexts | Combined effects with clean syntax |
 | **Layer 3** | Raw transformers (`EitherT`, `StateT`, etc.) | Maximum flexibility |
 
-Effect Contexts occupy the middle ground: more power than simple Paths, more clarity than raw transformers. They make the invisible shapes visible, the unthinkable thinkable.
+Effect Contexts occupy the middle ground: more power than simple Paths, more clarity than raw transformers.
 
 ~~~admonish tip title="See Also"
 - [EitherT](../transformers/eithert_transformer.md) - The transformer behind ErrorContext
