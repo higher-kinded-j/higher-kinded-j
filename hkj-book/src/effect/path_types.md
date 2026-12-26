@@ -206,7 +206,7 @@ The choice is not final. `MaybePath` converts to `EitherPath` when a caller star
 ~~~admonish tip title="See Also"
 - [Composition Patterns](composition.md) - Combining and sequencing Path operations
 - [Type Conversions](conversions.md) - Converting between Path types
-- [Cookbook](patterns.md) - Common usage patterns
+- [Cookbook](patterns.md) - Recipes for a service that already returns Paths
 ~~~
 
 ---

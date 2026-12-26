@@ -30,6 +30,7 @@ Unlike unit tests which verify correctness, these benchmarks:
 | `ContextPropagationBenchmark` | `ContextPropagation` | What a `Par` fork pays to carry a registered key, a registered thread-local, or both |
 | `VTaskPathBenchmark` | `VTaskPath<A>` | Effect Path wrapper overhead |
 | `IOPathBenchmark` | `IOPath<A>` | Effect Path wrapper for IO |
+| `EitherPathBenchmark` | `EitherPath<E,A>` | What each step of a chain allocates, on a `Right` and on a `Left` |
 | `VTaskPathVsIOPathBenchmark` | VTaskPath vs IOPath | Wrapper comparison |
 | `VTaskVsIOBenchmark` | VTask vs IO | Virtual vs platform threads |
 | `VTaskVsPlatformThreadsBenchmark` | VTask vs ExecutorService | Virtual threads vs thread pools |

@@ -1,0 +1,10 @@
+org.higherkindedj.hkt.vtask.VTaskExecutionException: java.io.IOException: courier unreachable
+    at org.higherkindedj.hkt.vtask.VTask.run(VTask.java)
+    at org.higherkindedj.hkt.effect.DefaultVTaskPath.unsafeRun(DefaultVTaskPath.java)
+  > at com.example.orders.ProductionBook.printQuote(ProductionBook.java)
+Caused by: java.io.IOException: courier unreachable
+  > at com.example.orders.ProductionBook.quote(ProductionBook.java)
+  > at com.example.orders.ProductionBook.lambda$quoteLater$0(ProductionBook.java)
+    at org.higherkindedj.hkt.vtask.VTask.lambda$of$0(VTask.java)
+    at org.higherkindedj.hkt.vtask.VTask.run(VTask.java)
+    ... 2 more

@@ -276,7 +276,7 @@ Each of these is taught on the page of the Path it belongs to:
 | Change the error at a boundary | `mapError` | [EitherPath](path_either.md#in-use) |
 | Try one source after another | `recoverWith` | this page |
 | Collect every error | `zipWithAccum`, `Path.fields()` | [ValidationPath](path_validation.md) |
-| Add what the step was doing to the error | `mapError` | [EitherPath](path_either.md#error-handling) |
+| Add what the step was doing to the error | `mapError` | [Error enrichment](patterns.md#error-enrichment) |
 
 The fallback chain is the one that joins steps. The order service asks one courier, then another, and charges the standard rate if neither answers:
 
@@ -294,7 +294,7 @@ Each `recoverWith` runs only if everything before it failed, and the first succe
 
 A chain holds one kind of Path, so a step of another kind is converted first: `toEitherPath` names the error for a `MaybePath`'s nothing or a `TryPath`'s exception. [Type Conversions](conversions.md) lists every conversion, and says which of them run a deferred Path at the call.
 
-## Common Mistakes
+## Common mistakes {#common-mistakes}
 
 ### Mistake 1: _Side Effects in `map`_ {#mistake-2-side-effects-in-map}
 

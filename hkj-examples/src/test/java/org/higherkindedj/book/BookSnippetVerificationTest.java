@@ -64,7 +64,7 @@ class BookSnippetVerificationTest {
    * release page, since the copy that stays is still compiled. Lower the floor deliberately then,
    * and say so in the commit message.
    */
-  private static final int MINIMUM_VERIFIED_SNIPPETS = 2068;
+  private static final int MINIMUM_VERIFIED_SNIPPETS = 1982;
 
   /**
    * How many of those snippets must quote a diagnostic, under {@code verify:rejects} or {@code

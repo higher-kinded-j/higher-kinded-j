@@ -5,17 +5,11 @@ package org.higherkindedj.book;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.io.UncheckedIOException;
-import java.lang.classfile.ClassFile;
 import java.lang.reflect.AccessFlag;
-import java.lang.reflect.Modifier;
 import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Type;
 import java.lang.reflect.TypeVariable;
-import java.net.URISyntaxException;
-import java.nio.file.FileSystem;
-import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
@@ -238,16 +232,7 @@ class BookTypeClassHierarchyTest {
 
   /** The abstract methods {@code type} declares, in the order its source declares them. */
   private static List<String> abstractMethods(Class<?> type) {
-    try (InputStream in = type.getResourceAsStream(type.getSimpleName() + ".class")) {
-      assertThat(in).as("%s's class file on the test classpath", type.getName()).isNotNull();
-      return ClassFile.of().parse(in.readAllBytes()).methods().stream()
-          .filter(method -> method.flags().has(AccessFlag.ABSTRACT))
-          .map(method -> method.methodName().stringValue())
-          .distinct()
-          .toList();
-    } catch (IOException e) {
-      throw new UncheckedIOException(e);
-    }
+    return LibraryClasses.declaredMethods(type, method -> method.flags().has(AccessFlag.ABSTRACT));
   }
 
   /** {@code TypeArity.Unary} or {@code Binary} when the first type parameter is bounded by one. */
@@ -267,45 +252,16 @@ class BookTypeClassHierarchyTest {
   }
 
   /**
-   * The public top-level interfaces of Functor's package, read from the jar or directory it loads
-   * from. Nested ones, such as {@code TypeArity.Unary}, belong to the type that declares them.
+   * The public top-level interfaces of Functor's package. Nested ones, such as {@code
+   * TypeArity.Unary}, belong to the type that declares them.
    */
   private static List<Class<?>> apiInterfaces() {
-    String packageName = Functor.class.getPackageName();
-    try {
-      Path root =
-          Path.of(Functor.class.getProtectionDomain().getCodeSource().getLocation().toURI());
-      try (FileSystem jar = Files.isDirectory(root) ? null : FileSystems.newFileSystem(root);
-          Stream<Path> files =
-              Files.list(
-                  (jar == null ? root : jar.getPath("/")).resolve(packageName.replace('.', '/')))) {
-        List<String> names =
-            files
-                .map(file -> file.getFileName().toString())
-                .filter(name -> name.endsWith(".class"))
-                .map(name -> name.substring(0, name.length() - ".class".length()))
-                .filter(name -> !name.contains("$") && !name.contains("-"))
-                .sorted()
-                .toList();
-        List<Class<?>> interfaces = new ArrayList<>();
-        for (String name : names) {
-          Class<?> type = Class.forName(packageName + "." + name);
-          if (type.isInterface()
-              && !type.isAnnotation()
-              && Modifier.isPublic(type.getModifiers())) {
-            interfaces.add(type);
-          }
-        }
-        assertThat(interfaces)
-            .as("interfaces found in %s", root)
-            .contains(Functor.class, Monad.class);
-        return interfaces;
-      }
-    } catch (IOException e) {
-      throw new UncheckedIOException(e);
-    } catch (URISyntaxException | ClassNotFoundException e) {
-      throw new IllegalStateException(e);
-    }
+    List<Class<?>> interfaces =
+        LibraryClasses.publicTypesBeside(Functor.class).stream()
+            .filter(type -> type.isInterface() && !type.isAnnotation())
+            .toList();
+    assertThat(interfaces).as("interfaces in hkj-api's hkt package").contains(Monad.class);
+    return interfaces;
   }
 
   /** The lines of the mermaid fence under the hierarchy heading, fence lines excluded. */

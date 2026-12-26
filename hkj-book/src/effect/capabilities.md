@@ -1,54 +1,59 @@
 # Capability Interfaces
 
-## _What Each Path Type Can Do_
+_Look up what a Path type can do, and what the compiler will not let you ask of it._
 
-> *"Caress the detail, the divine detail."*
+## Which capabilities each Path type has {#which-capabilities-each-path-type-has}
+
+A tick means the Path has the methods [the hierarchy](#the-hierarchy) lists for that capability. `Deferred` has no methods, and a tick there means the work waits until the Path is run.
+
+{{#include ../../../hkj-examples/src/test/resources/golden/effect-capabilities.md.golden:paths}}
+
+Every Path is `Composable` and `Combinable`, and every Path but `FreeApPath` is `Chainable`, so the table leaves those three out.
+
+This table says why a Path lacks a capability you might expect, and what to use instead:
+
+| Path | Lacks | Because | Instead |
+|------|-------|---------|---------|
+| `IdPath` | `Recoverable` | It cannot fail | Nothing: it always holds a value |
+| `IOPath`, `VTaskPath` | `Recoverable` | Their failure is any `Throwable` | `handleError` and `handleErrorWith` from `Effectful`, or `catching`; `VTaskPath` also has `mapError` |
+| `OptionalPath` | `Recoverable` | An empty value is not an error | `orElsePath` for a value, `orElsePathGet` for another `OptionalPath` |
+| `FreeApPath` | `Chainable` | Its steps are independent | `zipWith` |
+| `GenericPath` | `Recoverable` | Whether it fails depends on the type it wraps | Its own `recover`, `recoverWith` and `mapError`, which throw `UnsupportedOperationException` unless it was built with a `MonadError` |
+
+---
+
+## The Hierarchy {#the-hierarchy}
+
+<!-- source: Vladimir Nabokov to his students, quoted in John Updike's introduction to Lectures on Literature (1980); wording checked in the Christian Science Monitor's review, 12 January 1981 -->
+> *"Caress the details, the divine details."*
 >
-> — Vladimir Nabokov
+> — Vladimir Nabokov, *Lectures on Literature* (introduction)
 
 Nabokov was speaking of prose, but the principle applies to API design. The
 Effect Path API doesn't give every Path type every operation. Instead, it
 builds a hierarchy of **capabilities**, interfaces that add specific powers
 to types that genuinely possess them. A `MaybePath` can recover from absence;
 an `IdPath` cannot fail in the first place, so recovery would be meaningless.
-The type system prevents you from reaching for tools that don't apply.
-
-This isn't bureaucratic fastidiousness. It's how the library stays honest
-about what each type can do.
-
-~~~admonish info title="What You'll Learn"
-- The capability interface hierarchy: Composable, Combinable, Chainable, Recoverable, Effectful, Accumulating and Deferred
-- How each capability maps to functional programming concepts (Functor, Applicative, Monad, MonadError)
-- Which operations each capability provides
-- Which Path types implement which capabilities, and which wait until you run them
-- How the family parameter lets the compiler check what each chained step returns
-- Why the layering matters for code that composes correctly
-~~~
-
----
-
-## The Hierarchy
 
 ```mermaid
 flowchart TD
     accTitle: The capability hierarchy
-    accDescr: Composable is the root. Combinable extends Composable, and Chainable extends Combinable. Recoverable and Effectful extend Chainable. Accumulating and Deferred extend Composable directly.
-    COMP["Composable<br/>(Functor)<br/>map, peek"]
-    COMB["Combinable<br/>(Applicative)<br/>zipWith"]
-    CHAIN["Chainable<br/>(Monad)<br/>via, flatMap, then"]
-    REC["Recoverable<br/>(MonadError)<br/>recover, recoverWith,<br/>orElse, mapError"]
-    EFF["Effectful<br/>(IO)<br/>unsafeRun, runSafe,<br/>handleError, guarantee"]
-    ACC["Accumulating<br/>(Validated)<br/>zipWithAccum,<br/>andAlso"]
-    DEF["Deferred<br/>a marker,<br/>no methods"]
-
-    COMP --> COMB --> CHAIN
-    CHAIN --> REC
-    CHAIN --> EFF
-    COMP --> ACC
-    COMP --> DEF
-
+    accDescr: Composable extends no other capability. Combinable extends Composable. Chainable extends Combinable. Recoverable extends Chainable. Effectful extends Chainable. Accumulating extends Composable. Deferred extends Composable. Each box also lists the methods its capability adds.
+    Composable["Composable<br/>(Functor)<br/>map, peek"]
+    Combinable["Combinable<br/>(Applicative)<br/>zipWith"]
+    Chainable["Chainable<br/>(Monad)<br/>via, flatMap,<br/>then"]
+    Recoverable["Recoverable<br/>(MonadError)<br/>recover, recoverWith,<br/>orElse, mapError"]
+    Effectful["Effectful<br/>(IO)<br/>unsafeRun, runSafe,<br/>handleError, handleErrorWith,<br/>guarantee"]
+    Accumulating["Accumulating<br/>(Validated)<br/>zipWithAccum, zipWith3Accum,<br/>andAlso, andThen"]
+    Deferred["Deferred<br/>(a marker,<br/>no methods)"]
+    Composable --> Combinable
+    Combinable --> Chainable
+    Chainable --> Recoverable
+    Chainable --> Effectful
+    Composable --> Accumulating
+    Composable --> Deferred
     classDef capability fill:#8caaee,stroke:#1e66f5,color:#232634
-    class COMP,COMB,CHAIN,REC,EFF,ACC,DEF capability
+    class Composable,Combinable,Chainable,Recoverable,Effectful,Accumulating,Deferred capability
 ```
 
 Each arrow points from a capability to one that extends it. A `Chainable` type
@@ -60,9 +65,8 @@ extend `Composable` alone: collecting every error needs no chaining, and
 Every capability except `Composable` and `Combinable` is sealed, so only the
 library's Path types implement it.
 
-This isn't arbitrary taxonomy. It's how you avoid calling `recover()` on a
-type that never fails, or `unsafeRun()` on a type with no side effects to run.
-The compiler catches category errors before they become runtime surprises.
+A call to `recover()` on a type that never fails, or to `unsafeRun()` on a
+type with nothing to run, does not compile.
 
 ---
 
@@ -170,20 +174,11 @@ The function passed to `map` only runs if there's a value to transform.
 Failures, absences, and pending effects pass through unchanged. This is why
 you don't need defensive null checks inside `map`; the structure handles it.
 
-### The Functor Laws
-
-All Path types satisfy these laws, which is what makes composition predictable:
-
-1. **Identity:** `path.map(x -> x)` equals `path`
-2. **Composition:** `path.map(f).map(g)` equals `path.map(f.andThen(g))`
-
-The first law says mapping with the identity function changes nothing. The
-second says you can fuse consecutive maps into one. These aren't aspirational
-guidelines; they're guarantees the implementation must honour.
+[The functor laws](../functional/functor.md#two-laws) say when two `map` calls in a row can become one. A function that gives `null` breaks that on a `MaybePath`, where the first `map` ends in `Nothing`.
 
 ---
 
-## Combinable (Applicative)
+## Combinable (Applicative) {#combinable-applicative}
 
 **What it means:** You can merge the results of independent computations.
 
@@ -276,18 +271,11 @@ IOPath<Unit> workflow =
         .then(() -> Path.ioRunnable(() -> process()));
 ```
 
-### The Monad Laws
-
-1. **Left Identity:** `Path.just(a).via(f)` equals `f.apply(a)`
-2. **Right Identity:** `path.via(Path::just)` equals `path`
-3. **Associativity:** `path.via(f).via(g)` equals `path.via(x -> f.apply(x).via(g))`
-
-These ensure that chaining behaves predictably regardless of how you group
-operations. Refactoring a chain into helper methods won't change its behaviour.
+[The monad laws](../functional/monad.md#three-laws) are why part of a chain can move into a helper method and give the same answer. [Laws and Where HKJ Bends Them](../hkts/laws.md#where-an-instance-bends-a-law) lists the types that bend one.
 
 ---
 
-## Recoverable (MonadError)
+## Recoverable (MonadError) {#recoverable-monaderror}
 
 **What it means:** You can handle failures and potentially continue on the
 success track.
@@ -316,8 +304,8 @@ MaybePath<User> user = Path.maybe(lookupUser(id))
 
 // EitherPath: "error" is a typed value
 EitherPath<ConfigError, Config> config = Path.either(loadConfig())
-    .recover(error -> Config.defaults())
-    .mapError(e -> new ConfigError("Load failed", e));
+    .mapError(e -> new ConfigError("Load failed", e))
+    .recover(error -> Config.defaults());
 
 // TryPath: "error" is an exception
 TryPath<Integer> parsed = Path.tryOf(() -> Integer.parseInt(rawAge))
@@ -335,7 +323,7 @@ which tells you something about the general state of affairs in software.
 
 ---
 
-## Effectful (IO)
+## Effectful (IO) {#effectful-io}
 
 **What it means:** The Path runs side effects when you ask it to, and can
 recover from any `Throwable` they throw.
@@ -387,10 +375,13 @@ public static <A> Effectful<?, A> safeOrDefault(Effectful<?, A> effect, A fallba
     return effect.handleError(t -> fallback);
 }
 
-IOPath<Data> withCleanup = Path.io(() -> acquireResource())
-    .via(resource -> Path.io(() -> useResource(resource)))
-    .guarantee(() -> releaseResource());
+IOPath<String> contents = Path.io(() -> contentsOf(path))
+    .guarantee(() -> log.info("Finished reading"));  // after a success or a failure
 ```
+
+A `guarantee` is not given the value, so it cannot close a resource the Path opened. Use [`bracket`](path_io.md#resource-management) for that.
+
+`withRetry`, `withTimeout` and `parZipWith` are on `IOPath` and `VTaskPath` themselves, and not on the capability. [Resilience Patterns](../resilience/ch_intro.md) covers the first two.
 
 `handleErrorWith` accepts any `Effectful<?, A>` from its recovery function, so an
 `IOPath` can recover into a `VTaskPath` fallback (or vice versa); the returned
@@ -404,7 +395,7 @@ not scattered throughout.
 
 ---
 
-## Accumulating (Validated)
+## Accumulating (Validated) {#accumulating-validated}
 
 **What it means:** You can combine independent computations while collecting
 *all* errors, not just the first.
@@ -471,9 +462,8 @@ the Path is run.
 
 `Deferred<A>` extends `Composable<A>` and declares no methods. It is a marker
 the [HKJ checker](../tooling/compile_checks.md) reads to tell a deferred Path
-from an eager one. These Paths are deferred: `IOPath`, `VTaskPath`,
-`VResultPath`, `VStreamPath`, `LazyPath`, `ReaderPath`, `WithStatePath`,
-`StreamPath`, `TrampolinePath`, `FreePath` and `FreeApPath`.
+from an eager one. The last column of [the capability table](#which-capabilities-each-path-type-has)
+marks the deferred Paths.
 
 Most of the other Paths, such as `MaybePath`, `EitherPath` and `ListPath`, are
 eager. They hold a value that already exists, so `map` and `via` run their
@@ -572,74 +562,6 @@ Have the helper take a functional interface whose method declares
 `throws Throwable`, as AssertJ's `assertThatThrownBy` does via
 `ThrowingCallable`, or put `@SuppressWarnings("discarded-effect")` on the
 enclosing test method.
-
----
-
-## Which Capabilities Each Path Type Has
-
-Every Path is `Composable` and `Combinable`, and every Path but `FreeApPath` is
-`Chainable`. The rest vary:
-
-| Path | Recoverable | Effectful | Accumulating | Deferred |
-|------|:-----------:|:---------:|:------------:|:--------:|
-| `MaybePath` | ✓ | · | · | · |
-| `EitherPath` | ✓ | · | · | · |
-| `TryPath` | ✓ | · | · | · |
-| `ValidationPath` | ✓ | · | ✓ | · |
-| `EitherOrBothPath` | ✓ | · | ✓ | · |
-| `IOPath` | · | ✓ | · | ✓ |
-| `VTaskPath` | · | ✓ | · | ✓ |
-| `VResultPath` | ✓ | · | · | ✓ |
-| `CompletableFuturePath` | ✓ | · | · | · |
-| `IdPath` | · | · | · | · |
-| `OptionalPath` | · | · | · | · |
-| `LazyPath` | · | · | · | ✓ |
-| `ReaderPath` | · | · | · | ✓ |
-| `WithStatePath` | · | · | · | ✓ |
-| `WriterPath` | · | · | · | · |
-| `ListPath` | · | · | · | · |
-| `NonDetPath` | · | · | · | · |
-| `StreamPath` | · | · | · | ✓ |
-| `VStreamPath` | · | · | · | ✓ |
-| `TrampolinePath` | · | · | · | ✓ |
-| `FreePath` | · | · | · | ✓ |
-| `FreeApPath` | · | · | · | ✓ |
-| `GenericPath` | · | · | · | · |
-
-Where a Path lacks a capability you might expect, it has a reason and a way
-round:
-
-| Path | Lacks | Because | Instead |
-|------|-------|---------|---------|
-| `IdPath` | `Recoverable` | It cannot fail | Nothing to recover from |
-| `IOPath`, `VTaskPath` | `Recoverable` | Their failure is any `Throwable` | `Effectful`'s `handleError` and `handleErrorWith`; `VTaskPath` also has `mapError` and `catching` |
-| `OptionalPath` | `Recoverable` | An empty value is not an error | `orElsePath` |
-| `FreeApPath` | `Chainable` | Its steps are independent | `zipWith` |
-| `GenericPath` | `Recoverable` | Whether it fails depends on the type it wraps | Its own `recover`, `recoverWith` and `mapError`, which throw `UnsupportedOperationException` unless it was built with a `MonadError` |
-
-These aren't omissions; they're the type system being honest
-about what makes sense.
-
----
-
-## Summary
-
-| Capability | What It Adds | Key Operations |
-|------------|--------------|----------------|
-| **Composable** | Transform values | `map`, `peek` |
-| **Combinable** | Merge independent work | `zipWith` |
-| **Chainable** | Sequence dependent work | `via`, `flatMap`, `then` |
-| **Recoverable** | Handle failure | `recover`, `recoverWith`, `mapError`, `orElse` |
-| **Effectful** | Run side effects, recover from any `Throwable` | `unsafeRun`, `runSafe`, `handleError`, `guarantee` |
-| **Accumulating** | Collect all errors | `zipWithAccum`, `andAlso` |
-| **Deferred** | Wait until run | None: a marker |
-
-The hierarchy is designed so you can write code at the appropriate level of
-abstraction. If `map` suffices, use `map`. Reach for `via` only when you need
-sequencing. The capabilities tell you what's available; the types ensure you
-don't ask for more than a Path can deliver.
-
-Continue to [Path Types](path_types.md) for detailed coverage of each type.
 
 ~~~admonish tip title="See Also"
 - [Functor](../functional/functor.md) - The type class behind Composable

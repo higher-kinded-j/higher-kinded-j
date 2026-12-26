@@ -1,224 +1,177 @@
 # Production Readiness
 
-Senior engineers evaluating a library for production use inevitably ask three questions: "What do the stack traces look like?", "How much does the abstraction cost?", and "Will it blow the stack?" This page answers all three honestly, with data.
+_What a Path chain's stack trace shows, what its wrappers cost, and when a chain can overflow the stack._
 
-~~~admonish info title="What You'll Learn"
-- How to read stack traces from Path chains and add debug logging
-- The allocation cost of wrapper objects and why it is negligible in practice
-- When recursive chains can overflow the JVM stack and how to prevent it
+| You want to know | In short |
+|---|---|
+| [How to read a stack trace through a Path](#reading-path-chain-stack-traces) | Start at the last `Caused by`, and go up to the first block that has a frame of yours. That frame is the step that threw, or a method it called |
+| [What the wrappers cost](#allocation-overhead) | On an `EitherPath`, 32 bytes for a `map` on a success, and nothing for a `via` |
+| [Whether a chain can overflow the stack](#stack-safety-and-trampolining) | A long chain of `via`, `map` and `recover` does not. A method that calls itself inside a step of an eager Path can |
+
+~~~admonish example title="See Example Code"
+**The code on this page is [ProductionBook.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/main/java/org/higherkindedj/example/book/effect/production/ProductionBook.java) and its [ProductionBookTest.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/test/java/org/higherkindedj/example/book/effect/production/ProductionBookTest.java).** The test compares each trace with the one printed here.
 ~~~
 
 ---
 
-## Reading Path Chain Stack Traces
+## Reading a Path chain's stack trace {#reading-path-chain-stack-traces}
 
-Path chains produce deeper stack traces than their imperative equivalents. Each `map`, `via`, or `recover` call adds a frame. This is the trade-off for composability; the good news is that the traces are predictable once you know what to look for.
+A failure you return, such as a `Left`, has no stack trace, because it is a value. A trace appears when a step throws. Read any of them in this order:
 
-### An Annotated Example
+1. **Start at the last `Caused by`**, if there is one. Pass over one under `Suppressed`, which belongs to a clean-up that failed as well.
+2. **Find your first frame in that block.** It is the step that threw, or a method that step called. If the block has no frame of yours, go up one block and look again. An HTTP client, for example, wraps the exception of the socket under it.
+3. **Find your next frame after the library's.** On an eager Path it built the chain. On a [deferred](capabilities.md#deferred) Path it ran the chain. Where the block ends in `... n more`, those frames are the last ones of the block before it, so look there.
 
-Consider a simple service pipeline:
-
-<!-- verify -->
-```java
-EitherPath<AppError, Invoice> result =
-    Path.<AppError, String>right(orderId)
-        .via(id -> lookupOrder(id))          // step 1
-        .via(order -> validateOrder(order))   // step 2
-        .map(order -> generateInvoice(order)) // step 3
-        .recover(error -> Invoice.empty());   // step 4
-```
-
-If `validateOrder` throws an unexpected `NullPointerException`, the stack trace might look like this:
-
-```
-java.lang.NullPointerException: Cannot invoke "Address.postcode()" on null reference
-    at com.example.OrderService.validateOrder(OrderService.java:47)    // <-- YOUR CODE: the actual failure
-    at com.example.OrderService.lambda$process$1(OrderService.java:23) // <-- YOUR CODE: the .via() lambda
-    at org.higherkindedj.hkt.either.Either.flatMap(Either.java:142)    //     library internals (skip)
-    at org.higherkindedj.hkt.effect.EitherPath.via(EitherPath.java:98) //     library internals (skip)
-    at com.example.OrderService.process(OrderService.java:23)          // <-- YOUR CODE: the chain call site
-    at com.example.OrderController.handleOrder(OrderController.java:31)
-    ...
-```
-
-### How to Read Path Stack Traces
-
-The pattern is consistent:
-
-1. **Top of the trace**: your code that threw the exception (the business logic inside the lambda)
-2. **Middle frames**: library internals (`Either.flatMap`, `EitherPath.via`); skip these
-3. **Lower frames**: the call site where you built the chain, then your normal application frames
-
-**Rule of thumb:** look for your package name in the trace. The topmost frame with your package is the failing business logic; the next one down is the chain step that invoked it.
-
-### Using peek for Debug Logging
-
-When you need to inspect intermediate values without breaking the chain, `peek` provides observation points:
+In the traces here, `>` marks the frames that are yours, and the example's package is shown as `com.example.orders`. Line numbers are left out, and `(library frames)` stands for several frames of the library. The code uses these imports:
 
 <!-- verify -->
 ```java
-EitherPath<AppError, Invoice> result =
-    Path.<AppError, String>right(orderId)
-        .via(id -> lookupOrder(id))
-        .peek(order -> log.debug("Looked up order: {}", order.id()))
-        .via(order -> validateOrder(order))
-        .peek(order -> log.debug("Validated order: {}", order.id()))
-        .map(order -> generateInvoice(order));
+import org.higherkindedj.hkt.effect.EitherPath;
+import org.higherkindedj.hkt.effect.IOPath;
+import org.higherkindedj.hkt.effect.Path;
+import org.higherkindedj.hkt.effect.VResultPath;
+import org.higherkindedj.hkt.effect.VTaskPath;
 ```
 
-`peek` runs a side effect on the success track without changing the value. If the chain has already diverted to the error track, `peek` is skipped. This makes it safe to leave debug logging in place; it only executes on the happy path and has negligible cost.
+### An eager Path's trace {#an-annotated-example}
 
-~~~admonish tip title="Naming Your Lambdas"
-For clearer stack traces, extract lambdas into named methods:
+This chain labels an order by its first item. `find` gives the order, or a `NotFound`:
 
-<!-- verify -->
 ```java
-// Anonymous lambda: shows as lambda$process$1 in traces
-EitherPath<AppError, Order> viaLambda =
-    Path.<AppError, String>right(orderId)
-        .via(id -> lookupOrder(id));
-
-// Method reference: shows as OrderService.lookupOrder in traces
-EitherPath<AppError, Order> viaReference =
-    Path.<AppError, String>right(orderId)
-        .via(this::lookupOrder);
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/production/ProductionBook.java:eager}}
 ```
 
-Method references produce more readable stack frames than anonymous lambdas.
-~~~
+```text
+{{#include ../../../hkj-examples/src/test/resources/golden/effect-trace-eager.txt.golden}}
+```
+
+`firstItem` is the step that threw, and `label` built the chain. An eager Path runs each step as its line is reached, so `label` is still on the stack.
+
+### A deferred Path's trace {#a-deferred-paths-trace}
+
+An `IOPath` is built in one place and run in another:
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/production/ProductionBook.java:deferred}}
+```
+
+```text
+{{#include ../../../hkj-examples/src/test/resources/golden/effect-trace-deferred.txt.golden}}
+```
+
+`firstItem` is again the step that threw. The next frame is `print`, which ran the Path. `labelLater`, which built it, has already returned, so the trace cannot name it.
+
+### A trace with a cause {#a-trace-with-a-cause}
+
+`VTaskPath.unsafeRun()` wraps a checked exception in a `VTaskExecutionException`, so the step is under `Caused by`:
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/production/ProductionBook.java:checked}}
+```
+
+```text
+{{#include ../../../hkj-examples/src/test/resources/golden/effect-trace-wrapped.txt.golden}}
+```
+
+The first block says who ran the Path, and the second says which step threw. The `2 more` are `unsafeRun` and `printQuote`, from the first block.
+
+A `CompletableFuturePath` wraps an exception too, in a `CompletionException`. When its future was still running, the step ran on the thread that completed the future, so the trace does not name the method that built the chain.
+
+### Making a trace easier to read {#making-a-trace-easier-to-read}
+
+- **Give a step a named method.** `firstItem` appears in a trace under its own name. A lambda appears under the method that wrote it, as `lambda$quoteLater$0` does.
+- **Expect no caller under a step that ran on another thread.** `parZipWith` and `runAsync` run steps on virtual threads, and so does a `VTaskPath`'s `zipWith`. The step's own block then names the step, and not the method that ran the Path.
+- **Expect no step in a `TimeoutException`.** The trace of a `withTimeout` that ran out names the method that ran the Path, so put the step's name in a log line.
+- **Log an exception before you turn it into a `Left`.** The `Left` holds your error and no trace. [TryPath → EitherPath](conversions.md#trypath--eitherpath) shows `peekFailure` doing this.
+
+### Using `peek` for debug logging {#using-peek-for-debug-logging}
+
+`peek` looks at the value on the success track and hands it on, so a log line can sit between two steps:
+
+```java
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/production/ProductionBook.java:peek}}
+```
+
+For the order with no lines, the last line before the exception ends in `lines: 0`, so you can see what the failing step was given. After a failure, `peek` is skipped. Keep a `peek` to logging: [a write belongs in a step of its own](composition.md#mistake-2-side-effects-in-map).
 
 ---
 
-## Allocation Overhead
+## Allocation overhead {#allocation-overhead}
 
-Every step in a Path chain creates a small wrapper object. A `map` call on `EitherPath` creates one new `Either` and one new `EitherPath`. This is real allocation, and it is worth understanding.
+A Path is a small object round a value, so a step that makes a new Path allocates. This is what each step of an `EitherPath` adds to the work your own function does:
 
-### The Cost in Context
+| Step | On a `Right` | On a `Left` |
+|---|---|---|
+| `map` | 32 bytes: a `Right`, and the `EitherPath` that holds it | 16 bytes: an `EitherPath` |
+| `via` | Nothing: the next Path is the one your step returned | Nothing |
+| `recover` | Nothing | 32 bytes: a `Right`, and the `EitherPath` that holds it |
 
-| Operation | Typical Cost | Order of Magnitude |
-|-----------|-------------|-------------------|
-| Wrapper allocation (`EitherPath`, `MaybePath`) | 5-20 ns | Nanoseconds |
-| `map` or `via` step (wrapper + lambda object) | 10-50 ns | Nanoseconds |
-| HashMap lookup | 10-100 ns | Nanoseconds |
-| JSON serialisation (small object) | 1-10 us | Microseconds |
-| Database query (local) | 0.5-5 ms | Milliseconds |
-| HTTP request (same data centre) | 1-50 ms | Milliseconds |
-| HTTP request (cross-region) | 50-200 ms | Milliseconds |
+The same logic written with `if` allocates none of these. Neither form avoids what a step makes for itself, such as a record or a lambda that captures a variable.
 
-A typical Path chain of five steps adds roughly 50-250 nanoseconds of overhead. A single database call takes 500,000-5,000,000 nanoseconds. The wrapper overhead is three to four orders of magnitude smaller than any I/O operation your application performs.
+`EitherPathBenchmark` in the [JMH suite](../benchmarks.md) measures every figure in the table, on JDK 25 with its default object layout. The project's build checks them on every pull request.
 
-### When Overhead Matters
+A deferred Path allocates when its steps are described, and again each time it is run. Building a chain of fifty `via` steps on an `IOPath` and running it once allocates 4,896 bytes, as `IOPathBenchmark` measures. Those bytes include the fifty Paths that the steps return.
 
-Allocation overhead is not zero, and in two scenarios it deserves attention:
+### When overhead matters {#when-overhead-matters}
 
-1. **Tight computational loops** processing millions of items per second with no I/O. If you are writing a number-crunching inner loop, use primitive types directly. Path types are designed for orchestrating effectful operations, not replacing arithmetic.
+These objects are short-lived, which is the case the garbage collector handles best. A step that calls a database or another service costs far more than its wrapper.
 
-2. **Very long chains** (hundreds of steps). Each step allocates, and the objects are short-lived, which means GC pressure. In practice, chains rarely exceed 10-20 steps. If yours does, consider breaking it into named submethods that each return a Path.
+Leave Paths out of a loop that does arithmetic over millions of items with no I/O, and use primitives there. Put the whole loop inside one step instead, and you pay for one wrapper.
 
-For the vast majority of applications, particularly those performing any I/O, **the overhead is negligible**.
+### Measuring it yourself {#measuring-it-yourself}
 
-### Measuring It Yourself
-
-The project includes JMH benchmarks that measure construction, execution, and composition overhead for all Path types. To run the most relevant ones:
+To see the figures on your own machine, run the benchmarks with the allocation profiler:
 
 ```bash
-./gradlew :hkj-benchmarks:jmh -Pincludes=".*IOPathBenchmark.*"
-./gradlew :hkj-benchmarks:jmh -Pincludes=".*AbstractionOverheadBenchmark.*"
-./gradlew :hkj-benchmarks:jmh -Pincludes=".*MemoryFootprintBenchmark.*"
+./gradlew :hkj-benchmarks:jmh -Pincludes=".*EitherPathBenchmark.*" -Pjmh.profilers=gc
+./gradlew :hkj-benchmarks:jmh -Pincludes=".*IOPathBenchmark.*" -Pjmh.profilers=gc
 ```
 
-~~~admonish example title="See Benchmark Code"
-- [IOPathBenchmark.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-benchmarks/src/jmh/java/org/higherkindedj/benchmarks/IOPathBenchmark.java) - Construction, execution, and composition overhead
-- [AbstractionOverheadBenchmark.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-benchmarks/src/jmh/java/org/higherkindedj/benchmarks/AbstractionOverheadBenchmark.java) - Raw Java vs IO vs VTask comparison
-- [MemoryFootprintBenchmark.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-benchmarks/src/jmh/java/org/higherkindedj/benchmarks/MemoryFootprintBenchmark.java) - Allocation rates under GC profiling
-- [TrampolineBenchmark.java](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-benchmarks/src/jmh/java/org/higherkindedj/benchmarks/TrampolineBenchmark.java) - Stack-safe recursion performance
-~~~
-
-~~~admonish tip title="Full Benchmark Suite"
-The `hkj-benchmarks` module's benchmark classes cover every major type in the library, not just Effect Path types. For the full picture including VTask, VStream, Either, Maybe, concurrency scaling, and Java baseline comparisons, see [Benchmarks & Performance](../benchmarks.md).
-~~~
+The `gc.alloc.rate.norm` line gives the bytes for all fifty steps. [Benchmarks & Performance](../benchmarks.md) lists every benchmark, and says how to read the results.
 
 ---
 
-## Stack Safety and Trampolining
+## Stack safety {#stack-safety-and-trampolining}
 
-The JVM does not perform Tail Call Optimisation (TCO). Every method call, including every recursive call, adds a frame to the call stack. The default stack size is typically 512KB to 1MB, which allows roughly 5,000-15,000 frames depending on frame size.
+| The code | Overflows? | Do |
+|---|---|---|
+| A long chain of `via`, `map`, and `recover` or `handleError`, on an `EitherPath`, `IOPath`, `VTaskPath` or `VResultPath` | No, at 100,000 steps | Nothing |
+| A method that calls itself inside `via` on an eager Path, such as `EitherPath` or `TryPath` | Yes, once it is deep enough | [Make the Path deferred](#the-solution-trampolinepath) |
+| The same method on an `IOPath`, `VTaskPath` or `VResultPath` | No, at 100,000 calls | Nothing |
+| A method that calls itself and uses no Path | Yes, once it is deep enough | Use a [`TrampolinePath`](../monads/trampoline_monad.md) |
+| Thousands of `guarantee` calls on one `IOPath` or `VTaskPath` | Yes, when it is run | Put one `guarantee` round the whole |
+| Thousands of `map` or `via` steps on a `StreamPath`, or of `via` steps on a `VStreamPath` | Yes, when it is run | Join the steps in one function, and pass that to one `map` or `via` |
 
-### When Path Chains Are Stack-Safe
+The length that matters is the number of steps in the chain, not the number of elements in a stream.
 
-Most Path usage is inherently stack-safe. A chain like this:
+### When recursion overflows {#when-recursion-causes-problems}
 
-<!-- verify -->
+This method counts a customer's orders. `ordersOnPage` gives the count for one page, and the method asks for the rest from inside `via`:
+
 ```java
-EitherPath<AppError, String> chain =
-    Path.<AppError, String>right(value)
-        .via(this::step1)
-        .via(this::step2)
-        .map(this::step3)
-        .recover(this::handleError);
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/production/ProductionBook.java:recursion}}
 ```
 
-Each step executes and returns immediately. The chain does not recurse. Even a chain with 50 steps uses only a handful of stack frames at any point; the depth is constant, not proportional to chain length.
+An `EitherPath` runs its step at once, so no call to `countFrom` can return before the next one does.
 
-That holds for a chain built in a loop too. `IOPath` and `VTaskPath` run their steps, error handlers included, in one loop, so a chain of 100,000 runs.
+### The fix: a deferred Path {#the-solution-trampolinepath}
 
-### When Recursion Causes Problems
+A `VResultPath` holds the step instead, and takes the steps in a loop when it is run. The method keeps its shape and its typed error:
 
-The risk arises when a Path chain calls itself recursively:
-
-<!-- verify -->
 ```java
-// DANGER: recursive Path chain, will overflow for large n
-EitherPath<AppError, Integer> countdown(int n) {
-    if (n <= 0) return Path.right(0);
-    return Path.<AppError, Integer>right(n)
-        .via(x -> countdown(x - 1));  // recursive call adds a stack frame
-}
-
-countdown(100_000);  // StackOverflowError
+{{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/effect/production/ProductionBook.java:deferred_recursion}}
 ```
 
-Each call to `countdown` adds a frame. For large inputs, this exhausts the stack.
+At a hundred thousand pages, the first overflows and the second gives the count:
 
-### The Solution: TrampolinePath
-
-`TrampolinePath` converts recursive calls into a loop that uses constant stack space:
-
-<!-- verify -->
 ```java
-// SAFE: trampolined recursion, works for any depth
-TrampolinePath<Integer> countdown(int n) {
-    if (n <= 0) return TrampolinePath.done(0);
-    return TrampolinePath.defer(() -> countdown(n - 1));
-}
-
-Integer result = countdown(1_000_000).run();  // completes without overflow
+{{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/production/ProductionBookTest.java:overflow}}
 ```
 
-`TrampolinePath.done(value)` signals completion. `TrampolinePath.defer(supplier)` describes the next step without executing it. The trampoline runner bounces through deferred steps in a loop, never growing the call stack.
-
-### Quick Decision Guide
-
-| Scenario | Stack-safe? | Action needed |
-|----------|------------|---------------|
-| Linear chain (`via`, `map`, `recover`) | Yes | None |
-| Bounded recursion (depth < 1,000) | Usually | None, but consider `TrampolinePath` as insurance |
-| Unbounded recursion (paginated APIs, tree traversal) | No | Use `TrampolinePath` |
-| Mutual recursion (A calls B calls A) | No | Use `TrampolinePath` |
+For a calculation that calls no service and cannot fail, use a `TrampolinePath`. [Trampoline](../monads/trampoline_monad.md) shows [how each kind of recursive call becomes a step](../monads/trampoline_monad.md#each-kind-of-call-as-a-step), and [when plain recursion is enough](../monads/trampoline_monad.md#when-to-use-trampoline).
 
 ~~~admonish tip title="See Also"
-- [TrampolinePath](../monads/trampoline_monad.md) - Creation, usage, and conversion
-- [Advanced Paths: Stack-Safe Recursion](advanced_topics.md#stack-safe-recursion-with-trampolinepath) - Where trampolining sits among the advanced Paths
-- [Safe Recursion Stack archetype](../transformers/archetypes.md#the-safe-recursion-stack) - When to reach for `TrampolinePath` in enterprise applications
-~~~
-
----
-
-~~~admonish info title="Key Takeaways"
-* **Stack traces** from Path chains are deeper but predictable. Look for your package name; the top frame is your failing logic, the next is the chain step that invoked it.
-* **Allocation overhead** is real but negligible for any application that performs I/O. Wrapper allocation costs nanoseconds; database calls cost milliseconds.
-* **Linear Path chains are stack-safe.** Only unbounded recursion needs `TrampolinePath`, which converts recursion into constant-space iteration.
-* **Honesty builds trust.** These are the real trade-offs. For the vast majority of production workloads, they are non-issues.
+- [When Does It Run, and Where?](path_types.md#when-does-it-run): Which Paths are eager and which are deferred
 ~~~
 
 ---

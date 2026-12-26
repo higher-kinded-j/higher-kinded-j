@@ -1,0 +1,6 @@
+java.util.NoSuchElementException
+    at java.base/java.util.List.getFirst(List.java)
+  > at com.example.orders.ProductionBook.firstItem(ProductionBook.java)
+    (library frames)
+    at org.higherkindedj.hkt.effect.IOPath.unsafeRun(IOPath.java)
+  > at com.example.orders.ProductionBook.print(ProductionBook.java)
