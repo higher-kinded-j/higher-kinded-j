@@ -65,6 +65,20 @@ class ValidatedApplicativeTest extends ValidatedTestBase {
           VALIDATED.widen(Validated.valid(i -> "v" + i));
       ApplicativeLaws.assertComposition(applicative, u, v, w, equalityChecker);
     }
+
+    @ParameterizedTest(name = "lazy map2 holds on {0}")
+    @MethodSource("org.higherkindedj.hkt.validated.ValidatedLawFixtures#kinds")
+    void lazyMap2(String label, Kind<ValidatedKind.Witness<String>, Integer> fa) {
+      ValidatedLawFixtures.kinds()
+          .forEach(
+              fixture -> {
+                @SuppressWarnings("unchecked") // every fixture is a kind of this type
+                Kind<ValidatedKind.Witness<String>, Integer> fb =
+                    (Kind<ValidatedKind.Witness<String>, Integer>) fixture.get()[1];
+                ApplicativeLaws.assertLazyMap2(
+                    applicative, fa, fb, (a, b) -> a + "," + b, equalityChecker);
+              });
+    }
   }
 
   @Nested

@@ -323,7 +323,9 @@ hkj-spring/
 │   ├── HkjModelConverter               # Jackson module wire shapes for nested HKJ types
 │   └── HkjOpenApiAutoConfiguration     # Registers both beside springdoc (hkj.openapi.enabled)
 ├── thymeleaf/         # Optional: a Thymeleaf dialect for HKJ types in templates
-│   ├── HkjDialect                      # Gives every template the expression objects
+│   ├── HkjDialect                      # Gives every template the attributes and expression objects
+│   ├── BranchAttributeProcessor        # hkj:just, hkj:nothing, hkj:right, hkj:left
+│   ├── UnknownAttributeProcessor       # Refuses a misspelt one
 │   ├── MaybeExpressions                # #maybe: isJust, isNothing, orNull, orElse
 │   ├── TryExpressions                  # #try: isSuccess, isFailure, value, message
 │   ├── ValidatedExpressions            # #validated: isValid, isInvalid, value, error
@@ -365,7 +367,7 @@ Composes multiple effect algebras into Free monad programs, interpreted at a cle
 
 ### [Thymeleaf and htmx Showcase](thymeleaf-example/) — Level 0 (pages)
 
-A short tour to open in a browser. Its pages read a `Maybe` with `#maybe`, htmx swaps the panel
+A short tour to open in a browser. Its links render with `hkj:just`, htmx swaps the panel
 between steps, and a step the tour does not have is a `Left` the starter renders at 404.
 
 ```bash

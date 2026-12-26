@@ -80,4 +80,10 @@ class ThymeleafArchitectureRules {
         .andShould(HOLD_NO_FIELDS)
         .check(classes);
   }
+
+  @Test
+  @DisplayName("Every class should hold only final fields, as every render shares the dialect's")
+  void every_class_should_hold_only_final_fields() {
+    classes().should().haveOnlyFinalFields().check(classes);
+  }
 }

@@ -1054,11 +1054,6 @@ class TryTest extends TryTestBase {
     }
   }
 
-  @SuppressWarnings("unchecked")
-  private static <T, E extends Throwable> T sneakyThrow(Throwable t) throws E {
-    throw (E) t;
-  }
-
   // ==========================================================================
   // Audit Issue #16: Try.Failure allows null cause via public constructor
   // ==========================================================================

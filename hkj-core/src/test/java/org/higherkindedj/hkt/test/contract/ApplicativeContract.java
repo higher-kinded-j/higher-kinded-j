@@ -76,9 +76,17 @@ public final class ApplicativeContract {
         Kind<F, A> kind2,
         Function<A, B> mapper,
         Kind<F, Function<A, B>> functionKind,
-        BiFunction<A, A, B> combiningFunction) {
+        BiFunction<A, A, B> combiningFunction,
+        BiPredicate<Kind<F, ?>, Kind<F, ?>> equality) {
       return new Builder<>(
-          contextClass, applicative, kind, kind2, mapper, functionKind, combiningFunction);
+          contextClass,
+          applicative,
+          kind,
+          kind2,
+          mapper,
+          functionKind,
+          combiningFunction,
+          equality);
     }
   }
 
@@ -91,9 +99,9 @@ public final class ApplicativeContract {
     private final Function<A, B> mapper;
     private final Kind<F, Function<A, B>> functionKind;
     private final BiFunction<A, A, B> combiningFunction;
+    private final BiPredicate<Kind<F, ?>, Kind<F, ?>> equality;
     private Maybe<A> testValue = Maybe.nothing();
     private Maybe<Function<A, B>> testFunction = Maybe.nothing();
-    private Maybe<BiPredicate<Kind<F, ?>, Kind<F, ?>>> equality = Maybe.nothing();
 
     Builder(
         Class<?> contextClass,
@@ -102,7 +110,8 @@ public final class ApplicativeContract {
         Kind<F, A> kind2,
         Function<A, B> mapper,
         Kind<F, Function<A, B>> functionKind,
-        BiFunction<A, A, B> combiningFunction) {
+        BiFunction<A, A, B> combiningFunction,
+        BiPredicate<Kind<F, ?>, Kind<F, ?>> equality) {
       super("Applicative", contextClass);
       this.applicative = applicative;
       this.kind = kind;
@@ -110,14 +119,13 @@ public final class ApplicativeContract {
       this.mapper = mapper;
       this.functionKind = functionKind;
       this.combiningFunction = combiningFunction;
+      this.equality = equality;
     }
 
     /** Configures law verification (identity, homomorphism, interchange). */
-    public Builder<F, A, B> withLawsTesting(
-        A testValue, Function<A, B> testFunction, BiPredicate<Kind<F, ?>, Kind<F, ?>> equality) {
+    public Builder<F, A, B> withLawsTesting(A testValue, Function<A, B> testFunction) {
       this.testValue = Maybe.just(testValue);
       this.testFunction = Maybe.just(testFunction);
-      this.equality = Maybe.just(equality);
       return this;
     }
 
@@ -141,6 +149,7 @@ public final class ApplicativeContract {
                 "map2 returns non-null",
                 Category.OPERATIONS,
                 () -> assertThat(applicative.map2(kind, kind2, combiningFunction)).isNotNull()));
+        checks.addAll(Map2LazyChecks.operations(applicative, kind, kind2, equality));
       }
 
       if (selected.contains(Category.VALIDATIONS)) {
@@ -160,6 +169,7 @@ public final class ApplicativeContract {
                   ContractValidations.rejectsNull(
                       () -> applicative.map2(kind, kind2, (BiFunction<A, A, B>) null));
                 }));
+        checks.add(Map2LazyChecks.validations(applicative, kind));
       }
 
       if (selected.contains(Category.EXCEPTIONS)) {
@@ -178,24 +188,24 @@ public final class ApplicativeContract {
       }
 
       if (selected.contains(Category.LAWS)) {
-        BiPredicate<Kind<F, ?>, Kind<F, ?>> eq = requireLaws(equality, "withLawsTesting");
         A value = requireLaws(testValue, "withLawsTesting");
         Function<A, B> f = requireLaws(testFunction, "withLawsTesting");
         checks.add(
             new Check(
                 "identity law",
                 Category.LAWS,
-                () -> ApplicativeLaws.assertIdentity(applicative, kind, eq)));
+                () -> ApplicativeLaws.assertIdentity(applicative, kind, equality)));
         checks.add(
             new Check(
                 "homomorphism law",
                 Category.LAWS,
-                () -> ApplicativeLaws.assertHomomorphism(applicative, value, f, eq)));
+                () -> ApplicativeLaws.assertHomomorphism(applicative, value, f, equality)));
         checks.add(
             new Check(
                 "interchange law",
                 Category.LAWS,
-                () -> ApplicativeLaws.assertInterchange(applicative, functionKind, value, eq)));
+                () ->
+                    ApplicativeLaws.assertInterchange(applicative, functionKind, value, equality)));
       }
 
       return checks;

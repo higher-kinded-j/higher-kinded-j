@@ -17,8 +17,10 @@ import org.jspecify.annotations.Nullable;
  * <span th:text="${#maybe.orElse(#try.value(count), 0)}">0</span>
  * }</pre>
  *
- * <p>{@link #value} and {@link #message} answer a {@link Maybe}, so a template reads them with
- * {@code #maybe}. SpEL has no lambda syntax, so there is no {@code map} or {@code fold}.
+ * <p>{@link #value} and {@link #message} answer a {@link Maybe}, which {@code hkj:just} and {@code
+ * #maybe} read. Guard a failure with {@link #isFailure}, not with {@code hkj:just} on its message:
+ * an exception may have none. SpEL has no lambda syntax, so there is no {@code map} or {@code
+ * fold}.
  *
  * <p>{@link #message} answers the failure's message, not the exception: Thymeleaf 3.1 does not let
  * a template read a member of a JDK class. A page that needs more than the message should have the

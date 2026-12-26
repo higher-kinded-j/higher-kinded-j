@@ -75,9 +75,18 @@ public final class MonadContract {
         Function<A, B> mapper,
         Function<A, Kind<F, B>> flatMapper,
         Kind<F, Function<A, B>> functionKind,
-        BiFunction<A, A, B> combiningFunction) {
+        BiFunction<A, A, B> combiningFunction,
+        BiPredicate<Kind<F, ?>, Kind<F, ?>> equality) {
       return new Builder<>(
-          contextClass, monad, kind, kind2, mapper, flatMapper, functionKind, combiningFunction);
+          contextClass,
+          monad,
+          kind,
+          kind2,
+          mapper,
+          flatMapper,
+          functionKind,
+          combiningFunction,
+          equality);
     }
   }
 
@@ -91,10 +100,10 @@ public final class MonadContract {
     private final Function<A, Kind<F, B>> flatMapper;
     private final Kind<F, Function<A, B>> functionKind;
     private final BiFunction<A, A, B> combiningFunction;
+    private final BiPredicate<Kind<F, ?>, Kind<F, ?>> equality;
     private Maybe<A> testValue = Maybe.nothing();
     private Maybe<Function<A, Kind<F, B>>> testFunction = Maybe.nothing();
     private Maybe<Function<B, Kind<F, B>>> chainFunction = Maybe.nothing();
-    private Maybe<BiPredicate<Kind<F, ?>, Kind<F, ?>>> equality = Maybe.nothing();
 
     Builder(
         Class<?> contextClass,
@@ -104,7 +113,8 @@ public final class MonadContract {
         Function<A, B> mapper,
         Function<A, Kind<F, B>> flatMapper,
         Kind<F, Function<A, B>> functionKind,
-        BiFunction<A, A, B> combiningFunction) {
+        BiFunction<A, A, B> combiningFunction,
+        BiPredicate<Kind<F, ?>, Kind<F, ?>> equality) {
       super("Monad", contextClass);
       this.monad = monad;
       this.kind = kind;
@@ -113,18 +123,15 @@ public final class MonadContract {
       this.flatMapper = flatMapper;
       this.functionKind = functionKind;
       this.combiningFunction = combiningFunction;
+      this.equality = equality;
     }
 
     /** Configures law verification (left identity, right identity, associativity). */
     public Builder<F, A, B> withLawsTesting(
-        A testValue,
-        Function<A, Kind<F, B>> testFunction,
-        Function<B, Kind<F, B>> chainFunction,
-        BiPredicate<Kind<F, ?>, Kind<F, ?>> equality) {
+        A testValue, Function<A, Kind<F, B>> testFunction, Function<B, Kind<F, B>> chainFunction) {
       this.testValue = Maybe.just(testValue);
       this.testFunction = Maybe.just(testFunction);
       this.chainFunction = Maybe.just(chainFunction);
-      this.equality = Maybe.just(equality);
       return this;
     }
 
@@ -148,6 +155,7 @@ public final class MonadContract {
                 "ap returns non-null",
                 Category.OPERATIONS,
                 () -> assertThat(monad.ap(functionKind, kind)).isNotNull()));
+        checks.addAll(Map2LazyChecks.operations(monad, kind, kind2, equality));
       }
 
       if (selected.contains(Category.VALIDATIONS)) {
@@ -167,6 +175,7 @@ public final class MonadContract {
                   ContractValidations.rejectsNull(
                       () -> monad.map2(kind, kind2, (BiFunction<A, A, B>) null));
                 }));
+        checks.add(Map2LazyChecks.validations(monad, kind));
       }
 
       if (selected.contains(Category.EXCEPTIONS)) {
@@ -197,7 +206,6 @@ public final class MonadContract {
       }
 
       if (selected.contains(Category.LAWS)) {
-        BiPredicate<Kind<F, ?>, Kind<F, ?>> eq = requireLaws(equality, "withLawsTesting");
         A value = requireLaws(testValue, "withLawsTesting");
         Function<A, Kind<F, B>> f = requireLaws(testFunction, "withLawsTesting");
         Function<B, Kind<F, B>> g = requireLaws(chainFunction, "withLawsTesting");
@@ -205,17 +213,17 @@ public final class MonadContract {
             new Check(
                 "left identity law",
                 Category.LAWS,
-                () -> MonadLaws.assertLeftIdentity(monad, value, f, eq)));
+                () -> MonadLaws.assertLeftIdentity(monad, value, f, equality)));
         checks.add(
             new Check(
                 "right identity law",
                 Category.LAWS,
-                () -> MonadLaws.assertRightIdentity(monad, kind, eq)));
+                () -> MonadLaws.assertRightIdentity(monad, kind, equality)));
         checks.add(
             new Check(
                 "associativity law",
                 Category.LAWS,
-                () -> MonadLaws.assertAssociativity(monad, kind, f, g, eq)));
+                () -> MonadLaws.assertAssociativity(monad, kind, f, g, equality)));
       }
 
       return checks;

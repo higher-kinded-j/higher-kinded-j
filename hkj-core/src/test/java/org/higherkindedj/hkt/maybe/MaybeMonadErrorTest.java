@@ -46,7 +46,7 @@ class MaybeMonadErrorTest extends MaybeTestBase {
     TypeClassContract.<MaybeKind.Witness, Unit>monadError(MaybeMonad.class)
         .<Integer>instance(monadError)
         .<String>withKind(validKind)
-        .withMonadOperations(validMapper, validFlatMapper, validFunctionKind)
+        .withMonadOperations(validMapper, validFlatMapper, validFunctionKind, equalityChecker)
         .withErrorHandling(validHandler, validFallback)
         .verifyOnly(Category.OPERATIONS, Category.VALIDATIONS, Category.EXCEPTIONS);
   }

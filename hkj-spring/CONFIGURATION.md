@@ -641,8 +641,8 @@ in one JVM, such as two test contexts, share the converter of whichever started 
 
 This property applies when `hkj-spring-boot-thymeleaf` is on the classpath beside Thymeleaf's
 Spring integration, which `spring-boot-starter-thymeleaf` brings. The module registers
-`HkjDialect`, which gives every template the Higher-Kinded-J expression objects, such as `#maybe`.
-See the book's
+`HkjDialect`, which gives every template the Higher-Kinded-J attributes, such as `hkj:just`, and
+expression objects, such as `#maybe`. See the book's
 [Thymeleaf and htmx](https://higher-kinded-j.github.io/latest/spring/thymeleaf_and_htmx.html)
 page.
 
@@ -651,7 +651,8 @@ page.
 - **Type:** `boolean`
 - **Default:** `true`
 - **Effect:** When `false`, the module registers no `HkjDialect`, so a template that writes
-  `#maybe` fails to render. An application that declares its own `HkjDialect` bean keeps it,
+  `#maybe` fails to render, and `hkj:just` neither guards its element nor binds a
+  name. An application that declares its own `HkjDialect` bean keeps it,
   whatever `hkj.thymeleaf.enabled` says.
 
 Spring Boot adds every dialect bean to the template engine it configures, in a `@WebMvcTest` or

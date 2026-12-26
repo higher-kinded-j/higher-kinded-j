@@ -29,7 +29,7 @@ public class HkjThymeleafAutoConfiguration {
   public HkjThymeleafAutoConfiguration() {}
 
   /**
-   * The dialect that gives every template the Higher-Kinded-J expression objects.
+   * The dialect that gives every template the Higher-Kinded-J attributes and expression objects.
    *
    * @return the dialect
    */

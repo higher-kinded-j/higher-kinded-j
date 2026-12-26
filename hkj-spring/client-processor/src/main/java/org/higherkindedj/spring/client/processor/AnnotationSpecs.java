@@ -213,23 +213,28 @@ final class AnnotationSpecs {
       permits Missing, Skewed, UnknownTargetKind, NotPublic {}
 
   /**
-   * The annotation names {@code named}, a type javac could not resolve. A class file can name a
-   * type its own module could see and this one cannot. Where the class file does not name it
-   * itself, {@code where} says how the annotation reaches it, read between commas after its name:
-   * "in the type of inner(), which @com.example.Tagged leaves to its default", "in the bound of
-   * value(), which @com.example.Bounded declares", "a supertype of com.example.Strong", or "in a
-   * supertype of com.example.Strong", for one in a type argument of that supertype.
+   * The annotation names {@code type}, which javac could not resolve. A class file can name a type
+   * its own module could see and this one cannot. Where the class file does not name it itself,
+   * {@code where} says how the annotation reaches it, read between commas after its name: "in the
+   * type of inner(), which @com.example.Tagged leaves to its default", "in the bound of value(),
+   * which @com.example.Bounded declares", "a supertype of com.example.Strong", or "in a supertype
+   * of com.example.Strong", for one in a type argument of that supertype.
    */
-  record Missing(String named, Optional<String> where) implements Refusable {
+  record Missing(TypeMirror type, Optional<String> where) implements Refusable {
 
     Missing {
-      Objects.requireNonNull(named, "named");
+      Objects.requireNonNull(type, "type");
       Objects.requireNonNull(where, "where");
     }
 
     /** A type the annotation names in a value it sets, or in its own type. */
-    Missing(String named) {
-      this(named, Optional.empty());
+    Missing(TypeMirror type) {
+      this(type, Optional.empty());
+    }
+
+    /** The type as javac names it. */
+    String named() {
+      return type.toString();
     }
   }
 
@@ -486,7 +491,7 @@ final class AnnotationSpecs {
       TypeMirror component = type instanceof ArrayType array ? array.getComponentType() : type;
       return component.getKind() == TypeKind.ERROR && !namesConstants(member.getDefaultValue())
           ? new Missing(
-              component.toString(),
+              component,
               Optional.of(
                   "in the type of "
                       + member.getSimpleName()
@@ -565,7 +570,7 @@ final class AnnotationSpecs {
       // A member this classpath declares with a type it lacks cannot be written whatever its value,
       // as hkj-processor's twin leaves it off.
       if (declared.getKind() == TypeKind.ERROR) {
-        return new Missing(declared.toString());
+        return new Missing(declared);
       }
       // javac makes up a member a class file sets that the type lacks, typed as null; that member
       // is reported on its own.
@@ -673,7 +678,7 @@ final class AnnotationSpecs {
               // and a constant the enum on this classpath lacks is one javac made up.
               TypeMirror enumType = constant.getEnclosingElement().asType();
               if (enumType.getKind() == TypeKind.ERROR) {
-                return new Missing(enumType.toString());
+                return new Missing(enumType);
               }
               if (!sameElement(declared, constant.getEnclosingElement())) {
                 return otherType;
@@ -757,7 +762,7 @@ final class AnnotationSpecs {
               .map(
                   part ->
                       new Missing(
-                          part.toString(),
+                          part,
                           Optional.of(
                               "in the bound of "
                                   + member.getSimpleName()
@@ -774,9 +779,7 @@ final class AnnotationSpecs {
                       .firstMet()
                       .filter(met -> met.getKind() == TypeKind.ERROR)
                       .map(
-                          met ->
-                              new Missing(
-                                  met.toString(), Optional.of("a supertype of " + search.from()))));
+                          met -> new Missing(met, Optional.of("a supertype of " + search.from()))));
     }
 
     /**
@@ -800,8 +803,7 @@ final class AnnotationSpecs {
                       .map(
                           part ->
                               new Missing(
-                                  part.toString(),
-                                  Optional.of("in a supertype of " + search.from()))));
+                                  part, Optional.of("in a supertype of " + search.from()))));
     }
 
     /**
@@ -908,7 +910,7 @@ final class AnnotationSpecs {
       return switch (type.getKind()) {
         case DECLARED -> nestingOf(((DeclaredType) type).asElement());
         case ARRAY -> ofType(((ArrayType) type).getComponentType());
-        case ERROR -> new Missing(type.toString());
+        case ERROR -> new Missing(type);
         default -> CLEAN;
       };
     }
