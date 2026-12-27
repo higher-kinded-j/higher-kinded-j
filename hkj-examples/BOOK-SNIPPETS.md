@@ -316,7 +316,7 @@ book. The deliberate ones are pseudo-code (`hkts/draughts.md`, `glossary/type-sy
   service returns `Either`, or reach for `@Valid`/`BindingResult`, which the gate does not carry.
   The functional half of every one of them is gated.
 - **The library's own auto-configuration, quoted.** `spring_boot_integration.md` shows
-  `HkjWebMvcAutoConfiguration` with its `properties` field elided. It is the same case as a quoted
+  `HkjWebMvcAutoConfiguration` with its handlers elided. It is the same case as a quoted
   sealed type: the real class cannot be declared beside itself.
 - **A reference table written as bare calls.** `glossary/effect-paths.md` lists the `Path`
   factories one per line - `Path.maybe(nullableValue)`, `Path.right(value)` - as a table, not as

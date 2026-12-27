@@ -1604,19 +1604,19 @@ See the [Migration Guide](./migrating_to_functional_errors.md) for a complete st
 The starter uses Spring Boot 4.x auto-configuration:
 
 ```java
-@AutoConfiguration
+@AutoConfiguration(after = HkjAutoConfiguration.class)
 @ConditionalOnClass({DispatcherServlet.class, Kind.class})
 @ConditionalOnWebApplication(type = SERVLET)
-public class HkjWebMvcAutoConfiguration implements WebMvcConfigurer {
+public class HkjWebMvcAutoConfiguration {
 
-    @Override
-    public void addReturnValueHandlers(List<HandlerMethodReturnValueHandler> handlers) {
-        handlers.add(new EitherPathReturnValueHandler(properties));
-        handlers.add(new ValidationPathReturnValueHandler(properties));
-        handlers.add(new CompletableFuturePathReturnValueHandler(properties));
+    @Bean
+    static HandlersFirst hkjReturnValueHandlers(...) {
+        // a BeanPostProcessor that puts the handlers in front of Spring's own
     }
 }
 ```
+
+The handlers go in front of Spring's own, whoever sets up Spring MVC: Spring Boot, a library such as `htmx-spring-boot`, or `@EnableWebMvc`. Turn one off with its `hkj.web.*-path-enabled` property.
 
 Auto-configuration activates when:
 - `hkj-core` is on the classpath
