@@ -21,9 +21,9 @@
 ~~~
 
 ~~~admonish note title="Path First, Stack Later"
-For most use cases, [`MaybePath<A>`](../effect/path_maybe.md) is the better starting point. It wraps `MaybeT` in a fluent API, hides the witness types, and removes the `Kind` widening calls.
+For most use cases, [`MaybePath<A>`](../effect/path_maybe.md) is the better starting point. It holds a plain `Maybe` and has no outer monad, so there are no witness types and no `Kind` widening calls. [`OptionalContext`](../effect/effect_contexts_optional.md) is the class that wraps `MaybeT`, over `IO`.
 
-Reach for raw `MaybeT` only when you need to combine absence with a specific outer monad (`CompletableFuture`, `IO`, `VTask`, custom) or when you are writing polymorphic library code that names `MonadError<F, Unit>`.
+Reach for raw `MaybeT` only when you need to combine absence with another outer monad (`CompletableFuture`, `VTask`, custom) or when you are writing polymorphic library code that names `MonadError<F, Unit>`.
 ~~~
 
 ---
@@ -292,7 +292,7 @@ In practice, choose whichever matches your existing codebase. Both offer equival
 ~~~admonish warning title="Common Mistakes"
 - **Confusing `Maybe.nothing()` with null:** `MaybeT.of(null)` will use `Maybe.fromNullable(null)`, which produces `Nothing`. Be explicit about intent; use `MaybeT.nothing(monad)` when you mean absence.
 - **Using `MaybeT` when you need error information:** `Nothing` carries no reason for the absence. If you need to know *why* a value is missing, use [`EitherT`](eithert_transformer.md) with a descriptive error type instead.
-- **Reaching for the transformer when `MaybePath` would do:** if your outer monad is one Path already wraps, `MaybePath` is shorter, has less ceremony, and reads more naturally.
+- **Reaching for the transformer when `MaybePath` would do:** if each lookup has its answer already, there is no outer monad to combine, and `MaybePath` is shorter.
 ~~~
 
 ---

@@ -324,11 +324,12 @@ solutions/
 ├── effect/                     (2 solutions)
 │   ├── Tutorial01_EffectPathBasics_Solution.java
 │   └── Tutorial02_EffectPathAdvanced_Solution.java
-├── transformers/               (4 solutions)
+├── transformers/               (5 solutions)
 │   ├── Tutorial01_WhenPathIsNotEnough_Solution.java
 │   ├── Tutorial02_AsyncWithAbsence_Solution.java
 │   ├── Tutorial03_StackingTransformers_Solution.java
-│   └── Tutorial04_PolymorphicCapabilities_Solution.java
+│   ├── Tutorial04_PolymorphicCapabilities_Solution.java
+│   └── Tutorial05_EffectContexts_Solution.java
 ├── concurrency/                (10 solutions)
 │   ├── TutorialVTask_Solution.java
 │   ├── TutorialVTaskPath_Solution.java

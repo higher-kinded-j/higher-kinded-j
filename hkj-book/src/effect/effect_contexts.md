@@ -308,6 +308,10 @@ Use escape hatches sparingly. They're for genuine edge cases, not everyday opera
 
 Effect Contexts occupy the middle ground: more power than simple Paths, more clarity than raw transformers.
 
+~~~admonish info title="Hands-On Learning"
+Practise `ErrorContext`, `ConfigContext` and `MutableContext` in [Tutorial 05: Effect Contexts](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/test/java/org/higherkindedj/tutorial/transformers/Tutorial05_EffectContexts.java) (4 exercises).
+~~~
+
 ~~~admonish tip title="See Also"
 - [EitherT](../transformers/eithert_transformer.md) - The transformer behind ErrorContext
 - [MaybeT](../transformers/maybet_transformer.md) - The transformer behind OptionalContext

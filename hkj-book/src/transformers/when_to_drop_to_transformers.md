@@ -31,11 +31,11 @@ The chapter ahead is for the cases where the Path API genuinely cannot help. The
 
 ## Signal 1: You need an outer monad Path does not wrap
 
-The Path API is opinionated about its outer monad. Each Path type is built on top of a specific underlying effect (`Either`, `Optional`, `CompletableFuture` via `CompletableFuturePath`, and so on), and you cannot swap that out.
+Nearly every Path type is built on one specific type (`Either`, `Optional`, `CompletableFuture` via `CompletableFuturePath`, and so on), and you cannot put another monad around it.
 
 If you need to combine an inner effect (such as typed errors) with a *different* outer monad, you have to drop down to the transformer. Common cases:
 
-- A third-party library returns `Mono<Either<E, A>>`, `IO<Either<E, A>>`, or some other library-specific shape that wraps an `Either`. `EitherPath` cannot reach inside that container; `EitherT<F, E, A>` can, given a `Monad<F>` for the outer effect.
+- A third-party library returns `Mono<Either<E, A>>`, or some other library-specific shape that wraps an `Either`. `EitherPath` cannot reach inside that container; `EitherT<F, E, A>` can, given a `Monad<F>` for the outer effect.
 - You are integrating with a custom IO or task type that has a `Monad` instance but no Path counterpart.
 
 When the *outer* effect is what does not fit, the transformer is the right tool.

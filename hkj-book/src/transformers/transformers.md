@@ -15,7 +15,7 @@ If you've ever written a utility method that takes a `CompletableFuture<Either<E
 ~~~
 
 ~~~admonish note title="Prefer the Effect Path API?"
-The [Effect Path API](../effect/ch_intro.md) provides a fluent, concrete wrapper around these transformers. For most use cases you can work entirely with Path types and never touch the raw transformer machinery. See [Stack Archetypes](archetypes.md) for named patterns.
+The [Effect Path API](../effect/ch_intro.md) gives each of these effects a concrete type of its own, and its [Effect Contexts](../effect/effect_contexts.md) wrap the transformers. For most use cases you can work entirely with Path types and never touch the raw transformer machinery. See [Stack Archetypes](archetypes.md) for named patterns.
 
 | Path Type | Corresponding Transformer |
 |-----------|--------------------------|
@@ -26,7 +26,7 @@ The [Effect Path API](../effect/ch_intro.md) provides a fluent, concrete wrapper
 | `WithStatePath<S, A>` | `StateT<S, F, A>` |
 | `WriterPath<W, A>` | `WriterT<F, W, A>` |
 
-Use the raw transformer when you need to combine effects with a *different* outer monad (e.g. `CompletableFuture`, `IO`, or a custom monad).
+Use the raw transformer when you need to combine effects with a *different* outer monad (e.g. `CompletableFuture` or a custom monad).
 ~~~
 
 ![stand_back_monad_transformers.jpg](../images/stand_back_monad_transformers.jpg)
