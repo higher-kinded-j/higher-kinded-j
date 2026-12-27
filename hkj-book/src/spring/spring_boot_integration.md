@@ -1616,7 +1616,7 @@ public class HkjWebMvcAutoConfiguration {
 }
 ```
 
-The handlers go in front of Spring's own, whoever sets up Spring MVC: Spring Boot, a library such as `htmx-spring-boot`, or `@EnableWebMvc`. Turn one off with its `hkj.web.*-path-enabled` property.
+The handlers go in front of Spring's own, whoever sets up Spring MVC: Spring Boot, a library such as `htmx-spring-boot`, or `@EnableWebMvc`. Turn one off with its `hkj.web.*-path-enabled` property. Do that too when a `WebMvcConfigurer` of yours adds a handler for the same type, because the starter's answers first.
 
 Auto-configuration activates when:
 - `hkj-core` is on the classpath

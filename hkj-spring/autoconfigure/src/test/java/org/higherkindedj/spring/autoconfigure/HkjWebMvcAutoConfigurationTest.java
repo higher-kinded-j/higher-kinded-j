@@ -45,12 +45,14 @@ import org.springframework.core.annotation.Order;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.context.request.NativeWebRequest;
 import org.springframework.web.context.request.ServletWebRequest;
 import org.springframework.web.method.annotation.ModelMethodProcessor;
 import org.springframework.web.method.support.HandlerMethodReturnValueHandler;
 import org.springframework.web.method.support.ModelAndViewContainer;
 import org.springframework.web.servlet.HandlerExceptionResolver;
 import org.springframework.web.servlet.config.annotation.EnableWebMvc;
+import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 import org.springframework.web.servlet.handler.HandlerExceptionResolverComposite;
 import org.springframework.web.servlet.mvc.annotation.ResponseStatusExceptionResolver;
 import org.springframework.web.servlet.mvc.method.annotation.ExceptionHandlerExceptionResolver;
@@ -151,6 +153,39 @@ class HkjWebMvcAutoConfigurationTest {
                     context.getBean(RequestMappingHandlerAdapter.class).getReturnValueHandlers();
                 assertThat(handlers).first().isSameAs(theirs);
                 assertThat(handlers).element(1).isInstanceOf(EitherPathReturnValueHandler.class);
+              });
+    }
+
+    @ParameterizedTest(name = "hkj.web.either-path-enabled = {0}")
+    @CsvSource({"true, false", "false, true"})
+    @DisplayName("answers ahead of an application's own handler, until its property is false")
+    void anApplicationsOwnHandlerAnswersOnceOursIsOff(String enabled, boolean theirsAnswers) {
+      HandlerMethodReturnValueHandler theirs = new OwnEitherPathHandler();
+      contextRunner
+          .withUserConfiguration(OwnWebMvcConfig.class)
+          .withBean(
+              "theirConfigurer",
+              WebMvcConfigurer.class,
+              () ->
+                  new WebMvcConfigurer() {
+                    @Override
+                    public void addReturnValueHandlers(
+                        List<HandlerMethodReturnValueHandler> handlers) {
+                      handlers.add(theirs);
+                    }
+                  })
+          .withPropertyValues("hkj.web.either-path-enabled=" + enabled)
+          .run(
+              context -> {
+                MethodParameter eitherPath =
+                    new MethodParameter(OwnEitherPathHandler.class.getMethod("eitherPath"), -1);
+                assertThat(
+                        context
+                            .getBean(RequestMappingHandlerAdapter.class)
+                            .getReturnValueHandlers())
+                    .filteredOn(handler -> handler.supportsReturnType(eitherPath))
+                    .first()
+                    .matches(handler -> (handler == theirs) == theirsAnswers);
               });
     }
 
@@ -950,6 +985,24 @@ class HkjWebMvcAutoConfigurationTest {
   @Configuration
   @EnableWebMvc
   static class OwnWebMvcConfig {}
+
+  /** An application's own answer for an {@link EitherPath}. */
+  static class OwnEitherPathHandler implements HandlerMethodReturnValueHandler {
+    public EitherPath<String, String> eitherPath() {
+      return Path.right("order");
+    }
+
+    @Override
+    public boolean supportsReturnType(MethodParameter returnType) {
+      return EitherPath.class.isAssignableFrom(returnType.getParameterType());
+    }
+
+    @Override
+    public void handleReturnValue(
+        Object value, MethodParameter type, ModelAndViewContainer model, NativeWebRequest request) {
+      throw new UnsupportedOperationException("only asked which types it supports");
+    }
+  }
 
   /** Puts a handler in front, as early as an application's post-processor usually can. */
   record TheirsFirst(HandlerMethodReturnValueHandler theirs)
