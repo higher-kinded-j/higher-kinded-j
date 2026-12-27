@@ -2103,7 +2103,18 @@ public final class ProcessorUtils {
       Predicate<Element> visible,
       Predicate<Element> deprecated,
       BiPredicate<TypeMirror, TypeMirror> bounds) {
-    return writable(annotation, visible, deprecated, bounds) && appliesToTypeUse(annotation);
+    return writable(annotation, visible, deprecated, bounds)
+        && appliesToTypeUse(annotation)
+        && !endsAComment(annotation);
+  }
+
+  /**
+   * Whether a value the annotation sets holds the two characters that end a comment, as the pattern
+   * of {@code @Pattern(regexp = ".*}{@code /.*")} does. Generated Javadoc names the types a method
+   * writes, annotations and all, and would stop there.
+   */
+  private static boolean endsAComment(AnnotationMirror annotation) {
+    return annotation.toString().contains("*/");
   }
 
   /**

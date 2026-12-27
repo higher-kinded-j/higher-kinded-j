@@ -5,6 +5,7 @@ package org.higherkindedj.optics.processing;
 import static com.google.testing.compile.CompilationSubject.assertThat;
 import static com.google.testing.compile.Compiler.javac;
 import static org.higherkindedj.optics.processing.GeneratorTestHelper.assertGeneratedCodeContains;
+import static org.higherkindedj.optics.processing.GeneratorTestHelper.assertGeneratedCodeContainsRaw;
 import static org.higherkindedj.optics.processing.GeneratorTestHelper.assertGeneratedCodeDoesNotContain;
 import static org.higherkindedj.optics.processing.GeneratorTestHelper.classDirectory;
 import static org.higherkindedj.optics.processing.GeneratorTestHelper.classpathWith;
@@ -907,6 +908,53 @@ class TypeUseAnnotationSurvivalTest {
   @Nested
   @DisplayName("an annotation the generated file cannot name is left off")
   class UnnameableAnnotations {
+
+    @Test
+    @DisplayName("an annotation whose value would end the generated Javadoc is left off")
+    void anAnnotationWhoseValueWouldEndTheJavadocIsLeftOff() {
+      // Generated Javadoc names the type a method returns, so the value of 'closes' would end the
+      // comment there. The one beside it only looks alike, and stays.
+      Compilation compilation =
+          javac()
+              .withProcessors(new LensProcessor(), new FocusProcessor())
+              .compile(
+                  source(
+                      "com.example.Matches",
+                      """
+                         package com.example;
+
+                         import java.lang.annotation.ElementType;
+                         import java.lang.annotation.Target;
+
+                         @Target(ElementType.TYPE_USE)
+                         public @interface Matches {
+                           String[] value();
+                         }
+                         """),
+                  source(
+                      "com.example.Route",
+                      """
+                         package com.example;
+
+                         import org.higherkindedj.optics.annotations.GenerateFocus;
+                         import org.higherkindedj.optics.annotations.GenerateLenses;
+
+                         @GenerateLenses
+                         @GenerateFocus
+                         public record Route(
+                             @Matches({"a", "/api/*/items"}) String closes,
+                             @Matches("/api/*") String stays) {}
+                         """));
+
+      assertThat(compilation).succeeded();
+      assertGeneratedCodeContains(
+          compilation, "com.example.RouteLenses", "public static Lens<Route, String> closes()");
+      // Read raw: the other assertion strips comments, and "/api/*" looks like the start of one.
+      assertGeneratedCodeContainsRaw(
+          compilation,
+          "com.example.RouteLenses",
+          "public static Lens<Route, @Matches(\"/api/*\") String> stays()");
+    }
 
     @Test
     @DisplayName("a package-private annotation is kept at home and left off elsewhere")
