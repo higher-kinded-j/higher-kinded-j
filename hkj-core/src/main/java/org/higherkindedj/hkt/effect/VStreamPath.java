@@ -3,6 +3,7 @@
 package org.higherkindedj.hkt.effect;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -21,6 +22,8 @@ import org.higherkindedj.hkt.effect.capability.Deferred;
 import org.higherkindedj.hkt.function.Function3;
 import org.higherkindedj.hkt.nonemptylist.NonEmptyList;
 import org.higherkindedj.hkt.vstream.VStream;
+import org.higherkindedj.hkt.vstream.Watermark;
+import org.higherkindedj.hkt.vstream.Windowed;
 import org.higherkindedj.hkt.vtask.VTask;
 import org.higherkindedj.optics.Each;
 import org.higherkindedj.optics.focus.AffinePath;
@@ -412,6 +415,23 @@ public sealed interface VStreamPath<A> extends Chainable<VStreamPath<?>, A>, Def
    * @throws NullPointerException if f is null
    */
   <B> VStreamPath<B> mapChunked(int size, Function<? super NonEmptyList<A>, ? extends List<B>> f);
+
+  /**
+   * Groups elements into windows of {@code size} by when each happened, giving an element that
+   * arrives after its window has closed as a {@link Windowed.Late}.
+   *
+   * <p>Delegates to {@link VStream#windowByTime}, which says when a window is given, and how the
+   * lateness to allow depends on what comes before this.
+   *
+   * @param size how long each window is; must be positive
+   * @param timeOf gives the time an element happened; must not be null or return null
+   * @param watermark how far out of order elements may arrive; must not be null
+   * @return a new VStreamPath of windows and late elements
+   * @throws NullPointerException if size, timeOf or watermark is null
+   * @throws IllegalArgumentException if size is not positive
+   */
+  VStreamPath<Windowed<A>> windowByTime(
+      Duration size, Function<? super A, Instant> timeOf, Watermark watermark);
 
   /**
    * Collects all elements, giving the list {@link #toList()} gives. This is a terminal operation.

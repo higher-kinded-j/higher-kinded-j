@@ -9,6 +9,7 @@ import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import java.io.IOException;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -274,6 +275,14 @@ class VStreamErrorReportingTest {
         terminal("drain", VStream::drain),
         terminal("chunk", s -> s.chunk(2).toList()),
         terminal("chunkWhile", s -> s.chunkWhile((a, b) -> true).toList()),
+        terminal(
+            "windowByTime",
+            s ->
+                s.windowByTime(
+                        Duration.ofSeconds(1),
+                        Instant::ofEpochSecond,
+                        Watermark.boundedLateness(Duration.ZERO))
+                    .toList()),
         terminal("throttle", s -> VStreamThrottle.throttle(s, 10, Duration.ofSeconds(1)).toList()),
         terminal("metered", s -> VStreamThrottle.metered(s, Duration.ofMillis(1)).toList()),
         terminal("parEvalMap source", s -> VStreamPar.parEvalMap(s, 2, VTask::succeed).toList()),

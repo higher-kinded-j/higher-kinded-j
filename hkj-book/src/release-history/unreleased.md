@@ -69,6 +69,14 @@ Traversals cover a tree nested in a record or flat in a table's rows, and a fold
 `Edits.diff(stored, submitted, SKU, QUANTITY, PRICE)` gives one `Change` per field that differs. The list is the write-back for a merge after a re-read, and each change's path and two values are its audit row.
 
 </div>
+<div class="hkj-spotlight-card">
+<span class="hkj-spotlight-chip">Streams</span>
+
+**[`VStream.windowByTime` groups elements by when they happened](../monads/vstream_parallel.md#windows-over-time)**
+
+An element out of order still lands in its own window, up to a lateness you choose. One that arrives after its window has closed is given as `Late`, so your `switch` says what becomes of it.
+
+</div>
 </section>
 
 ~~~admonish info title="At a glance"
@@ -183,6 +191,7 @@ Traversals cover a tree nested in a record or flat in a table's rows, and a fold
 - **`IOPath`'s parallel operators run each path on a virtual thread, and cancel the paths they no longer need** ([#1940](https://github.com/higher-kinded-j/higher-kinded-j/pull/1940)). `parZipWith`, `race`, `PathOps.parSequenceIO`, `parZip3`, `parZip4` and `raceIO` ran on the JVM's common pool, so blocking work queued behind its few threads, and a path saw no request context. See [What a running program can notice](#runtime-changes).
 - **`Path.maybe` takes an `Optional`** ([#1963](https://github.com/higher-kinded-j/higher-kinded-j/pull/1963)). `Path.maybe(repository.findById(id))` gives a `MaybePath<User>` when the lookup returns an `Optional<User>`: an empty one becomes `Nothing`. See [Creation](../effect/path_maybe.md#creation), and [What a running program can notice](#runtime-changes) for code that passed one before.
 - **`Free.foldMap` is faster in a program that interprets into several monads** ([#1746](https://github.com/higher-kinded-j/higher-kinded-j/issues/1746)). Each step into `Id` or `Either` takes at least a third less time there and allocates about half as much. `Maybe`, `Optional`, `Try`, `Validated`, `List`, `NonEmptyList`, `EitherOrBoth`, `Writer` and `CompletableFuture` take the same shorter route.
+- **`VStream.windowByTime` groups elements by when each happened** ([#611](https://github.com/higher-kinded-j/higher-kinded-j/issues/611)). An element out of order still lands in its own window, up to a lateness you choose. One that arrives after its window has closed is given as `Late`, so your `switch` says what becomes of it. `VStreamPath` has it too. See [Windows over time](../monads/vstream_parallel.md#windows-over-time).
 - **Common `VStream` stages no longer build a task for each pull** ([#1742](https://github.com/higher-kinded-j/higher-kinded-j/issues/1742), [#1743](https://github.com/higher-kinded-j/higher-kinded-j/issues/1743)). Sources and the common operators give their next step directly, so a `filter` then a `map` over a list allocates about 150 bytes per element, where it allocated about 270. A stage you write yourself still needs only `pull()`. See [What a pull costs](../monads/vstream_performance.md#what-a-pull-costs).
 - **A null argument to `GenericPath.of` or `pure` with a `MonadError`, `VStreamPar.merge` or `ResilienceBuilder.withTimeout` is named in the message** ([#1959](https://github.com/higher-kinded-j/higher-kinded-j/issues/1959)). The `NullPointerException` named `monad`, `streams` or `timeout`, none of them the method's parameter. It now says `monadError`, `sources` or `duration`.
 - **A package-private type can have its `@PathSource` Path in another package** ([#956](https://github.com/higher-kinded-j/higher-kinded-j/issues/956)). With a `targetPackage`, the generated Path imported the type for a link in its Javadoc, and did not compile. It now names a type that package cannot see without importing it.

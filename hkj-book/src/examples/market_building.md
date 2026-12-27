@@ -32,33 +32,35 @@ public VStream<PriceTick> ticks() {
     Arrays.fill(initialPrices, basePrice);
 
     return VStream.unfold(
-        new FeedState(initialPrices, 0, new Random(seed)),
+        new FeedState(initialPrices, 0, seed, OPENING),
         state -> VTask.of(() -> {
+            Random random = new Random(state.seed());
             int idx = state.index();
             Symbol symbol = symbols.get(idx);
             double currentPrice = state.prices()[idx];
 
             // Random walk: price changes by up to ±volatility%
-            double change = (state.random().nextGaussian() * volatility) * currentPrice;
+            double change = (random.nextGaussian() * volatility) * currentPrice;
             double newPrice = Math.max(0.01, currentPrice + change);
 
             // Generate bid/ask with realistic spread
-            double spreadBps = 5 + state.random().nextDouble() * 10;
+            double spreadBps = 5 + random.nextDouble() * 10;
             double halfSpread = newPrice * spreadBps / 20000.0;
             Price bid = Price.of(newPrice - halfSpread);
             Price ask = Price.of(newPrice + halfSpread);
 
             PriceTick tick = new PriceTick(symbol, bid, ask,
-                Volume.of(100 + state.random().nextInt(9900)),
-                exchange, Instant.now());
+                Volume.of(100 + random.nextInt(9900)),
+                exchange, state.time());
 
-            // Advance state: update price, cycle to next symbol
+            // Advance state: update price, cycle to next symbol, move on a second
             double[] updated = state.prices().clone();
             updated[idx] = newPrice;
             int nextIndex = (idx + 1) % symbols.size();
 
             return Optional.of(new VStream.Seed<>(
-                tick, new FeedState(updated, nextIndex, state.random())));
+                tick, new FeedState(updated, nextIndex, random.nextLong(),
+                    state.time().plus(BETWEEN_TICKS))));
         }));
 }
 ```
@@ -77,7 +79,8 @@ Key points:
 - The stream is **infinite**, so use `.take(n)` to limit consumption
 - The function returns `Optional<Seed<A, S>>`; returning `Optional.empty()` ends the stream
 - The `VTask` wrapper means each tick is generated only when the stream is pulled, and may block or fail
-- Deterministic with a fixed seed, useful for reproducible tests
+- Each tick is stamped a second after the last, in the exchange's own time, however fast the stream is read
+- Each tick comes from the state alone, so a stream gives the same ticks each time it runs, and tests are reproducible
 
 <!-- verify -->
 ```java
@@ -169,6 +172,13 @@ feed. The producer then closes every feed that had not finished, so a feed's own
 run. Without this, producers would continue pushing into the queue indefinitely, a classic
 resource leak with concurrent streams. The *structured concurrency* design principle ensures
 this cleanup happens automatically.
+~~~
+
+~~~admonish warning title="One exchange's wrong clock makes the others late"
+[Step 5](#step-5) puts the merged ticks in windows by their own timestamps. A tick timed far ahead
+closes the windows before it for every exchange, so ticks from the others are then too late. The
+simulated feeds keep the same time. A live `ExchangeFeed` should refuse such a tick before the
+merge, with a `filter` as in [Choosing the lateness](../monads/vstream_parallel.md#choosing-the-lateness).
 ~~~
 
 ~~~admonish note title="Design Decision: Why merge over concat or interleave?"
@@ -297,8 +307,8 @@ The same pattern is available within for-comprehensions via `ForPath.par()`. For
 ## Step 4: Parallel Risk Assessment with `parEvalMap` {#step-4}
 
 **Problem:** Each enriched tick needs a risk score. The calculations are independent of one
-another, but the results feed straight into a count-based windower (`chunk`), so emission
-order must match arrival order; otherwise ticks would land in the wrong window.
+another, but the results feed straight into `windowByTime`, which waits only so long for a tick
+that arrives out of order. A stage that shuffles the ticks uses up that allowance.
 
 **HKJ feature:** `VStreamPar.parEvalMap(stream, concurrency, f)`: applies an effectful
 function to each element with bounded concurrency while **preserving input order**.
@@ -328,52 +338,77 @@ Both variants:
 - Make an element whose task fails a failure in its place, as `mapTask` does, so a `recover` after either carries on with the next element
 
 ~~~admonish note title="Design Decision: Why ordered for risk?"
-Risk assessment feeds into `chunk()`, which groups **consecutive** elements into fixed-size
-windows. Because the window boundaries are positional (every `windowSize` ticks in stream
-order), emission order decides *which* ticks share a window. The unordered variant emits in
-completion order, so a fast assessment for tick₅ could overtake a slow one for tick₃ and land
-in an earlier window, scrambling window membership and making per-window VWAP meaningless.
-`parEvalMap` keeps the assessments in arrival order, so each window holds the temporally
-adjacent ticks it should, paying the per-batch "wait for the slowest" cost in exchange for
-correct windows.
+Risk assessment feeds into `windowByTime()`, which puts each tick in a window by its own
+timestamp. Order never decides *which* window a tick belongs to. It decides whether the tick
+gets there in time, since a window closes once a tick arrives whose time is past the window's end
+by the lateness or more.
+
+`parEvalMap` keeps the assessments in arrival order, so the lateness has to cover only the
+exchanges running ahead of one another. The unordered variant emits in completion order, so a
+slow assessment for tick₃ could come out after a tick much later than it, and miss its window.
+Keeping the order costs the per-batch "wait for the slowest", in exchange for a lateness you can choose
+from the feeds alone.
 ~~~
 
 ---
 
-## Step 5: Windowed Aggregation with `VStream.chunk` {#step-5}
+## Step 5: Windowed Aggregation with `VStream.windowByTime` {#step-5}
 
 **Problem:** Individual ticks are too granular for anomaly detection. We need to aggregate
-them into fixed-size windows and compute summary statistics like VWAP (Volume-Weighted
-Average Price).
+the ticks of each five seconds and compute summary statistics like VWAP (Volume-Weighted
+Average Price). The exchanges run at their own pace, so ticks arrive out of order.
 
 **HKJ features:**
-- `VStream.chunk(size)`: groups consecutive elements into `NonEmptyList<A>` batches, so every window has a first tick
+- `VStream.windowByTime(size, timeOf, watermark)`: groups elements by their own time, and gives each window once the watermark says it is complete. [Windows over time](../monads/vstream_parallel.md#windows-over-time) says more
+- `Windowed`: a sealed type, so a `switch` handles a `Window` and a `Late` tick, and the compiler checks that it handles both
+- `VStream.mapTask(f)`: runs a task for each element, so reporting a late tick is an effect in its place in the stream
 - `VStream.flatMap(f)`: expands per-symbol groups into individual views
 
 <!-- verify -->
 ```java
-public static VStream<AggregatedView> aggregate(
-        VStream<RiskAssessment> assessed, int windowSize) {
+static VStream<AggregatedView> aggregate(
+        VStream<RiskAssessment> assessed,
+        Duration size,
+        Watermark watermark,
+        Consumer<MarketError> onLateTick) {
     return assessed
-        .chunk(windowSize)
-        .flatMap(window -> VStream.fromList(computeViewsBySymbol(window)));
+        .windowByTime(
+            size,
+            assessment -> assessment.tick().tick().timestamp(),
+            watermark)
+        .mapTask(windowed -> switch (windowed) {
+            case Windowed.Window<RiskAssessment> window ->
+                VTask.succeed(computeViewsBySymbol(window));
+            case Windowed.Late<RiskAssessment> late ->
+                VTask.exec(() -> onLateTick.accept(
+                        staleData(late.element().tick().tick())))
+                    .map(_ -> List.<AggregatedView>of());
+        })
+        .flatMap(VStream::fromList);
 }
 ```
 
 <div class="pipeline-diagram">
   <div class="pipeline-row pipeline-row-center">
-    <span class="pipeline-node pn-blue">Window 1: t₁ t₂ t₃ t₄ t₅</span>
+    <span class="pipeline-node pn-blue">14:30:00 to 14:30:05, five ticks</span>
     <span class="pipeline-arrow">→</span>
     <span class="pipeline-label">computeView()</span>
     <span class="pipeline-arrow">→</span>
-    <span class="pipeline-node pn-green">AggregatedView₁</span>
+    <span class="pipeline-node pn-green">a view for each symbol</span>
   </div>
   <div class="pipeline-row pipeline-row-center">
-    <span class="pipeline-node pn-blue">Window 2: t₆ t₇ t₈ t₉ t₁₀</span>
+    <span class="pipeline-node pn-blue">14:30:05 to 14:30:10, two ticks</span>
     <span class="pipeline-arrow">→</span>
     <span class="pipeline-label">computeView()</span>
     <span class="pipeline-arrow">→</span>
-    <span class="pipeline-node pn-green">AggregatedView₂</span>
+    <span class="pipeline-node pn-green">a view for each symbol</span>
+  </div>
+  <div class="pipeline-row pipeline-row-center">
+    <span class="pipeline-node pn-orange">a tick from 14:30:03, too late</span>
+    <span class="pipeline-arrow">→</span>
+    <span class="pipeline-label">onLateTick</span>
+    <span class="pipeline-arrow">→</span>
+    <span class="pipeline-node pn-red">StaleData</span>
   </div>
 </div>
 
@@ -384,14 +419,25 @@ The `computeView` function computes:
 - **Total Volume**: sum of volumes
 - **Max Risk Score**: highest risk score in window
 
-Chunks are produced lazily: elements within a chunk are eagerly collected, but the next
-chunk is only produced when pulled.
+Five seconds with no ticks give no window. Each view keeps its window's `start` and `end`, so a
+reader can tell which five seconds a VWAP is for.
 
-~~~admonish note title="Design Decision: Why fixed-size chunks?"
-Time-based windows (e.g. "all ticks in the last 5 seconds") are more common in production
-but require wall-clock coordination. Fixed-size chunks demonstrate the `chunk` operator
-cleanly and are deterministic in tests. The pattern is the same; the only difference is
-the grouping predicate.
+~~~admonish note title="Design Decision: Why windows by time, not chunks?"
+`chunk(5)` also groups ticks, and needs no lateness. But five ticks can span a second in a busy
+market and an hour in a quiet one, so a VWAP over five ticks is for no set period. It also
+depends on the order the ticks arrive in, which differs between runs once feeds are merged.
+
+`windowByTime` reads no clock. It works from the ticks' own timestamps, so the same ticks in the
+same order give the same windows in a test as in production. In another order, only a tick later
+than the lateness allows can change which ticks a window holds. Use `chunk` for a bulk call, where
+the number is the point.
+~~~
+
+~~~admonish note title="Design Decision: How much lateness?"
+A longer lateness waits for slower feeds, and gives each window later. The simulated feeds run as
+fast as they are read, so one can be all its ticks ahead of another, and
+`PipelineConfig.defaults()` allows a minute. For a live feed, choose it from how far out of
+order the ticks are, and watch the `StaleData` errors `onLateTick` reports.
 ~~~
 
 ---
@@ -409,15 +455,16 @@ the grouping predicate.
 3. **Custom risk flag.** Add a new risk check to `RiskCalculator` that flags ticks where
    the volume exceeds 5,000. Verify it appears in the `RiskAssessment` flags list.
 
-4. **Variable window sizes.** Modify the pipeline to use a window size of 3 instead of 5.
-   How does this affect the number of `AggregatedView` outputs for 50 input ticks?
+4. **Window size and lateness.** Aggregate one feed's 50 ticks in windows of 3 seconds instead
+   of 5. How does this affect the number of `AggregatedView` outputs? Then merge two feeds, set
+   the lateness to zero, and count the ticks `onLateTick` reports.
 ~~~
 
 ---
 
 ~~~admonish tip title="See Also"
 - [VStream](../monads/vstream.md): core pull-based streaming type
-- [VStream Parallel Operations](../monads/vstream_parallel.md): deep dive on `parEvalMap` and `merge`
+- [VStream Parallel Operations](../monads/vstream_parallel.md): deep dive on `parEvalMap`, `windowByTime` and `merge`
 - [VTask](../monads/vtask_monad.md): virtual thread effect type
 - [Structured Concurrency](../monads/vtask_scope.md): `Scope` and `Par`
 ~~~

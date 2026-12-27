@@ -8,6 +8,7 @@ import static org.junit.jupiter.params.provider.Arguments.arguments;
 
 import java.io.IOException;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.TimeoutException;
@@ -118,7 +119,15 @@ class VStreamInterruptTest {
           operation("forAll, with every element matching", s -> s.forAll(n -> n > 0)),
           operation("find, with no match", s -> s.find(n -> n < 0)),
           operation("lastOption()", VStream::lastOption),
-          operation("headOption(), with nothing emitted", s -> s.filter(n -> n < 0).headOption()));
+          operation("headOption(), with nothing emitted", s -> s.filter(n -> n < 0).headOption()),
+          operation(
+              "headOption(), with every element in one open window",
+              s ->
+                  s.windowByTime(
+                          Duration.ofSeconds(5),
+                          Instant::ofEpochSecond,
+                          Watermark.boundedLateness(Duration.ZERO))
+                      .headOption()));
     }
 
     @ParameterizedTest(name = "{0}")
