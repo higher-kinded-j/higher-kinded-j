@@ -36,17 +36,15 @@ public final class ProductionGatewayInterpreter
     extends PaymentGatewayOpInterpreter<IOKind.Witness> {
 
   @Override
-  protected <A> Kind<IOKind.Witness, A> handleCharge(PaymentGatewayOp.Charge<A> op) {
-    return IOKindHelper.IO_OP.widen(
-        IO.delay(() -> op.k().apply(
-            ChargeResult.success(TransactionId.generate(), op.amount()))));
+  protected <A> IO<A> handleCharge(PaymentGatewayOp.Charge<A> op) {
+    return IO.delay(() -> op.k().apply(
+        ChargeResult.success(TransactionId.generate(), op.amount())));
   }
 
   @Override
-  protected <A> Kind<IOKind.Witness, A> handleAuthorise(PaymentGatewayOp.Authorise<A> op) {
-    return IOKindHelper.IO_OP.widen(
-        IO.delay(() -> op.k().apply(
-            new AuthorisationToken("auth-" + System.nanoTime(), op.amount()))));
+  protected <A> IO<A> handleAuthorise(PaymentGatewayOp.Authorise<A> op) {
+    return IO.delay(() -> op.k().apply(
+        new AuthorisationToken("auth-" + System.nanoTime(), op.amount())));
   }
 }
 ```
@@ -54,7 +52,7 @@ public final class ProductionGatewayInterpreter
 **Structure**:
 1. Wrap computation in `IO.delay(() -> ...)`
 2. Apply continuation: `op.k().apply(result)`
-3. Widen via `IOKindHelper.IO_OP.widen(...)`
+3. Return the `IO` as it is: an `IO<A>` already is a `Kind<IOKind.Witness, A>`
 
 **Combine and run**:
 
@@ -238,7 +236,7 @@ public final class QuoteGatewayInterpreter
 
 | Goal | Target Monad | Pattern | Key Method |
 |------|-------------|---------|------------|
-| Real execution | `IO` | `IO.delay(() -> op.k().apply(...))` | `IOKindHelper.IO_OP.widen(...)` |
+| Real execution | `IO` | `IO.delay(() -> op.k().apply(...))` | Return the `IO<A>` as it is |
 | Pure testing | `Id` | `new Id<>(op.k().apply(...))` | Record in mutable lists |
 | Fixed responses | `Id` | `new Id<>(op.k().apply(fixedValue))` | Constructor-inject values |
 | Failure testing | `Id` | `new Id<>(op.k().apply(failureResult))` | Return failed variants |
