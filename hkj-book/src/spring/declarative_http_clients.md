@@ -277,7 +277,12 @@ classic Jackson deserialisation-gadget vector. Always use `Id.NAME` with explici
 here; never `Id.CLASS`/`Id.MINIMAL_CLASS` or default typing.
 ~~~
 
-The JSON body rarely says which HTTP status it came with. An error record that needs it asks Jackson for it, with `@JacksonInject(ClientErrorResponse.STATUS) int status`, and the default decoder supplies it. Add `useInput = OptBoolean.FALSE` where the body has a property of the same name, so Jackson does not read it.
+The JSON body rarely says which HTTP status it came with. An error record that needs it asks Jackson for it, with `@JacksonInject(ClientErrorResponse.STATUS) int status`, and the default decoder supplies it. The component can be an `int`, an `Integer`, a `long` or an `HttpStatusCode`.
+
+Two settings of the annotation matter:
+
+- **`useInput = OptBoolean.FALSE` where the body has a `status` of its own.** The response's status is used either way. Jackson still reads the body's property, though, so one that is not a number, as in `{"status":"error"}`, fails the decode. With this setting Jackson does not read it.
+- **`optional = OptBoolean.TRUE` where anything but the client reads the record.** Only the client's decoder supplies the status, so any other mapper, such as a test's or a cache's, fails for want of it. With this setting that mapper reads the status from the JSON the record wrote. Type the component `Integer`, which is null where the JSON has none.
 
 ### When a body cannot be decoded {#undecodable-bodies}
 
@@ -331,8 +336,25 @@ A few rules shape the method:
 - **It belongs on the error type the client's method declares.** One on a supertype, on a subtype, or on the class an [`@OnStatus`](#1-per-method-onstatus) names, is not asked.
 - **It is asked only where the body does not bind.** A gateway's `{"message":"…"}` usually binds, to a record or to a type with a `defaultImpl`, with nulls for what it lacks. That is a `Left`, even on a 502. A stricter type, with a `@JsonProperty(required = true)` component that body lacks, does not bind it, so the method is asked.
 - **An unreadable 429 is a 4xx too.** As a `Left` it no longer tells a path's own retry, such as `EitherPath.withRetry`, how long to wait. Return `Nothing` for it, or copy `response.retryAfter()` into the error. [`HkjHttpClients.withRetry`](#retrying-what-is-safe-to-repeat) reads the header before decoding, so a policy given `delayFrom(RetryAfterHint::read)` waits either way.
-- **The processor refuses any other shape.** It says the method `must be static, take one ClientErrorResponse, return AppError or Maybe<AppError>, and throw no checked exception`. It also refuses a second marked method on the type, and one that `is not visible to the generated client`.
+- **The processor refuses any other shape.** It reports the method where it is declared, in a module with no client too, and names each rule it breaks. It also refuses a second marked method, and one that `is not visible to the generated client`.
 - **It can hide a mistake in the type's own annotations.** A sealed type with no `@JsonTypeInfo` decodes nothing, so the method answers for every error. Test that each error the service sends still decodes.
+
+To see why a body did not decode, let the method take the decoder's exception after the response. Its cause is what Jackson reported:
+
+<!-- verify -->
+```java
+public sealed interface AppError {
+
+  record Unread(int status, String why) implements AppError {}
+
+  @OnUndecodable
+  static Maybe<AppError> unread(ClientErrorResponse response, ResponseErrorDecodeException why) {
+    return response.status().is4xxClientError()
+        ? Maybe.just(new Unread(response.statusValue(), String.valueOf(why.getCause())))
+        : Maybe.nothing();
+  }
+}
+```
 
 ~~~admonish warning title="A Left never opens a circuit breaker"
 A `CircuitBreaker` counts a call that returned a value as a success, a `Left` included, as [A Breaker on a Path](../resilience/circuit_breaker.md#path-native-circuit-breakers) says. If every 502 page became a `Left`, an outage would never open the circuit, and one that answered an open circuit's trial call would help to close it. Return `Nothing` for a response that stands for an outage, as `unread` does for a 5xx. An empty 401 is the opposite case: the server has decided, so a `Left` is right.

@@ -36,8 +36,19 @@ import java.lang.annotation.Target;
  * the error type, or a {@code Maybe} of it to choose: {@code Nothing} throws the {@code
  * ResponseErrorDecodeException} the decoder threw, {@code Retry-After} included. It must not return
  * null, and what it throws takes the place of the decoder's exception. The processor refuses a
- * method of any other shape, one the generated client cannot see, and a second one on the same
- * type.
+ * method of any other shape where it is declared, naming each rule it breaks. It also refuses one
+ * the generated client cannot see, and a second one on the same type.
+ *
+ * <p>It may take the decoder's exception after the response, whose cause says why the body did not
+ * decode, to log it or to keep its message:
+ *
+ * <pre>{@code
+ * @OnUndecodable
+ * static Maybe<AppError> unread(ClientErrorResponse response, ResponseErrorDecodeException why) {
+ *   log.debug("undecodable {} response", response.statusValue(), why);
+ *   return Maybe.just(new Unread(response.statusValue()));
+ * }
+ * }</pre>
  *
  * <p><b>A {@code Left} is never a circuit breaker's failure.</b> A {@code CircuitBreaker} counts a
  * call that returned a value as a success, a {@code Left} included. A run of 502 pages each made a
@@ -56,11 +67,12 @@ import java.lang.annotation.Target;
  * method on a supertype, on a subtype, or on the class an {@code @OnStatus} names, has no effect
  * there. A decoder built by hand is given the method with {@link
  * ResponseErrorDecoder#onUndecodable}. A mistake in the type's own Jackson annotations reads as a
- * body that cannot be decoded too, so test that each error the server sends still decodes.
+ * body that cannot be decoded too, so test that each error the server sends still decodes, and take
+ * the exception to see why one did not.
  *
  * <p>Retained in the class file, so an error type from a jar keeps its method.
  *
- * @see ResponseErrorDecoder#onUndecodable
+ * @see ResponseErrorDecoder#onUndecodable(java.util.function.Function)
  */
 @Documented
 @Target(ElementType.METHOD)

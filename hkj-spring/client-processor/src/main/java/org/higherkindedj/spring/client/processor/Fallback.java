@@ -4,14 +4,17 @@ package org.higherkindedj.spring.client.processor;
 
 import com.palantir.javapoet.ClassName;
 import com.palantir.javapoet.CodeBlock;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Stream;
 import javax.lang.model.element.Element;
 import javax.lang.model.element.ExecutableElement;
 import javax.lang.model.element.Modifier;
 import javax.lang.model.element.TypeElement;
+import javax.lang.model.element.VariableElement;
 import javax.lang.model.type.DeclaredType;
 import javax.lang.model.type.IntersectionType;
 import javax.lang.model.type.TypeKind;
@@ -34,11 +37,14 @@ import org.higherkindedj.spring.client.OnUndecodable;
  * @param method the marked method
  * @param declines whether it returns a {@code Maybe}, whose {@code Nothing} leaves the decoder's
  *     exception to be thrown
+ * @param takesFailure whether it takes the decoder's exception after the response
  */
-record Fallback(ExecutableElement method, boolean declines) {
+record Fallback(ExecutableElement method, boolean declines, boolean takesFailure) {
 
   private static final ClassName MAYBE = ClassName.get("org.higherkindedj.hkt.maybe", "Maybe");
   private static final String RESPONSE = "org.higherkindedj.spring.client.ClientErrorResponse";
+  private static final String FAILURE =
+      "org.higherkindedj.spring.client.ResponseErrorDecodeException";
   private static final Set<String> UNCHECKED =
       Set.of(RuntimeException.class.getName(), Error.class.getName());
   private static final None NONE = new None();
@@ -52,88 +58,160 @@ record Fallback(ExecutableElement method, boolean declines) {
   /** The error type marks one method, and the generated client can call it. */
   record Usable(Fallback fallback) implements Reading {}
 
-  /** The error type marks a method the generated client cannot use, for the reason given. */
-  record Refused(String message) implements Reading {}
+  /**
+   * The error type marks a method the generated client cannot use, for the reason given.
+   *
+   * @param message the reason
+   * @param ofTheType whether it is a {@link Problem}, which no client of the type could use, or
+   *     stands between the method and this client alone
+   */
+  record Refused(String message, boolean ofTheType) implements Reading {}
 
   /**
-   * Reads the method an error type marks. A type in its signature that javac could not resolve, or
-   * that extends one, is not refused: another processor may write it in this round, and javac's
-   * compile of the generated client checks the call.
+   * What is wrong with the methods a type marks, whichever client declares the type.
+   *
+   * @param message what the method must be
+   * @param at the method to report it at
+   */
+  record Problem(String message, ExecutableElement at) {}
+
+  /** The methods a type marks itself, in the order it declares them. */
+  static List<ExecutableElement> markedBy(TypeElement type) {
+    return ElementFilter.methodsIn(type.getEnclosedElements()).stream()
+        .filter(method -> method.getAnnotation(OnUndecodable.class) != null)
+        .toList();
+  }
+
+  /**
+   * The problem with the methods a type marks that no client could get past: more than one of them,
+   * or one of a shape no generated client can call. Each rule the method breaks is named, and no
+   * other. A type in its signature that javac could not resolve, or that extends one, is not a
+   * problem: another processor may write it in this round, and javac's compile of the generated
+   * client checks the call.
+   *
+   * @param type the type that marks the methods
+   * @param error the error type the method must give: the one a client's method declares, or the
+   *     type's erasure where no client is in hand
+   */
+  static Optional<Problem> problemOf(TypeElement type, TypeMirror error, Types types) {
+    List<ExecutableElement> marked = markedBy(type);
+    if (marked.isEmpty()) {
+      return Optional.empty();
+    }
+    String errorName = type.getSimpleName().toString();
+    if (marked.size() > 1) {
+      return Optional.of(
+          new Problem(
+              errorName
+                  + " marks more than one method @OnUndecodable: '"
+                  + marked.get(0)
+                  + "' and '"
+                  + marked.get(1)
+                  + "'. Keep one: it is asked about every response the decoder cannot decode.",
+              marked.get(1)));
+    }
+    ExecutableElement method = marked.getFirst();
+    List<String> broken = brokenBy(method, error, errorName, types);
+    if (broken.isEmpty()) {
+      return Optional.empty();
+    }
+    String rules =
+        broken.size() == 1
+            ? broken.getFirst()
+            : String.join(", ", broken.subList(0, broken.size() - 1)) + " and " + broken.getLast();
+    return Optional.of(
+        new Problem(
+            "@OnUndecodable method "
+                + errorName
+                + "."
+                + method.getSimpleName()
+                + " must "
+                + rules
+                + ", as 'static Maybe<"
+                + errorName
+                + "> "
+                + method.getSimpleName()
+                + "(ClientErrorResponse response)' does.",
+            method));
+  }
+
+  /**
+   * Reads the method an error type marks, for a client of the package given.
    *
    * @param error the error type a client's method declares, which names a class or an interface
    * @param clientPackage the package the generated client is written into
    */
   static Reading of(TypeMirror error, String clientPackage, Elements elements, Types types) {
     TypeElement type = (TypeElement) ((DeclaredType) error).asElement();
-    List<ExecutableElement> marked =
-        ElementFilter.methodsIn(type.getEnclosedElements()).stream()
-            .filter(method -> method.getAnnotation(OnUndecodable.class) != null)
-            .toList();
+    List<ExecutableElement> marked = markedBy(type);
     if (marked.isEmpty()) {
       return NONE;
     }
-    String errorName = type.getSimpleName().toString();
-    if (marked.size() > 1) {
-      return new Refused(
-          errorName
-              + " marks more than one method @OnUndecodable: '"
-              + marked.get(0)
-              + "' and '"
-              + marked.get(1)
-              + "'. Keep one: it is asked about every response the decoder cannot decode.");
+    Optional<Problem> problem = problemOf(type, error, types);
+    if (problem.isPresent()) {
+      return new Refused(problem.get().message(), true);
     }
     ExecutableElement method = marked.getFirst();
-    String called = "@OnUndecodable method " + errorName + "." + method.getSimpleName();
-    boolean declines = isMaybe(method.getReturnType());
-    if (!isShaped(method, error, declines, types)) {
-      return new Refused(
-          called
-              + " must be static, take one ClientErrorResponse, return "
-              + errorName
-              + " or Maybe<"
-              + errorName
-              + ">, and throw no checked exception, as 'static Maybe<"
-              + errorName
-              + "> "
-              + method.getSimpleName()
-              + "(ClientErrorResponse response)' does.");
-    }
     if (!isVisibleFrom(clientPackage, method, elements)) {
       return new Refused(
-          called
+          "@OnUndecodable method "
+              + type.getSimpleName()
+              + "."
+              + method.getSimpleName()
               + " is not visible to the generated client, which is in "
               + (clientPackage.isEmpty() ? "the unnamed package" : "package " + clientPackage)
-              + ". Make it public.");
+              + ". Make it public.",
+          false);
     }
-    return new Usable(new Fallback(method, declines));
+    return new Usable(
+        new Fallback(method, isMaybe(method.getReturnType()), method.getParameters().size() == 2));
   }
 
   /**
-   * The call that gives a decoder this fallback, to follow the decoder's expression.
+   * The call that gives a decoder this fallback, to follow the decoder's expression. It is a lambda
+   * and not a method reference, which javac could not place between the two {@code onUndecodable}
+   * overloads where the error type overloads the method's name.
    *
    * @param error the class that declares the method
    */
   CodeBlock call(ClassName error) {
-    return declines
-        ? CodeBlock.of(".onUndecodable($T::$L)", error, method.getSimpleName())
-        : CodeBlock.of(
-            ".onUndecodable(response -> $T.just($T.$L(response)))",
-            MAYBE,
-            error,
-            method.getSimpleName());
+    String taken = takesFailure ? "(response, undecodable)" : "(response)";
+    CodeBlock asked = CodeBlock.of("$T.$L$L", error, method.getSimpleName(), taken);
+    return CodeBlock.of(
+        ".onUndecodable($L -> $L)",
+        takesFailure ? taken : "response",
+        declines ? asked : CodeBlock.of("$T.just($L)", MAYBE, asked));
   }
 
-  private static boolean isShaped(
-      ExecutableElement method, TypeMirror error, boolean declines, Types types) {
+  /** The rules of its shape a marked method breaks, each as what it must do. */
+  private static List<String> brokenBy(
+      ExecutableElement method, TypeMirror error, String errorName, Types types) {
     TypeMirror returned =
-        declines
+        isMaybe(method.getReturnType())
             ? ((DeclaredType) method.getReturnType()).getTypeArguments().getFirst()
             : method.getReturnType();
-    return method.getModifiers().contains(Modifier.STATIC)
-        && method.getParameters().size() == 1
-        && isResponse(method.getParameters().getFirst().asType())
-        && gives(returned, error, types)
-        && method.getThrownTypes().stream().allMatch(Fallback::isUnchecked);
+    List<String> broken = new ArrayList<>();
+    if (!method.getModifiers().contains(Modifier.STATIC)) {
+      broken.add("be static");
+    }
+    if (!takesTheResponse(method)) {
+      broken.add("take one ClientErrorResponse, alone or before a ResponseErrorDecodeException");
+    }
+    if (!gives(returned, error, types)) {
+      broken.add("return " + errorName + " or Maybe<" + errorName + ">");
+    }
+    if (!method.getThrownTypes().stream().allMatch(Fallback::isUnchecked)) {
+      broken.add("throw no checked exception");
+    }
+    return broken;
+  }
+
+  private static boolean takesTheResponse(ExecutableElement method) {
+    List<? extends VariableElement> parameters = method.getParameters();
+    return !parameters.isEmpty()
+        && parameters.size() <= 2
+        && isNamedOrUnresolved(parameters.getFirst().asType(), RESPONSE)
+        && (parameters.size() == 1 || isNamedOrUnresolved(parameters.getLast().asType(), FAILURE));
   }
 
   /** Whether a type is {@code Maybe} with its type argument written, which says what it holds. */
@@ -143,9 +221,9 @@ record Fallback(ExecutableElement method, boolean declines) {
         && !declared.getTypeArguments().isEmpty();
   }
 
-  private static boolean isResponse(TypeMirror type) {
+  private static boolean isNamedOrUnresolved(TypeMirror type, String qualifiedName) {
     return type.getKind() == TypeKind.ERROR
-        || type instanceof DeclaredType declared && isNamed(declared, RESPONSE);
+        || type instanceof DeclaredType declared && isNamed(declared, qualifiedName);
   }
 
   /**

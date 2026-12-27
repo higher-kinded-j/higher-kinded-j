@@ -171,10 +171,17 @@ given it, and any other binds from the body alone:
 public record NotFound(@JacksonInject(ClientErrorResponse.STATUS) int status, String message) {}
 ```
 
-Add `useInput = OptBoolean.FALSE` to the annotation where the body has a property of the same name,
-so Jackson does not read it. Only this decoder offers the status, so a mapper that binds the record
-anywhere else, as in a `@JsonTest`, fails unless it is given a value for the id, with
-`new InjectableValues.Std().addValue(ClientErrorResponse.STATUS, 404)`.
+The component can be an `int`, an `Integer`, a `long` or an `HttpStatusCode`. An `HttpStatus` is
+given only a status that enum names. A component of any other type fails the decode.
+
+- **A body with a `status` of its own.** The response's status is used either way. Jackson still
+  reads the body's property, so one that is not a number, as in `{"status":"error"}`, fails the
+  decode. Add `useInput = OptBoolean.FALSE` so that Jackson does not read it.
+- **A record another mapper reads.** Only this decoder offers the status, so a mapper that binds the
+  record anywhere else, as a `@JsonTest` or a cache does, fails for want of it. Add
+  `optional = OptBoolean.TRUE`, and that mapper reads the status from the JSON the record wrote.
+  Type the component `Integer`, which is null where the JSON has none. Or give that mapper a value
+  for the id, with `new InjectableValues.Std().addValue(ClientErrorResponse.STATUS, 404)`.
 
 **Talking to non-HKJ servers.** The default decoder binds a body with no `error` node whole. For an
 empty body, or one that does not bind, it raises `ResponseErrorDecodeException`, for any error type
@@ -235,9 +242,14 @@ public sealed interface AppError {
   or on the class an `@OnStatus` names, has no effect.
 - **The processor checks its shape.** It must be static, take one `ClientErrorResponse` and throw no
   checked exception, and the generated client must be able to see it. An error type marks at most
-  one.
+  one. A method of another shape is reported where it is declared, with each rule it breaks, in a
+  module that holds no client too.
+- **It may take the decoder's exception too**, as a second parameter:
+  `static Maybe<AppError> unread(ClientErrorResponse response, ResponseErrorDecodeException why)`.
+  Its cause says why the body did not decode.
 - **It hides a mistake in the type's own Jackson annotations**, which reads as an undecodable body
-  too. Test that each error the server sends still decodes.
+  too. Test that each error the server sends still decodes, and log the exception to see why one
+  did not.
 
 A hand-written client or factory gets the same with `ResponseErrorDecoder.onUndecodable`:
 

@@ -15,6 +15,9 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BiFunction;
+import java.util.function.Function;
 import java.util.function.Supplier;
 import org.higherkindedj.hkt.effect.Path;
 import org.higherkindedj.hkt.effect.VTaskPath;
@@ -32,6 +35,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.client.RestClientResponseException;
+import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -200,11 +204,40 @@ class ResponseErrorDecoderFallbackTest {
   }
 
   @Test
+  @DisplayName("gives a fallback of two arguments the decoder's exception, with its cause")
+  void givesTheFailure() {
+    AtomicReference<ResponseErrorDecodeException> seen = new AtomicReference<>();
+    ResponseErrorDecoder<AppError> decoder =
+        factory
+            .create(AppError.class)
+            .onUndecodable(
+                (response, undecodable) -> {
+                  seen.set(undecodable);
+                  return response.status().is4xxClientError()
+                      ? Maybe.just(new AppError.Unread(response.statusValue()))
+                      : Maybe.nothing();
+                });
+
+    assertThat(decoder.decode(response(404, "<html>"))).isEqualTo(new AppError.Unread(404));
+    assertThat(seen.get().status()).isEqualTo(HttpStatus.NOT_FOUND);
+    assertThat(seen.get()).hasCauseInstanceOf(JacksonException.class);
+    assertThatThrownBy(() -> decoder.decode(response(502, "<html>"))).isSameAs(seen.get());
+  }
+
+  @Test
   @DisplayName("refuses a null fallback at once, and one that returns null when it is asked")
   void refusesNull() {
     ResponseErrorDecoder<AppError> decoder = factory.create(AppError.class);
 
-    assertThatThrownBy(() -> decoder.onUndecodable(null))
+    assertThatThrownBy(
+            () -> decoder.onUndecodable((Function<ClientErrorResponse, Maybe<AppError>>) null))
+        .isInstanceOf(NullPointerException.class)
+        .hasMessage("fallback must not be null");
+    assertThatThrownBy(
+            () ->
+                decoder.onUndecodable(
+                    (BiFunction<ClientErrorResponse, ResponseErrorDecodeException, Maybe<AppError>>)
+                        null))
         .isInstanceOf(NullPointerException.class)
         .hasMessage("fallback must not be null");
     assertThatThrownBy(() -> decoder.onUndecodable(response -> null).decode(response(401, null)))

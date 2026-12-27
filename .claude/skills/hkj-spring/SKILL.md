@@ -682,7 +682,7 @@ Empty 2xx body: a `Right` always holds a value, so `EitherPath`/`VTaskPath` refu
 
 With the default decoder, a `Unit` error type reads no body: every error response gives `Left(Unit.INSTANCE)`, whatever its body. Declare `Unit`, never `Void`, for errors that carry nothing: a `Void` error type is a compile error, as is `@OnStatus(error = Void.class)` where the error type is `Object`. An `@OnStatus` type must still be assignable to the declared error type, so `Unit.class` fits there only on an `Object` error type; on a typed error, map the status to a subtype. A **concrete** error type binds with no extra annotations. A **sealed** `DomainError` needs `@JsonTypeInfo(use = Id.NAME, property = "type")` + `@JsonSubTypes` so Jackson can pick the subtype. **Never use `Id.CLASS` / `Id.MINIMAL_CLASS` or `ObjectMapper` default typing** on a mapper that decodes responses from a server you do not fully trust: those put a class name on the wire that Jackson loads and instantiates (the classic deserialisation-gadget vector). `Id.NAME` only resolves your registered subtype names.
 
-An error record gets its HTTP status with `@JacksonInject(ClientErrorResponse.STATUS) int status`; add `useInput = OptBoolean.FALSE` where the body has a property of that name. Only the client's decoder supplies it, so a mapper that binds the record anywhere else, as in a `@JsonTest`, needs `injectableValues(new InjectableValues.Std().addValue(ClientErrorResponse.STATUS, 404))`.
+An error record gets its HTTP status with `@JacksonInject(ClientErrorResponse.STATUS) int status`; the component may be an `int`, `Integer`, `long` or `HttpStatusCode`, and any other type fails the decode. Add `useInput = OptBoolean.FALSE` where the body has a property of that name: the response's status wins either way, but a body value that is not a number, as in `{"status":"error"}`, fails the decode without it. Only the client's decoder supplies the status, so a mapper that binds the record anywhere else, as in a `@JsonTest`, fails. Add `optional = OptBoolean.TRUE` with an `Integer` component, and that mapper reads the status from the JSON; or give it `injectableValues(new InjectableValues.Std().addValue(ClientErrorResponse.STATUS, 404))`.
 
 ### Undecodable bodies: `@OnUndecodable`
 
@@ -709,8 +709,9 @@ public sealed interface AppError {
 - **Decline an unreadable 429 too** (`Nothing`), or copy `response.retryAfter()` into the error, where a path's own retry should wait as long as it asks.
 - **It sees only a body that does not bind.** A gateway's `{"message":"…"}` usually binds with nulls, to a record or to a type with a `defaultImpl`, so it is a `Left` even on a 502. Mark a component that body lacks `@JsonProperty(required = true)`, and it no longer binds, so the method is asked.
 - **Put it on the error type the client's method declares.** One on a supertype, on a subtype or on an `@OnStatus` class is not asked. It covers `@OnStatus` and global mappings too.
-- **It must be static, take one `ClientErrorResponse`, return `AppError` or `Maybe<AppError>`, throw nothing checked and be visible to the client**, one per type, or the processor refuses it. It must not return null.
-- **It also hides a missing `@JsonTypeInfo`**, so test that each error the server sends decodes.
+- **It must be static, take one `ClientErrorResponse`, return `AppError` or `Maybe<AppError>`, throw nothing checked and be visible to the client**, one per type. The processor reports another shape at the method, naming each rule it breaks. It must not return null.
+- **It may take the `ResponseErrorDecodeException` as a second parameter**, whose cause says why the body did not decode.
+- **It also hides a missing `@JsonTypeInfo`**, so test that each error the server sends decodes, and log that exception to see why one did not.
 - **By hand:** `factory.create(AppError.class).onUndecodable(AppError::unread)`.
 
 ### Overriding status -> error type

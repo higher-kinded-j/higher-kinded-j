@@ -3,6 +3,7 @@
 package org.higherkindedj.spring.client;
 
 import java.util.Objects;
+import java.util.function.BiFunction;
 import java.util.function.Function;
 import org.higherkindedj.hkt.maybe.Maybe;
 
@@ -62,6 +63,36 @@ public interface ResponseErrorDecoder<E> {
   default ResponseErrorDecoder<E> onUndecodable(
       Function<? super ClientErrorResponse, ? extends Maybe<? extends E>> fallback) {
     Objects.requireNonNull(fallback, "fallback must not be null");
+    return onUndecodable((response, undecodable) -> fallback.apply(response));
+  }
+
+  /**
+   * This decoder, with a fallback that is also given the exception the decoder threw, as {@link
+   * #onUndecodable(Function)} is not. Its cause says why the body did not decode, so a fallback can
+   * log it, or keep its message in the error it returns:
+   *
+   * <pre>{@code
+   * ResponseErrorDecoder<AppError> decoder =
+   *     factory.create(AppError.class)
+   *         .onUndecodable(
+   *             (response, undecodable) -> {
+   *               log.debug("undecodable {} response", response.statusValue(), undecodable);
+   *               return Maybe.just(new AppError.Unread(response.statusValue()));
+   *             });
+   * }</pre>
+   *
+   * @param fallback the typed error for a response this decoder cannot decode, or {@code Nothing}
+   *     to throw, given the response and the decoder's exception; must not be null or return null
+   * @return a decoder that asks {@code fallback} where this one cannot decode
+   * @throws NullPointerException if fallback is null
+   */
+  default ResponseErrorDecoder<E> onUndecodable(
+      BiFunction<
+              ? super ClientErrorResponse,
+              ? super ResponseErrorDecodeException,
+              ? extends Maybe<? extends E>>
+          fallback) {
+    Objects.requireNonNull(fallback, "fallback must not be null");
     return response -> {
       try {
         return decode(response);
@@ -70,7 +101,8 @@ public interface ResponseErrorDecoder<E> {
         try {
           error =
               Objects.requireNonNull(
-                  fallback.apply(response), "the onUndecodable fallback must not return null");
+                  fallback.apply(response, undecodable),
+                  "the onUndecodable fallback must not return null");
         } catch (Throwable failure) {
           if (failure != undecodable) {
             failure.addSuppressed(undecodable);

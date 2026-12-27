@@ -41,10 +41,15 @@ class HkjHttpClientProcessorUndecodableTest {
   private static final String UNREAD = " { return new Unread(response.statusValue()); }";
   private static final String MAYBE_UNREAD = " { return " + MAYBE + ".just(new Unread(0)); }";
 
-  private static final String SHAPE =
-      "@OnUndecodable method AppError.unread must be static, take one ClientErrorResponse, return"
-          + " AppError or Maybe<AppError>, and throw no checked exception, as 'static"
-          + " Maybe<AppError> unread(ClientErrorResponse response)' does.";
+  private static final String FAILURE =
+      "org.higherkindedj.spring.client.ResponseErrorDecodeException";
+
+  /** What the processors say of a marked method that breaks the rules given. */
+  private static String shape(String rules) {
+    return "@OnUndecodable method AppError.unread must "
+        + rules
+        + ", as 'static Maybe<AppError> unread(ClientErrorResponse response)' does.";
+  }
 
   private static final JavaFileObject USER_DTO =
       source("UserDto", "public record UserDto(String id) {}");
@@ -93,7 +98,9 @@ class HkjHttpClientProcessorUndecodableTest {
           """);
 
   private static Compilation compile(JavaFileObject... sources) {
-    return javac().withProcessors(new HkjHttpClientProcessor()).compile(sources);
+    return javac()
+        .withProcessors(new HkjHttpClientProcessor(), new CompanionAnnotationProcessor())
+        .compile(sources);
   }
 
   /** The generated client with its line breaks and indentation read as single spaces. */
@@ -109,6 +116,24 @@ class HkjHttpClientProcessorUndecodableTest {
     } catch (IOException e) {
       throw new AssertionError(e);
     }
+  }
+
+  /** The test's class path, and after it the classes of a source compiled with no processor. */
+  private List<File> withJarOf(JavaFileObject source) throws IOException {
+    Compilation jar = javac().withProcessors().compile(source);
+    assertThat(jar).succeeded();
+    for (JavaFileObject file : jar.generatedFiles()) {
+      Path target = dir.resolve(file.getName().replaceFirst("^/CLASS_OUTPUT/", ""));
+      Files.createDirectories(target.getParent());
+      try (InputStream in = file.openInputStream()) {
+        Files.copy(in, target);
+      }
+    }
+    return Stream.concat(
+            Arrays.stream(System.getProperty("java.class.path").split(File.pathSeparator))
+                .map(File::new),
+            Stream.of(dir.toFile()))
+        .toList();
   }
 
   private static List<String> errors(Compilation compilation) {
@@ -127,7 +152,7 @@ class HkjHttpClientProcessorUndecodableTest {
           MAYBE + "<? extends AppError>",
           "<T extends AppError> " + MAYBE + "<AppError>"
         })
-    @DisplayName("by reference, where it returns a Maybe of the error type")
+    @DisplayName("as it is, where it returns a Maybe of the error type")
     void aMaybeIsPassedAsItIs(String returned) {
       Compilation compilation =
           compile(
@@ -136,7 +161,58 @@ class HkjHttpClientProcessorUndecodableTest {
               appError(MARKED + "static " + returned + " unread" + RESPONSE + MAYBE_UNREAD));
 
       assertThat(generatedClient(compilation))
-          .contains("decoderFactory.create(AppError.class).onUndecodable(AppError::unread);");
+          .contains(
+              "decoderFactory.create(AppError.class).onUndecodable(response -> AppError.unread(response));");
+    }
+
+    @Test
+    @DisplayName("with the decoder's exception, where it takes one after the response")
+    void theFailureIsPassed() {
+      String taken = "(" + RESPONSE.substring(1, RESPONSE.length() - 1) + ", " + FAILURE + " why)";
+
+      assertThat(
+              generatedClient(
+                  compile(
+                      CLIENT,
+                      USER_DTO,
+                      appError(
+                          MARKED
+                              + "static "
+                              + MAYBE
+                              + "<AppError> unread"
+                              + taken
+                              + MAYBE_UNREAD))))
+          .contains(
+              "decoderFactory.create(AppError.class).onUndecodable((response, undecodable) ->"
+                  + " AppError.unread(response, undecodable));");
+      assertThat(
+              generatedClient(
+                  compile(
+                      CLIENT,
+                      USER_DTO,
+                      appError(MARKED + "static AppError unread" + taken + UNREAD))))
+          .contains(
+              ".onUndecodable((response, undecodable) ->"
+                  + " Maybe.just(AppError.unread(response, undecodable)));");
+    }
+
+    @Test
+    @DisplayName("where the error type overloads its name")
+    void anOverloadedName() {
+      assertThat(
+              generatedClient(
+                  compile(
+                      CLIENT,
+                      USER_DTO,
+                      appError(
+                          MARKED
+                              + "static "
+                              + MAYBE
+                              + "<AppError> unread"
+                              + RESPONSE
+                              + MAYBE_UNREAD,
+                          "static AppError unread(int status) { return new Unread(status); }"))))
+          .contains(".onUndecodable(response -> AppError.unread(response));");
     }
 
     @ParameterizedTest(name = "{0}")
@@ -179,10 +255,10 @@ class HkjHttpClientProcessorUndecodableTest {
       assertThat(generatedClient(compilation))
           .contains(
               "ResponseErrorDecoders.<AppError>forDefault(decoderFactory, AppError.class)"
-                  + ".on(404, AppError.NotFound.class).build().onUndecodable(AppError::unread);")
+                  + ".on(404, AppError.NotFound.class).build().onUndecodable(response -> AppError.unread(response));")
           .contains(
               "this.getLaterDecoder ="
-                  + " decoderFactory.create(AppError.class).onUndecodable(AppError::unread);")
+                  + " decoderFactory.create(AppError.class).onUndecodable(response -> AppError.unread(response));")
           .contains("this.getOtherDecoder = decoderFactory.create(String.class);");
     }
 
@@ -191,21 +267,7 @@ class HkjHttpClientProcessorUndecodableTest {
     void fromAJar() throws IOException {
       JavaFileObject error =
           appError(MARKED + "static " + MAYBE + "<AppError> unread" + RESPONSE + MAYBE_UNREAD);
-      Compilation jar = javac().withProcessors().compile(error);
-      assertThat(jar).succeeded();
-      for (JavaFileObject file : jar.generatedFiles()) {
-        Path target = dir.resolve(file.getName().replaceFirst("^/CLASS_OUTPUT/", ""));
-        Files.createDirectories(target.getParent());
-        try (InputStream in = file.openInputStream()) {
-          Files.copy(in, target);
-        }
-      }
-      List<File> classpath =
-          Stream.concat(
-                  Arrays.stream(System.getProperty("java.class.path").split(File.pathSeparator))
-                      .map(File::new),
-                  Stream.of(dir.toFile()))
-              .toList();
+      List<File> classpath = withJarOf(error);
 
       Compilation across =
           javac()
@@ -214,7 +276,7 @@ class HkjHttpClientProcessorUndecodableTest {
               .compile(CLIENT, USER_DTO);
 
       assertThat(generatedClient(across))
-          .contains(".onUndecodable(AppError::unread);")
+          .contains(".onUndecodable(response -> AppError.unread(response));")
           .isEqualTo(generatedClient(compile(CLIENT, USER_DTO, error)));
     }
 
@@ -240,7 +302,8 @@ class HkjHttpClientProcessorUndecodableTest {
                           + RESPONSE
                           + MAYBE_UNREAD));
 
-      assertThat(generatedClient(compilation)).contains(".onUndecodable(AppError::unread);");
+      assertThat(generatedClient(compilation))
+          .contains(".onUndecodable(response -> AppError.unread(response));");
     }
 
     @Test
@@ -326,77 +389,110 @@ class HkjHttpClientProcessorUndecodableTest {
     @CsvSource(
         delimiter = '|',
         value = {
-          "Written | new Written() | public record Written() implements AppError {}",
-          MAYBE
-              + "<Written> | "
-              + MAYBE
-              + ".just(new Written()) | public record Written() implements AppError {}",
-          "Child | new Child() | public interface Written extends AppError {}"
+          "default AppError "
+              + "unread(org.higherkindedj.spring.client.ClientErrorResponse response) "
+              + "{ return this; }|be static",
+          "static AppError unread() { return new Unread(0); }|take one "
+              + "ClientErrorResponse, alone or before a ResponseErrorDecodeException",
+          "static AppError unread(int status) { return new Unread(status); "
+              + "}|take one ClientErrorResponse, alone or before a "
+              + "ResponseErrorDecodeException",
+          "static AppError unread(String body) { return new Unread(0); }|take "
+              + "one ClientErrorResponse, alone or before a "
+              + "ResponseErrorDecodeException",
+          "static AppError "
+              + "unread(org.higherkindedj.spring.client.ClientErrorResponse a, int b) "
+              + "{ return new Unread(b); }|take one ClientErrorResponse, alone or "
+              + "before a ResponseErrorDecodeException",
+          "static AppError "
+              + "unread(org.higherkindedj.spring.client.ClientErrorResponse a, "
+              + "RuntimeException b) { return new Unread(0); }|take one "
+              + "ClientErrorResponse, alone or before a ResponseErrorDecodeException",
+          "static AppError "
+              + "unread(org.higherkindedj.spring.client.ClientErrorResponse a, "
+              + "org.higherkindedj.spring.client.ResponseErrorDecodeException b, int "
+              + "c) { return new Unread(c); }|take one ClientErrorResponse, alone or "
+              + "before a ResponseErrorDecodeException",
+          "static AppError "
+              + "unread(org.higherkindedj.spring.client.ClientErrorResponse... all) { "
+              + "return new Unread(0); }|take one ClientErrorResponse, alone or before "
+              + "a ResponseErrorDecodeException",
+          "static String "
+              + "unread(org.higherkindedj.spring.client.ClientErrorResponse response) "
+              + "{ return null; }|return AppError or Maybe<AppError>",
+          "static void "
+              + "unread(org.higherkindedj.spring.client.ClientErrorResponse response) "
+              + "{}|return AppError or Maybe<AppError>",
+          "static int unread(org.higherkindedj.spring.client.ClientErrorResponse "
+              + "response) { return 0; }|return AppError or Maybe<AppError>",
+          "static org.higherkindedj.hkt.maybe.Maybe<String> "
+              + "unread(org.higherkindedj.spring.client.ClientErrorResponse response) "
+              + "{ return null; }|return AppError or Maybe<AppError>",
+          "static org.higherkindedj.hkt.maybe.Maybe<? extends String> "
+              + "unread(org.higherkindedj.spring.client.ClientErrorResponse response) "
+              + "{ return null; }|return AppError or Maybe<AppError>",
+          "static org.higherkindedj.hkt.maybe.Maybe<?> "
+              + "unread(org.higherkindedj.spring.client.ClientErrorResponse response) "
+              + "{ return null; }|return AppError or Maybe<AppError>",
+          "static org.higherkindedj.hkt.maybe.Maybe "
+              + "unread(org.higherkindedj.spring.client.ClientErrorResponse response) "
+              + "{ return null; }|return AppError or Maybe<AppError>",
+          "static AppError "
+              + "unread(org.higherkindedj.spring.client.ClientErrorResponse response) "
+              + "throws java.io.IOException { return null; }|throw no checked exception",
+          "default String unread() { return null; }|be static, take one "
+              + "ClientErrorResponse, alone or before a ResponseErrorDecodeException "
+              + "and return AppError or Maybe<AppError>",
+          "default AppError unread() throws java.io.IOException { return this; "
+              + "}|be static, take one ClientErrorResponse, alone or before a "
+              + "ResponseErrorDecodeException and throw no checked exception"
         })
-    @DisplayName("where it returns, or extends, a type another processor writes, in any build")
-    void returnsATypeAnotherProcessorWrites(String returned, String value, String written)
-        throws IOException {
-      JavaFileObject error =
-          appError(
-              MARKED + "static " + returned + " unread" + RESPONSE + " { return " + value + "; }",
-              returned.equals("Child") ? "record Child() implements Written {}" : "");
+    @DisplayName("where no client could call it, at the method, naming each rule it breaks")
+    void ofAnotherShape(String method, String rules) {
+      JavaFileObject error = appError(MARKED + method);
+      Compilation compilation = compile(CLIENT, USER_DTO, error);
 
-      Rebuilding.Builds builds =
-          Rebuilding.both(
-              dir,
-              List.of(CLIENT, USER_DTO, error),
-              List.of(CLIENT),
-              List.of("com.example.AppError"),
-              List.of(
-                  new Rebuilding.Written(
-                      "com.example.Written", "package com.example; " + written)));
-
-      assertThat(builds.changed().succeeded()).as("%s", builds.changed().diagnostics()).isTrue();
-      assertThat(builds.clean().generated().get("com/example/UserApiClient.java"))
-          .contains(".onUndecodable(")
-          .isEqualTo(builds.changed().generated().get("com/example/UserApiClient.java"));
+      assertThat(errors(compilation)).containsExactly(shape(rules));
+      assertThat(compilation)
+          .hadErrorContaining(shape(rules))
+          .inFile(error)
+          .onLineContaining("unread");
     }
-  }
 
-  @Nested
-  @DisplayName("is refused")
-  class Refused {
+    @Test
+    @DisplayName("at the client's method, where the error type is read from a jar")
+    void ofAnotherShapeFromAJar() throws IOException {
+      List<File> classpath =
+          withJarOf(appError(MARKED + "static AppError unread() { return new Unread(0); }"));
 
-    @ParameterizedTest(name = "{0}")
-    @CsvSource(
-        delimiter = '|',
-        value = {
-          "default AppError unread(org.higherkindedj.spring.client.ClientErrorResponse response) {"
-              + " return this; }",
-          "static AppError unread() { return new Unread(0); }",
-          "static AppError unread(int status) { return new Unread(status); }",
-          "static AppError unread(String body) { return new Unread(0); }",
-          "static AppError unread(org.higherkindedj.spring.client.ClientErrorResponse a, int b) {"
-              + " return new Unread(b); }",
-          "static AppError unread(org.higherkindedj.spring.client.ClientErrorResponse... all) {"
-              + " return new Unread(0); }",
-          "static String unread(org.higherkindedj.spring.client.ClientErrorResponse response) {"
-              + " return null; }",
-          "static void unread(org.higherkindedj.spring.client.ClientErrorResponse response) {}",
-          "static int unread(org.higherkindedj.spring.client.ClientErrorResponse response) {"
-              + " return 0; }",
-          "static org.higherkindedj.hkt.maybe.Maybe<String> unread("
-              + "org.higherkindedj.spring.client.ClientErrorResponse response) { return null; }",
-          "static org.higherkindedj.hkt.maybe.Maybe<? extends String> unread("
-              + "org.higherkindedj.spring.client.ClientErrorResponse response) { return null; }",
-          "static org.higherkindedj.hkt.maybe.Maybe<?> unread("
-              + "org.higherkindedj.spring.client.ClientErrorResponse response) { return null; }",
-          "static org.higherkindedj.hkt.maybe.Maybe unread("
-              + "org.higherkindedj.spring.client.ClientErrorResponse response) { return null; }",
-          "static AppError unread(org.higherkindedj.spring.client.ClientErrorResponse response)"
-              + " throws java.io.IOException { return null; }"
-        })
-    @DisplayName("where the client could not call it, with the shape it must have")
-    void ofAnotherShape(String method) {
-      Compilation compilation = compile(CLIENT, USER_DTO, appError(MARKED + method));
+      Compilation compilation =
+          javac()
+              .withProcessors(new HkjHttpClientProcessor(), new CompanionAnnotationProcessor())
+              .withClasspath(classpath)
+              .compile(CLIENT, USER_DTO);
 
-      assertThat(errors(compilation)).containsExactly(SHAPE);
-      assertThat(compilation).hadErrorContaining(SHAPE).inFile(CLIENT).onLineContaining("getUser");
+      String message =
+          shape("take one ClientErrorResponse, alone or before a ResponseErrorDecodeException");
+      assertThat(errors(compilation)).containsExactly(message);
+      assertThat(compilation)
+          .hadErrorContaining(message)
+          .inFile(CLIENT)
+          .onLineContaining("getUser");
+    }
+
+    @Test
+    @DisplayName("in a compilation that holds no client, at the method")
+    void withNoClient() {
+      JavaFileObject error =
+          appError(MARKED + "static AppError unread() { return new Unread(0); }");
+
+      Compilation compilation = compile(error);
+
+      assertThat(compilation)
+          .hadErrorContaining(
+              shape("take one ClientErrorResponse, alone or before a ResponseErrorDecodeException"))
+          .inFile(error)
+          .onLineContaining("unread");
     }
 
     @ParameterizedTest(name = "{0}")
@@ -432,7 +528,11 @@ class HkjHttpClientProcessorUndecodableTest {
               USER_DTO,
               appError(MARKED + "static AppError unread() { return new Unread(0); }"));
 
-      assertThat(errors(compilation)).containsExactly(SHAPE);
+      assertThat(errors(compilation))
+          .containsExactly(
+              shape(
+                  "take one ClientErrorResponse, alone or before a"
+                      + " ResponseErrorDecodeException"));
     }
 
     @Test

@@ -212,6 +212,12 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
   /** What there is to say of the client being decided. */
   private final Reports reports = new Reports();
 
+  /**
+   * The types whose {@code @OnUndecodable} methods {@link CompanionAnnotationProcessor} has
+   * reported where they are declared, by name: a client that declares one says nothing more of it.
+   */
+  private final Set<String> reportedWhereDeclared = new HashSet<>();
+
   /** Creates a new processor. */
   public HkjHttpClientProcessor() {}
 
@@ -233,6 +239,12 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
   @Override
   public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
     hidden.bring(roundEnv);
+    CompanionAnnotationProcessor.typesMarkingIn(roundEnv)
+        .filter(
+            type ->
+                CompanionAnnotationProcessor.problemOf(type, processingEnv.getTypeUtils())
+                    .isPresent())
+        .forEach(type -> reportedWhereDeclared.add(type.getQualifiedName().toString()));
     TypeElement marker = processingEnv.getElementUtils().getTypeElement(HKJ_HTTP_CLIENT);
     if (marker == null) {
       return false;
@@ -978,8 +990,8 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
 
   /**
    * The method the error type marks {@code @OnUndecodable}, reporting one the generated client
-   * cannot use. It reads none where the method has no error type: its return type is refused, or is
-   * a {@code MaybePath}.
+   * cannot use, unless it is already reported where it is declared. It reads none where the method
+   * has no error type: its return type is refused, or is a {@code MaybePath}.
    *
    * @param info the method's return type as the analysis matched it, or null where it did not
    * @param read what each error type of this client was read as, so that one is reported once,
@@ -1005,8 +1017,11 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
                 processingEnv.getTypeUtils())) {
               case Fallback.None _ -> Optional.empty();
               case Fallback.Usable(Fallback fallback) -> Optional.of(fallback);
-              case Fallback.Refused(String message) -> {
-                error(message, iface, method);
+              case Fallback.Refused(String message, boolean ofTheType) -> {
+                if (!(ofTheType
+                    && reportedWhereDeclared.contains(errorType.getQualifiedName().toString()))) {
+                  error(message, iface, method);
+                }
                 yield Optional.empty();
               }
             });

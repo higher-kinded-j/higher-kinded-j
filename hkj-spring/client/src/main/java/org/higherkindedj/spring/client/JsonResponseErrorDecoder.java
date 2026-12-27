@@ -9,6 +9,7 @@ import org.higherkindedj.hkt.either.Either;
 import org.higherkindedj.hkt.maybe.Maybe;
 import org.higherkindedj.hkt.trymonad.Try;
 import org.jspecify.annotations.Nullable;
+import org.springframework.http.HttpStatusCode;
 import tools.jackson.databind.BeanProperty;
 import tools.jackson.databind.DeserializationContext;
 import tools.jackson.databind.InjectableValues;
@@ -28,7 +29,8 @@ import tools.jackson.databind.json.JsonMapper;
  *
  * <p>The response's status code is offered to the binding as an injectable value, under the id
  * {@link ClientErrorResponse#STATUS}, beside any the mapper has of its own. A record that asks for
- * it with {@code @JacksonInject} is given it, and any other binds from the body alone.
+ * it with {@code @JacksonInject} is given it, as a number or as an {@code HttpStatusCode}, and any
+ * other binds from the body alone.
  *
  * <p>A {@link Unit} error type carries nothing to decode, so the body is not parsed: every error
  * response decodes to {@code Unit.INSTANCE}, whatever its body, just as a {@code Unit} success
@@ -119,7 +121,9 @@ public final class JsonResponseErrorDecoder<E> implements ResponseErrorDecoder<E
 
   /**
    * The response's status under {@link ClientErrorResponse#STATUS}, beside the mapper's own
-   * injectable values, which a reader given a set of its own would otherwise lose.
+   * injectable values, which a reader given a set of its own would otherwise lose. A property typed
+   * {@link HttpStatusCode}, or {@code HttpStatus}, is given the status as one, and any other as an
+   * {@code Integer}.
    */
   static final class StatusBeside extends InjectableValues {
 
@@ -144,9 +148,12 @@ public final class JsonResponseErrorDecoder<E> implements ResponseErrorDecoder<E
         @Nullable Object bean,
         @Nullable Boolean optional,
         @Nullable Boolean useInput) {
-      return ClientErrorResponse.STATUS.equals(valueId)
-          ? status
-          : own.findInjectableValue(context, valueId, property, bean, optional, useInput);
+      if (!ClientErrorResponse.STATUS.equals(valueId)) {
+        return own.findInjectableValue(context, valueId, property, bean, optional, useInput);
+      }
+      return HttpStatusCode.class.isAssignableFrom(property.getType().getRawClass())
+          ? HttpStatusCode.valueOf(status)
+          : status;
     }
   }
 }

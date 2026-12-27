@@ -209,6 +209,87 @@ class HkjClientDecoderTest {
           .hasCauseInstanceOf(MissingInjectableValueException.class);
     }
 
+    record AsInteger(@JacksonInject(ClientErrorResponse.STATUS) Integer status, String message) {}
+
+    record AsLong(@JacksonInject(ClientErrorResponse.STATUS) long status, String message) {}
+
+    record AsCode(
+        @JacksonInject(ClientErrorResponse.STATUS) HttpStatusCode status, String message) {}
+
+    record AsEnum(@JacksonInject(ClientErrorResponse.STATUS) HttpStatus status, String message) {}
+
+    record AsText(@JacksonInject(ClientErrorResponse.STATUS) String status, String message) {}
+
+    /** A status that a mapper with no value for the id reads from the JSON. */
+    record Shared(
+        @JacksonInject(value = ClientErrorResponse.STATUS, optional = OptBoolean.TRUE)
+            Integer status,
+        String message) {}
+
+    @Test
+    @DisplayName("gives the status as the number, or the HttpStatusCode, the component asks for")
+    void givesTheTypeAsked() {
+      ClientErrorResponse response = gone("{\"message\":\"m\"}");
+
+      assertThat(new JsonResponseErrorDecoder<>(mapper, AsInteger.class).decode(response))
+          .isEqualTo(new AsInteger(410, "m"));
+      assertThat(new JsonResponseErrorDecoder<>(mapper, AsLong.class).decode(response))
+          .isEqualTo(new AsLong(410L, "m"));
+      assertThat(new JsonResponseErrorDecoder<>(mapper, AsCode.class).decode(response))
+          .isEqualTo(new AsCode(HttpStatus.GONE, "m"));
+      assertThat(new JsonResponseErrorDecoder<>(mapper, AsEnum.class).decode(response))
+          .isEqualTo(new AsEnum(HttpStatus.GONE, "m"));
+    }
+
+    @Test
+    @DisplayName(
+        "gives an HttpStatusCode a status that HttpStatus does not name, and the enum none")
+    void aStatusTheEnumDoesNotName() {
+      ClientErrorResponse response =
+          new ClientErrorResponse(HttpStatusCode.valueOf(499), "{\"message\":\"m\"}", null);
+
+      assertThat(new JsonResponseErrorDecoder<>(mapper, AsCode.class).decode(response))
+          .isEqualTo(new AsCode(HttpStatusCode.valueOf(499), "m"));
+      assertThatThrownBy(
+              () -> new JsonResponseErrorDecoder<>(mapper, AsEnum.class).decode(response))
+          .isInstanceOf(ResponseErrorDecodeException.class);
+    }
+
+    @Test
+    @DisplayName("fails the decode for a component of a type it cannot give")
+    void aTypeItCannotGive() {
+      assertThatThrownBy(
+              () ->
+                  new JsonResponseErrorDecoder<>(mapper, AsText.class)
+                      .decode(gone("{\"message\":\"m\"}")))
+          .isInstanceOf(ResponseErrorDecodeException.class);
+    }
+
+    @Test
+    @DisplayName("wins over a number in the body, and fails where the body's is not a number")
+    void aBodyPropertyOfTheSameName() {
+      JsonResponseErrorDecoder<AsInteger> decoder =
+          new JsonResponseErrorDecoder<>(mapper, AsInteger.class);
+
+      assertThat(decoder.decode(gone("{\"status\":400,\"message\":\"m\"}")))
+          .isEqualTo(new AsInteger(410, "m"));
+      assertThatThrownBy(() -> decoder.decode(gone("{\"status\":\"error\",\"message\":\"m\"}")))
+          .isInstanceOf(ResponseErrorDecodeException.class);
+    }
+
+    @Test
+    @DisplayName("with optional TRUE, another mapper reads the status the record wrote")
+    void optionalRoundTrips() {
+      Shared decoded =
+          new JsonResponseErrorDecoder<>(mapper, Shared.class).decode(gone("{\"message\":\"m\"}"));
+
+      assertThat(decoded).isEqualTo(new Shared(410, "m"));
+      assertThat(mapper.readValue(mapper.writeValueAsString(decoded), Shared.class))
+          .isEqualTo(decoded);
+      assertThat(mapper.readValue("{\"message\":\"m\"}", Shared.class))
+          .isEqualTo(new Shared(null, "m"));
+    }
+
     @Test
     @DisplayName("is unchanged by the snapshot a mapper takes of the values it is given")
     void survivesASnapshot() {
