@@ -196,10 +196,11 @@ DbSettings config = IOKindHelper.IO_OP.narrow(loaded).unsafeRunSync();
 ```
 ~~~
 
-~~~admonish tip title="Applicative vs Monad"
-Applicative is less powerful than Monad (you can't use previous results
-to decide the next operation), but this limitation is a feature: it enables
-static analysis and parallelism that monads cannot provide.
+~~~admonish tip title="Applicative or Monad?"
+An [`Applicative`](../glossary/type-classes.md#applicative) joins steps that
+are independent. A [`Monad`](../glossary/type-classes.md#monad) also lets a
+step use an earlier result, so nothing can list all its steps before they run. `FreeApPath`
+gives that up, so an interpreter can list, batch or parallelise its steps.
 ~~~
 
 ## When another Path fits better {#when-to-use}

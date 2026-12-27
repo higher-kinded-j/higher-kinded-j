@@ -2,23 +2,17 @@
 
 ## _Advanced Effect Topics_
 
-> *"The Cryptonomicon was like an idea that had been exploded into a thousand
-> fragments and scattered across the world... You had to pick up all the
-> pieces and fit them together just right for any of it to make sense."*
+<!-- source: Lester Freamon (Clarke Peters), The Wire (HBO, 2002), Season 1, Episode 6, "The Wire"; the episode's epigraph gives it as "... and all the pieces matter." -->
+> *"All the pieces matter."*
 >
-> — Neal Stephenson, *Cryptonomicon*
+> — Lester Freamon, *The Wire*
 
-Stephenson's observation about scattered fragments applies equally to
-advanced effect patterns. Stack safety, resource management, parallel
-execution, resilience: these are the fragments that, assembled correctly,
-transform fragile code into production-ready systems. Each piece makes
-sense alone; together they unlock capabilities that would otherwise require
-external frameworks or unsafe compromises.
-
-This chapter explores advanced capabilities that build on the core Path types:
-stack-safe recursion, DSL building, resource management, parallelism, and
-resilience. These aren't academic exercises. They're the patterns that emerge
-when simple composition meets real-world demands.
+Freamon is explaining why a wiretapped call with no talk of drugs in it is still
+evidence. The pieces here are the jobs an everyday chain leaves to you. Some recursion
+goes deep, and some programs must be inspected before they run. Resources need
+releasing. Calls can run at the same time, and calls fail. Each job has a Path or
+a method of its own. The methods join the chains you already write, and the
+Paths build chains of their own kind.
 
 ~~~admonish info title="In this section"
 This page is the narrative tour; the pages it links hold the detail.
@@ -52,18 +46,12 @@ Assumes comfort with the everyday path types and the ForPath comprehension API.
 
 ## Stack-Safe Recursion with TrampolinePath {#stack-safe-recursion-with-trampolinepath}
 
-> *"Randy had learned that the science of secrecy was really about recursion.
-> Even after you'd encrypted something, you had to worry about whether the
-> encrypted thing was encrypted safely."*
->
-> — Neal Stephenson, *Cryptonomicon*
-
 *Looking for the API reference? See [TrampolinePath](../monads/trampoline_monad.md). This section is the narrative: when stack safety matters and how trampolining converts unbounded recursion into a constant-space loop.*
 
-Recursion is elegant, until it overflows your stack. Java's call stack is
+Recursion reads well until it overflows the stack. Java's call stack is
 finite, typically 512KB to 1MB depending on configuration. A recursive
-algorithm that works beautifully for small inputs becomes a `StackOverflowError`
-waiting to happen once the depth exceeds a few thousand calls.
+method that is right for a small input can throw `StackOverflowError` once it is
+a few thousand calls deep.
 
 `TrampolinePath` eliminates this limitation through *trampolining*: converting
 recursive calls into a loop that consumes constant stack space regardless of
@@ -93,12 +81,6 @@ The Trampoline page has the rest:
 
 ## Building DSLs with Free Structures
 
-> *"The key to the whole thing was that Turing had taken the seemingly useless
-> ability to write numbers down and combined it with a few simple rules. From
-> this, everything else followed."*
->
-> — Neal Stephenson, *Cryptonomicon*
-
 *Looking for the API reference? See [FreePath](path_free.md), [FreeApPath](path_freeap.md), and [Effect Handlers](effect_handlers_intro.md) for interpreter patterns. This section is the narrative: why programs-as-data, what Free buys you, and how to interpret one.*
 
 Sometimes you want to describe a computation without immediately executing it.
@@ -125,7 +107,7 @@ The order service's cancellation rule is such a program. It asks for a line's pr
 {{#include ../../../hkj-examples/src/main/java/org/higherkindedj/example/book/foundations/free/FreeBook.java:run}}
 ```
 
-`foldMap` runs the program through the interpreter into `Id`, the monad that adds nothing, and `ORDER_OPS` is the instruction set's `Functor`.
+`foldMap` runs the program through the interpreter into `Id`, the monad that adds nothing, and `ORDER_OPS` is the instruction set's [`Functor`](../glossary/type-classes.md#functor), which gives its instructions a `map`.
 
 `FreeApPath` gives up `via`, so no step may depend on an earlier result. In return, the whole program can be inspected before any of it runs, and its independent steps can be batched or run at once.
 
@@ -139,15 +121,8 @@ The type pages have the rest:
 
 ## Resource Management
 
-> *"He had learned to think of the system as a living thing, with resources
-> that had to be carefully husbanded."*
->
-> — Lionel Davidson, *Kolymsky Heights*
-
-Davidson's protagonist survived the Siberian wilderness by meticulous resource
-management. Software faces analogous challenges: database connections, file
-handles, network sockets. Acquire them, use them, release them, and make
-absolutely certain the release happens even when something goes wrong.
+Database connections, file handles and network sockets are acquired, used and
+released. The release must happen even when the use throws.
 
 ### The bracket Pattern {#the-bracket-pattern}
 
@@ -167,11 +142,6 @@ The order service writes each payment to a ledger. `bracket` names the three par
 ---
 
 ## Parallel Execution
-
-> *"In cryptography, you sometimes have to try many keys simultaneously.
-> The first one that works wins."*
->
-> — Neal Stephenson, *Cryptonomicon*
 
 *Looking for parallel ForPath comprehensions specifically? See [ForPath Parallel Composition](forpath_comprehension.md#forpath-parallel-composition). This section is the narrative: why independent calls need not wait for each other.*
 
@@ -197,15 +167,10 @@ The order service asks two couriers for a delivery quote, and takes whichever an
 
 ## Resilience Patterns {#resilience-patterns}
 
-> *"The protocol specified exponential backoff: wait one second, try again;
-> wait two seconds, try again; wait four seconds..."*
->
-> — Neal Stephenson, *Cryptonomicon*
-
 *This section is the conceptual primer. The dedicated [Resilience Patterns](../resilience/ch_intro.md) sub-chapter goes much deeper into Retry, Circuit Breaker, Bulkhead, and Saga, including the `ResilienceBuilder` for composing multiple patterns.*
 
-Networks fail. Services timeout. Databases hiccup. Resilient code doesn't
-assume success; it plans for failure and recovers gracefully.
+Networks fail, services time out and databases restart. A resilient call
+decides in advance what to do about each.
 
 A retry is a step in a chain like any other, so it composes with the recovery methods. Here the primary source is retried with exponential backoff. A backup takes over when those attempts run out, and a default ends the chain:
 
@@ -237,8 +202,8 @@ IOPath<Data> robust = Path.io(() -> primarySource.fetch())
 | Capability | Type/Method | Use Case | Taught on |
 |------------|-------------|----------|-----------|
 | Stack-safe recursion | `TrampolinePath` | Deep recursion, mutual recursion | [Trampoline](../monads/trampoline_monad.md) |
-| Monadic DSLs | `FreePath` | Interpretable sequential programs | [FreePath](path_free.md) |
-| Applicative DSLs | `FreeApPath` | Static analysis, parallel-friendly programs | [FreeApPath](path_freeap.md) |
+| DSLs whose steps depend on earlier ones | `FreePath` | Interpretable sequential programs | [FreePath](path_free.md) |
+| DSLs whose steps are independent | `FreeApPath` | Programs to list, batch or run at once | [FreeApPath](path_freeap.md) |
 | Resource safety | `bracket`, `withResource` | Files, connections, cleanup | [IOPath](path_io.md#resource-management) |
 | Cleanup guarantee | `guarantee` | Ensure finalisers run | [IOPath](path_io.md#guarantee) |
 | Parallel binary | `parZipWith` | Two independent computations | [Composition Patterns](composition.md#parallel-composition) |
@@ -246,11 +211,6 @@ IOPath<Data> robust = Path.io(() -> primarySource.fetch())
 | Parallel list | `parSequenceIO` | Dynamic number of computations | [Composition Patterns](composition.md#list-parallelism-with-parsequenceio) |
 | First success | `race`, `raceIO` | Redundant sources | [Composition Patterns](composition.md#racing-computations) |
 | Retry with backoff | `RetryPolicy`, `withRetry` | Transient failures | [Retry](../resilience/retry.md) |
-
-These patterns are the fragments Stephenson described: individually useful,
-collectively transformative. Combined with the core Path types from earlier
-chapters, they provide a comprehensive toolkit for building robust, composable
-systems that handle the full spectrum of real-world complexity.
 
 ~~~admonish tip title="See Also"
 - [Trampoline Monad](../monads/trampoline_monad.md) - Underlying type for TrampolinePath

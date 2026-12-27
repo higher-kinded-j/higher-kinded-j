@@ -15,11 +15,12 @@ _Blocking work that waits to be run, and runs side by side on virtual threads._
 | **Choose it when** | the work blocks on I/O and parts of it can run at the same time; for a typed error on the same work choose [VResultPath](path_vresult.md), and [Path Types Overview](path_types.md) compares the rest |
 ~~~
 
+<!-- source: a proverb Voltaire quotes, in Italian in the article "Art dramatique" (Questions sur l'Encyclopédie, 1770; later editions print it in the Dictionnaire philosophique) and as "Le mieux est l'ennemi du bien" in La Bégueule (1772); this is its usual English form -->
 > *"The perfect is the enemy of the good."*
 >
 > — Voltaire, *Dictionnaire philosophique*
 
-Java's reactive libraries pursued a kind of perfection: maximum throughput, minimal thread usage, non-blocking from end to end. The result was powerful but demanding; developers needed to master publishers, subscribers, backpressure, and schedulers before writing their first concurrent operation. The perfect abstraction for performance became the enemy of good code that anyone could read and maintain.
+Java's reactive libraries pursued a kind of perfection: maximum throughput, minimal thread usage, non-blocking from end to end. The price was the learning: publishers, subscribers, backpressure and schedulers, all before a first concurrent operation. The perfect abstraction for performance became the enemy of good code that anyone could read and maintain.
 
 Virtual threads offer a different bargain. Rather than perfecting the abstraction, they changed the underlying economics. When threads cost almost nothing, simple blocking code performs well enough for most applications. VTaskPath embraces this pragmatism: it provides a fluent, composable API for concurrent operations without requiring you to abandon familiar patterns. Good code that works is better than perfect code that mystifies.
 

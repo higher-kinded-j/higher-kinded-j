@@ -1,10 +1,11 @@
 # ConfigContext: Dependency Injection Without the Framework
 
+<!-- source: Russell Hoban, Riddley Walker (1980); wording checked in the novel -->
 > *"The onlyes power is no power."*
 >
 > — Russell Hoban, *Riddley Walker*
 
-Hoban's aphorism hints at a paradox: sometimes the most powerful abstractions are those that feel like nothing at all. `ConfigContext` provides dependency injection that doesn't feel like a framework: no annotations, no containers, no reflection. Dependencies flow through your code as naturally as function arguments, but without cluttering every signature.
+Riddley learns that power is a thing to let go of. `ConfigContext` lets go of the framework and keeps the dependency injection: no annotations, no container, no reflection. A step asks for the configuration it needs, so the methods that build the chain need not take it as a parameter.
 
 ~~~admonish info title="What You'll Learn"
 - Threading configuration through effectful computations
@@ -31,7 +32,7 @@ Report generate(ReportConfig config, UserId userId) {
 
 The `config` parameter appears everywhere. Every method in the call chain needs it, even if it only uses one field. Signatures become cluttered. Testing requires constructing complete config objects even when you only care about one aspect.
 
-Dependency injection frameworks solve this with containers and annotations, but those come with their own complexity: lifecycle management, circular dependency detection, runtime magic.
+Dependency injection frameworks solve this with containers and annotations, but those come with their own complexity: lifecycle management, circular dependencies, and wiring that often fails at start-up rather than at compile time.
 
 ---
 
@@ -462,7 +463,7 @@ ReaderT<IOKind.Witness, AppConfig, String> transformer = ctx.toReaderT();
 | `runWith(config)` | Execute with provided configuration |
 | `runWithSync(config)` | Execute synchronously |
 
-`ConfigContext` embodies the paradox of invisible power. Dependencies flow through your code without ceremony, without frameworks, without the infrastructure that usually accompanies "enterprise" patterns. The only power is no power: the power that feels like nothing at all.
+With `ConfigContext`, each step reads its configuration with no framework and no extra parameter. You provide it once, at `runWith` or `runWithSync`.
 
 ~~~admonish tip title="See Also"
 - [ReaderT Transformer](../transformers/readert_transformer.md) - The underlying transformer

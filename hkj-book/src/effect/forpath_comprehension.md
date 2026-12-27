@@ -4,6 +4,7 @@
 
 _Steps that need more than the one before them, written flat._
 
+<!-- source: William Shakespeare, Hamlet, Act II, Scene II (Polonius, aside); text checked against Project Gutenberg eBook #1524 -->
 > *"Though this be madness, yet there is method in't."*
 >
 > — William Shakespeare, *Hamlet*
@@ -426,7 +427,7 @@ Sequential comprehensions with `.from()` force each step to wait for the previou
 
 ### Combining independent values {#combining-independent-values}
 
-`ForPath.par()` accepts two or three independent Path values and combines them using applicative semantics. The key difference from `.from()` is that `par()` does not thread values sequentially; it evaluates all branches and merges the results:
+`ForPath.par()` accepts two or three independent Path values and joins their results. A step added with `.from()` can use every value bound before it. The branches of `par()` cannot see one another, and the next step is given all their results:
 
 <!-- verify -->
 ```java
@@ -458,7 +459,7 @@ MaybePath<String> result =
 
 ### VTaskPath: true parallel execution {#vtaskpath-true-parallel-execution}
 
-This is where `par()` really shines. For `VTaskPath`, it runs through [`Par`](../monads/vtask_monad.md#parallel-composition-with-par), which forks each onto a virtual thread. Independent computations genuinely execute concurrently, so the total time is the *maximum* of the individual times rather than the *sum*:
+For `VTaskPath`, `par()` runs through [`Par`](../monads/vtask_monad.md#parallel-composition-with-par), which forks each branch onto a virtual thread. Independent computations genuinely execute concurrently, so the total time is the *maximum* of the individual times rather than the *sum*:
 
 <!-- verify -->
 ```java
@@ -539,10 +540,10 @@ MaybePath<String> result =
 |-----------|-----------|
 | `VTaskPath` | True concurrency on virtual threads, whether `par()` opens the comprehension or comes later; the first failure cancels the others |
 | `VResultPath` | The same, with the first `Left` as the result |
-| `IOPath` | Sequential (applicative, not parallel); `parZipWith` runs two at once |
+| `IOPath` | Sequential, one branch after the other; `parZipWith` runs two at once |
 | `MaybePath`, `OptionalPath` | Sequential; short-circuits on Nothing/empty |
 | `EitherPath`, `TryPath` | Sequential; short-circuits on Left/Failure |
-| `NonDetPath` | Cartesian product (applicative semantics) |
+| `NonDetPath` | Every combination of the branches' values |
 | `IdPath` | Immediate; no effect to parallelise |
 
 Even when execution is sequential, `par()` documents the *intent* that the computations are independent, making the dependency structure of your workflow explicit.

@@ -1,20 +1,20 @@
 <!-- description: Handle absence, exceptions, typed errors, validation and async work in Java with one composable API: MaybePath, EitherPath, TryPath, ValidationPath and more. -->
 
 # Effect Path API
-## _Navigating Computational Territory_
+## _One Railway for Everything That Can Go Wrong_
 
-> *"A map is not the territory it represents, but, if correct, it has a similar
-> structure to the territory, which accounts for its usefulness."*
+<!-- source: Patricia Highsmith, Strangers on a Train (1950), the opening sentence; wording as Highsmith quotes it in Plotting and Writing Suspense Fiction -->
+> *"The train tore along with an angry, irregular rhythm."*
 >
-> — Alfred Korzybski, *Science and Sanity*
+> — Patricia Highsmith, *Strangers on a Train*
 
 ---
 
-Every Java application navigates territory that doesn't appear on any class diagram: the landscape of *what might go wrong*. A database connection that refuses to connect. A user ID that points to nobody. A file that was there yesterday. A validation rule that nobody told you about.
+A Java service can run like that train. It carries a value along, and jolts wherever something goes wrong. A database connection refuses to connect. A user ID points to nobody. A file that was there yesterday is gone. A validation rule turns up that nobody told you about.
 
-Traditional Java handles this territory with a patchwork of approaches: nulls here, exceptions there, `Optional` when someone remembered, raw booleans when they didn't. Each approach speaks a different dialect. None compose cleanly with the others.
+Traditional Java handles each jolt its own way: a null here, an exception there, an `Optional` where someone remembered, a raw boolean where they didn't. None compose cleanly with the others.
 
-The Effect Path API provides a unified map for this territory.
+The Effect Path API puts them all on one railway.
 
 Rather than learning separate idioms for absence (`Optional`), failure (`try-catch`), typed errors (`Either`), and deferred effects (`CompletableFuture`), you work with **Path types**: thin, composable wrappers that share a common vocabulary. The same `map`, `via`, and `recover` operations work regardless of what kind of effect you're handling. The underlying complexity remains (it must), but the Path contains it.
 

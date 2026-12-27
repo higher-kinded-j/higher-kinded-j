@@ -45,37 +45,34 @@ The two endings of the charge are not the same, though they share an error here.
 
 The order in which patterns wrap the underlying call determines their behaviour. Consider retry and circuit breaker:
 
+**Correct: the breaker inside the retry.** The breaker records the outcome of each attempt. If the circuit opens, the retry stops at the first attempt it turns away.
+
+```mermaid
+flowchart LR
+    accTitle: The breaker inside the retry
+    accDescr: A retry makes three attempts. Each one goes through the circuit breaker to the service, so the breaker counts three calls.
+    R["Retry"] -->|"attempt 1"| B["Circuit breaker:<br/>counts 3 calls"]
+    R -->|"attempt 2"| B
+    R -->|"attempt 3"| B
+    B --> S["the service"]
+
+    classDef process fill:#8caaee,stroke:#1e66f5,color:#232634
+    class R,B,S process
 ```
-    CORRECT: Circuit breaker inside retry
-    ─────────────────────────────────────
-    Retry sees each attempt individually.
-    Circuit breaker records each attempt's outcome.
-    If the circuit opens, retry stops at the first attempt it turns away.
 
-    ┌─────────────────────────────────────────────┐
-    │ Retry                                       │
-    │   attempt 1 ──▶ ┌──────────────────┐ ──▶ ✗  │
-    │   attempt 2 ──▶ │ Circuit Breaker  │ ──▶ ✗  │
-    │   attempt 3 ──▶ │                  │ ──▶ ✓  │
-    │                 └──────────────────┘        │
-    └─────────────────────────────────────────────┘
+**Costly: the breaker outside the retry.** The breaker sees one call. When all three attempts fail, it counts one failure at most, and not three, so the circuit opens late or not at all.
 
+```mermaid
+flowchart LR
+    accTitle: The breaker outside the retry
+    accDescr: The circuit breaker sees one call, which is the whole retry. The retry makes three attempts on the service, and the breaker counts one call.
+    B["Circuit breaker:<br/>counts 1 call"] -->|"one call"| R["Retry"]
+    R -->|"attempt 1"| S["the service"]
+    R -->|"attempt 2"| S
+    R -->|"attempt 3"| S
 
-    COSTLY: Breaker outside the retry
-    ─────────────────────────────────
-    Circuit breaker sees one "call" that internally retries.
-    A single logical failure counts as one failure, not three.
-    The circuit breaker has an inaccurate picture of service health.
-
-    ┌──────────────────┐
-    │ Circuit Breaker  │
-    │  ┌──────────────────────────────────┐
-    │  │ Retry                            │
-    │  │  attempt 1 ──▶ task ──▶ ✗        │
-    │  │  attempt 2 ──▶ task ──▶ ✗        │  ── counts as
-    │  │  attempt 3 ──▶ task ──▶ ✗        │     ONE failure
-    │  └──────────────────────────────────┘
-    └──────────────────┘
+    classDef process fill:#8caaee,stroke:#1e66f5,color:#232634
+    class R,B,S process
 ```
 
 Guarding the call with one breaker on both sides of the retry, as a repository and the service that calls it may, counts as the inner guard alone does: each attempt once. [Which calls count, and when](circuit_breaker.md#which-calls-count) has the rule.
@@ -84,30 +81,22 @@ Guarding the call with one breaker on both sides of the retry, as a repository a
 
 `ResilienceBuilder` applies patterns in a fixed order, from outermost to innermost:
 
-```
-    ┌───────────────────────────────────────────────────────────────┐
-    │ 1. Timeout (outermost)                                        │
-    │    Cancels all of it, retries included, when time runs out    │
-    │                                                               │
-    │   ┌───────────────────────────────────────────────────────┐   │
-    │   │ 2. Bulkhead                                           │   │
-    │   │    Limits concurrent access to the protected resource │   │
-    │   │                                                       │   │
-    │   │   ┌─────────────────────────────────────────────┐     │   │
-    │   │   │ 3. Retry                                    │     │   │
-    │   │   │    Re-attempts on transient failure         │     │   │
-    │   │   │                                             │     │   │
-    │   │   │   ┌───────────────────────────────────────┐ │     │   │
-    │   │   │   │ 4. Circuit Breaker (innermost)        │ │     │   │
-    │   │   │   │    Each attempt checks circuit state  │ │     │   │
-    │   │   │   │                                       │ │     │   │
-    │   │   │   │         ┌──────────┐                  │ │     │   │
-    │   │   │   │         │   Task   │                  │ │     │   │
-    │   │   │   │         └──────────┘                  │ │     │   │
-    │   │   │   └───────────────────────────────────────┘ │     │   │
-    │   │   └─────────────────────────────────────────────┘     │   │
-    │   └───────────────────────────────────────────────────────┘   │
-    └───────────────────────────────────────────────────────────────┘
+```mermaid
+flowchart TD
+    accTitle: The four layers, outermost first
+    accDescr: Four nested boxes. The outermost is the timeout, which ends everything inside it when time runs out. Inside it is the bulkhead, which limits how many calls run at once. Inside that is the retry, which tries again after a failure. Innermost is the circuit breaker, which is asked before each attempt. Your call sits inside the circuit breaker.
+    subgraph T["Timeout, outermost: ends it all, retries included"]
+        subgraph B["Bulkhead: limits how many run at once"]
+            subgraph R["Retry: tries again after a failure"]
+                subgraph C["Circuit breaker, innermost: asked each time"]
+                    K["your call"]
+                end
+            end
+        end
+    end
+
+    classDef domain fill:#a6d189,stroke:#40a02b,color:#232634
+    class K domain
 ```
 
 On a Path, each `with*` combinator wraps everything chained before it, so **fluent order is nesting order**. Chain the layers from the innermost out: `withCircuitBreaker`, `withRetry`, `withBulkhead`, then `withTimeout`. The book writes `ResilienceBuilder` calls in the same order, though the builder accepts any. For a time limit on each attempt, set the breaker's `callTimeout`; `withTimeout` bounds the whole call.
@@ -307,7 +296,7 @@ List<UserProfile> profiles = Path.vstreamFromList(userIds)
 
 ## Pattern Selection Guide
 
-Not every service needs every pattern. The [chapter introduction's decision flow](ch_intro.md#which-pattern-do-you-need) chooses by failure mode; this is the same choice as a reference table:
+Not every service needs every pattern. The [chapter introduction's table](ch_intro.md#which-pattern-do-you-need) starts from what is failing. This one adds why each pattern answers it:
 
 | Failure mode | Pattern | Why |
 |-------------|---------|-----|

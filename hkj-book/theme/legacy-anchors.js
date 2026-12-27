@@ -21,6 +21,7 @@
   "use strict";
 
   var MOVED = {
+    "effect/ch_intro.html#navigating-computational-territory": "effect/ch_intro.html#one-railway-for-everything-that-can-go-wrong",
     "effect/effect_contexts_error.html#flatmap-type-preserving-chain": "effect/effect_contexts_error.html#flatmap-another-name-for-via",
     "effect/effect_contexts_config.html#flatmap-type-preserving-chain": "effect/effect_contexts_config.html#flatmap-another-name-for-via",
     "effect/effect_contexts_optional.html#flatmap-type-preserving-chain": "effect/effect_contexts_optional.html#flatmap-another-name-for-via",
