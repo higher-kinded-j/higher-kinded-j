@@ -25,7 +25,7 @@ This is the lookup table for "can a `Prism` do `getAll`? does a `Getter` have `s
 
 A `✓` means the interface **declares** the method, so you can call it directly on that optic. A blank cell means you cannot: either the operation makes no sense for that optic, or it is reachable only after a conversion. A note in the cell points at the utility class or conversion that gets you there.
 
-That distinction matters, because most optics reach most operations *eventually*. A `Lens` has no `getAll`, but `lens.asFold().getAll(source)` works; a `Traversal` has no `modify`, but `Traversals.modify(traversal, f, source)` does. The table below is about what is on the type; [Conversions](conversions.md) is about how to get from one type to another.
+That distinction matters, because most optics reach most operations *eventually*. A `Lens` has no `getAll`, but `lens.asFold().getAll(source)` works; a `Traversal` has no `set`, but `traversal.modify(a -> value, source)` writes the same value to every focus. The table below is about what is on the type; [Conversions](conversions.md) is about how to get from one type to another.
 
 One deliberate exception: `Fold` declares its own read-only `modifyF`, which runs the effects and returns the input unchanged. `Getter` extends `Fold` and inherits exactly that, so both are marked `✗` rather than `✓`. `Setter` inherits `modifyF` as an abstract obligation from `Optic`, so every concrete `Setter` implements it for real.
 
@@ -36,14 +36,14 @@ One deliberate exception: `Fold` declares its own read-only `modifyF`, which run
 | `getAll(S) → List<A>` | via `asFold()` | via `asFold()` | via `asFold()` | via `asFold()` | via `asFold()` or [`Traversals`](traversals.md) | ✓ | ✓ |   |
 | `preview(S) → Optional<A>` | via `asFold()` | via `asFold()` | via `asFold()` | via `asFold()` | via `asFold()` | ✓ | ✓ |   |
 | `matches(S) → boolean` |   |   | ✓ | ✓ |   |   |   |   |
-| `set(A, S) → S` | ✓ |   |   | ✓ | via `Traversals.modify(t, a -> v, s)` |   |   | ✓ |
-| `modify(f, S) → S` | ✓ |   | ✓ | ✓ | via [`Traversals`](traversals.md) |   |   | ✓ |
+| `set(A, S) → S` | ✓ |   |   | ✓ | via `modify(a -> v, s)` |   |   | ✓ |
+| `modify(f, S) → S` | ✓ |   | ✓ | ✓ | ✓ |   |   | ✓ |
 | `modifyF(f, S, App) → Kind<F, S>` | ✓ | ✓ | ✓ | ✓ | ✓ | ✗ (see note) | ✗ (see note) | ✓ |
 | `build(A) → S` |   | ✓ (`reverseGet`) | ✓ |   |   |   |   |   |
 | `foldMap(monoid, f, S) → M` | via `asFold()` | via `asFold()` | via `asFold()` | via `asFold()` | via `asFold()` | ✓ | ✓ |   |
 | `exists`, `all`, `find`, `isEmpty`, `length` | via `asFold()` | via `asFold()` | via `asFold()` | via `asFold()` | via `asFold()` | ✓ | ✓ |   |
 
-Three rows are worth reading twice. `Traversal` declares no plain read or write: beside `modifyF` it has `filtered`, `filterBy`, `branch` and `modifyWhen`, and every `get`, `set` and `modify` goes through [`Traversals`](traversals.md) or `asFold()`. `Iso` carries only `get`, `reverseGet` and `modifyF`: it has no `set` and no `modify` of its own, because `reverseGet` already rebuilds the whole structure from the focus; `asLens()` gives you both. And `Getter` extends `Fold`, so it inherits the entire query family, `getAll` and `preview` included; every other read-only capability in the `Fold` column applies to `Getter` too.
+Three rows are worth reading twice. `Traversal` declares one plain write, `modify`, beside `modifyF`, `filtered`, `filterBy`, `branch` and `modifyWhen`. It has no `set` and no read of its own: every read goes through [`Traversals`](traversals.md) or `asFold()`. `Iso` carries only `get`, `reverseGet` and `modifyF`: it has no `set` and no `modify` of its own, because `reverseGet` already rebuilds the whole structure from the focus; `asLens()` gives you both. And `Getter` extends `Fold`, so it inherits the entire query family, `getAll` and `preview` included; every other read-only capability in the `Fold` column applies to `Getter` too.
 
 ---
 
@@ -53,7 +53,7 @@ Bulk operations on `Traversal` values typically live on the `Traversals` utility
 
 | Method | Purpose |
 |---|---|
-| `Traversals.modify(t, f, S)` | Apply `f` to every focused element |
+| `Traversals.modify(t, f, S)` | Apply `f` to every focused element, as `t.modify(f, S)` does |
 | `Traversals.getAll(t, S)` | Collect every focused element into a `List` |
 | `Traversals.filtered(predicate)` | A traversal that focuses only on matching elements |
 | `Traversals.forList()` | Standard traversal over `List<A>` elements |
