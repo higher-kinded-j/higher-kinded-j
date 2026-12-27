@@ -7,7 +7,7 @@
 >
 > — Anton Chigurh, *No Country for Old Men*
 
-Both `Context<R, A>` and `ConfigContext<F, R, A>` let code read a value without passing it down through every method, and a test can supply its own. They suit different values, though, and the wrong choice costs you later. Request data in a `ConfigContext` must be passed to every method a forked task calls. Start-up configuration in a `Context` must be bound at every entry point, and a read fails at run time where it is not.
+Both `Context<R, A>` and `ConfigContext<F, R, A>` let code read a value without passing it down through every method, and a test can supply its own. They suit different values, though, and the wrong choice costs you later. Request data in a `ConfigContext` does not follow a forked task into the methods it calls, so you pass it on yourself. Start-up configuration in a `Context` must be bound at every entry point, and a read fails at run time where it is not.
 
 <!-- source: Graham Greene, The End of the Affair (1951), the opening sentence -->
 > *"A story has no beginning or end: arbitrarily one chooses that moment of experience from which to look back or from which to look ahead."*

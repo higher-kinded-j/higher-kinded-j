@@ -1,7 +1,7 @@
 # The EitherT Transformer:
 ## _Typed Errors in Any Context_
 
-An `Either` inside a `CompletableFuture` is one value inside two containers, and Java has no single type for the pair. `EitherT` gives them one.
+An `Either` inside a `CompletableFuture` is one value inside two containers, and every step has to open both. `EitherT` opens them together.
 
 ~~~admonish info title="What You'll Learn"
 - How to combine async operations (`CompletableFuture`) with typed error handling (`Either`)

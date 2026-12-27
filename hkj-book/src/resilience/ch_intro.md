@@ -7,7 +7,7 @@
 
 ---
 
-Yossarian goes up again and again, and each time the aim is only to come back. A call to another service is guarded in the same spirit. The database times out, and the system retries after a longer delay. The upstream service keeps returning 503, and the circuit breaker opens, waits, then lets a call through as a probe. Each failure meets a policy: how long to wait, how many times to try, when to stop trying, and what to do instead.
+Yossarian goes up again and again, and each time the aim is only to come back. A call to another service is guarded in the same spirit. The database times out, and the system retries after a longer delay. Calls to the upstream service keep failing with a 503, and the circuit breaker opens, waits, then lets a call through as a probe. Each failure meets a policy: how long to wait, how many times to try, when to stop trying, and what to do instead.
 
 This chapter introduces four resilience patterns that encode this discipline into your code. A **Retry** policy re-attempts transient failures with configurable backoff strategies. A **Circuit Breaker** remembers recent failures and prevents your system from wasting effort on a dependency that is clearly down. A **Bulkhead** limits how many concurrent callers can access a shared resource, so that one slow service cannot consume all available capacity. A **Saga** coordinates multi-step operations with compensation logic, so that when step four of five fails, the earlier steps are automatically undone. A fifth tool, the plain **timeout**, bounds them all; it has no page of its own and lives with the layering rules in [Combined Patterns](combined.md).
 
