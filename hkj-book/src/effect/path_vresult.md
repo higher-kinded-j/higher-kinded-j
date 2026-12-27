@@ -60,7 +60,7 @@ The order service's pay step calls the payment gateway, and a gateway can be slo
 
 `charge` reads top to bottom, each line wrapping the ones before it:
 
-1. `Path.vresultDefer` takes a supplier of an `Either`, and does not call it until the path is run. The gateway is asked then. The two types are written out because `mapError` follows, and Java cannot infer them through it.
+1. `Path.vresultDefer` takes a supplier of an `Either`, and does not call it until the path is run. The gateway is asked then. The two types are written out for the reader: the error is the gateway's own until `mapError`.
 2. `mapError` turns the gateway's refusal into the service's `PaymentDeclined`, as it did on `EitherPath`.
 3. `withCircuitBreaker` puts a [circuit breaker](../resilience/circuit_breaker.md) round the call: once enough calls have thrown, it stops asking the gateway for a while. The function says what an open circuit becomes: `PaymentUnavailable`.
 4. `withTimeout` gives the whole of it a time limit, and says what running out of time becomes: `PaymentUnavailable` again. The charge is interrupted, and the `Left` arrives once it has stopped, as [Timeouts](path_vtask.md#timeouts) explains.
@@ -245,6 +245,10 @@ EitherPath<E, A>   decided = path.toEitherPath();         // blocking: runs the 
 VTaskPath<A>       collapsed = path.toVTaskPath(e -> new DomainException(e)); // typed error -> failure channel
 VTask<B>           folded  = path.fold(this::onError, this::onValue);
 ```
+
+~~~admonish info title="Hands-On Learning"
+Practise charging a card with a time limit, in Exercise 5 of [Tutorial 02: Effect Path Advanced](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/test/java/org/higherkindedj/tutorial/effect/Tutorial02_EffectPathAdvanced.java) (8 exercises).
+~~~
 
 ~~~admonish tip title="See Also"
 - [VTaskPath](path_vtask.md) - The async half

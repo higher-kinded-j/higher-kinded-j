@@ -278,7 +278,8 @@ public VStream<RiskAssessment> assessedTicks() {
 }
 
 public VStream<AggregatedView> aggregatedViews() {
-    return WindowAggregator.aggregate(assessedTicks(), config.windowSize());
+    return WindowAggregator.aggregate(
+        assessedTicks(), config.windowSize(), config.watermark(), onLateTick);
 }
 
 public VStream<Alert> alerts() {
@@ -310,7 +311,7 @@ public VStream<Alert> fullPipeline() {
   </div>
   <div class="pipeline-arrow-down">▼</div>
   <div class="pipeline-row pipeline-row-center">
-    <span class="pipeline-node pn-red">chunk(5): map</span>
+    <span class="pipeline-node pn-red">windowByTime(5s): flatMap</span>
     <span class="pipeline-arrow">→</span>
     <span class="pipeline-node pn-red">detect: flatMap 0..n</span>
   </div>
@@ -331,22 +332,24 @@ Usage:
 <!-- verify -->
 ```java
 PipelineConfig config = new PipelineConfig(
-    8,   // enrichment concurrency
-    4,   // risk concurrency
-    5,   // window size
-    50   // max ticks (safety valve)
+    8,                      // enrichment concurrency
+    4,                      // risk concurrency
+    Duration.ofSeconds(5),  // window size
+    Watermark.boundedLateness(Duration.ofMinutes(1)),  // how far one feed may run ahead
+    50                      // max ticks (safety valve)
 );
 
 MarketDataPipeline pipeline = new MarketDataPipeline(
     List.of(nyse, lse, tse), enricher, riskPipeline,
-    anomalyDetector, alertDispatcher, config);
+    anomalyDetector, alertDispatcher, config,
+    late -> System.err.println("Left out: " + late.context()));
 
 List<Alert> alerts = pipeline.fullPipeline().toList().run();
 // Drives the entire pipeline: all stages execute lazily
 ```
 
 Notice how `PipelineConfig` exposes the key tuning knobs without exposing implementation
-details. You can change concurrency levels, window sizes, and element limits without
+details. You can change concurrency levels, window sizes, lateness, and element limits without
 touching any stage code.
 
 ~~~admonish note title="Design Decision: Why lazy end-to-end?"

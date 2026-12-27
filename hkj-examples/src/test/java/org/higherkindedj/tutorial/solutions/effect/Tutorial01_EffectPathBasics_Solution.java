@@ -7,7 +7,26 @@ import static org.higherkindedj.hkt.assertions.EitherAssert.assertThatEither;
 import static org.higherkindedj.hkt.assertions.MaybeAssert.assertThatMaybe;
 import static org.higherkindedj.hkt.assertions.TryAssert.assertThatTry;
 
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.Currency;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.function.BiFunction;
 import java.util.function.Function;
+import org.higherkindedj.example.book.effect.GatewayDeclined;
+import org.higherkindedj.example.book.effect.InMemoryJpaOrders;
+import org.higherkindedj.example.book.effect.JpaOrders;
+import org.higherkindedj.example.book.effect.PaymentReceipt;
+import org.higherkindedj.example.book.effect.StubGateway;
+import org.higherkindedj.example.book.foundations.CheckoutError;
+import org.higherkindedj.example.book.foundations.OrderError;
+import org.higherkindedj.example.book.optics.cast.Customer;
+import org.higherkindedj.example.book.optics.cast.EmailAddress;
+import org.higherkindedj.example.book.optics.cast.LineItem;
+import org.higherkindedj.example.book.optics.cast.Order;
+import org.higherkindedj.example.book.optics.cast.OrderStatus;
 import org.higherkindedj.hkt.effect.EitherPath;
 import org.higherkindedj.hkt.effect.IOPath;
 import org.higherkindedj.hkt.effect.MaybePath;
@@ -21,346 +40,368 @@ import org.junit.jupiter.api.Test;
 @DisplayName("Tutorial 01 Solution: Effect Path Basics")
 public class Tutorial01_EffectPathBasics_Solution {
 
-  /** Helper for incomplete exercises that throws a clear exception. */
-  private static <T> T answerRequired() {
-    throw new RuntimeException("Answer required");
+  // The order service this journey works on, with one order that is new and one that has shipped.
+
+  private static final UUID PLACED = UUID.fromString("00000000-0000-0000-0000-000000000001");
+  private static final UUID SHIPPED = UUID.fromString("00000000-0000-0000-0000-000000000002");
+  private static final UUID UNKNOWN = UUID.fromString("00000000-0000-0000-0000-000000000009");
+
+  private final JpaOrders orders =
+      InMemoryJpaOrders.of(order(PLACED, OrderStatus.NEW), order(SHIPPED, OrderStatus.SHIPPED));
+
+  /** Takes every charge, and counts them. */
+  private final StubGateway gateway = StubGateway.accepting();
+
+  /** Ada's order for one lamp, at 40.00. */
+  private static Order order(UUID id, OrderStatus status) {
+    return new Order(
+        id,
+        new Customer("Ada", new EmailAddress("ada@example.com")),
+        List.of(new LineItem("LAMP", 1, new BigDecimal("40.00"))),
+        Instant.parse("2026-10-01T09:00:00Z"),
+        Currency.getInstance("GBP"),
+        status);
   }
 
-  // ─── Exercise 1 ────────────────────────────────────────────────────────────
+  /** A copy of the order, marked as paid. */
+  private static Order paid(Order order) {
+    return new Order(
+        order.id(),
+        order.customer(),
+        order.lines(),
+        order.placedAt(),
+        order.currency(),
+        OrderStatus.PAID);
+  }
+
+  /** The price of the order's lines, added up. */
+  private static BigDecimal total(Order order) {
+    return order.lines().stream()
+        .map(line -> line.price().multiply(BigDecimal.valueOf(line.quantity())))
+        .reduce(BigDecimal.ZERO, BigDecimal::add);
+  }
+
+  // ─── Exercise 1 ────────────────────────────────────────────────────────────────
 
   /**
-   * Why this is idiomatic: each factory expresses a single intent. {@code Path.just} = "we know the
-   * value"; {@code Path.nothing} = "no value, by design"; {@code Path.maybe} = "we have a nullable,
-   * do the right thing".
+   * Why this is idiomatic: each factory states what we know. {@code Path.just} says the value is
+   * there, {@code Path.nothing} says it is not, and {@code Path.maybe} leaves the question to the
+   * search.
    *
-   * <p>Alternative: {@code Path.maybe(value)} works for the present case too, since non-null inputs
-   * become Just. {@code Path.just} is preferred when we already know the value is non-null — it
-   * documents intent and avoids the runtime null check.
+   * <p>Alternative: {@code Path.maybe(lamp)} also gives a Just, since the order is not {@code
+   * null}. {@code Path.just} says more, and refuses a {@code null} at once instead of turning it
+   * into Nothing.
    *
-   * <p>Common wrong attempt: building a {@code Maybe} first and then wrapping with {@code
-   * Path.maybe(maybe)}. Works, but adds a layer that the dedicated factory removes.
+   * <p>Common wrong attempt: {@code Path.just(search)}. It compiles where the type is left out, and
+   * gives a path of an {@code Optional}, which is never Nothing.
    */
   @Test
   @DisplayName("Exercise 1: build MaybePath with just / nothing / maybe")
   void exercise1_creatingMaybePath() {
-    MaybePath<String> present = Path.just("hello");
-    assertThatMaybe(present.run()).isJust();
-    assertThat(present.getOrElse("default")).isEqualTo("hello");
+    Order lamp = order(PLACED, OrderStatus.NEW);
+    MaybePath<Order> present = Path.just(lamp);
 
-    MaybePath<String> absent = Path.nothing();
+    assertThatMaybe(present.run()).hasValue(lamp);
+    MaybePath<Order> absent = Path.nothing();
+
     assertThatMaybe(absent.run()).isNothing();
-    assertThat(absent.getOrElse("default")).isEqualTo("default");
 
-    String nullable = null;
-    MaybePath<String> fromNullable = Path.maybe(nullable);
-    assertThatMaybe(fromNullable.run()).isNothing();
+    Optional<Order> search = orders.findById(PLACED);
+    MaybePath<Order> found = Path.maybe(search);
 
-    MaybePath<String> fromNonNull = Path.maybe("world");
-    assertThatMaybe(fromNonNull.run()).isJust();
+    assertThatMaybe(found.run()).hasValue(lamp);
+
+    // Sanity: getOrElse leaves the path, and needs a value to fall back to.
+    assertThat(absent.getOrElse(lamp)).isEqualTo(lamp);
   }
 
-  // ─── Exercise 2 ────────────────────────────────────────────────────────────
+  // ─── Exercise 2 ────────────────────────────────────────────────────────────────
 
   /**
-   * Why this is idiomatic: {@code Path.right} / {@code Path.left} mirror {@code Either.right} /
-   * {@code Either.left} — same names, same shape, lifted into the Path API.
+   * Why this is idiomatic: {@code Path.right} and {@code Path.left} have the names {@code Either}
+   * gives its two sides, so the code reads the same before and after we lift it.
    *
-   * <p>Alternative: {@code Path.either(Either.right(42))} works but is roundabout when we are
-   * starting from a literal value.
+   * <p>Alternative: {@code Path.either(Either.right(lamp))} gives the same path. It earns its place
+   * only when the {@code Either} already exists.
    *
-   * <p>Common wrong attempt: type-witness syntax like {@code Path.<String, Integer>right(42)}
-   * everywhere. Inference usually does the right thing; only reach for explicit witnesses when the
-   * compiler complains.
+   * <p>Common wrong attempt: writing the types out on every call, as in {@code Path.<OrderError,
+   * Order>right(lamp)}. The declaration on the left already says them. They are needed at the head
+   * of a chain, where there is no declaration to read them from.
    */
   @Test
   @DisplayName("Exercise 2: build EitherPath with right / left / either")
   void exercise2_creatingEitherPath() {
-    EitherPath<String, Integer> success = Path.right(42);
-    assertThatEither(success.run()).isRight().hasRight(42);
+    Order lamp = order(PLACED, OrderStatus.NEW);
+    EitherPath<OrderError, Order> accepted = Path.right(lamp);
 
-    EitherPath<String, Integer> failure = Path.left("Invalid input");
-    assertThatEither(failure.run()).isLeft().hasLeft("Invalid input");
+    assertThatEither(accepted.run()).hasRight(lamp);
+    EitherPath<OrderError, Order> refused = Path.left(OrderError.notFound(UNKNOWN));
 
-    Either<String, Integer> either = Either.right(100);
-    EitherPath<String, Integer> fromEither = Path.either(either);
-    assertThatEither(fromEither.run()).hasRight(100);
+    assertThatEither(refused.run()).hasLeft(OrderError.notFound(UNKNOWN));
+
+    Either<GatewayDeclined, PaymentReceipt> answer = gateway.charge(lamp, total(lamp));
+    EitherPath<GatewayDeclined, PaymentReceipt> charged = Path.either(answer);
+
+    assertThatEither(charged.run())
+        .hasRightSatisfying(receipt -> assertThat(receipt.amount()).isEqualByComparingTo("40.00"));
   }
 
-  // ─── Exercise 3 ────────────────────────────────────────────────────────────
+  // ─── Exercise 3 ────────────────────────────────────────────────────────────────
 
   /**
-   * Why this is idiomatic: {@code Path.tryOf} captures the throw and the success in one type;
-   * {@code Path.io} defers the side effect, so we can build pipelines without running them.
+   * Why this is idiomatic: {@code Path.tryOf} keeps the exception as a value, and {@code Path.io}
+   * keeps the save as a description. Neither one makes the caller write a {@code try} or remember
+   * an order of calls.
    *
-   * <p>Alternative: pre-build a {@code Try} or {@code IO} and lift it. Same effect; the dedicated
-   * factory is one line shorter and reads better.
+   * <p>Alternative: {@code Path.tryPath(Try.attempt(...))} for a call that throws a checked
+   * exception, since {@code Path.tryOf} takes a {@code Supplier}, which may not throw one.
    *
-   * <p>Common wrong attempt: calling {@code Path.io(...).unsafeRun()} eagerly inside the pipeline.
-   * Defeats the purpose of IO — we lose the ability to compose, retry, or observe the effect before
-   * running it. Reach for {@code unsafeRun()} only at the boundary of the program.
+   * <p>Common wrong attempt: saving first and wrapping the result, as in {@code
+   * Path.ioPure(orders.save(nowPaid))}. The order is stored before anything asks for it, and the
+   * path has nothing left to defer.
    */
   @Test
   @DisplayName("Exercise 3: TryPath captures throw; IOPath defers a side effect")
   void exercise3_tryPathAndIOPath() {
-    TryPath<Integer> successTry = Path.tryOf(() -> Integer.parseInt("42"));
-    assertThatTry(successTry.run()).isSuccess();
-    assertThat(successTry.getOrElse(-1)).isEqualTo(42);
+    Function<String, TryPath<BigDecimal>> readPrice =
+        text -> Path.tryOf(() -> new BigDecimal(text));
 
-    TryPath<Integer> failureTry = Path.tryOf(() -> Integer.parseInt("not a number"));
-    assertThatTry(failureTry.run()).isFailure();
+    assertThatTry(readPrice.apply("40.00").run()).hasValue(new BigDecimal("40.00"));
+    assertThatTry(readPrice.apply("forty pounds").run())
+        .hasExceptionOfType(NumberFormatException.class);
 
-    var counter = new int[] {0};
-    IOPath<Integer> ioPath =
-        Path.io(
-            () -> {
-              counter[0]++;
-              return counter[0];
-            });
+    Order nowPaid = paid(order(PLACED, OrderStatus.NEW));
+    IOPath<Order> saving = Path.io(() -> orders.save(nowPaid));
 
-    assertThat(counter[0]).isEqualTo(0);
+    // Nothing has been saved yet: the stored order is still new.
+    assertThat(orders.findById(PLACED).orElseThrow().status()).isEqualTo(OrderStatus.NEW);
 
-    Integer result = ioPath.unsafeRun();
-    assertThat(counter[0]).isEqualTo(1);
-    assertThat(result).isEqualTo(1);
+    Order saved = saving.unsafeRun();
+
+    assertThat(saved).isEqualTo(nowPaid);
+    assertThat(orders.findById(PLACED).orElseThrow().status()).isEqualTo(OrderStatus.PAID);
   }
 
-  // ─── Exercise 4 ────────────────────────────────────────────────────────────
+  // ─── Exercise 4 ────────────────────────────────────────────────────────────────
 
   /**
-   * Why this is idiomatic: {@code map} is the Functor capability spelled into the Path API. Same
-   * shape as {@link java.util.Optional#map} or {@link java.util.stream.Stream#map} — transform the
-   * inside, leave the structure alone.
+   * Why this is idiomatic: {@code map} says that the step cannot fail, so a reader need not look
+   * inside it for a refusal.
    *
-   * <p>Alternative: {@code path.via(s -> Path.just(s.toUpperCase()))}. Works, but reaches for Monad
-   * when Functor would do.
+   * <p>Alternative: take the value out, change it, and wrap it again. That is {@code map} written
+   * by hand, with a place to forget the failed case.
    *
-   * <p>Common wrong attempt: passing a function that returns a Path to {@code .map}. The result is
-   * nested ({@code MaybePath<MaybePath<String>>}). The diagnostic exercise covers this.
+   * <p>Common wrong attempt: a {@code map} whose function checks a rule and throws. The path cannot
+   * see the exception coming, and its type no longer tells the truth. A step that can refuse
+   * belongs in {@code via}, in Exercise 5.
    */
   @Test
   @DisplayName("Exercise 4: map transforms success values; errors pass through")
   void exercise4_transformingWithMap() {
-    MaybePath<String> name = Path.just("alice");
-    MaybePath<String> upperName = name.map(String::toUpperCase);
-    assertThat(upperName.getOrElse("")).isEqualTo("ALICE");
+    Function<MaybePath<Order>, MaybePath<String>> customerName =
+        search -> search.map(order -> order.customer().name());
 
-    MaybePath<String> absent = Path.<String>nothing().map(String::toUpperCase);
-    assertThatMaybe(absent.run()).isNothing();
+    MaybePath<Order> found = Path.maybe(orders.findById(PLACED));
+    assertThatMaybe(customerName.apply(found).run()).hasValue("Ada");
 
-    EitherPath<String, Integer> success = Path.right(10);
-    EitherPath<String, Integer> doubled = success.map(n -> n * 2);
-    assertThatEither(doubled.run()).hasRight(20);
+    // Nothing stays Nothing.
+    MaybePath<Order> missing = Path.maybe(orders.findById(UNKNOWN));
+    assertThatMaybe(customerName.apply(missing).run()).isNothing();
+    Function<EitherPath<OrderError, Order>, EitherPath<OrderError, Order>> markPaid =
+        checked -> checked.map(order -> paid(order));
 
-    EitherPath<String, Integer> failure = Path.<String, Integer>left("error").map(n -> n * 2);
-    assertThatEither(failure.run()).hasLeft("error");
+    EitherPath<OrderError, Order> accepted = Path.right(order(PLACED, OrderStatus.NEW));
+    assertThatEither(markPaid.apply(accepted).run()).hasRight(order(PLACED, OrderStatus.PAID));
+
+    // An error stays as it was.
+    EitherPath<OrderError, Order> refused = Path.left(OrderError.notFound(UNKNOWN));
+    assertThatEither(markPaid.apply(refused).run()).hasLeft(OrderError.notFound(UNKNOWN));
   }
 
-  // ─── Exercise 5 ────────────────────────────────────────────────────────────
+  // ─── Exercise 5 ────────────────────────────────────────────────────────────────
 
   /**
-   * Why this is idiomatic: each step receives the previous result and decides what happens next.
-   * The chain reads top-to-bottom in the order data flows; failures short-circuit automatically.
+   * Why this is idiomatic: the chain names the three steps in the order they happen, and the error
+   * type covers all three.
    *
-   * <p>Alternative: {@code .flatMap(...)} (the same operation under a different name). {@code via}
-   * reads more naturally in Java, but the two are aliases.
+   * <p>Alternative: nested {@code if} statements with an early return for each refusal. The steps
+   * are the same, and the reader has to find them between the checks.
    *
-   * <p>Common wrong attempt: assigning intermediate results to mutable locals and then using {@code
-   * if (intermediate.isLeft())} to bail out manually. Works; reintroduces every problem the
-   * abstraction was designed to remove.
+   * <p>Common wrong attempt: charging before the rule. {@code find.apply(id).via(charge)} compiles,
+   * and takes money for an order that has shipped.
    */
   @Test
-  @DisplayName("Exercise 5: via chains parse → validate → divide and short-circuits on failure")
+  @DisplayName("Exercise 5: via chains find → check → charge and short-circuits on failure")
   void exercise5_chainingWithVia() {
-    Function<String, EitherPath<String, Integer>> parseNumber =
-        s -> {
-          try {
-            return Path.right(Integer.parseInt(s));
-          } catch (NumberFormatException e) {
-            return Path.left("Not a number: " + s);
-          }
-        };
+    Function<UUID, EitherPath<OrderError, Order>> find =
+        id -> Path.maybe(orders.findById(id)).toEitherPath(OrderError.notFound(id));
 
-    Function<Integer, EitherPath<String, Integer>> validatePositive =
-        n -> n > 0 ? Path.right(n) : Path.left("Must be positive");
+    Function<Order, EitherPath<OrderError, Order>> requireNotShipped =
+        order ->
+            order.status() == OrderStatus.SHIPPED
+                ? Path.left(OrderError.alreadyShipped(order.id()))
+                : Path.right(order);
 
-    Function<Integer, EitherPath<String, Double>> divideHundredBy =
-        n -> n != 0 ? Path.right(100.0 / n) : Path.left("Division by zero");
+    Function<Order, EitherPath<OrderError, PaymentReceipt>> charge =
+        order ->
+            Path.either(gateway.charge(order, total(order)))
+                .mapError(declined -> CheckoutError.paymentDeclined(order.id(), declined.code()));
+    Function<UUID, EitherPath<OrderError, PaymentReceipt>> pay =
+        id -> find.apply(id).via(requireNotShipped).via(charge);
 
-    EitherPath<String, String> input = Path.right("25");
+    assertThatEither(pay.apply(PLACED).run())
+        .hasRightSatisfying(receipt -> assertThat(receipt.orderId()).isEqualTo(PLACED));
+    assertThat(gateway.charges()).isEqualTo(1);
 
-    EitherPath<String, Double> result =
-        input.via(parseNumber).via(validatePositive).via(divideHundredBy);
-
-    assertThatEither(result.run()).isRight().hasRight(4.0);
-
-    EitherPath<String, String> invalidInput = Path.right("not-a-number");
-    EitherPath<String, Double> failedResult =
-        invalidInput.via(parseNumber).via(validatePositive).via(divideHundredBy);
-
-    assertThatEither(failedResult.run()).isLeft().hasLeft("Not a number: not-a-number");
+    // An order that has shipped stops at the rule, and the gateway is not asked again.
+    assertThatEither(pay.apply(SHIPPED).run()).hasLeft(OrderError.alreadyShipped(SHIPPED));
+    assertThat(gateway.charges()).isEqualTo(1);
   }
 
-  // ─── Exercise 6 ────────────────────────────────────────────────────────────
+  // ─── Exercise 6 ────────────────────────────────────────────────────────────────
 
   /**
-   * Why this is idiomatic: each operation has a single responsibility. {@code recover} swaps the
-   * error for a value; {@code recoverWith} swaps for a new computation; {@code orElse} keeps the
-   * error around but replaces the value; {@code mapError} adapts the error type without recovering.
+   * Why this is idiomatic: each call says how much of the failure it uses. {@code recover} ends it
+   * with a value, {@code recoverWith} reads it to choose the next path, {@code orElse} ignores it,
+   * and {@code mapError} translates it.
    *
-   * <p>Alternative: {@code path.recoverWith(err -> Path.right(default))} can stand in for {@code
-   * recover}; lighter weight when the recovery returns a constant, heavier when it does not.
+   * <p>Alternative: {@code recoverWith(down -> storedQuote)} does what {@code orElse} does here.
+   * {@code orElse} tells the reader that the reason made no difference.
    *
-   * <p>Common wrong attempt: using {@code recover} to translate errors. {@code recover} produces a
-   * success; if we want to keep the error path, reach for {@code mapError} instead.
+   * <p>Common wrong attempt: {@code recover} on the payment. A charge that was refused has no value
+   * to stand in for it, so its error is translated with {@code mapError} and still ends the chain.
    */
   @Test
   @DisplayName("Exercise 6: recover / recoverWith / orElse / mapError")
   void exercise6_errorRecovery() {
-    EitherPath<String, Integer> failure = Path.left("Not found");
+    record Unreachable(String courier) {}
 
-    EitherPath<String, Integer> recovered = failure.recover(err -> -1);
-    assertThatEither(recovered.run()).isRight().hasRight(-1);
+    BigDecimal standardDelivery = new BigDecimal("4.99");
+    EitherPath<Unreachable, BigDecimal> quote = Path.left(new Unreachable("ByHand"));
+    EitherPath<Unreachable, BigDecimal> standard = quote.recover(down -> standardDelivery);
 
-    EitherPath<String, Integer> recoveredWith = failure.recoverWith(err -> Path.right(0));
-    assertThatEither(recoveredWith.run()).hasRight(0);
+    assertThatEither(standard.run()).hasRight(new BigDecimal("4.99"));
 
-    EitherPath<String, Integer> primary = Path.left("Primary failed");
-    EitherPath<String, Integer> fallback = Path.right(42);
+    Function<Unreachable, EitherPath<Unreachable, BigDecimal>> askAnother =
+        down ->
+            down.courier().equals("ByHand") ? Path.right(new BigDecimal("4.25")) : Path.left(down);
+    EitherPath<Unreachable, BigDecimal> another = quote.recoverWith(askAnother);
 
-    EitherPath<String, Integer> withFallback = primary.orElse(() -> fallback);
-    assertThatEither(withFallback.run()).hasRight(42);
+    assertThatEither(another.run()).hasRight(new BigDecimal("4.25"));
 
-    EitherPath<String, Integer> stringError = Path.left("error");
-    EitherPath<Integer, Integer> intError = stringError.mapError(String::length);
-    assertThatEither(intError.run()).hasLeft(5);
+    EitherPath<Unreachable, BigDecimal> storedQuote = Path.right(new BigDecimal("3.50"));
+    EitherPath<Unreachable, BigDecimal> stored = quote.orElse(() -> storedQuote);
+
+    assertThatEither(stored.run()).hasRight(new BigDecimal("3.50"));
+
+    EitherPath<GatewayDeclined, PaymentReceipt> declined =
+        Path.left(new GatewayDeclined("insufficient_funds"));
+    EitherPath<OrderError, PaymentReceipt> refused =
+        declined.mapError(refusal -> CheckoutError.paymentDeclined(PLACED, refusal.code()));
+
+    assertThatEither(refused.run())
+        .hasLeft(CheckoutError.paymentDeclined(PLACED, "insufficient_funds"));
   }
 
-  // ─── Exercise 7 ────────────────────────────────────────────────────────────
+  // ─── Exercise 7 ────────────────────────────────────────────────────────────────
 
   /**
-   * Why this is idiomatic: {@code zipWith} signals that the inputs do not depend on each other.
-   * That is information the type system can use (e.g. to run the inputs concurrently in a future
-   * version); using {@code via} would obscure it.
+   * Why this is idiomatic: {@code zipWith} says that the two values are independent. A reader of a
+   * {@code via} would look for the dependence.
    *
-   * <p>Alternative: nested {@code via} calls. Same answer for {@link MaybePath}; misleading name
-   * for inputs that do not depend on each other.
+   * <p>Alternative: {@code name.via(n -> email.map(e -> new Customer(n, e)))}. The result is the
+   * same, with one lambda inside another.
    *
-   * <p>Common wrong attempt: trying to use {@code zipWith} when inputs are dependent. If we need
-   * the second input to be a function of the first, that is what {@code via} is for.
+   * <p>Common wrong attempt: expecting both errors when both paths have failed. {@code zipWith} on
+   * an {@code EitherPath} keeps the first. Tutorial 02 begins with {@code ValidationPath}, which
+   * keeps them all.
    */
   @Test
   @DisplayName("Exercise 7: zipWith combines independent paths")
   void exercise7_combiningPaths() {
-    record User(String name, int age) {}
+    BiFunction<MaybePath<String>, MaybePath<EmailAddress>, MaybePath<Customer>> customer =
+        (name, email) -> name.zipWith(email, Customer::new);
 
-    MaybePath<String> namePath = Path.just("Alice");
-    MaybePath<Integer> agePath = Path.just(30);
+    MaybePath<EmailAddress> address = Path.just(new EmailAddress("ada@example.com"));
+    assertThatMaybe(customer.apply(Path.just("Ada"), address).run())
+        .hasValue(new Customer("Ada", new EmailAddress("ada@example.com")));
 
-    MaybePath<User> userPath = namePath.zipWith(agePath, User::new);
+    // With a name or an address missing, there is no customer.
+    assertThatMaybe(customer.apply(Path.nothing(), address).run()).isNothing();
+    assertThatMaybe(customer.apply(Path.just("Ada"), Path.nothing()).run()).isNothing();
 
-    User user = userPath.getOrElse(new User("unknown", 0));
-    assertThat(user.name()).isEqualTo("Alice");
-    assertThat(user.age()).isEqualTo(30);
+    EitherPath<OrderError, BigDecimal> lamp = Path.right(new BigDecimal("40.00"));
+    EitherPath<OrderError, BigDecimal> desk = Path.right(new BigDecimal("120.00"));
+    EitherPath<OrderError, BigDecimal> both = lamp.zipWith(desk, BigDecimal::add);
 
-    MaybePath<String> absentName = Path.nothing();
-    MaybePath<User> partialUser = absentName.zipWith(agePath, User::new);
-    assertThatMaybe(partialUser.run()).isNothing();
-
-    EitherPath<String, String> firstName = Path.right("Alice");
-    EitherPath<String, String> lastName = Path.right("Smith");
-
-    EitherPath<String, String> fullName = firstName.zipWith(lastName, (f, l) -> f + " " + l);
-    assertThatEither(fullName.run()).hasRight("Alice Smith");
+    assertThatEither(both.run()).hasRight(new BigDecimal("160.00"));
   }
 
-  // ─── Exercise 8 ────────────────────────────────────────────────────────────
+  // ─── Exercise 8 ────────────────────────────────────────────────────────────────
 
   /**
-   * Why this is idiomatic: the workflow reads as a sequence of business steps — find, validate,
-   * extract, transform — without a single try/catch or null check. Errors short-circuit; we choose
-   * where to recover.
+   * Why this is idiomatic: the method is one expression, and its type names every reason it can
+   * refuse. No step after a refusal runs, so an order that has shipped is not saved.
    *
-   * <p>Alternative: split the chain across local variables when each step is heavy. Same chain,
-   * easier to debug.
+   * <p>Alternative: {@code find.apply(id)}, with the {@code find} of Exercise 5, in place of the
+   * first two lines. It is worth it once several methods share the search.
    *
-   * <p>Common wrong attempt: forgetting that {@code recover} can be applied at any point in the
-   * chain. We do not have to recover at the end; recovering earlier gives the rest of the chain a
-   * value to work with.
+   * <p>Common wrong attempt: {@code .via(orders::save)}. The repository gives back an {@code Order}
+   * and not a path, so the step is a {@code map}, and the compiler says so.
    */
   @Test
-  @DisplayName("Exercise 8: realistic find → validate → extract → transform workflow")
+  @DisplayName("Exercise 8: a whole service method, find → check → change → save")
   void exercise8_realWorldWorkflow() {
-    record User(String id, String name, String email) {}
+    Function<Order, EitherPath<OrderError, Order>> requireNotShipped =
+        order ->
+            order.status() == OrderStatus.SHIPPED
+                ? Path.left(OrderError.alreadyShipped(order.id()))
+                : Path.right(order);
+    Function<UUID, EitherPath<OrderError, Order>> markPaid =
+        id ->
+            Path.maybe(orders.findById(id))
+                .toEitherPath(OrderError.notFound(id))
+                .via(requireNotShipped)
+                .map(order -> paid(order))
+                .map(orders::save);
 
-    Function<String, EitherPath<String, User>> findUser =
-        id -> {
-          if (id.equals("u1")) {
-            return Path.right(new User("u1", "Alice", "alice@example.com"));
-          } else if (id.equals("u2")) {
-            return Path.right(new User("u2", "Bob", ""));
-          }
-          return Path.left("User not found: " + id);
-        };
+    assertThatEither(markPaid.apply(PLACED).run()).hasRight(order(PLACED, OrderStatus.PAID));
+    assertThat(orders.findById(PLACED).orElseThrow().status()).isEqualTo(OrderStatus.PAID);
 
-    Function<User, EitherPath<String, User>> validateEmail =
-        user ->
-            user.email().isEmpty()
-                ? Path.left("Email required for user: " + user.name())
-                : Path.right(user);
+    assertThatEither(markPaid.apply(UNKNOWN).run()).hasLeft(OrderError.notFound(UNKNOWN));
 
-    EitherPath<String, String> workflow =
-        Path.<String, String>right("u1")
-            .via(findUser)
-            .via(validateEmail)
-            .map(User::email)
-            .map(String::toUpperCase);
-
-    String result = workflow.run().fold(e -> "Error: " + e, email -> email);
-    assertThat(result).isEqualTo("ALICE@EXAMPLE.COM");
-
-    EitherPath<String, String> invalidWorkflow =
-        Path.<String, String>right("u2").via(findUser).via(validateEmail).map(User::email);
-    assertThatEither(invalidWorkflow.run())
-        .isLeft()
-        .hasLeftSatisfying(error -> assertThat(error).contains("Email required"));
-
-    EitherPath<String, String> recoveredWorkflow =
-        Path.<String, String>right("u999")
-            .via(findUser)
-            .recover(err -> new User("default", "Guest", "guest@example.com"))
-            .map(User::email);
-    assertThatEither(recoveredWorkflow.run()).hasRight("guest@example.com");
+    assertThatEither(markPaid.apply(SHIPPED).run()).hasLeft(OrderError.alreadyShipped(SHIPPED));
+    assertThat(orders.findById(SHIPPED).orElseThrow().status()).isEqualTo(OrderStatus.SHIPPED);
   }
 
-  // ─── Diagnostic ────────────────────────────────────────────────────────────
+  // ─── Diagnostic ────────────────────────────────────────────────────────────────
 
   /**
-   * Why this is idiomatic: the function returns a Path, so {@code via} is the right call — it
-   * flattens the chain and produces a single {@code EitherPath<String, Integer>}.
+   * Why this is idiomatic: the step can refuse the order, so it returns a path, and {@code via}
+   * puts its answer on the track.
    *
-   * <p>Alternative: {@code input.flatMap(parseNumber)} — exactly the same operation under the
-   * Java-style alias.
+   * <p>Alternative: none worth having. Taking the inner path out of a nested one by hand is what
+   * {@code via} does.
    *
-   * <p>Common wrong attempt: {@code input.map(parseNumber)}. Returns {@code EitherPath<String,
-   * EitherPath<String, Integer>>}: still a valid type, no compile error, every downstream {@code
-   * .map} now operates on the wrong shape. Watch for this in code review.
+   * <p>Common wrong attempt: leaving the {@code map} and testing {@code isRight()} on the result.
+   * It passes for every order, the ones that have shipped among them.
    */
   @Test
   @DisplayName("Diagnostic: via for Path-returning functions, map for plain ones")
   void diagnostic_viaVsMap() {
-    Function<String, EitherPath<String, Integer>> parseNumber =
-        s -> {
-          try {
-            return Path.right(Integer.parseInt(s));
-          } catch (NumberFormatException e) {
-            return Path.left("Not a number: " + s);
-          }
-        };
+    Function<Order, EitherPath<OrderError, Order>> requireNotShipped =
+        order ->
+            order.status() == OrderStatus.SHIPPED
+                ? Path.left(OrderError.alreadyShipped(order.id()))
+                : Path.right(order);
 
-    EitherPath<String, String> input = Path.right("42");
+    EitherPath<OrderError, Order> search = Path.right(order(SHIPPED, OrderStatus.SHIPPED));
 
-    EitherPath<String, Integer> flattened = input.via(parseNumber);
+    // Wrong: the outer path is a success, though the rule refused the order.
+    EitherPath<OrderError, EitherPath<OrderError, Order>> nested = search.map(requireNotShipped);
+    assertThatEither(nested.run()).isRight();
+    EitherPath<OrderError, Order> checked = search.via(requireNotShipped);
 
-    assertThatEither(flattened.run()).isRight().hasRight(42);
+    assertThatEither(checked.run()).hasLeft(OrderError.alreadyShipped(SHIPPED));
   }
 }

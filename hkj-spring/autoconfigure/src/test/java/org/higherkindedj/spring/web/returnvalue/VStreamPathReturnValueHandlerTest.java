@@ -44,6 +44,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.core.MethodParameter;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.codec.ServerSentEvent;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.web.bind.annotation.ResponseStatus;
@@ -282,6 +283,88 @@ class VStreamPathReturnValueHandlerTest {
       assertThat(mockResponse.getContentAsString()).startsWith("data: {\"count\":1}\n\n");
       assertThat(mockResponse.getContentAsString().lines().filter(line -> !line.isEmpty()))
           .allMatch(line -> line.startsWith("data: ") || line.startsWith("event: "));
+    }
+  }
+
+  @Nested
+  @DisplayName("Elements that are a ServerSentEvent")
+  class ServerSentEventTests {
+
+    @Test
+    @DisplayName("A ServerSentEvent is written with its own fields, and its data as JSON")
+    void writesTheEventsOwnFields() throws Exception {
+      VStreamPath<ServerSentEvent<Map<String, Integer>>> path =
+          Path.vstreamOf(
+              ServerSentEvent.builder(Map.of("count", 1))
+                  .id("7")
+                  .event("changed")
+                  .retry(Duration.ofSeconds(2))
+                  .comment("first")
+                  .build(),
+              ServerSentEvent.builder(Map.of("count", 2)).build());
+
+      assertThat(streamed(path))
+          .startsWith(
+              """
+              id:7
+              event:changed
+              retry:2000
+              :first
+              data: {"count":1}
+
+              data: {"count":2}
+
+              """);
+      verify(metricsService, timeout(2000)).recordVStreamElements(2);
+    }
+
+    @Test
+    @DisplayName("A ServerSentEvent with no data is written without a data: line")
+    void writesAnEventWithNoData() throws Exception {
+      VStreamPath<ServerSentEvent<Integer>> path =
+          Path.vstreamOf(ServerSentEvent.<Integer>builder().comment("still here").build());
+
+      assertThat(streamed(path)).startsWith(":still here\n\nevent: complete\n");
+    }
+
+    @Test
+    @DisplayName(
+        "A ServerSentEvent's text is JSON too, so a line break in it does not split the data")
+    void writesTextAsJson() throws Exception {
+      VStreamPath<ServerSentEvent<String>> path =
+          Path.vstreamOf(ServerSentEvent.builder("one\ntwo").build());
+
+      assertThat(streamed(path)).startsWith("data: \"one\\ntwo\"\n\nevent: complete\n");
+    }
+
+    @Test
+    @DisplayName("A ServerSentEvent whose data cannot be written leaves nothing of itself")
+    void unwritableDataLeavesNoHalfWrittenEvent() throws Exception {
+      Object unwritable =
+          new Object() {
+            @SuppressWarnings("unused")
+            public String getName() {
+              throw new IllegalStateException("no name");
+            }
+          };
+      VStreamPath<ServerSentEvent<Object>> path =
+          Path.vstreamOf(
+              ServerSentEvent.<Object>builder(1).build(),
+              ServerSentEvent.builder(unwritable).id("7").event("changed").build());
+
+      assertThat(streamed(path))
+          .startsWith("data: 1\n\nevent: error\n")
+          .contains("Failed to serialise stream element");
+    }
+
+    /** What the handler wrote, once the stream has ended. */
+    private String streamed(VStreamPath<?> path) throws Exception {
+      handler.handleReturnValue(path, returnType, mavContainer, webRequest);
+      await()
+          .atMost(Duration.ofSeconds(2))
+          .pollInterval(Duration.ofMillis(10))
+          .until(() -> WebAsyncUtils.getAsyncManager(webRequest).hasConcurrentResult());
+      return mockResponse.getContentAsString();
     }
   }
 

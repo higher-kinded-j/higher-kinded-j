@@ -178,7 +178,8 @@ table gives it, when it is next rewritten.
 | notify | the customer is told, and a failed notice does not fail the order | Capstone: Placing an Order (`capstone.md`), which also runs all six in one method |
 
 The roles those steps call live in `org.higherkindedj.example.book.effect`, the parent of the page
-packages, so every page shares them:
+packages, so every page shares them. The Effect API journey's exercises, in `tutorial/effect`, call
+them too, so a change to a role changes the exercises and their solutions:
 
 - `JpaOrders`, with `InMemoryJpaOrders`: a repository shaped like Spring Data's, whose search gives
   an `Optional` and whose save refuses nothing. Foundations' `OrderRepository` fills the same role

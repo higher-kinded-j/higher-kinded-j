@@ -8,6 +8,11 @@ import org.higherkindedj.hkt.Unit;
 import org.higherkindedj.hkt.either.Either;
 import org.higherkindedj.hkt.maybe.Maybe;
 import org.higherkindedj.hkt.trymonad.Try;
+import org.jspecify.annotations.Nullable;
+import org.springframework.http.HttpStatusCode;
+import tools.jackson.databind.BeanProperty;
+import tools.jackson.databind.DeserializationContext;
+import tools.jackson.databind.InjectableValues;
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -20,7 +25,12 @@ import tools.jackson.databind.json.JsonMapper;
  * works). A concrete {@code errorType} binds directly; a sealed-interface error type needs Jackson
  * polymorphic type information ({@code @JsonTypeInfo}/{@code @JsonSubTypes}) on the hierarchy so
  * Jackson can pick the subtype. Anything that cannot be bound raises {@link
- * ResponseErrorDecodeException}.
+ * ResponseErrorDecodeException}, which {@link #onUndecodable} can turn into a typed error.
+ *
+ * <p>The response's status code is offered to the binding as an injectable value, under the id
+ * {@link ClientErrorResponse#STATUS}, beside any the mapper has of its own. A record that asks for
+ * it with {@code @JacksonInject} is given it, as a number or as an {@code HttpStatusCode}, and any
+ * other binds from the body alone.
  *
  * <p>A {@link Unit} error type carries nothing to decode, so the body is not parsed: every error
  * response decodes to {@code Unit.INSTANCE}, whatever its body, just as a {@code Unit} success
@@ -84,7 +94,7 @@ public final class JsonResponseErrorDecoder<E> implements ResponseErrorDecoder<E
     // exception; a null binding (a JSON `null` error node) reads as Nothing and is its own Left.
     // fold() then either returns the typed error or raises the decode failure, honouring the
     // non-null decode contract.
-    return Try.of(() -> Maybe.fromNullable(bind(body)))
+    return Try.of(() -> Maybe.fromNullable(bind(body, response.statusValue())))
         .toEither(failure -> new ResponseErrorDecodeException(response, failure))
         .flatMap(
             decoded ->
@@ -100,9 +110,50 @@ public final class JsonResponseErrorDecoder<E> implements ResponseErrorDecoder<E
   }
 
   /** Binds the {@code error} node of the envelope (or the whole body) to {@code errorType}. */
-  private E bind(String body) {
+  private @Nullable E bind(String body, int status) {
     JsonNode root = mapper.readTree(body);
     JsonNode target = Optional.ofNullable(root.get("error")).orElse(root);
-    return mapper.treeToValue(target, errorType);
+    return mapper
+        .readerFor(errorType)
+        .with(new StatusBeside(mapper.getInjectableValues(), status))
+        .readValue(target);
+  }
+
+  /**
+   * The response's status under {@link ClientErrorResponse#STATUS}, beside the mapper's own
+   * injectable values, which a reader given a set of its own would otherwise lose. A property typed
+   * {@link HttpStatusCode}, or {@code HttpStatus}, is given the status as one, and any other as an
+   * {@code Integer}.
+   */
+  static final class StatusBeside extends InjectableValues {
+
+    private final InjectableValues own;
+    private final int status;
+
+    StatusBeside(@Nullable InjectableValues own, int status) {
+      this.own = own == null ? InjectableValues.empty() : own;
+      this.status = status;
+    }
+
+    @Override
+    public InjectableValues snapshot() {
+      return this;
+    }
+
+    @Override
+    public @Nullable Object findInjectableValue(
+        DeserializationContext context,
+        Object valueId,
+        BeanProperty property,
+        @Nullable Object bean,
+        @Nullable Boolean optional,
+        @Nullable Boolean useInput) {
+      if (!ClientErrorResponse.STATUS.equals(valueId)) {
+        return own.findInjectableValue(context, valueId, property, bean, optional, useInput);
+      }
+      return HttpStatusCode.class.isAssignableFrom(property.getType().getRawClass())
+          ? HttpStatusCode.valueOf(status)
+          : status;
+    }
   }
 }
