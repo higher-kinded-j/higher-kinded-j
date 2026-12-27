@@ -503,7 +503,8 @@ class DiscardedEffectCheckerTest {
           "take(() -> byName.put(\"a\", mk()));"
         })
     void stored_notFlagged(String statement) {
-      // Map.put returns the map's own V, the value it replaced: the task it was given is kept
+      // Each returns its class's own type variable, the value it replaced: what it was given is
+      // kept
       assertThat(storing(statement)).succeeded();
     }
 
@@ -514,6 +515,28 @@ class DiscardedEffectCheckerTest {
       Compilation c = storing(statement);
       assertThat(c).failed();
       assertThat(c).hadErrorContaining("This VTask is built but never used");
+    }
+
+    @Test
+    @DisplayName("a local class handing back its enclosing method's type variable is a guard")
+    void localClassGuard_notFlagged() {
+      // The type variable is neither the class's nor the guard's own, and the argument is a name
+      Compilation c =
+          compile(
+              src(
+                  "test.LocalGuard",
+                  """
+                  package test;
+                  import org.higherkindedj.hkt.vtask.VTask;
+                  public class LocalGuard {
+                      <T extends VTask<Integer>> void outer(T task) {
+                          class Guard { T checked(T given) { return given; } }
+                          new Guard().checked(task);
+                      }
+                  }
+                  """));
+
+      assertThat(c).succeeded();
     }
   }
 
