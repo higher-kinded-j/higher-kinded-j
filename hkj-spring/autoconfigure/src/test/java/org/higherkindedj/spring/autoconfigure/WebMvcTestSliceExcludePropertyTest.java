@@ -32,7 +32,7 @@ class WebMvcTestSliceExcludePropertyTest {
   @Test
   @DisplayName("spring.autoconfigure.exclude drops the return-value handlers, not the properties")
   void propertyExcludeDropsWebMvcOnly() {
-    assertThat(context.containsBean("hkjWebMvcRegistrations")).isFalse();
+    assertThat(context.containsBean("hkjReturnValueHandlers")).isFalse();
     assertThat(context.getBeanNamesForType(HkjProperties.class)).isNotEmpty();
   }
 }
