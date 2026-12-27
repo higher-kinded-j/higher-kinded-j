@@ -158,20 +158,25 @@ public class HkjWebMvcAutoConfiguration {
 
   /**
    * Fails the context at startup when a status or the error view under {@code hkj.web} is not
-   * usable. Creating the adapter makes the same checks, but under lazy initialisation that waits
-   * for the first request. Spring Boot never makes a {@link SmartInitializingSingleton} lazy.
+   * usable, or there is no {@link JsonMapper} for the handlers to write with. Creating the adapter
+   * makes the same checks, but under lazy initialisation that waits for the first request. Spring
+   * Boot never makes a {@link SmartInitializingSingleton} lazy.
    *
    * @param properties the HKJ configuration properties
    * @param strategies the strategy that maps an error value to an HTTP status code
+   * @param jsonMappers the Jackson 3.x JsonMapper for JSON serialisation
    * @return the check
    */
   @Bean
   SmartInitializingSingleton hkjWebSettingsCheck(
-      HkjProperties properties, ObjectProvider<ErrorStatusCodeStrategy> strategies) {
+      HkjProperties properties,
+      ObjectProvider<ErrorStatusCodeStrategy> strategies,
+      ObjectProvider<JsonMapper> jsonMappers) {
     return () -> {
       requireUsableSettings(properties.getWeb());
       // The default strategy checks its mapping table when it is created
       strategies.getObject();
+      jsonMappers.getObject();
     };
   }
 

@@ -27,6 +27,7 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.springframework.beans.factory.NoSuchBeanDefinitionException;
 import org.springframework.beans.factory.config.BeanPostProcessor;
 import org.springframework.boot.LazyInitializationBeanFactoryPostProcessor;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
@@ -844,6 +845,30 @@ class HkjWebMvcAutoConfigurationTest {
                       new LazyInitializationBeanFactoryPostProcessor()))
           .withPropertyValues(key + "=" + value)
           .run(context -> assertThat(context).getFailure().hasStackTraceContaining(key + " is "));
+    }
+
+    @Test
+    @DisplayName("fails the context at startup under lazy initialisation with no JsonMapper")
+    void failsAtStartUpWhenLazyWithNoJsonMapper() {
+      // Without Bean Validation, whose bridge would ask for the JsonMapper at startup itself
+      new WebApplicationContextRunner()
+          .withConfiguration(
+              AutoConfigurations.of(
+                  DispatcherServletAutoConfiguration.class,
+                  WebMvcAutoConfiguration.class,
+                  HkjAutoConfiguration.class,
+                  HkjWebMvcAutoConfiguration.class))
+          .withClassLoader(new FilteredClassLoader(ConstraintViolationException.class))
+          .withInitializer(
+              context ->
+                  context.addBeanFactoryPostProcessor(
+                      new LazyInitializationBeanFactoryPostProcessor()))
+          .run(
+              context ->
+                  assertThat(context)
+                      .getFailure()
+                      .isInstanceOf(NoSuchBeanDefinitionException.class)
+                      .hasMessageContaining(JsonMapper.class.getName()));
     }
 
     @Test
