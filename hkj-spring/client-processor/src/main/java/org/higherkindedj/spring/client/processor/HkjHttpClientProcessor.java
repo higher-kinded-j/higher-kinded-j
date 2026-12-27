@@ -215,6 +215,7 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
   /**
    * The types whose {@code @OnUndecodable} methods {@link CompanionAnnotationProcessor} has
    * reported where they are declared, by name: a client that declares one says nothing more of it.
+   * A client first met in a later round is never read, since that report ends the rounds.
    */
   private final Set<String> reportedWhereDeclared = new HashSet<>();
 

@@ -11,11 +11,19 @@ import com.google.testing.compile.JavaFileObjects;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.io.Writer;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Stream;
+import javax.annotation.processing.AbstractProcessor;
+import javax.annotation.processing.RoundEnvironment;
+import javax.annotation.processing.SupportedAnnotationTypes;
+import javax.lang.model.SourceVersion;
+import javax.lang.model.element.TypeElement;
 import javax.tools.Diagnostic;
 import javax.tools.JavaFileObject;
 import javax.tools.StandardLocation;
@@ -134,6 +142,32 @@ class HkjHttpClientProcessorUndecodableTest {
                 .map(File::new),
             Stream.of(dir.toFile()))
         .toList();
+  }
+
+  /** Writes {@link #CLIENT} in the first round, so that it is first met in the second. */
+  @SupportedAnnotationTypes("*")
+  private static final class WritesTheClient extends AbstractProcessor {
+
+    private boolean written;
+
+    @Override
+    public SourceVersion getSupportedSourceVersion() {
+      return SourceVersion.latestSupported();
+    }
+
+    @Override
+    public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
+      if (!written) {
+        written = true;
+        try (Writer writer =
+            processingEnv.getFiler().createSourceFile("com.example.UserApi").openWriter()) {
+          writer.write(CLIENT.getCharContent(true).toString());
+        } catch (IOException e) {
+          throw new UncheckedIOException(e);
+        }
+      }
+      return false;
+    }
   }
 
   private static List<String> errors(Compilation compilation) {
@@ -478,6 +512,30 @@ class HkjHttpClientProcessorUndecodableTest {
           .hadErrorContaining(message)
           .inFile(CLIENT)
           .onLineContaining("getUser");
+    }
+
+    /**
+     * The companion's error ends the rounds, so a client first met after it is never read, and has
+     * nothing to say twice.
+     */
+    @Test
+    @DisplayName("once, where another processor writes the client a round after the error type")
+    void onceForAClientWrittenLater() {
+      JavaFileObject error =
+          appError(MARKED + "static AppError unread() { return new Unread(0); }");
+
+      Compilation compilation =
+          javac()
+              .withProcessors(
+                  new HkjHttpClientProcessor(),
+                  new CompanionAnnotationProcessor(),
+                  new WritesTheClient())
+              .compile(USER_DTO, error);
+
+      String message =
+          shape("take one ClientErrorResponse, alone or before a ResponseErrorDecodeException");
+      assertThat(errors(compilation)).containsExactly(message);
+      assertThat(compilation).hadErrorContaining(message).inFile(error).onLineContaining("unread");
     }
 
     @Test
