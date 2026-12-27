@@ -24,7 +24,7 @@ If we have already shipped something with the library, the **[One Line, Six Laye
        Effect API Journey               our usual entry point
    ┌───────────────────────────────────────────┐
    │  Path / EitherPath / MaybePath / TryPath  │   the API most code uses
-   │  ForPath, recover, contexts               │
+   │  ForPath, ValidationPath, VTaskPath       │
    └───────────────────────────────────────────┘
                          ▲
                          │  rests on
@@ -56,7 +56,7 @@ We can take the journeys bottom-up (Foundations → Effect API → applications)
 - **Interactive Tutorials**: How the exercise pattern works, what to expect from a red test, and how to use the solutions.
 - **Core Types Journeys**: Three journeys building from `Kind<F, A>` through `MonadError` to advanced patterns like Coyoneda and Free Applicative.
 - **Effect API Journey**: The recommended user-facing API for working with functional effects in Java.
-- **Monad Transformers Journey**: When the Path API isn't enough: async with absence, stacking, and MTL capabilities.
+- **Monad Transformers Journey**: When the Path API isn't enough: async with absence, stacking, MTL capabilities, and Effect Contexts.
 - **Concurrency Journeys**: Two journeys on virtual threads and structured concurrency with `VTask`, `Scope`, and `Resource`.
 - **Context Journey**: `ScopedValue`-backed contexts for request, security and trace data, without `ThreadLocal`.
 - **Effect Handlers Journey**: Effects as algebras, programs as values, and one program run through several interpreters.
@@ -76,8 +76,8 @@ We can take the journeys bottom-up (Foundations → Effect API → applications)
 | **[Core: Foundations](coretypes/foundations_journey.md)** | HKT simulation, Functor, Applicative, Monad | 37 |
 | **[Core: Error Handling](coretypes/error_handling_journey.md)** | MonadError, concrete types, real-world patterns | 26 |
 | **[Core: Advanced](coretypes/advanced_journey.md)** | Natural Transformations, Coyoneda, Free Applicative | 26 |
-| **[Effect API](effect/effect_journey.md)** | Effect paths, ForPath, Effect Contexts | 17 |
-| **[Monad Transformers](transformers/transformers_journey.md)** | When Path isn't enough, async + absence, stacking, MTL | 29 |
+| **[Effect API](effect/effect_journey.md)** | Paths on an order service, ForPath, calls that block | 17 |
+| **[Monad Transformers](transformers/transformers_journey.md)** | When Path isn't enough, async + absence, stacking, MTL, Effect Contexts | 33 |
 | **[Concurrency: VTask](concurrency/vtask_journey.md)** | Virtual threads, Par combinators, VTaskPath, VTaskContext | 28 |
 | **[Concurrency: Scope & Resource](concurrency/scope_resource_journey.md)** | Structured concurrency, resource bracket, cleanup | 20 |
 | **[Context](context/ch_intro.md)** | `ScopedValue` contexts for requests, security and tracing | 59 |
