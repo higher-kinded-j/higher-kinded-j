@@ -147,9 +147,7 @@ public class VStreamPathReturnValueHandler
 
   @Override
   public boolean supportsReturnType(MethodParameter returnType) {
-    // Its own settled request comes back here on the second dispatch, to be marked handled
-    return VStreamPath.class.isAssignableFrom(returnType.getParameterType())
-        || Answered.settles(returnType);
+    return VStreamPath.class.isAssignableFrom(returnType.getParameterType());
   }
 
   /**
@@ -189,7 +187,7 @@ public class VStreamPathReturnValueHandler
 
     // Always pass the timeout: the container reads 0 or less as none, while a DeferredResult
     // without one takes the MVC default or the container's own
-    DeferredResult<Answered> deferredResult = new DeferredResult<>(timeoutMillis);
+    DeferredResult<Void> deferredResult = new DeferredResult<>(timeoutMillis);
 
     // Stops the pull loop once the request is over (timeout or completion, incl. client disconnect)
     Pulls pulls = new Pulls();
@@ -219,7 +217,7 @@ public class VStreamPathReturnValueHandler
               }
               // Settle the DeferredResult so Spring does not dispatch an
               // AsyncRequestTimeoutException onto the committed response.
-              deferredResult.setResult(Answered.ANSWERED);
+              deferredResult.setResult(null);
             });
     deferredResult.onTimeout(timingOut);
     deferredResult.onCompletion(pulls::stop);
@@ -253,7 +251,7 @@ public class VStreamPathReturnValueHandler
                       }
                       response.setStatus(successStatus);
                       recordSuccess(0);
-                      deferredResult.setResult(Answered.ANSWERED);
+                      deferredResult.setResult(null);
                       return;
                     }
 
@@ -298,11 +296,11 @@ public class VStreamPathReturnValueHandler
                     writer.write("event: complete\ndata: {\"done\":true}\n\n");
                     writer.flush();
                     recordSuccess(elementCount.get());
-                    deferredResult.setResult(Answered.ANSWERED);
+                    deferredResult.setResult(null);
                   } catch (ClientDisconnectedException e) {
                     log.debug("SSE client disconnected after {} elements", elementCount.get());
                     recordAborted("ClientDisconnected", elementCount.get());
-                    deferredResult.setResult(Answered.ANSWERED);
+                    deferredResult.setResult(null);
                   } catch (Throwable e) {
                     // Read before the claim: a timeout that comes after it leaves the answer to the
                     // failure
@@ -321,7 +319,7 @@ public class VStreamPathReturnValueHandler
                         // stack trace.
                         log.error("VStreamPath streaming failed", e);
                         writeErrorEvent(response, e);
-                        deferredResult.setResult(Answered.ANSWERED);
+                        deferredResult.setResult(null);
                       } else {
                         // First-pull failure on an uncommitted response we own → failure status.
                         // Settle normally so Spring's async error dispatch does not reset the body.
@@ -329,7 +327,7 @@ public class VStreamPathReturnValueHandler
                             FailureLog.failed(
                                 log, "VStreamPath streaming failed", declaringOf(e), failureStatus);
                         writeFailureResponse(response, e, status);
-                        deferredResult.setResult(Answered.ANSWERED);
+                        deferredResult.setResult(null);
                       }
                     } catch (Throwable writeError) {
                       log.error("Failed to write error response", writeError);
@@ -363,6 +361,9 @@ public class VStreamPathReturnValueHandler
 
     // Enter async mode BEFORE spawning the producer, so the container is async by the time the
     // producer can touch or commit the response (avoids a commit-before-startAsync race).
+    // Spring dispatches a settled request again, with this container. Marked handled, it takes the
+    // null result as a response already written, and looks for no view to render
+    mavContainer.setRequestHandled(true);
     WebAsyncUtils.getAsyncManager(webRequest)
         .startDeferredResultProcessing(deferredResult, mavContainer);
 

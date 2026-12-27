@@ -93,9 +93,7 @@ public class CompletableFuturePathReturnValueHandler
 
   @Override
   public boolean supportsReturnType(MethodParameter returnType) {
-    // Its own settled request comes back here on the second dispatch, to be marked handled
-    return CompletableFuturePath.class.isAssignableFrom(returnType.getParameterType())
-        || Answered.settles(returnType);
+    return CompletableFuturePath.class.isAssignableFrom(returnType.getParameterType());
   }
 
   /**
@@ -135,7 +133,7 @@ public class CompletableFuturePathReturnValueHandler
 
     // Always pass the timeout: the container reads 0 or less as none, while a DeferredResult
     // without one takes the MVC default or the container's own
-    DeferredResult<Answered> deferredResult = new DeferredResult<>(timeoutMillis);
+    DeferredResult<Void> deferredResult = new DeferredResult<>(timeoutMillis);
 
     // Exactly one of the timeout callback and the completion callback may write the response:
     // after a timeout the container completes (and may recycle) the request, so a late
@@ -165,7 +163,7 @@ public class CompletableFuturePathReturnValueHandler
           future.cancel(true);
           // Settle the DeferredResult so Spring does not dispatch an AsyncRequestTimeoutException
           // onto the committed response.
-          deferredResult.setResult(Answered.ANSWERED);
+          deferredResult.setResult(null);
         });
 
     int successStatus =
@@ -185,7 +183,7 @@ public class CompletableFuturePathReturnValueHandler
             } else {
               writeSuccessResponse(result, response, successStatus);
             }
-            deferredResult.setResult(Answered.ANSWERED);
+            deferredResult.setResult(null);
           } catch (Throwable e) {
             // An Error too: the future would swallow it, and nothing else settles the request
             log.error("Failed to write async response", e);
@@ -194,6 +192,9 @@ public class CompletableFuturePathReturnValueHandler
         });
 
     // Start async processing
+    // Spring dispatches a settled request again, with this container. Marked handled, it takes the
+    // null result as a response already written, and looks for no view to render
+    mavContainer.setRequestHandled(true);
     WebAsyncUtils.getAsyncManager(webRequest)
         .startDeferredResultProcessing(deferredResult, mavContainer);
   }
