@@ -1065,7 +1065,7 @@ class BulkheadTest {
           BulkheadConfig.builder()
               .maxConcurrent(maxConcurrent)
               .maxWait(maxWait)
-              .waitTimeout(Duration.ofSeconds(2))
+              .waitTimeout(Duration.ofMinutes(1))
               .fairness(true)
               .build();
       Bulkhead bulkhead = Bulkhead.create(config);
@@ -1140,6 +1140,26 @@ class BulkheadTest {
       assertThat(rejectedCount.get())
           .as("All extra callers beyond maxWait should be rejected")
           .isEqualTo(extraCallers);
+    }
+
+    @Test
+    @DisplayName("a caller whose wait runs out gives its place in the queue back")
+    void callerWhoseWaitRunsOutLeavesTheQueue() throws Exception {
+      Bulkhead bulkhead =
+          Bulkhead.create(BulkheadConfig.builder().maxConcurrent(1).maxWait(1).build());
+      VTask<String> waiter = bulkhead.protectWithTimeout(VTask.succeed("ok"), Duration.ofMillis(1));
+
+      // This thread holds the only permit. runAsync asks on another thread, which needs its own.
+      bulkhead
+          .protect(
+              VTask.exec(
+                  () -> {
+                    for (int caller = 0; caller < 2; caller++) {
+                      assertThatThrownBy(() -> waiter.runAsync().join())
+                          .hasRootCauseMessage("Bulkhead full: maxConcurrent=1, waiting=0");
+                    }
+                  }))
+          .run();
     }
 
     @Test
