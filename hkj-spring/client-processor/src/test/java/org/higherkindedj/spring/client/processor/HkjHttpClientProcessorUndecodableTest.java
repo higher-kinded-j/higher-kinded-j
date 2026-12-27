@@ -144,11 +144,18 @@ class HkjHttpClientProcessorUndecodableTest {
         .toList();
   }
 
-  /** Writes {@link #CLIENT} in the first round, so that it is first met in the second. */
+  /** Writes a source in the first round, so that its type is first met in the second. */
   @SupportedAnnotationTypes("*")
-  private static final class WritesTheClient extends AbstractProcessor {
+  private static final class Writes extends AbstractProcessor {
 
+    private final String name;
+    private final String text;
     private boolean written;
+
+    Writes(String name, String text) {
+      this.name = name;
+      this.text = text;
+    }
 
     @Override
     public SourceVersion getSupportedSourceVersion() {
@@ -159,14 +166,21 @@ class HkjHttpClientProcessorUndecodableTest {
     public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
       if (!written) {
         written = true;
-        try (Writer writer =
-            processingEnv.getFiler().createSourceFile("com.example.UserApi").openWriter()) {
-          writer.write(CLIENT.getCharContent(true).toString());
+        try (Writer writer = processingEnv.getFiler().createSourceFile(name).openWriter()) {
+          writer.write(text);
         } catch (IOException e) {
           throw new UncheckedIOException(e);
         }
       }
       return false;
+    }
+  }
+
+  private static String clientText() {
+    try {
+      return CLIENT.getCharContent(true).toString();
+    } catch (IOException e) {
+      throw new UncheckedIOException(e);
     }
   }
 
@@ -419,6 +433,47 @@ class HkjHttpClientProcessorUndecodableTest {
     }
 
     /** What the method returns, and how it returns one, where {@code Written} is not yet there. */
+    /** What the method returns, and how it returns one, where {@code Written} is not yet there. */
+    @ParameterizedTest(name = "{0}")
+    @CsvSource(
+        delimiter = '|',
+        value = {
+          "Written | new Written() | public record Written() implements AppError {}",
+          MAYBE
+              + "<Written> | "
+              + MAYBE
+              + ".just(new Written()) | public record Written() implements AppError {}",
+          "Child | new Child() | public interface Written extends AppError {}"
+        })
+    @DisplayName("where it returns, or extends, a type another processor writes, in any build")
+    void returnsATypeAnotherProcessorWrites(String returned, String value, String written)
+        throws IOException {
+      JavaFileObject error =
+          appError(
+              MARKED + "static " + returned + " unread" + RESPONSE + " { return " + value + "; }",
+              returned.equals("Child") ? "record Child() implements Written {}" : "");
+
+      Rebuilding.Builds builds =
+          Rebuilding.both(
+              dir,
+              List.of(CLIENT, USER_DTO, error),
+              List.of(CLIENT),
+              List.of("com.example.AppError"),
+              List.of(
+                  new Rebuilding.Written(
+                      "com.example.Written", "package com.example; " + written)));
+
+      assertThat(builds.changed().succeeded()).as("%s", builds.changed().diagnostics()).isTrue();
+      assertThat(builds.clean().generated().get("com/example/UserApiClient.java"))
+          .contains(".onUndecodable(")
+          .isEqualTo(builds.changed().generated().get("com/example/UserApiClient.java"));
+    }
+  }
+
+  @Nested
+  @DisplayName("is refused")
+  class Refused {
+
     @ParameterizedTest(name = "{0}")
     @CsvSource(
         delimiter = '|',
@@ -514,10 +569,7 @@ class HkjHttpClientProcessorUndecodableTest {
           .onLineContaining("getUser");
     }
 
-    /**
-     * The companion's error ends the rounds, so a client first met after it is never read, and has
-     * nothing to say twice.
-     */
+    /** The error ends the rounds, so a client first met after it is never read. */
     @Test
     @DisplayName("once, where another processor writes the client a round after the error type")
     void onceForAClientWrittenLater() {
@@ -527,15 +579,36 @@ class HkjHttpClientProcessorUndecodableTest {
       Compilation compilation =
           javac()
               .withProcessors(
+                  new Writes("com.example.UserApi", clientText()),
                   new HkjHttpClientProcessor(),
-                  new CompanionAnnotationProcessor(),
-                  new WritesTheClient())
+                  new CompanionAnnotationProcessor())
               .compile(USER_DTO, error);
 
       String message =
           shape("take one ClientErrorResponse, alone or before a ResponseErrorDecodeException");
       assertThat(errors(compilation)).containsExactly(message);
       assertThat(compilation).hadErrorContaining(message).inFile(error).onLineContaining("unread");
+    }
+
+    @Test
+    @DisplayName("by the client's processor alone, where a build names no other")
+    void byTheClientsProcessorAlone() {
+      JavaFileObject error =
+          appError(MARKED + "static AppError unread() { return new Unread(0); }");
+      String message =
+          shape("take one ClientErrorResponse, alone or before a ResponseErrorDecodeException");
+
+      for (JavaFileObject[] sources :
+          List.of(new JavaFileObject[] {CLIENT, USER_DTO, error}, new JavaFileObject[] {error})) {
+        Compilation compilation =
+            javac().withProcessors(new HkjHttpClientProcessor()).compile(sources);
+
+        assertThat(errors(compilation)).containsExactly(message);
+        assertThat(compilation)
+            .hadErrorContaining(message)
+            .inFile(error)
+            .onLineContaining("unread");
+      }
     }
 
     @Test
@@ -613,7 +686,7 @@ class HkjHttpClientProcessorUndecodableTest {
     }
 
     @ParameterizedTest(name = "\"{0}\"")
-    @ValueSource(strings = {"", "private ", "protected "})
+    @ValueSource(strings = {"", "protected "})
     @DisplayName("where the client's package cannot see it")
     void notVisible(String modifier) {
       Compilation compilation =
@@ -672,18 +745,56 @@ class HkjHttpClientProcessorUndecodableTest {
     }
 
     @Test
-    @DisplayName("where it is private, by a client of its own package too")
-    void privateInItsPackage() {
+    @DisplayName("where it is private, at the method, whichever package the client is in")
+    void privateOne() {
+      JavaFileObject error =
+          appError(MARKED + "private static AppError unread" + RESPONSE + UNREAD);
+
+      Compilation compilation = compile(CLIENT, USER_DTO, error);
+
+      assertThat(errors(compilation)).containsExactly(shape("not be private"));
+      assertThat(compilation)
+          .hadErrorContaining(shape("not be private"))
+          .inFile(error)
+          .onLineContaining("unread");
+      assertThat(errors(compile(error))).containsExactly(shape("not be private"));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(
+        strings = {
+          "static AppError unread(Later response) { return new Unread(0); }",
+          "static Later unread(org.higherkindedj.spring.client.ClientErrorResponse response) {"
+              + " return null; }",
+          "static "
+              + MAYBE
+              + "<Later> unread("
+              + "org.higherkindedj.spring.client.ClientErrorResponse response) { return null; }",
+          "static AppError unread(org.higherkindedj.spring.client.ClientErrorResponse response)"
+              + " throws Later { return new Unread(0); }"
+        })
+    @DisplayName("once a type its signature names is written, in a compilation with no client")
+    void onceItsTypesAreWritten(String method) {
+      JavaFileObject error = appError(MARKED + method);
+
       Compilation compilation =
-          compile(
-              CLIENT,
-              USER_DTO,
-              appError(MARKED + "private static AppError unread" + RESPONSE + UNREAD));
+          javac()
+              .withProcessors(
+                  new Writes(
+                      "com.example.Later",
+                      "package com.example; public class Later extends Exception {}"),
+                  new HkjHttpClientProcessor(),
+                  new CompanionAnnotationProcessor())
+              .compile(error);
 
       assertThat(errors(compilation))
-          .containsExactly(
-              "@OnUndecodable method AppError.unread is not visible to the generated client, which"
-                  + " is in package com.example. Make it public.");
+          .singleElement()
+          .asString()
+          .startsWith("@OnUndecodable method AppError.unread must ");
+      assertThat(compilation)
+          .hadErrorContaining("@OnUndecodable method AppError.unread must ")
+          .inFile(error)
+          .onLineContaining("unread");
     }
   }
 

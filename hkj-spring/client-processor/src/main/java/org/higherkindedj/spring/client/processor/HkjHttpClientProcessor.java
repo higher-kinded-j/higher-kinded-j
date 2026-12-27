@@ -90,7 +90,10 @@ import org.jspecify.annotations.Nullable;
  * a response its decoder cannot decode, as {@link Fallback} says.
  */
 @AutoService(Processor.class)
-@SupportedAnnotationTypes("org.higherkindedj.spring.client.HkjHttpClient")
+@SupportedAnnotationTypes({
+  "org.higherkindedj.spring.client.HkjHttpClient",
+  "org.higherkindedj.spring.client.OnUndecodable"
+})
 public class HkjHttpClientProcessor extends AbstractProcessor {
 
   private static final String EITHER_PATH = "org.higherkindedj.hkt.effect.EitherPath";
@@ -213,11 +216,10 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
   private final Reports reports = new Reports();
 
   /**
-   * The types whose {@code @OnUndecodable} methods {@link CompanionAnnotationProcessor} has
-   * reported where they are declared, by name: a client that declares one says nothing more of it.
-   * A client first met in a later round is never read, since that report ends the rounds.
+   * The check of each {@code @OnUndecodable} method where it is declared, in a compilation that
+   * holds no client too: a client that declares a type this has reported says nothing more of it.
    */
-  private final Set<String> reportedWhereDeclared = new HashSet<>();
+  private final MarkedMethods marked = new MarkedMethods();
 
   /** Creates a new processor. */
   public HkjHttpClientProcessor() {}
@@ -240,12 +242,7 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
   @Override
   public boolean process(Set<? extends TypeElement> annotations, RoundEnvironment roundEnv) {
     hidden.bring(roundEnv);
-    CompanionAnnotationProcessor.typesMarkingIn(roundEnv)
-        .filter(
-            type ->
-                CompanionAnnotationProcessor.problemOf(type, processingEnv.getTypeUtils())
-                    .isPresent())
-        .forEach(type -> reportedWhereDeclared.add(type.getQualifiedName().toString()));
+    marked.check(roundEnv, processingEnv);
     TypeElement marker = processingEnv.getElementUtils().getTypeElement(HKJ_HTTP_CLIENT);
     if (marker == null) {
       return false;
@@ -1019,8 +1016,7 @@ public class HkjHttpClientProcessor extends AbstractProcessor {
               case Fallback.None _ -> Optional.empty();
               case Fallback.Usable(Fallback fallback) -> Optional.of(fallback);
               case Fallback.Refused(String message, boolean ofTheType) -> {
-                if (!(ofTheType
-                    && reportedWhereDeclared.contains(errorType.getQualifiedName().toString()))) {
+                if (!(ofTheType && marked.reported(errorType))) {
                   error(message, iface, method);
                 }
                 yield Optional.empty();

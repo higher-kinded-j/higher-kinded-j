@@ -226,11 +226,14 @@ public sealed interface AppError {
   `EitherPath.withRetry(() -> call, retryOn, policy)`, `retryOn` sees only a `Left`. The policy's
   predicate decides on a thrown failure, and by default it repeats every one.
   `HkjHttpClients.withRetry` never repeats a failure to decode an error response. A breaker counts it
-  too. Making an empty 401 a `Left` stops both.
+  too. As a `Left`, an empty 401 is no longer a thrown failure: the breaker counts a success, and a
+  path's retry repeats it only if its `retryOn` selects that error. `HkjHttpClients.withRetry`
+  decides on the status before decoding, so it repeats a 401 only if its own `retryOn` selects one.
 - **An unreadable 429 is a 4xx too.** As a `Left` it no longer tells a path's own retry how long to
-  wait. Return `Nothing` for it, or copy `response.retryAfter()` into the error.
-  `HkjHttpClients.withRetry` reads the header before decoding, so a policy given
-  `delayFrom(RetryAfterHint::read)` waits either way.
+  wait. Return `Nothing` for it, and a policy given `delayFrom(RetryAfterHint::read)` reads the wait
+  from the exception. Or copy `response.retryAfter()` into the error, and read it with the typed
+  `withRetry(retryOn, delayHint, policy)`. `HkjHttpClients.withRetry` reads the header before
+  decoding, so the same policy waits there either way.
 - **It covers every decoder of the client's method.** That is the default one, each `@OnStatus` type's, one
   from `hkj.client.status-error-mappings`, and a custom decoder that throws
   `ResponseErrorDecodeException`. Any other exception propagates.
@@ -240,8 +243,9 @@ public sealed interface AppError {
   component that body lacks, does not bind it, so the method is asked.
 - **Only the error type the client's method declares is asked.** One on a supertype, on a subtype,
   or on the class an `@OnStatus` names, has no effect.
-- **The processor checks its shape.** It must be static, take one `ClientErrorResponse` and throw no
-  checked exception, and the generated client must be able to see it. An error type marks at most
+- **The processor checks its shape.** It must be static and not private, take one
+  `ClientErrorResponse` and throw no checked exception, and the generated client must be able to see
+  it. An error type marks at most
   one. A method of another shape is reported where it is declared, with each rule it breaks, in a
   module that holds no client too.
 - **It may take the decoder's exception too**, as a second parameter:

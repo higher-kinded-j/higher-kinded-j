@@ -706,10 +706,10 @@ public sealed interface AppError {
 ```
 
 - **Return `Nothing` for an outage.** A `CircuitBreaker` counts every `Left` as a success, so a run of 502s made `Left`s never opens the circuit. Return plain `AppError` only where no breaker needs to know.
-- **Decline an unreadable 429 too** (`Nothing`), or copy `response.retryAfter()` into the error, where a path's own retry should wait as long as it asks.
+- **Decline an unreadable 429 too** (`Nothing`) where a path's own retry should wait as long as it asks, with a policy given `delayFrom(RetryAfterHint::read)`. Or copy `response.retryAfter()` into the error, and read it with the typed `withRetry(retryOn, delayHint, policy)`.
 - **It sees only a body that does not bind.** A gateway's `{"message":"…"}` usually binds with nulls, to a record or to a type with a `defaultImpl`, so it is a `Left` even on a 502. Mark a component that body lacks `@JsonProperty(required = true)`, and it no longer binds, so the method is asked.
 - **Put it on the error type the client's method declares.** One on a supertype, on a subtype or on an `@OnStatus` class is not asked. It covers `@OnStatus` and global mappings too.
-- **It must be static, take one `ClientErrorResponse`, return `AppError` or `Maybe<AppError>`, throw nothing checked and be visible to the client**, one per type. The processor reports another shape at the method, naming each rule it breaks. It must not return null.
+- **It must be static and not private, take one `ClientErrorResponse`, return `AppError` or `Maybe<AppError>`, throw nothing checked and be visible to the client**, one per type. The processor reports another shape at the method, naming each rule it breaks. It must not return null.
 - **It may take the `ResponseErrorDecodeException` as a second parameter**, whose cause says why the body did not decode.
 - **It also hides a missing `@JsonTypeInfo`**, so test that each error the server sends decodes, and log that exception to see why one did not.
 - **By hand:** `factory.create(AppError.class).onUndecodable(AppError::unread)`.

@@ -32,12 +32,12 @@ import java.lang.annotation.Target;
  * }
  * }</pre>
  *
- * <p>The method takes one {@link ClientErrorResponse} and throws no checked exception. It returns
- * the error type, or a {@code Maybe} of it to choose: {@code Nothing} throws the {@code
- * ResponseErrorDecodeException} the decoder threw, {@code Retry-After} included. It must not return
- * null, and what it throws takes the place of the decoder's exception. The processor refuses a
- * method of any other shape where it is declared, naming each rule it breaks. It also refuses one
- * the generated client cannot see, and a second one on the same type.
+ * <p>The method is not private, takes one {@link ClientErrorResponse} and throws no checked
+ * exception. It returns the error type, or a {@code Maybe} of it to choose: {@code Nothing} throws
+ * the {@code ResponseErrorDecodeException} the decoder threw, {@code Retry-After} included. It must
+ * not return null, and what it throws takes the place of the decoder's exception. The processor
+ * refuses a method of any other shape where it is declared, naming each rule it breaks. It also
+ * refuses one the generated client cannot see, and a second one on the same type.
  *
  * <p>It may take the decoder's exception after the response, whose cause says why the body did not
  * decode, to log it or to keep its message:

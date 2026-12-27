@@ -137,7 +137,10 @@ class CompanionAnnotationProcessorTest {
               .withOptions("-Xlint:processing")
               .compile(SOURCES);
 
-      assertThat(unclaimed(compilation)).containsAll(HKJ_ANNOTATIONS);
+      // All but @OnUndecodable, which the client processor names so as to check its methods
+      assertThat(unclaimed(compilation))
+          .containsAll(HKJ_ANNOTATIONS.subList(0, 4))
+          .doesNotContain("org.higherkindedj.spring.client.OnUndecodable");
     }
   }
 

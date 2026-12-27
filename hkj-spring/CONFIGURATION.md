@@ -1155,7 +1155,7 @@ any of these block you, please open an issue.
 | `MaybePath` Nothing payload | Single configurable status (`hkj.web.maybe-nothing-status`); no header or declared status, since there is no error value to query | Wrap the result in `EitherPath<DomainError, T>` to gain mapping + headers |
 | Per-request strategy override | The `ErrorStatusCodeStrategy` and `ErrorStatusResolver` beans are process-wide | Inspect request context inside the resolver or strategy implementation if needed |
 | `@ResponseStatus` on the handler method | Honoured for `Right` / `Valid` / success values only; error status comes from the [resolution order](#error-status-resolution-order). Spring's `@ResponseStatus` on an error type is not read | Put `@ErrorStatus` on the error type, or register a resolver |
-| Client error decoding | Default `@HkjHttpClient` decoder expects the `{"success":false,"error":…}` envelope | Mark a static method of the error type `@OnUndecodable` for the odd response without one, or register a custom `ResponseErrorDecoder` / `ResponseErrorDecoderFactory` bean for foreign servers ([HTTP Client Reference](HTTP_CLIENT.md#undecodable-bodies-onundecodable)) |
+| Client error decoding | Default `@HkjHttpClient` decoder binds the `error` node of the `{"success":false,"error":…}` envelope, or a body without one whole, and throws for a body that does not bind | Mark a static method of the error type `@OnUndecodable` for the odd response that does not bind, such as an empty 401. A foreign JSON object that binds never reaches it. Or register a custom `ResponseErrorDecoder` / `ResponseErrorDecoderFactory` bean for foreign servers ([HTTP Client Reference](HTTP_CLIENT.md#undecodable-bodies-onundecodable)) |
 
 ## See Also
 

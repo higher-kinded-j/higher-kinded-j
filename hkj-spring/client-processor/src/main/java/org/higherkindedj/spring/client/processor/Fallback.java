@@ -183,6 +183,34 @@ record Fallback(ExecutableElement method, boolean declines, boolean takesFailure
         declines ? asked : CodeBlock.of("$T.just($L)", MAYBE, asked));
   }
 
+  /**
+   * Whether a marked method of the type names a type javac has not resolved, so that {@link
+   * #problemOf} cannot yet judge it.
+   */
+  static boolean awaits(TypeElement type) {
+    return markedBy(type).stream()
+        .flatMap(
+            method ->
+                Stream.of(
+                        method.getParameters().stream().map(VariableElement::asType),
+                        Stream.of(given(method)),
+                        method.getThrownTypes().stream())
+                    .flatMap(types -> types))
+        .flatMap(named -> hierarchyOf(named, new HashSet<>()))
+        .anyMatch(named -> named.getKind() == TypeKind.ERROR);
+  }
+
+  /** What a method returns, or what the {@code Maybe} it returns holds, bounds read through. */
+  private static TypeMirror given(ExecutableElement method) {
+    TypeMirror returned =
+        isMaybe(method.getReturnType())
+            ? ((DeclaredType) method.getReturnType()).getTypeArguments().getFirst()
+            : method.getReturnType();
+    return returned instanceof WildcardType wildcard && wildcard.getExtendsBound() != null
+        ? wildcard.getExtendsBound()
+        : returned;
+  }
+
   /** The rules of its shape a marked method breaks, each as what it must do. */
   private static List<String> brokenBy(
       ExecutableElement method, TypeMirror error, String errorName, Types types) {
@@ -193,6 +221,9 @@ record Fallback(ExecutableElement method, boolean declines, boolean takesFailure
     List<String> broken = new ArrayList<>();
     if (!method.getModifiers().contains(Modifier.STATIC)) {
       broken.add("be static");
+    }
+    if (method.getModifiers().contains(Modifier.PRIVATE)) {
+      broken.add("not be private");
     }
     if (!takesTheResponse(method)) {
       broken.add("take one ClientErrorResponse, alone or before a ResponseErrorDecodeException");
@@ -278,9 +309,8 @@ record Fallback(ExecutableElement method, boolean declines, boolean takesFailure
   /** Whether a class of {@code clientPackage} that extends nothing here can call the method. */
   private static boolean isVisibleFrom(
       String clientPackage, ExecutableElement method, Elements elements) {
-    Set<Modifier> modifiers = method.getModifiers();
-    return modifiers.contains(Modifier.PUBLIC)
-        || !modifiers.contains(Modifier.PRIVATE)
-            && elements.getPackageOf(method).getQualifiedName().contentEquals(clientPackage);
+    // A private one is refused before this, whichever package asks
+    return method.getModifiers().contains(Modifier.PUBLIC)
+        || elements.getPackageOf(method).getQualifiedName().contentEquals(clientPackage);
   }
 }
