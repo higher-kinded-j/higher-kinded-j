@@ -438,11 +438,8 @@ public class TutorialScope {
    * cancelled tasks are interrupted; long-running side effects do not "keep going on the side".
    * This is the difference between structured concurrency and a bag of independent futures.
    *
-   * <pre>
-   *   // Nudge:    Mix a fast-failing task with a slow side-effecting task.
-   *   // Strategy: After joinSafe(), the slow task's counter has not reached the full value.
-   *   // Spoiler:  see the surrounding test body; just call .joinSafe() at the end.
-   * </pre>
+   * <p>There is nothing to fill in. Run it, then look at the counter: the slow task would have
+   * reached 5.
    */
   @Test
   @DisplayName("Diagnostic: allSucceed cancels siblings as soon as one fails")

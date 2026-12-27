@@ -391,10 +391,10 @@ solutions/
 │   ├── Tutorial05_ProgramInspection_Solution.java
 │   └── Tutorial06_AdvancedInterpreters_Solution.java
 └── resilience/                 (4 solutions)
-    ├── Tutorial01_CircuitBreaker_Solution.java
-    ├── Tutorial02_Saga_Solution.java
+    ├── Tutorial01_PathResilience_Solution.java
+    ├── Tutorial02_CircuitBreaker_Solution.java
     ├── Tutorial03_RetryBulkheadResilience_Solution.java
-    └── Tutorial04_PathResilience_Solution.java
+    └── Tutorial04_Saga_Solution.java
 ```
 
 Each solution file:

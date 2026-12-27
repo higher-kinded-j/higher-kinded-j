@@ -241,10 +241,12 @@ does, is still drawn by hand.
 
 ## Railway Diagrams
 
-The Style Guide's [Diagrams](STYLE-GUIDE.md#diagrams) rules hold here, and its
-[Diagram Law](STYLE-GUIDE.md#the-diagram-law) says how a railway is marked up: the `<pre>` it sits
-in, its `aria-label`, and the classes that colour its tracks. A new or redrawn railway keeps two
-more rules:
+The Style Guide's [Diagrams](STYLE-GUIDE.md#diagrams) rules hold here.
+`hkj-book/check.sh` and Book Checks hold the chapter, its Resilience pages included, to the
+[Diagram Law](STYLE-GUIDE.md#the-diagram-law): they fail line art outside an accessible `<pre>`, and
+a flowchart or state node whose class sets no fill or no text colour. The law also says how a
+railway is marked up: the `<pre>` it sits in, its `aria-label`, and the classes that colour its
+tracks. A new or redrawn railway keeps two more rules:
 
 - it is at most 44 columns wide, so it fits a phone;
 - each track carries a word that names what it holds, such as `Right` and `Left`, so the figure

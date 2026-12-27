@@ -435,13 +435,8 @@ public class TutorialResource {
    * returns normally or throws, the release action runs exactly once. Verify it once so the
    * guarantee is concrete.
    *
-   * <pre>
-   *   // Nudge:    Wrap an acquire/release pair, run a body that throws, observe release ran.
-   *   // Strategy: VTask&lt;Integer&gt; task = resource.use(value -&gt; VTask.of(() -&gt; { throw new
-   *   //                                       RuntimeException("body"); }));
-   *   //           task.runSafe(); // captures the failure; release still ran.
-   *   // Spoiler:  see the body below; the asserted invariant is "released == true".
-   * </pre>
+   * <p>There is nothing to fill in. Run it, and see that {@code released} is true although the body
+   * threw.
    */
   @Test
   @DisplayName("Diagnostic: release runs even when the body throws")

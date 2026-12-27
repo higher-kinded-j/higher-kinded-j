@@ -37,6 +37,8 @@ import org.junit.jupiter.api.Test;
  * </ul>
  *
  * <p>Prerequisites: complete {@code TutorialVTask} for VTask fundamentals.
+ *
+ * <p>Each exercise has a Nudge, a Strategy and a Spoiler. Stop reading once you have enough.
  */
 @DisplayName("Tutorial: VTaskPath Effect API")
 public class TutorialVTaskPath {
@@ -58,9 +60,9 @@ public class TutorialVTaskPath {
      * Exercise 1: Create a VTaskPath with {@link Path#vtask}.
      *
      * <pre>
-     *   // Nudge:    Path.vtask wraps a Callable as a deferred Path.
-     *   // Strategy: Path.vtask(() -&gt; input.length())
-     *   // Spoiler:  exactly that.
+     *   // Nudge:    Describe the work now. It runs later.
+     *   // Strategy: Path.vtask takes a lambda that does the work.
+     *   // Spoiler:  Path.vtask(() -&gt; input.length())
      * </pre>
      */
     @Test
@@ -80,9 +82,10 @@ public class TutorialVTaskPath {
      * Exercise 2: pure and failing VTaskPaths.
      *
      * <pre>
-     *   // Nudge:    Path.vtaskPure / Path.vtaskFail are immediate-value factories.
-     *   // Strategy: Path.vtaskPure("success") and Path.vtaskFail(new RuntimeException("Expected"))
-     *   // Spoiler:  exactly that.
+     *   // Nudge:    One path already has its value, and the other already has its exception.
+     *   // Strategy: Path.vtaskPure takes the value, and Path.vtaskFail takes the exception.
+     *   // Spoiler:  Path.vtaskPure("success")
+     *   //           Path.vtaskFail(new RuntimeException("Expected"))
      * </pre>
      */
     @Test
@@ -114,10 +117,12 @@ public class TutorialVTaskPath {
      * Exercise 3: chain operations with {@code via}.
      *
      * <pre>
-     *   // Nudge:    Two dependent steps - parse, then double.
-     *   // Strategy: input.via(s -&gt; Path.vtask(() -&gt; Integer.parseInt(s)))
-     *   //                .via(n -&gt; Path.vtaskPure(n * 2))
-     *   // Spoiler:  exactly that.
+     *   // Nudge:    Two steps: read the number, then double it.
+     *   // Strategy: via takes a function that returns a path. Path.vtask makes one from work that can
+     *   //           throw, and Path.vtaskPure makes one from a value.
+     *   // Spoiler:  input
+     *   //               .via(s -&gt; Path.vtask(() -&gt; Integer.parseInt(s)))
+     *   //               .via(n -&gt; Path.vtaskPure(n * 2))
      * </pre>
      */
     @Test
@@ -136,10 +141,11 @@ public class TutorialVTaskPath {
      * Exercise 4: debug with {@code peek}.
      *
      * <pre>
-     *   // Nudge:    peek lets us observe without modifying; map transforms in between.
-     *   // Strategy: path.peek(v -&gt; counter.incrementAndGet()).map(v -&gt; v * 2)
-     *   //               .peek(v -&gt; counter.incrementAndGet())
-     *   // Spoiler:  exactly that.
+     *   // Nudge:    Look at the value, double it, and look again.
+     *   // Strategy: peek takes a consumer and leaves the value alone. Put one on each side of a map.
+     *   // Spoiler:  path.peek(v -&gt; peekCount.incrementAndGet())
+     *   //               .map(v -&gt; v * 2)
+     *   //               .peek(v -&gt; peekCount.incrementAndGet())
      * </pre>
      */
     @Test
@@ -169,11 +175,10 @@ public class TutorialVTaskPath {
      * Exercise 5: timeout with recovery.
      *
      * <pre>
-     *   // Nudge:    timeout() returns a Path that fails with TimeoutException; handleError
-     *   //           swaps the error for a value.
-     *   // Strategy: slowOperation.timeout(Duration.ofMillis(100))
-     *   //                        .handleError(e -&gt; "timeout fallback")
-     *   // Spoiler:  exactly that. (Import java.time.Duration.)
+     *   // Nudge:    Two parts: give up after a while, then answer with something else.
+     *   // Strategy: timeout takes a java.time.Duration, which needs an import, and fails the path when it
+     *   //           runs out. handleError takes a function from the exception to a value.
+     *   // Spoiler:  slowOperation.timeout(Duration.ofMillis(100)).handleError(e -&gt; "timeout fallback")
      * </pre>
      */
     @Test
@@ -197,9 +202,10 @@ public class TutorialVTaskPath {
      * Exercise 6: fallback chain.
      *
      * <pre>
-     *   // Nudge:    handleErrorWith chains another Path on failure; handleError returns a value.
-     *   // Strategy: primary.handleErrorWith(e -&gt; secondary).handleError(e -&gt; "fallback value")
-     *   // Spoiler:  exactly that.
+     *   // Nudge:    The second try is a path, and the last resort is a value.
+     *   // Strategy: handleErrorWith takes a function that returns another path, and handleError takes one
+     *   //           that returns a value.
+     *   // Spoiler:  primary.handleErrorWith(e -&gt; secondary).handleError(e -&gt; "fallback value")
      * </pre>
      */
     @Test
@@ -244,10 +250,11 @@ public class TutorialVTaskPath {
      * Exercise 7: parallel service aggregation with {@code Par.map3}.
      *
      * <pre>
-     *   // Nudge:    Par.map3 fans out three tasks; wrap the result in Path.vtaskPath.
-     *   // Strategy: Path.vtaskPath(Par.map3(fetchName, fetchOrderCount, fetchStatus,
-     *   //                                   UserProfile::new))
-     *   // Spoiler:  exactly that.
+     *   // Nudge:    Run the three at once, make the profile, and turn the task into a path.
+     *   // Strategy: Par.map3, from org.higherkindedj.hkt.vtask.Par, needs an import, and takes three
+     *   //           tasks and a function of their three values. Path.vtaskPath makes a path from the task
+     *   //           that gives.
+     *   // Spoiler:  Path.vtaskPath(Par.map3(fetchName, fetchOrderCount, fetchStatus, UserProfile::new))
      * </pre>
      */
     @Test
@@ -290,11 +297,12 @@ public class TutorialVTaskPath {
      * Exercise 8: resilient dashboard loader — parallelism + timeout + fallback.
      *
      * <pre>
-     *   // Nudge:    Three pieces - parallel fetch, timeout wrapper, fallback handler.
-     *   // Strategy: Path.vtaskPath(Par.map2(fetchGreeting, fetchNotifications, Dashboard::new))
+     *   // Nudge:    Three parts: both fetches at once, a limit on the wait, and an answer for a failure.
+     *   // Strategy: Par.map2 inside Path.vtaskPath, as in Exercise 7. Then timeout and handleError, as
+     *   //           in Exercise 5.
+     *   // Spoiler:  Path.vtaskPath(Par.map2(fetchGreeting, fetchNotifications, Dashboard::new))
      *   //               .timeout(Duration.ofSeconds(1))
      *   //               .handleError(e -&gt; Dashboard.empty())
-     *   // Spoiler:  exactly that.
      * </pre>
      */
     @Test
@@ -320,16 +328,8 @@ public class TutorialVTaskPath {
                 return 3;
               });
 
-      // TODO: Replace answerRequired() with a VTaskPath that:
-      // 1. Uses Par.map2 to fetch greeting and notifications in parallel
-      // 2. Wraps the result in VTaskPath using Path.vtaskPath()
-      // 3. Adds a timeout of 1 second
-      // 4. Handles errors with Dashboard.empty() on any failure
-      //
-      // Hint:
-      // Path.vtaskPath(Par.map2(fetchGreeting, fetchNotifications, Dashboard::new))
-      //     .timeout(Duration.ofSeconds(1))
-      //     .handleError(e -> Dashboard.empty())
+      // TODO: Fetch both at once and make a Dashboard from them, giving up after 1 second
+      //       and answering with the empty dashboard on any failure
       VTaskPath<Dashboard> dashboard = answerRequired();
 
       Try<Dashboard> result = dashboard.runSafe();
@@ -354,10 +354,10 @@ public class TutorialVTaskPath {
    * assume the side effect "kept running silently".
    *
    * <pre>
-   *   // Nudge:    On timeout, the inner work is interrupted.
-   *   // Strategy: Use a counter incremented inside the task; observe it never reaches the
-   *   //           expected value when the timeout fires.
-   *   // Spoiler:  see the solution.
+   *   // Nudge:    Stop waiting before the work can finish, and answer with a value.
+   *   // Strategy: timeout, with less than the 250ms the work needs, then handleError with -1. The path's
+   *   //           run gives a VTask, and that task's run gives the value.
+   *   // Spoiler:  work.timeout(Duration.ofMillis(100)).handleError(e -&gt; -1).run().run()
    * </pre>
    */
   @Test

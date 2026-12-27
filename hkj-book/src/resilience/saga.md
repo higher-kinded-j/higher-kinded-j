@@ -39,19 +39,18 @@ A charge that times out is a different problem: nobody knows whether it happened
 ## The Flow
 
 ```mermaid
-flowchart LR
+flowchart TD
     accTitle: A saga compensating after a failed step
     accDescr: Charge Payment completes with pay-123, and Reserve Stock completes with res-456. Schedule Shipping then fails, so the completed steps are compensated, newest first. First res-456 is released, then pay-123 is refunded.
-    C["Charge Payment<br/>result: pay-123"] --> R["Reserve Stock<br/>result: res-456"] --> S["Schedule Shipping"]
-    S -->|"fails: compensate completed<br/>steps, newest first"| U1["1. Release res-456"]
-    U1 --> U2["2. Refund pay-123"]
+    C["Charge Payment<br/>gives pay-123"] --> R["Reserve Stock<br/>gives res-456"] --> S["Schedule Shipping<br/>fails"]
+    S -->|"undo, newest first"| U1["1. Release res-456"] --> U2["2. Refund pay-123"]
 
     classDef tier fill:#a6d189,stroke:#40a02b,color:#232634
     classDef error fill:#e78284,stroke:#d20f39,color:#232634
-    classDef comp fill:#8caaee,stroke:#1e66f5,color:#232634
+    classDef process fill:#8caaee,stroke:#1e66f5,color:#232634
     class C,R tier
     class S error
-    class U1,U2 comp
+    class U1,U2 process
 ```
 
 Key points:
@@ -281,6 +280,10 @@ blocking call is not cut short.
 * **Saga is for business cleanup, Resource for infrastructure**: refunds and releases belong here; files, connections, and locks belong to `Resource`
 * **`runSafe()` tells the whole story**: `SagaError` names the failed step and carries every compensation result, so partial compensation is detectable, not silent
 * **Compensation is best-effort**: all compensations are attempted even when some fail; design them idempotent so a repeated undo is harmless
+~~~
+
+~~~admonish info title="Hands-On Learning"
+Practise compensations in [Tutorial 04: Saga Pattern](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/test/java/org/higherkindedj/tutorial/resilience/Tutorial04_Saga.java) (5 exercises).
 ~~~
 
 ~~~admonish tip title="See Also"

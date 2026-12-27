@@ -37,21 +37,6 @@ abstract class DerivedStream<U, A> implements VStream<A> {
   }
 
   /**
-   * Pulls the upstream and gives its step to {@code next}, as {@link VTask#map} would, without
-   * checking {@code next} again on every pull.
-   */
-  final <R> VTask<R> pullMap(Function<? super Step<U>, ? extends R> next) {
-    VTask<Step<U>> pulled = upstream.pull();
-    return () -> next.apply(pulled.execute());
-  }
-
-  /** As {@link #pullMap}, for an operator whose next step is itself a task to run. */
-  final <R> VTask<R> pullFlatMap(Function<? super Step<U>, ? extends VTask<R>> next) {
-    VTask<Step<U>> pulled = upstream.pull();
-    return () -> next.apply(pulled.execute()).execute();
-  }
-
-  /**
    * Concatenation for an operator whose second stream continues one it is already reading, such as
    * the rest of {@code chunk}'s source after a batch. Closing it closes both streams, where {@link
    * VStream#concat(VStream, VStream)} closes only the one it is reading.

@@ -444,7 +444,7 @@ public final class VStreamPar {
     try {
       while (!cancelled.get()) {
         VStream<A> current = Objects.requireNonNull(positions.get(index));
-        VStream.Step<A> step = Executing.executed(current.pull());
+        VStream.Step<A> step = Executing.pulled(current);
         switch (step) {
           case VStream.Step.Emit<A> e -> {
             positions.set(index, e.tail());
@@ -839,7 +839,7 @@ public final class VStreamPar {
       int count,
       Function<VStream<A>, VStream<B>> next)
       throws Throwable {
-    VStream.Step<A> step = Executing.executed(tailHolder.get().pull());
+    VStream.Step<A> step = Executing.pulled(tailHolder.get());
     while (true) {
       switch (step) {
         case VStream.Step.Emit<A> e -> {

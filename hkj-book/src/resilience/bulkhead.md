@@ -37,29 +37,31 @@ A test holds it with a bulkhead of one and a gateway that is slow to answer. Whi
 {{#include ../../../hkj-examples/src/test/java/org/higherkindedj/example/book/effect/resilience/ResilienceBookTest.java:full}}
 ```
 
-
 ## How It Works
 
+```mermaid
+flowchart TD
+    accTitle: What a bulkhead does with a call
+    accDescr: A call that finds a permit free runs, then gives the permit back. If none is free, maxWait is set, and that many callers are already waiting, the call is turned away at once with a BulkheadFullException. Otherwise it waits, for up to waitTimeout. If it gets a permit in that time the call runs, and if not it is turned away with the same exception.
+    C["a call arrives"] --> P{"permit<br/>free?"}
+    P -->|yes| R(["runs, then gives<br/>the permit back"])
+    P -->|no| M{"maxWait set,<br/>and reached?"}
+    M -->|yes| X(["BulkheadFullException"])
+    M -->|no| W["waits, for up to<br/>waitTimeout"]
+    W -->|"it gets a permit"| R
+    W -->|"time runs out"| X
+
+    classDef process fill:#8caaee,stroke:#1e66f5,color:#232634
+    classDef decision fill:#e5c890,stroke:#df8e1d,color:#232634
+    classDef tier fill:#a6d189,stroke:#40a02b,color:#232634
+    classDef error fill:#e78284,stroke:#d20f39,color:#232634
+    class C,W process
+    class P,M decision
+    class R tier
+    class X error
 ```
-    Incoming requests
-    ─────┬──────┬──────┬──────┬──────┬──────┬──────
-         │      │      │      │      │      │
-         ▼      ▼      ▼      ▼      ▼      ▼
-    ┌─────────────────────────────────────────────┐
-    │              Bulkhead (max=3)               │
-    │                                             │
-    │   ┌─────┐  ┌─────┐  ┌─────┐                 │
-    │   │ R1  │  │ R2  │  │ R3  │  ← executing    │
-    │   └─────┘  └─────┘  └─────┘                 │
-    │                                             │
-    │   ┌─────┐  ┌─────┐                          │
-    │   │ R4  │  │ R5  │  ← waiting for permit    │
-    │   └─────┘  └─────┘                          │
-    │                                             │
-    │   R6 → BulkheadFullException                │
-    │         (wait queue full or timeout)        │
-    └─────────────────────────────────────────────┘
-```
+
+In words: a call runs as soon as it has a permit. One that gets none is turned away, at once when the queue is full, or when `waitTimeout` runs out. A call that reaches the same bulkhead again, on its own thread, runs on the permit it already holds, as [One Call, One Permit](#one-call-one-permit) explains.
 
 ## A Bulkhead on a Path {#path-native-bulkheads}
 
@@ -218,6 +220,10 @@ A [circuit breaker](circuit_breaker.md#which-calls-count) counts a fork as part 
 * **A guard reached again reuses the call's permit**: on the call's thread or under a timeout, but a thread the call starts takes its own
 * **Rejection is explicit**: a full bulkhead throws `BulkheadFullException`, or lands as a typed `Left` via the `onFull` overload on the railway carriers
 * **Different scope from `parEvalMap`**: VStreamPar bounds one pipeline's parallelism; a bulkhead bounds a shared resource across the whole application, and the two compose
+~~~
+
+~~~admonish info title="Hands-On Learning"
+Practise sending a task through a bulkhead in Exercise 3 of [Tutorial 03: Retry, Bulkhead, and Resilience Composition](https://github.com/higher-kinded-j/higher-kinded-j/blob/main/hkj-examples/src/test/java/org/higherkindedj/tutorial/resilience/Tutorial03_RetryBulkheadResilience.java) (5 exercises).
 ~~~
 
 ~~~admonish tip title="See Also"

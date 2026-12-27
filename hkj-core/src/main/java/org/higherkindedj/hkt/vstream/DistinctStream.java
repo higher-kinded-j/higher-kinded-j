@@ -3,7 +3,6 @@
 package org.higherkindedj.hkt.vstream;
 
 import java.util.concurrent.ConcurrentHashMap;
-import org.higherkindedj.hkt.vtask.VTask;
 
 /**
  * The stream {@link VStream#distinct()} returns, from one position of its source. It records the
@@ -12,7 +11,7 @@ import org.higherkindedj.hkt.vtask.VTask;
  *
  * @param <A> The element type.
  */
-final class DistinctStream<A> extends DerivedStream<A, A> {
+final class DistinctStream<A> extends SteppedStream.Derived<A, A> {
 
   private final long position;
   private final ConcurrentHashMap<Object, Long> firstSeen;
@@ -24,24 +23,21 @@ final class DistinctStream<A> extends DerivedStream<A, A> {
   }
 
   @Override
-  public VTask<Step<A>> pull() {
-    return pullMap(
-        step ->
-            switch (step) {
-              case Step.Emit<A> e -> {
-                Long first = firstSeen.putIfAbsent(e.value(), position);
-                VStream<A> tail = new DistinctStream<>(e.tail(), position + 1, firstSeen);
-                yield first == null || first == position
-                    ? new Step.Emit<>(e.value(), tail)
-                    : new Step.Skip<>(tail);
-              }
-              case Step.Skip<A> s ->
-                  new Step.Skip<>(new DistinctStream<>(s.tail(), position, firstSeen));
-              // The failed element takes its position
-              case Step.Fail<A> failed ->
-                  new Step.Fail<>(
-                      failed.error(), new DistinctStream<>(failed.tail(), position + 1, firstSeen));
-              case Step.Done<A> _ -> new Step.Done<>();
-            });
+  Step<A> step() throws Throwable {
+    return switch (Executing.pulled(upstream)) {
+      case Step.Emit<A> e -> {
+        Long first = firstSeen.putIfAbsent(e.value(), position);
+        VStream<A> tail = new DistinctStream<>(e.tail(), position + 1, firstSeen);
+        yield first == null || first == position
+            ? new Step.Emit<>(e.value(), tail)
+            : new Step.Skip<>(tail);
+      }
+      case Step.Skip<A> s -> new Step.Skip<>(new DistinctStream<>(s.tail(), position, firstSeen));
+      // The failed element takes its position
+      case Step.Fail<A> failed ->
+          new Step.Fail<>(
+              failed.error(), new DistinctStream<>(failed.tail(), position + 1, firstSeen));
+      case Step.Done<A> _ -> new Step.Done<>();
+    };
   }
 }
