@@ -11,7 +11,7 @@ The optic types and most operation names carry over from Haskell's `lens` and Sc
 | In `lens` | In Monocle | Here |
 |---|---|---|
 | `view l s`, `s ^. l` | `lens.get(s)` | `lens.get(s)`, or `path.get(s)` |
-| `over l f s`, `s & l %~ f` | `lens.modify(f)(s)` | `lens.modify(f, s)`; a traversal has no method of its own, so `Traversals.modify(t, f, s)`, or a traversal path's `modifyAll(f, s)` |
+| `over l f s`, `s & l %~ f` | `lens.modify(f)(s)` | `lens.modify(f, s)`, `traversal.modify(f, s)`, or a traversal path's `modifyAll(f, s)` |
 | `set l b s`, `s & l .~ b` | `lens.replace(b)(s)`, which Monocle 2 called `set` | `lens.set(b, s)`, `path.set(b, s)`, or a traversal path's `setAll(b, s)` |
 | `preview l s`, `s ^? l` | `optional.getOption(s)` | `getOptional(s)` on a prism or an affine, `preview(s)` on a fold or a traversal path |
 | `review p b`, `p # b` | `prism.reverseGet(b)` | `prism.build(b)`, and `iso.reverseGet(b)` |

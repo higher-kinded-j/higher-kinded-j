@@ -20,6 +20,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.function.Function;
 import org.higherkindedj.hkt.Applicative;
 import org.higherkindedj.hkt.Kind;
@@ -329,6 +330,34 @@ class TraversalDirectModifyTest {
 
       TraversalLaws.assertTraversalLaws(
           Traversals.forList(), List.of("a", "b"), String::toUpperCase, s -> s + "!");
+    }
+
+    @Test
+    @DisplayName("a collection that grows or shrinks during the modify is mapped as it stood")
+    void changingCollectionIsMappedAsItStood() {
+      // f stands in for another thread: the queue's iterator would see what it adds or removes.
+      Traversal<Collection<String>, String> t = Traversals.forCollection();
+      Collection<String> growing = new ConcurrentLinkedQueue<>(List.of("a", "b", "c"));
+      Collection<String> shrinking = new ConcurrentLinkedQueue<>(List.of("a", "b", "c"));
+
+      assertThat(
+              Traversals.modify(
+                  t,
+                  s -> {
+                    growing.add("late");
+                    return s.toUpperCase();
+                  },
+                  growing))
+          .containsExactly("A", "B", "C");
+      assertThat(
+              Traversals.modify(
+                  t,
+                  s -> {
+                    shrinking.remove("c");
+                    return s.toUpperCase();
+                  },
+                  shrinking))
+          .containsExactly("A", "B", "C");
     }
 
     @Test

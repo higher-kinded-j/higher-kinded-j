@@ -301,17 +301,16 @@ public final class Traversals {
   }
 
   /**
-   * Maps a collection's elements via its iterator into a fresh unmodifiable list that permits null
-   * elements, avoiding quadratic indexing on non-random-access lists such as {@link
-   * java.util.LinkedList}.
+   * Maps a collection's elements into a fresh unmodifiable list that permits null elements. {@link
+   * Collection#toArray()} reads the source in one step, so one that another thread changes is
+   * mapped as it stood, and a {@link java.util.LinkedList} takes linear time.
    */
   private static <A extends @Nullable Object> List<A> modifyToList(
       final Function<A, A> f, final Collection<A> source) {
-    @SuppressWarnings("unchecked") // element array is populated only with A results of f
-    A[] array = (A[]) new Object[source.size()];
-    int i = 0;
-    for (A a : source) {
-      array[i++] = f.apply(a);
+    @SuppressWarnings("unchecked") // holds the source's elements, then f's results
+    A[] array = (A[]) source.toArray();
+    for (int i = 0; i < array.length; i++) {
+      array[i] = f.apply(array[i]);
     }
     return Collections.unmodifiableList(Arrays.asList(array));
   }
