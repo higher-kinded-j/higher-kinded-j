@@ -8541,6 +8541,25 @@ class MappingProcessorTest {
     }
 
     @Test
+    @DisplayName("an Optional over a wire that holds none names the spec its element would nest")
+    void anUnmarkedOptionalNamesTheSpecItsElementWouldNest() {
+      // The offer is a leaf over the element types, which a bridge nests, so the reason is too.
+      Compilation compilation =
+          compileWith(
+              report("", "", "java.util.Optional<Page<String>>", "PageDto<String>"),
+              PAGE,
+              PAGE_DTO,
+              NUM_PAGE_MAPPING);
+
+      assertThat(compilation).failed();
+      assertThat(compilation)
+          .hadErrorContaining(
+              "'NumPageMapping' would map this pair with 'T' as 'String', but declares"
+                  + " 'T extends Number', and 'String' does not conform to 'Number'.");
+      assertThat(compilation).hadErrorContaining("a leaf over the ELEMENT types");
+    }
+
+    @Test
     @DisplayName("a threaded spec covers no argument outside its variable's bound")
     void aThreadedSpecCoversNoArgumentOutsideItsBound() {
       // The Impl call names String as NumPageMapping's T, which javac refuses against T's bound,
