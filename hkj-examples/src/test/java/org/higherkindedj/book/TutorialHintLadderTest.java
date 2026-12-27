@@ -51,6 +51,8 @@ class TutorialHintLadderTest {
 
   private static final Pattern LINE_COMMENTS = Pattern.compile("(?m)(?:^[ \\t]*//.*\\R)+");
 
+  private static final Pattern BARE_NAME = Pattern.compile("[\\w.]*");
+
   /** How many of a track's ladders may still break each part of the rule. */
   record Ceiling(int pointers, int completed, int told) {}
 
@@ -68,7 +70,7 @@ class TutorialHintLadderTest {
     /** The answer is the Spoiler, or the Strategy when the Spoiler only points back at it. */
     boolean todoHoldsTheAnswer() {
       return expressions(spoilerIsPointer() ? strategy : spoiler)
-          .filter(TutorialHintLadderTest::isCall)
+          .filter(TutorialHintLadderTest::isTelling)
           .anyMatch(answer -> todos.stream().anyMatch(todo -> todo.contains(answer)));
     }
   }
@@ -142,6 +144,9 @@ class TutorialHintLadderTest {
             String where = file.getFileName() + ":" + source.substring(0, open).lines().count();
             Matcher rungs = RUNGS.matcher(hints(block));
             assertThat(rungs.find()).as("%s has a Nudge, a Strategy, a Spoiler", where).isTrue();
+            assertThat(List.of(rungs.group(1), rungs.group(2), rungs.group(3)))
+                .as("%s says something on every rung", where)
+                .noneMatch(String::isBlank);
             found.add(new Ladder(where, rungs.group(2), rungs.group(3), todos));
           }
           open = source.indexOf("<pre>", close);
@@ -196,8 +201,9 @@ class TutorialHintLadderTest {
     return opened > closed;
   }
 
-  private static boolean isCall(String expression) {
-    return expression.contains("(") || expression.contains("::");
+  /** A TODO may hold a bare name or number by chance, so only a fuller expression counts. */
+  private static boolean isTelling(String expression) {
+    return !BARE_NAME.matcher(expression).matches();
   }
 
   private static String squash(String text) {
