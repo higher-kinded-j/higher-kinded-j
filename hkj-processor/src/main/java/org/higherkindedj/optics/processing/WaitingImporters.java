@@ -5,7 +5,7 @@ package org.higherkindedj.optics.processing;
 import java.util.ArrayDeque;
 import java.util.Collections;
 import java.util.Deque;
-import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -74,9 +74,13 @@ import org.higherkindedj.optics.processing.util.ProcessorUtils;
  * (see {@link HiddenTypes}), and it is read as javac shows it. One the classpath lacks waits to the
  * end, and nothing is imported for it, as javac reports nothing for a class file. A supertype a
  * class file names is another, of a type a spec reads, but only a spec that cannot be read without
- * it waits for it, which {@link ImportOpticsProcessor} asks, as it reads specs. And so is a type a
- * spec's mix-in names, where the mix-in is read from a class file: the spec is held for it, and
- * refused at the end where it never came (see {@link #missingFrom}).
+ * it waits for it, which {@link ImportOpticsProcessor} asks, as it reads specs. A supertype of a
+ * type a spec only compares, what its optics are declared over or a method of its source type or of
+ * a builder it rebuilds through returns, is waited for on the same terms, declared in source too
+ * (see {@link #comparesUnresolved}): most specs read without it, and one may be written from a
+ * spec's own generated class. And so is a type a spec's mix-in names, where the mix-in is read from
+ * a class file: the spec is held for it, and refused at the end where it never came (see {@link
+ * #missingFrom}).
  */
 final class WaitingImporters {
 
@@ -189,6 +193,74 @@ final class WaitingImporters {
             .filter(extended -> ProcessorUtils.compiledFromSource(elements, extended))
             .flatMap(WaitingImporters::lostSupertypesOf)
             .anyMatch(this::unresolved);
+  }
+
+  /**
+   * Whether a type a spec compares, declared in source, or a supertype of it declared in source,
+   * has a supertype that does not resolve. The type may turn out to be a subtype of another only
+   * through that one, as a {@code @MatchWhen} focus has to be of the source type.
+   *
+   * <p>Not part of {@link #waits}: a spec that reads as things stand is not to be held for this, as
+   * the supertype may be written from the class the spec generates. Ask it after both {@link
+   * #missingFrom} and {@link #waits}, as it asks javac's type utilities what binds the types.
+   *
+   * @param importer the element carrying {@code @ImportOptics}
+   * @return true where the importer is a spec that may not read before a later round
+   */
+  boolean comparesUnresolved(Element importer) {
+    return importer instanceof TypeElement type
+        && SpecHierarchy.isSpecInterface(type)
+        && comparedTypes(elements, types, type)
+            .flatMap(compared -> declaredInSource(compared).stream())
+            .flatMap(WaitingImporters::lostSupertypesOf)
+            .anyMatch(this::unresolved);
+  }
+
+  /**
+   * The types a spec compares with one another, and with each type they are written from: those its
+   * optics are declared over, its own and the ones it inherits, and what each method of its source
+   * type returns, or of a builder a {@code @ViaBuilder} lens rebuilds through: an accessor has to
+   * return the focus, and a wither or a builder's last call the source type. Each is read as the
+   * spec, or the type the method is called on, binds it.
+   *
+   * @param elements the element utilities of the compilation
+   * @param types the type utilities of the compilation
+   * @param spec a spec interface, whose every super-interface resolves
+   * @return the class and interface types that resolve themselves (non-null)
+   */
+  static Stream<TypeMirror> comparedTypes(Elements elements, Types types, TypeElement spec) {
+    DeclaredType self = (DeclaredType) spec.asType();
+    Stream<TypeMirror> declaredOver =
+        Stream.concat(
+                ElementFilter.methodsIn(spec.getEnclosedElements()).stream()
+                    .filter(WaitingImporters::isAbstract)
+                    .filter(SpecInterfaceAnalyser::declaresOptic),
+                mixinsOf(spec).flatMap(mixin -> opticsFrom(spec, mixin)))
+            .map(optic -> ProcessorUtils.returnTypeIn(types, self, optic))
+            // A method may carry a hint and return no optic, which its reading refuses.
+            .filter(DeclaredType.class::isInstance)
+            .map(DeclaredType.class::cast)
+            .flatMap(optic -> optic.getTypeArguments().stream());
+    Stream<TypeMirror> returned =
+        SpecHierarchy.opticsSpecOf(types, spec).stream()
+            .flatMap(clause -> clause.getTypeArguments().stream())
+            .filter(source -> source.getKind() == TypeKind.DECLARED)
+            .map(DeclaredType.class::cast)
+            .flatMap(
+                source ->
+                    Stream.concat(
+                        returnedBy(elements, types, source),
+                        buildersOf(elements, types, source, toBuildersOf(spec))
+                            .flatMap(builder -> returnedBy(elements, types, builder))));
+    return Stream.concat(declaredOver, returned)
+        .flatMap(WrittenType::partsOf)
+        .filter(part -> part.getKind() == TypeKind.DECLARED);
+  }
+
+  /** What each method of a type returns, as the type binds it. */
+  private static Stream<TypeMirror> returnedBy(Elements elements, Types types, DeclaredType type) {
+    return ElementFilter.methodsIn(elements.getAllMembers((TypeElement) type.asElement())).stream()
+        .map(method -> ProcessorUtils.returnTypeIn(types, type, method));
   }
 
   /** The supertypes of a type that do not resolve themselves, whatever their arguments do. */
@@ -358,16 +430,7 @@ final class WaitingImporters {
    * {@code @SuperBuilder} subclass, whose parent's builder a round can meet before it exists.
    */
   private boolean builderUnresolved(TypeElement importer) {
-    List<String> toBuilders =
-        Stream.concat(
-                ElementFilter.methodsIn(importer.getEnclosedElements()).stream(),
-                mixinsOf(importer).flatMap(mixin -> opticsFrom(importer, mixin)))
-            .map(method -> ProcessorUtils.findAnnotation(method, VIA_BUILDER_FQN))
-            .filter(Objects::nonNull)
-            .map(
-                viaBuilder ->
-                    ProcessorUtils.getAnnotationString(viaBuilder, "toBuilder", "toBuilder"))
-            .toList();
+    List<String> toBuilders = toBuildersOf(importer);
     // Most specs have no @ViaBuilder lens, and so no source members to read for one.
     return !toBuilders.isEmpty()
         && sourceTypes(importer).stream()
@@ -384,6 +447,12 @@ final class WaitingImporters {
    * bound.
    */
   private boolean buildsThroughUnresolved(DeclaredType source, List<String> toBuilders) {
+    return buildersOf(elements, types, source, toBuilders).anyMatch(this::structureUnresolved);
+  }
+
+  /** The builders the {@code toBuilder} methods of a source type hand back, by the names given. */
+  private static Stream<DeclaredType> buildersOf(
+      Elements elements, Types types, DeclaredType source, List<String> toBuilders) {
     return ElementFilter.methodsIn(elements.getAllMembers((TypeElement) source.asElement()))
         .stream()
         .filter(method -> toBuilders.contains(method.getSimpleName().toString()))
@@ -395,33 +464,51 @@ final class WaitingImporters {
         // A return that does not resolve itself is the source type's own signature, which
         // sourceTypeUnresolved reads where it is declared in source.
         .filter(builder -> builder.getKind() == TypeKind.DECLARED)
-        .anyMatch(this::structureUnresolved);
+        .map(DeclaredType.class::cast);
+  }
+
+  /** The names the {@code @ViaBuilder} lenses of a spec, inherited too, give {@code toBuilder}. */
+  private static List<String> toBuildersOf(TypeElement importer) {
+    return Stream.concat(
+            ElementFilter.methodsIn(importer.getEnclosedElements()).stream(),
+            mixinsOf(importer).flatMap(mixin -> opticsFrom(importer, mixin)))
+        .map(method -> ProcessorUtils.findAnnotation(method, VIA_BUILDER_FQN))
+        .filter(Objects::nonNull)
+        .map(viaBuilder -> ProcessorUtils.getAnnotationString(viaBuilder, "toBuilder", "toBuilder"))
+        .toList();
   }
 
   /**
    * Whether the class or interface a type names, where declared in source, or one of its supertypes
-   * declared in source, names a type that does not resolve. Each is read once.
+   * declared in source, names a type that does not resolve.
    */
   private boolean structureUnresolved(TypeMirror type) {
+    return declaredInSource(type).stream()
+        .anyMatch(
+            declaration -> declaresUnresolved(declaration, WaitingImporters::readByGeneratedCode));
+  }
+
+  /**
+   * The class or interface a type names, where declared in source, and its supertypes declared in
+   * source, as far as source declares them, each once. Read off the declarations, as {@link Types}
+   * leaves an interface that does not resolve out of the supertypes of a class.
+   */
+  private Set<TypeElement> declaredInSource(TypeMirror type) {
     if (!(types.asElement(type) instanceof TypeElement start)
         || !ProcessorUtils.compiledFromSource(elements, start)) {
-      return false;
+      return Set.of();
     }
     Deque<TypeElement> pending = new ArrayDeque<>(List.of(start));
-    Set<TypeElement> seen = new HashSet<>(pending);
+    Set<TypeElement> seen = new LinkedHashSet<>(pending);
     while (!pending.isEmpty()) {
-      TypeElement declaration = pending.pop();
-      if (declaresUnresolved(declaration, WaitingImporters::readByGeneratedCode)) {
-        return true;
-      }
-      supertypesOf(declaration)
+      supertypesOf(pending.pop())
           // A declared type's element is a class or interface.
           .map(supertype -> (TypeElement) supertype.asElement())
           .filter(supertype -> ProcessorUtils.compiledFromSource(elements, supertype))
           .filter(seen::add)
           .forEach(pending::add);
     }
-    return false;
+    return seen;
   }
 
   /** A member generated code or a copy strategy may read: one neither static nor private. */

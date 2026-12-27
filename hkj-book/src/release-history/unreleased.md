@@ -142,6 +142,7 @@ An element out of order still lands in its own window, up to a lateness you choo
 - **A Focus path built where it is used costs about what a stored one does** ([#1973](https://github.com/higher-kinded-j/higher-kinded-j/issues/1973)). Joining two paths' labels used to copy both lists, so `ParcelFocus.sender().depot().town().get(parcel)` took 268 ns and 648 bytes. The labels are now joined without a copy, and the same read takes 6 ns and allocates nothing, as a stored path's does.
 - **Generated optics leave off a type-use annotation whose value holds `*/`** ([#903](https://github.com/higher-kinded-j/higher-kinded-j/issues/903)). Generated Javadoc names the type a lens focuses, annotations and all, so a `@Pattern(regexp = "/api/*/items")` ended the comment early and the file did not compile. See [Build-time impact](../optics/production_readiness.md#build-time-impact).
 - **An `@ImportOptics` optic over a generic type another processor writes is generated in Gradle's incremental build** ([#2129](https://github.com/higher-kinded-j/higher-kinded-j/issues/2129)). It used to be refused there with a message saying the type was not itself, though a clean build generated it.
+- **An `@ImportOptics` spec waits for a supertype another processor writes** ([#2128](https://github.com/higher-kinded-j/higher-kinded-j/issues/2128)). A `@MatchWhen` focus, or what an accessor, a wither or a builder returns, may be a subtype only through such a type. The spec used to be refused as if it were not one.
 
 ---
 
